@@ -28,7 +28,7 @@ export function quotaRetryAtMs(
   }
 
   const hints =
-    /\b(?:retry(?:_after|\s+after|\s+in)|resets?\s+(?:after|in))\s*[:=]?\s*((?:\d+(?:\.\d+)?\s*(?:ms|d|h|m|s)\s*)+|\d+(?:\.\d+)?)(?![\w.])/gi;
+    /\b(?:retry(?:_after|\s+after|\s+in)|resets?\s+(?:after|in))\s*[:=]?\s*((?:\d+(?:\.\d+)?\s*(?:ms|d|h|m|s)\s*)+|\d+(?:\.\d+)?)(?!\w|\.\d)/gi;
   for (const match of message.matchAll(hints)) add(durationMs(match[1].trim()));
 
   // A short retry suggestion cannot shorten a later reset or an existing cooldown.

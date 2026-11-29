@@ -48,6 +48,8 @@ Deno.test("seconds, fractions, milliseconds, and days keep their units", () => {
       ["retry_after: 54", 54_000],
       ["retry after 10.125", 10_125],
       ["retry in 6000ms", 6_000],
+      ["Please retry in 54.125s.", 54_125],
+      ["quota will reset after 4h54m36s.", 17_676_000],
       ["quota resets in 1d2h", 93_600_000],
       ['{"retry_after":54.125}', 54_125],
       ["retry_after: 10000001", 10_000_001_000],
