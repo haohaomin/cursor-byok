@@ -218,6 +218,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       resource={resource}
       busy={busy !== null}
       onAction={(item, action) => openResourceAction(resource, item, action)}
+      onEnabledChange={(item, enabled) => void run(`enabled:${item.id}`, async () => {
+        await api.setPluginResourceEnabled(plugin.id, resource.type, item.id, enabled);
+      })}
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
         await api.refreshPluginResource(plugin.id, resource.type, item.id);
       })}
@@ -330,10 +333,11 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   </Modal>;
 }
 
-function ResourceList({ resource, busy, onAction, onRefresh, onDelete }: {
+function ResourceList({ resource, busy, onAction, onEnabledChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
   busy: boolean;
   onAction: (item: PluginResourceView, action: PluginResourceAction) => void;
+  onEnabledChange: (item: PluginResourceView, enabled: boolean) => void;
   onRefresh: (item: PluginResourceView) => void;
   onDelete: (item: PluginResourceView) => void;
 }) {
@@ -361,6 +365,7 @@ function ResourceList({ resource, busy, onAction, onRefresh, onDelete }: {
           actions={resource.actions.filter((action) => action.target === "resource")}
           canRefresh={resource.canRefresh}
           disabled={busy}
+          onEnabledChange={(enabled) => onEnabledChange(item, enabled)}
           onAction={(action) => onAction(item, action)}
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
@@ -376,12 +381,13 @@ function ResourceList({ resource, busy, onAction, onRefresh, onDelete }: {
   </FormField>;
 }
 
-function ResourceRow({ item, actions, canRefresh, disabled, onAction, onRefresh, onDelete }: {
+function ResourceRow({ item, actions, canRefresh, disabled, onAction, onEnabledChange, onRefresh, onDelete }: {
   item: PluginResourceView;
   actions: PluginResourceAction[];
   canRefresh: boolean;
   disabled: boolean;
   onAction: (action: PluginResourceAction) => void;
+  onEnabledChange: (enabled: boolean) => void;
   onRefresh: () => void;
   onDelete: () => void;
 }) {
@@ -397,7 +403,9 @@ function ResourceRow({ item, actions, canRefresh, disabled, onAction, onRefresh,
       </span>)}
     </div>
     <div className={styles.actions}>
-      <StateBadge state={item.state} />
+      {!item.enabled && <span>{t("已停用")}</span>}
+      {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
+      <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
       {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={() => onAction(action)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} onClick={onRefresh}>{t("刷新")}</Button>}
       <Button size="small" disabled={disabled} onClick={onDelete}>{t("删除")}</Button>

@@ -1,0 +1,76 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/466",
+  "source_head": "1cfcf4a994f357f27426387344efc0c795dcc6dd",
+  "base": "dac6e271cc2d55d22d3386b4929c8f328317ea06",
+  "implementation": "host-owned enabled policy; refuse unavailable accounts before inference",
+  "baseline": {
+    "passed": 1,
+    "failed": 3
+  },
+  "workspace": {
+    "suites": 50,
+    "passed": 768,
+    "failed": 0,
+    "ignored": 16
+  },
+  "plugins_with_deno": {
+    "passed": 52,
+    "failed": 0,
+    "ignored": 0,
+    "deno": "2.9.6"
+  },
+  "clippy": "passed",
+  "frontend_check": "passed",
+  "tauri_debug_no_bundle": "passed",
+  "browser": {
+    "kind": "localhost demo with synthetic account API; separate from Rust HTTP route test",
+    "viewport": [
+      960,
+      640
+    ],
+    "locales": [
+      "zh-CN",
+      "en-US"
+    ],
+    "assertions": [
+      "PUT enabled=false",
+      "all-disabled management remains reachable",
+      "reopen and PUT enabled=true",
+      "disabled account preserves cooling label"
+    ],
+    "artifacts": "/private/tmp/cursor-byok-pr466-browser-evidence"
+  },
+  "status": "local validation complete; pending PR",
+  "not_verified": [
+    "real OAuth accounts",
+    "real Cursor/provider invocation",
+    "Google quota buckets and retry delay parsing"
+  ],
+  "logs": [
+    {
+      "path": "/tmp/pr466-availability-baseline.log",
+      "sha256": "93148bb7f577d69388337fed780705eec6939e93031966be5447a05277c78c4d"
+    },
+    {
+      "path": "/tmp/pr466-plugin-tests.log",
+      "sha256": "3d5328a2e9381aa2ac0936a9b12509d844f9ddaeb70801e0a1b19143695ae934"
+    },
+    {
+      "path": "/tmp/pr466-workspace-tests.log",
+      "sha256": "e1ecdaa127289eaaf7afd0b4033ccf454010066b7eca841dd087e0570e6f38a0"
+    },
+    {
+      "path": "/tmp/pr466-clippy.log",
+      "sha256": "451f5b335cb9e583a8926bc139115db8365908e08ed66a43a0a7afe4a94b5663"
+    },
+    {
+      "path": "/tmp/pr466-frontend-check.log",
+      "sha256": "f765b9aea6c0b7029dc9ff931251e7fdc422531d9ef873cd762f8d452aa6287b"
+    },
+    {
+      "path": "/tmp/pr466-tauri-build.log",
+      "sha256": "2d70ea3f157459411989dce39ee17bb103a0461c35b348e84f17c156988a47e9"
+    }
+  ]
+}

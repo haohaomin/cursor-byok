@@ -151,6 +151,7 @@ mod tests {
                     key: "one".into(),
                     private_data: serde_json::json!({"token": "expired-test-token"}),
                     state: crate::plugin::state::ResourceState::Ready,
+                    enabled: true,
                     created_at_ms: 1,
                     updated_at_ms: 1,
                 },

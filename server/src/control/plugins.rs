@@ -104,6 +104,23 @@ pub async fn action(
     ))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceEnabledInput {
+    enabled: bool,
+}
+
+pub async fn set_resource_enabled(
+    State(service): State<ControlService>,
+    Path((plugin_id, resource_type, resource_id)): Path<(String, String, String)>,
+    Json(input): Json<ResourceEnabledInput>,
+) -> Result<StatusCode> {
+    service
+        .plugin_set_resource_enabled(&plugin_id, &resource_type, &resource_id, input.enabled)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete_resource(
     State(service): State<ControlService>,
     Path((plugin_id, resource_type, resource_id)): Path<(String, String, String)>,

@@ -160,6 +160,7 @@ pub struct PluginResourceDescriptor {
 #[serde(rename_all = "camelCase")]
 pub struct PluginResourceView {
     pub id: String,
+    pub enabled: bool,
     pub state: ResourceState,
     pub display_name: String,
     pub description: LocalizedText,
@@ -248,6 +249,7 @@ impl PluginResourceView {
     pub fn from_record(record: &ResourceRecord, presentation: ResourcePresentation) -> Self {
         Self {
             id: record.id.clone(),
+            enabled: record.enabled,
             state: record.state.clone(),
             display_name: presentation.display_name,
             description: presentation.description,
