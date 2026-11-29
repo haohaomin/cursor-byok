@@ -167,6 +167,13 @@ const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
         )),
     ),
     (
+        "quota_retry.ts",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/plugins/build-in/antigravity-auth/quota_retry.ts"
+        )),
+    ),
+    (
         "credentials.ts",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -267,6 +274,43 @@ fn prune_unknown_files(root: &Path, directory: &Path, files: &[(&str, &str)]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires DENO_TEST_EXECUTABLE"]
+    async fn installed_bundles_load_without_the_source_tree_after_install_and_upgrade() {
+        let executable = std::path::PathBuf::from(
+            std::env::var_os("DENO_TEST_EXECUTABLE").expect("set DENO_TEST_EXECUTABLE"),
+        );
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().canonicalize().unwrap();
+        // The test catalog reads only installed/, just like release builds.
+        let catalog = super::super::catalog::PluginCatalog::for_test(root.clone());
+        for upgrade in [false, true] {
+            if upgrade {
+                let google = root.join("installed/antigravity-auth");
+                let path = google.join("plugin.json");
+                let mut manifest: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                manifest["version"] = serde_json::json!("0.0.1");
+                std::fs::write(path, manifest.to_string()).unwrap();
+                std::fs::remove_file(google.join("quota_retry.ts")).unwrap();
+            }
+            catalog.prepare().unwrap();
+            let entries = catalog.entries(&executable).await;
+            assert_eq!(
+                entries.len(),
+                PLUGINS.len(),
+                "all bundled module graphs must load; upgrade={upgrade}; loaded={:?}",
+                entries
+                    .iter()
+                    .map(|entry| &entry.manifest.id)
+                    .collect::<Vec<_>>()
+            );
+            assert!(entries
+                .iter()
+                .all(|entry| entry.directory.starts_with(root.join("installed"))));
+        }
+    }
 
     fn embedded_main() -> &'static str {
         CODEX_AUTH

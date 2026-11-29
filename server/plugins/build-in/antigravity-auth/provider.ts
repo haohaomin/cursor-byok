@@ -379,14 +379,16 @@ async function streamCloudCode(
 
       if (response.status < 200 || response.status >= 300) {
         const errorBody = await readBody(response.lines);
-        lastError = new HttpError(response.status, errorBody);
+        const httpError = new HttpError(response.status, errorBody);
+        lastError = httpError;
         if (
-          response.status === 503 || response.status === 502 || response.status === 504 ||
-          response.status === 404
+          !isQuotaHttpError(httpError) &&
+          (response.status === 503 || response.status === 502 || response.status === 504 ||
+            response.status === 404)
         ) {
           continue;
         }
-        throw lastError;
+        throw httpError;
       }
 
       let textStarted = false;
@@ -588,7 +590,7 @@ async function streamCloudCode(
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      if (hasEmittedAnyChunk) {
+      if (hasEmittedAnyChunk || lastError instanceof HttpError || isQuotaError(lastError.message)) {
         throw lastError;
       }
     }

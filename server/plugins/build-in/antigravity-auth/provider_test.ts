@@ -171,3 +171,86 @@ Deno.test("HTTP 401 asks the host to refresh Google credentials before retry", a
   assertEquals(result.status, "auth-error");
   assert(events.length === 0, "the host may retry only before model output");
 });
+
+Deno.test("HTTP 429 preserves Google RetryInfo without an immediate endpoint retry", async () => {
+  const events: ModelEvent[] = [];
+  let requests = 0;
+  const before = Date.now();
+  const result = await antigravityProvider.invoke(
+    {
+      model: { id: "gemini-3.7-flash", displayName: "Gemini", privateData: {} },
+      resource: snapshot({
+        accessToken: "synthetic-access",
+        refreshToken: "synthetic-refresh",
+        projectId: "synthetic-project",
+        displayName: "test",
+      }),
+      request: request(),
+    },
+    { emit: (event) => events.push(event) },
+    context({
+      stream: () => {
+        requests++;
+        return {
+          status: 429,
+          headers: {},
+          lines: sse([JSON.stringify({
+            error: {
+              status: "RESOURCE_EXHAUSTED",
+              details: [{
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                retryDelay: "7200s",
+              }],
+            },
+          })]),
+        };
+      },
+    }),
+  );
+  assert(result.status === "resource-error");
+  assert(result.patch?.state?.status === "cooling");
+  const retryAt = result.patch.state.retryAtMs!;
+  assert(retryAt >= before + 7_200_000 && retryAt <= Date.now() + 7_200_000);
+  assertEquals(requests, 1);
+  assertEquals(events, []);
+});
+
+Deno.test("quota errors stop endpoint switching while temporary endpoint failures can recover", async () => {
+  for (
+    const [status, body, expected, attempts] of [
+      [
+        503,
+        JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "retry after 7200s" } }),
+        "resource-error",
+        1,
+      ],
+      [400, "bad request", "request-error", 1],
+      [401, "unauthorized", "auth-error", 1],
+      [503, "temporary unavailable", "completed", 2],
+    ] as const
+  ) {
+    let calls = 0;
+    const result = await antigravityProvider.invoke(
+      {
+        model: { id: "gemini-3.7-flash", displayName: "Gemini", privateData: {} },
+        resource: snapshot({
+          accessToken: "synthetic-access",
+          refreshToken: "synthetic-refresh",
+          projectId: "synthetic-project",
+        }),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        stream: () => {
+          calls++;
+          return calls === 1
+            ? { status, headers: {}, lines: sse([body]) }
+            : { status: 200, headers: {}, lines: sse(["data: [DONE]"]) };
+        },
+      }),
+    );
+    assertEquals(result.status, expected);
+    assertEquals(calls, attempts);
+  }
+});
