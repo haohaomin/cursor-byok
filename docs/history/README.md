@@ -104,6 +104,7 @@
 
 ## PR 调查与验收
 
+- [2026-11-29：PR #378 普通对话输出预算调查（未修复）](pull-requests/2026-11-29-pr378-output-budget-investigation.md)
 - [2026-11-29：PR #378 压缩恢复旧用量修复](pull-requests/2026-11-29-pr378-context-usage.md)
 - [2026-11-29 · PR #378 / Issue #373：自动压缩检查点发布时序](pull-requests/2026-11-29-pr378-checkpoint-publication.md)
 

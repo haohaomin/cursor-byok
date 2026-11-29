@@ -74,4 +74,4 @@ protocols/cursor/agent_v1.proto         # WriteArgs 字段 7
 
 ## 2026-11-29：已合并
 
-最终 head `8ef1bb3004ed88e527a95c6e64d6be25830c75bb` 的分支与 PR CI 全部通过；集成后的本地工作区 740 项通过、0 失败、14 忽略，Clippy 全目标与格式检查通过。审查意见已修复并标记解决；PR #70 已合入 main，合并提交 `e49afaf6769e0060e4f31647ebbacf40afb25103`。主线 CI 已全部通过，自动发布 [46258355812](https://github.com/haohaomin/cursor-byok/actions/runs/46258355812) 进行中；真实 UI 与审批边界不变。
+最终 head `8ef1bb3004ed88e527a95c6e64d6be25830c75bb` 的分支与 PR CI 全部通过；集成后的本地工作区 740 项通过、0 失败、14 忽略，Clippy 全目标与格式检查通过。审查意见已修复并标记解决；PR #70 已合入 main，合并提交 `e49afaf6769e0060e4f31647ebbacf40afb25103`。主线 CI 与 [发布流水线](https://github.com/haohaomin/cursor-byok/actions/runs/46258355812) 全部通过；v1.2.19 已发布，20 项资产、7 份签名和三个更新清单已实际下载核验，真实 UI 与审批边界不变。

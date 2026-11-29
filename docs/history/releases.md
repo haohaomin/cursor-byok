@@ -666,3 +666,11 @@
 - 实际下载 20 个资产，全部大小和 GitHub SHA-256 匹配；7 份 Minisign 签名通过；三个更新清单的版本、平台、URL、签名及旧版校验和匹配。
 - 标签对应提交包含于 main，五个版本文件均为 1.2.18。没有安装下载包。
 - [结构化证据](2026-11-29-v1.2.18-release-evidence.json)。PR #70 后于本标签合入，不属于此版本；用量依据修复也未包含。
+
+## v1.2.19：Plan 编辑已有计划
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.19)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- 包含 PR #70：Plan 已有计划编辑、写入模式标记、客户端路径限制和恢复模式保持；补齐大小写 file URI 绕过校验的问题。真实文件写入/审批/模型验收仍待完成。
+- 主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46257576890) 与四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46258355812) 成功；本地 740 项工作区测试与 Clippy 通过。
+- 实际下载全部 20 项资产，大小及 SHA-256 全通过；7 份签名和三个更新清单通过，标签包含于 main，五个版本文件均为 1.2.19。AppImage 首次下载 EOF，单独补下后通过核验。
+- 中文说明已发布并回读，没有安装此版本。[结构化证据](2026-11-29-v1.2.19-release-evidence.json)。稍后合入的 PR #72 不属于本版本。
