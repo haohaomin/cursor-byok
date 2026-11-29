@@ -706,3 +706,15 @@
 - 来源 `efa6ce2425c08ce465b7011ae3f21802c0e4933e`，发布提交 `ff36059464200eb8b7ad2489027a798c78ebf5f1`；标签包含于 main，五个版本文件均为 1.2.22。
 - 20 项资产大小/SHA-256、7 份签名、三个更新清单全部核验通过；中文发布说明已回读。没有安装下载包。
 - [结构化证据](2026-11-29-v1.2.22-release-evidence.json)。768 项工作区、52 项插件测试、Clippy、前端和桌面构建通过；合成账号浏览器流程通过，真实 OAuth/Cursor 仍待验收。Google 限流续修 PR #76 和配额桶不属于此版本。
+
+
+<a id="v1223"></a>
+
+## v1.2.23：Google 限流冷却与插件打包
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.23)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- PR #76 修复 RetryInfo/复合时长冷却和终止性 HTTP 错误端点重试；Google 插件升级 0.1.11，新模块纳入内置安装包并验证新装与升级加载。五小时/每周配额桶未实现，真实 OAuth/Cursor 未验收。
+- 最终 head `bff92ac8fff70728781125b9eb86ec9d7e80ac0e` 的分支/PR CI 全通过、Codex 复审无发现。主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46275414705) 和四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46276387239) 成功。
+- 来源 `5458edddb73d22720450b11b1b367a8965d61840`，发布提交 `0eb2fb0a35ca3b9d71185cf08a280fd2d93f30e1`；标签包含修复且在 main 中，五个版本文件均为 1.2.23。
+- 全部 20 项资产的大小/SHA-256、7 份签名、三个更新清单的版本/平台/标签 URL/签名/旧版校验和通过。发布前预下载遇到一次 404，正式发布后补下并重新下载 JSON 后核验通过。中文说明已发布并回读，没有安装下载包。
+- [结构化证据](2026-11-29-v1.2.23-release-evidence.json)。本地 26 项 Google Deno 和 53 项宿主测试通过；主线 Linux 工作区 CI 766 passed / 0 failed / 17 ignored，独立插件组 Linux/macOS 各 53、Windows 54 项通过。

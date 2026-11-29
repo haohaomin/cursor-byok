@@ -25,7 +25,7 @@
   },
   "clippy": "passed",
   "plugin_version": "0.1.11",
-  "status": "merged; main CI and automatic publication pending",
+  "status": "merged and released in v1.2.23; assets verified; real accounts not accepted",
   "not_verified": [
     "Google live quota",
     "real OAuth account or Cursor inference",
@@ -56,6 +56,10 @@
     {
       "path": "/tmp/pr466-google-bundle-baseline.log",
       "sha256": "93a97d140cfb5c8e9d7229f30cd3f7b80aec0c8185ffdc8edc2dd59c5e1c853f"
+    },
+    {
+      "path": "/tmp/pr76-main-ci.log",
+      "sha256": "74b2cd80d8a1e30a327a5d987711666e8c6d122b4ad9f76c41bb22f5cb37c2f6"
     }
   ],
   "punctuation_fix_commit": "86f6a69",
@@ -78,5 +82,23 @@
     "head": "bff92ac8fff70728781125b9eb86ec9d7e80ac0e",
     "findings": false,
     "packaging_thread_resolved": true
+  },
+  "main_ci": 46275414705,
+  "release_run": 46276387239,
+  "release": "v1.2.23",
+  "release_evidence": "../2026-11-29-v1.2.23-release-evidence.json",
+  "main_ci_tests": {
+    "linux_workspace": {
+      "suites": 47,
+      "passed": 766,
+      "failed": 0,
+      "ignored": 17
+    },
+    "plugin_lifecycle": {
+      "linux_passed": 53,
+      "macos_passed": 53,
+      "windows_passed": 54
+    },
+    "note": "Native-platform suite counts are separate and overlap; do not sum them as one test total."
   }
 }
