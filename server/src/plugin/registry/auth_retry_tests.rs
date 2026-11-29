@@ -145,7 +145,7 @@ pub(super) async fn stop_workers(registry: &PluginRegistry) {
     }
 }
 
-async fn model_stream(
+pub(super) async fn model_stream(
     registry: &PluginRegistry,
     scenario: &str,
     cancellation: CancellationToken,
@@ -225,7 +225,7 @@ pub(super) async fn worker_observations(
     serde_json::from_str(value[0]["displayName"].as_str().unwrap()).unwrap()
 }
 
-async fn wait_for_exchange(
+pub(super) async fn wait_for_exchange(
     registry: &PluginRegistry,
     entry: &PluginEntry,
     executable: &Path,
