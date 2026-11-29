@@ -41,7 +41,7 @@
     ],
     "artifacts": "/private/tmp/cursor-byok-pr466-browser-evidence"
   },
-  "status": "pushed; final CI and review in progress; not merged or released",
+  "status": "merged and released in v1.2.22; assets verified; real accounts not accepted",
   "not_verified": [
     "real OAuth accounts",
     "real Cursor/provider invocation",
@@ -74,5 +74,15 @@
     }
   ],
   "implementation_commit": "933f906c8d76d02530d62feffe8f2bf991c3d45d",
-  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/75"
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/75",
+  "final_head": "eb7ba74e611e26c292c5cd57411e8c131c64b6ad",
+  "merge_commit": "efa6ce2425c08ce465b7011ae3f21802c0e4933e",
+  "release": "v1.2.22",
+  "ci_runs": [
+    46270380359,
+    46270384121,
+    46271561040
+  ],
+  "release_run": 46272547056,
+  "release_evidence": "../2026-11-29-v1.2.22-release-evidence.json"
 }
