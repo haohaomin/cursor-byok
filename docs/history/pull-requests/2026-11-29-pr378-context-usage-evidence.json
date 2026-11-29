@@ -46,6 +46,7 @@
     "ci_status": "success",
     "codex_review": "completed without findings on final head",
     "sourcery_review": "skipped, quota",
-    "release_status": "pending"
+    "release_status": "v1.2.20 published; 20 assets, 7 signatures and 3 manifests verified",
+    "release_run": 46260852156
   }
 }

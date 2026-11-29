@@ -38,7 +38,9 @@ pub(super) fn context_budget(context_window: u64) -> u64 {
 }
 
 pub(super) fn input_budget(prepared: &PreparedRun) -> Option<u64> {
-    prepared.model.context_window_tokens.map(context_budget)
+    prepared.model.context_window_tokens.map(|window| {
+        context_budget(window).saturating_sub(prepared.model.max_output_tokens.unwrap_or(0))
+    })
 }
 
 /// Whether a provider failure means the prompt did not fit.
@@ -238,6 +240,36 @@ mod tests {
         assert_eq!(context_budget(1_000_000), 900_000);
         assert_eq!(context_budget(0), 0);
         assert_eq!(context_budget(1), 1);
+    }
+
+    #[test]
+    fn ordinary_calls_reserve_configured_output_in_addition_to_estimation_margin() {
+        let mut request = prepared(100_000);
+        request.model.max_output_tokens = Some(60_000);
+        let projected = project_messages(&[CanonicalMessage::text(
+            "history",
+            Role::User,
+            Origin::Runtime,
+            "x".repeat(140_000),
+        )])
+        .unwrap();
+        let estimated = estimate_context_tokens(&request.prompt, &projected);
+        assert!(estimated > 30_000 && estimated < 90_000);
+        assert_eq!(input_budget(&request), Some(30_000));
+        assert!(should_compact(&request, &projected, None));
+        assert!(validate_compacted(&request, &projected).is_err());
+    }
+
+    #[test]
+    fn output_reserve_saturates_and_unknown_windows_remain_unknown() {
+        let mut request = prepared(100_000);
+        assert_eq!(input_budget(&request), Some(90_000));
+        for output in [90_000, 100_000, u64::MAX] {
+            request.model.max_output_tokens = Some(output);
+            assert_eq!(input_budget(&request), Some(0));
+        }
+        request.model.context_window_tokens = None;
+        assert_eq!(input_budget(&request), None);
     }
 
     #[test]

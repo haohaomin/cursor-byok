@@ -3,6 +3,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "error_lifecycle/model_resolution.rs"]
+mod model_resolution;
 
 use std::sync::Arc;
 

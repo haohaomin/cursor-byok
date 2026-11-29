@@ -566,7 +566,8 @@ pub struct ModelSpec {
     pub model_id: String,
     pub display_name: Option<String>,
     pub reasoning: ReasoningSpec,
-    /// Auxiliary calls can supply their own inference options without inheriting
+    /// Resolve configured inference options once before budgeting. Resolved
+    /// runs and auxiliary calls keep explicit options without re-inheriting
     /// conversation-model reasoning or free-form request overrides.
     #[serde(default = "inherit_model_options")]
     pub inherit_model_options: bool,

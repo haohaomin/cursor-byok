@@ -59,6 +59,20 @@ impl OpenAiResponsesProvider {
 }
 
 impl Provider for OpenAiResponsesProvider {
+    fn resolve_model<'a>(
+        &'a self,
+        model: crate::model::ModelSpec,
+        _conversation_id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
+        Box::pin(async move {
+            super::output_limit::resolve(
+                model,
+                &crate::config::ProviderKind::OpenAiResponses,
+                self.config.max_output_tokens,
+            )
+        })
+    }
+
     fn stream(
         &self,
         invocation: ModelInvocation,
@@ -82,8 +96,9 @@ impl Provider for OpenAiResponsesProvider {
                     "parameters":tool.parameters, "strict":false
                 })).collect::<Vec<_>>());
             }
-            apply_model(&mut body, &request.model, config.max_output_tokens)?;
+            apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
+            super::output_limit::apply(&mut body, &request.model, &crate::config::ProviderKind::OpenAiResponses, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, cache_key.as_deref())?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
             let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
@@ -403,17 +418,10 @@ fn update_response_tool(
     Ok(events)
 }
 
-fn apply_model(
-    body: &mut Value,
-    model: &crate::model::ModelSpec,
-    route_max_output_tokens: Option<u64>,
-) -> Result<()> {
+fn apply_model(body: &mut Value, model: &crate::model::ModelSpec) -> Result<()> {
     let object = body
         .as_object_mut()
         .ok_or_else(|| Error::Provider("OpenAI Responses request body is not an object".into()))?;
-    if let Some(max) = model.max_output_tokens.or(route_max_output_tokens) {
-        object.insert("max_output_tokens".into(), json!(max));
-    }
     if model.reasoning.enabled || model.reasoning.effort.is_some() {
         let mut reasoning = Map::new();
         reasoning.insert("summary".into(), json!("auto"));

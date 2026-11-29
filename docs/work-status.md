@@ -1,8 +1,10 @@
 # 工作状态
 
-更新：2026-11-29；v1.2.19 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
+更新：2026-11-29；v1.2.20 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 PR #378 用量续修：**已在真实 CallRecorder + 临时数据库中复现 Resume 和新用户 Start 误用摘要用量、重复压缩；改为持久化请求前缀指纹后复用，删除从调用统计猜测上下文的旧查询。两项基线失败已转绿；数据库升级、清理、模型切换、746 项工作区测试及 Clippy 通过，最终分支/PR CI 全部通过、Codex 审查无发现；[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`7290180`），主线 CI 已通过，自动发布待完成，[记录](history/pull-requests/2026-11-29-pr378-context-usage.md)。
+**2026-11-29 输出预算续修：**已复现普通模型调用未为输出保留空间，补齐默认值、JSON 覆盖和插件元数据的调用前解析；六组本地 HTTP/SSE、插件元数据及失败/取消边界通过，760 项工作区回归、Clippy 和格式检查通过。此项尚未合入/发布，也未真实 Cursor 或供应商验收，见 [记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
+
+**2026-11-29 PR #378 用量续修：**已在真实 CallRecorder + 临时数据库中复现 Resume 和新用户 Start 误用摘要用量、重复压缩；改为持久化请求前缀指纹后复用，删除从调用统计猜测上下文的旧查询。两项基线失败已转绿；数据库升级、清理、模型切换、746 项工作区测试及 Clippy 通过，最终分支/PR CI 全部通过、Codex 审查无发现；[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`7290180`），主线 CI 已通过，v1.2.20 已发布并完成 20 项资产、7 份签名与三个更新清单核验，[记录](history/pull-requests/2026-11-29-pr378-context-usage.md)。
 
 **2026-11-29 PR #70 已合并：**Plan 已有文件编辑及 URI 校验补修通过 740 项工作区测试、Clippy、最终分支与 PR 跨平台 CI，已合入 main（`e49afaf`）；主线 CI 与 v1.2.19 发布核验完成，真实 UI 和文件审批仍未验收，见 [记录](history/issues/2026-11-28-issue139-plan-fix.md)。
 

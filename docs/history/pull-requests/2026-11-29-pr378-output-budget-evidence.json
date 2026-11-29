@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/378",
+  "source_head": "1b29c79f1baac8295141f7e96e429b803980d2a1",
+  "base": "72901805137e737cc751c610fff90f90bd048879",
+  "approach": "independent implementation in current modules",
+  "baseline": {
+    "unit": "90k budget observed vs 30k expected",
+    "openai_http_regressions": 4,
+    "anthropic_baseline_valid": false,
+    "anthropic_baseline_note": "invalid fixture thinking effort none; corrected to low for final checks"
+  },
+  "final_http_cases": 6,
+  "focused": {
+    "compaction": 33,
+    "error_lifecycle": 9,
+    "prefix_stability": 13,
+    "checkpoint_recovery": 4
+  },
+  "workspace": {
+    "suites": 50,
+    "passed": 760,
+    "failed": 0,
+    "ignored": 14
+  },
+  "clippy": "workspace/all-targets -D warnings passed",
+  "real_cursor_ui": false,
+  "real_provider": false,
+  "plugin_worker": false,
+  "plugin_cached_metadata_and_sdk_wire": true,
+  "twenty_minute_test": false,
+  "logs": {
+    "unit_baseline": {
+      "path": "/tmp/compaction-output-budget-baseline.log",
+      "sha256": "f96cf701da30f9626b7803a065722cd852a0f653429009b97be38ffafacfb883"
+    },
+    "http_baseline": {
+      "path": "/tmp/compaction-output-http-baseline.log",
+      "sha256": "71fd5a95f7054231a1653e08247e43871023609f7f388f19ecf6616a410eece6"
+    },
+    "http_final": {
+      "path": "/tmp/compaction-output-http-fixed-final.log",
+      "sha256": "cf4b33175584234f8902b3dca3349e7fadf84e6eee1df0342a9fb486898cb82b"
+    },
+    "unit": {
+      "path": "/tmp/compaction-output-unit.log",
+      "sha256": "d51d5aa1b7de08767c611a3c88ebb09f60db45b8ff915ecff5034073760d52bb"
+    },
+    "focused": {
+      "path": "/tmp/compaction-output-focused.log",
+      "sha256": "b1cd7cf9b6f75cbb79668cae1cb62eec362fb1718dc1c3b9025b702e90cad654"
+    },
+    "workspace": {
+      "path": "/tmp/compaction-output-workspace.log",
+      "sha256": "51a8fec34c037242f390a1214847dd04f5357a42f46e8f5b6796d35878b14168"
+    },
+    "clippy": {
+      "path": "/tmp/compaction-output-clippy.log",
+      "sha256": "b789bd37568fa3a9953546c35ab2a0720bc6f255d6b97a88f6af63dee7384722"
+    }
+  },
+  "integration": {
+    "status": "not yet submitted"
+  },
+  "format_and_diff": "passed"
+}

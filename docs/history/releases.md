@@ -674,3 +674,13 @@
 - 主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46257576890) 与四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46258355812) 成功；本地 740 项工作区测试与 Clippy 通过。
 - 实际下载全部 20 项资产，大小及 SHA-256 全通过；7 份签名和三个更新清单通过，标签包含于 main，五个版本文件均为 1.2.19。AppImage 首次下载 EOF，单独补下后通过核验。
 - 中文说明已发布并回读，没有安装此版本。[结构化证据](2026-11-29-v1.2.19-release-evidence.json)。稍后合入的 PR #72 不属于本版本。
+
+
+## v1.2.20：恢复对话时避免重复压缩
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.20)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- 包含 PR #72：将普通对话用量绑定到模型、提示词和历史前缀并独立持久化；摘要调用及统计清理不再影响恢复时的用量依据。真实 Cursor UI/供应商仍未验收。
+- 来源 `72901805137e737cc751c610fff90f90bd048879`；发布提交 `08e3b16986f0111e5f72a90d084e08fce1f2347a`。主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46259955715) 与四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46260852156) 成功。
+- 下载全部 20 项资产并核对大小和 SHA-256；7 份签名、三个更新清单的版本、平台、标签 URL、签名及旧版包校验和均匹配。
+- 标签包含于 main，五个版本文件均为 1.2.20，没有安装下载包。普通调用输出预算的后续修复不在本版本中。
+- [结构化证据](2026-11-29-v1.2.20-release-evidence.json)。

@@ -48,7 +48,7 @@ Cursor 检查点恢复时可能重分配本地 message ID，因此指纹不包�
 - 新表覆盖更新、重新连接、不同会话、外键、非负计数和指纹长度；从迁移 13 升级保留旧会话且不虚构历史记录。
 - 原有“供应商拒绝后压缩”夹具把初始报告用量调整为低于阈值，保持测试进入拒绝恢复路径；不再依赖 FakeProvider 没有写统计而绕过预检。
 - 最终工作区：50 个 suite，746 通过、0 失败、14 忽略；compaction 27、prefix_stability 13、checkpoint_recovery 4 项通过。工作区 Clippy 全目标 `-D warnings`、格式及 diff 检查通过。
-- 代码提交 `38bcca024c2319d4682ef03565a143aa6efc30c6`；[结构化证据](2026-11-29-pr378-context-usage-evidence.json)。最终 head `5c53793aa828b3944a9a6c66fd6ad0d3e1fd14b7` 的分支/PR 跨平台 CI 全部通过，Codex 自动审查无发现；Sourcery 因配额跳过。[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`72901805137e737cc751c610fff90f90bd048879`），主线 CI 全部通过，自动发布待完成。
+- 代码提交 `38bcca024c2319d4682ef03565a143aa6efc30c6`；[结构化证据](2026-11-29-pr378-context-usage-evidence.json)。最终 head `5c53793aa828b3944a9a6c66fd6ad0d3e1fd14b7` 的分支/PR 跨平台 CI 全部通过，Codex 自动审查无发现；Sourcery 因配额跳过。[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`72901805137e737cc751c610fff90f90bd048879`），主线 CI 全部通过，v1.2.20 已发布并完成 20 项资产、7 份签名与三个更新清单核验。
 
 中间定向运行期间集成了已合并的 #70，其已编译的旧 Plan 工具名单与新运行时提示文件不一致，产生一项 `prefix_stability` 失败；该运行不作为最终证据。之后在固定集成基线上重新编译并执行完整工作区。
 

@@ -18,6 +18,14 @@ impl NormalizedProvider {
 }
 
 impl Provider for NormalizedProvider {
+    fn resolve_model<'a>(
+        &'a self,
+        model: crate::model::ModelSpec,
+        conversation_id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
+        self.inner.resolve_model(model, conversation_id)
+    }
+
     fn stream(
         &self,
         mut invocation: ModelInvocation,

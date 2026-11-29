@@ -188,6 +188,17 @@ impl RunEngine {
             };
         }
 
+        let mut resolved = prepared.clone();
+        resolved.model = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return (RunOutcome::Cancelled, None),
+            result = self.provider.resolve_model(resolved.model, prepared.conversation_id.as_str()) => match result {
+                Ok(model) => model,
+                Err(error) => return (RunOutcome::Failed(error.into()), None),
+            },
+        };
+        let prepared = &resolved;
+
         // A provider refusal for an over-limit prompt triggers one compaction
         // per run. A second refusal after compacting means the current input
         // itself does not fit, and compacting again would only destroy history.

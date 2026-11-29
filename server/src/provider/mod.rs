@@ -5,16 +5,20 @@ mod event;
 mod normalize;
 mod openai_chat;
 mod openai_responses;
+mod output_limit;
 mod recorder;
 mod request_template;
 mod router;
 
 use std::pin::Pin;
 
-use futures_util::Stream;
+use futures_util::{future::BoxFuture, Stream};
 use tokio_util::sync::CancellationToken;
 
-use crate::{model::ModelInvocation, Result};
+use crate::{
+    model::{ModelInvocation, ModelSpec},
+    Result,
+};
 
 pub use anthropic::AnthropicProvider;
 pub use event::*;
@@ -41,6 +45,16 @@ pub use router::{build as build_provider, ProviderRouter};
 pub type ProviderStream = Pin<Box<dyn Stream<Item = Result<ModelEvent>> + Send>>;
 
 pub trait Provider: Send + Sync {
+    /// Resolve configured/default options before the run estimates its input.
+    /// Providers with no routing configuration already receive a complete spec.
+    fn resolve_model<'a>(
+        &'a self,
+        model: ModelSpec,
+        _conversation_id: &'a str,
+    ) -> BoxFuture<'a, Result<ModelSpec>> {
+        Box::pin(async move { Ok(model) })
+    }
+
     fn stream(
         &self,
         invocation: ModelInvocation,
