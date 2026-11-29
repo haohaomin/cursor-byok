@@ -6,7 +6,7 @@
 
 ## 2026-11-29 个人维护 PR #73
 
-[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 已提交并推送：普通调用先解析默认/配置/JSON/插件元数据，再预留输出预算；保护摘要上限和配置失败/取消时的输入。760 项本地工作区回归、Clippy、格式检查通过；最终分支/PR CI 全部通过，已合入 main（`c581c5e`）；主线 CI/自动发布待完成，真实 Cursor/供应商未验收。[记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
+[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 已提交并推送：普通调用先解析默认/配置/JSON/插件元数据，再预留输出预算；保护摘要上限和配置失败/取消时的输入。760 项本地工作区回归、Clippy、格式检查通过；最终分支/PR CI 全部通过，已合入 main（`c581c5e`）；主线 CI 已通过，自动发包构建中，真实 Cursor/供应商未验收。[记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
 
 ## 2026-11-29 个人维护 PR #72
 

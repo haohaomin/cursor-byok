@@ -58,4 +58,4 @@ server/
 
 参考：[OpenAI 上下文说明](https://developers.openai.com/api/docs/guides/conversation-state?api-mode=responses)、[Claude 上下文说明](https://platform.claude.com/docs/en/build-with-claude/context-windows)。后者部分型号会接受输入加 max_tokens 超窗并限制实际生成，不能一概称为 HTTP 400。
 
-实现提交 `ed88b397391ee4ddfd0b69e7179b0c84d1c7c370`，随后只合入 v1.2.20 的五个版本文件。[本 fork PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 已合入 main（`c581c5e`）。最终 head `98ef985` 的分支 CI `46263991367` 与 PR CI `46263997147` 全部通过；Codex 对 `7deb627` 审查完成且无发现，此后仅改文档、代码完全相同。Sourcery 配额跳过。主线 CI `46265005341` 进行中，自动发布待完成。
+实现提交 `ed88b397391ee4ddfd0b69e7179b0c84d1c7c370`，随后只合入 v1.2.20 的五个版本文件。[本 fork PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 已合入 main（`c581c5e`）。最终 head `98ef985` 的分支 CI `46263991367` 与 PR CI `46263997147` 全部通过；Codex 对 `7deb627` 审查完成且无发现，此后仅改文档、代码完全相同。Sourcery 配额跳过。主线 CI `46265005341` 已通过，[自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/46265943420) 正在构建四个平台；尚未完成发布和资产核验。

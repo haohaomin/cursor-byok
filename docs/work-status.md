@@ -2,7 +2,7 @@
 
 更新：2026-11-29；v1.2.20 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 输出预算续修：**已复现普通模型调用未为输出保留空间，补齐默认值、JSON 覆盖和插件元数据的调用前解析；六组本地 HTTP/SSE、插件元数据及失败/取消边界通过，760 项工作区回归、Clippy 和格式检查通过。[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 最终分支/PR 跨平台 CI 全部通过，已合入 main（`c581c5e`）；主线 CI/自动发布待完成，真实 Cursor 或供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
+**2026-11-29 输出预算续修：**已复现普通模型调用未为输出保留空间，补齐默认值、JSON 覆盖和插件元数据的调用前解析；六组本地 HTTP/SSE、插件元数据及失败/取消边界通过，760 项工作区回归、Clippy 和格式检查通过。[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 最终分支/PR 跨平台 CI 全部通过，已合入 main（`c581c5e`）；主线 CI 已通过，自动发包构建中，真实 Cursor 或供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
 
 **2026-11-29 PR #378 用量续修：**已在真实 CallRecorder + 临时数据库中复现 Resume 和新用户 Start 误用摘要用量、重复压缩；改为持久化请求前缀指纹后复用，删除从调用统计猜测上下文的旧查询。两项基线失败已转绿；数据库升级、清理、模型切换、746 项工作区测试及 Clippy 通过，最终分支/PR CI 全部通过、Codex 审查无发现；[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`7290180`），主线 CI 已通过，v1.2.20 已发布并完成 20 项资产、7 份签名与三个更新清单核验，[记录](history/pull-requests/2026-11-29-pr378-context-usage.md)。
 
@@ -24,7 +24,7 @@
 
 **2026-11-13 进展：**#150/#417 的逐模型 Token 定价已通过 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39) 合入 `main`（合并提交 `e53e97e`）；原 #35 是合入已先落地的 #34 分支，未直接进入主线，已由 #39 在当前主线基线上重新集成。设置页按 `model_hash` 保存输入、输出、缓存读取和缓存写入单价；首页总计与按模型明细按覆盖价计算，未配置覆盖时使用全局价格。当前主线联合回归为 293 个服务端单测通过、0 失败、14 忽略，桌面检查、Clippy 和生产构建通过。插件模型暂使用全局价格，真实供应商和发布版本仍待验收，见 [定价验证记录](history/issues/2026-11-13-issue150-model-pricing.md)。
 
-**当前结论：**截至 2026-11-29，近期维护 PR #70–#73 均已合入 main。最新已核验公开版本为 v1.2.20，包含 Plan 编辑、压缩检查点发布和跨 Run 用量修复；PR #73 输出预算修复的主线 CI 与自动发布仍待完成。此前已发布功能见 [维护状态](maintenance-status.md) 和下方历史记录。真实 OAuth 账号、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收；Windows Cursor UI 的 CA 初始化与接管已通过。
+**当前结论：**截至 2026-11-29，近期维护 PR #70–#73 均已合入 main。最新已核验公开版本为 v1.2.20，包含 Plan 编辑、压缩检查点发布和跨 Run 用量修复；PR #73 输出预算修复的主线 CI 已通过，自动发包仍在构建。此前已发布功能见 [维护状态](maintenance-status.md) 和下方历史记录。真实 OAuth 账号、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收；Windows Cursor UI 的 CA 初始化与接管已通过。
 
 **2026-11-13 进展：**上游 PR #433 已按当前 Rust/Tauri 架构选择性重实现：非 Tab 的 Cursor host 请求进入本地路由，CONNECT 隧道保持原始 authority；硬编码云端 400/404 短路和 `custom-protocol` feature 未采用。定向代理测试、Clippy、桌面检查和工作区回归通过，真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。**
 
