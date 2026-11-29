@@ -4,11 +4,11 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
-## 2026-11-29 上游 PR #466 账号部分
+## 2026-11-29 上游 PR #466 账号与限流部分
 
-限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 已提交推送，最终 CI/审查进行中；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
+限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），主线 CI/自动发布待完成；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
 
-基于来源 head `1cfcf4a994f357f27426387344efc0c795dcc6dd` 选择性重实现：宿主启停独立于健康状态，无可用账号时拒绝调用，刷新中的停用不丢失轮换凭据。三项基线失败已转绿；768 项工作区、52 项插件专项、Clippy、前端和桌面构建通过。浏览器合成接口启停及管理入口已核验；[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 最终 CI/审查通过并已合入（`efa6ce2`），主线 CI 和自动发布待完成；Google 配额桶/限流时间解析和真实账号验收仍未完成。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
+基于来源 head `1cfcf4a994f357f27426387344efc0c795dcc6dd` 选择性重实现：宿主启停独立于健康状态，无可用账号时拒绝调用，刷新中的停用不丢失轮换凭据。三项基线失败已转绿；768 项工作区、52 项插件专项、Clippy、前端和桌面构建通过。浏览器合成接口启停及管理入口已核验；[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 已合入（`efa6ce2`）并随 v1.2.22 发布，跨平台 CI 及全部资产/签名/清单核验通过；Google 配额桶和真实账号验收仍未完成。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
 
 ## 2026-11-29 个人维护 PR #73
 
@@ -202,7 +202,7 @@
 | [#496](https://github.com/leookun/cursor-byok/pull/496) ALIAS MODELS: create model groups that fail over by priority | `fda59c5157a0` | 100 | 模型别名与故障转移共 100 文件；需数据库、会话粘性、失败重试语义专项设计。 |
 | [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 2026-11-29 隔离复现两个同名安装共享 staging：提交装错版本、取消删掉另一请求文件，2 项基线失败。不原样合入；需按当前 API 2 实现安装互斥、独占临时目录、Worker 替换和账号保留。[预审](history/pull-requests/2026-11-29-pr495-install-audit.md)。 |
 | [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | 本地管理 API；需默认关闭、凭据保护和授权边界验证，未合入。 |
-| [#494](https://github.com/leookun/cursor-byok/pull/494) LANGUAGE: add Russian (ru-RU) localization | `d44e5fe92451` | 9 | 俄语本地化；需迁移到本 fork 当前词条并检查占位符，未合入。 |
+| [#494](https://github.com/leookun/cursor-byok/pull/494) LANGUAGE: add Russian (ru-RU) localization | `d44e5fe92451` | 9 | 2026-11-29 复核：已由本 fork PR #18 合入（`b6936e8`），进入 v1.2.0；当前 514 个词条及占位符校验通过，不重复合入。已安装包系统语言验收仍待完成。[记录](history/pull-requests/2026-11-06-pr494-russian-locale.md)。 |
 | [#492](https://github.com/leookun/cursor-byok/pull/492) PLUGIN: Claude OAuth — complete subscription connection | `5fff04775a17` | 17 | Claude OAuth 插件及辅助网络日志隔离；需账号、刷新、worker 日志与原生 thinking 回放专项验证。 |
 
 ## 已完成与开发中
@@ -231,7 +231,7 @@
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | ✅ 已完成：Anthropic 拒绝不执行工具、不重试 | A（已完成，v1.0.5） | 原 PR 1；+78/-15；完整修复 7 个生产文件 | 原 PR 4✓；本地 270 测试✓ | 修复 `89d90c6`，已合入 main（分支末端 `6402ef7`） | 明确拒绝类型贯穿运行层和 Cursor 协议；请求 1 次、执行消息 0 条、客户端不可重试。详见 [修复记录](history/pull-requests/2026-09-30-pr423-fix-result.md)。 |
 | [#421](https://github.com/leookun/cursor-byok/pull/421) | ✅ 已完成：Responses 按输出项补全文本 | A（已完成，v1.0.6） | 原 PR 1；+79/-0 | 原 PR 4✓；组合 287 测试✓；CI 全✓ | 已合入个人 fork main（`e08cab5`） | 原 PR 的 3 个失败场景已补齐；真实 UI 验证通过，Skipped 独立修复一并发布。详见 [发布记录](history/releases.md#v106)。 |
 | [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | B | 12；+1211/-121 | 未见 | 无文本冲突 | 中：新外部服务及插件管理 UI；旧审查提出的端点、会话 ID、断言问题在当前 SHA 已有修正。 **下一步：**验证目录同步、Chat/Responses、限额、工具调用及原有插件 UI。 |
-| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入，主线 CI/自动发布待完成；不采用覆盖健康状态和提前选择冷却账号的原方案。**下一步：**Google 配额桶、限流时间解析及真实账号验收。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
+| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入。**下一步：**Google 配额桶及真实账号验收。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
 | [#420](https://github.com/leookun/cursor-byok/pull/420) | MCP schema 整数约束规范化 | B（本地已合入） | 原 PR：1；+182/-31 | 本轮服务端 387 测试及 Clippy 通过 | 已合入并推送 main（`e2f17e0`） | 已补齐原补丁的大整数精度缺陷；合并保留空 schema、properties 和 required 修复，新增组合回归。v1.1.0 已包含该合入，未新增真实 UI 验证；上游仍 OPEN、仓库已归档。见 [合并记录](history/pull-requests/2026-10-19-branch-integration.md)。 |
@@ -255,7 +255,7 @@
 | [#245](https://github.com/leookun/cursor-byok/pull/245) | 编排工具、Projects 与协议同步 | D | 26；+2872/-212 | 无 head 检查 | 不采用原补丁；旧冲突数不作现版依据 | 已审查：创建请求未发送、项目用户通信工具缺失、Proto 仅孤立声明；当前客户端已移除旧模式 6。现有 Task 与受控回归通过，现代项目编排仍未完成；[记录](history/issues/2026-11-27-issue244-orchestration-check.md)。 |
 | [#237](https://github.com/leookun/cursor-byok/pull/237) | 会话标题生成和持久化 | D（Rust 独立实现） | 原 PR：9；+331/-9 | 原 PR 未见；本地 563 项测试通过 | 不直接移植旧 Go 路径 | 补齐本地 NameTab 和早到元数据保存；新增 9 项回归，数据库升级和公共路由已验证，真实 Cursor UI 待验收。见[记录](history/pull-requests/2026-11-06-pr237-conversation-title.md)。 |
 | [#229](https://github.com/leookun/cursor-byok/pull/229) | 提示词结构标签注入防护 | D | 3；+166/-8 | 未见 | 冲突 2 | 安全意图值得保留，但补丁落在旧 Go prompt 编译器。 **下一步：**把攻击样例迁入当前提示词测试后评估，勿复活旧模块。 |
-| [#227](https://github.com/leookun/cursor-byok/pull/227) | Shell 前台超时和错误报告 | D | 5；+14/-10 | 未见 | 冲突 5 | 旧 Go forwarder/model/mitm 路径。 **下一步：**按当前工具运行时验证超时和错误传播。 |
+| [#227](https://github.com/leookun/cursor-byok/pull/227) | Shell 前台超时和错误报告 | D | 5；+14/-10 | 未见 | 冲突 5 | 2026-11-29 复核：上游已关闭未合并；当前 30 秒为转后台等待，具体错误已保留，56 项现有回归通过。不采用旧 Go 补丁及夹带的 90 秒 HTTP/禁用 HTTP2 改动；真实 UI 未验收。[记录](history/pull-requests/2026-11-29-pr227-shell-timeout.md)。 |
 | [#216](https://github.com/leookun/cursor-byok/pull/216) | 思考链、AOS、代理和 UI 综合增强 | D | 423；+61346/-14030 | 未见 | 冲突 109 | 极高：423 文件；上游作者已要求拆分，含旧构建、后端、前端与证书路径。 **下一步：**拒绝整体合入；按单一功能重做，不导入证书材料。 |
 | [#211](https://github.com/leookun/cursor-byok/pull/211)（草稿） | 保留 grep/ls 结果 | D（Rust 选择性实现） | 原 PR：2；+304/-3 | 原 PR 未见；本地服务端 503 项通过 | 不直接移植旧 Go 路径 | 当前正文与大小限制已有；补齐分页、计数和范围标签，旧 Ls 不移植。最新 head `d280adae51f69`，详见[复现与验证](history/pull-requests/2026-11-06-pr211-grep-result-context.md)。 |
 | [#210](https://github.com/leookun/cursor-byok/pull/210)（草稿） | 临时过载流式重试 | D | 7；+311/-16 | 未见 | 冲突 4 | 草稿，旧 Go provider/actor 路径；重试可能重复输出或执行。 **下一步：**如需功能，在当前 provider 层验证首字节前后重试语义。 |

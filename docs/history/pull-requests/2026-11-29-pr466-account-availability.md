@@ -61,7 +61,7 @@ apps/desktop/src/features/plugins/
 - Playwright 使用 localhost 前端和明确的合成账号接口：中文停用→关闭→重新进入管理→启用成功，PUT 布尔值与开关状态匹配，中英文 960×640 截图布局正常。模拟冷却账号同时保留停用和冷却标记。
 - `npm run tauri:build -- --debug --no-bundle` 通过（使用当前机器的 sqlx-macros strip 配置覆盖）；构建文件保留在共享 target，未安装。
 
-实现提交 `933f906c8d76d02530d62feffe8f2bf991c3d45d` 已推送至 `codex/plugin-account-availability`，并创建 [本 fork PR #75](https://github.com/haohaomin/cursor-byok/pull/75)。最终分支/PR CI 全部通过，Codex 审查 `933f906` 无发现，最终 head `eb7ba74` 仅增加文档。PR #75 已合入 main（`efa6ce2425c08ce465b7011ae3f21802c0e4933e`）；主线 CI 和自动发布待完成。
+实现提交 `933f906c8d76d02530d62feffe8f2bf991c3d45d` 已推送至 `codex/plugin-account-availability`，并创建 [本 fork PR #75](https://github.com/haohaomin/cursor-byok/pull/75)。最终分支/PR CI 通过，Codex 对实现提交审查无发现，其后仅补文档；已合入 main（`efa6ce2425c08ce465b7011ae3f21802c0e4933e`）。主线 CI 与 v1.2.22 发布成功，20 项资产、7 份签名及三个更新清单核验通过；[发布证据](../2026-11-29-v1.2.22-release-evidence.json)。
 
 测试计数、原始日志摘要和截图位置见 [结构化证据](2026-11-29-pr466-account-availability-evidence.json)。
 
