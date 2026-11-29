@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-11-29；最新公开版本为 v1.2.20，包含压缩检查点发布、Plan 编辑和跨 Run 用量修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-11-29；最新公开版本为 v1.2.21，包含压缩检查点发布、Plan 编辑、跨 Run 用量和输出预算修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -13,7 +13,7 @@
 | 项目 | 已完成 | 剩余 |
 | --- | --- | --- |
 | [本 fork #54](https://github.com/haohaomin/cursor-byok/issues/54) 二进制 BidiAppend 被拒绝 | 经 PR #59 合入，原 PR #55 已标记合并、Issue 已关闭；560 项回归及跨平台 CI 通过 | v1.2.8 已发布核验，真实 Cursor 复测待完成；见 [验证记录](history/pull-requests/2026-11-26-pr55-binary-append.md) |
-| #373 / 上游 PR #378 压缩恢复与预算 | 检查点发布及跨 Run 用量分别随 v1.2.18/v1.2.20 发布；输出预算修复已提交本 fork PR #73，本地 760 项回归通过 | #73 最终 CI/审查及合入发布待完成，真实 Cursor/供应商未验收；[预算记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md) |
+| #373 / 上游 PR #378 压缩恢复与预算 | 检查点发布及跨 Run 用量分别随 v1.2.18/v1.2.20 发布；输出预算修复已由本 fork PR #73 合入，本地 760 项回归及最终跨平台 CI 通过 | #73 主线 CI 和 v1.2.21 发布通过，全部资产/签名/更新清单核验完成，真实 Cursor/供应商未验收；[预算记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md) |
 | [本 fork PR #56](https://github.com/haohaomin/cursor-byok/pull/56) 自动压缩超时 | 经 PR #60 合入并随 v1.2.9 发布；629 项工作区测试、跨平台 CI 和发布资产核验通过 | 真实慢供应商/Cursor 长会话待验收；[记录](history/pull-requests/2026-11-27-pr56-compaction-timeout.md) |
 | [本 fork PR #61](https://github.com/haohaomin/cursor-byok/pull/61) 摘要输出截断 | 经 PR #62 合入 main，原 #61 已合并；635 项回归、最终跨平台 CI 与演示 UI 通过 | v1.2.10 已发布核验；真实 Cursor/原网关未验收；[记录](history/pull-requests/2026-11-27-pr61-compaction-output-cap.md) |
 | Cursor HTTP 大请求上限 | 经 PR #63 合入并随 v1.2.11 发布；压缩前后各限 64 MiB，保留无正文探针和流式传输；645 项回归、跨平台 CI 与发布核验通过 | 真实 Cursor 超限 UI 待验收；[记录](history/issues/2026-11-27-cursor-request-body-limit.md) |

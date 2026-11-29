@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/353",
+  "source_head": "1583059aa177dcf1ce15e674c0b8791bb288afd3",
+  "current_main": "c581c5e7b2644443e1c6cfb0b4059856825f913c",
+  "verification": "static threshold arithmetic replay from reviewed source; not execution of the original Rust patch or a real provider",
+  "preconditions": "Start; compactable history exists; known context window; no configured output cap in comparison",
+  "cases": [
+    {
+      "window": 32000,
+      "estimated_input": 31000,
+      "output_limit_for_comparison": null,
+      "original_default_reserve": 100000,
+      "original_trigger": false,
+      "current_input_budget": 28800,
+      "current_trigger": true
+    },
+    {
+      "window": 64000,
+      "estimated_input": 62000,
+      "output_limit_for_comparison": null,
+      "original_default_reserve": 100000,
+      "original_trigger": false,
+      "current_input_budget": 57600,
+      "current_trigger": true
+    },
+    {
+      "window": 100000,
+      "estimated_input": 99000,
+      "output_limit_for_comparison": null,
+      "original_default_reserve": 100000,
+      "original_trigger": false,
+      "current_input_budget": 90000,
+      "current_trigger": true
+    },
+    {
+      "window": 200000,
+      "estimated_input": 195000,
+      "output_limit_for_comparison": null,
+      "original_default_reserve": 100000,
+      "original_trigger": true,
+      "current_input_budget": 180000,
+      "current_trigger": true
+    },
+    {
+      "window": 1000000,
+      "estimated_input": 950000,
+      "output_limit_for_comparison": null,
+      "original_default_reserve": 100000,
+      "original_trigger": true,
+      "current_input_budget": 900000,
+      "current_trigger": true
+    }
+  ],
+  "original_patch_applies": false,
+  "original_patch_check": "error: apps/desktop/src/api.ts: No such file or directory\nerror: patch failed: apps/desktop/src/i18n/generated/catalog.json:92\nerror: apps/desktop/src/i18n/generated/catalog.json: patch does not apply\nerror: patch failed: apps/desktop/src/i18n/locales/en-US.json:60\nerror: apps/desktop/src/i18n/locales/en-US.json: patch does not apply\nerror: patch failed: apps/desktop/src/i18n/locales/zh-CN.json:60\nerror: apps/desktop/src/i18n/locales/zh-CN.json: patch does not apply\nerror: apps/desktop/src/pages/SettingsPage.module.scss: No such file or directory\nerror: apps/desktop/src/pages/SettingsPage.tsx: No such file or directory\nerror: patch failed: server/src/control/mod.rs:159\nerror: server/src/control/mod.rs: patch does not apply\nerror: patch failed: server/src/control/service.rs:22\nerror: server/src/control/service.rs: patch does not apply\nerror: patch failed: server/src/control/settings.rs:2\nerror: server/src/control/settings.rs: patch does not apply\nerror: patch failed: server/src/run/engine.rs:15\nerror: server/src/run/engine.rs: patch does not apply\nerror: patch failed: server/src/store/settings.rs:9\nerror: server/src/store/settings.rs: patch does not apply\n",
+  "decision": "do not adopt absolute 50k-150k reserve proposal; retain proportional reserve plus effective output budget",
+  "manual_reserve_setting_implemented": false,
+  "production_changes": false,
+  "real_cursor_ui": false,
+  "real_provider": false
+}

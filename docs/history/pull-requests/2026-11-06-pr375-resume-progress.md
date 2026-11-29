@@ -2,6 +2,12 @@
 
 > 来源：[leookun/cursor-byok#375](https://github.com/leookun/cursor-byok/pull/375)，固定 head `50620d9ac5f31b8d57c4e56a05e4f7bfe88c0df8`。本记录对应个人 fork 分支 `codex/issue375-resume-progress`，不是上游原补丁的直接合并。
 
+## 2026-11-29 状态复核
+
+本 fork [PR #20](https://github.com/haohaomin/cursor-byok/pull/20) 已于 2026-11-06 合入 main，合并提交 `66c7aeb5b3259329d927714e16c93c1672f6f1c5`，最早包含于 v1.2.0 标签。上游 head 仍为 `50620d9ac5f31b8d57c4e56a05e4f7bfe88c0df8`。当前 `compile/context.rs`、`compile/run.rs` 和 `compile/break_messages.rs` 仍保留恢复路径，本轮 760 项工作区回归包含 conversation_delivery、checkpoint_recovery 和 compaction 并通过。
+
+因此下方“尚未合入”仅为 11 月 6 日当时记录，不再是当前状态；无需重复移植。真实 Cursor/供应商验收和活跃 Bidi 内另一条 dispatcher 的边界保持不变。
+
 ## 结论
 
 已按当前 fork 的 Rust 架构选择性重实现，尚未合入 `main`。上游补丁使用已经退出的 `server/src/cursor/request/` 路径；当前实现落在 `server/src/cursor/compile/`，只保留 ResumeAction 的实际行为：请求上下文进入恢复请求；没有待处理工具轮次时追加隐藏的继续提示；有待处理工具轮次时先恢复工具，再调用模型。
