@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-29 上游 PR #378 补修
+
+自动压缩检查点原先只构建而未在模型继续前发布；新增立即失败回归复现，选择性修复及 4 项恢复回归通过。旧超时/摘录方案不重新采用；跨 Run 用量与普通模型输出预算另行复核，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
+
 ## 2026-11-28 个人维护 PR #69
 
 [PR #69](https://github.com/haohaomin/cursor-byok/pull/69) 补齐根项目 SendMessage、身份和消息步骤索引，保留重启、压缩及续跑后的呈现。PR #69 已合入 main（`c512727`）；最终提交 `78d3d5e` 的分支、PR 与主线 CI 全部通过，Codex 审查无发现。v1.2.17 已发布，20 项资产、7 份签名和三个更新清单实际下载核验通过。718 项工作区回归、Clippy 和格式检查通过；Sourcery 配额跳过。真实项目 UI/路由、SendToAgent 和 Agent Store 仍待完成。[记录](history/issues/2026-11-28-issue244-project-messages-check.md)。
@@ -219,7 +223,7 @@
 | [#447](https://github.com/leookun/cursor-byok/pull/447) | Agent 路由、模型别名与 CLI 启动器 | C | 19；+1120/-2 | 未见 | 冲突 1 | 高：19 文件多功能；与 fork 的控制路由冲突；上游作者不愿维护新 launcher 栈。 **下一步：**拆出 bidi/MCP/路由修复；逐项验证。CLI 优先评估官方 agent -e 入口。 |
 | [#437](https://github.com/leookun/cursor-byok/pull/437) | Antigravity 模型和额度管理大改 | C | 60；+2847/-1037 | 未见 | 冲突 1 | 高：60 文件，包含数据库 0010、账号/模型管理及非必要 release workflow 改写。 **下一步：**拆出功能和发版流程；用数据库副本测升级，保护 fork 的更新源与签名。 |
 | [#433](https://github.com/leookun/cursor-byok/pull/433) | 所有 Cursor 请求经本地代理 | C | 2；+72/-4（上游） | 上游无可用 checks | 选择性重实现 | 本 fork 只采用非 Tab Cursor 请求进入本地路由、CONNECT 不重写两项；明确舍弃硬编码 400/404 短路和 `custom-protocol` feature。4 项代理单元测试、Clippy、桌面检查和全工作区回归通过；真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。 |
-| [#378](https://github.com/leookun/cursor-byok/pull/378) | 自动压缩持久化和恢复 | C | 8；+1082/-58 | 未见 | 冲突 3 | 高：checkpoint 发布屏障、重试/恢复和超时共同改变；当前引擎及输出模块冲突。 **下一步：**移植到现有生命周期；验证压缩后立即失败、重启恢复、前缀稳定性。 |
+| [#378](https://github.com/leookun/cursor-byok/pull/378) | 自动压缩持久化和恢复 | C | 8；+1082/-58 | 未见 | 冲突 3 | 2026-11-29 已复现并选择性修复检查点未及时发布，恢复组 4 项通过；原超时/摘录方案不原样采用，用量依据及预算仍待复核。见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |
 | [#375](https://github.com/leookun/cursor-byok/pull/375) | ResumeAction 上下文与继续执行 | C | 5；+295/-18 | 未见 | 冲突 3 | 高：actor/请求编译路径已变化，涉及重复执行和无进展重试。 **下一步：**按现有 compile 模块移植；验证取消、重复 Resume、工具完成后的继续执行。 |
 | [#364](https://github.com/leookun/cursor-byok/pull/364) | 工具调用 ID 上限 64→256 | C（选择性重实现） | 1 个生产文件；新增 4 项回归 | 本 fork 本地全目标通过；[PR #19](https://github.com/haohaomin/cursor-byok/pull/19) CI 全平台通过 | 冲突 1 | 不采用全局 256；保留 provider 的 64 字节边界，长 ID 用完整 SHA-256 十六进制值稳定映射，避免截断碰撞。实现与测试见[记录](history/pull-requests/2026-11-06-pr364-tool-call-id.md)。 |
 | [#354](https://github.com/leookun/cursor-byok/pull/354) | 重复自动压缩与工具输出截断 | C | 6；+505/-77 | 未见 | 冲突 5 | 高：同时改自动压缩、事件 ID 和 provider 历史投影；与 #378 重叠并有多处冲突。 **下一步：**合并需求后统一设计；验证多轮压缩、完整结果持久化及历史前缀稳定。 |
