@@ -687,7 +687,14 @@ impl ConversationOutput {
                                 Ok(checkpoint) => {
                                     self.checkpoint.restore_goal(checkpoint.goal_state.clone());
                                     context_tokens = checkpoint_context_tokens(&checkpoint);
-                                    compaction_checkpoint = Some(checkpoint);
+                                    if self.context.compacting {
+                                        compaction_checkpoint = Some(checkpoint);
+                                    } else if let Err(error) =
+                                        self.checkpoint.publish(&self.handle, &checkpoint).await
+                                    {
+                                        state.barrier.complete(Err(error.to_string()));
+                                        return Err(error);
+                                    }
                                     state.barrier.complete(Ok(()));
                                 }
                                 Err(error) => {

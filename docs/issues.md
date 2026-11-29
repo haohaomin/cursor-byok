@@ -99,7 +99,7 @@
 | ◐（候选修复） | [#139](https://github.com/leookun/cursor-byok/issues/139) cursorplan模式可以直接改之前的计划 | C | 已复现并修复工具缺失、Plan 写入标记、路径限制及无客户端 checkpoint 时的模式丢失 | 10 项协议与 8 项路径单测通过，包含 252 个原生路径对照；全量与合入检查进行中，真实 Cursor UI/模型待验收。见[修复记录](history/issues/2026-11-28-issue139-plan-fix.md)。 |
 | ☐ | [#123](https://github.com/leookun/cursor-byok/issues/123) debug模式稳定性提升，如服务启动，日志追踪链路 | C | 需求待评估 | 拆分 Debug 的服务启动和日志追踪需求，先给可验证的验收场景。 |
 | ☐ | [#473](https://github.com/leookun/cursor-byok/issues/473) 内置读取文件工具不可用？ | D | 待补信息 | 主要证据为截图；补 Read 参数、返回结果及当前版本后复测。 |
-| ☐ | [#373](https://github.com/leookun/cursor-byok/issues/373) Compressed requests that encounter errors may not be able to continue | D | 受控服务端未复现；原 UI 待复测 | 手动压缩失败重试、自动压缩后错误及新运行层恢复均通过；2 项新增回归、相关 260 项通过。原截图没有错误正文；仅补测试记录，未改生产代码或标记已解决，见 [复查记录](history/issues/2026-10-27-issue373-check.md)。 |
+| ◐ | [#373](https://github.com/leookun/cursor-byok/issues/373) Compressed requests that encounter errors may not be able to continue | D | 已复现立即失败时检查点未发布；候选修复完成 | 2026-11-29 补齐自动压缩检查点发布时序，恢复组 4 项通过；工作区 719 项、Clippy 通过，真实 UI/供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |
 | ☐ | [#348](https://github.com/leookun/cursor-byok/issues/348) Official model did not record thought Effort and Fast | D | 待补信息 | 需补官方模型的 effort/fast 选择值与调用记录，判断是统计还是路由问题。 |
 | ☐ | [#296](https://github.com/leookun/cursor-byok/issues/296) 可能看不到历史的编辑 | D | 待补信息 | 仅截图提示编辑历史不可见；需补具体编辑工具和重放步骤。 |
 | ☐ | [#126](https://github.com/leookun/cursor-byok/issues/126) 空壳mcp调用或者不积极调用 | D | 待补信息 | 正文为空；补 MCP 列表、工具声明及实际调用日志。 |
