@@ -38,5 +38,7 @@
       "sha256": "f496612976759e5134cb09dfca69d13f875958aba06bb599dbad4c28d851bf3f"
     }
   ],
-  "fork_base": "5458edddb73d22720450b11b1b367a8965d61840"
+  "fork_base": "5458edddb73d22720450b11b1b367a8965d61840",
+  "reproduction": "../reproductions/pr495-install-race",
+  "preserved_source_sha256": "b8d418b5a3d7a2711b89a8beb4ed5827c4d4c6fe9661beafd9118e93bb9a124f"
 }

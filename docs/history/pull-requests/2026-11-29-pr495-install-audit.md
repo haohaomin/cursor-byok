@@ -10,4 +10,4 @@
 
 现有 main/正式安装未修改；本次只保存预审和失败基线。
 
-[结构化证据](2026-11-29-pr495-install-audit-evidence.json)。复现代码和日志在 `/tmp/cursor-byok-pr495-audit`，不会安装或替换正式插件。
+[结构化证据](2026-11-29-pr495-install-audit-evidence.json)。[隔离复现代码](../reproductions/pr495-install-race/README.md) 已随记录保存；原始日志在 `/tmp/cursor-byok-pr495-audit`，不会安装或替换正式插件。
