@@ -2,7 +2,9 @@
 
 更新：2026-11-29；v1.2.21 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 上游 PR #466 账号部分：**复现并修复无可用账号时误选失效/冷却账号；加入持久化启停、调用前后检查和全停用后的管理入口。768 项工作区回归、52 项插件专项、Clippy、前端检查与桌面构建通过，浏览器合成账号启停流程已验证。[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 已提交推送，最终 CI/审查进行中，尚未合入或发布；Google 配额桶、限流时间解析和真实 OAuth 账号验收仍待完成，见 [记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
+**2026-11-29 上游 PR #466 限流续修：**已复现 RetryInfo/复合时长误用 60 秒，以及 HTTP 429 仍立即请求三个端点；修复后 26 项 Google 插件测试、52 项宿主插件测试、Clippy 与格式检查通过。当前独立分支待提交审查；五小时/每周配额桶及真实 OAuth 账号未验收，见 [记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。
+
+**2026-11-29 上游 PR #466 账号部分：**复现并修复无可用账号时误选失效/冷却账号；加入持久化启停、调用前后检查和全停用后的管理入口。768 项工作区回归、52 项插件专项、Clippy、前端检查与桌面构建通过，浏览器合成账号启停流程已验证。[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 最终 CI/审查通过并已合入（`efa6ce2`），主线 CI 和自动发布待完成；Google 配额桶、限流时间解析和真实 OAuth 账号验收仍待完成，见 [记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
 
 **2026-11-29 输出预算续修：**已复现普通模型调用未为输出保留空间，补齐默认值、JSON 覆盖和插件元数据的调用前解析；六组本地 HTTP/SSE、插件元数据及失败/取消边界通过，760 项工作区回归、Clippy 和格式检查通过。[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 最终分支/PR 跨平台 CI 全部通过，已合入 main（`c581c5e`）；主线 CI 和 v1.2.21 发布通过，全部资产/签名/更新清单核验完成，真实 Cursor 或供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
 

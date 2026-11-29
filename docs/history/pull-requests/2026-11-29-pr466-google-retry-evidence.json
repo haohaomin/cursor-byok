@@ -1,0 +1,57 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/466",
+  "source_head": "1cfcf4a994f357f27426387344efc0c795dcc6dd",
+  "implementation_commit": "a1cfeca",
+  "integration_head": "cd94e54a3feca22118232e78e75a6338002c03a4",
+  "baseline_duration": {
+    "passed": 0,
+    "failed": 4
+  },
+  "baseline_http_429": {
+    "passed": 0,
+    "failed": 1,
+    "expected_requests": 1,
+    "actual_requests": 3
+  },
+  "google_plugin": {
+    "passed": 26,
+    "failed": 0
+  },
+  "host_plugin_with_deno": {
+    "passed": 52,
+    "failed": 0,
+    "ignored": 0
+  },
+  "clippy": "passed",
+  "plugin_version": "0.1.11",
+  "status": "locally validated; pending PR",
+  "not_verified": [
+    "Google live quota",
+    "real OAuth account or Cursor inference",
+    "5-hour/weekly quota summary API"
+  ],
+  "protocol_source": "https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto",
+  "logs": [
+    {
+      "path": "/tmp/pr466-quota-retry-baseline.log",
+      "sha256": "e9cff3802a96e62f7bcfe80c8cbdbf79236c8fa4157b44d17b040c0c611f8bac"
+    },
+    {
+      "path": "/tmp/pr466-google-http-baseline.log",
+      "sha256": "ed9c4f4931d67c609042d26df28f8ef5b041d3982a41d3cf79fb3cd22268ffcb"
+    },
+    {
+      "path": "/tmp/pr466-google-plugin-tests.log",
+      "sha256": "353860aa27a77e0cba2e32e90a51bb439feec555018eae85d4359af0edb4d3ee"
+    },
+    {
+      "path": "/tmp/pr466-google-host-tests.log",
+      "sha256": "735013cba980b0ca7beec1cf278cd8da303fab4826caf0b0e9eb5d076f31ea21"
+    },
+    {
+      "path": "/tmp/pr466-google-clippy.log",
+      "sha256": "54220cb831014577288e180236efb1423100fcf30237f7f1b48cdb47c9f5c137"
+    }
+  ]
+}
