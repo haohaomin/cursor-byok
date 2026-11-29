@@ -195,6 +195,18 @@ const PLUGINS: &[(&str, &[(&str, &str)])] = &[
     ("antigravity-auth", ANTIGRAVITY_AUTH),
 ];
 
+pub(super) fn is_reserved_plugin(id: &str) -> bool {
+    PLUGINS.iter().any(|(directory, files)| {
+        *directory == id
+            || files
+                .iter()
+                .find(|(name, _)| *name == "plugin.json")
+                .and_then(|(_, text)| serde_json::from_str::<serde_json::Value>(text).ok())
+                .and_then(|manifest| manifest["id"].as_str().map(str::to_owned))
+                .is_some_and(|builtin_id| builtin_id == id)
+    })
+}
+
 /// 把内置插件预装到 installed 目录。manifest 的 version 是缓存键:
 /// 版本一致时零写盘;版本变化时整目录同步并清理旧版本残留文件。
 pub(super) fn install(installed: &Path) -> Result<()> {

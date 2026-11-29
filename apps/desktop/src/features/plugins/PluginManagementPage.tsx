@@ -13,10 +13,13 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import styles from "./PluginManagementPage.module.scss";
+import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
+  useI18n();
   const { pluginRuntime, plugins, error } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const [resetting, setResetting] = useState(false);
   const message = useMessage();
   const [progressOpen, setProgressOpen] = useState(false);
@@ -81,7 +84,8 @@ export function PluginManagementPage() {
 
   return <>
     <PageActions>
-      <Button disabled={resetting || starting || pluginRuntime === null} onClick={() => setResetOpen(true)}>
+      <PluginInstallAction disabled={resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} />
+      <Button disabled={installing || resetting || starting || pluginRuntime === null} onClick={() => setResetOpen(true)}>
         {t("恢复未初始化状态")}
       </Button>
     </PageActions>

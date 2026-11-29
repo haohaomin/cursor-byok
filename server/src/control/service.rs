@@ -165,6 +165,14 @@ impl ControlService {
         &self.cursor_harness
     }
 
+    pub async fn install_plugin(
+        &self,
+        path: std::path::PathBuf,
+        replacement_id: Option<String>,
+    ) -> Result<crate::plugin::InstallPluginResponse> {
+        self.plugins.install_plugin(path, replacement_id).await
+    }
+
     pub async fn plugins(&self) -> Vec<PluginDescriptor> {
         self.plugins.plugins().await
     }

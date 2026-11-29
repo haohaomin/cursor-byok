@@ -15,6 +15,24 @@ use crate::{
 
 use super::ControlService;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct InstallPluginInput {
+    path: std::path::PathBuf,
+    replace_plugin_id: Option<String>,
+}
+
+pub async fn install(
+    State(service): State<ControlService>,
+    Json(input): Json<InstallPluginInput>,
+) -> Result<Json<crate::plugin::InstallPluginResponse>> {
+    Ok(Json(
+        service
+            .install_plugin(input.path, input.replace_plugin_id)
+            .await?,
+    ))
+}
+
 pub async fn list(State(service): State<ControlService>) -> Result<Json<Vec<PluginDescriptor>>> {
     Ok(Json(service.plugins().await))
 }

@@ -76,6 +76,23 @@ impl PluginCatalog {
         self.definition_loader.prepare()
     }
 
+    pub(super) async fn install_user_plugin(
+        &self,
+        source: &Path,
+        executable: &Path,
+        replace: Option<&str>,
+    ) -> Result<super::user_install::PrepareOutcome> {
+        super::user_install::prepare(
+            self.roots.last().expect("installed plugin root"),
+            &self.definition_loader,
+            &self.app_version,
+            source,
+            executable,
+            replace,
+        )
+        .await
+    }
+
     pub(crate) fn loader(&self) -> &PluginDefinitionLoader {
         &self.definition_loader
     }
@@ -171,7 +188,7 @@ fn require_app_version(manifest: &PluginManifest, app_version: &str) -> Result<(
     )))
 }
 
-async fn load_plugin(
+pub(super) async fn load_plugin(
     directory: &Path,
     loader: &PluginDefinitionLoader,
     executable: &Path,

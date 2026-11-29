@@ -43,6 +43,23 @@ struct DesktopRuntime {
 }
 
 #[tauri::command]
+fn pick_plugin_directory(
+    window: WebviewWindow,
+    title: String,
+) -> std::result::Result<Option<String>, String> {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .set_parent(&window)
+        .pick_folder()
+        .map(|path| {
+            path.into_os_string()
+                .into_string()
+                .map_err(|_| "selected directory is not valid UTF-8".to_string())
+        })
+        .transpose()
+}
+
+#[tauri::command]
 fn open_terminal_with_command(command: String) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     {
@@ -197,6 +214,7 @@ pub fn run() -> ExitCode {
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            pick_plugin_directory,
             open_terminal_with_command,
             crate::update::check_portable_update,
             crate::update::install_portable_update,

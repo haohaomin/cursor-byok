@@ -35,6 +35,8 @@ mod reset;
 
 #[cfg(test)]
 mod availability_tests;
+mod install;
+pub use install::InstallPluginResponse;
 
 const OAUTH_SLOW_DOWN_STEP_MS: i64 = 5_000;
 const MAX_IMPORT_DRAFTS: usize = 256;
