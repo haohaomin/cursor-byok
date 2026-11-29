@@ -1,0 +1,72 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/466",
+  "source_head": "1cfcf4a994f357f27426387344efc0c795dcc6dd",
+  "implementation_commit": "a1cfeca",
+  "integration_head": "cd94e54a3feca22118232e78e75a6338002c03a4",
+  "baseline_duration": {
+    "passed": 0,
+    "failed": 4
+  },
+  "baseline_http_429": {
+    "passed": 0,
+    "failed": 1,
+    "expected_requests": 1,
+    "actual_requests": 3
+  },
+  "google_plugin": {
+    "passed": 26,
+    "failed": 0
+  },
+  "host_plugin_with_deno": {
+    "passed": 53,
+    "failed": 0,
+    "ignored": 0
+  },
+  "clippy": "passed",
+  "plugin_version": "0.1.11",
+  "status": "pushed; final CI and review pending; not merged or released",
+  "not_verified": [
+    "Google live quota",
+    "real OAuth account or Cursor inference",
+    "5-hour/weekly quota summary API"
+  ],
+  "protocol_source": "https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto",
+  "logs": [
+    {
+      "path": "/tmp/pr466-quota-retry-baseline.log",
+      "sha256": "e9cff3802a96e62f7bcfe80c8cbdbf79236c8fa4157b44d17b040c0c611f8bac"
+    },
+    {
+      "path": "/tmp/pr466-google-http-baseline.log",
+      "sha256": "ed9c4f4931d67c609042d26df28f8ef5b041d3982a41d3cf79fb3cd22268ffcb"
+    },
+    {
+      "path": "/tmp/pr466-google-plugin-tests.log",
+      "sha256": "b500557d9fee657be6cbe6a87452f329893fb96a5cfa05a66638cc8e23effbda"
+    },
+    {
+      "path": "/tmp/pr466-google-host-tests.log",
+      "sha256": "b634f43f6546d73319c7e9583c989a41720f6378f08308f85d721e45e3272435"
+    },
+    {
+      "path": "/tmp/pr466-google-clippy.log",
+      "sha256": "79e3c44f3851d73a02f94ba0e55cdaf9c2e773195fa0a4d2a9fec0ba1e56cb23"
+    },
+    {
+      "path": "/tmp/pr466-google-bundle-baseline.log",
+      "sha256": "93a97d140cfb5c8e9d7229f30cd3f7b80aec0c8185ffdc8edc2dd59c5e1c853f"
+    }
+  ],
+  "punctuation_fix_commit": "86f6a69",
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/76",
+  "bundle_regression": {
+    "baseline": "fresh embedded install loaded only 2 of 3 plugins; Google module graph failed without quota_retry.ts",
+    "fix": "embed quota_retry.ts in ANTIGRAVITY_AUTH",
+    "verified": [
+      "fresh install loads all three plugins without source tree",
+      "upgrade restores new module and loads all three plugins"
+    ],
+    "review_thread": "PRRT_kwDOUon1cc69O9ad"
+  }
+}
