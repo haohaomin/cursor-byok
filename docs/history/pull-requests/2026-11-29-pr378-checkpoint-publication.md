@@ -4,7 +4,7 @@
 
 来源：[上游 PR #378](https://github.com/leookun/cursor-byok/pull/378)，固定 head `1b29c79f1baac8295141f7e96e429b803980d2a1`，查询仍 OPEN，无 reviews/comments/checks。原补丁基于旧 `cursor/session.rs` 架构，不能直接应用。工作分支为 `codex/compaction-checkpoint-publish`。
 
-修复提交：`83b0e6a`；已推送并创建 [fork PR #71](https://github.com/haohaomin/cursor-byok/pull/71)，尚未合并或发布，CI 待完成。
+修复提交：`83b0e6a`；[fork PR #71](https://github.com/haohaomin/cursor-byok/pull/71) 已合入 main（`ec4520f9b9e633a33e376161a715491f189b3fb3`）。最终 head `5b818dc` 的分支/PR CI 四平台均通过；Codex 对代码提交 `83b0e6a` 无发现，其后的提交只有文档。主线 CI / 自动发布进行中，不能记为发布成功。
 
 ## 复现与修复
 
