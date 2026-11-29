@@ -466,7 +466,10 @@ mod tests {
             .unwrap();
 
             assert_eq!(checksum_after, checksum_before);
-            assert_eq!(versions, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+            assert_eq!(
+                versions,
+                vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+            );
             assert_eq!(checkpoint_table_exists, 1);
             assert_eq!(argument_error_column_exists, 1);
             assert_eq!(strip_images_column_exists, 1);
@@ -479,6 +482,51 @@ mod tests {
         assert_eq!(
             sidecar_path(database, "-wal"),
             PathBuf::from(r"C:\Users\Test User\cursor-byok.db-wal")
+        );
+    }
+
+    #[tokio::test]
+    async fn context_usage_migration_preserves_existing_conversations_without_inventing_anchors() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let previous = Migrator {
+            migrations: Cow::Owned(
+                ALL_MIGRATIONS
+                    .iter()
+                    .filter(|migration| migration.version <= 13)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        };
+        previous.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO conversations (conversation_id, updated_at_ms) VALUES ('existing', 123)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run(&pool, Path::new("context-usage-upgrade.db"))
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT updated_at_ms FROM conversations WHERE conversation_id = 'existing'"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            123
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM conversation_context_usage")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
         );
     }
 

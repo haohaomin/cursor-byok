@@ -1,6 +1,7 @@
 //! Exposes the local persistence interface.
 mod cas;
 mod checkpoints;
+mod context_usage;
 mod conversation_metadata;
 mod conversations;
 mod cursor_checkpoints;
@@ -23,7 +24,7 @@ pub use cas::*;
 pub use conversation_metadata::ConversationMetadata;
 pub(crate) use cursor_checkpoints::CursorCheckpointUpdate;
 pub(crate) use cursor_traces::BufferedCursorTraceChunk;
-pub(crate) use llm_calls::{BufferedLlmChunk, ContextUsageAnchor};
+pub(crate) use llm_calls::BufferedLlmChunk;
 pub use runs::*;
 pub use settings::*;
 pub(crate) use sqlite::now_ms;

@@ -4,9 +4,13 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-29 个人维护 PR #70
+
+[PR #70](https://github.com/haohaomin/cursor-byok/pull/70) 已合入 main（`e49afaf`）：Plan 模式编辑已有计划，写入模式标记与客户端路径校验，补齐大小写 file URI 的拒绝边界。740 项本地工作区、Clippy、最终分支/PR/主线 CI 通过；自动发布进行中，真实 UI/审批待验收。[记录](history/issues/2026-11-28-issue139-plan-fix.md)。
+
 ## 2026-11-29 上游 PR #378 补修
 
-自动压缩检查点原先只构建而未在模型继续前发布；新增立即失败回归复现，选择性修复及 4 项恢复回归通过。旧超时/摘录方案不重新采用；跨 Run 用量与普通模型输出预算另行复核，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
+自动压缩检查点原先只构建而未在模型继续前发布；新增立即失败回归复现，选择性修复及 4 项恢复回归通过。PR #71 已合并并随 v1.2.18 发布核验；旧超时/摘录方案不重新采用。跨 Run 用量已独立复现并补修，[用量记录](history/pull-requests/2026-11-29-pr378-context-usage.md)；普通模型输出预算另行复核，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
 
 ## 2026-11-28 个人维护 PR #69
 

@@ -202,7 +202,8 @@ async fn check_post_compaction_failure(partial_progress: bool) {
         .await
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
-    provider.push(text_response(&"h".repeat(2_000), 100_000, 20));
+    // Keep preflight below budget: this test exercises provider-refusal recovery.
+    provider.push(text_response(&"h".repeat(2_000), 500, 20));
     provider.push_error(cursor_server::Error::Provider(
         "context_length_exceeded".into(),
     ));

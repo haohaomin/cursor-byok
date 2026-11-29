@@ -8,11 +8,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::{
-        CanonicalMessage, MessageContent, Origin, PreparedRun, Role, RunAction, ToolRoundAssistant,
-        ToolRoundId, Usage,
+        context_usage_digest, CanonicalMessage, ContextUsageAnchor, MessageContent, Origin,
+        PreparedRun, Role, RunAction, ToolRoundAssistant, ToolRoundId, Usage,
     },
     provider::Provider,
-    store::{ContextUsageAnchor, RunStatus, Store},
+    store::{RunStatus, Store},
 };
 
 use super::{
@@ -111,7 +111,7 @@ impl RunEngine {
         let mut usage = None;
         let mut context_usage_anchor = match self
             .store
-            .latest_context_usage(prepared.conversation_id.as_str())
+            .context_usage(prepared.conversation_id.as_str())
             .await
         {
             Ok(anchor) => anchor,
@@ -243,6 +243,11 @@ impl RunEngine {
                 checkpoint_id = checkpoint.0,
                 "starting model call"
             );
+            let mut request_digest =
+                match context_usage_digest(&prepared.prompt, &prepared.model, &history) {
+                    Ok(digest) => digest,
+                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
+                };
             let mut history = history;
             if let Err(error) = hydrate_tool_images(&self.store, &mut history).await {
                 return (RunOutcome::Failed(error.into()), usage);
@@ -336,21 +341,23 @@ impl RunEngine {
                             match interrupted {
                                 Ok(cycle) => {
                                     if let Some(cycle_usage) = cycle.usage {
-                                        update_context_usage_anchor(
-                                            &mut context_usage_anchor,
-                                            cycle_usage,
-                                            anchored_messages,
-                                        );
+                                        if let Err(error) = update_context_usage_anchor(
+                                            &self.store, prepared, &mut context_usage_anchor,
+                                            cycle_usage, anchored_messages, request_digest,
+                                        ).await {
+                                            return (RunOutcome::Failed(error.into()), usage);
+                                        }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
                                 }
                                 Err(failure) => {
                                     if let Some(cycle_usage) = failure.usage {
-                                        update_context_usage_anchor(
-                                            &mut context_usage_anchor,
-                                            cycle_usage,
-                                            anchored_messages,
-                                        );
+                                        if let Err(error) = update_context_usage_anchor(
+                                            &self.store, prepared, &mut context_usage_anchor,
+                                            cycle_usage, anchored_messages, request_digest,
+                                        ).await {
+                                            return (RunOutcome::Failed(error.into()), usage);
+                                        }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
                                 }
@@ -393,11 +400,18 @@ impl RunEngine {
                     Ok(cycle) => break 'attempt cycle,
                     Err(cycle_failure) => {
                         if let Some(cycle_usage) = cycle_failure.usage {
-                            update_context_usage_anchor(
+                            if let Err(error) = update_context_usage_anchor(
+                                &self.store,
+                                prepared,
                                 &mut context_usage_anchor,
                                 cycle_usage,
                                 anchored_messages,
-                            );
+                                request_digest,
+                            )
+                            .await
+                            {
+                                return (RunOutcome::Failed(error.into()), usage);
+                            }
                             accumulate_usage(&mut usage, cycle_usage);
                         }
                         let previous_checkpoint = checkpoint;
@@ -422,6 +436,14 @@ impl RunEngine {
                                 };
                             let mut history = match crate::model::project_messages(&messages) {
                                 Ok(history) => history,
+                                Err(error) => return (RunOutcome::Failed(error.into()), usage),
+                            };
+                            request_digest = match context_usage_digest(
+                                &prepared.prompt,
+                                &prepared.model,
+                                &history,
+                            ) {
+                                Ok(digest) => digest,
                                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
                             };
                             if let Err(error) = hydrate_tool_images(&self.store, &mut history).await
@@ -586,11 +608,18 @@ impl RunEngine {
                 }
             };
             if let Some(cycle_usage) = cycle.usage {
-                update_context_usage_anchor(
+                if let Err(error) = update_context_usage_anchor(
+                    &self.store,
+                    prepared,
                     &mut context_usage_anchor,
                     cycle_usage,
                     anchored_messages,
-                );
+                    request_digest,
+                )
+                .await
+                {
+                    return (RunOutcome::Failed(error.into()), usage);
+                }
                 accumulate_usage(&mut usage, cycle_usage);
             }
 
@@ -862,17 +891,30 @@ fn context_usage_snapshot(tokens: u64) -> Usage {
     }
 }
 
-fn update_context_usage_anchor(
+async fn update_context_usage_anchor(
+    store: &Store,
+    prepared: &PreparedRun,
     anchor: &mut Option<ContextUsageAnchor>,
     usage: Usage,
     message_count: usize,
-) {
+    request_digest: [u8; 32],
+) -> crate::Result<()> {
+    // Summary calls measure the discarded transcript, not the new conversation.
+    if prepared.action == RunAction::Compact {
+        return Ok(());
+    }
     if let Some(context_input_tokens) = usage.context_input_tokens {
-        *anchor = Some(ContextUsageAnchor {
+        let measured = ContextUsageAnchor {
             context_input_tokens,
             message_count,
-        });
+            request_digest,
+        };
+        store
+            .save_context_usage(prepared.conversation_id.as_str(), measured)
+            .await?;
+        *anchor = Some(measured);
     }
+    Ok(())
 }
 
 fn accumulate_usage(total: &mut Option<Usage>, usage: Usage) {

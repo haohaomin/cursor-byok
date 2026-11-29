@@ -104,6 +104,7 @@
 
 ## PR 调查与验收
 
+- [2026-11-29：PR #378 压缩恢复旧用量修复](pull-requests/2026-11-29-pr378-context-usage.md)
 - [2026-11-29 · PR #378 / Issue #373：自动压缩检查点发布时序](pull-requests/2026-11-29-pr378-checkpoint-publication.md)
 
 - [2026-11-24 · PR #493：HTTP/2 转发与上传取消](pull-requests/2026-11-24-pr493-http2-relay.md)

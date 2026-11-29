@@ -4,7 +4,7 @@
 
 来源：[上游 PR #378](https://github.com/leookun/cursor-byok/pull/378)，固定 head `1b29c79f1baac8295141f7e96e429b803980d2a1`，查询仍 OPEN，无 reviews/comments/checks。原补丁基于旧 `cursor/session.rs` 架构，不能直接应用。工作分支为 `codex/compaction-checkpoint-publish`。
 
-修复提交：`83b0e6a`；[fork PR #71](https://github.com/haohaomin/cursor-byok/pull/71) 已合入 main（`ec4520f9b9e633a33e376161a715491f189b3fb3`）。最终 head `5b818dc` 的分支/PR CI 四平台均通过；Codex 对代码提交 `83b0e6a` 无发现，其后的提交只有文档。主线 CI / 自动发布进行中，不能记为发布成功。
+修复提交：`83b0e6a`；[fork PR #71](https://github.com/haohaomin/cursor-byok/pull/71) 已合入 main（`ec4520f9b9e633a33e376161a715491f189b3fb3`）。最终 head `5b818dc` 的分支/PR CI 四平台均通过；Codex 对代码提交 `83b0e6a` 无发现，其后的提交只有文档。主线 CI 和自动发布均通过；v1.2.18 已发布，20 个资产、7 份签名和三个更新清单已实际下载核验，见 [发布记录](../releases.md)。
 
 ## 复现与修复
 
@@ -57,3 +57,5 @@ server/
 - 工作区全部目标 Clippy `-D warnings`、`cargo fmt --all -- --check` 和 `git diff --check` 通过。Rust 命令沿用本机 SQLx 参数 `--config 'profile.dev.package.sqlx-macros.strip="none"'` 和共享 target，未改发布配置。
 
 这些是 FakeProvider、Cursor 协议和临时 SQLite 验证；新的运行层实例仍使用同一临时数据库，不是操作系统进程重启测试。未进行真实 Cursor UI 或真实供应商验收；未运行 20 分钟任务，未修改正式 Cursor 安装。
+
+跨 Run 用量问题已在后续独立复现并修复，见 [用量记录](2026-11-29-pr378-context-usage.md)；该后续修复不包含于 v1.2.18。
