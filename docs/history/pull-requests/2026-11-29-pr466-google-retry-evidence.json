@@ -25,7 +25,7 @@
   },
   "clippy": "passed",
   "plugin_version": "0.1.11",
-  "status": "locally validated; pending PR",
+  "status": "pushed; final CI and review pending; not merged or released",
   "not_verified": [
     "Google live quota",
     "real OAuth account or Cursor inference",
@@ -43,15 +43,17 @@
     },
     {
       "path": "/tmp/pr466-google-plugin-tests.log",
-      "sha256": "353860aa27a77e0cba2e32e90a51bb439feec555018eae85d4359af0edb4d3ee"
+      "sha256": "b500557d9fee657be6cbe6a87452f329893fb96a5cfa05a66638cc8e23effbda"
     },
     {
       "path": "/tmp/pr466-google-host-tests.log",
-      "sha256": "735013cba980b0ca7beec1cf278cd8da303fab4826caf0b0e9eb5d076f31ea21"
+      "sha256": "288ff15ac5b19ba6a071abc3db0ec25b27f3703d845a127bd0cf10909b8ce025"
     },
     {
       "path": "/tmp/pr466-google-clippy.log",
       "sha256": "54220cb831014577288e180236efb1423100fcf30237f7f1b48cdb47c9f5c137"
     }
-  ]
+  ],
+  "punctuation_fix_commit": "86f6a69",
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/76"
 }

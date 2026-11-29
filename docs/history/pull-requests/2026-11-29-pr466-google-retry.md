@@ -31,9 +31,11 @@ HTTP 429 和包含配额错误的 503 不再继续端点循环；401/403 交由�
 
 ## 验证与边界
 
-- Google 插件类型检查通过，26 项 Deno 测试通过。
+- Google 插件类型检查通过，26 项 Deno 测试通过。最后复核补齐句末标点回归，修正带句号的时长被忽略；补修后 26 项 Deno 与 52 项宿主测试再次通过。
 - 测试包含 429 RetryInfo、带配额信息的 503、400、401 和普通临时 503 的下一端点成功对照。
 - 合入账号启停主线后，宿主插件测试含 Deno Worker：52 passed / 0 failed / 0 ignored；工作区全目标 Clippy、格式与 diff 检查通过。本续修没有把上一轮 768 项工作区测试重复记为新的完整测试。
-- 实现提交 `a1cfeca`，并已整合账号启停主线，当前独立分支 `codex/google-quota-retry-delay` 待推送审查，尚未合入或发布。
+- 实现提交 `a1cfeca`，并已整合账号启停主线，独立分支 `codex/google-quota-retry-delay` 已推送并创建 [PR #76](https://github.com/haohaomin/cursor-byok/pull/76)；最终 CI/审查进行中，尚未合入或发布。
 - 未连接 Google OAuth 真实账号；未宣称后台自动恢复、模型实际生成或客户端 UI 验收。
 - #466 的 5 小时/每周配额桶仍待单独核对和实现，整个上游 PR 尚未完成。
+
+[结构化证据](2026-11-29-pr466-google-retry-evidence.json)。

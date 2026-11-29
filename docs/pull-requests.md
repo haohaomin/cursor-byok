@@ -6,7 +6,7 @@
 
 ## 2026-11-29 上游 PR #466 账号部分
 
-限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、52 项宿主插件测试、Clippy 通过，独立分支待提交审查；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
+限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、52 项宿主插件测试、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 已提交推送，最终 CI/审查进行中；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
 
 基于来源 head `1cfcf4a994f357f27426387344efc0c795dcc6dd` 选择性重实现：宿主启停独立于健康状态，无可用账号时拒绝调用，刷新中的停用不丢失轮换凭据。三项基线失败已转绿；768 项工作区、52 项插件专项、Clippy、前端和桌面构建通过。浏览器合成接口启停及管理入口已核验；[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 最终 CI/审查通过并已合入（`efa6ce2`），主线 CI 和自动发布待完成；Google 配额桶/限流时间解析和真实账号验收仍未完成。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
 
