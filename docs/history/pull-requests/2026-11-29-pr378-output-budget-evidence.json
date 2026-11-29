@@ -63,7 +63,21 @@
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/73",
     "implementation_commit": "ed88b397391ee4ddfd0b69e7179b0c84d1c7c370",
     "version_only_main_merge": "7deb627131c338fb987856b7bc58cc9daf933528",
-    "status": "open; final CI and review pending"
+    "status": "merged; main CI running; automatic release pending",
+    "head": "98ef985060bb2aa5523b0a5f8ec81281b9be71f1",
+    "merge_commit": "c581c5e7b2644443e1c6cfb0b4059856825f913c",
+    "branch_and_pr_ci": [
+      46263991367,
+      46263997147
+    ],
+    "ci_status": "success on final head",
+    "codex_review": {
+      "commit": "7deb627131c338fb987856b7bc58cc9daf933528",
+      "result": "completed without findings",
+      "later_changes": "documentation only; production code unchanged"
+    },
+    "sourcery_review": "skipped, quota",
+    "main_ci": 46265005341
   },
   "format_and_diff": "passed"
 }
