@@ -2,7 +2,9 @@
 
 更新：2026-11-29；v1.2.17 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 PR #378 / Issue #373 补修：**已复现自动压缩后的模型立即失败时，摘要检查点尚未发布给 Cursor；修复使发布完成后才解除屏障。基线两项断言失败，修复后恢复组 4 项通过，工作区 719 项、Clippy 和格式检查通过，已提交并推送 [PR #71](https://github.com/haohaomin/cursor-byok/pull/71)，CI 待完成，尚未合并或发布。真实 UI、供应商及跨 Run 用量依据仍需分别验证，见 [修复记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
+**2026-11-29 PR #70 审查补修：**已复现并修复 file URI 大小写及 `file:/` 形式绕过 Plan 文档限制，路径单测 10 项、协议回归 11 项通过。两项原生 Windows 无盘符 URI 改为明确拒绝，其余 250 项路径对照通过；已集成 main 的 #71，工作区复核进行中，见 [记录](history/issues/2026-11-28-issue139-plan-fix.md)。
+
+**2026-11-29 PR #378 / Issue #373 补修：**已复现自动压缩后的模型立即失败时，摘要检查点尚未发布给 Cursor；修复使发布完成后才解除屏障。基线两项断言失败，修复后恢复组 4 项通过，工作区 719 项、Clippy 和格式检查通过，[PR #71](https://github.com/haohaomin/cursor-byok/pull/71) 已通过最终跨平台 CI 并合入 main（`ec4520f`），主线 CI / 自动发布进行中。真实 UI、供应商及跨 Run 用量依据仍需分别验证，见 [修复记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
 
 **2026-11-28 Issue #139 候选修复：**Plan 已接通已有文件编辑、写入模式标记和路径限制，补齐恢复对话时的模式保持；10 项协议与 8 项路径单测通过，包含 252 个原生对照输入。全量和合入检查进行中，真实 Cursor 尚未验收。[记录](history/issues/2026-11-28-issue139-plan-fix.md)。
 
