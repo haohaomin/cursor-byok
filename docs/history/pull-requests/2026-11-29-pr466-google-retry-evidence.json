@@ -19,7 +19,7 @@
     "failed": 0
   },
   "host_plugin_with_deno": {
-    "passed": 52,
+    "passed": 53,
     "failed": 0,
     "ignored": 0
   },
@@ -47,13 +47,26 @@
     },
     {
       "path": "/tmp/pr466-google-host-tests.log",
-      "sha256": "288ff15ac5b19ba6a071abc3db0ec25b27f3703d845a127bd0cf10909b8ce025"
+      "sha256": "b634f43f6546d73319c7e9583c989a41720f6378f08308f85d721e45e3272435"
     },
     {
       "path": "/tmp/pr466-google-clippy.log",
-      "sha256": "54220cb831014577288e180236efb1423100fcf30237f7f1b48cdb47c9f5c137"
+      "sha256": "79e3c44f3851d73a02f94ba0e55cdaf9c2e773195fa0a4d2a9fec0ba1e56cb23"
+    },
+    {
+      "path": "/tmp/pr466-google-bundle-baseline.log",
+      "sha256": "93a97d140cfb5c8e9d7229f30cd3f7b80aec0c8185ffdc8edc2dd59c5e1c853f"
     }
   ],
   "punctuation_fix_commit": "86f6a69",
-  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/76"
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/76",
+  "bundle_regression": {
+    "baseline": "fresh embedded install loaded only 2 of 3 plugins; Google module graph failed without quota_retry.ts",
+    "fix": "embed quota_retry.ts in ANTIGRAVITY_AUTH",
+    "verified": [
+      "fresh install loads all three plugins without source tree",
+      "upgrade restores new module and loads all three plugins"
+    ],
+    "review_thread": "PRRT_kwDOUon1cc69O9ad"
+  }
 }
