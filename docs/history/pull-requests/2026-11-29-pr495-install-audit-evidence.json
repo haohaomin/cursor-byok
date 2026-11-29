@@ -40,5 +40,11 @@
   ],
   "fork_base": "5458edddb73d22720450b11b1b367a8965d61840",
   "reproduction": "../reproductions/pr495-install-race",
-  "preserved_source_sha256": "b8d418b5a3d7a2711b89a8beb4ed5827c4d4c6fe9661beafd9118e93bb9a124f"
+  "preserved_source_sha256": "b8d418b5a3d7a2711b89a8beb4ed5827c4d4c6fe9661beafd9118e93bb9a124f",
+  "preserved_baseline": {
+    "passed": 0,
+    "failed": 2,
+    "log": "/tmp/pr495-preserved-baseline.log",
+    "sha256": "93ae46cc3ce80cf0c108aef4f4aaeaf57501b9f9defecbea459f5d17e3fcfc9d"
+  }
 }
