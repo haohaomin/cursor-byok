@@ -7,12 +7,9 @@ pub(super) use batches::{
 
 use std::{collections::HashSet, path::Path};
 
-use crate::{
-    model::{
-        estimate_context_tokens, estimate_projected_messages_tokens, CanonicalMessage, PreparedRun,
-        ProjectedMessage,
-    },
-    store::ContextUsageAnchor,
+use crate::model::{
+    context_usage_digest, estimate_context_tokens, estimate_projected_messages_tokens,
+    CanonicalMessage, ContextUsageAnchor, PreparedRun, ProjectedMessage,
 };
 
 /// Fraction of the context window kept free, as a divisor: 10 = 10%.
@@ -64,7 +61,14 @@ pub(super) fn estimated_tokens(
     anchor: Option<ContextUsageAnchor>,
 ) -> u64 {
     anchor
-        .filter(|anchor| anchor.message_count <= projected_messages.len())
+        .filter(|anchor| {
+            projected_messages
+                .get(..anchor.message_count)
+                .is_some_and(|prefix| {
+                    context_usage_digest(&prepared.prompt, &prepared.model, prefix)
+                        .is_ok_and(|digest| digest == anchor.request_digest)
+                })
+        })
         .map(|anchor| {
             anchor
                 .context_input_tokens
@@ -212,6 +216,12 @@ mod tests {
         )];
         let projected = project_messages(&messages).unwrap();
         let anchor = ContextUsageAnchor {
+            request_digest: context_usage_digest(
+                &prepared(1_000_000).prompt,
+                &prepared(1_000_000).model,
+                &projected,
+            )
+            .unwrap(),
             context_input_tokens: 947_797,
             message_count: 1,
         };
@@ -260,6 +270,12 @@ mod tests {
         ];
         let projected = project_messages(&messages).unwrap();
         let anchor = ContextUsageAnchor {
+            request_digest: context_usage_digest(
+                &prepared(200_000).prompt,
+                &prepared(200_000).model,
+                &projected[..1],
+            )
+            .unwrap(),
             context_input_tokens: 103_904,
             message_count: 1,
         };
@@ -288,6 +304,12 @@ mod tests {
             &prepared(200_000),
             &projected,
             Some(ContextUsageAnchor {
+                request_digest: context_usage_digest(
+                    &prepared(200_000).prompt,
+                    &prepared(200_000).model,
+                    &projected[..1]
+                )
+                .unwrap(),
                 context_input_tokens: 180_000,
                 message_count: 1,
             })
@@ -312,6 +334,52 @@ mod tests {
     }
 
     #[test]
+    fn usage_requires_the_same_model_prompt_and_history_prefix() {
+        let messages = vec![CanonicalMessage::text(
+            "old",
+            Role::User,
+            Origin::Runtime,
+            "small history",
+        )];
+        let mut projected = project_messages(&messages).unwrap();
+        let mut request = prepared(100_000);
+        let anchor = ContextUsageAnchor {
+            context_input_tokens: 95_000,
+            message_count: projected.len(),
+            request_digest: context_usage_digest(&request.prompt, &request.model, &projected)
+                .unwrap(),
+        };
+        assert!(should_compact(&request, &projected, Some(anchor)));
+        projected[0].message_id = "hydrated-local-id".into();
+        assert!(
+            should_compact(&request, &projected, Some(anchor)),
+            "hydration IDs do not change the request"
+        );
+
+        let original = request.clone();
+        request.model.model_id = "other-model".into();
+        assert!(!should_compact(&request, &projected, Some(anchor)));
+        request = original.clone();
+        request.prompt.instructions.push_str("changed instructions");
+        assert!(!should_compact(&request, &projected, Some(anchor)));
+        request = original;
+        projected[0].role = Role::Assistant;
+        assert!(!should_compact(&request, &projected, Some(anchor)));
+        projected[0] = project_messages(&[CanonicalMessage::text(
+            "new",
+            Role::User,
+            Origin::Runtime,
+            "replacement summary",
+        )])
+        .unwrap()
+        .remove(0);
+        assert!(
+            !should_compact(&request, &projected, Some(anchor)),
+            "same message count is not proof of the same history"
+        );
+    }
+
+    #[test]
     fn invalid_anchor_message_count_uses_full_fallback() {
         let messages = vec![CanonicalMessage::text(
             "user",
@@ -327,6 +395,7 @@ mod tests {
                 &prepared(200_000),
                 &projected,
                 Some(ContextUsageAnchor {
+                    request_digest: [0; 32],
                     context_input_tokens: 1,
                     message_count: 2,
                 })

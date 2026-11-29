@@ -9,6 +9,8 @@ mod output_cap;
 mod recovery;
 #[path = "compaction/retention.rs"]
 mod retention;
+#[path = "compaction/usage_anchor.rs"]
+mod usage_anchor;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
@@ -343,7 +345,7 @@ async fn compaction_setting_changed_after_start_allows_a_slow_summary() {
         .await
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
-    provider.push(text_response(&"x".repeat(2_000), 150_000, 1_000));
+    provider.push(text_response(&"x".repeat(2_000), 500, 1_000));
     provider.push_error(cursor_server::Error::Provider(
         "context_length_exceeded".into(),
     ));
@@ -429,7 +431,7 @@ async fn stalled_automatic_compaction_preserves_small_history() {
         .await
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
-    provider.push(text_response(&"x".repeat(2_000), 150_000, 1_000));
+    provider.push(text_response(&"x".repeat(2_000), 500, 1_000));
     // A provider refusal triggers compaction of a small history that can be
     // preserved without any replacement if the summarizer stalls.
     provider.push_error(cursor_server::Error::Provider(
@@ -498,7 +500,7 @@ async fn stalled_automatic_compaction_preserves_small_history() {
 }
 
 #[tokio::test]
-async fn incremental_preflight_uses_conversation_anchor_across_model_switch() {
+async fn model_switch_with_small_history_does_not_compact() {
     let (_directory, store) = fixtures::temp_store().await;
     let model_a = store
         .create_model(&ModelConfigInput {

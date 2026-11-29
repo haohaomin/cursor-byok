@@ -2,6 +2,7 @@
 
 mod checkpoint;
 mod configuration;
+mod context_usage;
 mod conversation;
 mod inference;
 mod message;
@@ -14,6 +15,7 @@ mod tool_result_replay;
 
 pub use checkpoint::*;
 pub use configuration::*;
+pub(crate) use context_usage::*;
 pub use conversation::*;
 pub use inference::*;
 pub use message::*;
