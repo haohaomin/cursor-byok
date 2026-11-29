@@ -140,7 +140,9 @@ impl RunHandle {
         match sent {
             CommandResult::RunClosing => return CommandResult::RunClosing,
             CommandResult::RunEnded => return CommandResult::RunEnded,
-            CommandResult::Applied => {}
+            CommandResult::Applied => {
+                tracing::debug!(name: "run.messages.queued", run_id = %self.run_id, "runtime messages queued for active Run");
+            }
             CommandResult::Duplicate | CommandResult::StaleTarget => unreachable!(),
         }
         delivered.await.unwrap_or_else(|_| match self.phase() {
