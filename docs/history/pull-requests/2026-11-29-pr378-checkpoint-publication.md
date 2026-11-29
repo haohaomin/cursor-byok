@@ -4,6 +4,8 @@
 
 来源：[上游 PR #378](https://github.com/leookun/cursor-byok/pull/378)，固定 head `1b29c79f1baac8295141f7e96e429b803980d2a1`，查询仍 OPEN，无 reviews/comments/checks。原补丁基于旧 `cursor/session.rs` 架构，不能直接应用。工作分支为 `codex/compaction-checkpoint-publish`。
 
+修复提交：`83b0e6a`；已推送并创建 [fork PR #71](https://github.com/haohaomin/cursor-byok/pull/71)，尚未合并或发布，CI 待完成。
+
 ## 复现与修复
 
 旧回归让压缩后的模型先输出部分进度，再返回 401。保存部分进度会顺带发布新的检查点，因此掩盖了自动压缩本身未发布的问题。新增“无任何输出直接返回 401”的变体后，客户端最后收到的 `self_summary_count` 仍是 0，预期为 1；旧用例增加时序断言后同样失败。

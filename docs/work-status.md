@@ -2,7 +2,7 @@
 
 更新：2026-11-29；v1.2.17 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 PR #378 / Issue #373 补修：**已复现自动压缩后的模型立即失败时，摘要检查点尚未发布给 Cursor；修复使发布完成后才解除屏障。基线两项断言失败，修复后恢复组 4 项通过，工作区 719 项、Clippy 和格式检查通过。真实 UI、供应商及跨 Run 用量依据仍需分别验证，见 [修复记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
+**2026-11-29 PR #378 / Issue #373 补修：**已复现自动压缩后的模型立即失败时，摘要检查点尚未发布给 Cursor；修复使发布完成后才解除屏障。基线两项断言失败，修复后恢复组 4 项通过，工作区 719 项、Clippy 和格式检查通过，已提交并推送 [PR #71](https://github.com/haohaomin/cursor-byok/pull/71)，CI 待完成，尚未合并或发布。真实 UI、供应商及跨 Run 用量依据仍需分别验证，见 [修复记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
 
 **2026-11-28 Issue #244 项目消息已发布：**已复现根项目缺少 SendMessage 并接通文本输出、原生卡片、根身份和步骤索引；重启、压缩、显式/后台续跑和角色边界已验证，718 项工作区回归及 Clippy 通过。PR #69 已合入 main（`c512727`）；最终提交 `78d3d5e` 的分支、PR 与主线 CI 全部通过，Codex 审查无发现。v1.2.17 已发布，20 项资产、7 份签名和三个更新清单实际下载核验通过；真实项目 UI、SendToAgent 和 Agent Store 未完成。[记录](history/issues/2026-11-28-issue244-project-messages-check.md)。
 
