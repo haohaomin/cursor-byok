@@ -38,7 +38,7 @@ PR #76 审查发现新模块未加入 `server/src/plugin/builtin.rs` 的内置�
 - Google 插件类型检查通过，26 项 Deno 测试通过。最后复核补齐句末标点回归，修正带句号的时长被忽略；补修后 26 项 Deno 与 53 项宿主测试通过（含随后补入的安装/升级加载回归）。
 - 测试包含 429 RetryInfo、带配额信息的 503、400、401 和普通临时 503 的下一端点成功对照。
 - 合入账号启停主线后，宿主插件测试含 Deno Worker：53 passed / 0 failed / 0 ignored；工作区全目标 Clippy、格式与 diff 检查通过。本续修没有把上一轮 768 项工作区测试重复记为新的完整测试。
-- 实现提交 `a1cfeca`，并已整合账号启停主线，独立分支 `codex/google-quota-retry-delay` 已推送并创建 [PR #76](https://github.com/haohaomin/cursor-byok/pull/76)；最终 CI/审查进行中，尚未合入或发布。
+- 实现提交 `a1cfeca`，并已整合账号启停主线，独立分支 `codex/google-quota-retry-delay` 已推送并创建 [PR #76](https://github.com/haohaomin/cursor-byok/pull/76)；最终 head `bff92ac` 分支/PR CI 全部通过，Codex 复审无发现，打包问题线程已解决；已合入 main（`5458edddb73d22720450b11b1b367a8965d61840`），主线 CI/自动发布待完成。
 - 未连接 Google OAuth 真实账号；未宣称后台自动恢复、模型实际生成或客户端 UI 验收。
 - #466 的 5 小时/每周配额桶仍待单独核对和实现，整个上游 PR 尚未完成。
 

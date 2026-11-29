@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/227",
+  "source_head": "312cc559dd40ff5a64f3d5afbb5dba5eb9a93e06",
+  "source_state": "CLOSED",
+  "closed_at": "2026-10-07T05:59:36Z",
+  "merged_at": null,
+  "current_fork_base": "ff36059464200eb8b7ad2489027a798c78ebf5f1",
+  "decision": "do not adopt old Go patch; current Rust behavior covers foreground backgrounding and structured errors; no production change",
+  "tests": {
+    "tool_round": 22,
+    "tool_presentation": 25,
+    "error_lifecycle": 9,
+    "failed": 0,
+    "ignored": 0
+  },
+  "not_verified": [
+    "real Cursor frontend behavior",
+    "long-running Shell duration or issue155 20-minute case"
+  ],
+  "logs": [
+    {
+      "path": "/tmp/cursor-byok-pr227.diff",
+      "sha256": "7e7e7c4963736079b1749a3f8abf316ad5b484299a0d9ee1e4e72bedd5c55815"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr227-source.json",
+      "sha256": "d3083e30b3ccbd4206f72bc67433761daf97530446fbf86b9f4dbc02b2328913"
+    },
+    {
+      "path": "/tmp/pr227-current-regressions.log",
+      "sha256": "518f174582893b14ce704223734999bc2f365c9f42f49e5dcdf53827500461de"
+    }
+  ]
+}

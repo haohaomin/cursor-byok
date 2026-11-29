@@ -694,3 +694,15 @@
 - 来源 `c581c5e7b2644443e1c6cfb0b4059856825f913c`，发布提交 `5462bd42136c91a59382e26d0c04f70592fc4b90`；标签包含于 main，五个版本文件均为 1.2.21。
 - 20 项资产大小/SHA-256、7 份签名、三个更新清单的版本/平台/标签 URL/签名/旧版校验和全部通过。中文说明已发布；没有安装下载包。
 - [结构化证据](2026-11-29-v1.2.21-release-evidence.json)。760 项本地工作区测试和 Clippy 通过；真实 Cursor/供应商/插件账号未验收，不标记 #373/#378 全部完成。
+
+
+<a id="v1222"></a>
+
+## v1.2.22：插件账号启停与可用性保护
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.22)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- PR #75 增加持久化账号开关，无可用账号时明确拒绝；停用不清除健康状态或丢失刷新中的新凭据，全部停用后仍可进入账号管理。
+- 最终分支/PR CI 通过，主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46271561040) 与四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46272547056) 成功。
+- 来源 `efa6ce2425c08ce465b7011ae3f21802c0e4933e`，发布提交 `ff36059464200eb8b7ad2489027a798c78ebf5f1`；标签包含于 main，五个版本文件均为 1.2.22。
+- 20 项资产大小/SHA-256、7 份签名、三个更新清单全部核验通过；中文发布说明已回读。没有安装下载包。
+- [结构化证据](2026-11-29-v1.2.22-release-evidence.json)。768 项工作区、52 项插件测试、Clippy、前端和桌面构建通过；合成账号浏览器流程通过，真实 OAuth/Cursor 仍待验收。Google 限流续修 PR #76 和配额桶不属于此版本。

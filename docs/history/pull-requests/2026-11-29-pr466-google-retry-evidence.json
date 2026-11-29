@@ -25,7 +25,7 @@
   },
   "clippy": "passed",
   "plugin_version": "0.1.11",
-  "status": "pushed; final CI and review pending; not merged or released",
+  "status": "merged; main CI and automatic publication pending",
   "not_verified": [
     "Google live quota",
     "real OAuth account or Cursor inference",
@@ -68,5 +68,15 @@
       "upgrade restores new module and loads all three plugins"
     ],
     "review_thread": "PRRT_kwDOUon1cc69O9ad"
+  },
+  "final_head": "bff92ac8fff70728781125b9eb86ec9d7e80ac0e",
+  "bundle_fix_commit": "bff92ac8fff70728781125b9eb86ec9d7e80ac0e",
+  "merge_commit": "5458edddb73d22720450b11b1b367a8965d61840",
+  "push_ci": 46274209763,
+  "pr_ci": 46274214654,
+  "codex_review": {
+    "head": "bff92ac8fff70728781125b9eb86ec9d7e80ac0e",
+    "findings": false,
+    "packaging_thread_resolved": true
   }
 }

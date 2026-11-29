@@ -1,10 +1,10 @@
 # 工作状态
 
-更新：2026-11-29；v1.2.21 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
+更新：2026-11-29；v1.2.22 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 上游 PR #466 限流续修：**已复现 RetryInfo/复合时长误用 60 秒，以及 HTTP 429 仍立即请求三个端点；修复后 26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 与格式检查通过。[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 已提交推送，最终 CI/审查进行中；五小时/每周配额桶及真实 OAuth 账号未验收，见 [记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。
+**2026-11-29 上游 PR #466 限流续修：**已复现 RetryInfo/复合时长误用 60 秒，以及 HTTP 429 仍立即请求三个端点；修复后 26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 与格式检查通过。[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），主线 CI/自动发布待完成；五小时/每周配额桶及真实 OAuth 账号未验收，见 [记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。
 
-**2026-11-29 上游 PR #466 账号部分：**复现并修复无可用账号时误选失效/冷却账号；加入持久化启停、调用前后检查和全停用后的管理入口。768 项工作区回归、52 项插件专项、Clippy、前端检查与桌面构建通过，浏览器合成账号启停流程已验证。[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 最终 CI/审查通过并已合入（`efa6ce2`），主线 CI 和自动发布待完成；Google 配额桶、限流时间解析和真实 OAuth 账号验收仍待完成，见 [记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
+**2026-11-29 上游 PR #466 账号部分：**复现并修复无可用账号时误选失效/冷却账号；加入持久化启停、调用前后检查和全停用后的管理入口。768 项工作区回归、52 项插件专项、Clippy、前端检查与桌面构建通过，浏览器合成账号启停流程已验证。[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 已合入（`efa6ce2`）并随 v1.2.22 发布，跨平台 CI 及全部资产/签名/清单核验通过；Google 配额桶和真实 OAuth 账号验收仍待完成，见 [记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
 
 **2026-11-29 输出预算续修：**已复现普通模型调用未为输出保留空间，补齐默认值、JSON 覆盖和插件元数据的调用前解析；六组本地 HTTP/SSE、插件元数据及失败/取消边界通过，760 项工作区回归、Clippy 和格式检查通过。[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 最终分支/PR 跨平台 CI 全部通过，已合入 main（`c581c5e`）；主线 CI 和 v1.2.21 发布通过，全部资产/签名/更新清单核验完成，真实 Cursor 或供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
 
@@ -28,7 +28,7 @@
 
 **2026-11-13 进展：**#150/#417 的逐模型 Token 定价已通过 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39) 合入 `main`（合并提交 `e53e97e`）；原 #35 是合入已先落地的 #34 分支，未直接进入主线，已由 #39 在当前主线基线上重新集成。设置页按 `model_hash` 保存输入、输出、缓存读取和缓存写入单价；首页总计与按模型明细按覆盖价计算，未配置覆盖时使用全局价格。当前主线联合回归为 293 个服务端单测通过、0 失败、14 忽略，桌面检查、Clippy 和生产构建通过。插件模型暂使用全局价格，真实供应商和发布版本仍待验收，见 [定价验证记录](history/issues/2026-11-13-issue150-model-pricing.md)。
 
-**当前结论：**截至 2026-11-29，近期维护 PR #70–#73 均已合入 main。最新已核验公开版本为 v1.2.21，包含 Plan 编辑、压缩检查点发布和跨 Run 用量修复；PR #73 输出预算修复的主线 CI 与 v1.2.21 发布及资产核验已完成。此前已发布功能见 [维护状态](maintenance-status.md) 和下方历史记录。真实 OAuth 账号、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收；Windows Cursor UI 的 CA 初始化与接管已通过。
+**当前结论：**截至 2026-11-29，近期维护 PR #70–#76 均已合入 main。最新已核验公开版本为 v1.2.22，包含 Plan 编辑、压缩检查点发布、跨 Run 用量、输出预算和插件账号启停修复。Google 限流续修 PR #76 已合入，自动发布待完成。此前已发布功能见 [维护状态](maintenance-status.md) 和下方历史记录。真实 OAuth 账号、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收；Windows Cursor UI 的 CA 初始化与接管已通过。
 
 **2026-11-13 进展：**上游 PR #433 已按当前 Rust/Tauri 架构选择性重实现：非 Tab 的 Cursor host 请求进入本地路由，CONNECT 隧道保持原始 authority；硬编码云端 400/404 短路和 `custom-protocol` feature 未采用。定向代理测试、Clippy、桌面检查和工作区回归通过，真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。**
 
