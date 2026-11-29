@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/354",
+  "source_head": "b8c7696c7514286dce17cf0eb5a1457a4aecce94",
+  "current_main": "c581c5e7b2644443e1c6cfb0b4059856825f913c",
+  "original_patch_applies": false,
+  "original_patch_check": "error: server/src/cursor/tools/result/gate.rs: No such file or directory\nerror: patch failed: server/src/model/mod.rs:11\nerror: server/src/model/mod.rs: patch does not apply\nerror: patch failed: server/src/model/projection.rs:5\nerror: server/src/model/projection.rs: patch does not apply\nerror: patch failed: server/src/run/engine.rs:6\nerror: server/src/run/engine.rs: patch does not apply\nerror: server/tests/tool_loop.rs: No such file or directory\n",
+  "current_repeated_compaction_regression": "passed in 760-test workspace run",
+  "test_log_sha256": "51a8fec34c037242f390a1214847dd04f5357a42f46e8f5b6796d35878b14168",
+  "new_production_changes": false,
+  "full_raw_tool_result_storage": false,
+  "real_cursor_ui": false,
+  "real_provider": false,
+  "decision": "do not reapply original patch; repeated compaction/event identity covered; retain current completion-boundary limits; raw-result storage proposal not adopted"
+}
