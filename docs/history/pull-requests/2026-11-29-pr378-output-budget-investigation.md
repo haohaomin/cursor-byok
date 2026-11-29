@@ -57,3 +57,5 @@ server/
 本轮未进行真实 Cursor UI、真实供应商或实际插件 Worker/账号验收，未运行 20 分钟任务。输入估算仍是近似值；这是客户端预算策略，不代表所有供应商都以相同阈值拒绝请求。OpenAI 未设置输出上限的隐含默认值不在本次保证范围内。#373/#378 仍不能标记全部完成。
 
 参考：[OpenAI 上下文说明](https://developers.openai.com/api/docs/guides/conversation-state?api-mode=responses)、[Claude 上下文说明](https://platform.claude.com/docs/en/build-with-claude/context-windows)。后者部分型号会接受输入加 max_tokens 超窗并限制实际生成，不能一概称为 HTTP 400。
+
+实现提交 `ed88b397391ee4ddfd0b69e7179b0c84d1c7c370`，随后只合入 v1.2.20 的五个版本文件。已推送并创建 [本 fork PR #73](https://github.com/haohaomin/cursor-byok/pull/73)，最终 CI/审查待完成，尚未合入或发布。

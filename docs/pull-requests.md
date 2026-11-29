@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-29 个人维护 PR #73
+
+[PR #73](https://github.com/haohaomin/cursor-byok/pull/73) 已提交并推送：普通调用先解析默认/配置/JSON/插件元数据，再预留输出预算；保护摘要上限和配置失败/取消时的输入。760 项本地工作区回归、Clippy、格式检查通过；最终 CI/审查进行中，尚未合入或发布，真实 Cursor/供应商未验收。[记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md)。
+
 ## 2026-11-29 个人维护 PR #72
 
 [PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`7290180`）：将压缩用量绑定到模型/提示词/消息前缀，阻止恢复时误用摘要用量，并独立于可清理的统计持久化。746 项工作区、Clippy、最终分支/PR/主线 CI 通过，Codex 审查无发现；v1.2.20 已发布并完成 20 项资产、7 份签名与三个更新清单核验，真实 UI/供应商未验收。[记录](history/pull-requests/2026-11-29-pr378-context-usage.md)。

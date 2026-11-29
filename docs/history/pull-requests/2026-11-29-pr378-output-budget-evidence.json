@@ -60,7 +60,10 @@
     }
   },
   "integration": {
-    "status": "not yet submitted"
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/73",
+    "implementation_commit": "ed88b397391ee4ddfd0b69e7179b0c84d1c7c370",
+    "version_only_main_merge": "7deb627131c338fb987856b7bc58cc9daf933528",
+    "status": "open; final CI and review pending"
   },
   "format_and_diff": "passed"
 }
