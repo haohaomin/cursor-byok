@@ -888,6 +888,7 @@ struct Output {
     summary: String,
     summary_started: usize,
     summary_completed: usize,
+    compacted_before_summary_completed: bool,
     turn_ended: usize,
     token_delta: usize,
     interaction_events: Vec<String>,
@@ -956,6 +957,10 @@ async fn run_with_timeout(
                         output.summary.push_str(&delta.summary)
                     }
                     Some(pb::interaction_update::Message::SummaryCompleted(_)) => {
+                        output.compacted_before_summary_completed = output
+                            .checkpoints
+                            .iter()
+                            .any(|state| state.summary.is_some());
                         output.summary_completed += 1;
                         output.interaction_events.push("summary_completed".into());
                     }

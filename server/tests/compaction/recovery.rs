@@ -187,6 +187,15 @@ async fn failed_manual_summary_preserves_history_and_can_be_retried() {
 
 #[tokio::test]
 async fn post_auto_compaction_failure_resumes_from_persisted_checkpoint() {
+    check_post_compaction_failure(true).await;
+}
+
+#[tokio::test]
+async fn immediate_post_compaction_failure_publishes_checkpoint_before_resume() {
+    check_post_compaction_failure(false).await;
+}
+
+async fn check_post_compaction_failure(partial_progress: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&windowed_model("auto-summary-resume", Some(100_000)))
@@ -198,7 +207,13 @@ async fn post_auto_compaction_failure_resumes_from_persisted_checkpoint() {
         "context_length_exceeded".into(),
     ));
     provider.push(text_response("durable automatic summary", 90_000, 20));
-    provider.push_results(rejected_after_text("saved post-summary progress"));
+    if partial_progress {
+        provider.push_results(rejected_after_text("saved post-summary progress"));
+    } else {
+        provider.push_error(cursor_server::Error::Provider(
+            "401 immediate failure".into(),
+        ));
+    }
     provider.push(text_response("continued after recovery", 500, 10));
     let registry = new_registry(store.clone(), &provider);
     let first = run(
@@ -235,13 +250,20 @@ async fn post_auto_compaction_failure_resumes_from_persisted_checkpoint() {
     );
     let state = failed.checkpoints.last().unwrap().clone();
     assert_eq!(state.self_summary_count, 1);
+    assert!(
+        failed.compacted_before_summary_completed,
+        "automatic compaction must publish its checkpoint before reporting completion"
+    );
     let stored = store
         .load_current_messages(&ConversationId::new("auto-recovery"))
         .await
         .unwrap();
-    assert!(serde_json::to_string(&stored)
-        .unwrap()
-        .contains("saved post-summary progress"));
+    assert_eq!(
+        serde_json::to_string(&stored)
+            .unwrap()
+            .contains("saved post-summary progress"),
+        partial_progress
+    );
     assert!(!serde_json::to_string(&stored)
         .unwrap()
         .contains("UNCOMMITTED_AUTO_SUMMARY"));
@@ -283,7 +305,11 @@ async fn post_auto_compaction_failure_resumes_from_persisted_checkpoint() {
             .count(),
         1
     );
-    assert!(serde_json::to_string(&requests[4].history)
-        .unwrap()
-        .contains("saved post-summary progress"));
+    let recovered = serde_json::to_string(&requests[4].history).unwrap();
+    assert_eq!(
+        recovered.contains("saved post-summary progress"),
+        partial_progress
+    );
+    assert!(recovered.contains("durable automatic summary"));
+    assert!(!recovered.contains(&"h".repeat(2_000)));
 }
