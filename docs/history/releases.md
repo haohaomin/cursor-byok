@@ -657,3 +657,12 @@
 - 新增 SendMessage 用户文本卡片，保存根身份和消息索引，修复重启丢失呈现并验证压缩/续跑；718 项工作区回归、Clippy 和格式检查通过。
 - 实际下载 20 项资产，全部大小及 SHA-256 与 GitHub 一致；7 份签名通过原公钥验证；三个更新清单的版本、平台、URL、签名和旧版校验值通过。[结构化证据](2026-11-28-v1.2.17-release-evidence.json)。
 - 中文说明已发布并逐字回读；未安装此版本。真实项目 UI/路由、云投递、线程、附件与 Agent Store 未完成或未验收；完整 #244 与 #155 不标为已解决，未测 20 分钟任务。[范围](issues/2026-11-28-issue244-project-messages-check.md)。
+
+## v1.2.18：自动压缩检查点发布
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.18)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- 包含 PR #71：自动压缩成功后先发布摘要检查点，再解除模型继续屏障；后续模型立即失败时，Cursor 能收到恢复所需状态。真实 Cursor UI/供应商仍未验收。
+- 来源 `ec4520f9b9e633a33e376161a715491f189b3fb3`；主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46255805932) 和四平台 [发布流水线](https://github.com/haohaomin/cursor-byok/actions/runs/46256649227) 全部成功。
+- 实际下载 20 个资产，全部大小和 GitHub SHA-256 匹配；7 份 Minisign 签名通过；三个更新清单的版本、平台、URL、签名及旧版校验和匹配。
+- 标签对应提交包含于 main，五个版本文件均为 1.2.18。没有安装下载包。
+- [结构化证据](2026-11-29-v1.2.18-release-evidence.json)。PR #70 后于本标签合入，不属于此版本；用量依据修复也未包含。

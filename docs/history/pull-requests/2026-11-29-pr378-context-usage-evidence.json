@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/378",
+  "source_head": "1b29c79f1baac8295141f7e96e429b803980d2a1",
+  "code_commit": "38bcca024c2319d4682ef03565a143aa6efc30c6",
+  "baseline": "e124492",
+  "final_base": "e49afaf6769e0060e4f31647ebbacf40afb25103",
+  "baseline_result": "2 failed; Resume and Start both emitted a second SummaryStarted",
+  "workspace": {
+    "suites": 50,
+    "passed": 746,
+    "failed": 0,
+    "ignored": 14,
+    "log_sha256": "7af28f98ec1dcdef4009cd649319fcf4c0195cf24bc7fd7fd6ff0099b5749eaa"
+  },
+  "checks": {
+    "baseline": {
+      "path": "/tmp/compaction-usage-baseline.log",
+      "sha256": "8deb7c73682e0182c8824c507b97892f36cc3960cb6f87b84cb65a434599f21e"
+    },
+    "workspace": {
+      "path": "/tmp/compaction-usage-workspace.log",
+      "sha256": "7af28f98ec1dcdef4009cd649319fcf4c0195cf24bc7fd7fd6ff0099b5749eaa"
+    },
+    "clippy": {
+      "path": "/tmp/compaction-usage-clippy.log",
+      "sha256": "6dc29e75bee24ce2b8602794220c0808142a4a4675ba37fe4f0965424221a4ee"
+    }
+  },
+  "real_cursor_ui": false,
+  "real_provider": false,
+  "process_restart": false,
+  "sqlite_reopen": true,
+  "twenty_minute_test": false,
+  "clippy": "workspace/all-targets -D warnings passed",
+  "format_and_diff": "passed"
+}

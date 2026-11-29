@@ -517,5 +517,28 @@
         "result": "workspace all-targets, warnings denied; exit 0"
       }
     ]
+  },
+  "review_fix_and_merge_2026_11_29": {
+    "head": "8ef1bb3004ed88e527a95c6e64d6be25830c75bb",
+    "merge_commit": "e49afaf6769e0060e4f31647ebbacf40afb25103",
+    "protocol_tests_passed": 11,
+    "path_unit_tests_passed": 10,
+    "valid_native_comparisons": 250,
+    "windows_no_drive_uris_explicitly_rejected": 2,
+    "workspace_passed": 740,
+    "workspace_failed": 0,
+    "workspace_ignored": 14,
+    "workspace_suites": 50,
+    "clippy": "workspace/all-targets -D warnings passed",
+    "final_branch_and_pr_ci": [
+      46256435166,
+      46256431211
+    ],
+    "main_ci": 46257576890,
+    "main_ci_result": "success",
+    "release_run": 46258355812,
+    "release_status": "in_progress",
+    "real_cursor_acceptance": false,
+    "approval_acceptance": false
   }
 }
