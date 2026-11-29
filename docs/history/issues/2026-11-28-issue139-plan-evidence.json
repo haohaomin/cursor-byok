@@ -537,8 +537,10 @@
     "main_ci": 46257576890,
     "main_ci_result": "success",
     "release_run": 46258355812,
-    "release_status": "in_progress",
+    "release_status": "success",
     "real_cursor_acceptance": false,
-    "approval_acceptance": false
+    "approval_acceptance": false,
+    "published_version": "1.2.19",
+    "release_evidence": "../2026-11-29-v1.2.19-release-evidence.json"
   }
 }

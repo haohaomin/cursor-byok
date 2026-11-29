@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-11-28；最新公开版本为 v1.2.17，补齐根项目用户消息，并包含 Await 及此前通知/状态修复；[发布与核验](history/releases.md#v1217)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-11-29；最新公开版本为 v1.2.20，包含压缩检查点发布、Plan 编辑和跨 Run 用量修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -13,6 +13,7 @@
 | 项目 | 已完成 | 剩余 |
 | --- | --- | --- |
 | [本 fork #54](https://github.com/haohaomin/cursor-byok/issues/54) 二进制 BidiAppend 被拒绝 | 经 PR #59 合入，原 PR #55 已标记合并、Issue 已关闭；560 项回归及跨平台 CI 通过 | v1.2.8 已发布核验，真实 Cursor 复测待完成；见 [验证记录](history/pull-requests/2026-11-26-pr55-binary-append.md) |
+| #373 / 上游 PR #378 压缩恢复与预算 | 检查点发布及跨 Run 用量分别随 v1.2.18/v1.2.20 发布；输出预算修复已提交本 fork PR #73，本地 760 项回归通过 | #73 最终 CI/审查及合入发布待完成，真实 Cursor/供应商未验收；[预算记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md) |
 | [本 fork PR #56](https://github.com/haohaomin/cursor-byok/pull/56) 自动压缩超时 | 经 PR #60 合入并随 v1.2.9 发布；629 项工作区测试、跨平台 CI 和发布资产核验通过 | 真实慢供应商/Cursor 长会话待验收；[记录](history/pull-requests/2026-11-27-pr56-compaction-timeout.md) |
 | [本 fork PR #61](https://github.com/haohaomin/cursor-byok/pull/61) 摘要输出截断 | 经 PR #62 合入 main，原 #61 已合并；635 项回归、最终跨平台 CI 与演示 UI 通过 | v1.2.10 已发布核验；真实 Cursor/原网关未验收；[记录](history/pull-requests/2026-11-27-pr61-compaction-output-cap.md) |
 | Cursor HTTP 大请求上限 | 经 PR #63 合入并随 v1.2.11 发布；压缩前后各限 64 MiB，保留无正文探针和流式传输；645 项回归、跨平台 CI 与发布核验通过 | 真实 Cursor 超限 UI 待验收；[记录](history/issues/2026-11-27-cursor-request-body-limit.md) |
@@ -96,7 +97,7 @@
 | ☐ | [#102](https://github.com/leookun/cursor-byok/issues/102) 之前的那个issue关闭了，日志输出如下 | B | 现版自动化未复现；原环境待验 | Chat → Responses 与 Responses 自身回放均保留 call_id 配对；SQLite 重开、Cursor 检查点及出站 HTTP 检查通过，相关回归 36 项通过。未改生产代码，见 [复测记录](history/issues/2026-11-24-issue102-check.md)。 |
 | ☐（协议缺口已修复 / UI 未复现） | [#55](https://github.com/leookun/cursor-byok/issues/55) AGENTS.md作用域问题 | B | 2026-10-14 已保留规则来源和范围；原 UI 行为未复现 | 原 2 项失败转通过，新增共 7 项回归；相关 211 项、Clippy 与格式检查通过。此前真实前后端三轮规则正确，修改后未重跑 UI；已合入 main，v1.0.15 发布已触发，未监视结果。见 [修复记录](history/issues/2026-10-14-issue55-fix.md)。 |
 | ◐ | [#327](https://github.com/leookun/cursor-byok/issues/327) 最新版beta5 版本缺少CreateGoal 工具，无法使用目标模式 | C | PR #65 已合入，v1.2.13 已发布核验；真实 UI 待验 | 已补完整目标生命周期、并发保护和工具栏恢复/移除；664 项回归、Clippy 和最终跨平台 CI 通过，真实 Cursor/供应商待验收。[记录](history/issues/2026-11-27-issue327-goal-mode.md)。 |
-| ◐（已合并，UI 待验） | [#139](https://github.com/leookun/cursor-byok/issues/139) cursorplan模式可以直接改之前的计划 | C | 已复现并修复工具缺失、Plan 写入标记、路径限制及无客户端 checkpoint 时的模式丢失 | PR #70 已合并，11 项协议、10 项路径单测及 250 个有效原生路径对照通过；740 项工作区、Clippy 和最终跨平台 CI 通过，自动发布进行中，真实 Cursor UI/模型待验收。见[修复记录](history/issues/2026-11-28-issue139-plan-fix.md)。 |
+| ◐（已合并，UI 待验） | [#139](https://github.com/leookun/cursor-byok/issues/139) cursorplan模式可以直接改之前的计划 | C | 已复现并修复工具缺失、Plan 写入标记、路径限制及无客户端 checkpoint 时的模式丢失 | PR #70 已合并，11 项协议、10 项路径单测及 250 个有效原生路径对照通过；740 项工作区、Clippy 和最终跨平台 CI 通过，v1.2.19 已发布核验，真实 Cursor UI/模型待验收。见[修复记录](history/issues/2026-11-28-issue139-plan-fix.md)。 |
 | ☐ | [#123](https://github.com/leookun/cursor-byok/issues/123) debug模式稳定性提升，如服务启动，日志追踪链路 | C | 需求待评估 | 拆分 Debug 的服务启动和日志追踪需求，先给可验证的验收场景。 |
 | ☐ | [#473](https://github.com/leookun/cursor-byok/issues/473) 内置读取文件工具不可用？ | D | 待补信息 | 主要证据为截图；补 Read 参数、返回结果及当前版本后复测。 |
 | ◐ | [#373](https://github.com/leookun/cursor-byok/issues/373) Compressed requests that encounter errors may not be able to continue | D | 检查点发布修复已随 v1.2.18 发布；旧用量重复压缩另行补修 | 2026-11-29 PR #71 已合并并发布核验，恢复组 4 项、工作区 719 项通过；另已复现并修复旧用量重复压缩，见 [续修](history/pull-requests/2026-11-29-pr378-context-usage.md)，真实 UI/供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |

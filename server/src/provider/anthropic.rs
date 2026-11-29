@@ -18,8 +18,6 @@ use super::{
     CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
-const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 65_000;
-
 pub struct AnthropicProvider {
     client: reqwest::Client,
     config: ProviderConfig,
@@ -42,6 +40,20 @@ impl AnthropicProvider {
 }
 
 impl Provider for AnthropicProvider {
+    fn resolve_model<'a>(
+        &'a self,
+        model: crate::model::ModelSpec,
+        _conversation_id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
+        Box::pin(async move {
+            super::output_limit::resolve(
+                model,
+                &crate::config::ProviderKind::Anthropic,
+                self.config.max_output_tokens,
+            )
+        })
+    }
+
     fn stream(
         &self,
         invocation: ModelInvocation,
@@ -63,11 +75,9 @@ impl Provider for AnthropicProvider {
                     "cache_control": {"type": "ephemeral"}
                 }])
             };
-            let max_tokens = request.model.max_output_tokens.or(config.max_output_tokens)
-                .unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS);
             let mut body = json!({
                 "model": request.model.model_id, "system": system, "messages": messages,
-                "max_tokens": max_tokens, "stream": true
+                "stream": true
             });
             if !request.prompt.tools.is_empty() {
                 let tool_count = request.prompt.tools.len();
@@ -83,6 +93,7 @@ impl Provider for AnthropicProvider {
             }
             apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
+            super::output_limit::apply(&mut body, &request.model, &crate::config::ProviderKind::Anthropic, config.max_output_tokens)?;
             let request_headers = recorded_headers(
                 &config,
                 &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],

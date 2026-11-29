@@ -33,5 +33,20 @@
   "sqlite_reopen": true,
   "twenty_minute_test": false,
   "clippy": "workspace/all-targets -D warnings passed",
-  "format_and_diff": "passed"
+  "format_and_diff": "passed",
+  "integration": {
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/72",
+    "head": "5c53793aa828b3944a9a6c66fd6ad0d3e1fd14b7",
+    "merge_commit": "72901805137e737cc751c610fff90f90bd048879",
+    "branch_and_pr_ci": [
+      46258984890,
+      46259031702
+    ],
+    "main_ci": 46259955715,
+    "ci_status": "success",
+    "codex_review": "completed without findings on final head",
+    "sourcery_review": "skipped, quota",
+    "release_status": "v1.2.20 published; 20 assets, 7 signatures and 3 manifests verified",
+    "release_run": 46260852156
+  }
 }

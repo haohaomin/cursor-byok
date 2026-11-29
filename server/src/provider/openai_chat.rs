@@ -55,6 +55,20 @@ impl OpenAiChatProvider {
 }
 
 impl Provider for OpenAiChatProvider {
+    fn resolve_model<'a>(
+        &'a self,
+        model: crate::model::ModelSpec,
+        _conversation_id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
+        Box::pin(async move {
+            super::output_limit::resolve(
+                model,
+                &crate::config::ProviderKind::OpenAiChat,
+                self.config.max_output_tokens,
+            )
+        })
+    }
+
     fn stream(
         &self,
         invocation: ModelInvocation,
@@ -85,8 +99,9 @@ impl Provider for OpenAiChatProvider {
                     "name": tool.name, "description": tool.description, "parameters": tool.parameters
                 }})).collect::<Vec<_>>());
             }
-            apply_model(&mut body, &request.model, config.max_output_tokens)?;
+            apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
+            super::output_limit::apply(&mut body, &request.model, &crate::config::ProviderKind::OpenAiChat, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, cache_key.as_deref())?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
             let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
@@ -221,17 +236,10 @@ impl Provider for OpenAiChatProvider {
     }
 }
 
-fn apply_model(
-    body: &mut Value,
-    model: &crate::model::ModelSpec,
-    route_max_output_tokens: Option<u64>,
-) -> Result<()> {
+fn apply_model(body: &mut Value, model: &crate::model::ModelSpec) -> Result<()> {
     let object = body
         .as_object_mut()
         .ok_or_else(|| Error::Provider("OpenAI Chat request body is not an object".into()))?;
-    if let Some(max) = model.max_output_tokens.or(route_max_output_tokens) {
-        object.insert("max_completion_tokens".into(), json!(max));
-    }
     if let Some(effort) = &model.reasoning.effort {
         object.insert("reasoning_effort".into(), json!(effort));
     }
@@ -515,7 +523,7 @@ mod tests {
         let mut body = json!({});
         let model = crate::model::ModelSpec::new("deepseek-r1");
 
-        apply_model(&mut body, &model, None).expect("model fields apply");
+        apply_model(&mut body, &model).expect("model fields apply");
 
         assert!(body.get("reasoning_effort").is_none());
     }

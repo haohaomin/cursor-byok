@@ -3,6 +3,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "compaction/output_budget.rs"]
+mod output_budget;
 #[path = "compaction/output_cap.rs"]
 mod output_cap;
 #[path = "compaction/recovery.rs"]

@@ -1683,3 +1683,5 @@ fn should_retry_auth(status: &str, attempt: usize, emitted: bool) -> bool {
 mod auth_retry_tests;
 #[cfg(test)]
 mod manual_refresh_tests;
+#[cfg(test)]
+mod output_budget_tests;

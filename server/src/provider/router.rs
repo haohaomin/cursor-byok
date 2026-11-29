@@ -48,9 +48,22 @@ impl ProviderRouter {
 }
 
 impl Provider for ProviderRouter {
+    fn resolve_model<'a>(
+        &'a self,
+        model: crate::model::ModelSpec,
+        conversation_id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<crate::model::ModelSpec>> {
+        Box::pin(resolve_model(
+            &self.store,
+            &self.plugins,
+            model,
+            conversation_id,
+        ))
+    }
+
     fn stream(
         &self,
-        invocation: ModelInvocation,
+        mut invocation: ModelInvocation,
         cancellation: CancellationToken,
     ) -> ProviderStream {
         let store = self.store.clone();
@@ -59,6 +72,7 @@ impl Provider for ProviderRouter {
         let request_timeout = self.request_timeout;
         let stream_idle_timeout = self.stream_idle_timeout;
         Box::pin(try_stream! {
+            invocation.request.model = resolve_model(&store, &plugins, invocation.request.model, &invocation.conversation_id).await?;
             let selected = invocation.request.model.model_id.clone();
             // 两条分支只负责装配 Recorder 与 Provider 流;
             // 事件消费(空闲超时看门狗、记录、错误规范化)对两者完全一致。
@@ -71,9 +85,6 @@ impl Provider for ProviderRouter {
                     let guard = recorder.cancel_on_drop();
                     let mut routed = invocation.clone();
                     routed.request.model.display_name = Some(plan.model.display_name.clone());
-                    if let Some(tokens) = plan.model.max_output_tokens {
-                        routed.request.model.max_output_tokens.get_or_insert(tokens);
-                    }
                     let provider: Arc<dyn Provider> = Arc::new(NormalizedProvider::new(Arc::new(PluginModelProvider {
                         registry: plugins.clone(),
                         recorder: recorder.clone(),
@@ -84,16 +95,8 @@ impl Provider for ProviderRouter {
                     let model = store.model(&selected).await?.ok_or_else(|| Error::Provider(format!("unknown model: {selected}")))?;
                     let provider_type = model.provider_type();
                     let request_url = model.request_url()?;
-                    model.configure(&mut routed.request.model);
                     if routed.request.model.strip_images {
                         strip_images(&mut routed.request.history);
-                    }
-                    if routed.request.model.inherit_model_options {
-                        routed.request.model.extra_params =
-                            super::request_template::render_json_strings(
-                                model.extra_params(),
-                                &invocation.conversation_id,
-                            );
                     }
                     routed.request.model.model_id = model.model_id.clone();
                     let recorder = start_recorder(&store, &invocation, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
@@ -196,6 +199,38 @@ impl Provider for ProviderRouter {
             finish_stream(&recorder, &cancellation).await?;
         })
     }
+}
+
+async fn resolve_model(
+    store: &Store,
+    plugins: &PluginRegistry,
+    mut model: crate::model::ModelSpec,
+    conversation_id: &str,
+) -> Result<crate::model::ModelSpec> {
+    // A resolved run (or an auxiliary call with explicit options) must not
+    // re-inherit settings after the engine has reserved its output budget.
+    if !model.inherit_model_options {
+        return Ok(model);
+    }
+    if model.model_id.starts_with(ADAPTER_ID_PREFIX) {
+        let plan = plugins.plan_model(&model.model_id).await?;
+        model.display_name = Some(plan.model.display_name);
+        model.max_output_tokens = model.max_output_tokens.or(plan.model.max_output_tokens);
+        model.inherit_model_options = false;
+        return Ok(model);
+    }
+    let configured = store
+        .model(&model.model_id)
+        .await?
+        .ok_or_else(|| Error::Provider(format!("unknown model: {}", model.model_id)))?;
+    configured.configure(&mut model);
+    model.extra_params =
+        super::request_template::render_json_strings(configured.extra_params(), conversation_id);
+    super::output_limit::resolve(
+        model,
+        &provider_kind(configured.provider_type()),
+        configured.max_output_tokens(),
+    )
 }
 
 fn estimated_usage(request: &crate::model::ModelRequest) -> Usage {
