@@ -1491,6 +1491,12 @@ async fn overlapping_completion_batches_after_restart_only_deliver_new_tasks() {
 
 #[tokio::test]
 async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() {
+    use tracing_subscriber::prelude::*;
+    // This test uses a current-thread runtime, so its scoped subscriber also
+    // observes the spawned transport/Run tasks without a global test logger.
+    let queued = Arc::new(tokio::sync::Notify::new());
+    let subscriber = tracing_subscriber::registry().with(ActiveRunQueueSignal(queued.clone()));
+    let _subscriber = tracing::subscriber::set_default(subscriber);
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let ready = provider.push_gated(stop_response("first", "First batch handled."));
@@ -1524,9 +1530,11 @@ async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() 
         )
         .await;
     });
-    // InsertMessages is acknowledged at the next model boundary. Let the
-    // notification arrive while that boundary is gated, then release it.
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    // InsertMessages is acknowledged at the next model boundary. Wait until
+    // it is actually queued, not an arbitrary delay under CI load.
+    tokio::time::timeout(std::time::Duration::from_secs(5), queued.notified())
+        .await
+        .expect("the overlapping batch must reach the gated active Run");
     ready.notify_one();
     incoming.await.unwrap();
     let (state, _) = running.await.unwrap();
@@ -1554,4 +1562,14 @@ async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() 
         "overlapping batch must join the active lifecycle"
     );
     registry.shutdown().await;
+}
+
+struct ActiveRunQueueSignal(Arc<tokio::sync::Notify>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ActiveRunQueueSignal {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().name() == "run.messages.queued" {
+            self.0.notify_one();
+        }
+    }
 }
