@@ -684,3 +684,13 @@
 - 下载全部 20 项资产并核对大小和 SHA-256；7 份签名、三个更新清单的版本、平台、标签 URL、签名及旧版包校验和均匹配。
 - 标签包含于 main，五个版本文件均为 1.2.20，没有安装下载包。普通调用输出预算的后续修复不在本版本中。
 - [结构化证据](2026-11-29-v1.2.20-release-evidence.json)。
+
+
+## v1.2.21：普通调用输出预算与摘要上限一致
+
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.21)，2026-11-29 发布，核验时为 Latest，非草稿、非 prerelease。
+- PR #73 统一调用前配置、JSON、默认值和插件元数据解析；输入预算保留 10% 估算余量并扣除输出上限，摘要上限不会再被普通对话参数覆盖。配置失败/取消时保留用户输入。
+- 最终 head `98ef985` 的分支/PR CI 全部通过；主线 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/46265005341) 与四平台 [发布](https://github.com/haohaomin/cursor-byok/actions/runs/46265943420) 成功。Codex 对代码提交 `7deb627` 审查无发现，其后仅补文档；Sourcery 配额跳过。
+- 来源 `c581c5e7b2644443e1c6cfb0b4059856825f913c`，发布提交 `5462bd42136c91a59382e26d0c04f70592fc4b90`；标签包含于 main，五个版本文件均为 1.2.21。
+- 20 项资产大小/SHA-256、7 份签名、三个更新清单的版本/平台/标签 URL/签名/旧版校验和全部通过。中文说明已发布；没有安装下载包。
+- [结构化证据](2026-11-29-v1.2.21-release-evidence.json)。760 项本地工作区测试和 Clippy 通过；真实 Cursor/供应商/插件账号未验收，不标记 #373/#378 全部完成。

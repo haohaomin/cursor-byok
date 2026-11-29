@@ -63,7 +63,7 @@
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/73",
     "implementation_commit": "ed88b397391ee4ddfd0b69e7179b0c84d1c7c370",
     "version_only_main_merge": "7deb627131c338fb987856b7bc58cc9daf933528",
-    "status": "merged; main CI passed; automatic release building",
+    "status": "merged; v1.2.21 published and verified",
     "head": "98ef985060bb2aa5523b0a5f8ec81281b9be71f1",
     "merge_commit": "c581c5e7b2644443e1c6cfb0b4059856825f913c",
     "branch_and_pr_ci": [
@@ -80,7 +80,9 @@
     "main_ci": 46265005341,
     "main_ci_status": "success",
     "release_run": 46265943420,
-    "release_status": "building; artifacts not verified"
+    "release_status": "20 assets, 7 signatures and 3 manifests verified",
+    "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.21",
+    "release_commit": "5462bd42136c91a59382e26d0c04f70592fc4b90"
   },
   "format_and_diff": "passed"
 }
