@@ -223,8 +223,6 @@
   [true, "file:///C%3A/workspace/accepted.plan.md", true],
   [true, "file://server/share/accepted.plan.md", true],
   [true, "file://localhost/C:/workspace/accepted.plan.md", true],
-  [true, "FILE:///workspace/accepted.md", true],
-  [true, "file:/workspace/accepted.md", true],
   [true, "file://relative/accepted.md", false],
   [true, "~/notes.md", true],
   [true, "~\\notes.md", true],

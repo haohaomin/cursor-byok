@@ -61,7 +61,10 @@ impl PlanEdits {
     }
 
     fn resolve(&self, input: &str) -> Result<String, String> {
-        let mut path = if input.starts_with("file://") {
+        let mut path = if input
+            .get(..5)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+        {
             file_path(input, self.windows)?
         } else {
             input.to_owned()

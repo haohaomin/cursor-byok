@@ -60,3 +60,14 @@ protocols/cursor/agent_v1.proto         # WriteArgs 字段 7
 - 全工作区、Clippy、最终 CI 和发布结果将在完成后补记。[结构化证据](2026-11-28-issue139-plan-evidence.json)。
 
 真实验收仍需：在隔离 Cursor 会话 CreatePlan，读取返回 URI，明确修改该文件，核对文件身份不变和实际内容变化，再验证审批及批准后的代码编辑。本轮未操作正式 Cursor 配置、未执行 20 分钟测试。
+
+
+## 2026-11-29：修复 PR #70 的 URI 校验审查意见
+
+[Codex P2 意见](https://github.com/haohaomin/cursor-byok/pull/70#discussion_r4726905843) 指出 `FILE:///workspace/main.rs?x=.md` 跳过 URI 解析后会被误当作 Markdown。已在有客户端 cwd 的协议往返中复现：基线确实派发了编辑；单元探针同时复现 `file:/workspace/main.rs?x=.md`。这不是仅凭审查推测的问题。
+
+改为不区分大小写识别 `file:` scheme，再用既有 URL 解析器取实际路径；query/fragment 不参与类型判断，客户端仍收到原始 URI。覆盖 POSIX/Windows、三种 scheme 大小写、含/不含 authority 的 URI、percent-encoded 后缀、有效 Markdown 对照，以及 Write/StrReplace 拒绝时零 Exec 和原生 Edit 错误卡片。
+
+原生固定语料中的两项 Windows 输入 `FILE:///workspace/accepted.md` 和 `file:/workspace/accepted.md` 没有盘符；原生跳过 URI 解析后将其当普通字符串允许。按照修复后的 URI 语义，它们与小写 `file:///workspace/accepted.md` 一样被拒绝。两项从“有效路径一致性”语料移出，改由独立拒绝测试覆盖；其余 **250** 项继续做原生对照。此前 252 项全部一致仅代表修复前语义，不再作为现版完全一致声明。
+
+协议组 11 项通过；修复后的全部工作区与 Clippy 在最终集成基线上复核。真实客户端/实际文件审批的验收边界不变。

@@ -574,3 +574,50 @@ async fn relative_canvas_edit_uses_the_request_client_directory() {
     assert_eq!(write.path, "board.canvas.tsx");
     assert!(write.plan_mode);
 }
+
+#[tokio::test]
+async fn plan_rejects_case_variant_source_uris_with_a_client_cwd() {
+    for (tool, path) in [
+        ("Write", "FILE:///workspace/main.rs?x=.md"),
+        ("StrReplace", "FiLe:///workspace/main.rs#fake.md"),
+        ("Write", "file:/workspace/main.rs?x=.md"),
+    ] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let mut req = request(pb::AgentMode::Plan, "uri-user");
+        let Some(pb::conversation_action::Action::UserMessageAction(user)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            panic!("user")
+        };
+        user.request_context = Some(pb::RequestContext {
+            env: Some(pb::RequestContextEnv {
+                os_version: "linux".into(),
+                process_working_directory: Some("/workspace".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let (execs, requests, cards, _) = exchange(
+            store,
+            FakeProvider::default(),
+            req,
+            "uri-edit",
+            tool,
+            json!({"path":path,"contents":"changed","old_string":"before","new_string":"after"}),
+        )
+        .await;
+        assert!(execs.is_empty(), "Plan dispatched {path}");
+        assert_eq!(cards.len(), 1);
+        let Some(pb::tool_call::Tool::EditToolCall(card)) = &cards[0].tool else {
+            panic!("Edit card")
+        };
+        assert!(matches!(
+            card.result.as_ref().unwrap().result,
+            Some(pb::edit_result::Result::Error(_))
+        ));
+        assert!(requests[1]
+            .history
+            .iter()
+            .any(|m| matches!(&m.content, ProjectedContent::ToolResult(r) if r.is_error)));
+    }
+}

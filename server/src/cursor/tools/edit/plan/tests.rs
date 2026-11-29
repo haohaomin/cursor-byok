@@ -185,3 +185,37 @@ fn matches_native_path_policy_for_valid_paths_and_file_uris() {
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
+
+#[test]
+fn file_uri_scheme_variants_validate_only_the_decoded_path() {
+    for (plan, path) in [
+        (context(false), "/workspace"),
+        (context(true), "/C:/workspace"),
+    ] {
+        for prefix in ["file:", "FILE:", "FiLe:"] {
+            for authority in ["", "//"] {
+                let root = format!("{prefix}{authority}{path}");
+                for tail in ["main.rs?x=.md", "main.rs#fake.md", "main%2Ers?x=.md"] {
+                    let uri = format!("{root}/{tail}");
+                    assert!(plan.validate(&uri).is_err(), "accepted {uri}");
+                }
+                assert!(plan
+                    .validate(&format!("{root}/plan%2Emd?x=.rs#source.rs"))
+                    .is_ok());
+            }
+        }
+    }
+}
+
+#[test]
+fn windows_file_uris_require_a_drive_for_every_scheme_variant() {
+    // Native's lowercase-only URI check treated these two inputs as literal
+    // paths. They are invalid Windows file URIs, not valid parity fixtures.
+    for path in [
+        "file:///workspace/accepted.md",
+        "FILE:///workspace/accepted.md",
+        "file:/workspace/accepted.md",
+    ] {
+        assert!(context(true).validate(path).is_err(), "{path}");
+    }
+}
