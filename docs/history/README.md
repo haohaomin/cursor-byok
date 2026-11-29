@@ -140,3 +140,5 @@
 - [2026-11-06 · 上游 PR #460：缺失 usage 时估算上下文用量](pull-requests/2026-11-06-pr460-context-usage.md)
 
 该目录中的 JSON、assets 与 reproductions 分别保存结构化证据、截图和复现源码；入口见上方报告。
+
+- [2026-11-29 · PR #495：自定义插件安装并发预审](pull-requests/2026-11-29-pr495-install-audit.md)

@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-29",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/495",
+  "head": "0a8cece135351f9000afe5d7bdd354636b55c68a",
+  "decision": "do not adopt unchanged; independently reimplement with serialized install and owned staging before integration",
+  "reproduced": [
+    "prepared install A commits validated copy B because staging is keyed only by plugin ID",
+    "dropping pending A deletes staging still owned by pending B, making B commit fail"
+  ],
+  "baseline": {
+    "passed": 0,
+    "failed": 2
+  },
+  "harness": "original production user_install.rs byte-identical; minimal manifest/definition/builtin stubs; real filesystem and unchanged prepare/commit/drop; no real Deno evaluation, account, GUI or HTTP race",
+  "logs": [
+    {
+      "path": "/tmp/cursor-byok-pr495-source.json",
+      "sha256": "5bc5cab21001654b9e3f3c5a38583fa6178d0b0da9edbee6df0b7ca905aa42a9"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495.diff",
+      "sha256": "6f4b2eda7c5555f0276f6a4d3125e42f885a5666b00e81576e0b78444b5fd919"
+    },
+    {
+      "path": "/tmp/pr495-install-race-baseline.log",
+      "sha256": "fb5fb703bea15b0694529a6741bfc16e11848890cbf3dcc79e0e0f4da13ce832"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495-audit/src/lib.rs",
+      "sha256": "92659ccdaf334a84304d7f910b11349e035887084fe3eb8c9861fc227b7941ea"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495-audit/src/user_install.rs",
+      "sha256": "b8d418b5a3d7a2711b89a8beb4ed5827c4d4c6fe9661beafd9118e93bb9a124f"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495-audit/Cargo.lock",
+      "sha256": "f496612976759e5134cb09dfca69d13f875958aba06bb599dbad4c28d851bf3f"
+    }
+  ],
+  "fork_base": "5458edddb73d22720450b11b1b367a8965d61840"
+}
