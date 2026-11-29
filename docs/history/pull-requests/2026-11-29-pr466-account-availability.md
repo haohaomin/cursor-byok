@@ -61,7 +61,7 @@ apps/desktop/src/features/plugins/
 - Playwright 使用 localhost 前端和明确的合成账号接口：中文停用→关闭→重新进入管理→启用成功，PUT 布尔值与开关状态匹配，中英文 960×640 截图布局正常。模拟冷却账号同时保留停用和冷却标记。
 - `npm run tauri:build -- --debug --no-bundle` 通过（使用当前机器的 sqlx-macros strip 配置覆盖）；构建文件保留在共享 target，未安装。
 
-当前在 `codex/plugin-account-availability` 独立分支待提交审查，尚未合入或发布。
+实现提交 `933f906c8d76d02530d62feffe8f2bf991c3d45d` 已推送至 `codex/plugin-account-availability`，并创建 [本 fork PR #75](https://github.com/haohaomin/cursor-byok/pull/75)。最终 CI/审查进行中，尚未合入或发布。
 
 测试计数、原始日志摘要和截图位置见 [结构化证据](2026-11-29-pr466-account-availability-evidence.json)。
 
