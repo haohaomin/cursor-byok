@@ -104,6 +104,8 @@
 
 ## PR 调查与验收
 
+- [2026-11-29：PR #353 固定压缩预留设置复核](pull-requests/2026-11-29-pr353-current-review.md)
+
 - [2026-11-29：PR #354 重复压缩与工具结果边界复核](pull-requests/2026-11-29-pr354-current-review.md)
 
 - [2026-11-29：PR #378 普通调用输出预算修复](pull-requests/2026-11-29-pr378-output-budget-investigation.md)
