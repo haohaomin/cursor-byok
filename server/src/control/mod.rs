@@ -174,6 +174,10 @@ pub fn api_router(service: ControlService) -> Router {
             post(plugins::action),
         )
         .route(
+            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/enabled",
+            put(plugins::set_resource_enabled),
+        )
+        .route(
             "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/refresh",
             post(plugins::refresh_resource),
         )

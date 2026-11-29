@@ -33,6 +33,9 @@ use crate::{
 
 mod reset;
 
+#[cfg(test)]
+mod availability_tests;
+
 const OAUTH_SLOW_DOWN_STEP_MS: i64 = 5_000;
 const MAX_IMPORT_DRAFTS: usize = 256;
 
@@ -316,7 +319,7 @@ impl PluginRegistry {
                         biased;
                         _ = reset.cancelled() => Err(Error::Cancelled),
                         _ = cancellation.cancelled() => Err(Error::Cancelled),
-                        prepared = registry.prepare_resource(&entry, &executable, resource_type, record, None) => prepared,
+                        prepared = registry.prepare_invocation_resource(&entry, &executable, resource_type, record, None) => prepared,
                     }?;
                     Some((resource_type.clone(), prepared))
                 }
@@ -328,6 +331,9 @@ impl PluginRegistry {
             yield ModelEvent::Start { model_call_id: invocation.call_id.clone() };
             for attempt in 0..2 {
                 if cancellation.is_cancelled() { Err(Error::Cancelled)?; }
+                if let Some((kind, record)) = resource.as_mut() {
+                    *record = registry.available_record(&plugin_id, kind, &record.id).await?;
+                }
                 let params = serde_json::json!({
                     "providerId": provider_id,
                     "model": stored.snapshot(),
@@ -363,7 +369,7 @@ impl PluginRegistry {
                                             biased;
                                             _ = reset.cancelled() => Err(Error::Cancelled),
                                             _ = cancellation.cancelled() => Err(Error::Cancelled),
-                                            prepared = registry.prepare_resource(&entry, &executable, kind, record.clone(), Some(record.clone())) => prepared,
+                                            prepared = registry.prepare_invocation_resource(&entry, &executable, kind, record.clone(), Some(record.clone())) => prepared,
                                         }?;
                                         resource = Some((kind.clone(), prepared));
                                         recorder.restart_for_auth_retry(
@@ -902,6 +908,21 @@ impl PluginRegistry {
         }))
     }
 
+    pub async fn set_resource_enabled(
+        &self,
+        plugin_id: &str,
+        resource_type: &str,
+        resource_id: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        let _operation = self.begin_operation()?;
+        // Local policy remains editable even if the plugin runtime is unavailable.
+        self.inner
+            .state
+            .set_resource_enabled(plugin_id, resource_type, resource_id, enabled)
+            .await
+    }
+
     pub async fn refresh_resource(
         &self,
         plugin_id: &str,
@@ -1241,13 +1262,15 @@ impl PluginRegistry {
             }
         }
         match &provider.resource_type {
-            Some(resource_type) => !self
+            Some(resource_type) => self
                 .inner
                 .state
                 .resources(plugin_id, resource_type)
                 .await
                 .unwrap_or_default()
-                .is_empty(),
+                .iter()
+                // Temporary cooldown must not remove configured models from the catalog.
+                .any(|record| record.enabled),
             None => true,
         }
     }
@@ -1291,7 +1314,7 @@ impl PluginRegistry {
             Some(resource_type) => {
                 let record = self.select_resource(plugin_id, resource_type).await?;
                 let record = self
-                    .prepare_resource(entry, executable, resource_type, record, None)
+                    .prepare_invocation_resource(entry, executable, resource_type, record, None)
                     .await?;
                 Some(record.snapshot(resource_type))
             }
@@ -1330,7 +1353,7 @@ impl PluginRegistry {
         Ok(models.len())
     }
 
-    /// 第一版选择策略:按创建顺序取首个可用资源;冷却到期视为可用。
+    /// 按创建顺序选择已启用且可用的资源;冷却到期后可再次选择。
     async fn select_resource(
         &self,
         plugin_id: &str,
@@ -1345,10 +1368,41 @@ impl PluginRegistry {
         let now = now_ms();
         records
             .iter()
-            .find(|record| record.state.is_ready(now))
-            .or_else(|| records.first())
+            .find(|record| record.is_available(now))
             .cloned()
-            .ok_or_else(|| Error::Provider("no plugin resource is available".into()))
+            .ok_or_else(|| Error::Provider(format!(
+                "plugin '{plugin_id}' has no available '{resource_type}' resource; enable a ready account, refresh its status, or wait for cooldown"
+            )))
+    }
+
+    async fn available_record(
+        &self,
+        plugin_id: &str,
+        kind: &str,
+        id: &str,
+    ) -> Result<ResourceRecord> {
+        let record = self.find_record(plugin_id, kind, id).await?;
+        record.ensure_available(now_ms())?;
+        Ok(record)
+    }
+
+    async fn prepare_invocation_resource(
+        &self,
+        entry: &PluginEntry,
+        executable: &Path,
+        kind: &str,
+        record: ResourceRecord,
+        rejected: Option<ResourceRecord>,
+    ) -> Result<ResourceRecord> {
+        let current = self
+            .available_record(&entry.manifest.id, kind, &record.id)
+            .await?;
+        self.prepare_resource(entry, executable, kind, current, rejected)
+            .await?;
+        // A disable or health update may arrive while credentials are being refreshed.
+        // Save rotated credentials first, then reject inference if the account is no longer usable.
+        self.available_record(&entry.manifest.id, kind, &record.id)
+            .await
     }
 
     async fn find_record(
@@ -1426,7 +1480,7 @@ impl PluginRegistry {
                         .resources(&entry.manifest.id, &kind)
                         .await
                         .unwrap_or_default();
-                    for record in records {
+                    for record in records.into_iter().filter(|record| record.enabled) {
                         if let Err(error) = registry
                             .prepare_resource(&entry, &executable, &kind, record, None)
                             .await

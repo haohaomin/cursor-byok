@@ -39,11 +39,50 @@ pub struct ResourceRecord {
     pub key: String,
     pub private_data: serde_json::Value,
     pub state: ResourceState,
+    /// Host-owned scheduling policy, independent of plugin health and credential revisions.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
 
 impl ResourceRecord {
+    pub fn is_available(&self, now_ms: i64) -> bool {
+        self.enabled && self.state.is_ready(now_ms)
+    }
+
+    pub fn ensure_available(&self, now_ms: i64) -> Result<()> {
+        if self.is_available(now_ms) {
+            return Ok(());
+        }
+        let reason = if !self.enabled {
+            "disabled".to_owned()
+        } else {
+            match &self.state {
+                ResourceState::Cooling {
+                    retry_at_ms: Some(at),
+                    ..
+                } => {
+                    format!(
+                        "cooling; retry in {} seconds",
+                        at.saturating_sub(now_ms).saturating_add(999) / 1000
+                    )
+                }
+                ResourceState::Cooling { .. } => {
+                    "cooling; refresh the account before retrying".to_owned()
+                }
+                ResourceState::Invalid { .. } => {
+                    "invalid; sign in again or refresh the account".to_owned()
+                }
+                ResourceState::Ready => unreachable!(),
+            }
+        };
+        Err(Error::Provider(format!(
+            "plugin resource '{}' is {reason}",
+            self.id
+        )))
+    }
+
     /// 传给插件的快照形状(SDK 的 ResourceSnapshot)。
     pub fn snapshot(&self, resource_type: &str) -> serde_json::Value {
         serde_json::json!({
@@ -138,13 +177,13 @@ pub struct StoredModel {
     pub max_output_tokens: Option<u64>,
     #[serde(default)]
     pub images: bool,
-    #[serde(default = "default_model_enabled")]
+    #[serde(default = "default_enabled")]
     pub enabled: bool,
     #[serde(default)]
     pub private_data: serde_json::Value,
 }
 
-fn default_model_enabled() -> bool {
+fn default_enabled() -> bool {
     true
 }
 
@@ -274,6 +313,7 @@ impl PluginStateStore {
                         key: draft.key,
                         private_data: draft.private_data,
                         state,
+                        enabled: true,
                         created_at_ms: now,
                         updated_at_ms: now,
                     });
@@ -346,6 +386,26 @@ impl PluginStateStore {
         self.save_resources(plugin_id, resource_type, &records)
             .await?;
         Ok(true)
+    }
+
+    pub async fn set_resource_enabled(
+        &self,
+        plugin_id: &str,
+        resource_type: &str,
+        resource_id: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        let _mutation = self.mutations.lock().await;
+        let mut records = self.resources(plugin_id, resource_type).await?;
+        let record = records
+            .iter_mut()
+            .find(|record| record.id == resource_id)
+            .ok_or_else(|| Error::RunNotFound(format!("plugin resource {resource_id}")))?;
+        record.enabled = enabled;
+        // Do not change the plugin revision: an in-flight refresh must still save
+        // rotated credentials. Plugin patches cannot modify this host-owned flag.
+        self.save_resources(plugin_id, resource_type, &records)
+            .await
     }
 
     pub async fn remove_resource(
