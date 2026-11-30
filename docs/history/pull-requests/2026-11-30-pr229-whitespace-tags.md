@@ -9,7 +9,7 @@
 - 来源 head：`9e1a27fe8d8de804bc7c4a48baefa3dde96117e7`；复核时 OPEN、非草稿、无 CI、与当前上游主线冲突。
 - fork 基线：`00500323b3afdf9f5eceade4132a32f4b13f6f8f`。
 - 分支：`codex/prompt-tag-whitespace`。
-- 当前阶段：本地补修，尚未合入或发布。
+- 已由 [PR #82](https://github.com/haohaomin/cursor-byok/pull/82) 合入，提交 `7053fbc`，合并 `a8138ddb`；最终分支、PR 和主线 CI 均通过，Codex 审查无发现，Sourcery 因额度跳过。v1.2.28 已发布；20 项资产、7 份签名和三个更新清单已实际下载核验，中文发布说明已回读。见[发布证据](../releases/2026-11-30-v1.2.28-evidence.json)。
 
 ## 路径与边界
 
@@ -35,6 +35,7 @@ server/src/cursor/compile/
 - 工作区：51 组，779 通过 / 0 失败 / 29 忽略；含上下文、压缩、前缀、检查点、消息交付与中断回归。
 - Clippy：工作区全部目标 `-D warnings` 通过。
 - 格式、差异空白与本次文档相对链接检查通过。
+- 主线 Linux 工作区：48 组，777 通过 / 0 失败 / 29 忽略；Linux/macOS/Windows 的插件专项各 68 项通过。平台差异及专项重叠不累加为统一总数。
 - [结构化证据](2026-11-30-pr229-whitespace-tags-evidence.json)。
 
 ## 验收限制

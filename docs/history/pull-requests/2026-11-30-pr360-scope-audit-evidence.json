@@ -1,0 +1,54 @@
+{
+  "date": "2026-11-30",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/360",
+    "head": "efffe398157e3ea4bf9e3d1a0f62ee8b6811de5f",
+    "base": "31e9f5cbc98a7d28cffcb5efbb9323cd3e143354",
+    "state": "OPEN",
+    "draft": false,
+    "files": 462,
+    "insertions": 40095,
+    "deletions": 6416,
+    "commits": 19,
+    "checks": [],
+    "reviews": 0,
+    "comments": 0
+  },
+  "previous_assessment": {
+    "head": "8ac072994ba9db21407c313335f231d113c6ba49",
+    "files": 41,
+    "status": "historical only; not evidence for current head"
+  },
+  "fork_base": "7fa85d08f748afb8b84018d4ede35d79dd063d2d",
+  "adoption": "do not merge whole PR; independently assess current needs against API 2 modules",
+  "read_scope": [
+    "complete Git file inventory and commit list",
+    "OAuth loopback callback source and isolated executable regression",
+    "Codex polling and plugin HTTP client changes",
+    "updater endpoint and public key changes"
+  ],
+  "not_reviewed": [
+    "every one of the 462 changed files",
+    "all new provider implementations",
+    "real OAuth accounts and native UI",
+    "database migrations or whole-patch builds"
+  ],
+  "regression": {
+    "test": "stateless user_id/access_token request must not consume active Grok OAuth callback",
+    "environment": "exact source modules in isolated Rust harness; loopback HTTP; synthetic values only",
+    "current": "passed: receiver not consumed",
+    "candidate": "failed: receiver consumed without expected state",
+    "all_harness_tests": {
+      "passed": 6,
+      "failed": 1,
+      "ignored": 0
+    },
+    "log_sha256": "bbfa276c32c3475864ccdc590a5fe9654096bb34b5346a72314637e9779648e7"
+  },
+  "release_changes": {
+    "candidate_updater_repository": "komeadanagito/cursor-byok",
+    "updater_public_key_changed": true,
+    "adopted": false
+  },
+  "production_changes": false
+}

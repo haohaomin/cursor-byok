@@ -38,7 +38,69 @@
       "selected-file body wrapper",
       "A -> B -> A request-context append and deduplication",
       "checkpoint round-trip and byte-stable persisted prefix"
-    ]
+    ],
+    "main_ci_counts": {
+      "Desktop Rust (windows-latest) / Test workspace collection on the native host": {
+        "suites": 1,
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (windows-latest) / Test host-independent source selection and snapshots": {
+        "suites": 2,
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (windows-latest) / Test SQLite storage reclamation on the native host": {
+        "suites": 1,
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (windows-latest) / Test plugin credential lifecycle": {
+        "suites": 1,
+        "passed": 68,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Rust (Linux) / Run tests": {
+        "suites": 48,
+        "passed": 777,
+        "failed": 0,
+        "ignored": 29
+      },
+      "Rust (Linux) / Test plugin credential lifecycle": {
+        "suites": 1,
+        "passed": 68,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (macos-latest) / Test workspace collection on the native host": {
+        "suites": 1,
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (macos-latest) / Test host-independent source selection and snapshots": {
+        "suites": 2,
+        "passed": 10,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (macos-latest) / Test SQLite storage reclamation on the native host": {
+        "suites": 1,
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0
+      },
+      "Desktop Rust (macos-latest) / Test plugin credential lifecycle": {
+        "suites": 1,
+        "passed": 68,
+        "failed": 0,
+        "ignored": 0
+      }
+    }
   },
   "not_verified": [
     "real Cursor UI",
@@ -47,7 +109,19 @@
   ],
   "delivery": {
     "branch": "codex/prompt-tag-whitespace",
-    "status": "locally_validated"
+    "status": "released_verified",
+    "head": "7053fbc519e76e4673c76d0479b1dbd8ea54bee5",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/82",
+    "merge_commit": "a8138ddb178e2314b611f2924095dc1c08afa3d8",
+    "branch_ci": 46396706872,
+    "pr_ci": 46396792694,
+    "main_ci": 46398817980,
+    "ci": "all passed",
+    "code_review": "Codex completed on 7053fbc with no findings; Sourcery budget exhausted",
+    "release_run": 46400325130,
+    "release_tag": "v1.2.28",
+    "release_commit": "7fa85d08f748afb8b84018d4ede35d79dd063d2d",
+    "release_evidence": "../releases/2026-11-30-v1.2.28-evidence.json"
   },
   "logs": {
     "baseline": {
@@ -61,6 +135,9 @@
     },
     "clippy": {
       "sha256": "959cf128ffda6292ba5de96caa5a2c28fb954bec924f98f4d91a3b982c61f749"
+    },
+    "main_ci": {
+      "sha256": "cdef349559ecd532cdca5c40e55bdb48d3939539eb6c172072f70f6c5ea95993"
     }
   }
 }

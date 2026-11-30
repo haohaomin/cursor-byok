@@ -761,3 +761,15 @@
 - 发布提交 `7314a97c1cdbb1d58e3a86162563b74f1d888878`，五个版本文件均为 1.2.27；标签包含修复并位于 main。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.27) 发布时为公开普通 Latest。已实际下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和。公钥未变，中文说明已发布并回读。未安装下载包。
 - 真实 Cursor 并发上传、真实供应商和 CLI 未验收，未测 #155 的 20 分钟任务。上游 #483 审查不包含于本版本。[实现记录](pull-requests/2026-11-30-pr447-bidi-startup.md) · [结构化发布证据](releases/2026-11-30-v1.2.27-evidence.json)。
+
+
+<a id="v1228"></a>
+
+## v1.2.28：结构标签空白变体处理
+
+2026-11-30。[PR #82](https://github.com/haohaomin/cursor-byok/pull/82) 已合入 `a8138ddb`。规则或选中文件正文中的空白闭合标签交给现有转换规则处理，修复连续 `</` 前置判断漏过 `< /file>`、制表符、换行和 Unicode 空白的情况。
+
+- 三项基线失败转绿，779 项本地工作区回归、Clippy、最终分支/PR CI 和 Codex 审查通过；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46398817980) 与[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46400325130) 成功。主线 Linux 工作区 777 项，三个系统的插件专项各 68 项；不累加重叠结果。
+- 发布提交 `7fa85d08f748afb8b84018d4ede35d79dd063d2d`，五个版本文件均为 1.2.28；标签包含修复并位于 main。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.28) 核验时为公开普通 Latest。已下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和。公钥未变，中文说明已发布并回读。下载较慢后使用本机已有系统代理完成下载；未安装下载包。
+- 真实 Cursor UI、供应商未验收；标签转换不代表完整提示词注入防护。PR #83 Google 模型目录修复不在本版本内。[实现记录](pull-requests/2026-11-30-pr229-whitespace-tags.md) · [结构化发布证据](releases/2026-11-30-v1.2.28-evidence.json)。
