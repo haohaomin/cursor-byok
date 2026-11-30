@@ -49,6 +49,8 @@ pub struct PluginRegistry {
 struct RegistryInner {
     root: std::path::PathBuf,
     operations: RwLock<()>,
+    // Stream lifetime differs from short operations: a consumer may pause at a yield.
+    model_streams: parking_lot::RwLock<Arc<RwLock<()>>>,
     cancellation: parking_lot::RwLock<CancellationToken>,
     reset_lock: Mutex<()>,
     store: Store,
@@ -156,6 +158,7 @@ impl PluginRegistry {
             inner: Arc::new(RegistryInner {
                 root,
                 operations: RwLock::new(()),
+                model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
                 cancellation: parking_lot::RwLock::new(CancellationToken::new()),
                 reset_lock: Mutex::new(()),
                 store,
@@ -181,6 +184,7 @@ impl PluginRegistry {
             inner: Arc::new(RegistryInner {
                 root: crate::config::managed_data_dir()?.join("plugins"),
                 operations: RwLock::new(()),
+                model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
                 cancellation: parking_lot::RwLock::new(CancellationToken::new()),
                 reset_lock: Mutex::new(()),
                 store,
@@ -300,6 +304,8 @@ impl PluginRegistry {
         let registry = self.clone();
         Box::pin(try_stream! {
             let operation = registry.begin_operation()?;
+            let streams = registry.inner.model_streams.read().clone();
+            let _stream = streams.read_owned().await;
             let reset = registry.cancellation();
             let request_cancellation = cancellation.child_token();
             let _cancel_on_drop = request_cancellation.clone().drop_guard();
@@ -332,7 +338,7 @@ impl PluginRegistry {
             drop(operation);
             yield ModelEvent::Start { model_call_id: invocation.call_id.clone() };
             for attempt in 0..2 {
-                if cancellation.is_cancelled() { Err(Error::Cancelled)?; }
+                if cancellation.is_cancelled() || reset.is_cancelled() { Err(Error::Cancelled)?; }
                 if let Some((kind, record)) = resource.as_mut() {
                     *record = registry.available_record(&plugin_id, kind, &record.id).await?;
                 }

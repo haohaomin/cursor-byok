@@ -57,6 +57,8 @@ impl PluginRegistry {
             Ok(status)
         }
         .await;
+        // A cancelled, paused consumer must not block the next installation lifecycle.
+        *self.inner.model_streams.write() = Arc::new(RwLock::new(()));
         *self.inner.cancellation.write() = CancellationToken::new();
         result
     }
@@ -99,6 +101,7 @@ mod tests {
             inner: Arc::new(RegistryInner {
                 root,
                 operations: RwLock::new(()),
+                model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
                 cancellation: parking_lot::RwLock::new(CancellationToken::new()),
                 reset_lock: Mutex::new(()),
                 store,

@@ -8,7 +8,7 @@
   "baseline": "PR #78 preserves two failing filesystem interleavings from original production module; peripheral loading stubbed",
   "validation": {
     "plugin_suite": {
-      "passed": 64,
+      "passed": 68,
       "failed": 0,
       "ignored": 0
     },
@@ -50,6 +50,15 @@
       "base": "43b9e0aa4e43470ba47d59b65b102c7479a733f4",
       "conversation_delivery_passed": 34,
       "frontend_check": "passed"
+    },
+    "security_followup": {
+      "baseline": {
+        "passed": 0,
+        "failed": 1,
+        "reason": "missing Origin was accepted"
+      },
+      "cross_origin_test": "passed",
+      "policy": "install route requires HTTP Origin matching Host and same-origin fetch metadata"
     }
   },
   "logs": [
@@ -88,6 +97,10 @@
     {
       "path": "/tmp/pr495-clippy-final.log",
       "sha256": "0ada9a2975795fe056d8d3a74eae709c5c9487437c446336f573181c93d0cd2e"
+    },
+    {
+      "path": "/tmp/pr495-active-stream-baseline.log",
+      "sha256": "35206e4459289977f42f501804da244db460b39e93404ea0118aa7cb769db0dc"
     }
   ],
   "not_verified": [
@@ -97,5 +110,18 @@
     "concurrent adversarial mutation of selected source"
   ],
   "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/79",
-  "implementation_commit": "6566dda"
+  "implementation_commit": "6566dda",
+  "stream_lifecycle_followup": {
+    "baseline": {
+      "passed": 0,
+      "failed": 1,
+      "reason": "stream paused at Start allowed replacement"
+    },
+    "plugin_suite": {
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0
+    },
+    "pending": "final workspace after reset guard"
+  }
 }

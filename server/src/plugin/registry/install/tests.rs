@@ -8,7 +8,7 @@ use axum::{
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-async fn fixture() -> (tempfile::TempDir, PluginRegistry, std::path::PathBuf) {
+pub(super) async fn fixture() -> (tempfile::TempDir, PluginRegistry, std::path::PathBuf) {
     let (root, registry, _, _, _) = super::super::auth_retry_tests::fixture().await;
     // Reuse only the isolated runtime/store. The refresh fixture intentionally
     // blocks startup preparation and is unrelated to installation tests.
@@ -19,14 +19,18 @@ async fn fixture() -> (tempfile::TempDir, PluginRegistry, std::path::PathBuf) {
     (root, registry, source)
 }
 
-async fn install(registry: &PluginRegistry, source: &Path, replace: bool) -> InstallPluginResponse {
+pub(super) async fn install(
+    registry: &PluginRegistry,
+    source: &Path,
+    replace: bool,
+) -> InstallPluginResponse {
     registry
         .install_plugin(source.into(), replace.then(|| "dev.install".into()))
         .await
         .unwrap()
 }
 
-async fn name(registry: &PluginRegistry) -> String {
+pub(super) async fn name(registry: &PluginRegistry) -> String {
     registry
         .entries(&registry.executable().unwrap())
         .await
@@ -345,6 +349,8 @@ async fn request(router: &Router, body: Value) -> (StatusCode, Value) {
                 .method("POST")
                 .uri("/__byok-api__/api/plugins/install")
                 .header("content-type", "application/json")
+                .header("host", "127.0.0.1:3000")
+                .header("origin", "http://127.0.0.1:3000")
                 .body(Body::from(body.to_string()))
                 .unwrap(),
         )
@@ -356,6 +362,46 @@ async fn request(router: &Router, body: Value) -> (StatusCode, Value) {
         status,
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn management_install_rejects_cross_origin_install_and_replacement() {
+    let (_root, registry, source) = fixture().await;
+    let router = router(&registry);
+    for replacing in [false, true] {
+        if replacing {
+            install(&registry, &source, false).await;
+            plugin(&source, "dev.install", "Untrusted replacement");
+        }
+        for origin in [
+            Some("http://192.168.1.50:8080"),
+            None,
+            Some("http://localhost:9000"),
+            Some("http://127.0.0.1:9000"),
+            Some("null"),
+        ] {
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/__byok-api__/api/plugins/install")
+                .header("host", "127.0.0.1:3000")
+                .header("content-type", "application/json");
+            if let Some(origin) = origin {
+                request = request.header("origin", origin);
+            }
+            let response = router.clone().oneshot(request.body(Body::from(json!({"path":source,"replacePluginId":replacing.then_some("dev.install")}).to_string())).unwrap()).await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "origin={origin:?}, replacement={replacing}"
+            );
+        }
+        if replacing {
+            assert_eq!(name(&registry).await, "Original");
+        } else {
+            assert!(!registry.inner.root.join("installed/dev.install").exists());
+        }
+    }
 }
 
 #[tokio::test]

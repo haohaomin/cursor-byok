@@ -3,6 +3,8 @@ use super::*;
 use crate::plugin::user_install::PrepareOutcome;
 
 #[cfg(test)]
+mod stream_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Clone, Debug, Serialize)]
@@ -57,6 +59,10 @@ impl PluginRegistry {
         };
         drop(operation);
         let Ok(_exclusive) = self.inner.operations.try_write() else {
+            return Ok(InstallPluginResponse::Busy);
+        };
+        let streams = self.inner.model_streams.read().clone();
+        let Ok(_streams) = streams.try_write() else {
             return Ok(InstallPluginResponse::Busy);
         };
         let id = pending.id.clone();
