@@ -1,10 +1,10 @@
 # 工作状态
 
-更新：2026-11-30；v1.2.30 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
+更新：2026-12-01；v1.2.31 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-12-01 Shell 审批复核：**上游 #293 的旧计时故障在当前 Rust 链路未复现；新增六项协议回归与相关 55 项测试通过，不移植旧 Go 补丁。真实 Cursor 审批仍未验收，#155 保持完成一半。[记录](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+**2026-12-01 Shell 审批复核：**上游 #293 的旧计时故障在当前 Rust 链路未复现；新增六项协议回归与相关 55 项测试通过，PR #86 已合入（工作区 785 项、最终分支/PR CI 与 Codex 审查通过），主线 CI 待完成；不移植旧 Go 补丁。真实 Cursor 审批仍未验收，#155 保持完成一半。[记录](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
 
-**2026-11-30 OAuth 轮询续修：**明确拒绝被当成等待、HTTP 错误 token 被接受的三项失败已复现并独立修复，Codex 插件 26 项、宿主插件 72 项及 Clippy 通过，PR #85 已合入 main；完整 PR CI 和 Codex 审查通过，重复分支 macOS 检查因运行器容量不足取消，主线 CI/发布待完成。取消后额外重试的上游方案不采用；真实账号与 UI 未验收。[记录](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
+**2026-11-30 OAuth 轮询续修：**明确拒绝被当成等待、HTTP 错误 token 被接受的三项失败已复现并独立修复，Codex 插件 26 项、宿主插件 72 项及 Clippy 通过，PR #85 已合入 main；完整 PR CI 和 Codex 审查通过，重复分支 macOS 检查因运行器容量不足取消，主线 CI 最终通过，v1.2.31 已发布并完成资产、签名与更新清单核验。取消后额外重试的上游方案不采用；真实账号与 UI 未验收。[记录](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
 
 **2026-11-30 上游 PR #437：**原补丁的账号限流/鉴权回归已复现，不整体采用；当前静态目录补录三项失败已独立修复，38 项 Google、70 项宿主插件测试、类型检查及 Clippy 通过，PR #83 已合入，最终分支/PR CI 和 Codex 审查通过，主线 CI 与 v1.2.29 发布均已完成核验；20 项资产、7 份签名和三个更新清单通过。思考档位路由、额度桶和真实账号仍待验，见 [记录](history/pull-requests/2026-11-30-pr437-account-regressions.md)。
 
@@ -46,7 +46,7 @@
 
 **2026-11-13 进展：**#150/#417 的逐模型 Token 定价已通过 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39) 合入 `main`（合并提交 `e53e97e`）；原 #35 是合入已先落地的 #34 分支，未直接进入主线，已由 #39 在当前主线基线上重新集成。设置页按 `model_hash` 保存输入、输出、缓存读取和缓存写入单价；首页总计与按模型明细按覆盖价计算，未配置覆盖时使用全局价格。当前主线联合回归为 293 个服务端单测通过、0 失败、14 忽略，桌面检查、Clippy 和生产构建通过。插件模型暂使用全局价格，真实供应商和发布版本仍待验收，见 [定价验证记录](history/issues/2026-11-13-issue150-model-pricing.md)。
 
-**当前结论：**截至 2026-11-30，近期维护 PR #70–#85 均已合入 main；最新已核验公开版本为 v1.2.30，新增插件连接复用与代理更新。OAuth 轮询错误处理另见已合入、待发布的 [PR #85](https://github.com/haohaomin/cursor-byok/pull/85)，不包含于 v1.2.30。#343/#345 的历史状态已更正为早已通过 PR #17/#22 合入并发布，当前四项压缩提示词及五项规则回归通过。#483 已完成本轮失败复现，不能原样采用，尚未实现 CodeBuddy 接入。真实 OAuth、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收。此前已发布功能见 [维护状态](maintenance-status.md)。
+**当前结论：**截至 2026-12-01，近期维护 PR #70–#86 均已合入 main；最新已核验公开版本为 v1.2.31，包含插件连接复用与代理更新，以及 [PR #85](https://github.com/haohaomin/cursor-byok/pull/85) 的 Codex OAuth 轮询错误处理。新增 Shell 审批协议回归另见已合入、待主线 CI 的 [PR #86](https://github.com/haohaomin/cursor-byok/pull/86)，不包含于 v1.2.31。#343/#345 的历史状态已更正为早已通过 PR #17/#22 合入并发布，当前四项压缩提示词及五项规则回归通过。#483 已完成本轮失败复现，不能原样采用，尚未实现 CodeBuddy 接入。真实 OAuth、Semble 批准/拒绝、DeepSeek 账号和 Cursor 原生 Agent UI 仍待验收。此前已发布功能见 [维护状态](maintenance-status.md)。
 
 **2026-11-13 进展：**上游 PR #433 已按当前 Rust/Tauri 架构选择性重实现：非 Tab 的 Cursor host 请求进入本地路由，CONNECT 隧道保持原始 authority；硬编码云端 400/404 短路和 `custom-protocol` feature 未采用。定向代理测试、Clippy、桌面检查和工作区回归通过，真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。**
 

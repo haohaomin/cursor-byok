@@ -797,3 +797,15 @@
 - 发布提交 `c0c44f2b8e1c83ccc50cdce8f3aa85466136026b`，五个版本文件为 1.2.30，位于 main；标签不变，原公钥不变。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.30) 核验时为公开普通 Latest。全部 20 项资产实际下载并验证大小/SHA-256、7 份签名及三个更新清单的版本/平台/URL/签名/旧版校验和。没有安装下载包。
 - 真实 OAuth、原生 Cursor UI、实际系统代理设置切换和性能基准未验收。后续 PR #85 的 OAuth 轮询修复不包含于此版本。[实现记录](pull-requests/2026-11-30-pr360-plugin-pooling.md) · [结构化证据](releases/2026-11-30-v1.2.30-evidence.json)。
+
+
+<a id="v1231"></a>
+
+## v1.2.31：Codex OAuth 轮询错误与取消边界
+
+2026-12-01（UTC 发布日期见证据）。[PR #85](https://github.com/haohaomin/cursor-byok/pull/85) 已合入 `6ab8fd3`。明确拒绝、过期及 slow_down 优先于裸 403/404 等待；设备令牌与授权码交换只接受成功 HTTP 响应；开始、轮询与交换检查取消，未采用上游无条件重试。内置 Codex 插件版本升至 0.1.10。
+
+- 最终 head `8fa37ba` 的完整 PR CI 与 Codex 审查通过；Sourcery 额度跳过。重复分支 macOS 两次未获运行器，不算通过。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46453118860) 首轮同样只因 macOS 运行器分配失败，仅重跑该任务后四项检查全部成功；Linux 工作区 779 passed / 31 ignored，三平台插件专项各 72 passed。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46460122454) 成功；发布提交 `2dd023e90569bb56d3c02f205641e851eab4524f` 的五个版本文件为 1.2.31，位于 main，沿用原 updater 公钥。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.31) 核验时为公开普通 Latest。全部 20 项资产已下载，大小与 GitHub SHA-256 一致，7 份 Minisign 签名及三个更新清单的版本、平台、URL、签名或旧版校验和全部通过。未安装下载包。
+- 真实 OpenAI 账号、原生 Cursor UI、取消后的实际宿主网络请求数量及错误草稿持久化尚未验收；Shell 审批测试 PR #86 不在此包中。[实现记录](pull-requests/2026-11-30-pr360-oauth-boundaries.md) · [结构化证据](releases/2026-12-01-v1.2.31-evidence.json)。

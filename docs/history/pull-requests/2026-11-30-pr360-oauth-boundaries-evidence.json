@@ -40,7 +40,7 @@
       "candidate": "completed"
     }
   ],
-  "status": "merged; main CI and release pending",
+  "status": "released_verified",
   "not_verified": [
     "actual host network request count after cancellation",
     "resource persistence from these responses",
@@ -96,6 +96,12 @@
       },
       "pr_ci": {
         "sha256": "84d640f4f7970ad68c6ff1e2a05a5ad03223727d3fe823a2573d826834d7adac"
+      },
+      "main-ci": {
+        "sha256": "32add65cac9b0d1b44fd9e433b18275dca182421d6fbc2a044d2f75756f1daa7"
+      },
+      "main-ci-attempt1": {
+        "sha256": "ee3708a9471bd628a0312ca97e2feef1453ae5b22b43dda14e22506e2043dca9"
       }
     },
     "host_tests": {
@@ -124,6 +130,31 @@
           0
         ],
         "Desktop Rust (windows-latest)": [
+          72,
+          0,
+          0
+        ]
+      }
+    },
+    "main_ci_counts": {
+      "workspace_linux": {
+        "suites": 48,
+        "passed": 779,
+        "failed": 0,
+        "ignored": 31
+      },
+      "plugin_by_platform": {
+        "Rust (Linux)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (windows-latest)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (macos-latest)": [
           72,
           0,
           0
@@ -166,7 +197,37 @@
       }
     ],
     "code_review": "Codex completed on 8fa37ba, no findings; Sourcery budget skipped",
-    "main_ci": "pending",
-    "release": "pending; not included in v1.2.30"
+    "main_ci": 46453118860,
+    "release": "v1.2.31 published and verified",
+    "main_ci_result": "success after rerunning only the macOS job; first attempt runner allocation failed without executing steps",
+    "main_ci_annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/haohaomin/cursor-byok/blob/54f6e3c4f1893f153c97641cc0942559a7b89a07/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      },
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/haohaomin/cursor-byok/blob/54f6e3c4f1893f153c97641cc0942559a7b89a07/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "notice",
+        "title": "",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+        "raw_details": ""
+      }
+    ],
+    "release_commit": "2dd023e90569bb56d3c02f205641e851eab4524f",
+    "release_run": 46460122454,
+    "release_evidence": "../releases/2026-12-01-v1.2.31-evidence.json"
   }
 }

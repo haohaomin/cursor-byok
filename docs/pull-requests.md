@@ -6,11 +6,11 @@
 
 ## 2026-12-01 上游 PR #293 审批等待
 
-当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过，PR #86 已合入，最终分支/PR CI 与 Codex 审查通过（工作区 785 passed / 31 ignored）；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
 
 ## 2026-11-30 上游 PR #360 OAuth 轮询
 
-新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复并由 PR #85 合入 main，26 项 Codex 测试、完整 PR CI 和 Codex 审查通过；重复分支 macOS 检查因运行器容量不足取消，主线 CI/发布待完成；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
+新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复并由 PR #85 合入 main，26 项 Codex 测试、完整 PR CI 和 Codex 审查通过；重复分支 macOS 检查因运行器容量不足取消，主线 CI 已在重跑未获运行器的 macOS 任务后通过，v1.2.31 已发布并完成全部资产核验；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
 
 ## 2026-11-30 上游 PR #360 连接复用
 
