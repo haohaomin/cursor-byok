@@ -6,7 +6,7 @@
 
 ## 2026-11-30 上游 PR #360 OAuth 轮询
 
-新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复，26 项 Codex 插件测试通过，待本次跨平台 CI；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
+新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复并由 PR #85 合入 main，26 项 Codex 测试、完整 PR CI 和 Codex 审查通过；重复分支 macOS 检查因运行器容量不足取消，主线 CI/发布待完成；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
 
 ## 2026-11-30 上游 PR #360 连接复用
 

@@ -36,4 +36,4 @@ server/plugins/build-in/codex-auth/
 
 验证：26 项 Codex 插件测试通过（15 项既有 + 11 项新契约），类型及格式检查通过。真实 OAuth/原生 UI、取消后的实际宿主 HTTP 数量和资源持久化场景仍未验收。72 项宿主插件测试（含 Deno Worker 和内置安装/升级，0 ignored）、工作区全目标 Clippy 通过。最后的 TypeScript pending 消息条件补充后重跑 26 项 Deno 和类型检查通过；宿主/Rust 结果来自该小修订前，不声称重跑。本轮完整工作区与跨平台结果待 PR CI。
 
-状态：生产修复已在独立分支实现并本地验证，待本次提交与跨平台 CI；不计入 v1.2.30 连接复用版本的已解决项目。
+状态：[PR #85](https://github.com/haohaomin/cursor-byok/pull/85) 已合入 main（`6ab8fd3`），最终 head `8fa37ba` 的 [PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/46445071809) 全部通过，Linux 工作区 779 passed / 31 ignored、三平台插件专项各 72 passed；Codex 审查无发现，Sourcery 额度跳过。分支 CI 的重复 macOS 任务两次因 GitHub 托管 ARM64 运行器容量不足未获分配，未进入编译或测试；未将该任务算作通过，依据同一 head 已通过的完整 PR CI 合并。主线 CI 和后续发布仍待完成；不计入 v1.2.30 连接复用版本。

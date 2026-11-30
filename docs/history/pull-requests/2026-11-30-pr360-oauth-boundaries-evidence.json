@@ -40,7 +40,7 @@
       "candidate": "completed"
     }
   ],
-  "status": "local_validated; pending PR CI",
+  "status": "merged; main CI and release pending",
   "not_verified": [
     "actual host network request count after cancellation",
     "resource persistence from these responses",
@@ -93,6 +93,9 @@
       },
       "clippy": {
         "sha256": "845c028934934a82ebc8f70a41f2dae468c3c287a24447f46740fbab196b16be"
+      },
+      "pr_ci": {
+        "sha256": "84d640f4f7970ad68c6ff1e2a05a5ad03223727d3fe823a2573d826834d7adac"
       }
     },
     "host_tests": {
@@ -101,6 +104,69 @@
       "ignored": 0,
       "deno_worker_enabled": true
     },
-    "clippy": "workspace/all-targets -D warnings passed"
+    "clippy": "workspace/all-targets -D warnings passed",
+    "pr_ci_counts": {
+      "workspace_linux": {
+        "suites": 48,
+        "passed": 779,
+        "failed": 0,
+        "ignored": 31
+      },
+      "plugin_by_platform": {
+        "Desktop Rust (macos-latest)": [
+          72,
+          0,
+          0
+        ],
+        "Rust (Linux)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (windows-latest)": [
+          72,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/85",
+    "head": "8fa37ba2edddb8b461dc5365b6cc7642dcf75b9c",
+    "merge_commit": "6ab8fd31ee22fa34b7294b81be9da524bb4fa963",
+    "pr_ci": 46445071809,
+    "pr_ci_result": "success; Linux, macOS, Windows and frontend passed",
+    "branch_ci": 46444929345,
+    "branch_ci_result": "two attempts failed only because hosted macOS arm64 runner was not acquired; no test/build step ran for the cancelled job; the same head passed macOS in PR CI",
+    "branch_ci_annotations": [
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/haohaomin/cursor-byok/blob/8fa37ba2edddb8b461dc5365b6cc7642dcf75b9c/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "failure",
+        "title": "",
+        "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "raw_details": ""
+      },
+      {
+        "path": ".github",
+        "blob_href": "https://github.com/haohaomin/cursor-byok/blob/8fa37ba2edddb8b461dc5365b6cc7642dcf75b9c/.github",
+        "start_line": 1,
+        "start_column": null,
+        "end_line": 1,
+        "end_column": null,
+        "annotation_level": "notice",
+        "title": "",
+        "message": "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.",
+        "raw_details": ""
+      }
+    ],
+    "code_review": "Codex completed on 8fa37ba, no findings; Sourcery budget skipped",
+    "main_ci": "pending",
+    "release": "pending; not included in v1.2.30"
   }
 }
