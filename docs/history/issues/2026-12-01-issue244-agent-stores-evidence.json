@@ -1,0 +1,92 @@
+{
+  "date": "2026-12-01",
+  "issue": "https://github.com/leookun/cursor-byok/issues/244",
+  "upstream_state": "open",
+  "baseline": "8a63edfdc54e42a52616fb53b9f4b25e7d30e584",
+  "status": "fixed; local validation passed; pending PR CI/merge/release; issue remains partial",
+  "scope": "client-reported mounted agent stores in append-only request context",
+  "native": {
+    "cursor_version": "3.31.15",
+    "artifacts": [
+      {
+        "path": "extensions/cursor-local-agent-runtime/dist/main.js",
+        "bytes": 5277933,
+        "sha256": "a637fafae17faca9c0d07b6fac0a31c1cb63915335a78527e004567142cd834c"
+      },
+      {
+        "path": "extensions/cursor-agent-host/dist/main.js",
+        "bytes": 6875499,
+        "sha256": "c7170dacc639cfd42a671527fb40175594096f6db53c2a96fe738b85f7121528"
+      },
+      {
+        "path": "out/vs/workbench/workbench.desktop.main.js",
+        "bytes": 39951704,
+        "sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713"
+      }
+    ],
+    "mount_formatter": {
+      "python_character_start": 2551077,
+      "python_character_end": 2552781,
+      "utf8_byte_start": 2552199,
+      "utf8_byte_end": 2553903,
+      "sha256": "cc4787574d3e27ea91ebcaba2e84765076efcb067e3acd4b9895e4de8ed0a0fa"
+    },
+    "rea_evidence_id": "ev_a485fa596bb60a5bf97cc88b22f0197ca1c4331db3c49acfa96d3cc6ff31806b",
+    "evidence_type": "static shipped artifact; no runtime acceptance",
+    "coverage_limits": [
+      "prior analysis selected source files, 12156 files outside scope",
+      "bounded alias resolution",
+      "Agent Host static worker memory limit",
+      "focused text reads are not a new full REA analysis"
+    ],
+    "unimplemented": [
+      "Agent Store mount, authorization and conflict notice delivery",
+      "dynamic mount and inheritedFromPath fields",
+      "cloud SendToAgent routing"
+    ]
+  },
+  "baseline_tests": {
+    "passed": 0,
+    "failed": 5
+  },
+  "focused_tests": {
+    "passed": 7,
+    "failed": 0
+  },
+  "workspace": {
+    "suites": 51,
+    "passed": 794,
+    "failed": 0,
+    "ignored": 31
+  },
+  "clippy": "workspace all-targets -D warnings passed",
+  "boundary": {
+    "real_transport_sqlite": true,
+    "synthetic_client": true,
+    "fake_provider": true,
+    "real_cursor_ui": false,
+    "real_mount_or_file_access": false,
+    "filesystem_permissions_enforced": false,
+    "cloud_send_to_agent": false,
+    "hook_context_delivery": false,
+    "20_minute_test": false
+  },
+  "logs": {
+    "baseline": {
+      "sha256": "25cbc7261e36d4ba820e7a20fdfaec06d3eb371529990777a9bc26be0ce16498"
+    },
+    "empty_state_baseline": {
+      "sha256": "3920807b84faab8d8677a5e4fb37cdf9e163b4cf48a43eac99319c9977f84667"
+    },
+    "focused": {
+      "sha256": "fc55987b495639e9f5b223a8e3133e5628804a17aca0c25ecd428c7a5cfaa328"
+    },
+    "workspace": {
+      "sha256": "5d60c7621564cfe2fa9b38fe9006a029a17a4cc1511b12c62c4c7c365665f815"
+    },
+    "clippy": {
+      "sha256": "c83a2e2ce9ac0b2d74187274e2632fd5841bbb5672a68e82bd5202cb20066d92"
+    }
+  },
+  "format": "cargo fmt --all -- --check passed"
+}

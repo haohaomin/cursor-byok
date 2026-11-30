@@ -1,6 +1,7 @@
 //! Compiles Cursor requests and actions into provider-independent Run inputs.
 
 mod action;
+mod agent_stores;
 mod break_messages;
 mod context;
 mod images;
@@ -20,3 +21,6 @@ mod subagent_models_tests;
 
 #[cfg(test)]
 mod rule_scope_tests;
+
+#[cfg(test)]
+mod agent_store_tests;

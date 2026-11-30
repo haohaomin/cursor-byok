@@ -6,7 +6,7 @@
 
 ## 2026-12-01 上游 PR #293 审批等待
 
-当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过，PR #86 已合入，最终分支/PR CI 与 Codex 审查通过（工作区 785 passed / 31 ignored）；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过，PR #86 已合入，最终分支/PR CI 与 Codex 审查通过（工作区 785 passed / 31 ignored）；主线 CI 和 v1.2.32 发布资产核验通过；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
 
 ## 2026-11-30 上游 PR #360 OAuth 轮询
 

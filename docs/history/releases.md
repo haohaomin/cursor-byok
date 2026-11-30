@@ -809,3 +809,17 @@
 - [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46460122454) 成功；发布提交 `2dd023e90569bb56d3c02f205641e851eab4524f` 的五个版本文件为 1.2.31，位于 main，沿用原 updater 公钥。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.31) 核验时为公开普通 Latest。全部 20 项资产已下载，大小与 GitHub SHA-256 一致，7 份 Minisign 签名及三个更新清单的版本、平台、URL、签名或旧版校验和全部通过。未安装下载包。
 - 真实 OpenAI 账号、原生 Cursor UI、取消后的实际宿主网络请求数量及错误草稿持久化尚未验收；Shell 审批测试 PR #86 不在此包中。[实现记录](pull-requests/2026-11-30-pr360-oauth-boundaries.md) · [结构化证据](releases/2026-12-01-v1.2.31-evidence.json)。
+
+
+<a id="v1232"></a>
+
+## v1.2.32：Shell 审批与终态回归
+
+2026-12-01（UTC 发布日期见证据）。[PR #86](https://github.com/haohaomin/cursor-byok/pull/86) 新增六项审批等待、拒绝、取消、断流与后台确认回归；生产运行逻辑与 v1.2.31 相同。
+
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46464790792) 四项全部成功；Linux 工作区 48 个 suite、785 passed / 31 ignored / 0 failed，分支与 PR CI 也已通过。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46467081780) 全部成功；五个版本文件一致，发布提交位于 main，沿用原 updater 公钥。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.32) 核验时为公开普通 Latest。20 项资产实际下载并核对大小与 SHA-256，7 份 Minisign 签名、三个更新清单全部通过。未安装下载包。
+- 测试为合成客户端与 FakeProvider，真实 Cursor 审批未验收，#155 保持完成一半，未测试 20 分钟任务。正在开发的 Agent Store 上下文不包含在此包中。
+
+[测试记录](pull-requests/2026-12-01-pr293-shell-approval.md) · [结构化发布证据](releases/2026-12-01-v1.2.32-evidence.json)。

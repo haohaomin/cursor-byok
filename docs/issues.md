@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-12-01；最新公开版本为 v1.2.31，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理、Agent 首次上传乱序、结构标签空白变体修复、插件连接复用及 Codex OAuth 轮询边界修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-12-01；最新公开版本为 v1.2.32，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理、Agent 首次上传乱序、结构标签空白变体修复、插件连接复用及 Codex OAuth 轮询边界修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -8,7 +8,7 @@
 - `☑` 只用于已有验证证据的本地完成项；`◐` 表示部分完成；`☐` 包含尚未复现、已写代码待验收和暂跳过，须结合“本地状态”阅读。
 - 优先级 A/B/C/D 分别为优先复测、常规排查、功能需求、信息不足。自动化、真实 Cursor、真实供应商、合入与发布分别记录。
 
-2026-12-01 补充：#155 相关的 Shell 审批等待、拒绝、取消和断流六项协议回归通过；仅证明服务端合成链路，真实逐次审批及压缩边界仍待验收，状态不变。[PR #293 复核](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+2026-12-01 补充：#155 相关的 Shell 审批等待、拒绝、取消和断流六项协议回归通过；已随 v1.2.32 发布；仅证明服务端合成链路，真实逐次审批及压缩边界仍待验收，状态不变。[PR #293 复核](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
 
 ## 当前待办
 
@@ -71,7 +71,7 @@
 | ☐（协议未复现） | [#337](https://github.com/leookun/cursor-byok/issues/337) beta10还存在的一些问题 bug | B | 当前队列/Task 协议与思考参数 HTTP 对照通过；客户端待验 | 新增四项回归；23 项中断/队列测试及两协议共 10 次实际 loopback HTTP 请求通过。未改生产逻辑，未证明 Cursor 标签或父子参数继承正确，见[复查记录](history/issues/2026-10-27-issue337-check.md)。 |
 | ☐ | [#311](https://github.com/leookun/cursor-byok/issues/311) 不会自动切换 便宜的模型来搜索文件吗 | C | 需求待评估 | 先明确用户选择与自动选择便宜子模型的规则，再评估策略。 |
 | ◐ | [#251](https://github.com/leookun/cursor-byok/issues/251) 支持在 Cursor-byok 中配置自定义系统提示词面板（prompt override）以及自定义subagent无法使用 | A / C | 角色漏传修复已由 PR #64 合入并随 v1.2.12 发布；编辑面板待评估 | 角色投影、明确停用及前缀/恢复/压缩的五项定向测试、650 项工作区回归和跨平台 CI 通过；真实 Cursor/模型未验收，编辑面板未实现。[记录](history/issues/2026-11-27-issue251-custom-subagent-role.md)。 |
-| ◐（通知、状态、Await、根消息已发布） | [#244](https://github.com/leookun/cursor-byok/issues/244) [Feature] Orchestration 工具（create-agent/AWAIT）、Projects 模式、按 Cursor 3.14.7 重同步 prompt/proto | C | Task 覆盖新建/恢复后台参数；现已修复新类型通知拒绝和误唤醒，完整项目编排待实现 | 不采用旧 #245 补丁；通知修复经 PR #66 合入并随 v1.2.14 发布。状态保存与旧检查点覆盖修复经 PR #67 合入并随 v1.2.15 发布；688 项回归、跨平台 CI 及资产核验通过，真实 Cursor 未验收。[状态修复](history/issues/2026-11-27-issue244-subagent-state-fix.md)。现代 Await 三个分支经 707 项回归、Clippy 和跨平台 CI 验证，PR #68 已合入，v1.2.16 已发布并完成资产核验，真实 Cursor 未验收；[修复记录](history/issues/2026-11-28-issue244-await-fix.md)。根项目 SendMessage 经 PR #69 合入并随 v1.2.17 发布核验；718 项回归、Clippy 与跨平台 CI 通过，真实项目 UI/路由待验收；[修复记录](history/issues/2026-11-28-issue244-project-messages-check.md)。跨代理协调器和 Agent Store 仍未完成。[通知修复](history/issues/2026-11-27-issue244-notifications-fix.md)；[旧补丁审查](history/issues/2026-11-27-issue244-orchestration-check.md)。 |
+| ◐（通知、状态、Await、根消息已发布） | [#244](https://github.com/leookun/cursor-byok/issues/244) [Feature] Orchestration 工具（create-agent/AWAIT）、Projects 模式、按 Cursor 3.14.7 重同步 prompt/proto | C | Task 覆盖新建/恢复后台参数；现已修复新类型通知拒绝和误唤醒，完整项目编排待实现 | 不采用旧 #245 补丁；通知修复经 PR #66 合入并随 v1.2.14 发布。状态保存与旧检查点覆盖修复经 PR #67 合入并随 v1.2.15 发布；688 项回归、跨平台 CI 及资产核验通过，真实 Cursor 未验收。[状态修复](history/issues/2026-11-27-issue244-subagent-state-fix.md)。现代 Await 三个分支经 707 项回归、Clippy 和跨平台 CI 验证，PR #68 已合入，v1.2.16 已发布并完成资产核验，真实 Cursor 未验收；[修复记录](history/issues/2026-11-28-issue244-await-fix.md)。根项目 SendMessage 经 PR #69 合入并随 v1.2.17 发布核验；718 项回归、Clippy 与跨平台 CI 通过，真实项目 UI/路由待验收；[修复记录](history/issues/2026-11-28-issue244-project-messages-check.md)。挂载上下文已本地修复并通过七项专项，尚未合入/发布；[本轮记录](history/issues/2026-12-01-issue244-agent-stores.md)。跨代理协调器、实际挂载与冲突通知仍未完成。[通知修复](history/issues/2026-11-27-issue244-notifications-fix.md)；[旧补丁审查](history/issues/2026-11-27-issue244-orchestration-check.md)。 |
 | ☐ | [#346](https://github.com/leookun/cursor-byok/issues/346) The thinking Effort of the child proxy should comply with the configuration. | D | 待补信息 | 与 #449/#118 归组；补主/子模型配置及实际请求参数。 |
 | ☐ | [#118](https://github.com/leookun/cursor-byok/issues/118) 子代理的模型未遵守用户配置，经常选的是fast | D | 待补信息 | 与 #449/#346 归组，补子模型配置及实际 fast 参数。 |
 
