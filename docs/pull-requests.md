@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-30 上游 PR #360 连接复用
+
+已复现当前插件逐请求新建连接，以及候选缓存漏掉环境代理变化；按现有 NetworkClients 独立实现。72 项插件、2 项代理集成、9 项网络专项及工作区 Clippy 通过，待本次提交 CI；真实 OAuth/UI 和性能基准未验收。[修复与边界](history/pull-requests/2026-11-30-pr360-plugin-pooling.md)。
+
 ## 2026-11-30 上游 PR #447 / #483
 
 #447 的首次路由等待修复经本 fork [PR #81](https://github.com/haohaomin/cursor-byok/pull/81) 合入并随 v1.2.27 发布；最终 CI/复审和全部资产核验通过，真实客户端待验收。[记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。#483 当前固定 head 的 25 项原测试通过，新增三项失败回归复现轮换凭据在后续 503 时不返回保存；宿主调度、API 2 适配及真实账号尚未完成，不原样采用。[审查](history/pull-requests/2026-11-30-pr483-credential-failure.md)。

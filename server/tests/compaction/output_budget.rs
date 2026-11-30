@@ -118,6 +118,7 @@ async fn check(name: &str, parameter: &'static str, extra: bool, typed: Option<u
         .auto_compaction_output_tokens;
     let plugins = PluginRegistry::managed(
         store.clone(),
+        NetworkClients::new(store.clone()),
         PluginRuntime::managed().unwrap(),
         "test".into(),
     )

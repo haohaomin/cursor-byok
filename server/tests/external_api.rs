@@ -64,7 +64,13 @@ async fn setup() -> (
     let (directory, store) = fixtures::temp_store().await;
     store.create_model(&model_input()).await.unwrap();
     let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(store.clone(), runtime.clone(), "0.1.0".into()).unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        runtime.clone(),
+        "0.1.0".into(),
+    )
+    .unwrap();
     let provider = fake_provider::FakeProvider::default();
     let shared_provider = Arc::new(provider.clone());
     let control = control::ControlService::new(
@@ -974,7 +980,13 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
         .await
         .unwrap();
     let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(store.clone(), runtime, "0.1.0".into()).unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        runtime,
+        "0.1.0".into(),
+    )
+    .unwrap();
     let fake = fake_provider::FakeProvider::default();
     let inner = byok::router(store.clone(), plugins.clone(), Arc::new(fake.clone()), None);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1130,7 +1142,13 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
         .await
         .unwrap();
     let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(store.clone(), runtime, "0.1.0".into()).unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        runtime,
+        "0.1.0".into(),
+    )
+    .unwrap();
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel::<(HeaderMap, Value)>();
     let upstream = Router::new().route(
         "/{*path}",

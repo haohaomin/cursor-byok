@@ -53,6 +53,7 @@ async fn check_reasoning(endpoint: &'static str) {
     let (_directory, store) = fixtures::temp_store().await;
     let plugins = PluginRegistry::managed(
         store.clone(),
+        NetworkClients::new(store.clone()),
         PluginRuntime::managed().unwrap(),
         "test".into(),
     )

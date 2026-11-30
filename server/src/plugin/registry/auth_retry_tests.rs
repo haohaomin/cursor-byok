@@ -126,6 +126,7 @@ pub(super) async fn fixture() -> (
             model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
             cancellation: parking_lot::RwLock::new(CancellationToken::new()),
             reset_lock: Mutex::new(()),
+            clients: crate::network::NetworkClients::new(store.clone()),
             store,
             state,
             catalog,

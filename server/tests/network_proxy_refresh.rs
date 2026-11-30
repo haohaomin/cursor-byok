@@ -121,6 +121,7 @@ async fn clients(network: &NetworkClients) -> Vec<reqwest::Client> {
     vec![
         network.default_client().await.unwrap(),
         network.cursor_client().await.unwrap(),
+        network.plugin_client().await.unwrap(),
         network
             .provider_client(Duration::from_secs(3))
             .await
@@ -166,7 +167,6 @@ fn system_proxy_changes_refresh_all_client_roles() {
             set_proxy(&a.url, "");
             let network = NetworkClients::new(store);
             let initial = routes(&network, &direct.url, "A").await;
-            let old_client = network.default_client().await.unwrap();
             tokio::time::sleep(REFRESH).await;
             assert_eq!(
                 routes(&network, &direct.url, "A").await,
@@ -174,21 +174,30 @@ fn system_proxy_changes_refresh_all_client_roles() {
                 "unchanged routing must reuse connections"
             );
 
-            let mut stream = old_client
-                .get(format!("{}/stream", direct.url))
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(stream.chunk().await.unwrap().unwrap(), "A");
+            let mut streams = Vec::new();
+            for client in [
+                network.default_client().await.unwrap(),
+                network.plugin_client().await.unwrap(),
+            ] {
+                let mut stream = client
+                    .get(format!("{}/stream", direct.url))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(stream.chunk().await.unwrap().unwrap(), "A");
+                streams.push(stream);
+            }
             set_proxy(&b.url, "");
             tokio::time::sleep(REFRESH).await;
             routes(&network, &direct.url, "B").await;
-            assert_eq!(
-                stream.chunk().await.unwrap().unwrap(),
-                "complete",
-                "cache refresh must not cancel an in-flight response"
-            );
-            assert!(stream.chunk().await.unwrap().is_none());
+            for mut stream in streams {
+                assert_eq!(
+                    stream.chunk().await.unwrap().unwrap(),
+                    "complete",
+                    "cache refresh must not cancel an in-flight response"
+                );
+                assert!(stream.chunk().await.unwrap().is_none());
+            }
 
             set_proxy(&b.url, "127.0.0.1");
             tokio::time::sleep(REFRESH).await;
@@ -223,6 +232,18 @@ fn system_proxy_changes_refresh_all_client_roles() {
             assert_eq!(
                 network
                     .cursor_client()
+                    .await
+                    .unwrap()
+                    .get(&redirect)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                302
+            );
+            assert_eq!(
+                network
+                    .plugin_client()
                     .await
                     .unwrap()
                     .get(&redirect)

@@ -30,6 +30,7 @@ pub struct NetworkClients {
 struct ClientCache {
     default: Option<reqwest::Client>,
     cursor: Option<reqwest::Client>,
+    plugin: Option<reqwest::Client>,
     provider: Option<(Duration, reqwest::Client)>,
     proxy_fingerprint: Option<u64>,
     proxy_checked_at: Option<Instant>,
@@ -71,6 +72,24 @@ impl NetworkClients {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         cache.cursor = Some(client.clone());
+        Ok(client)
+    }
+
+    pub async fn plugin_client(&self) -> Result<reqwest::Client> {
+        self.refresh_proxy_config().await;
+        if let Some(client) = self.cache.read().await.plugin.clone() {
+            return Ok(client);
+        }
+        let mut cache = self.cache.write().await;
+        if let Some(client) = cache.plugin.clone() {
+            return Ok(client);
+        }
+        let client = client_builder(&self.store)
+            .await?
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .build()?;
+        cache.plugin = Some(client.clone());
         Ok(client)
     }
 
