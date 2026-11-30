@@ -4,7 +4,7 @@
     "sha": "0a8cece135351f9000afe5d7bdd354636b55c68a",
     "adoption": "independent implementation on API 2"
   },
-  "recorded_at_utc": "2026-11-30T03:00:00Z",
+  "recorded_at_utc": "2026-11-30T04:13:01+00:00",
   "baseline": "PR #78 preserves two failing filesystem interleavings from original production module; peripheral loading stubbed",
   "validation": {
     "plugin_suite": {
@@ -63,11 +63,39 @@
         "binding": "canonical selected directory",
         "ttl_seconds": 300,
         "single_use": true,
-        "exists_busy_error_restore": true,
-        "replay_test": "passed"
+        "exists_busy_error_restore": "implemented; no dedicated restore/expiry regression",
+        "replay_test": "passed in branch, PR and main Linux CI"
       },
-      "policy": "install route requires same-origin HTTP metadata plus a short-lived server-side ticket issued by the native picker"
-    }
+      "policy": "install route requires same-origin HTTP metadata plus a short-lived server-side ticket issued by the native picker",
+      "native_picker_interaction": "not verified; compiled in macOS debug build and cross-platform CI"
+    },
+    "workspace_final": {
+      "suites": 50,
+      "passed": 771,
+      "failed": 0,
+      "ignored": 29
+    },
+    "ci": {
+      "branch": {
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46347747699",
+        "conclusion": "success"
+      },
+      "pr": {
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46347753992",
+        "conclusion": "success"
+      },
+      "main": {
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46349225629",
+        "conclusion": "success"
+      }
+    },
+    "codex_review": {
+      "head": "7c178564392cfd789f05a48cee0723f1f21c83af",
+      "status": "completed",
+      "has_unresolved_findings": false,
+      "url": "https://github.com/haohaomin/cursor-byok/pull/79#issuecomment-7266636812"
+    },
+    "sourcery_review": "skipped: quota exhausted"
   },
   "logs": [
     {
@@ -118,7 +146,7 @@
     "concurrent adversarial mutation of selected source"
   ],
   "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/79",
-  "implementation_commit": "9fad2cd",
+  "implementation_commit": "6566dda",
   "stream_lifecycle_followup": {
     "baseline": {
       "passed": 0,
@@ -129,7 +157,13 @@
       "passed": 67,
       "failed": 0,
       "ignored": 0
-    },
-    "pending": "final PR CI and automated review"
+    }
+  },
+  "final_head": "7c178564392cfd789f05a48cee0723f1f21c83af",
+  "merge_commit": "b5408cb8b81e9b0e879e94b9fbaba665a9ac17b4",
+  "release": {
+    "version": "1.2.25",
+    "url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.25",
+    "evidence": "../releases/2026-11-30-v1.2.25-evidence.json"
   }
 }

@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-30 上游 PR #495 自定义插件安装
+
+本 fork [PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入 main（`b5408cb8`），并随 v1.2.25 发布。68 项插件专项、771 项工作区回归、Clippy、前端检查、macOS debug 构建、分支/PR/主线跨平台 CI 通过；Codex 最终复审无未解决发现。20 项资产、7 份签名与三个更新清单已下载核验；原生目录选择与第三方真实账号尚未验收。原共享暂存目录补丁不采用，在当前 API 2 独立实现；[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。
+
 ## 2026-11-29 上游 PR #466 账号与限流部分
 
 限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），已随 v1.2.23 发布，主线 CI 和资产/签名/更新清单核验通过；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
@@ -200,7 +204,7 @@
 | [#498](https://github.com/leookun/cursor-byok/pull/498) fix(remote-ssh): restore BYOK for Cursor 3.21+ SSH (#469) | `c7114878c330` | 35 | 选择性采用，未整体合入。配置指南与 WebFetch 分页已有 [真实 SSH 验证](history/issues/2026-10-27-issue469-webfetch-fix.md)；早期快照候选的 [启动/忽略/身份缺陷](history/issues/2026-10-27-issue469-semble-check.md)有独立失败证据。重写的采集及分页实现已通过 fork PR #8 合入 main，采集实现已随 v1.1.0 发布，审批修复已通过 #13 合入并随 v1.2.1 发布；真实批准/拒绝待验收，见 [工作状态](work-status.md)。 |
 | [#497](https://github.com/leookun/cursor-byok/pull/497) CODEX ACCOUNTS: choose one Codex account and show remaining quota | `a4199525ab82` | 40 | 账号选择、切换和额度 UI；需并发选择与首输出前后切换回归，未合入。 |
 | [#496](https://github.com/leookun/cursor-byok/pull/496) ALIAS MODELS: create model groups that fail over by priority | `fda59c5157a0` | 100 | 模型别名与故障转移共 100 文件；需数据库、会话粘性、失败重试语义专项设计。 |
-| [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 不采用共享暂存目录的原补丁，已按 API 2 独立实现安装/确认替换、账号保留与生命周期互斥；原生目录选择器签发短期服务端票据，HTTP 请求不能凭空指定路径；68 项插件测试、前端与桌面构建通过；[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已提交推送，待最终 CI/审查；原生选目录和真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。 |
+| [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 不采用共享暂存目录的原补丁，已按 API 2 独立实现安装/确认替换、账号保留与生命周期互斥；原生目录选择器签发短期服务端票据，HTTP 请求不能凭空指定路径；68 项插件测试、前端与桌面构建通过；[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入并随 v1.2.25 发布，最终 CI/审查和资产核验通过；原生选目录和真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。 |
 | [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | 本地管理 API；需默认关闭、凭据保护和授权边界验证，未合入。 |
 | [#494](https://github.com/leookun/cursor-byok/pull/494) LANGUAGE: add Russian (ru-RU) localization | `d44e5fe92451` | 9 | 2026-11-29 复核：已由本 fork PR #18 合入（`b6936e8`），进入 v1.2.0；当前 514 个词条及占位符校验通过，不重复合入。已安装包系统语言验收仍待完成。[记录](history/pull-requests/2026-11-06-pr494-russian-locale.md)。 |
 | [#492](https://github.com/leookun/cursor-byok/pull/492) PLUGIN: Claude OAuth — complete subscription connection | `5fff04775a17` | 17 | Claude OAuth 插件及辅助网络日志隔离；需账号、刷新、worker 日志与原生 thinking 回放专项验证。 |

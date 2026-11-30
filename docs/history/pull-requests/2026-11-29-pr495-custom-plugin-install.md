@@ -1,6 +1,6 @@
 # PR #495：自定义插件安装与安全替换
 
-2026-11-29。来源 [leookun/cursor-byok#495](https://github.com/leookun/cursor-byok/pull/495)，固定 head `0a8cece135351f9000afe5d7bdd354636b55c68a`。采用功能目标，在当前 API 2 与宿主生命周期上独立实现；没有直接合入原补丁。原始两个暂存目录竞争失败基线保留在 [预审记录](2026-11-29-pr495-install-audit.md) 中。本实现已提交推送为 [本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79)，基于 v1.2.24 主线完成整合后，34 项会话投递和前端检查再次通过；等待最终 CI/审查。
+2026-11-29。来源 [leookun/cursor-byok#495](https://github.com/leookun/cursor-byok/pull/495)，固定 head `0a8cece135351f9000afe5d7bdd354636b55c68a`。采用功能目标，在当前 API 2 与宿主生命周期上独立实现；没有直接合入原补丁。原始两个暂存目录竞争失败基线保留在 [预审记录](2026-11-29-pr495-install-audit.md) 中。[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入 main（`b5408cb8`）。最终 head `7c17856` 的分支、PR 及合并后的主线跨平台 CI 全部通过，Codex 复审无未解决发现；Sourcery 因配额跳过。
 
 ## 实现
 
@@ -9,9 +9,9 @@
 ```text
 apps/desktop/                                    # 桌面入口
 ├── src/features/plugins/PluginInstallAction.tsx  # 59 行；选目录、替换确认与结果呈现
-└── src-tauri/src/desktop.rs                     # 341 行；桌面生命周期及原生系统命令
+└── src-tauri/src/desktop.rs                     # 357 行；桌面生命周期及原生系统命令
 server/src/                                     # 服务端业务入口
-├── control/plugins.rs                          # 199 行；插件管理 HTTP 处理
+├── control/plugins.rs                          # 271 行；插件管理 HTTP 处理
 └── plugin/                                     # 插件代码及运行状态
     ├── registry/install.rs                     # 102 行；安装/重置互斥及运行时缓存边界
     ├── user_install.rs                         # 163 行；清单校验、独占暂存与替换回滚
@@ -19,7 +19,7 @@ server/src/                                     # 服务端业务入口
 ```
 
 ```text
-原生目录选择 → HTTP 安装请求 → reset_lock 串行化
+原生目录选择 → 签发目录票据 → HTTP 同源及票据检查 → reset_lock 串行化
 → 操作读锁下复制独占暂存目录 → Deno 校验 API 2 定义
 → 独占操作写锁（忙碌则返回，不中断调用）
 → 保存未落盘的轮换凭据 → 停止旧 Worker
@@ -37,11 +37,11 @@ server/src/                                     # 服务端业务入口
 
 ## 验证
 
-- 64 项插件测试全部通过，包含真实隔离 Deno 加载、五项宿主/HTTP 安装测试、六项快照/提交测试，以及现有插件回归。
+- 最终 68 项插件测试全部通过，包含真实隔离 Deno 加载、宿主/HTTP 安装测试、快照/提交测试和现有插件回归。
 - 覆盖原两项竞争、校验失败、提交回滚、内置保护、目录限制、链接、替换 ID 变化、账户重读、轮换凭据、活跃操作忙碌、取消后重置和 HTTP 负载校验。
 - 前端类型/翻译/构建通过；macOS Tauri debug no-bundle 构建通过。
 - Chromium 820×558 下检查安装、替换、忙碌提示、取消选择、按钮禁用及四语言即时刷新；检查了中/英弹窗截图，没有页面溢出。这里替代了原生选择器并使用合成 HTTP 响应，不是真实桌面文件选择或 OAuth 验收。
-- 工作区 50 个 suite、771 passed、0 failed、29 ignored；安装组最终 6 项通过（新测试需要 Deno，在普通工作区测试中忽略）。Clippy workspace/all-targets `-D warnings` 通过；最终结果与日志摘要见结构化证据。
+- 工作区 50 个 suite、771 passed、0 failed、29 ignored；需要 Deno 的专项测试在普通工作区测试中忽略，已在插件专项与 CI 中另行执行。Clippy workspace/all-targets `-D warnings` 通过；最终结果与日志摘要见结构化证据。
 
 未修改正式插件、账号、Cursor 安装或当前系统信任。原生选目录对话框、第三方真实插件/账号、进程崩溃恢复和恶意进程同时改写本地来源尚未验收；不会将这些计作通过。
 
@@ -51,4 +51,8 @@ server/src/                                     # 服务端业务入口
 
 合并前复核发现：模型流在首个 Start 和内容事件处暂停时已释放短操作锁，初版安装判断仍可能允许替换正在使用的 Worker。新隔离 Deno 回归在修复前明确失败。新增覆盖整个流生命周期的读锁；安装需要短操作及流两把写锁，忙碌返回不动文件。重置取消旧生命周期并创建新流锁，既不等暂停消费者，也不让旧消费者阻塞重置后的安装；已取消的流在重新调用 Worker 前退出。插件组 68 项通过，最终工作区复测通过。
 
-Codex 对 `1de3cf8` 和 `03fd5a6` 的 P1 审查指出：既有管理 API 的 CORS 允许其他 localhost 或私网网页，单靠请求里的 Origin/Host 仍可能受 DNS rebinding 影响。安装路由现在同时要求同源 HTTP 请求和服务端短期票据；票据只由原生目录选择器签发，绑定规范化目录、五分钟有效、单次消费，Exists/Busy/失败会安全归还给当前确认流程。跨来源、缺失票据、票据重放回归均覆盖；原生命令仅选目录，HTTP 请求不能凭空指定安装路径。该提交等待最终 CI/复审。
+Codex 对 `1de3cf8` 和 `03fd5a6` 的 P1 审查指出：既有管理 API 的 CORS 允许其他 localhost 或私网网页，单靠请求里的 Origin/Host 仍可能受 DNS rebinding 影响。安装路由现在同时要求同源 HTTP 请求和服务端短期票据；票据只由原生目录选择器签发，绑定规范化目录、五分钟有效、单次消费，Exists/Busy/失败会安全归还给当前确认流程。跨来源拒绝、请求契约及票据重放由回归覆盖；原生命令仅选目录，HTTP 请求不能凭空指定安装路径。最终 `7c17856` 的跨平台 CI 与 Codex 复审均通过，已合入主线。
+
+## 发布
+
+v1.2.25 已发布，20 项资产、7 份签名与三个更新清单已下载核验；[发布证据](../releases/2026-11-30-v1.2.25-evidence.json)。

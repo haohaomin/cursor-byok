@@ -725,4 +725,15 @@
 
 2026-11-30（UTC 发布时间保留在证据中）。[PR #78](https://github.com/haohaomin/cursor-byok/pull/78) 已合入 `ecb6f8e`，修复固定 50 ms 等待导致的并发通知测试误判，新增无正文的入队调试事件；业务投递行为未变。最终提交 `14970ce` 的两组 CI 全部通过，Codex 审查无发现；main CI `46281833943` 及自动发布 `46282843780` 成功。
 
-[Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.24) 的 20 项资产摘要、7 份签名、三个更新清单均已下载验证。五处版本为 1.2.24，标签在 main，公开普通 Release；中文说明已回读，未安装到本机。此版不包含仍在 PR #79 的自定义插件目录安装功能。[结构化证据](releases/2026-11-30-v1.2.24-evidence.json)。
+[Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.24) 的 20 项资产摘要、7 份签名、三个更新清单均已下载验证。五处版本为 1.2.24，标签在 main，公开普通 Release；中文说明已回读，未安装到本机。此版不包含 PR #79 的自定义插件目录安装功能（该功能从 v1.2.25 起提供）。[结构化证据](releases/2026-11-30-v1.2.24-evidence.json)。
+
+<a id="v1225"></a>
+
+## v1.2.25：自定义插件目录安装与安全替换
+
+2026-11-30。[PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入 `b5408cb8`，独立实现上游 #495 的功能目标。桌面支持选目录安装、同 ID 确认替换及账号保留；独占暂存、活跃流保护和原生目录票据分别处理并发覆盖、中途替换和网页绕过选择器的问题。
+
+- 最终 head `7c17856` 的分支/PR CI、Codex 复审及合并后的 [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46349225629) 通过；Sourcery 因配额跳过。本地 68 项插件专项、771 项工作区回归、Clippy、前端检查和 macOS debug 构建通过。
+- 四平台 [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/46350312022) 成功，发布提交 `6a1af83ddcb775a5bbe72380ec7a0da794125e71`。五处版本均为 1.2.25，标签在 main 中。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.25) 为公开普通 Latest；20 项资产大小/SHA-256、7 份签名及三个更新清单的平台/版本/URL/签名/校验和全部实际下载核验，更新公钥未变。中文说明已发布并回读，未在本机安装下载包。
+- 原生选目录、第三方真实插件/账号、进程崩溃恢复及恶意进程并发改写来源未验收。[实现与边界](pull-requests/2026-11-29-pr495-custom-plugin-install.md) · [结构化证据](releases/2026-11-30-v1.2.25-evidence.json)。

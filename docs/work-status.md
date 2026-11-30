@@ -1,8 +1,8 @@
 # 工作状态
 
-更新：2026-11-30；v1.2.24 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
+更新：2026-11-30；v1.2.25 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-11-29 上游 PR #495 安装功能：**已按现有 API 2 和宿主生命周期独立实现目录安装、确认替换及账号保留，加入原生目录选择器签发的短期服务端票据，阻断任意 HTTP 路径和 DNS rebinding 绕过。68 项插件测试、前端检查和桌面构建通过；771 项工作区回归及 Clippy 通过，安装组最终 6 项复测通过；已提交并推送 [PR #79](https://github.com/haohaomin/cursor-byok/pull/79)，待最终 CI/审查；原生选目录与真实账号未验收；[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。
+**2026-11-30 上游 PR #495 安装功能：**目录安装、确认替换、账号保留、活跃调用保护和原生选择器票据已实现。本 fork [PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入 main（`b5408cb8`），并随 v1.2.25 发布。68 项插件专项、771 项工作区回归、Clippy、前端检查、macOS debug 构建、分支/PR/主线跨平台 CI 通过；Codex 最终复审无未解决发现。20 项资产、7 份签名与三个更新清单已下载核验；原生目录选择与第三方真实账号尚未验收。[修复记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md) · [发布核验](history/releases.md#v1225)。
 
 **2026-11-29 上游 PR #466 限流续修：**已复现 RetryInfo/复合时长误用 60 秒，以及 HTTP 429 仍立即请求三个端点；修复后 26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 与格式检查通过。[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），已随 v1.2.23 发布，主线 CI 和全部资产/签名/更新清单核验通过；五小时/每周配额桶及真实 OAuth 账号未验收，见 [记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。
 
