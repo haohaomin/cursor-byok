@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-30",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/229",
+    "author": "dengjue",
+    "head": "9e1a27fe8d8de804bc7c4a48baefa3dde96117e7",
+    "state": "OPEN",
+    "checks": []
+  },
+  "base": "00500323b3afdf9f5eceade4132a32f4b13f6f8f",
+  "prior_implementation": {
+    "commit": "3b5ce52251cbc6aa8da519275a6c8423d2d7199c",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/21",
+    "merge_commit": "72f40dcc36d2c6205b92af428fa56aeb1265edf6",
+    "first_containing_tag": "v1.2.0"
+  },
+  "adoption": "fix existing Rust fast path; do not apply obsolete Go patch",
+  "baseline": {
+    "passed": 0,
+    "failed": 3,
+    "failure": "A body with < /file> but no contiguous </ skips the structural-tag regex"
+  },
+  "validation": {
+    "focused": {
+      "passed": 3,
+      "failed": 0
+    },
+    "workspace": {
+      "suites": 51,
+      "passed": 779,
+      "failed": 0,
+      "ignored": 29
+    },
+    "clippy": "workspace/all-targets -D warnings passed",
+    "coverage": [
+      "ASCII and Unicode whitespace, case-insensitive tags",
+      "idempotence and non-structural source unchanged",
+      "selected-file body wrapper",
+      "A -> B -> A request-context append and deduplication",
+      "checkpoint round-trip and byte-stable persisted prefix"
+    ]
+  },
+  "not_verified": [
+    "real Cursor UI",
+    "real provider",
+    "resistance to all prompt injection"
+  ],
+  "delivery": {
+    "branch": "codex/prompt-tag-whitespace",
+    "status": "locally_validated"
+  },
+  "logs": {
+    "baseline": {
+      "sha256": "34a36a0b8438634c2c104cf50ca0fb5ed22840c5af4e0b993f8244b50f3acacf"
+    },
+    "focused": {
+      "sha256": "ba82801076fc4c1480d98aeb68363f3728e9d1e930dee6dd48ef4607f646ad1a"
+    },
+    "workspace": {
+      "sha256": "385ad3ae022c78cb402da62a3f87ede0737082adfaff497bfa79b462cd88de8f"
+    },
+    "clippy": {
+      "sha256": "959cf128ffda6292ba5de96caa5a2c28fb954bec924f98f4d91a3b982c61f749"
+    }
+  }
+}

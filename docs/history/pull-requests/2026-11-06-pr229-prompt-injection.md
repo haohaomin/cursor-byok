@@ -2,6 +2,8 @@
 
 ## 结论
 
+2026-11-30 复核：主要实现已通过本 fork PR #21 合入并自 v1.2.0 发布；此前关于“标签内空白均识别”的结论不完整，`<` 与 `/` 之间的空白会被前置判断跳过。新增回归与补修见 [记录](2026-11-30-pr229-whitespace-tags.md)。
+
 个人 fork 按当前 Rust 架构重新实现了上游 PR #229 的安全意图，没有恢复已经退出的 Go `internal/backend/agent/prompt` 路径。未提交或记录任何账号、文件正文或令牌。
 
 上游固定版本：[`9e1a27fe8d8de804bc7c4a48baefa3dde96117e7`](https://github.com/leookun/cursor-byok/commit/9e1a27fe8d8de804bc7c4a48baefa3dde96117e7)。
