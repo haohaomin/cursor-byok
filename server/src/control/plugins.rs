@@ -21,6 +21,7 @@ use super::ControlService;
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InstallPluginInput {
     path: std::path::PathBuf,
+    ticket: String,
     replace_plugin_id: Option<String>,
 }
 
@@ -32,12 +33,42 @@ pub async fn install(
     if !same_origin_desktop_request(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if !service
+        .plugin_install_authorizer()
+        .take(&input.path, &input.ticket)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let install_path = input.path.clone();
     match service
         .install_plugin(input.path, input.replace_plugin_id)
         .await
     {
+        Ok(crate::plugin::InstallPluginResponse::Exists { id, name }) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket.clone());
+            Json(serde_json::json!({
+                "status": "exists",
+                "id": id,
+                "name": name,
+                "ticket": input.ticket,
+            }))
+            .into_response()
+        }
+        Ok(crate::plugin::InstallPluginResponse::Busy) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket);
+            Json(crate::plugin::InstallPluginResponse::Busy).into_response()
+        }
         Ok(result) => Json(result).into_response(),
-        Err(error) => error.into_response(),
+        Err(error) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket);
+            error.into_response()
+        }
     }
 }
 

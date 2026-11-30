@@ -1,6 +1,7 @@
 //! Implements control API routing and shared state.
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -39,6 +40,53 @@ pub struct ControlService {
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
+    plugin_install_authorizer: PluginInstallAuthorizer,
+}
+
+/// One short-lived capability is issued by the native folder picker and is
+/// consumed by the matching HTTP install request. The ticket is retained for
+/// an `exists` response so the explicit replacement confirmation can reuse it.
+#[derive(Clone, Default)]
+pub struct PluginInstallAuthorizer {
+    tickets: Arc<Mutex<HashMap<String, (PathBuf, Instant)>>>,
+}
+
+impl PluginInstallAuthorizer {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(300);
+
+    pub fn issue(&self, path: &Path) -> Result<String> {
+        let path = path.canonicalize()?;
+        let ticket = uuid::Uuid::new_v4().simple().to_string();
+        let mut tickets = self
+            .tickets
+            .lock()
+            .map_err(|_| Error::Config("plugin install authorization lock poisoned".into()))?;
+        let now = Instant::now();
+        tickets.retain(|_, (_, issued)| now.duration_since(*issued) <= Self::TTL);
+        tickets.insert(ticket.clone(), (path, now));
+        Ok(ticket)
+    }
+
+    pub(crate) fn take(&self, path: &Path, ticket: &str) -> bool {
+        let Ok(path) = path.canonicalize() else {
+            return false;
+        };
+        let Ok(mut tickets) = self.tickets.lock() else {
+            return false;
+        };
+        let Some((expected, issued)) = tickets.remove(ticket) else {
+            return false;
+        };
+        issued.elapsed() <= Self::TTL && expected == path
+    }
+
+    pub(crate) fn restore(&self, path: &Path, ticket: String) {
+        if let Ok(path) = path.canonicalize() {
+            if let Ok(mut tickets) = self.tickets.lock() {
+                tickets.insert(ticket, (path, Instant::now()));
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -158,11 +206,16 @@ impl ControlService {
             plugins,
             clients,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
+            plugin_install_authorizer: PluginInstallAuthorizer::default(),
         })
     }
 
     pub fn cursor_harness(&self) -> &CursorHarness {
         &self.cursor_harness
+    }
+
+    pub fn plugin_install_authorizer(&self) -> PluginInstallAuthorizer {
+        self.plugin_install_authorizer.clone()
     }
 
     pub async fn install_plugin(

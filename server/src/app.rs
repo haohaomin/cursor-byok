@@ -27,6 +27,7 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     store: Store,
+    plugin_install_authorizer: control::PluginInstallAuthorizer,
 }
 
 impl App {
@@ -83,6 +84,7 @@ impl App {
             clients.clone(),
         )?;
         let harness = control.cursor_harness().clone();
+        let plugin_install_authorizer = control.plugin_install_authorizer();
         let router = api::router(registry.clone(), clients)?.merge(byok);
         let control_router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => control::web_router(control, directory),
@@ -97,8 +99,13 @@ impl App {
             registry,
             harness,
             store,
+            plugin_install_authorizer,
             config,
         })
+    }
+
+    pub fn plugin_install_authorizer(&self) -> control::PluginInstallAuthorizer {
+        self.plugin_install_authorizer.clone()
     }
 
     /// Adds desktop management routes and frontend assets to the local interface.

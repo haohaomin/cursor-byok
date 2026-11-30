@@ -319,7 +319,7 @@ async fn replacement_restarts_an_idle_worker_with_the_new_plugin_code() {
     super::super::auth_retry_tests::stop_workers(&registry).await;
 }
 
-fn router(registry: &PluginRegistry) -> Router {
+fn router(registry: &PluginRegistry) -> (Router, crate::control::PluginInstallAuthorizer) {
     let store = registry.inner.store.clone();
     let clients = crate::network::NetworkClients::new(store.clone());
     let provider = Arc::new(crate::provider::ProviderRouter::new(
@@ -329,16 +329,16 @@ fn router(registry: &PluginRegistry) -> Router {
         Duration::from_secs(5),
         Duration::from_secs(5),
     ));
-    crate::control::api_router(
-        crate::control::ControlService::new(
-            store,
-            provider,
-            registry.inner.runtime.clone(),
-            registry.clone(),
-            clients,
-        )
-        .unwrap(),
+    let service = crate::control::ControlService::new(
+        store,
+        provider,
+        registry.inner.runtime.clone(),
+        registry.clone(),
+        clients,
     )
+    .unwrap();
+    let authorizer = service.plugin_install_authorizer();
+    (crate::control::api_router(service), authorizer)
 }
 
 async fn request(router: &Router, body: Value) -> (StatusCode, Value) {
@@ -368,7 +368,7 @@ async fn request(router: &Router, body: Value) -> (StatusCode, Value) {
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn management_install_rejects_cross_origin_install_and_replacement() {
     let (_root, registry, source) = fixture().await;
-    let router = router(&registry);
+    let (router, _authorizer) = router(&registry);
     for replacing in [false, true] {
         if replacing {
             install(&registry, &source, false).await;
@@ -389,7 +389,7 @@ async fn management_install_rejects_cross_origin_install_and_replacement() {
             if let Some(origin) = origin {
                 request = request.header("origin", origin);
             }
-            let response = router.clone().oneshot(request.body(Body::from(json!({"path":source,"replacePluginId":replacing.then_some("dev.install")}).to_string())).unwrap()).await.unwrap();
+            let response = router.clone().oneshot(request.body(Body::from(json!({"path":source,"ticket":"cross-origin-test","replacePluginId":replacing.then_some("dev.install")}).to_string())).unwrap()).await.unwrap();
             assert_eq!(
                 response.status(),
                 StatusCode::FORBIDDEN,
@@ -408,7 +408,7 @@ async fn management_install_rejects_cross_origin_install_and_replacement() {
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn management_install_route_validates_payload_and_confirmation_contract() {
     let (_root, registry, source) = fixture().await;
-    let router = router(&registry);
+    let (router, authorizer) = router(&registry);
     for invalid in [
         json!({}),
         json!({"path":source,"replacePluginId":true}),
@@ -419,21 +419,34 @@ async fn management_install_route_validates_payload_and_confirmation_contract() 
             StatusCode::UNPROCESSABLE_ENTITY
         );
     }
-    let (status, first) = request(&router, json!({"path":source})).await;
+    let first_ticket = authorizer.issue(&source).unwrap();
+    let (status, first) = request(&router, json!({"path":source,"ticket":first_ticket})).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         first,
         json!({"status":"installed","id":"dev.install","name":"Original","replaced":false})
     );
-    plugin(&source, "dev.install", "New");
-    assert_eq!(
-        request(&router, json!({"path":source})).await.1["status"],
-        "exists"
-    );
     assert_eq!(
         request(
             &router,
-            json!({"path":source,"replacePluginId":"dev.install"})
+            json!({"path":source,"ticket":first_ticket.clone()})
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    plugin(&source, "dev.install", "New");
+    let exists_ticket = authorizer.issue(&source).unwrap();
+    let exists = request(&router, json!({"path":source,"ticket":exists_ticket}))
+        .await
+        .1;
+    assert_eq!(exists["status"], "exists");
+    assert!(exists["ticket"].as_str().is_some());
+    let replacement_ticket = authorizer.issue(&source).unwrap();
+    assert_eq!(
+        request(
+            &router,
+            json!({"path":source,"ticket":replacement_ticket,"replacePluginId":"dev.install"})
         )
         .await
         .1,

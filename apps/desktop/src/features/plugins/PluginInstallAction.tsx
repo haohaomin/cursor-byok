@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../../shared/api";
+import { api, type PluginDirectorySelection } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
@@ -7,15 +7,15 @@ import { useMessage } from "../../shared/ui/message";
 
 export function PluginInstallAction({ disabled, onBusyChange }: { disabled: boolean; onBusyChange: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
-  const [replacement, setReplacement] = useState<{ path: string; id: string; name: string } | null>(null);
+  const [replacement, setReplacement] = useState<{ selection: PluginDirectorySelection; id: string; name: string } | null>(null);
   const [error, setError] = useState("");
   const message = useMessage();
   const changeBusy = (value: boolean) => { setBusy(value); onBusyChange(value); };
 
-  const install = async (path: string, id?: string) => {
-    const result = await api.installPlugin(path, id);
+  const install = async (selection: PluginDirectorySelection, id?: string) => {
+    const result = await api.installPlugin(selection, id);
     if (result.status === "exists") {
-      setReplacement({ path, id: result.id, name: result.name });
+      setReplacement({ selection: { ...selection, ticket: result.ticket }, id: result.id, name: result.name });
     } else if (result.status === "busy") {
       throw new Error(t("插件正在使用，请在当前操作完成后重试"));
     } else {
@@ -39,7 +39,7 @@ export function PluginInstallAction({ disabled, onBusyChange }: { disabled: bool
     if (!replacement || busy) return;
     changeBusy(true);
     setError("");
-    try { await install(replacement.path, replacement.id); }
+    try { await install(replacement.selection, replacement.id); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { changeBusy(false); }
   };

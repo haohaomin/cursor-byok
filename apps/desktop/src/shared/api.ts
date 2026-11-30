@@ -203,8 +203,13 @@ export interface PluginRuntimeStatus {
 
 export type PluginInstallResult =
   | { status: "installed"; id: string; name: string; replaced: boolean }
-  | { status: "exists"; id: string; name: string }
+  | { status: "exists"; id: string; name: string; ticket: string }
   | { status: "busy" };
+
+export interface PluginDirectorySelection {
+  path: string;
+  ticket: string;
+}
 
 /** 插件提供的显示文本:纯字符串或 locale → 文本映射。 */
 export type PluginLocalizedText = string | Record<string, string>;
@@ -533,11 +538,11 @@ export const api = {
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
   initializeCursorCa: () => request<CursorHarnessStatus>("/harness/cursor/ca/initialize", { method: "POST" }),
   plugins: () => request<PluginDescriptor[]>("/plugins"),
-  installPlugin: (path: string, replacePluginId?: string) => request<PluginInstallResult>("/plugins/install", { method: "POST", body: JSON.stringify({ path, replacePluginId }) }),
-  pickPluginDirectory: async (): Promise<string | null> => {
+  installPlugin: (selection: PluginDirectorySelection, replacePluginId?: string) => request<PluginInstallResult>("/plugins/install", { method: "POST", body: JSON.stringify({ path: selection.path, ticket: selection.ticket, replacePluginId }) }),
+  pickPluginDirectory: async (): Promise<PluginDirectorySelection | null> => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中选择插件目录"));
     const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<string | null>("pick_plugin_directory", { title: t("选择插件目录") });
+    return invoke<PluginDirectorySelection | null>("pick_plugin_directory", { title: t("选择插件目录") });
   },
   pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => request<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`, { method: "POST" }),
   pluginOAuthPoll: (sessionId: string, signal?: AbortSignal) => request<PluginOAuthPoll>(`/plugins/oauth/${encodeURIComponent(sessionId)}/poll`, { method: "POST", signal }),
