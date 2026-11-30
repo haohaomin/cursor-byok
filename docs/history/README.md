@@ -5,6 +5,7 @@
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
 - [2026-11-30 · PR #437：账号边界审查与模型目录修复](pull-requests/2026-11-30-pr437-account-regressions.md)
+- [2026-11-30 · PR #360：设备授权轮询边界](pull-requests/2026-11-30-pr360-oauth-boundaries.md)
 - [2026-11-30 · PR #360：插件连接复用与代理切换](pull-requests/2026-11-30-pr360-plugin-pooling.md)
 - [2026-11-30 · PR #360：新 head 范围与 OAuth 回调审查](pull-requests/2026-11-30-pr360-scope-audit.md)
 - [2026-11-30 · PR #229：结构标签空白变体补修](pull-requests/2026-11-30-pr229-whitespace-tags.md)

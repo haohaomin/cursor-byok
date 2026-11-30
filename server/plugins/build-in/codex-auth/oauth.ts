@@ -68,11 +68,13 @@ function pendingMessage(message: string): boolean {
 }
 
 async function begin(context: PluginContext): Promise<OAuth2Begin> {
+  context.signal.throwIfAborted();
   const response = await context.network.fetch(DEVICE_CODE_URL, {
     method: "POST",
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({ client_id: CLIENT_ID }),
   });
+  context.signal.throwIfAborted();
   const body = parseBody(response.body);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(
@@ -100,6 +102,7 @@ async function exchangeAuthorizationCode(
   authorizationCode: string,
   codeVerifier: string,
 ): Promise<CredentialCandidate> {
+  context.signal.throwIfAborted();
   const response = await context.network.fetch(TOKEN_URL, {
     method: "POST",
     headers: {
@@ -114,9 +117,13 @@ async function exchangeAuthorizationCode(
       code_verifier: codeVerifier,
     }).toString(),
   });
+  context.signal.throwIfAborted();
   const body = parseBody(response.body);
   const accessToken = text(body.access_token);
-  if (!accessToken) {
+  if (
+    response.status < 200 || response.status >= 300 ||
+    (body.error !== undefined && body.error !== null) || !accessToken
+  ) {
     throw new Error(
       errorMessage(body) ?? `Failed to exchange Codex authorization code (HTTP ${response.status})`,
     );
@@ -135,6 +142,7 @@ async function completed(credential: CredentialCandidate): Promise<OAuth2Poll> {
 }
 
 async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OAuth2Poll> {
+  context.signal.throwIfAborted();
   const session = parseSession(sessionValue);
   const response = await context.network.fetch(DEVICE_TOKEN_URL, {
     method: "POST",
@@ -144,25 +152,34 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
       user_code: session.userCode,
     }),
   });
+  context.signal.throwIfAborted();
   const body = parseBody(response.body);
-  // 该端点用 403/404 表示"尚未完成授权"。
-  if (response.status === 403 || response.status === 404) return { status: "pending" };
-
   const code = errorCode(body);
   const message = errorMessage(body);
-  if (
-    ["authorization_pending", "pending", "waiting", "in_progress", "device_authorization_pending"]
-      .includes(code) ||
-    (message !== null && pendingMessage(message))
-  ) {
-    return { status: "pending" };
-  }
-  if (code === "slow_down") return { status: "slow-down" };
   if (code === "expired_token" || code === "expired") {
     return { status: "failed", message: message ?? "Device authorization code expired" };
   }
   if (code === "access_denied" || code === "denied") {
     return { status: "denied", message: message ?? undefined };
+  }
+  if (code === "slow_down") return { status: "slow-down" };
+  if (
+    ["authorization_pending", "pending", "waiting", "in_progress", "device_authorization_pending"]
+      .includes(code) ||
+    (!code && message !== null && pendingMessage(message))
+  ) {
+    return { status: "pending" };
+  }
+  if (body.error !== undefined && body.error !== null) {
+    return { status: "failed", message: message ?? `OAuth error: ${code || "invalid response"}` };
+  }
+  // The device endpoint also represents a pending grant with a bare 403/404.
+  if (response.status === 403 || response.status === 404) return { status: "pending" };
+  if (response.status < 200 || response.status >= 300) {
+    return {
+      status: "failed",
+      message: `Codex device authorization failed (HTTP ${response.status})`,
+    };
   }
 
   const directToken = text(body.access_token);
@@ -182,6 +199,7 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
         await exchangeAuthorizationCode(context, authorizationCode, codeVerifier),
       );
     } catch (error) {
+      if (context.signal.aborted) throw error;
       return {
         status: "failed",
         message: error instanceof Error ? error.message : String(error),
@@ -189,7 +207,6 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
     }
   }
 
-  if (!code && body.error === undefined && response.status >= 400) return { status: "pending" };
   return {
     status: "failed",
     message: message ??

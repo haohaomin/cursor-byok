@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-30 上游 PR #360 OAuth 轮询
+
+新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复，26 项 Codex 插件测试通过，待本次跨平台 CI；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
+
 ## 2026-11-30 上游 PR #360 连接复用
 
 已复现当前插件逐请求新建连接，以及候选缓存漏掉环境代理变化；按现有 NetworkClients 独立实现。72 项插件、2 项代理集成、9 项网络专项及工作区 Clippy 通过；PR #84 已合入，最终分支/PR/主线 CI 与 Codex 审查通过，v1.2.30 已发布并完成全部资产核验；真实 OAuth/UI 和性能基准未验收。[修复与边界](history/pull-requests/2026-11-30-pr360-plugin-pooling.md)。

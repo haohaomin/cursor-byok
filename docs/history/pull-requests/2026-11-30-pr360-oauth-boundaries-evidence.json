@@ -1,0 +1,106 @@
+{
+  "date": "2026-11-30",
+  "upstream_head": "efffe398157e3ea4bf9e3d1a0f62ee8b6811de5f",
+  "fork_head": "aa1b6ea40a65e207af05ecb69444f42c107154e3",
+  "scope": "exact Codex plugin and SDK snapshots from git archive; Deno, mocked network responses, synthetic credentials, no network/env/read permissions granted",
+  "results": {
+    "current": {
+      "passed": 1,
+      "failed": 3
+    },
+    "candidate": {
+      "passed": 0,
+      "failed": 4
+    },
+    "typecheck": "both exact snapshots and fixture passed"
+  },
+  "cases": [
+    {
+      "name": "abort during first fetch",
+      "expected_fetch_calls": 1,
+      "current": 1,
+      "candidate": 2
+    },
+    {
+      "name": "HTTP403 access_denied",
+      "expected": "denied",
+      "current": "pending",
+      "candidate": "pending"
+    },
+    {
+      "name": "HTTP401 with direct access_token",
+      "expected": "failed",
+      "current": "completed",
+      "candidate": "completed"
+    },
+    {
+      "name": "authorization_code exchange HTTP401 with access_token",
+      "expected": "failed",
+      "current": "completed",
+      "candidate": "completed"
+    }
+  ],
+  "status": "local_validated; pending PR CI",
+  "not_verified": [
+    "actual host network request count after cancellation",
+    "resource persistence from these responses",
+    "real OpenAI OAuth account or server payload",
+    "native desktop UI"
+  ],
+  "logs": {
+    "current": {
+      "sha256": "980a45a28ad876451016f0250b4e265a21af06d298d76b17f453cbc6730f8e98"
+    },
+    "candidate": {
+      "sha256": "8e1d0319994df17e3344136d6773b1ab3999227dfb3aba7ac27ac8688d4eeb58"
+    },
+    "current_typecheck": {
+      "sha256": "ffe0286c4a17949dc3729493680de839f82949efe02e29123dec4f9ef6fbce5a"
+    },
+    "candidate_typecheck": {
+      "sha256": "2b20f7aa102ccf81f67e7c2d30796e745789e518883dfc3c7495b27367ec7082"
+    }
+  },
+  "standards": [
+    "https://www.rfc-editor.org/rfc/rfc8628.html#section-3.5",
+    "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.1",
+    "https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2"
+  ],
+  "fix": {
+    "branch": "codex/codex-oauth-boundaries",
+    "base": "aa1b6ea40a65e207af05ecb69444f42c107154e3",
+    "plugin_version": "0.1.10",
+    "deno": {
+      "passed": 26,
+      "failed": 0,
+      "new_tests": 11
+    },
+    "typecheck": "passed",
+    "format": "passed",
+    "official_source": {
+      "url": "https://github.com/openai/codex/blob/7caec30d71274a454258e7cd8e24327225269e25/codex-rs/login/src/device_code_auth.rs",
+      "sha256": "075c3f83cbc2612dde7b50f118b7a3c1ef3b7641ce6acfcca99aff5dd7454012"
+    },
+    "logs": {
+      "deno": {
+        "sha256": "36b9e09a4924b57d9f1d0ebca591be564bf4e0545606f38487bd9e5c3e52fa9b"
+      },
+      "typecheck": {
+        "sha256": "411fa6091fe10fec0b0f69004dd61347271468ef29cbd8abdf99da61d170b537"
+      },
+      "host": {
+        "sha256": "b37aeaa1d502f2ab1fa10541fa068402106a04cde492c0af1f505c175480ac69"
+      },
+      "clippy": {
+        "sha256": "845c028934934a82ebc8f70a41f2dae468c3c287a24447f46740fbab196b16be"
+      }
+    },
+    "host_tests": {
+      "passed": 72,
+      "failed": 0,
+      "ignored": 0,
+      "deno_worker_enabled": true
+    },
+    "clippy": "workspace/all-targets -D warnings passed"
+  }
+}
