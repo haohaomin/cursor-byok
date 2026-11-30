@@ -1,0 +1,46 @@
+{
+  "date": "2026-11-30",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/447",
+    "author": "lawyer112",
+    "head": "4dfabeeadd0c4e01fa6cb7761cbcb8d74b7dc6ae",
+    "state": "OPEN",
+    "checks": []
+  },
+  "base": "ca6c31152417dc83f1ffb47f5d3178756af07600",
+  "adoption": "selective: only bounded initial-route wait; no model aliases or CLI launchers",
+  "baseline": {
+    "passed": 0,
+    "failed": 1,
+    "status": 400,
+    "error": "first BidiAppend message must select a model",
+    "scenario": "Real Axum buffering of initial upload held after 5 bytes; later heartbeat overtakes it"
+  },
+  "validation": {
+    "focused": {
+      "passed": 5,
+      "failed": 0,
+      "seconds": 30.35
+    },
+    "workspace": {
+      "suites": 51,
+      "passed": 776,
+      "failed": 0,
+      "ignored": 29
+    },
+    "clippy": "workspace/all-targets -D warnings passed",
+    "upstream_route": "Confirmed dispatch via URL-validator rejection; no network forwarding performed"
+  },
+  "not_verified": [
+    "real Cursor",
+    "real provider",
+    "CLI"
+  ],
+  "excluded": [
+    "Issue155 20-minute task"
+  ],
+  "delivery": {
+    "branch": "codex/bidi-startup-order",
+    "status": "local_validation_complete_pending_pr"
+  }
+}
