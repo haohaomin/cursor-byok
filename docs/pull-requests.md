@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-01 上游 PR #293 审批等待
+
+当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+
 ## 2026-11-30 上游 PR #360 OAuth 轮询
 
 新增四项合成响应回归：当前 fork 的明确拒绝和 HTTP 错误 token 处理三项失败；原候选还在取消后重试，四项失败。当前 API 2 已独立修复并由 PR #85 合入 main，26 项 Codex 测试、完整 PR CI 和 Codex 审查通过；重复分支 macOS 检查因运行器容量不足取消，主线 CI/发布待完成；未进行真实账号/宿主请求验收。[证据与边界](history/pull-requests/2026-11-30-pr360-oauth-boundaries.md)。
@@ -271,7 +275,7 @@
 | [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布；手动/自动压缩每次读取 `prompts/compaction.md`，四项聚焦回归通过。无需重复移植；默认文件自动创建、桌面编辑页及真实 Cursor/供应商验收未完成。[记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |
 | [#360](https://github.com/leookun/cursor-byok/pull/360) | OAuth、插件及大范围同步（head 已更新） | D（拆分审查，不整包采用） | 462；+40095/-6416 | 当前 head 未见 | 本轮未应用整包 | 新 head `efffe39` 不沿用旧 41 文件结论；通用 OAuth 回调缺少 state 仍消费授权等待的回归已复现，当前 fork 拒绝；另改更新仓库和公钥，明确排除。其余功能按当前 API 2 分别评估，[本轮范围与证据](history/pull-requests/2026-11-30-pr360-scope-audit.md)。 |
 | [#312](https://github.com/leookun/cursor-byok/pull/312) | Windows/macOS 发布签名旧构建 | D | 5；+127/-7 | 未见 | 冲突 5 | 高：Wails/Taskfile 方案与现有 Tauri Actions 发布流程不匹配。 **下一步：**不直接合并；沿用现有独立签名与更新源。 |
-| [#293](https://github.com/leookun/cursor-byok/pull/293) | Shell 审批恢复等待 | D | 4；+484/-1 | 未见 | 冲突 3 | 旧 Go internal/backend 路径已退出当前架构。 **下一步：**仅提取测试场景，检查现有 Rust 审批恢复。 |
+| [#293](https://github.com/leookun/cursor-byok/pull/293) | Shell 审批恢复等待 | D | 固定 Git ref：4；+484/-1 | 新增 6、相关 55 项通过 | 原补丁不采用 | 当前 Rust 无旧前台恢复计时，协议回归未复现；真实审批待验。API head 与 Git ref 不一致，见 [审查](history/pull-requests/2026-12-01-pr293-shell-approval.md)。 |
 | [#245](https://github.com/leookun/cursor-byok/pull/245) | 编排工具、Projects 与协议同步 | D | 26；+2872/-212 | 无 head 检查 | 不采用原补丁；旧冲突数不作现版依据 | 已审查：创建请求未发送、项目用户通信工具缺失、Proto 仅孤立声明；当前客户端已移除旧模式 6。现有 Task 与受控回归通过，现代项目编排仍未完成；[记录](history/issues/2026-11-27-issue244-orchestration-check.md)。 |
 | [#237](https://github.com/leookun/cursor-byok/pull/237) | 会话标题生成和持久化 | D（Rust 独立实现） | 原 PR：9；+331/-9 | 原 PR 未见；本地 563 项测试通过 | 不直接移植旧 Go 路径 | 补齐本地 NameTab 和早到元数据保存；新增 9 项回归，数据库升级和公共路由已验证，真实 Cursor UI 待验收。见[记录](history/pull-requests/2026-11-06-pr237-conversation-title.md)。 |
 | [#229](https://github.com/leookun/cursor-byok/pull/229) | 提示词结构标签处理 | D（Rust 独立实现，空白边界补修） | 原 PR：3；+166/-8 | 原上游未见 | 不移植旧 Go 路径 | PR #21 已合入并自 v1.2.0 发布；2026-11-30 复核发现前置判断跳过空白闭合标签，三项基线失败转绿，779 项工作区回归及 Clippy 通过，补修 PR #82 已合入，最终分支/PR/主线 CI 与 Codex 审查通过，v1.2.28 已发布并完成 20 项资产、7 份签名及三个更新清单核验。[补修记录](history/pull-requests/2026-11-30-pr229-whitespace-tags.md)。 |

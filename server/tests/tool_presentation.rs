@@ -5,6 +5,8 @@ mod fake_provider;
 mod fixtures;
 #[path = "tool_presentation/goals.rs"]
 mod goals;
+#[path = "tool_presentation/shell_approval.rs"]
+mod shell_approval;
 #[path = "tool_presentation/todos.rs"]
 mod todos;
 
