@@ -45,6 +45,11 @@
         "no document overflow"
       ],
       "artifacts_dir": "/tmp/cursor-byok-pr495-browser-evidence"
+    },
+    "main_integration": {
+      "base": "43b9e0aa4e43470ba47d59b65b102c7479a733f4",
+      "conversation_delivery_passed": 34,
+      "frontend_check": "passed"
     }
   },
   "logs": [
@@ -90,5 +95,7 @@
     "real third-party plugin/accounts",
     "process crash recovery",
     "concurrent adversarial mutation of selected source"
-  ]
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/79",
+  "implementation_commit": "6566dda"
 }

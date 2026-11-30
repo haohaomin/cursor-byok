@@ -1,6 +1,6 @@
 # PR #495：自定义插件安装与安全替换
 
-2026-11-29。来源 [leookun/cursor-byok#495](https://github.com/leookun/cursor-byok/pull/495)，固定 head `0a8cece135351f9000afe5d7bdd354636b55c68a`。采用功能目标，在当前 API 2 与宿主生命周期上独立实现；没有直接合入原补丁。原始两个暂存目录竞争失败基线保留在 PR #78 的预审记录中。
+2026-11-29。来源 [leookun/cursor-byok#495](https://github.com/leookun/cursor-byok/pull/495)，固定 head `0a8cece135351f9000afe5d7bdd354636b55c68a`。采用功能目标，在当前 API 2 与宿主生命周期上独立实现；没有直接合入原补丁。原始两个暂存目录竞争失败基线保留在 [预审记录](2026-11-29-pr495-install-audit.md) 中。本实现已提交推送为 [本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79)，基于 v1.2.24 主线完成整合后，34 项会话投递和前端检查再次通过；等待最终 CI/审查。
 
 ## 实现
 
