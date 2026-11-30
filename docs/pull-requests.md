@@ -366,7 +366,7 @@ server/
 
 | PR | 本次评估 head SHA |
 | --- | --- |
-| [#483](https://github.com/leookun/cursor-byok/pull/483) | `c0f89f8be3f79ffed57141a0c68d5fdb523d3a12` |
+| [#483](https://github.com/leookun/cursor-byok/pull/483) | `122a4b3071b8c90c82985df46e55433c21b56845` |
 | [#479](https://github.com/leookun/cursor-byok/pull/479) | `fa3fe67a3ddfa4619d7ee6bc6af1f0e78c702153` |
 | [#474](https://github.com/leookun/cursor-byok/pull/474) | `24316e9642a8e6c3e048bb70a255c8200fe4f130` |
 | [#466](https://github.com/leookun/cursor-byok/pull/466) | `1cfcf4a994f357f27426387344efc0c795dcc6dd` |
