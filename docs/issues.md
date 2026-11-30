@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-11-30；最新公开版本为 v1.2.27，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理和 Agent 首次上传乱序修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-11-30；最新公开版本为 v1.2.28，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理、Agent 首次上传乱序和结构标签空白变体修复；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -45,7 +45,7 @@
 | ☐ | [#482](https://github.com/leookun/cursor-byok/issues/482) cursor调用lm studio openai 本地模型出错 | A | MCP schema 缺口已修复并合入 main；实机待复测 | 缺省 properties 与空 schema 的编译/Responses HTTP 回归通过；当前 main 全量 281 项通过。模拟 LM Studio 相关校验，未证明原请求 tools.18 的唯一根因；真实 LM Studio 待复测，见 [修复记录](history/issues/2026-10-03-issue482-fix.md)。 |
 | ☐ | [#318](https://github.com/leookun/cursor-byok/issues/318) bug: input_image 缺少必填的 detail 字段，严格校验后端（vLLM）返回 400，且会导致整个会话永久报废 | A | 当前代码已覆盖；回归通过 | `input_image` 及历史重放均保留 `detail:auto`；全量 309 项通过。未使用原 vLLM 现场，未合并发布，见 [复核记录](history/issues/2026-10-03-issue318-fix.md)。 |
 | ☐ | [#441](https://github.com/leookun/cursor-byok/issues/441) 新版本cursor无法使用kimi k3 | B | 配置预设已补充；未使用真实 Moonshot API Key，原作者环境未现场复测 | Kimi Code 使用 `api.kimi.com/coding + k3`；Moonshot 公共 API 使用 `api.moonshot.cn/v1 + kimi-k3`。点击独立预设后检查生成配置，再用真实 Key 验证请求是否到达 BYOK；见 [修复记录](history/issues/2026-10-03-issue441-fix.md)。 |
-| ☐ | [#429](https://github.com/leookun/cursor-byok/issues/429) 插件配置里面的谷歌模型没有最新的gemini 3.8 flash模型，只有3.7flash | B | 当前插件已包含 Gemini 3.8 四档；真实账号待复测 | `server/plugins/build-in/antigravity-auth/models.ts` 已声明 `gemini-3.8-flash-{high,medium,low,tiered}`，provider 也保留显式档位；无新增代码，见 [复核记录](history/issues/2026-10-04-issue429-check.md)。 |
+| ☐ | [#429](https://github.com/leookun/cursor-byok/issues/429) 插件配置里面的谷歌模型没有最新的gemini 3.8 flash模型，只有3.7flash | B | 已改为账号实际目录，真实 Gemini 3.8 可用性待复测 | PR #83 已合入，删除静态模型补录；是否显示 Gemini 3.8 取决于当前账号接口返回，不能由静态声明推断可用。同步失败/空目录保留旧目录，真实账号仍待验，见 [目录修复](history/pull-requests/2026-11-30-pr437-account-regressions.md)；[早期记录](history/issues/2026-10-04-issue429-check.md)保留原日期证据。 |
 | ☐ | [#310](https://github.com/leookun/cursor-byok/issues/310) deepseek-r1 模型中，会出现 openai adapter status=400 body={"error":{"message":"think value \"medium\" is not supported for this model","type":"api_error","param":null,"code":null}}， think这个字段不兼容，可以提供一个设置不传入的配置吗 | B | 已新增显式“不传入”设置；真实 DeepSeek API 待复测 | 保存 `reasoning_effort=none` 后清除 Cursor 请求的 effort，OpenAI Chat 请求不再写入 `reasoning_effort`；283 项服务端测试、桌面检查和 Clippy 通过，见 [修复记录](history/issues/2026-10-04-issue310-fix.md)。 |
 | ☐ | [#294](https://github.com/leookun/cursor-byok/issues/294) 粘贴图片后，历史回放每轮重发 image 块，deepseek-v4-flash 文本模型，anthropic协议，每轮回复都提"图片依旧无法读取（Unsupported Image）" | B | 已新增模型级“移除图片输入”配置；真实 Cursor + Anthropic 文本模型待复测 | 开启后 provider-visible 历史会移除图片块，原始会话保留；服务端与桌面回归通过，见 [修复记录](history/issues/2026-10-04-issue294-fix.md)。 |
 | ☐ | [#290](https://github.com/leookun/cursor-byok/issues/290) claude报错signature | B | 当前签名回放路径验证通过；原网关待复测 | 新增 6 项 HTTP/SSE 与 checkpoint 回归，相关 197 项通过；没有生产代码改动，未确认原 Bedrock 网关根因，见 [复核记录](history/issues/2026-10-04-issue290-check.md)。 |

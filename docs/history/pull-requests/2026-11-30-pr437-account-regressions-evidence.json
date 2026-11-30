@@ -73,7 +73,7 @@
       ],
       "fixture": "2026-11-30-pr437-catalog-baseline-test.ts",
       "fixture_sha256": "1a9d047564eb06b21b5cd6706507a241caa84cd0997297350843e43c0e62d3c5",
-      "status": "reproduced; not fixed in this audit"
+      "status": "historical failing baseline; fixed by catalog_fix below"
     }
   },
   "static_boundaries": [
@@ -136,7 +136,69 @@
       },
       "typecheck": "passed",
       "clippy": "workspace/all-targets -D warnings passed",
-      "format": "Rust, modified TypeScript and diff checks passed"
+      "format": "Rust, modified TypeScript and diff checks passed",
+      "pr_ci_counts": {
+        "Desktop Rust (macos-latest) / Test workspace collection on the native host": {
+          "suites": 1,
+          "passed": 14,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (macos-latest) / Test host-independent source selection and snapshots": {
+          "suites": 2,
+          "passed": 10,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (macos-latest) / Test SQLite storage reclamation on the native host": {
+          "suites": 1,
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (macos-latest) / Test plugin credential lifecycle": {
+          "suites": 1,
+          "passed": 70,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (windows-latest) / Test workspace collection on the native host": {
+          "suites": 1,
+          "passed": 14,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (windows-latest) / Test host-independent source selection and snapshots": {
+          "suites": 2,
+          "passed": 10,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (windows-latest) / Test SQLite storage reclamation on the native host": {
+          "suites": 1,
+          "passed": 6,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Desktop Rust (windows-latest) / Test plugin credential lifecycle": {
+          "suites": 1,
+          "passed": 70,
+          "failed": 0,
+          "ignored": 0
+        },
+        "Rust (Linux) / Run tests": {
+          "suites": 48,
+          "passed": 777,
+          "failed": 0,
+          "ignored": 31
+        },
+        "Rust (Linux) / Test plugin credential lifecycle": {
+          "suites": 1,
+          "passed": 70,
+          "failed": 0,
+          "ignored": 0
+        }
+      }
     },
     "coverage": [
       "No static additions to empty or one-model responses",
@@ -148,7 +210,15 @@
       "Built-in install and version-gated upgrade"
     ],
     "delivery": {
-      "status": "locally_validated"
+      "status": "merged_main_ci_running",
+      "head": "3e95f74c5ddded5a5fd5572740c96e3bcf840513",
+      "pr": "https://github.com/haohaomin/cursor-byok/pull/83",
+      "merge_commit": "1fea22b37e6c12fe5946f58b5ebb825f67524214",
+      "branch_ci": 46400393832,
+      "pr_ci": 46400451380,
+      "branch_pr_ci": "all passed",
+      "code_review": "Codex completed on 3e95f74 with no findings; Sourcery budget exhausted",
+      "main_ci": 46403520051
     },
     "not_verified": [
       "real Google OAuth/model generation",
@@ -169,6 +239,9 @@
       },
       "clippy": {
         "sha256": "9295062933d704c13ea6b60b47c48186ca3fb13a39c699f3eb79dc117a9a0608"
+      },
+      "pr_ci": {
+        "sha256": "02eca6b9afa5ae3b1637c5517ff1495fbc62f0bdc8744f579f435b0202d7951e"
       }
     }
   }
