@@ -785,3 +785,15 @@
 - 发布提交 `6d6809f608533c5fd63eae9f36609e3231b0303f`，五个版本文件均为 1.2.29；标签位于 `origin/main`。
 - [Release v1.2.29](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.29) 为公开普通 Latest。已下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和；中文发布说明已发布并回读。
 - 真实 Google OAuth、模型生成、原生桌面 UI 和 Gemini 3.8 账号可用性未验收；模型目录以账号实际接口结果为准。未测试 Issue #155 的 20 分钟任务。[实现记录](pull-requests/2026-11-30-pr437-account-regressions.md) · [结构化发布证据](releases/2026-11-30-v1.2.29-evidence.json)。
+
+
+<a id="v1230"></a>
+
+## v1.2.30：插件 HTTP 连接复用与代理更新
+
+2026-11-30。[PR #84](https://github.com/haohaomin/cursor-byok/pull/84) 已合入 `aa1b6ea`。插件复用统一客户端缓存，代理设置保存后立即失效，环境代理变化按既有检查间隔刷新；旧响应继续完成，逐请求凭据、域名权限、HTTPS、禁止重定向和超时保持有效。原候选漏掉环境代理变化的缓存方案未采用。
+
+- 最终 head `9386d92` 的分支/PR CI、Codex 审查、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46441079238) 和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46444071072) 通过。Linux 工作区 779 passed / 31 ignored，三平台插件专项各 72 passed；本地另有两项代理集成和九项网络专项，不累加重叠结果。
+- 发布提交 `c0c44f2b8e1c83ccc50cdce8f3aa85466136026b`，五个版本文件为 1.2.30，位于 main；标签不变，原公钥不变。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.30) 核验时为公开普通 Latest。全部 20 项资产实际下载并验证大小/SHA-256、7 份签名及三个更新清单的版本/平台/URL/签名/旧版校验和。没有安装下载包。
+- 真实 OAuth、原生 Cursor UI、实际系统代理设置切换和性能基准未验收。后续 PR #85 的 OAuth 轮询修复不包含于此版本。[实现记录](pull-requests/2026-11-30-pr360-plugin-pooling.md) · [结构化证据](releases/2026-11-30-v1.2.30-evidence.json)。

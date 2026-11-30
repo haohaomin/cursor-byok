@@ -44,4 +44,4 @@ server/tests/
 
 候选 harness 可复制为独立 crate 的 `src/lib.rs`，edition 2021，依赖 axum 0.8、tokio 1（full）、reqwest 0.12（default-features=false，native-tls-alpn/system-proxy/socks），运行 `cargo test --offline --lib -- --nocapture`；预期唯一测试失败并显示 A/B 路由差异。
 
-交付状态：本地修复和上述验证已完成，待本次提交、跨平台 CI 与审查。上游 #360 整包仍不采用；[此前范围审查](2026-11-30-pr360-scope-audit.md)保持有效。
+交付状态：[PR #84](https://github.com/haohaomin/cursor-byok/pull/84) 已合入 `aa1b6ea`；最终 head `9386d92` 的分支/PR CI、Codex 审查及主线 CI 通过，Sourcery 因额度跳过。PR 与主线日志均确认 Linux 工作区 779 passed / 31 ignored，三平台插件专项各 72 passed；重叠结果不累加。v1.2.30 已发布，20 项资产、7 份签名和三个更新清单已完整核验，见 [发布证据](../releases/2026-11-30-v1.2.30-evidence.json)。上游 #360 整包仍不采用；[此前范围审查](2026-11-30-pr360-scope-audit.md)保持有效。

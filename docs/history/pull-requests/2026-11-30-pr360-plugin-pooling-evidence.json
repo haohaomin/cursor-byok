@@ -51,7 +51,57 @@
       "failed": 0
     },
     "clippy": "workspace/all-targets -D warnings passed",
-    "format": "cargo fmt and git diff checks passed"
+    "format": "cargo fmt and git diff checks passed",
+    "pr_ci_counts": {
+      "workspace_linux": {
+        "suites": 48,
+        "passed": 779,
+        "failed": 0,
+        "ignored": 31
+      },
+      "plugin_by_platform": {
+        "Desktop Rust (macos-latest)": [
+          72,
+          0,
+          0
+        ],
+        "Rust (Linux)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (windows-latest)": [
+          72,
+          0,
+          0
+        ]
+      }
+    },
+    "main_ci_counts": {
+      "workspace_linux": {
+        "suites": 48,
+        "passed": 779,
+        "failed": 0,
+        "ignored": 31
+      },
+      "plugin_by_platform": {
+        "Rust (Linux)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (macos-latest)": [
+          72,
+          0,
+          0
+        ],
+        "Desktop Rust (windows-latest)": [
+          72,
+          0,
+          0
+        ]
+      }
+    }
   },
   "coverage": [
     "connection reuse with different/no authorization headers",
@@ -70,7 +120,19 @@
     "end-to-end latency or performance benchmark"
   ],
   "delivery": {
-    "status": "local_validated"
+    "status": "released_verified",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/84",
+    "head": "9386d92812fdaf45ca67c790faeb2454fb09f7ed",
+    "merge_commit": "aa1b6ea40a65e207af05ecb69444f42c107154e3",
+    "branch_ci": 46437745844,
+    "pr_ci": 46437904789,
+    "main_ci": 46441079238,
+    "all_ci": "success",
+    "code_review": "Codex completed on 9386d92, no findings; Sourcery budget skip",
+    "release_tag": "v1.2.30",
+    "release_commit": "c0c44f2b8e1c83ccc50cdce8f3aa85466136026b",
+    "release_run": 46444071072,
+    "release_evidence": "../releases/2026-11-30-v1.2.30-evidence.json"
   },
   "logs": {
     "fork_baseline": {
@@ -93,6 +155,12 @@
     },
     "clippy": {
       "sha256": "7890f38b6b15100c553a827d5ffb592fbc866ab9daf6e38d70bb293fa17343a9"
+    },
+    "pr_ci": {
+      "sha256": "c3eec423bebb062d9d2615a1294084e24f50c7c24d00adeb6026997d43aeb415"
+    },
+    "main_ci": {
+      "sha256": "653a1194e8ca974f208ef7f2868b8ea4e354719eedfdc014023ba6515063f081"
     }
   }
 }

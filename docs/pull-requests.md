@@ -6,7 +6,7 @@
 
 ## 2026-11-30 上游 PR #360 连接复用
 
-已复现当前插件逐请求新建连接，以及候选缓存漏掉环境代理变化；按现有 NetworkClients 独立实现。72 项插件、2 项代理集成、9 项网络专项及工作区 Clippy 通过，待本次提交 CI；真实 OAuth/UI 和性能基准未验收。[修复与边界](history/pull-requests/2026-11-30-pr360-plugin-pooling.md)。
+已复现当前插件逐请求新建连接，以及候选缓存漏掉环境代理变化；按现有 NetworkClients 独立实现。72 项插件、2 项代理集成、9 项网络专项及工作区 Clippy 通过；PR #84 已合入，最终分支/PR/主线 CI 与 Codex 审查通过，v1.2.30 已发布并完成全部资产核验；真实 OAuth/UI 和性能基准未验收。[修复与边界](history/pull-requests/2026-11-30-pr360-plugin-pooling.md)。
 
 ## 2026-11-30 上游 PR #447 / #483
 
