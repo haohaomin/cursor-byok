@@ -104,6 +104,8 @@
 
 ## PR 调查与验收
 
+- [2026-11-30 · PR #479：免费服务审查与无账号插件管理](pull-requests/2026-11-30-pr479-resource-free-plugins.md)
+
 - [2026-11-29 · PR #495：自定义插件安装与替换](pull-requests/2026-11-29-pr495-custom-plugin-install.md)
 
 - [2026-11-29 · PR #466：Google 限流时间与端点重试](pull-requests/2026-11-29-pr466-google-retry.md)

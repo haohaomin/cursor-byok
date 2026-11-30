@@ -115,7 +115,9 @@ export function PluginManagementPage() {
       fullHeight
       open={selectedPlugin !== null}
       title={selected?.mode === "settings"
-        ? t("{name} 账号管理", { name: selectedPlugin?.name ?? "" })
+        ? selectedPlugin?.resources.length === 0
+          ? t("{name} 模型管理", { name: selectedPlugin.name })
+          : t("{name} 账号管理", { name: selectedPlugin?.name ?? "" })
         : t("添加 {name} 账号", { name: selectedPlugin?.name ?? "" })}
       onClose={() => setSelected(null)}
       onSubmit={() => setSelected(null)}
@@ -179,8 +181,11 @@ function PluginCard({ plugin, onOpen }: {
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
+  const hasResources = plugin.resources.length > 0;
   const accountCount = plugin.resources.reduce((count, resource) => count + resource.resources.length, 0);
   const modelCount = plugin.providers.reduce((count, provider) => count + provider.models.length, 0);
+  const canManage = configured || accountCount > 0 || modelCount > 0
+    || plugin.providers.some((provider) => provider.hasModels && !provider.resourceType);
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
   const importResource = plugin.resources.find((resource) => resource.import);
   const exportResource = plugin.resources.find((resource) => resource.resources.length > 0);
@@ -258,26 +263,27 @@ function PluginCard({ plugin, onOpen }: {
       </div>
       <div className={styles.pluginMeta}>
         <span>
-          {t("{accounts} 个账号 · {models} 个模型", {
+          {hasResources ? t("{accounts} 个账号 · {models} 个模型", {
             accounts: accountCount,
             models: modelCount,
-          })}
+          }) : t("{count} 个模型", { count: modelCount })}
         </span>
         {plugin.author && (
           <span className={styles.pluginAuthor}>{plugin.author}</span>
         )}
       </div>
       <div className={styles.cardActions}>
-        <TruncatedButton
+        {hasResources && <TruncatedButton
           size="small"
           variant="primary"
           label={t("添加账号")}
           onClick={() => onOpen(plugin.id, "add")}
-        />
-        {(configured || accountCount > 0 || modelCount > 0) && (
+        />}
+        {canManage && (
           <TruncatedButton
             size="small"
-            label={t("账号管理")}
+            variant={hasResources ? "secondary" : "primary"}
+            label={hasResources ? t("账号管理") : t("模型管理")}
             onClick={() => onOpen(plugin.id, "settings")}
           />
         )}
