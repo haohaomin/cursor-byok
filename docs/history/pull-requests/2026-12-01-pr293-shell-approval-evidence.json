@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-01",
+  "fork_baseline": "54f6e3c4f1893f153c97641cc0942559a7b89a07",
+  "upstream": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/293",
+    "state": "closed",
+    "merged": false,
+    "api_head": "b7da7cc0c1243022095d253ec8344141cf957caa",
+    "api_head_commit_lookup": "HTTP 422: No commit found",
+    "api_diff": "HTTP 406: exceeds 20000 lines",
+    "git_pr_ref": "refs/pull/293/head",
+    "git_pr_ref_sha": "e3f26f8fec05dbd40153494783aa261d9016d823",
+    "comparison_base": "988ba63d40f5f77d8efe6f7e360e476a19e8f39e",
+    "scope": {
+      "files": 4,
+      "added": 484,
+      "deleted": 1
+    },
+    "reviews": 0,
+    "comments": 0
+  },
+  "decision": "Current Rust protocol path did not reproduce old approval timer bug; do not adopt legacy Go patch; retain regression tests; no production behavior change",
+  "tests": {
+    "new_shell_boundary_cases": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "related_suites": {
+      "tool_presentation": 31,
+      "tool_round": 22,
+      "cursor_transport_lifecycle": 2
+    },
+    "total_passed": 55,
+    "failed": 0,
+    "ignored": 0,
+    "clippy": "cursor-server test tool_presentation -D warnings passed",
+    "format": "cargo fmt --all -- --check passed"
+  },
+  "boundary": {
+    "foreground_timeout_ms": 1000,
+    "old_go_recovery_grace_ms": 1500,
+    "observed_wait_ms": 3000,
+    "actual_rust_transport_run_and_sqlite": true,
+    "fake_provider": true,
+    "synthetic_client_messages": true,
+    "shell_process_run": false,
+    "real_cursor_approval": false,
+    "real_provider": false,
+    "workspace_full_rerun": false,
+    "20_minute_test": false,
+    "issue155_status": "half complete; real approval/compaction pending"
+  },
+  "logs": {
+    "focused": {
+      "sha256": "f8a71dd9262b1d7a36ed8f06d727e64b5fa96ab18686eec3200461ab52a385d9"
+    },
+    "related": {
+      "sha256": "b6d0f5c4941b10be413ba79b87a29de977ba2395af63e8ae1bceb36cea8f6f7f"
+    },
+    "clippy": {
+      "sha256": "d067b411552223061dc8839d834b3dd9c12cfa19e24073f8ba8aa1cd37e6f418"
+    },
+    "format": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "original_patch": {
+      "sha256": "9edea1f92a5d5397bc5adf0bfee39def78296e09ec72fe6101e68c017b8bd2dd"
+    },
+    "api_snapshot": {
+      "sha256": "cbe48f1ee528b596ac6874d1d09bde6eab7d0448a16c14728763f7e3ccd87a97"
+    }
+  },
+  "delivery": {
+    "branch": "codex/shell-approval-audit",
+    "status": "local tests and documentation; not merged"
+  }
+}
