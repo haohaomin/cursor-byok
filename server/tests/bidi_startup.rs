@@ -1,0 +1,358 @@
+//! Keep later appends attached to the route selected by the initial upload.
+#[path = "support/fake_provider.rs"]
+mod fake_provider;
+#[path = "support/fixtures.rs"]
+mod fixtures;
+
+use std::{convert::Infallible, sync::Arc, time::Duration};
+
+use axum::{
+    body::{to_bytes, Body, Bytes},
+    http::{header, Request, StatusCode},
+    Router,
+};
+use cursor_server::{
+    api::cursor,
+    cursor::{
+        prompting::{PromptAssets, PromptCompiler},
+        protocol::{
+            connect,
+            proto::{agent::v1 as pb, aiserver::v1 as ai},
+        },
+        transport::TransportRegistry,
+    },
+    network::NetworkClients,
+    provider::{FinishReason, ModelEvent},
+};
+use futures_util::{stream, StreamExt};
+use prost::Message;
+use tokio::sync::oneshot;
+use tower::ServiceExt;
+
+const BIDI: &str = "/aiserver.v1.BidiService/BidiAppend";
+
+fn append(message: pb::AgentClientMessage, seqno: i64) -> Vec<u8> {
+    ai::BidiAppendRequest {
+        request_id: Some(ai::BidiRequestId {
+            request_id: "overtaken-upload".into(),
+        }),
+        append_seqno: seqno,
+        data_binary: message.encode_to_vec(),
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
+async fn setup() -> (
+    tempfile::TempDir,
+    TransportRegistry,
+    fake_provider::FakeProvider,
+    Router,
+) {
+    let (directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let router = cursor::router(registry.clone(), NetworkClients::new(store)).unwrap();
+    (directory, registry, provider, router)
+}
+
+fn heartbeat(seqno: i64) -> Request<Body> {
+    Request::post(BIDI)
+        .header(header::CONTENT_TYPE, "application/proto")
+        .body(Body::from(append(
+            pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ClientHeartbeat(
+                    pb::ClientHeartbeat {},
+                )),
+            },
+            seqno,
+        )))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn heartbeat_overtaking_initial_upload_waits_for_selected_route() {
+    let (_directory, registry, provider, router) = setup().await;
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "startup-call".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("startup completed".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let run = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                conversation_id: Some("overtaken-conversation".into()),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "plugin:test/provider/model".into(),
+                    ..Default::default()
+                }),
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                text: "Wait for my first upload".into(),
+                                message_id: "first-user-message".into(),
+                                mode: pb::AgentMode::Agent as i32,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    let wire = Bytes::from(append(run, 0));
+    let (upload_started, started) = oneshot::channel();
+    let (release_upload, released) = oneshot::channel();
+    let prefix = wire.slice(..5);
+    let remainder = wire.slice(5..);
+    let body = Body::from_stream(
+        stream::once(async move {
+            upload_started.send(()).unwrap();
+            Ok::<_, Infallible>(prefix)
+        })
+        .chain(stream::once(async move {
+            released.await.unwrap();
+            Ok::<_, Infallible>(remainder)
+        })),
+    );
+    let initial = tokio::spawn(
+        router.clone().oneshot(
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(body)
+                .unwrap(),
+        ),
+    );
+    started.await.unwrap();
+    let heartbeat = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ClientHeartbeat(
+            pb::ClientHeartbeat {},
+        )),
+    };
+    let mut later = tokio::spawn(
+        router.clone().oneshot(
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(append(heartbeat, 1)))
+                .unwrap(),
+        ),
+    );
+    let early = tokio::time::timeout(Duration::from_millis(100), &mut later).await;
+    let waited = early.is_err();
+    release_upload.send(()).unwrap();
+    let initial = tokio::time::timeout(Duration::from_secs(3), initial)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let response = match early {
+        Ok(response) => response.unwrap().unwrap(),
+        Err(_) => tokio::time::timeout(Duration::from_secs(3), later)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    };
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert_eq!(initial.status(), StatusCode::OK);
+    assert!(
+        waited,
+        "later append replied before the initial upload selected a route: {status} {}",
+        String::from_utf8_lossy(&body)
+    );
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let mut output = registry
+        .local("overtaken-upload")
+        .await
+        .unwrap()
+        .subscribe();
+    let mut seqno = 2;
+    let mut text = String::new();
+    let mut ended = false;
+    let mut checkpoint = false;
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .expect("run output");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            let terminal: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                match update.message {
+                    Some(pb::interaction_update::Message::TextDelta(delta)) => {
+                        text.push_str(&delta.text)
+                    }
+                    Some(pb::interaction_update::Message::TurnEnded(_)) => ended = true,
+                    _ => {}
+                }
+            }
+            Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(_)) => {
+                checkpoint = true
+            }
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                assert!(matches!(
+                    kv.message,
+                    Some(pb::kv_server_message::Message::SetBlobArgs(_))
+                ));
+                let response = router
+                    .clone()
+                    .oneshot(
+                        Request::post(BIDI)
+                            .header(header::CONTENT_TYPE, "application/proto")
+                            .body(Body::from(append(
+                                pb::AgentClientMessage {
+                                    message: Some(
+                                        pb::agent_client_message::Message::KvClientMessage(
+                                            pb::KvClientMessage {
+                                                id: kv.id,
+                                                message: Some(
+                                                    pb::kv_client_message::Message::SetBlobResult(
+                                                        pb::SetBlobResult { error: None },
+                                                    ),
+                                                ),
+                                            },
+                                        ),
+                                    ),
+                                },
+                                seqno,
+                            )))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                seqno += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(text, "startup completed");
+    assert!(ended && checkpoint && seqno > 2);
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "must not replay the model call"
+    );
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM runs WHERE conversation_id = 'overtaken-conversation'",
+    )
+    .fetch_one(registry.store().pool())
+    .await
+    .unwrap();
+    assert_eq!(status, "completed");
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn initial_append_without_model_is_rejected_immediately() {
+    let (_directory, registry, provider, router) = setup().await;
+    for seqno in [0, -1] {
+        let response = tokio::time::timeout(
+            Duration::from_secs(2),
+            router.clone().oneshot(heartbeat(seqno)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    assert!(registry.local("overtaken-upload").await.is_none());
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn later_append_waits_for_matching_upstream_route() {
+    let (_directory, registry, provider, router) = setup().await;
+    let mut request = heartbeat(1);
+    // An invalid URL exercises upstream dispatch without contacting a service.
+    request.headers_mut().insert(
+        "x-server-upstream-url",
+        "http://invalid.example".parse().unwrap(),
+    );
+    let mut response = Box::pin(router.oneshot(request));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut response)
+            .await
+            .is_err()
+    );
+    registry.mark_upstream("unrelated-request").await;
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut response)
+            .await
+            .is_err()
+    );
+    registry.mark_upstream("overtaken-upload").await;
+    let response = tokio::time::timeout(Duration::from_secs(2), response)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("upstream URL must target a Cursor HTTPS host"));
+    assert!(registry.local("overtaken-upload").await.is_none());
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn orphan_followup_times_out_without_creating_a_transport() {
+    let (_directory, registry, provider, router) = setup().await;
+    let response = tokio::time::timeout(Duration::from_secs(35), router.oneshot(heartbeat(1)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body)
+        .contains("timed out waiting for the initial BidiAppend model selection"));
+    assert!(registry.local("overtaken-upload").await.is_none());
+    assert!(!registry.upstream("overtaken-upload").await);
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancelled_wait_does_not_create_or_replay_a_transport() {
+    let (_directory, registry, provider, router) = setup().await;
+    let mut waiting = Box::pin(router.clone().oneshot(heartbeat(1)));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut waiting)
+            .await
+            .is_err()
+    );
+    drop(waiting);
+    registry.mark_upstream("overtaken-upload").await;
+    let mut next = heartbeat(1);
+    next.headers_mut().insert(
+        "x-server-upstream-url",
+        "http://invalid.example".parse().unwrap(),
+    );
+    let response = tokio::time::timeout(Duration::from_secs(2), router.oneshot(next))
+        .await
+        .unwrap()
+        .unwrap();
+    let body = to_bytes(response.into_body(), 4096).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("upstream URL must target a Cursor HTTPS host"));
+    assert!(registry.local("overtaken-upload").await.is_none());
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}

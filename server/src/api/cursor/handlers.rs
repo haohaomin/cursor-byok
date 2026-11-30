@@ -1,4 +1,6 @@
 //! Implements Cursor HTTP endpoints outside the Agent Run stream.
+use std::time::Duration;
+
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
@@ -24,10 +26,12 @@ use crate::{
             account, analytics, commit_message, compatibility, conversation_title,
             entitlement::FreeEntitlementCache, knowledge, model_catalog, server_config, tab,
         },
-        transport::{TransportParent, TransportRegistry},
+        transport::{TransportParent, TransportRegistry, TransportRoute},
     },
     Result,
 };
+
+const INITIAL_APPEND_WAIT: Duration = Duration::from_secs(30);
 
 #[cfg(test)]
 #[path = "title_tests.rs"]
@@ -292,6 +296,20 @@ async fn bidi_handler(
         true
     } else if registry.upstream(&decoded.request_id).await {
         false
+    } else if decoded.seqno > 0 {
+        // Concurrent uploads can deliver a heartbeat before the initial Run
+        // selects its model. Use that route instead of guessing a destination.
+        let route = tokio::time::timeout(
+            INITIAL_APPEND_WAIT,
+            registry.wait_route(&decoded.request_id),
+        )
+        .await
+        .map_err(|_| {
+            crate::Error::Protocol(
+                "timed out waiting for the initial BidiAppend model selection".into(),
+            )
+        })?;
+        matches!(route, TransportRoute::Local)
     } else {
         trace.resume();
         trace.request(
