@@ -41,6 +41,18 @@
   ],
   "delivery": {
     "branch": "codex/bidi-startup-order",
-    "status": "local_validation_complete_pending_pr"
+    "status": "merged_and_released",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/81",
+    "head": "8e769f1ee65f1e5c36a1eb88d9b2462a56a1f498",
+    "merge_commit": "7dcbf33843d1c342758d7967e4599d486fe08883",
+    "merged_at": "2026-11-30T05:57:13Z",
+    "branch_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/46361573591",
+    "pr_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/46361716962",
+    "main_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/46362997116",
+    "all_ci": "success",
+    "codex_review": "https://github.com/haohaomin/cursor-byok/pull/81#issuecomment-7270062933",
+    "codex_result": "no findings on final head",
+    "release": "v1.2.27",
+    "release_evidence": "../releases/2026-11-30-v1.2.27-evidence.json"
   }
 }

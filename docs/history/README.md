@@ -4,6 +4,8 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-11-30 · PR #447：首次上传与后续 Append 乱序](pull-requests/2026-11-30-pr447-bidi-startup.md)
+- [2026-11-30 · PR #483：CodeBuddy 轮换凭据失败路径审查](pull-requests/2026-11-30-pr483-credential-failure.md)
 - [2026-09-30 上游同步](upstream-sync/2026-09-30.md)
 
 - [2026-11-26 · PR #485：DeepSeek 跨协议续写复核与选择性修复](pull-requests/2026-11-24-pr485-deepseek-review.md)

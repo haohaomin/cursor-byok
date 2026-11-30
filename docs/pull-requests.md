@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-30 上游 PR #447 / #483
+
+#447 的首次路由等待修复经本 fork [PR #81](https://github.com/haohaomin/cursor-byok/pull/81) 合入并随 v1.2.27 发布；最终 CI/复审和全部资产核验通过，真实客户端待验收。[记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。#483 当前固定 head 的 25 项原测试通过，新增三项失败回归复现轮换凭据在后续 503 时不返回保存；宿主调度、API 2 适配及真实账号尚未完成，不原样采用。[审查](history/pull-requests/2026-11-30-pr483-credential-failure.md)。
+
 ## 2026-11-30 上游 PR #479 与历史状态复核
 
 #479 的免费服务不采用；通用无账号插件管理修复已由本 fork [PR #80](https://github.com/haohaomin/cursor-byok/pull/80) 合入，随 v1.2.26 发布并完成资产核验。[审查与边界](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。#343/#345 当前已有实现，分别通过 PR #17/#22 合入并随 v1.2.1 发布；四项提示词与五项规则回归通过，无需重复移植。
@@ -243,10 +247,10 @@
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
 | [#420](https://github.com/leookun/cursor-byok/pull/420) | MCP schema 整数约束规范化 | B（本地已合入） | 原 PR：1；+182/-31 | 本轮服务端 387 测试及 Clippy 通过 | 已合入并推送 main（`e2f17e0`） | 已补齐原补丁的大整数精度缺陷；合并保留空 schema、properties 和 required 修复，新增组合回归。v1.1.0 已包含该合入，未新增真实 UI 验证；上游仍 OPEN、仓库已归档。见 [合并记录](history/pull-requests/2026-10-19-branch-integration.md)。 |
-| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C | 38；+4888/-211 | 未见 | 冲突 1 | 高：38 文件，新增宿主调度、锁、状态持久化、凭据刷新及导出策略；作者未测真实流式聊天。 **下一步：**单独验证调度取消/重启/跨日、账号并发与 token 日志保护，再测真实聊天。 |
+| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C（需重实现） | 35；+5072/-211 | 未见 | 当前补丁不适用 | 2026-11-30 固定 head `122a4b3071b8`：25 项原隔离测试、类型检查通过；新增三项失败回归复现轮换凭据在后续 503 时丢失返回 patch。API 1 与当前 API 2 不匹配；按账号调度、取消/并发及真实流式聊天未验收，未加入生产插件。[记录](history/pull-requests/2026-11-30-pr483-credential-failure.md)。 |
 | [#474](https://github.com/leookun/cursor-byok/pull/474) | 代理缓存刷新，夹带规则黑名单 | C | 6；+242/-1 | 4✓ | 无文本冲突 | 高且有具体问题：与标题无关的规则正文日志、匹配规则删除、返回成功但未保存。 **2026-10-27：**网络部分已独立实现并补验证；规则删除/正文日志仍不采用。见[#508 修复](history/issues/2026-10-27-issue508-fix.md)。 |
 | [#458](https://github.com/leookun/cursor-byok/pull/458) | Windows cmd 转义及 CA 信任范围 | C（已分项采用） | 3；+7/-8 | 未见 | 历史基线无文本冲突 | cmd 参数修复由 fork PR #14 合入；CurrentUser 安装与检测由 #43 合入，均已随 v1.2.1 发布。普通用户有效 CA 的安装、Ready、系统信任 HTTPS 与移除闭环已通过；真实安装包按钮及 Cursor 接管仍待验收，见 [Windows 记录](history/issues/2026-11-23-windows-ca-valid-check.md)。 |
-| [#447](https://github.com/leookun/cursor-byok/pull/447) | Agent 路由、模型别名与 CLI 启动器 | C（部分重实现） | 19；+1120/-2 | 原上游未见 | 不整体合入 | 2026-11-30 已复现首次上传被后续心跳超越时误报 400；选择性加入最多 30 秒的路由等待，五项专项、776 项工作区与 Clippy 通过，待 PR/CI。已有 schema/团队元数据不重复导入；模型别名和 CLI 新启动器未采用，真实客户端待验收。[修复记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。 |
+| [#447](https://github.com/leookun/cursor-byok/pull/447) | Agent 路由、模型别名与 CLI 启动器 | C（部分重实现） | 19；+1120/-2 | 原上游未见 | 不整体合入 | 2026-11-30 已复现首次上传被后续心跳超越时误报 400；选择性加入最多 30 秒的路由等待，五项专项、776 项工作区与 Clippy 通过，本 fork PR #81 已合入，最终 CI/复审及 v1.2.27 发布核验完成。已有 schema/团队元数据不重复导入；模型别名和 CLI 新启动器未采用，真实客户端待验收。[修复记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。 |
 | [#437](https://github.com/leookun/cursor-byok/pull/437) | Antigravity 模型和额度管理大改 | C | 60；+2847/-1037 | 未见 | 冲突 1 | 高：60 文件，包含数据库 0010、账号/模型管理及非必要 release workflow 改写。 **下一步：**拆出功能和发版流程；用数据库副本测升级，保护 fork 的更新源与签名。 |
 | [#433](https://github.com/leookun/cursor-byok/pull/433) | 所有 Cursor 请求经本地代理 | C | 2；+72/-4（上游） | 上游无可用 checks | 选择性重实现 | 本 fork 只采用非 Tab Cursor 请求进入本地路由、CONNECT 不重写两项；明确舍弃硬编码 400/404 短路和 `custom-protocol` feature。4 项代理单元测试、Clippy、桌面检查和全工作区回归通过；真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。 |
 | [#378](https://github.com/leookun/cursor-byok/pull/378) | 自动压缩持久化和恢复 | C | 8；+1082/-58 | 未见 | 冲突 3 | 2026-11-29 已复现并选择性修复检查点未及时发布，恢复组 4 项通过；原超时/摘录方案不原样采用；检查点和用量依据分别随 v1.2.18/v1.2.20 发布，输出预算已由本 fork PR #73 合入，跨平台 CI 通过，已随 v1.2.21 发布核验。见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |

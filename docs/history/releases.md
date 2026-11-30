@@ -749,3 +749,15 @@
 - 发布提交 `ca6c31152417dc83f1ffb47f5d3178756af07600`，五个版本文件为 1.2.26；标签包含修复并位于 main。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.26) 为公开普通 Latest。20 项资产大小/SHA-256、7 份签名、三个更新清单的平台/版本/URL/签名/校验和全部通过，公钥未变。下载曾断流和超时，补下载及断点续传后对完整文件重新核验；中文说明已发布并回读。没有安装下载包。
 - 原生桌面、真实第三方插件和 OAuth 账号未验收。后续 Bidi 乱序修复 PR #81 不包含于此版本。[实现与边界](pull-requests/2026-11-30-pr479-resource-free-plugins.md) · [结构化证据](releases/2026-11-30-v1.2.26-evidence.json)。
+
+
+<a id="v1227"></a>
+
+## v1.2.27：首次 Agent 上传与后续消息乱序
+
+2026-11-30。[PR #81](https://github.com/haohaomin/cursor-byok/pull/81) 已合入 `7dcbf338`。首次 RunRequest 仍上传时，先到的后续心跳等待首次路由选择，避免误报 HTTP 400；最多等待 30 秒，不创建额外模型 Run 或重放工具。
+
+- 最终 head `8e769f1` 的分支/PR CI 与 Codex 复审通过；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46362997116) 和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46364267152) 成功。五项专项、776 项工作区与 Clippy 通过。
+- 发布提交 `7314a97c1cdbb1d58e3a86162563b74f1d888878`，五个版本文件均为 1.2.27；标签包含修复并位于 main。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.27) 发布时为公开普通 Latest。已实际下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和。公钥未变，中文说明已发布并回读。未安装下载包。
+- 真实 Cursor 并发上传、真实供应商和 CLI 未验收，未测 #155 的 20 分钟任务。上游 #483 审查不包含于本版本。[实现记录](pull-requests/2026-11-30-pr447-bidi-startup.md) · [结构化发布证据](releases/2026-11-30-v1.2.27-evidence.json)。

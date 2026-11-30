@@ -50,4 +50,4 @@ server/
 - 本机 Cargo 沿用 `--config 'profile.dev.package.sqlx-macros.strip="none"'`，未修改仓库构建规则。
 - 真实 Cursor 并发上传、真实供应商和 CLI 尚未验收。#155 的 20 分钟测试未运行。
 
-合并、发布以最终 PR/CI 记录为准；v1.2.26 不包含此项。结构化结果见 [证据](2026-11-30-pr447-bidi-startup-evidence.json)。
+本 fork [PR #81](https://github.com/haohaomin/cursor-byok/pull/81) 已于 2026-11-30 合入 main（`7dcbf338`）。最终 head `8e769f1` 的分支/PR CI 全部成功，Codex 复审无发现；主线 CI 与 v1.2.27 四平台发布成功。20 项资产、7 份签名、三个更新清单、五个版本文件和标签祖先关系均已核验；中文发布说明已回读确认，没有安装下载包。v1.2.26 不包含此项。[结构化结果](2026-11-30-pr447-bidi-startup-evidence.json) · [发布证据](../releases/2026-11-30-v1.2.27-evidence.json)。

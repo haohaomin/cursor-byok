@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-更新：2026-11-30；v1.2.26 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-11-30；v1.2.27 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -8,7 +8,7 @@
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
 
-源码与安装包分别标记。近期 v1.2.18–v1.2.26 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装和无账号插件模型管理；具体内容与资产核验见 [发布记录](history/releases.md#v1226)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
+源码与安装包分别标记。近期 v1.2.18–v1.2.27 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理和首次 Agent 上传乱序处理；具体内容与资产核验见 [发布记录](history/releases.md#v1227)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
 
 PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中包括 Windows 用户级 CA、模型备份、批量添加模型、上下文上限与终端文件提示。Windows 普通用户下，有效 CA 的安装、生产 Ready 状态、系统信任 HTTPS、错误主机名拒绝及移除后拒绝连接均已实测通过；临时信任和私钥等已清理。BYOK 安装包的 CA 初始化和 Cursor 接管 UI 已通过；真实 Agent 验收尚未完成：提交与 provider 存活未可靠确认，账号 401 和空日志不足以定位根因（2026-11-24 更正），见 [CA 记录](history/issues/2026-11-23-windows-ca-valid-check.md) 与 [Agent 记录](history/issues/2026-11-23-windows-cursor-agent-acceptance.md)。
 
@@ -20,6 +20,7 @@ PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中
 
 | 上游问题 / PR | fork 中的处理 | 可用范围与证据 |
 | --- | --- | --- |
+| [PR #447](https://github.com/leookun/cursor-byok/pull/447)：首次上传与后续心跳乱序 | 经本 fork PR #81 合入，后续消息最多等待 30 秒后按首次请求路由继续 | v1.2.27 已发布核验；五项专项、776 项工作区、跨平台 CI/复审通过，真实客户端与 CLI 未验收。[记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md) |
 | [PR #479](https://github.com/leookun/cursor-byok/pull/479)：无账号插件无法重试模型同步 | 免费服务不采用；通用界面修复经本 fork PR #80 合入，空目录保留模型管理与同步入口 | v1.2.26 已发布并核验全部资产；前端/桌面构建、中英文合成交互和跨平台 CI/复审通过，真实插件未验收。[记录](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md) |
 | [PR #495](https://github.com/leookun/cursor-byok/pull/495)：自定义插件目录安装 | 经本 fork PR #79 合入；独立暂存、同 ID 替换确认、账号保留、活跃流保护与原生选择器票据 | v1.2.25 已发布并核验全部资产；68 项插件专项、771 项工作区回归和最终 CI/审查通过；原生目录选择与真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md) |
 | [PR #466](https://github.com/leookun/cursor-byok/pull/466)：Google 限流时长和端点重试 | 经本 fork PR #76 合入，解析 RetryInfo/复合时长并阻止限流时立即重试其他端点，补齐内置打包模块 | v1.2.23 已发布核验；26 项 Google 测试、53 项本地宿主测试和最终跨平台 CI 通过；真实账号和配额桶未验收。[记录](history/pull-requests/2026-11-29-pr466-google-retry.md) |
