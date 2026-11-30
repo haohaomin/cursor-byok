@@ -1,0 +1,132 @@
+{
+  "date": "2026-11-30",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/479",
+  "source_head": "fa3fe67a3ddfa4619d7ee6bc6af1f0e78c702153",
+  "fork_base": "1e3c1493951e842f3c96130225e9ef073277be2f",
+  "decision": {
+    "free_provider": "not_adopted",
+    "generic_resource_free_model_management": "independent_implementation_pending_ci"
+  },
+  "official_policy": {
+    "url": "https://github.com/anomalyco/opencode/issues/56702#issuecomment-6284481159",
+    "author": "Tarquinen",
+    "association": "MEMBER",
+    "date": "2026-10-20",
+    "summary": "Free models are intended for OpenCode clients; third-party/direct API calls are intentionally rejected."
+  },
+  "upstream_original_tests": {
+    "environment": "unchanged source files with current fork SDK imports; Deno --deny-net",
+    "passed": 15,
+    "failed": 0
+  },
+  "additional_contract_tests": {
+    "environment": "synthetic network/SSE with current fork SDK; Deno --deny-net",
+    "passed": 0,
+    "failed": 3,
+    "findings": [
+      "Caller offers only Read; Chat advertises Read,bash,glob,grep,read.",
+      "Responses request offers no caller tools; patch advertises four fake tools with auto choice, forwards synthetic read tool event.",
+      "Initial request and later tool-result request use the same x-opencode-request with unchanged latest user text."
+    ],
+    "limitation": "No real model-generated tool call or real server request-ID collision was tested."
+  },
+  "live_probe": [
+    {
+      "name": "catalog",
+      "url": "https://opencode.ai/zen/v1/models",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "cursor-byok-review/1.2.25",
+        "Accept": "application/json"
+      },
+      "payload": null,
+      "timestamp": "2026-11-30T04:32:10+00:00",
+      "status": 200,
+      "model_count": 110
+    },
+    {
+      "name": "anonymous_chat",
+      "url": "https://opencode.ai/zen/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "User-Agent": "cursor-byok-review/1.2.25",
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+      },
+      "payload": {
+        "model": "big-pickle",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Reply OK."
+          }
+        ],
+        "max_tokens": 1,
+        "stream": false
+      },
+      "timestamp": "2026-11-30T04:32:11+00:00",
+      "status": 429,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "FreeUsageLimitError",
+          "message": "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go"
+        }
+      }
+    }
+  ],
+  "manifest": {
+    "upstream_api_version": 1,
+    "fork_required_api_version": 2
+  },
+  "validation": {
+    "frontend_check": "passed",
+    "macos_tauri_debug_no_bundle": "passed with --config profile.dev.package.sqlx-macros.strip=\"none\"",
+    "initial_macos_build": "failed: existing local macOS sqlx-macros LINKEDIT stripping error",
+    "ui": {
+      "dimensions": {
+        "scroll": 820,
+        "client": 820,
+        "height": 558
+      },
+      "requests": [
+        {
+          "path": "/plugins/test.anonymous/providers/provider/models/sync",
+          "method": "POST"
+        },
+        {
+          "path": "/plugins/test.anonymous/providers/provider/models/sync",
+          "method": "POST"
+        },
+        {
+          "path": "/plugins/test.anonymous/providers/provider/models/enabled",
+          "method": "PUT",
+          "body": "{\"modelId\":\"model-a\",\"enabled\":false}"
+        },
+        {
+          "path": "/plugins/test.anonymous/providers/provider/models/enabled",
+          "method": "PUT",
+          "body": "{\"modelId\":\"model-a\",\"enabled\":true}"
+        }
+      ],
+      "disabledReopenedCorrectly": true,
+      "accountEntry": true,
+      "mixedEmptyModelEntry": true,
+      "sync_failure_message": "Synthetic discovery failure",
+      "scope": "Chromium + actual React page + synthetic HTTP data; 820x558; no real plugin or account",
+      "english": {
+        "title": null,
+        "text": "No Account Plugin model management\ntest.anonymous\ntest · Models not synced yet · Not ready\nModel management\nSync models\nCancel\nConfirm",
+        "width": {
+          "scroll": 820,
+          "client": 820
+        }
+      }
+    }
+  },
+  "not_verified": [
+    "Real OpenCode completions",
+    "Real third-party plugins/accounts",
+    "Native desktop UI"
+  ]
+}

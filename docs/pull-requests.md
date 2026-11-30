@@ -234,7 +234,7 @@
 | [#424](https://github.com/leookun/cursor-byok/pull/424) | ✅ 已解决：消息中断后保留 Task 输出 | A（已完成） | 1；+58/-1（原 PR） | 4✓（原 PR） | 已以完整修复合入个人 fork | **2026-09-30：已修复、实机验证、合入并发布 v1.0.4。** 完整方案补齐迟到结果交付和界面完成状态；独立提交上游 [#487](https://github.com/leookun/cursor-byok/pull/487)。无需再单独合入原 #424。 |
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | ✅ 已完成：Anthropic 拒绝不执行工具、不重试 | A（已完成，v1.0.5） | 原 PR 1；+78/-15；完整修复 7 个生产文件 | 原 PR 4✓；本地 270 测试✓ | 修复 `89d90c6`，已合入 main（分支末端 `6402ef7`） | 明确拒绝类型贯穿运行层和 Cursor 协议；请求 1 次、执行消息 0 条、客户端不可重试。详见 [修复记录](history/pull-requests/2026-09-30-pr423-fix-result.md)。 |
 | [#421](https://github.com/leookun/cursor-byok/pull/421) | ✅ 已完成：Responses 按输出项补全文本 | A（已完成，v1.0.6） | 原 PR 1；+79/-0 | 原 PR 4✓；组合 287 测试✓；CI 全✓ | 已合入个人 fork main（`e08cab5`） | 原 PR 的 3 个失败场景已补齐；真实 UI 验证通过，Skipped 独立修复一并发布。详见 [发布记录](history/releases.md#v106)。 |
-| [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | B | 12；+1211/-121 | 未见 | 无文本冲突 | 中：新外部服务及插件管理 UI；旧审查提出的端点、会话 ID、断言问题在当前 SHA 已有修正。 **下一步：**验证目录同步、Chat/Responses、限额、工具调用及原有插件 UI。 |
+| [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | D（原服务不采用；UI 独立修复） | 12；+1211/-121 | 未见 | 历史无文本冲突；当前 API 1 不兼容 | 2026-11-30：官方明确限制免费层第三方访问；普通请求返回 429，原 15 项通过但新增三个工具/请求标识契约用例失败。不采用免费服务与客户端伪装；独立补齐无账号插件空目录的管理入口，[审查与验证](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。 |
 | [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。**下一步：**Google 配额桶及真实账号验收。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
@@ -291,7 +291,7 @@
 
 ### 旧评论需与当前代码核对
 
-#479 旧 review 中的三项意见，当前 head 已分别加入 Responses 路由、稳定 session 派生和阻止付费模型联网的断言，不能继续当作当前未修复缺陷。仍需验证占位工具、完整工具调用、多轮请求及原有插件 UI。
+#479 旧 review 中的三项意见，当前 head 已分别加入 Responses 路由、稳定 session 派生和阻止付费模型联网的断言，不能继续当作当前未修复缺陷。2026-11-30 追加验证发现占位工具和多轮请求 ID 问题，官方亦明确限制免费层第三方调用；原服务不采用，通用 UI 单独修复，见 [后续审查](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。
 
 #343 正文仍描述自动创建配置和配置 UI，但当前 head 实际只有 4 文件的可选 `prompts/compaction.md` 实现；本报告按实际 diff 评价。
 
