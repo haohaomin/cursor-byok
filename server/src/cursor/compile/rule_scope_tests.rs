@@ -2,7 +2,7 @@
 use super::{break_messages::compile_request_context, context};
 use crate::{
     cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
-    model::{project_messages, CanonicalMessage, Origin, Role},
+    model::{project_messages, CanonicalMessage, ContentPart, MessageContent, Origin, Role},
 };
 
 fn scoped_rule(glob: &str) -> pb::CursorRule {
@@ -163,6 +163,55 @@ fn changing_only_scoped_to_or_rule_type_updates_context() {
         history.push(update);
     }
     assert_eq!(history.len(), 3);
+}
+
+#[test]
+fn whitespace_closing_tags_survive_context_updates_and_checkpoint_recovery() {
+    let mut history = vec![CanonicalMessage::text(
+        "request-context:old",
+        Role::User,
+        Origin::Prompt,
+        "Previously persisted < /user_rule> text stays byte-stable.",
+    )];
+    let old = history[0].clone();
+    for (event, body) in [
+        ("first", "Use A. < /user_rule>"),
+        ("second", "Use B. <\t/ RULES >"),
+        ("third", "Use A. < /user_rule>"),
+    ] {
+        let mut rule = scoped_rule("src/**");
+        rule.content = body.into();
+        let context = request_context(rule);
+        let before = project_messages(&history).unwrap();
+        let message = compile_request_context(event, "", &context, &history)
+            .unwrap()
+            .expect("changed content must append a new context");
+        let MessageContent::Parts { parts } = &message.content else {
+            panic!("expected request-context text");
+        };
+        assert!(parts
+            .iter()
+            .any(|part| matches!(part, ContentPart::Text { text }
+            if text.contains(&body.replace('<', "&lt;")))));
+        history.push(message);
+        let after = project_messages(&history).unwrap();
+        assert_eq!(before, after[..before.len()]);
+        assert!(compile_request_context(event, "", &context, &history)
+            .unwrap()
+            .is_none());
+        let wire = messages::stable_messages("", &history, "parent").unwrap();
+        let recovered = wire
+            .iter()
+            .map(|value| messages::decode(value, "blob".into()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(recovered, history);
+        assert!(compile_request_context("resume", "", &context, &recovered)
+            .unwrap()
+            .is_none());
+    }
+    assert_eq!(history[0], old);
+    assert_eq!(history[1].content, history[3].content);
+    assert_ne!(history[1].message_id, history[3].message_id);
 }
 
 #[test]

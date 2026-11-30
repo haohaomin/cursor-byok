@@ -4,6 +4,7 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-11-30 · PR #229：结构标签空白变体补修](pull-requests/2026-11-30-pr229-whitespace-tags.md)
 - [2026-11-30 · PR #447：首次上传与后续 Append 乱序](pull-requests/2026-11-30-pr447-bidi-startup.md)
 - [2026-11-30 · PR #483：CodeBuddy 轮换凭据失败路径审查](pull-requests/2026-11-30-pr483-credential-failure.md)
 - [2026-09-30 上游同步](upstream-sync/2026-09-30.md)
