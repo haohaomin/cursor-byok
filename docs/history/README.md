@@ -104,6 +104,8 @@
 
 ## PR 调查与验收
 
+- [2026-11-29 · PR #495：自定义插件安装与替换](pull-requests/2026-11-29-pr495-custom-plugin-install.md)
+
 - [2026-11-29 · PR #466：Google 限流时间与端点重试](pull-requests/2026-11-29-pr466-google-retry.md)
 
 - [2026-11-29 · PR #466：账号启停、可用账号选择与凭据轮换保护](pull-requests/2026-11-29-pr466-account-availability.md)

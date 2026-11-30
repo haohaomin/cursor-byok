@@ -123,6 +123,7 @@ pub(super) async fn fixture() -> (
         inner: Arc::new(RegistryInner {
             root: path,
             operations: RwLock::new(()),
+            model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
             cancellation: parking_lot::RwLock::new(CancellationToken::new()),
             reset_lock: Mutex::new(()),
             store,

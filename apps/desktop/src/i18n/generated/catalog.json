@@ -67,6 +67,18 @@
         }
       ]
     },
+    "038a2d003bb2ac52": {
+      "source": "添加插件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 49,
+          "column": 30
+        }
+      ]
+    },
     "040067609e1c67e9": {
       "source": "自动压缩超时（秒）",
       "kind": "text",
@@ -194,7 +206,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 350,
+          "line": 353,
           "column": 21
         }
       ]
@@ -266,7 +278,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 257,
+          "line": 260,
           "column": 12
         }
       ]
@@ -453,6 +465,18 @@
         }
       ]
     },
+    "0e5f53fd4d8ec658": {
+      "source": "插件正在使用，请在当前操作完成后重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 20,
+          "column": 23
+        }
+      ]
+    },
     "0e67021ebf0a3580": {
       "source": "导入完成：新增 {imported} 个模型，跳过 {skipped} 个已存在模型",
       "kind": "template",
@@ -589,6 +613,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 508,
           "column": 36
+        }
+      ]
+    },
+    "131b13aa265996df": {
+      "source": "替换",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 52,
+          "column": 21
         }
       ]
     },
@@ -754,7 +790,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 159,
+          "line": 162,
           "column": 16
         }
       ]
@@ -766,7 +802,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 97,
+          "line": 100,
           "column": 11
         }
       ]
@@ -839,7 +875,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 193,
+          "line": 196,
           "column": 23
         }
       ]
@@ -1207,7 +1243,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 334,
+          "line": 337,
           "column": 122
         }
       ]
@@ -1342,7 +1378,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 314,
+          "line": 317,
           "column": 70
         },
         {
@@ -1782,7 +1818,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 282,
+          "line": 285,
           "column": 32
         }
       ]
@@ -2004,7 +2040,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 314,
+          "line": 317,
           "column": 80
         },
         {
@@ -2021,7 +2057,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 151,
           "column": 68
         }
       ]
@@ -2181,6 +2217,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 336,
           "column": 34
+        }
+      ]
+    },
+    "4881b9f660c66ca1": {
+      "source": "正在安装插件…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 49,
+          "column": 15
         }
       ]
     },
@@ -2363,7 +2411,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 313,
+          "line": 316,
           "column": 12
         }
       ]
@@ -2387,7 +2435,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 151,
           "column": 46
         }
       ]
@@ -2484,7 +2532,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 71,
+          "line": 73,
           "column": 15
         }
       ]
@@ -2861,7 +2909,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 306,
+          "line": 309,
           "column": 7
         }
       ]
@@ -3122,7 +3170,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 552,
+          "line": 563,
           "column": 43
         }
       ]
@@ -3497,7 +3545,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 547,
+          "line": 558,
           "column": 43
         }
       ]
@@ -3533,7 +3581,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 349,
+          "line": 352,
           "column": 31
         }
       ]
@@ -3663,7 +3711,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 252,
+          "line": 255,
           "column": 36
         }
       ]
@@ -3675,7 +3723,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 488,
+          "line": 493,
           "column": 21
         }
       ]
@@ -3687,7 +3735,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 141,
+          "line": 144,
           "column": 25
         }
       ]
@@ -3729,7 +3777,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 334,
+          "line": 337,
           "column": 20
         }
       ]
@@ -3898,7 +3946,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 346,
+          "line": 349,
           "column": 32
         }
       ]
@@ -3934,6 +3982,20 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 26,
           "column": 92
+        }
+      ]
+    },
+    "8ab9b6dc13ae660b": {
+      "source": "已安装 {name}。替换插件文件并保留已保存的账号？",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 55,
+          "column": 11
         }
       ]
     },
@@ -4071,8 +4133,20 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 270,
+          "line": 273,
           "column": 18
+        }
+      ]
+    },
+    "91f66c29cae9818c": {
+      "source": "插件已安装",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 24,
+          "column": 54
         }
       ]
     },
@@ -4133,7 +4207,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 348,
+          "line": 351,
           "column": 31
         }
       ]
@@ -4265,7 +4339,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 92,
+          "line": 95,
           "column": 21
         }
       ]
@@ -4352,12 +4426,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 134,
+          "line": 137,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 308,
+          "line": 311,
           "column": 9
         }
       ]
@@ -4395,7 +4469,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
+          "line": 117,
           "column": 11
         }
       ]
@@ -4407,7 +4481,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 160,
+          "line": 163,
           "column": 14
         }
       ]
@@ -4419,7 +4493,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 347,
+          "line": 350,
           "column": 30
         }
       ]
@@ -4445,7 +4519,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 195,
+          "line": 198,
           "column": 17
         },
         {
@@ -4739,7 +4813,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 115,
+          "line": 118,
           "column": 11
         }
       ]
@@ -4813,6 +4887,18 @@
           "file": "features/home/metrics/ModelUsageDialog.tsx",
           "line": 19,
           "column": 26
+        }
+      ]
+    },
+    "a800273f0b868d04": {
+      "source": "插件已替换，已保存账号保留",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 24,
+          "column": 33
         }
       ]
     },
@@ -4946,6 +5032,18 @@
         }
       ]
     },
+    "ac5bd4e2d774b305": {
+      "source": "请在桌面应用中选择插件目录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "shared/api.ts",
+          "line": 538,
+          "column": 43
+        }
+      ]
+    },
     "ac69f68b7010ec79": {
       "source": "下载并安装",
       "kind": "text",
@@ -5069,12 +5167,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 85,
+          "line": 88,
           "column": 10
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 90,
+          "line": 93,
           "column": 14
         }
       ]
@@ -5110,12 +5208,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 139,
+          "line": 142,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 337,
+          "line": 340,
           "column": 70
         }
       ]
@@ -5168,7 +5266,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 137,
+          "line": 140,
           "column": 11
         }
       ]
@@ -5469,7 +5567,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 151,
           "column": 83
         }
       ]
@@ -5538,7 +5636,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 314,
+          "line": 317,
           "column": 45
         }
       ]
@@ -5581,7 +5679,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 136,
+          "line": 139,
           "column": 11
         }
       ]
@@ -5687,6 +5785,18 @@
         }
       ]
     },
+    "caf9b4c94097a333": {
+      "source": "选择插件目录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "shared/api.ts",
+          "line": 540,
+          "column": 68
+        }
+      ]
+    },
     "cb2f1709f983d2f4": {
       "source": "模型名称",
       "kind": "text",
@@ -5716,7 +5826,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 142,
+          "line": 145,
           "column": 9
         }
       ]
@@ -5880,7 +5990,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 224,
+          "line": 227,
           "column": 20
         }
       ]
@@ -6022,7 +6132,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 338,
+          "line": 341,
           "column": 44
         }
       ]
@@ -6178,7 +6288,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 252,
+          "line": 255,
           "column": 25
         }
       ]
@@ -6204,6 +6314,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 89,
           "column": 5
+        }
+      ]
+    },
+    "deadbc26c705a86b": {
+      "source": "替换插件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginInstallAction.tsx",
+          "line": 51,
+          "column": 55
         }
       ]
     },
@@ -6681,7 +6803,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 96,
+          "line": 99,
           "column": 11
         }
       ]
@@ -6741,7 +6863,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 276,
+          "line": 279,
           "column": 20
         }
       ]
@@ -7020,7 +7142,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 214,
+          "line": 217,
           "column": 32
         }
       ]
@@ -7032,7 +7154,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 101,
+          "line": 104,
           "column": 14
         },
         {
@@ -7149,7 +7271,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 118,
+          "line": 121,
           "column": 20
         },
         {
@@ -7166,7 +7288,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 323,
+          "line": 326,
           "column": 23
         }
       ]
@@ -7195,7 +7317,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 148,
+          "line": 151,
           "column": 19
         },
         {
@@ -7238,12 +7360,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 132,
+          "line": 135,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 345,
+          "line": 348,
           "column": 29
         }
       ]
@@ -7318,7 +7440,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 214,
+          "line": 217,
           "column": 45
         }
       ]

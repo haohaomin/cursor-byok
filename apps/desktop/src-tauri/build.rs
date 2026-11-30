@@ -1,6 +1,7 @@
 fn main() {
     let manifest = tauri_build::AppManifest::new().commands(&[
         "open_terminal_with_command",
+        "pick_plugin_directory",
         "check_portable_update",
         "install_portable_update",
     ]);

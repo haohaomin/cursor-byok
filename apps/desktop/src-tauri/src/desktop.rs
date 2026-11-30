@@ -17,7 +17,7 @@ use axum::{
     Router,
 };
 use tauri::{
-    async_runtime::JoinHandle, webview::Color, AppHandle, Manager, RunEvent, WebviewUrl,
+    async_runtime::JoinHandle, webview::Color, AppHandle, Manager, RunEvent, State, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 #[cfg(dev)]
 use cursor_server::config::ConsoleSource;
-use cursor_server::{App, Config, Result};
+use cursor_server::{control::PluginInstallAuthorizer, App, Config, Result};
 
 #[cfg(not(dev))]
 use crate::frontend;
@@ -40,6 +40,38 @@ struct DesktopRuntime {
     server: Mutex<Option<JoinHandle<Result<()>>>>,
     exiting: AtomicBool,
     server_addr: std::net::SocketAddr,
+}
+
+#[tauri::command]
+fn pick_plugin_directory(
+    authorizer: State<'_, PluginInstallAuthorizer>,
+    window: WebviewWindow,
+    title: String,
+) -> std::result::Result<Option<PluginDirectorySelection>, String> {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .set_parent(&window)
+        .pick_folder()
+        .map(|path| {
+            let path = path
+                .canonicalize()
+                .map_err(|error| format!("failed to resolve selected directory: {error}"))?;
+            let ticket = authorizer
+                .issue(&path)
+                .map_err(|error| format!("failed to authorize selected directory: {error}"))?;
+            let path = path
+                .into_os_string()
+                .into_string()
+                .map_err(|_| "selected directory is not valid UTF-8".to_string())?;
+            Ok(PluginDirectorySelection { path, ticket })
+        })
+        .transpose()
+}
+
+#[derive(serde::Serialize)]
+struct PluginDirectorySelection {
+    path: String,
+    ticket: String,
 }
 
 #[tauri::command]
@@ -197,6 +229,7 @@ pub fn run() -> ExitCode {
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            pick_plugin_directory,
             open_terminal_with_command,
             crate::update::check_portable_update,
             crate::update::install_portable_update,
@@ -233,6 +266,7 @@ pub fn run() -> ExitCode {
             };
             let server = tauri::async_runtime::block_on(App::new(config))?
                 .merge_control_router(desktop_api_router(app.handle().clone()));
+            app.manage(server.plugin_install_authorizer());
             #[cfg(not(dev))]
             let server = server.merge_control_router(frontend::router(app.handle().clone()));
             let listener = tauri::async_runtime::block_on(server.bind())?;

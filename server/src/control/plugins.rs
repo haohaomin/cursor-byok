@@ -1,9 +1,11 @@
 //! Exposes plugin discovery, resource lifecycle, model sync, and runtime endpoints.
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
+use url::Url;
 
 use crate::{
     plugin::{
@@ -14,6 +16,94 @@ use crate::{
 };
 
 use super::ControlService;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct InstallPluginInput {
+    path: std::path::PathBuf,
+    ticket: String,
+    replace_plugin_id: Option<String>,
+}
+
+pub async fn install(
+    State(service): State<ControlService>,
+    headers: HeaderMap,
+    Json(input): Json<InstallPluginInput>,
+) -> Response {
+    if !same_origin_desktop_request(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !service
+        .plugin_install_authorizer()
+        .take(&input.path, &input.ticket)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let install_path = input.path.clone();
+    match service
+        .install_plugin(input.path, input.replace_plugin_id)
+        .await
+    {
+        Ok(crate::plugin::InstallPluginResponse::Exists { id, name }) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket.clone());
+            Json(serde_json::json!({
+                "status": "exists",
+                "id": id,
+                "name": name,
+                "ticket": input.ticket,
+            }))
+            .into_response()
+        }
+        Ok(crate::plugin::InstallPluginResponse::Busy) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket);
+            Json(crate::plugin::InstallPluginResponse::Busy).into_response()
+        }
+        Ok(result) => Json(result).into_response(),
+        Err(error) => {
+            service
+                .plugin_install_authorizer()
+                .restore(&install_path, input.ticket);
+            error.into_response()
+        }
+    }
+}
+
+/// The directory picker is native, but the follow-up install is HTTP. Require
+/// the browser to be the same local origin as the bound management server so
+/// a different localhost/private-network page cannot submit an arbitrary path.
+fn same_origin_desktop_request(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let Ok(origin) = Url::parse(origin) else {
+        return false;
+    };
+    origin.scheme() == "http"
+        && origin.username().is_empty()
+        && origin.password().is_none()
+        && origin.path() == "/"
+        && origin.query().is_none()
+        && origin.fragment().is_none()
+        && origin.host_str().is_some()
+        && origin.port_or_known_default().is_some()
+        && origin.authority() == host
+        && headers
+            .get("sec-fetch-site")
+            .is_none_or(|value| value.as_bytes() == b"same-origin")
+}
 
 pub async fn list(State(service): State<ControlService>) -> Result<Json<Vec<PluginDescriptor>>> {
     Ok(Json(service.plugins().await))

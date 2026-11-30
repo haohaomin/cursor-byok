@@ -1,0 +1,135 @@
+{
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/495",
+    "sha": "0a8cece135351f9000afe5d7bdd354636b55c68a",
+    "adoption": "independent implementation on API 2"
+  },
+  "recorded_at_utc": "2026-11-30T03:00:00Z",
+  "baseline": "PR #78 preserves two failing filesystem interleavings from original production module; peripheral loading stubbed",
+  "validation": {
+    "plugin_suite": {
+      "passed": 68,
+      "failed": 0,
+      "ignored": 0
+    },
+    "final_install_suite": {
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0,
+      "includes_new_worker_restart_test": true
+    },
+    "workspace_before_new_ignored_worker_test": {
+      "suites": 50,
+      "passed": 771,
+      "failed": 0,
+      "ignored": 25
+    },
+    "frontend_check": "passed",
+    "tauri_debug_no_bundle": "passed",
+    "clippy_workspace_all_targets": "passed, including final Worker restart test",
+    "browser": {
+      "viewport": [
+        820,
+        558
+      ],
+      "fixtures": true,
+      "checks": [
+        "install POST",
+        "replace ID confirmation",
+        "busy retains dialog",
+        "replace success",
+        "picker cancel sends no POST",
+        "install/reset disabled while picking",
+        "zh/en dialogs fit",
+        "pt/ru/zh live locale changes",
+        "no document overflow"
+      ],
+      "artifacts_dir": "/tmp/cursor-byok-pr495-browser-evidence"
+    },
+    "main_integration": {
+      "base": "43b9e0aa4e43470ba47d59b65b102c7479a733f4",
+      "conversation_delivery_passed": 34,
+      "frontend_check": "passed"
+    },
+    "security_followup": {
+      "baseline": {
+        "passed": 0,
+        "failed": 1,
+        "reason": "missing Origin was accepted"
+      },
+      "cross_origin_test": "passed",
+      "ticket_authorization": {
+        "issued_by": "native folder picker",
+        "binding": "canonical selected directory",
+        "ttl_seconds": 300,
+        "single_use": true,
+        "exists_busy_error_restore": true,
+        "replay_test": "passed"
+      },
+      "policy": "install route requires same-origin HTTP metadata plus a short-lived server-side ticket issued by the native picker"
+    }
+  },
+  "logs": [
+    {
+      "path": "/tmp/pr495-plugin-tests.log",
+      "sha256": "879406c66b2be6d7c13208de8a42f651c279d94d452de8b4487a96c4fad57697"
+    },
+    {
+      "path": "/tmp/pr495-install-final-tests.log",
+      "sha256": "c8a84bd9b4b1630fe972e7b8d721a5ed454b5267034567a9744b000f05849c00"
+    },
+    {
+      "path": "/tmp/pr495-workspace-tests.log",
+      "sha256": "8bd12f33b6c10e7909af1c9e8c05a87ae167e9f4e00433ba611b408171452553"
+    },
+    {
+      "path": "/tmp/pr495-clippy.log",
+      "sha256": "7ccc8ac87443b83d6d2eabe1ac5b22721523558d78e5bcdd04ad338b23cbff96"
+    },
+    {
+      "path": "/tmp/pr495-frontend-check-final.log",
+      "sha256": "f00ed40dd6d00c2bf080fad8c3e5473a74541efcec02234eb6104878b7065af6"
+    },
+    {
+      "path": "/tmp/pr495-tauri-build-final.log",
+      "sha256": "e8446c70a5c24bffaaaa79077e47e20cc725d4fa5501fb0ad8487a7b70d76b4e"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495-browser-evidence/pr495-replacement-busy-zh.png",
+      "sha256": "c69c3987667d925502dc3b0f2a82936ed7d9eeacb4ce94fd62e5f55d3d1ac9d1"
+    },
+    {
+      "path": "/tmp/cursor-byok-pr495-browser-evidence/pr495-replacement-en.png",
+      "sha256": "bde5580f290c69dd60de4270bd8a8d2f7789a79328b7af928e0ca9810d632ff1"
+    },
+    {
+      "path": "/tmp/pr495-clippy-final.log",
+      "sha256": "0ada9a2975795fe056d8d3a74eae709c5c9487437c446336f573181c93d0cd2e"
+    },
+    {
+      "path": "/tmp/pr495-active-stream-baseline.log",
+      "sha256": "35206e4459289977f42f501804da244db460b39e93404ea0118aa7cb769db0dc"
+    }
+  ],
+  "not_verified": [
+    "native desktop folder dialog",
+    "real third-party plugin/accounts",
+    "process crash recovery",
+    "concurrent adversarial mutation of selected source"
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/79",
+  "implementation_commit": "9fad2cd",
+  "stream_lifecycle_followup": {
+    "baseline": {
+      "passed": 0,
+      "failed": 1,
+      "reason": "stream paused at Start allowed replacement"
+    },
+    "plugin_suite": {
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0
+    },
+    "pending": "final PR CI and automated review"
+  }
+}

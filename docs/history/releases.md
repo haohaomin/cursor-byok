@@ -718,3 +718,11 @@
 - 来源 `5458edddb73d22720450b11b1b367a8965d61840`，发布提交 `0eb2fb0a35ca3b9d71185cf08a280fd2d93f30e1`；标签包含修复且在 main 中，五个版本文件均为 1.2.23。
 - 全部 20 项资产的大小/SHA-256、7 份签名、三个更新清单的版本/平台/标签 URL/签名/旧版校验和通过。发布前预下载遇到一次 404，正式发布后补下并重新下载 JSON 后核验通过。中文说明已发布并回读，没有安装下载包。
 - [结构化证据](2026-11-29-v1.2.23-release-evidence.json)。本地 26 项 Google Deno 和 53 项宿主测试通过；主线 Linux 工作区 CI 766 passed / 0 failed / 17 ignored，独立插件组 Linux/macOS 各 53、Windows 54 项通过。
+
+<a id="v1224"></a>
+
+## v1.2.24：通知测试同步与维护记录
+
+2026-11-30（UTC 发布时间保留在证据中）。[PR #78](https://github.com/haohaomin/cursor-byok/pull/78) 已合入 `ecb6f8e`，修复固定 50 ms 等待导致的并发通知测试误判，新增无正文的入队调试事件；业务投递行为未变。最终提交 `14970ce` 的两组 CI 全部通过，Codex 审查无发现；main CI `46281833943` 及自动发布 `46282843780` 成功。
+
+[Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.24) 的 20 项资产摘要、7 份签名、三个更新清单均已下载验证。五处版本为 1.2.24，标签在 main，公开普通 Release；中文说明已回读，未安装到本机。此版不包含仍在 PR #79 的自定义插件目录安装功能。[结构化证据](releases/2026-11-30-v1.2.24-evidence.json)。
