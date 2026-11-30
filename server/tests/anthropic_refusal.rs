@@ -252,6 +252,7 @@ async fn refused_tools_never_reach_cursor_exec_messages() {
     let model = store.create_model(&config).await.unwrap();
     let plugins = PluginRegistry::managed(
         store.clone(),
+        NetworkClients::new(store.clone()),
         PluginRuntime::managed().unwrap(),
         "1.0.4".into(),
     )

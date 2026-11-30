@@ -25,6 +25,7 @@ use super::{
 };
 use crate::{
     model::ModelInvocation,
+    network::NetworkClients,
     provider::ProviderStream,
     provider::{CallRecorder, ModelEvent},
     store::Store,
@@ -54,6 +55,7 @@ struct RegistryInner {
     cancellation: parking_lot::RwLock<CancellationToken>,
     reset_lock: Mutex<()>,
     store: Store,
+    clients: NetworkClients,
     runtime: PluginRuntime,
     catalog: PluginCatalog,
     state: PluginStateStore,
@@ -161,6 +163,7 @@ impl PluginRegistry {
                 model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
                 cancellation: parking_lot::RwLock::new(CancellationToken::new()),
                 reset_lock: Mutex::new(()),
+                clients: NetworkClients::new(store.clone()),
                 store,
                 runtime,
                 catalog,
@@ -174,7 +177,12 @@ impl PluginRegistry {
         })
     }
 
-    pub fn managed(store: Store, runtime: PluginRuntime, app_version: String) -> Result<Self> {
+    pub fn managed(
+        store: Store,
+        clients: NetworkClients,
+        runtime: PluginRuntime,
+        app_version: String,
+    ) -> Result<Self> {
         let data = PluginDataStore::managed()?;
         let catalog = PluginCatalog::managed(app_version)?;
         if runtime.executable().is_some() {
@@ -187,6 +195,7 @@ impl PluginRegistry {
                 model_streams: parking_lot::RwLock::new(Arc::new(RwLock::new(()))),
                 cancellation: parking_lot::RwLock::new(CancellationToken::new()),
                 reset_lock: Mutex::new(()),
+                clients,
                 store,
                 runtime,
                 catalog,
@@ -1629,7 +1638,7 @@ impl PluginRegistry {
                     entry,
                     executable.to_path_buf(),
                     self.inner.catalog.loader().clone(),
-                    self.inner.store.clone(),
+                    self.inner.clients.clone(),
                 ))
             })
             .clone()

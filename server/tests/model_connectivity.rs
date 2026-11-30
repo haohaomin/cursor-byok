@@ -115,7 +115,13 @@ async fn check_connectivity_model(
     input.openai_endpoint = endpoint.into();
     let model = store.create_model(&input).await.unwrap();
     let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(store.clone(), runtime.clone(), "0.1.0".into()).unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        runtime.clone(),
+        "0.1.0".into(),
+    )
+    .unwrap();
     let clients = NetworkClients::new(store.clone());
     let provider = Arc::new(ProviderRouter::new(
         store.clone(),

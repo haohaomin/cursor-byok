@@ -1,0 +1,98 @@
+{
+  "date": "2026-11-30",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/360",
+    "head": "efffe398157e3ea4bf9e3d1a0f62ee8b6811de5f",
+    "base": "31e9f5cbc98a7d28cffcb5efbb9323cd3e143354",
+    "state": "OPEN",
+    "draft": false,
+    "checks": []
+  },
+  "fork_base": "779ceec834103b966de8a43692883d70af5f61ab",
+  "branch": "codex/plugin-http-pooling",
+  "adoption": "independent plugin role in existing NetworkClients; no candidate cache, OAuth retry, callback bypass, updater settings or provider additions imported",
+  "baseline": {
+    "host": {
+      "passed": 1,
+      "failed": 1,
+      "observed": "sequential host requests used different TCP peer ports"
+    },
+    "candidate": {
+      "passed": 0,
+      "failed": 1,
+      "observed": "environment proxy switched A to B; cached client still used A after 2100ms",
+      "scope": "exact extracted upstream cache/builder methods, constant persisted-settings fixture, real loopback HTTP, separate process; no full upstream host or database run",
+      "source_extracts": {
+        "source_head": "efffe398157e3ea4bf9e3d1a0f62ee8b6811de5f",
+        "method_sha256": "231130ce13ebf9c82cd268cd92591a9eb697a6510b2c80f7a232f6e9920aecc9",
+        "builder_sha256": "be4801d965f8d49bd22d013b99efe581ffc859131bee77e53c2002fdffac96ed",
+        "custom_proxy_sha256": "1f867163bac5e3029c43a4f497402edf957a83d20b2f3d030af668cb6bb68cb8"
+      }
+    }
+  },
+  "validation": {
+    "host_focused": {
+      "passed": 2,
+      "failed": 0
+    },
+    "proxy_refresh": {
+      "passed": 2,
+      "failed": 0
+    },
+    "plugin_suite": {
+      "passed": 72,
+      "failed": 0,
+      "ignored": 0,
+      "includes_host_focused": true,
+      "deno_worker_enabled": true
+    },
+    "network_suite": {
+      "passed": 9,
+      "failed": 0
+    },
+    "clippy": "workspace/all-targets -D warnings passed",
+    "format": "cargo fmt and git diff checks passed"
+  },
+  "coverage": [
+    "connection reuse with different/no authorization headers",
+    "URL allowlist, HTTPS and credentials-in-URL rejected before acquiring client",
+    "environment proxy A/B changes and NO_PROXY",
+    "custom proxy address/auth changes and system-env independence",
+    "immediate shared invalidation and settings read failure",
+    "plugin 302 not followed",
+    "existing response finishes after proxy change",
+    "dead configured proxy does not fall back to direct access"
+  ],
+  "not_verified": [
+    "real OAuth accounts or provider requests",
+    "native Cursor UI",
+    "OS proxy setting changes during live desktop use",
+    "end-to-end latency or performance benchmark"
+  ],
+  "delivery": {
+    "status": "local_validated"
+  },
+  "logs": {
+    "fork_baseline": {
+      "sha256": "c777dd4e37b0d76b868078660901e2ed741791f7aab486b7066e1bb7f6f0ca59"
+    },
+    "candidate": {
+      "sha256": "2f0043ad9269074b907ccee5596ba46f92a58485023c30017fd4dd178dd81d10"
+    },
+    "host_fixed": {
+      "sha256": "5315a6fa8e05b677bb76195ad3bc9dbe93911e7f3dd1893d5ae58bd42091a721"
+    },
+    "proxy_refresh": {
+      "sha256": "d6c920815c60f5c3bf23b9a88396d3cc999117d090dc1842d742ee00cc4d8d7e"
+    },
+    "plugin_suite": {
+      "sha256": "d0fa811bb88616e63a0a96db69fd7a5aedf13dd70356edaccf9d643c3017b591"
+    },
+    "network_suite": {
+      "sha256": "97620f48d0fdad2151d669306502a2becf1ef4bfc2cfbbc5fb823465c33bb5a1"
+    },
+    "clippy": {
+      "sha256": "7890f38b6b15100c553a827d5ffb592fbc866ab9daf6e38d70bb293fa17343a9"
+    }
+  }
+}
