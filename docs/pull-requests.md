@@ -251,7 +251,7 @@
 | [#474](https://github.com/leookun/cursor-byok/pull/474) | 代理缓存刷新，夹带规则黑名单 | C | 6；+242/-1 | 4✓ | 无文本冲突 | 高且有具体问题：与标题无关的规则正文日志、匹配规则删除、返回成功但未保存。 **2026-10-27：**网络部分已独立实现并补验证；规则删除/正文日志仍不采用。见[#508 修复](history/issues/2026-10-27-issue508-fix.md)。 |
 | [#458](https://github.com/leookun/cursor-byok/pull/458) | Windows cmd 转义及 CA 信任范围 | C（已分项采用） | 3；+7/-8 | 未见 | 历史基线无文本冲突 | cmd 参数修复由 fork PR #14 合入；CurrentUser 安装与检测由 #43 合入，均已随 v1.2.1 发布。普通用户有效 CA 的安装、Ready、系统信任 HTTPS 与移除闭环已通过；真实安装包按钮及 Cursor 接管仍待验收，见 [Windows 记录](history/issues/2026-11-23-windows-ca-valid-check.md)。 |
 | [#447](https://github.com/leookun/cursor-byok/pull/447) | Agent 路由、模型别名与 CLI 启动器 | C（部分重实现） | 19；+1120/-2 | 原上游未见 | 不整体合入 | 2026-11-30 已复现首次上传被后续心跳超越时误报 400；选择性加入最多 30 秒的路由等待，五项专项、776 项工作区与 Clippy 通过，本 fork PR #81 已合入，最终 CI/复审及 v1.2.27 发布核验完成。已有 schema/团队元数据不重复导入；模型别名和 CLI 新启动器未采用，真实客户端待验收。[修复记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。 |
-| [#437](https://github.com/leookun/cursor-byok/pull/437) | Antigravity 模型和额度管理大改 | C | 60；+2847/-1037 | 未见 | 冲突 1 | 高：60 文件，包含数据库 0010、账号/模型管理及非必要 release workflow 改写。 **下一步：**拆出功能和发版流程；用数据库副本测升级，保护 fork 的更新源与签名。 |
+| [#437](https://github.com/leookun/cursor-byok/pull/437) | Antigravity 模型和额度管理大改 | C（目录独立重实现） | 60；+2847/-1037 | 原上游未见 | 不整体合入 | 2026-11-30 新增两项回归证明原补丁丢失明确限流处理、吞掉额度查询 401；当前同用例通过。另复现目录静态补录三项失败并独立修复，38 项 Google、70 项宿主插件测试及 Clippy 通过，远端交付待完成。思考档位路由、额度桶和真实账号仍待验证。[记录](history/pull-requests/2026-11-30-pr437-account-regressions.md)。 |
 | [#433](https://github.com/leookun/cursor-byok/pull/433) | 所有 Cursor 请求经本地代理 | C | 2；+72/-4（上游） | 上游无可用 checks | 选择性重实现 | 本 fork 只采用非 Tab Cursor 请求进入本地路由、CONNECT 不重写两项；明确舍弃硬编码 400/404 短路和 `custom-protocol` feature。4 项代理单元测试、Clippy、桌面检查和全工作区回归通过；真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。 |
 | [#378](https://github.com/leookun/cursor-byok/pull/378) | 自动压缩持久化和恢复 | C | 8；+1082/-58 | 未见 | 冲突 3 | 2026-11-29 已复现并选择性修复检查点未及时发布，恢复组 4 项通过；原超时/摘录方案不原样采用；检查点和用量依据分别随 v1.2.18/v1.2.20 发布，输出预算已由本 fork PR #73 合入，跨平台 CI 通过，已随 v1.2.21 发布核验。见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |
 | [#375](https://github.com/leookun/cursor-byok/pull/375) | ResumeAction 上下文与继续执行 | C | 5；+295/-18 | 未见 | 冲突 3 | 2026-11-29 复核：已选择性重实现并通过本 fork PR #20 合入，v1.2.0 起包含；现有 compile/恢复回归仍在。无需重复移植，剩余真实 Cursor/供应商验收；[记录](history/pull-requests/2026-11-06-pr375-resume-progress.md)。 |
@@ -293,7 +293,7 @@
 
 ### #437 / #483：插件标题下还有共享基础设施改动
 
-#437 新增 `0010_add_model_enabled.sql`，当前已有 0001–0009；新增迁移本身并非已证实缺陷，但不能省略旧库升级验证。其 [release workflow](https://github.com/leookun/cursor-byok/blob/c5d5de08ff922977ecf023d81ee3534d1454157b/.github/workflows/release.yml#L20) 加入贡献者仓库/分支发布逻辑，以及 Actions 版本、构建和更新包生成方式变化，不能直接套用到个人 fork。
+#437 新增 `0010_add_model_enabled.sql`；2026-11-30 复核时当前迁移已到 0014，其中 0010 已由 `0010_add_model_strip_images.sql` 占用。原补丁不能直接追加，未尝试旧库升级；本轮目录修复不需要迁移。其 [release workflow](https://github.com/leookun/cursor-byok/blob/c5d5de08ff922977ecf023d81ee3534d1454157b/.github/workflows/release.yml#L20) 加入贡献者仓库/分支发布逻辑，以及 Actions 版本、构建和更新包生成方式变化，不能直接套用到个人 fork。
 
 #483 的 [App 生命周期](https://github.com/leookun/cursor-byok/blob/c0f89f8be3f79ffed57141a0c68d5fdb523d3a12/server/src/app.rs#L140) 启动后台调度并在退出时等待；同时更改共享插件锁、资源数据更新、网络敏感标记和导出政策。这些是需要专项验证的风险面，**并非已证明的故障**。作者说明未做真实流式聊天验证。
 
@@ -374,7 +374,7 @@ server/
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | `c751da4cf087af3de4cd53a2464d545035961be4` |
 | [#458](https://github.com/leookun/cursor-byok/pull/458) | `5b63b8586a22975114e955933022b1f3c64a9de4` |
 | [#447](https://github.com/leookun/cursor-byok/pull/447) | `4dfabeeadd0c4e01fa6cb7761cbcb8d74b7dc6ae` |
-| [#437](https://github.com/leookun/cursor-byok/pull/437) | `c5d5de08ff922977ecf023d81ee3534d1454157b` |
+| [#437](https://github.com/leookun/cursor-byok/pull/437) | Antigravity 模型和额度管理大改 | C（目录独立重实现） | 60；+2847/-1037 | 原上游未见 | 不整体合入 | 2026-11-30 新增两项回归证明原补丁丢失明确限流处理、吞掉额度查询 401；当前同用例通过。另复现目录静态补录三项失败并独立修复，38 项 Google、70 项宿主插件测试及 Clippy 通过，远端交付待完成。思考档位路由、额度桶和真实账号仍待验证。[记录](history/pull-requests/2026-11-30-pr437-account-regressions.md)。 |
 | [#433](https://github.com/leookun/cursor-byok/pull/433) | `a5b1ce085d6a48e9fa83866f49dbb198ae753c70` |
 | [#424](https://github.com/leookun/cursor-byok/pull/424) | `9def2906ee87baa3c127662c560044bb40e480d7` |
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | `ba7bf466b3855c26b7c0afa84a5030f97c005a6d` |

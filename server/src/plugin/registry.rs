@@ -1746,4 +1746,6 @@ mod auth_retry_tests;
 #[cfg(test)]
 mod manual_refresh_tests;
 #[cfg(test)]
+mod model_catalog_tests;
+#[cfg(test)]
 mod output_budget_tests;

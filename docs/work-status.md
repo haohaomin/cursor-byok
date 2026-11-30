@@ -2,6 +2,8 @@
 
 更新：2026-11-30；v1.2.27 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
+**2026-11-30 上游 PR #437：**原补丁的账号限流/鉴权回归已复现，不整体采用；当前静态目录补录三项失败已独立修复，38 项 Google、70 项宿主插件测试、类型检查及 Clippy 通过，远端交付待完成。思考档位路由、额度桶和真实账号仍待验，见 [记录](history/pull-requests/2026-11-30-pr437-account-regressions.md)。
+
 **2026-11-30 上游 PR #229 补修：**原实现已通过 PR #21 合入；本轮复现并修复空白闭合标签被前置判断跳过。三项基线失败转绿，779 项工作区回归、Clippy 和格式检查通过；远端交付待完成。真实 Cursor/供应商未验收，标签处理不代表完整的提示词注入防护。[记录](history/pull-requests/2026-11-30-pr229-whitespace-tags.md)。
 
 **2026-11-30 上游 PR #447：**首次 Agent 请求上传被后续心跳超越时误报 400 已复现并修复。[PR #81](https://github.com/haohaomin/cursor-byok/pull/81) 已合入（`7dcbf338`），随 v1.2.27 发布；五项专项、776 项工作区、Clippy、最终跨平台 CI 与 Codex 复审通过，20 项资产、7 份签名、三个更新清单核验完成。真实 Cursor、供应商和 CLI 未验收。[记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。
