@@ -1,0 +1,175 @@
+{
+  "date": "2026-11-30",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/437",
+    "head": "c5d5de08ff922977ecf023d81ee3534d1454157b",
+    "base": "2068ab20513288e6a0289d33febe872a30608610",
+    "state": "OPEN",
+    "draft": false,
+    "files": 60,
+    "checks": [],
+    "reviews": 0,
+    "inline_comments": 0
+  },
+  "fork_base": "7053fbc519e76e4673c76d0479b1dbd8ea54bee5",
+  "adoption": "do not apply original patch; model-enable state already exists; model routing and quota buckets require separate API 2 implementation",
+  "validation": {
+    "original_plugin": {
+      "passed": 22,
+      "failed": 0,
+      "typecheck": "main.ts passed with pinned upstream SDK"
+    },
+    "upstream_contract": {
+      "passed": 0,
+      "failed": 2,
+      "observed": [
+        {
+          "scenario": "HTTP 429 with QUOTA_EXHAUSTED and 7200s RetryInfo",
+          "requests": 3,
+          "result": "request-error",
+          "resource_patch": null
+        },
+        {
+          "scenario": "all quota/project endpoints return HTTP 401",
+          "requests": 2,
+          "rejected": false,
+          "result": {
+            "projectId": null,
+            "quota": {
+              "planLabel": null,
+              "pools": [],
+              "stale": true
+            }
+          }
+        }
+      ]
+    },
+    "current_fork": {
+      "passed": 28,
+      "failed": 0,
+      "includes_identical_contract_tests": 2,
+      "scope": "existing 26 plugin tests plus 2 account regression contracts; catalog baseline below is separate and failing"
+    },
+    "environment": "Deno without network/read/env permissions; synthetic account and mocked responses; exact plugin and SDK snapshots",
+    "git_apply_check": "failed; no patch applied",
+    "current_catalog_baseline": {
+      "passed": 0,
+      "failed": 3,
+      "observed": [
+        {
+          "scenario": "empty models map",
+          "returned_models": 33
+        },
+        {
+          "scenario": "one synthetic discovered model",
+          "returned_models": 34
+        },
+        {
+          "scenario": "all model discovery endpoints return 503",
+          "requests": 6,
+          "rejected": false,
+          "returned_models": 33
+        }
+      ],
+      "fixture": "2026-11-30-pr437-catalog-baseline-test.ts",
+      "fixture_sha256": "1a9d047564eb06b21b5cd6706507a241caa84cd0997297350843e43c0e62d3c5",
+      "status": "reproduced; not fixed in this audit"
+    }
+  },
+  "static_boundaries": [
+    "Upstream plugin API 1 vs current API 2",
+    "Upstream migration 0010_add_model_enabled.sql shares version 0010 with current 0010_add_model_strip_images.sql; no migration attempted",
+    "Current plugin models already persist enable state and preserve it during sync",
+    "Release workflow rewrite excluded"
+  ],
+  "not_verified": [
+    "real Google OAuth/model requests/quota payloads",
+    "official public documentation availability and format",
+    "native desktop UI",
+    "upstream host database upgrade/concurrency"
+  ],
+  "fixture": {
+    "file": "2026-11-30-pr437-regression-test.ts",
+    "sha256": "2af95d6554f582bd839c00af96d0456a5e4a6ab1ecef12dd523dc166ea316c54"
+  },
+  "logs": {
+    "original": {
+      "sha256": "e07eaf103f34733f68b7c43ce095e997f368b8f89daf9ceb9be89f712fe68698"
+    },
+    "contract": {
+      "sha256": "47819902ed852b8755ee9b003150688b356b12224426d5e0b5099e9b13e3e3e1"
+    },
+    "current": {
+      "sha256": "97615e129259fcd5c6f859b761510427eec11595af441bd4f14ade728ff54b35"
+    },
+    "typecheck": {
+      "sha256": "f0c0fc36b9d96956aca8bca79bdeed9593ffa769473c048dfc9e09407a5f9bf4"
+    },
+    "apply_check": {
+      "sha256": "140e38ca2d797b58d4c4f7e02a5563bb7aa97cef2757e1dc243914beb6120101"
+    },
+    "current_catalog_baseline": {
+      "sha256": "604e25d1a7a69a8adc90987e93afac865b84fb33fc7380d4825d290b773249cb"
+    }
+  },
+  "audit_production_changes": false,
+  "catalog_fix": {
+    "base": "a8138ddb178e2314b611f2924095dc1c08afa3d8",
+    "branch": "codex/google-model-catalog",
+    "plugin_version": "0.1.12",
+    "adoption": "independent API 2 model discovery fix; no upstream account lifecycle, routing, quota buckets, migrations or release workflow imported",
+    "validation": {
+      "baseline": {
+        "passed": 0,
+        "failed": 3
+      },
+      "google_plugin": {
+        "passed": 38,
+        "failed": 0,
+        "includes_new_catalog_tests": 12
+      },
+      "host_plugin": {
+        "passed": 70,
+        "failed": 0,
+        "ignored": 0,
+        "includes_new_persistence_tests": 2
+      },
+      "typecheck": "passed",
+      "clippy": "workspace/all-targets -D warnings passed",
+      "format": "Rust, modified TypeScript and diff checks passed"
+    },
+    "coverage": [
+      "No static additions to empty or one-model responses",
+      "Invalid account, HTTP 400/401/403/429, temporary endpoint failures",
+      "Stored project 403 retry without project; absent project sends empty payload",
+      "Malformed JSON/map and abort before/during request",
+      "Worker -> host persistence: failed/empty/malformed sync preserves catalog",
+      "Successful sync uses prepared credentials, removes absent IDs and retains enable state",
+      "Built-in install and version-gated upgrade"
+    ],
+    "delivery": {
+      "status": "locally_validated"
+    },
+    "not_verified": [
+      "real Google OAuth/model generation",
+      "native desktop UI",
+      "effort tier routing",
+      "5-hour/weekly quota buckets",
+      "catalog union across accounts"
+    ],
+    "logs": {
+      "baseline": {
+        "sha256": "90f164b86d6762aa00265097a5a5ed3bb31c159c37763735f56e3f43278c363d"
+      },
+      "google_plugin": {
+        "sha256": "5ab300b79e1e8531999bfe9557609cbdd3dd0f83315cd1d312b42f9aaf095d3a"
+      },
+      "host_plugin": {
+        "sha256": "7d173524637ca00101bbdf0d6ff2c25db6d22e7a224fbb7e722b7ac7366b052d"
+      },
+      "clippy": {
+        "sha256": "9295062933d704c13ea6b60b47c48186ca3fb13a39c699f3eb79dc117a9a0608"
+      }
+    }
+  }
+}
