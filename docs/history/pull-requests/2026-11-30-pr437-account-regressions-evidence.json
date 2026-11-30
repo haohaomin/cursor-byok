@@ -198,6 +198,31 @@
           "failed": 0,
           "ignored": 0
         }
+      },
+      "main_ci_counts": {
+        "workspace_linux": {
+          "suites": 48,
+          "passed": 777,
+          "failed": 0,
+          "ignored": 31
+        },
+        "plugin_by_platform": {
+          "Rust (Linux)": [
+            70,
+            0,
+            0
+          ],
+          "Desktop Rust (macos-latest)": [
+            70,
+            0,
+            0
+          ],
+          "Desktop Rust (windows-latest)": [
+            70,
+            0,
+            0
+          ]
+        }
       }
     },
     "coverage": [
@@ -222,7 +247,8 @@
       "release_tag": "v1.2.29",
       "release_commit": "6d6809f608533c5fd63eae9f36609e3231b0303f",
       "release_run": 46405050455,
-      "release_evidence": "../releases/2026-11-30-v1.2.29-evidence.json"
+      "release_evidence": "../releases/2026-11-30-v1.2.29-evidence.json",
+      "main_ci_status": "success"
     },
     "not_verified": [
       "real Google OAuth/model generation",
@@ -246,6 +272,9 @@
       },
       "pr_ci": {
         "sha256": "02eca6b9afa5ae3b1637c5517ff1495fbc62f0bdc8744f579f435b0202d7951e"
+      },
+      "main_ci": {
+        "sha256": "7ffe940a0f1f00bb8c7538bb6bde7a035f11e862b66e4ad679b81184a9543ecb"
       }
     }
   }

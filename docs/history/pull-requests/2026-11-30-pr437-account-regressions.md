@@ -70,7 +70,7 @@ server/src/plugin/registry/
 - `models.list` 当前 SDK 没有 `auth-error` 返回契约；401 在这里是明确同步错误，不声称它会触发推理调用的自动凭据恢复。
 - 目录仍属于整个 provider，由宿主选择一个可用账号同步；不宣称聚合全部账号的可用模型。接口给出的模型也未做真实生成验收。
 
-验证：三项失败基线已转绿；Google 插件类型检查、38 项 Deno 测试、70 项宿主插件测试（含 Deno Worker，0 ignored）、工作区全目标 Clippy 与格式检查全部通过。新增宿主回归重新打开持久化数据，验证失败/空目录/格式错误时保持原状，成功时删除缺席模型并保留启停。此次未另跑完整工作区测试，不重复计入 PR #82 的工作区结果。最终 head `3e95f74` 的分支/PR 跨平台 CI 和 Codex 审查均通过，Sourcery 因额度跳过；[PR #83](https://github.com/haohaomin/cursor-byok/pull/83) 已合入 `1fea22b`，PR CI 的 Linux 工作区 777 项通过、31 项忽略，Linux/macOS/Windows 插件专项各 70 项通过（包含需 Deno 的忽略项）；重叠测试不累加。主线 CI 与自动发布仍在进行。
+验证：三项失败基线已转绿；Google 插件类型检查、38 项 Deno 测试、70 项宿主插件测试（含 Deno Worker，0 ignored）、工作区全目标 Clippy 与格式检查全部通过。新增宿主回归重新打开持久化数据，验证失败/空目录/格式错误时保持原状，成功时删除缺席模型并保留启停。此次未另跑完整工作区测试，不重复计入 PR #82 的工作区结果。最终 head `3e95f74` 的分支/PR 跨平台 CI 和 Codex 审查均通过，Sourcery 因额度跳过；[PR #83](https://github.com/haohaomin/cursor-byok/pull/83) 已合入 `1fea22b`，PR CI 的 Linux 工作区 777 项通过、31 项忽略，Linux/macOS/Windows 插件专项各 70 项通过（包含需 Deno 的忽略项）；重叠测试不累加。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46403520051) 已通过，日志确认相同测试计数；v1.2.29 已发布，20 项资产、7 份签名和三个更新清单全部核验通过，见 [发布证据](../releases/2026-11-30-v1.2.29-evidence.json)。
 
 ## 范围映射与剩余工作
 
