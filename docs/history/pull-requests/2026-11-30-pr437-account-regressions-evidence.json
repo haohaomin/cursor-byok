@@ -210,7 +210,7 @@
       "Built-in install and version-gated upgrade"
     ],
     "delivery": {
-      "status": "merged_main_ci_running",
+      "status": "released_verified",
       "head": "3e95f74c5ddded5a5fd5572740c96e3bcf840513",
       "pr": "https://github.com/haohaomin/cursor-byok/pull/83",
       "merge_commit": "1fea22b37e6c12fe5946f58b5ebb825f67524214",
@@ -218,7 +218,11 @@
       "pr_ci": 46400451380,
       "branch_pr_ci": "all passed",
       "code_review": "Codex completed on 3e95f74 with no findings; Sourcery budget exhausted",
-      "main_ci": 46403520051
+      "main_ci": 46403520051,
+      "release_tag": "v1.2.29",
+      "release_commit": "6d6809f608533c5fd63eae9f36609e3231b0303f",
+      "release_run": 46405050455,
+      "release_evidence": "../releases/2026-11-30-v1.2.29-evidence.json"
     },
     "not_verified": [
       "real Google OAuth/model generation",

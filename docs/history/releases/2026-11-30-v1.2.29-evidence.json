@@ -1,0 +1,182 @@
+{
+  "version": "1.2.29",
+  "repository": "haohaomin/cursor-byok",
+  "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.29",
+  "release_commit": "6d6809f608533c5fd63eae9f36609e3231b0303f",
+  "source_commit": "1fea22b37e6c12fe5946f58b5ebb825f67524214",
+  "release_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46405050455",
+  "ci_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46403520051",
+  "published_at": "2026-11-30T11:10:26Z",
+  "verified_at": "2026-11-30T13:35:37+00:00",
+  "draft": false,
+  "prerelease": false,
+  "latest": true,
+  "updater_public_key_sha256": "a4e4479f2f264e2aa24e384b67e9adb0b57efa5225f1f76cad0be0249a28ce15",
+  "signature_verifier": "minisign-verify 0.2.5 (Rust crate locked in Cargo.lock)",
+  "assets": [
+    {
+      "name": "cursor-byok-1.2.29-linux-amd64.tar.gz",
+      "size": 32143062,
+      "sha256": "06bf4c7cf5787e5a7369c6795e40101a859f175e46da42527f6ada5260bbb837",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.29-macos-amd64.tar.gz",
+      "size": 30539015,
+      "sha256": "99dc08e3144c7edbceede5159c75daae0181a326cc3b816689a40d185677f5ed",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.29-macos-arm64.tar.gz",
+      "size": 29520783,
+      "sha256": "2b0d1ffb6cd3ce7fcccbe44beab7f9fd337b6197244af5bd1df6af44e4edd684",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.29-windows-amd64.zip",
+      "size": 28451431,
+      "sha256": "2e47aa280d816adcabef42810006f776c3e5de3af95b68679f5bdd3d4c97ed6a",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "cursor-byok-1.2.29-windows-amd64.zip.sig",
+      "size": 428,
+      "sha256": "12a88d2d1711216d249210751e82179430bd0406626719482a1e57ca98921a6f",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK-1.2.29-1.x86_64.rpm",
+      "size": 32695042,
+      "sha256": "422fdf2bf729eb28c1f32f13294149178ee0036475b852f734a20c5fad386323",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK-1.2.29-1.x86_64.rpm.sig",
+      "size": 424,
+      "sha256": "05c17c64f0cabbd399a28604978242dcaadb456423ef1cf9213d6b36dc51c89e",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_aarch64.app.tar.gz",
+      "size": 29520783,
+      "sha256": "2b0d1ffb6cd3ce7fcccbe44beab7f9fd337b6197244af5bd1df6af44e4edd684",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_aarch64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "aa93856c58fee8c8df5149cfc024b7b50d18a27d13c9268c1c9119039af27146",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_amd64.AppImage",
+      "size": 110336504,
+      "sha256": "2c86d3c5c6a1bebf862d8d6b06a58734da227eae5413bfb86b7d7c71db13a554",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_amd64.AppImage.sig",
+      "size": 424,
+      "sha256": "f5d30a96a649182b3f1821192e20f391606beab337d30708e001fc44d1bf592f",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_amd64.deb",
+      "size": 32697624,
+      "sha256": "cc27d194fa8f973bef4dcc793042f91d6ddc0ed1246e73d57e8f2d122ce0f7b5",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_amd64.deb.sig",
+      "size": 420,
+      "sha256": "be7fd3db48be5a1c49f6bd2121fd1bc831edf1e3ef28c3f5ea1f97ee68547733",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_x64-setup.exe",
+      "size": 21449245,
+      "sha256": "ee3675e1dea28ed2cc04b2e0c91e38696cd0b0a2181776e7a96077c877461b27",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_x64-setup.exe.sig",
+      "size": 424,
+      "sha256": "468a3b5fbe466aa74596f1929744167864abc364d51dac5056946f497b3e1642",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_x64.app.tar.gz",
+      "size": 30539015,
+      "sha256": "99dc08e3144c7edbceede5159c75daae0181a326cc3b816689a40d185677f5ed",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.29_x64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "3dbe455f1984ce0fbcd90f135e062d70c028f495814d93a078eeb4fafe0793a3",
+      "github_digest_verified": true
+    },
+    {
+      "name": "latest.json",
+      "size": 6074,
+      "sha256": "41ce299d40b51aa88ac944f555d35287be16070302287fa5ac6e2722f33d9911",
+      "github_digest_verified": true
+    },
+    {
+      "name": "portable-latest.json",
+      "size": 724,
+      "sha256": "050693c67fdc8f753f119a25a6bd249251f42881ca3004d0947aa52d2c2c438a",
+      "github_digest_verified": true
+    },
+    {
+      "name": "update.json",
+      "size": 1218,
+      "sha256": "00296189dee45edbefbef53119eee8e53e12695418f92959a6aa08023beadb12",
+      "github_digest_verified": true
+    }
+  ],
+  "manifests": {
+    "latest.json": {
+      "version": "1.2.29",
+      "platforms": [
+        "darwin-aarch64",
+        "darwin-aarch64-app",
+        "darwin-x86_64",
+        "darwin-x86_64-app",
+        "linux-x86_64",
+        "linux-x86_64-appimage",
+        "linux-x86_64-deb",
+        "linux-x86_64-rpm",
+        "windows-x86_64",
+        "windows-x86_64-nsis"
+      ],
+      "all_urls_point_to_tag": true
+    },
+    "portable-latest.json": {
+      "version": "1.2.29",
+      "platforms": [
+        "windows-x86_64"
+      ],
+      "all_urls_point_to_tag": true
+    },
+    "update.json": {
+      "version": "1.2.29",
+      "platforms": [
+        "linux-amd64",
+        "macos-amd64",
+        "macos-arm64",
+        "windows-amd64"
+      ],
+      "all_urls_point_to_tag": true,
+      "checksums_and_sizes_match": true
+    }
+  },
+  "verification": "Downloaded all 20 assets; checked GitHub sizes/digests; verified all seven signatures with the unchanged updater public key; checked all three manifest versions, platform sets, tag URLs, signature strings and legacy checksums/sizes. No package was installed."
+}

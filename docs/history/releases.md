@@ -773,3 +773,15 @@
 - 发布提交 `7fa85d08f748afb8b84018d4ede35d79dd063d2d`，五个版本文件均为 1.2.28；标签包含修复并位于 main。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.28) 核验时为公开普通 Latest。已下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和。公钥未变，中文说明已发布并回读。下载较慢后使用本机已有系统代理完成下载；未安装下载包。
 - 真实 Cursor UI、供应商未验收；标签转换不代表完整提示词注入防护。PR #83 Google 模型目录修复不在本版本内。[实现记录](pull-requests/2026-11-30-pr229-whitespace-tags.md) · [结构化发布证据](releases/2026-11-30-v1.2.28-evidence.json)。
+
+
+<a id="v1229"></a>
+
+## v1.2.29：按账号实际结果同步 Google 模型目录
+
+2026-11-30。[PR #83](https://github.com/haohaomin/cursor-byok/pull/83) 已合入 `1fea22b`。Google/Antigravity 模型目录不再从固定静态列表补录，只使用当前选中账号的发现接口实际返回值；失败、取消或空目录时保留已有目录和启停状态。
+
+- 38 项 Google Deno 测试、Linux/macOS/Windows 宿主插件专项各 70 项通过；主线 Linux 工作区 777 项通过、31 项忽略，Clippy、前端和桌面跨平台检查通过。
+- 发布提交 `6d6809f608533c5fd63eae9f36609e3231b0303f`，五个版本文件均为 1.2.29；标签位于 `origin/main`。
+- [Release v1.2.29](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.29) 为公开普通 Latest。已下载全部 20 项资产并核对大小/SHA-256，验证 7 份签名和三个更新清单的版本、平台、URL、签名与旧版校验和；中文发布说明已发布并回读。
+- 真实 Google OAuth、模型生成、原生桌面 UI 和 Gemini 3.8 账号可用性未验收；模型目录以账号实际接口结果为准。未测试 Issue #155 的 20 分钟任务。[实现记录](pull-requests/2026-11-30-pr437-account-regressions.md) · [结构化发布证据](releases/2026-11-30-v1.2.29-evidence.json)。

@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-更新：2026-11-30；v1.2.28 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-11-30；v1.2.29 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -8,7 +8,7 @@
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
 
-源码与安装包分别标记。近期 v1.2.18–v1.2.28 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理和结构标签空白变体处理；具体内容与资产核验见 [发布记录](history/releases.md#v1228)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
+源码与安装包分别标记。近期 v1.2.18–v1.2.29 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理、结构标签空白变体处理和账号模型目录同步；具体内容与资产核验见 [发布记录](history/releases.md#v1229)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
 
 PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中包括 Windows 用户级 CA、模型备份、批量添加模型、上下文上限与终端文件提示。Windows 普通用户下，有效 CA 的安装、生产 Ready 状态、系统信任 HTTPS、错误主机名拒绝及移除后拒绝连接均已实测通过；临时信任和私钥等已清理。BYOK 安装包的 CA 初始化和 Cursor 接管 UI 已通过；真实 Agent 验收尚未完成：提交与 provider 存活未可靠确认，账号 401 和空日志不足以定位根因（2026-11-24 更正），见 [CA 记录](history/issues/2026-11-23-windows-ca-valid-check.md) 与 [Agent 记录](history/issues/2026-11-23-windows-cursor-agent-acceptance.md)。
 
@@ -20,6 +20,7 @@ PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中
 
 | 上游问题 / PR | fork 中的处理 | 可用范围与证据 |
 | --- | --- | --- |
+| [PR #437](https://github.com/leookun/cursor-byok/pull/437)：Google 模型目录混入静态模型 | 按当前账号发现接口同步真实目录，失败/空目录保留现有目录和启停状态 | 本 fork PR #83 已合入并随 **v1.2.29 发布核验**；38 项 Google 测试、三平台各 70 项宿主插件测试及主线 CI 通过。真实 Google OAuth、模型生成和 Gemini 3.8 可用性仍待验收。[记录](history/pull-requests/2026-11-30-pr437-account-regressions.md) · [发布证据](history/releases/2026-11-30-v1.2.29-evidence.json) |
 | [PR #229](https://github.com/leookun/cursor-byok/pull/229)：正文空白闭合标签跳过现有转换 | 修复 Rust 前置判断，保持普通内容和历史前缀 | PR #82 已合入并随 **v1.2.28 发布核验**；779 项本地工作区回归及最终 CI 通过，真实 Cursor/供应商未验收，不代表完整提示词注入防护。[记录](history/pull-requests/2026-11-30-pr229-whitespace-tags.md) |
 | [PR #447](https://github.com/leookun/cursor-byok/pull/447)：首次上传与后续心跳乱序 | 经本 fork PR #81 合入，后续消息最多等待 30 秒后按首次请求路由继续 | v1.2.27 已发布核验；五项专项、776 项工作区、跨平台 CI/复审通过，真实客户端与 CLI 未验收。[记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md) |
 | [PR #479](https://github.com/leookun/cursor-byok/pull/479)：无账号插件无法重试模型同步 | 免费服务不采用；通用界面修复经本 fork PR #80 合入，空目录保留模型管理与同步入口 | v1.2.26 已发布并核验全部资产；前端/桌面构建、中英文合成交互和跨平台 CI/复审通过，真实插件未验收。[记录](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md) |
