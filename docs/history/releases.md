@@ -737,3 +737,15 @@
 - 四平台 [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/46350312022) 成功，发布提交 `6a1af83ddcb775a5bbe72380ec7a0da794125e71`。五处版本均为 1.2.25，标签在 main 中。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.25) 为公开普通 Latest；20 项资产大小/SHA-256、7 份签名及三个更新清单的平台/版本/URL/签名/校验和全部实际下载核验，更新公钥未变。中文说明已发布并回读，未在本机安装下载包。
 - 原生选目录、第三方真实插件/账号、进程崩溃恢复及恶意进程并发改写来源未验收。[实现与边界](pull-requests/2026-11-29-pr495-custom-plugin-install.md) · [结构化证据](releases/2026-11-30-v1.2.25-evidence.json)。
+
+
+<a id="v1226"></a>
+
+## v1.2.26：无账号插件的模型管理入口
+
+2026-11-30。[PR #80](https://github.com/haohaomin/cursor-byok/pull/80) 已合入 `7fafffe`，独立解决上游 #479 的通用插件界面问题。无账号插件在空目录或同步失败时仍可进入模型管理；保留原账号插件和混合插件入口。没有加入 OpenCode 免费服务或客户端伪装。
+
+- 最终 head `53beb3e` 的分支/PR 跨平台 CI 和 Codex 复审通过；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46357372463) 与[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46358563299) 成功。前端检查、macOS debug 构建与 820×558 中英文合成交互通过。
+- 发布提交 `ca6c31152417dc83f1ffb47f5d3178756af07600`，五个版本文件为 1.2.26；标签包含修复并位于 main。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.26) 为公开普通 Latest。20 项资产大小/SHA-256、7 份签名、三个更新清单的平台/版本/URL/签名/校验和全部通过，公钥未变。下载曾断流和超时，补下载及断点续传后对完整文件重新核验；中文说明已发布并回读。没有安装下载包。
+- 原生桌面、真实第三方插件和 OAuth 账号未验收。后续 Bidi 乱序修复 PR #81 不包含于此版本。[实现与边界](pull-requests/2026-11-30-pr479-resource-free-plugins.md) · [结构化证据](releases/2026-11-30-v1.2.26-evidence.json)。

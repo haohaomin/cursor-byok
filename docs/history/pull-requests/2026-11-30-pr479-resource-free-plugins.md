@@ -58,4 +58,4 @@ apps/desktop/src/
 - `npm run check` 通过（TypeScript、Node 配置与生产构建）。
 - macOS `npm run tauri:build -- --debug --no-bundle -- --config 'profile.dev.package.sqlx-macros.strip="none"'` 通过。首次未带该本机配置时因已有 SQLx 宏动态库 LINKEDIT 错误失败；显式关闭该依赖剥离后通过，未为此修改仓库构建规则。
 - Chromium 820×558 合成数据验证：空目录入口、同步 503 后重试、模型停用保存后重新打开及恢复启用、原账号添加入口、混合插件空目录管理入口均通过；页面横向无溢出。中英文入口与标题核验通过。原生桌面、真实第三方插件及账号未验收。
-- 当前分支 `codex/resource-free-plugin-models`；合并、发布须以最终 PR/CI/Release 记录为准。
+- [本 fork PR #80](https://github.com/haohaomin/cursor-byok/pull/80) 已于 2026-11-30 合入，最终 head `53beb3e`，合并提交 `7fafffe`。分支与 PR 跨平台 CI 全部通过，Codex 最终复审无发现；主线 CI 及 v1.2.26 自动发布成功，20 项资产、7 份签名与三个更新清单全部下载核验通过，中文说明已回读。[发布证据](../releases/2026-11-30-v1.2.26-evidence.json)。

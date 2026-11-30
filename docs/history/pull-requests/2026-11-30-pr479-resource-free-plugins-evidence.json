@@ -5,7 +5,7 @@
   "fork_base": "1e3c1493951e842f3c96130225e9ef073277be2f",
   "decision": {
     "free_provider": "not_adopted",
-    "generic_resource_free_model_management": "independent_implementation_pending_ci"
+    "generic_resource_free_model_management": "merged_and_published_v1.2.26"
   },
   "official_policy": {
     "url": "https://github.com/anomalyco/opencode/issues/56702#issuecomment-6284481159",
@@ -128,5 +128,39 @@
     "Real OpenCode completions",
     "Real third-party plugins/accounts",
     "Native desktop UI"
-  ]
+  ],
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/80",
+    "final_head": "53beb3e2e12c9e396c7ed02b36fd7500168704f6",
+    "merged_at": "2026-11-30T05:06:15Z",
+    "merge_commit": "7fafffe9558f30c2d0f41329a121d50c5af3f827",
+    "branch_ci": {
+      "id": 46356138602,
+      "conclusion": "success"
+    },
+    "pr_ci": {
+      "id": 46356199919,
+      "conclusion": "success"
+    },
+    "codex_review": {
+      "status": "completed",
+      "has_any_findings": false,
+      "has_unresolved_findings": false,
+      "url": "https://github.com/haohaomin/cursor-byok/pull/80#issuecomment-7269205662"
+    },
+    "main_ci": {
+      "id": 46357372463,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    "release": {
+      "version": "v1.2.26",
+      "run": 46358563299,
+      "commit": "ca6c31152417dc83f1ffb47f5d3178756af07600",
+      "url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.26",
+      "verified_assets": 20,
+      "verified_signatures": 7,
+      "verified_manifests": 3
+    }
+  }
 }

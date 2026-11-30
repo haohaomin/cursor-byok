@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-11-30 上游 PR #479 与历史状态复核
+
+#479 的免费服务不采用；通用无账号插件管理修复已由本 fork [PR #80](https://github.com/haohaomin/cursor-byok/pull/80) 合入，随 v1.2.26 发布并完成资产核验。[审查与边界](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。#343/#345 当前已有实现，分别通过 PR #17/#22 合入并随 v1.2.1 发布；四项提示词与五项规则回归通过，无需重复移植。
+
 ## 2026-11-30 上游 PR #495 自定义插件安装
 
 本 fork [PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入 main（`b5408cb8`），并随 v1.2.25 发布。68 项插件专项、771 项工作区回归、Clippy、前端检查、macOS debug 构建、分支/PR/主线跨平台 CI 通过；Codex 最终复审无未解决发现。20 项资产、7 份签名与三个更新清单已下载核验；原生目录选择与第三方真实账号尚未验收。原共享暂存目录补丁不采用，在当前 API 2 独立实现；[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。
@@ -234,7 +238,7 @@
 | [#424](https://github.com/leookun/cursor-byok/pull/424) | ✅ 已解决：消息中断后保留 Task 输出 | A（已完成） | 1；+58/-1（原 PR） | 4✓（原 PR） | 已以完整修复合入个人 fork | **2026-09-30：已修复、实机验证、合入并发布 v1.0.4。** 完整方案补齐迟到结果交付和界面完成状态；独立提交上游 [#487](https://github.com/leookun/cursor-byok/pull/487)。无需再单独合入原 #424。 |
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | ✅ 已完成：Anthropic 拒绝不执行工具、不重试 | A（已完成，v1.0.5） | 原 PR 1；+78/-15；完整修复 7 个生产文件 | 原 PR 4✓；本地 270 测试✓ | 修复 `89d90c6`，已合入 main（分支末端 `6402ef7`） | 明确拒绝类型贯穿运行层和 Cursor 协议；请求 1 次、执行消息 0 条、客户端不可重试。详见 [修复记录](history/pull-requests/2026-09-30-pr423-fix-result.md)。 |
 | [#421](https://github.com/leookun/cursor-byok/pull/421) | ✅ 已完成：Responses 按输出项补全文本 | A（已完成，v1.0.6） | 原 PR 1；+79/-0 | 原 PR 4✓；组合 287 测试✓；CI 全✓ | 已合入个人 fork main（`e08cab5`） | 原 PR 的 3 个失败场景已补齐；真实 UI 验证通过，Skipped 独立修复一并发布。详见 [发布记录](history/releases.md#v106)。 |
-| [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | D（原服务不采用；UI 独立修复） | 12；+1211/-121 | 未见 | 历史无文本冲突；当前 API 1 不兼容 | 2026-11-30：官方明确限制免费层第三方访问；普通请求返回 429，原 15 项通过但新增三个工具/请求标识契约用例失败。不采用免费服务与客户端伪装；独立补齐无账号插件空目录的管理入口，[审查与验证](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。 |
+| [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | D（原服务不采用；UI 独立修复） | 12；+1211/-121 | 未见 | 历史无文本冲突；当前 API 1 不兼容 | 2026-11-30：官方明确限制免费层第三方访问；普通请求返回 429，原 15 项通过但新增三个工具/请求标识契约用例失败。不采用免费服务与客户端伪装；通用界面由本 fork PR #80 合入并随 v1.2.26 发布核验，[审查与验证](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。 |
 | [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。**下一步：**Google 配额桶及真实账号验收。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
@@ -251,8 +255,8 @@
 | [#354](https://github.com/leookun/cursor-byok/pull/354) | 重复自动压缩与工具输出截断 | C | 6；+505/-77 | 未见 | 冲突 5 | 2026-11-29 复核：重复压缩、唯一事件 ID 及两次 4 MiB Read 回归已覆盖，本轮 760 项工作区通过。保留完成边界的按工具限制，不重复采用投影截断；完整原始结果存储未采用，真实 UI 未验收。[复核记录](history/pull-requests/2026-11-29-pr354-current-review.md)。 |
 | [#353](https://github.com/leookun/cursor-byok/pull/353) | 压缩保留空间可配置 | C | 11；+433/-64 | 未见 | 冲突 10 | 2026-11-29 不原样采用：默认 100k 预留配合旧条件会使 ≤100k 窗口跳过压缩；仍为 Start-only/one-shot。当前保留 10% 比例加有效输出预算；手动固定预留设置未实现。[静态边界复核](history/pull-requests/2026-11-29-pr353-current-review.md)。 |
 | [#350](https://github.com/leookun/cursor-byok/pull/350) | ✅ 已选择性实现：自定义上下文窗口优先 | C | 7；+69/-38（上游）；本 fork 9 个文件 | 上游未见；本地 255 单元测试及集成测试✓，桌面检查✓；个人 fork PR #16 CI 全✓ | 已提交个人 fork [PR #16](https://github.com/haohaomin/cursor-byok/pull/16) | 已按当前 `cursor/services/model_catalog` 和 `ModelConfig` 路径重实现；配置上下文排在第一项并成为默认变体，真实上下文选择不会覆盖保存值。未导入旧 protobuf 字段和无关刷新改动。详见[验证记录](history/pull-requests/2026-11-06-pr350-context-priority.md)。 |
-| [#345](https://github.com/leookun/cursor-byok/pull/345) | 全局 Cursor 规则持久化和注入 | C | 7；+527/-8 | 未见 | 冲突 5 | 高：旧 handlers/prompting 路径；当前已有 knowledge 服务和 local rules 合并。 **下一步：**先比较现有覆盖，避免重复注入或改变会话内前缀；只移植缺失行为。 |
-| [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C | 4；+63/-9 | 未见 | 冲突 4 | 中偏高：当前 head 已是作者建议的精简实现，非描述中的完整配置 UI，但仍与新编译路径冲突。 **下一步：**按实际 4 文件 diff 移植 prompts/compaction.md 支持，验证手动和自动压缩。 |
+| [#345](https://github.com/leookun/cursor-byok/pull/345) | 全局 Cursor 规则持久化和注入 | C（已选择性实现） | 7；+527/-8 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #22 已合入（`af8e1a0f`），v1.2.1 起包含；使用现有 KnowledgeService/请求上下文合并，已补相关规则查询入口。三项协议集成与两项合并单测通过，不重复移植旧存储/提示词实现；真实客户端待验收。[记录](history/pull-requests/2026-11-06-pr345-global-rules-relevance.md)。 |
+| [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布；手动/自动压缩每次读取 `prompts/compaction.md`，四项聚焦回归通过。无需重复移植；默认文件自动创建、桌面编辑页及真实 Cursor/供应商验收未完成。[记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |
 | [#360](https://github.com/leookun/cursor-byok/pull/360) | Grok/Codex OAuth 与账号池旧实现 | D | 41；+7565/-369 | 未见 | 冲突 28 | 高：旧订阅模块、前端及两项迁移；当前已有内置 Grok/Codex 插件。 **下一步：**不直接合并；需求映射到当前插件体系。 |
 | [#312](https://github.com/leookun/cursor-byok/pull/312) | Windows/macOS 发布签名旧构建 | D | 5；+127/-7 | 未见 | 冲突 5 | 高：Wails/Taskfile 方案与现有 Tauri Actions 发布流程不匹配。 **下一步：**不直接合并；沿用现有独立签名与更新源。 |
 | [#293](https://github.com/leookun/cursor-byok/pull/293) | Shell 审批恢复等待 | D | 4；+484/-1 | 未见 | 冲突 3 | 旧 Go internal/backend 路径已退出当前架构。 **下一步：**仅提取测试场景，检查现有 Rust 审批恢复。 |

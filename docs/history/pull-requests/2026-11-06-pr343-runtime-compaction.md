@@ -1,8 +1,14 @@
 # #343 运行时压缩提示词选择性实现
 
-日期：2026-11-06。上游参考：[leookun/cursor-byok#343](https://github.com/leookun/cursor-byok/pull/343)；个人 fork：[haohaomin/cursor-byok#17](https://github.com/haohaomin/cursor-byok/pull/17)。
+初次记录：2026-11-06；状态复核：2026-11-30。上游参考：[leookun/cursor-byok#343](https://github.com/leookun/cursor-byok/pull/343)；个人 fork：[haohaomin/cursor-byok#17](https://github.com/haohaomin/cursor-byok/pull/17)。
 
-## 结论
+## 当前状态
+
+2026-11-30 复核：PR #17 已于 2026-11-06 合入（6b49bad5），该提交包含于 v1.2.1 及当前 main。当前编译器仍在手动压缩时重新读取覆盖文件，自动压缩通过 server/src/run/engine/compaction.rs → compaction::instructions() 读取；缺失/空白使用内置默认，非法 UTF-8 等读取错误保留路径。四项聚焦回归通过。上游所述自动创建默认文件和桌面配置页没有实现，真实 Cursor/供应商尚未增加验收；不重复移植原补丁。
+
+以下保留初次实现时的结构、行数和测试记录。
+
+## 初次实现结论
 
 当前主线把手动压缩的提示词交给 `PromptCompiler`，自动压缩却在 `RunEngine` 中使用硬编码字符串。这个 PR 让两条路径都在每次压缩请求时读取同一个可选文件：
 
@@ -67,4 +73,4 @@ PR #17 的两套 GitHub Actions 运行均通过：
 - [42098864508](https://github.com/haohaomin/cursor-byok/actions/runs/42098864508)
 - [42098964651](https://github.com/haohaomin/cursor-byok/actions/runs/42098964651)
 
-两次运行的 Frontend、Rust (Linux)、Desktop Rust (Windows)、Desktop Rust (macOS) 和 Sourcery 检查均为通过。PR 当前保持 OPEN，未自动合入。
+两次运行的 Frontend、Rust (Linux)、Desktop Rust (Windows)、Desktop Rust (macOS) 和 Sourcery 检查均为通过。该记录写于合并前；PR #17 随后已合入，当前状态以上方复核为准。
