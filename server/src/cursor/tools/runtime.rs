@@ -36,11 +36,13 @@ pub(crate) struct PendingExec {
     pub started_at_ms: u64,
     pub stdout: String,
     pub stderr: String,
+    pub hook_additional_contexts: Vec<pb::HookAdditionalContext>,
     pub stage: ExecStage,
 }
 
 pub(crate) enum ExecStage {
     Direct,
+    ShellDraining(Box<pb::ShellResult>),
     Await(oneshot::Sender<std::result::Result<pb::exec_client_message::Message, String>>),
     DynamicMcp(pb::McpToolDefinition),
     EditRead,
@@ -237,6 +239,7 @@ impl CursorToolRuntime {
                 started_at_ms: now_ms(),
                 stdout: String::new(),
                 stderr: String::new(),
+                hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Await(sender),
             },
         );
@@ -287,6 +290,7 @@ impl CursorToolRuntime {
                 started_at_ms,
                 stdout: String::new(),
                 stderr: String::new(),
+                hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Semble(state),
             },
         );
@@ -365,12 +369,14 @@ impl CursorToolRuntime {
         context: &ExecContext,
         write: EditWrite,
         started_at_ms: u64,
+        hook_additional_contexts: Vec<pb::HookAdditionalContext>,
     ) -> Result<u32> {
-        self.reserve_exec_stage(
+        self.reserve_exec_stage_with_hooks(
             call,
             context,
             ExecStage::EditWrite(write),
             Some(started_at_ms),
+            hook_additional_contexts,
         )
         .await
     }
@@ -382,6 +388,18 @@ impl CursorToolRuntime {
         stage: ExecStage,
         started_at_ms: Option<u64>,
     ) -> Result<u32> {
+        self.reserve_exec_stage_with_hooks(call, context, stage, started_at_ms, Vec::new())
+            .await
+    }
+
+    async fn reserve_exec_stage_with_hooks(
+        &self,
+        call: &ToolCall,
+        context: &ExecContext,
+        stage: ExecStage,
+        started_at_ms: Option<u64>,
+        hook_additional_contexts: Vec<pb::HookAdditionalContext>,
+    ) -> Result<u32> {
         let id = self.next_id()?;
         self.execs.lock().await.insert(
             id,
@@ -391,6 +409,7 @@ impl CursorToolRuntime {
                 started_at_ms: started_at_ms.unwrap_or_else(now_ms),
                 stdout: String::new(),
                 stderr: String::new(),
+                hook_additional_contexts,
                 stage,
             },
         );
@@ -433,6 +452,46 @@ impl CursorToolRuntime {
             return false;
         };
         entry.stderr.push_str(data);
+        true
+    }
+
+    pub(crate) async fn is_shell_draining(&self, id: u32) -> bool {
+        self.execs
+            .lock()
+            .await
+            .get(&id)
+            .is_some_and(|entry| matches!(entry.stage, ExecStage::ShellDraining(_)))
+    }
+
+    // A stream's terminal event ends the process, not its response stream. The
+    // client may still send Hook contexts before its explicit StreamClose.
+    pub(crate) async fn finish_shell_stream(
+        &self,
+        id: u32,
+        finish: impl FnOnce(&PendingExec) -> pb::ShellResult,
+    ) {
+        let mut entries = self.execs.lock().await;
+        if let Some(entry) = entries.get_mut(&id) {
+            if !matches!(entry.stage, ExecStage::ShellDraining(_)) {
+                entry.stage = ExecStage::ShellDraining(Box::new(finish(entry)));
+            }
+        }
+    }
+
+    pub(crate) async fn append_hook_additional_contexts(
+        &self,
+        id: u32,
+        contexts: &[pb::HookAdditionalContext],
+    ) -> bool {
+        let mut entries = self.execs.lock().await;
+        let Some(entry) = entries.get_mut(&id) else {
+            return false;
+        };
+        for context in contexts {
+            if !entry.hook_additional_contexts.contains(context) {
+                entry.hook_additional_contexts.push(context.clone());
+            }
+        }
         true
     }
 

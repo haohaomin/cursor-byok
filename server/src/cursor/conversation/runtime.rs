@@ -434,7 +434,7 @@ impl ConversationRuntime {
                                                                 "Exec {} failed: {}",
                                                                 pending.call.call_id, throw.error
                                                             ),
-                                                        );
+                                                        ).with_hook_additional_contexts(pending.hook_additional_contexts);
                                                         completion.exec_id = Some(throw.id);
                                                         generation.tasks.receive(completion, &generation.results, &handle);
                                                     },

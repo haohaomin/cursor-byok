@@ -17,6 +17,8 @@ struct Session {
     exec_id: u32,
     completed: usize,
     aborted: Vec<u32>,
+    checkpoint: Option<pb::ConversationStateStructure>,
+    completed_hooks: Vec<pb::HookAdditionalContext>,
 }
 
 impl Session {
@@ -72,6 +74,8 @@ impl Session {
             exec_id: 0,
             completed: 0,
             aborted: vec![],
+            checkpoint: None,
+            completed_hooks: vec![],
         };
         session.send(client_run()).await;
         while session.exec_id == 0 {
@@ -171,12 +175,15 @@ impl Session {
                     self.aborted.push(abort.id);
                 }
             }
+            Some(Server::ConversationCheckpointUpdate(state)) => self.checkpoint = Some(state),
             Some(Server::InteractionUpdate(update)) => {
                 if let Some(pb::interaction_update::Message::ToolCallCompleted(call)) =
                     update.message
                 {
                     assert_eq!(call.call_id, "approval-shell");
                     self.completed += 1;
+                    self.completed_hooks
+                        .extend(call.tool_call.unwrap().hook_additional_contexts);
                 }
             }
             _ => {}
@@ -280,6 +287,7 @@ async fn shell_waits_before_and_after_start_until_the_client_reports_exit() {
     session
         .event(Event::Exit(pb::ShellStreamExit::default()))
         .await;
+    session.close_exec().await;
     let results = session.finish(false).await;
     assert!(!results[0].is_error);
     assert!(results[0].content.contains("approved"));
@@ -295,6 +303,7 @@ async fn shell_rejection_after_approval_wait_is_terminal_without_start() {
             ..Default::default()
         }))
         .await;
+    session.close_exec().await;
     let results = session.finish(false).await;
     assert!(results[0].is_error);
     assert!(results[0].content.contains("user skipped"));
@@ -325,6 +334,7 @@ async fn shell_exec_close_before_start_is_an_error_not_success_or_permanent_wait
     let mut session = Session::new().await;
     session.assert_waiting().await;
     session.close_exec().await;
+    session.close_exec().await;
     let results = session.finish(false).await;
     assert!(results[0].is_error);
     assert!(results[0]
@@ -343,6 +353,7 @@ async fn shell_exec_close_after_output_is_an_error_not_a_retry() {
             data: "still running".into(),
         }))
         .await;
+    session.close_exec().await;
     session.close_exec().await;
     let results = session.finish(false).await;
     assert!(results[0].is_error);
@@ -370,9 +381,115 @@ async fn shell_output_without_start_waits_for_explicit_background_ack() {
             reason: Some(pb::ShellBackgroundReason::Timeout as i32),
         }))
         .await;
+    session.close_exec().await;
     let results = session.finish(false).await;
     assert!(!results[0].is_error);
     assert!(results[0]
         .content
         .contains("shell running in background shell_id=7"));
+}
+
+#[tokio::test]
+async fn shell_tail_hook_is_durable_and_reaches_next_model_request_once() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Exit(pb::ShellStreamExit::default()))
+        .await;
+    // The terminal event is not the end of the native response stream.
+    session.assert_waiting().await;
+    let context = pb::HookAdditionalContext {
+        hook_event_name: "agentStoreConflict".into(),
+        content: "TAIL_CONFLICT_NOTICE".into(),
+    };
+    session
+        .send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                pb::ExecClientMessage {
+                    id: session.exec_id,
+                    hook_additional_contexts: vec![context.clone(), context],
+                    ..Default::default()
+                },
+            )),
+        })
+        .await;
+    session.close_exec().await;
+    let results = session.finish(false).await;
+    assert_eq!(
+        results[0].content.matches("TAIL_CONFLICT_NOTICE").count(),
+        1
+    );
+    let requests = session.provider.requests();
+    let projected = requests[1]
+        .history
+        .iter()
+        .find_map(|message| match &message.content {
+            ProjectedContent::ToolResult(result) => Some(result),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(projected.content, results[0].content);
+    assert_eq!(session.completed_hooks.len(), 1);
+    let mut stored_hooks = Vec::new();
+    for id in &session.checkpoint.as_ref().unwrap().turns {
+        let bytes = session
+            .store
+            .get_blob(&BlobId::from_bytes(id).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let wrapper = pb::ConversationTurnStructure::decode(bytes.as_slice()).unwrap();
+        if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+            wrapper.turn
+        {
+            for id in turn.steps {
+                let bytes = session
+                    .store
+                    .get_blob(&BlobId::from_bytes(&id).unwrap())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let step = pb::ConversationStep::decode(bytes.as_slice()).unwrap();
+                if let Some(pb::conversation_step::Message::ToolCall(call)) = step.message {
+                    stored_hooks.extend(call.hook_additional_contexts);
+                }
+            }
+        }
+    }
+    assert_eq!(stored_hooks, session.completed_hooks);
+}
+
+#[tokio::test]
+async fn cancellation_during_shell_drain_discards_tail_hooks() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Exit(pb::ShellStreamExit::default()))
+        .await;
+    session
+        .send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                pb::ExecClientMessage {
+                    id: session.exec_id,
+                    hook_additional_contexts: vec![pb::HookAdditionalContext {
+                        hook_event_name: "agentStoreConflict".into(),
+                        content: "CANCELLED_HOOK".into(),
+                    }],
+                    ..Default::default()
+                },
+            )),
+        })
+        .await;
+    session
+        .send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(
+                pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::CancelAction(
+                        pb::CancelAction::default(),
+                    )),
+                    ..Default::default()
+                },
+            )),
+        })
+        .await;
+    let results = session.finish(true).await;
+    assert!(!results[0].content.contains("CANCELLED_HOOK"));
 }

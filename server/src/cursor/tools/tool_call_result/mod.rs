@@ -7,7 +7,9 @@ mod mcp;
 mod mcp_state;
 mod search;
 
+use regex::Regex;
 use serde_json::Value;
+use std::sync::OnceLock;
 use tokio::sync::mpsc;
 
 use crate::{
@@ -54,12 +56,37 @@ impl ToolCompletion {
         self
     }
 
+    pub(crate) fn with_hook_additional_contexts(
+        mut self,
+        contexts: Vec<pb::HookAdditionalContext>,
+    ) -> Self {
+        if contexts.is_empty() {
+            return self;
+        }
+        let content = contexts
+            .iter()
+            .map(|context| context.content.trim())
+            .filter(|content| !content.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.tool_call.hook_additional_contexts = contexts;
+        if !content.is_empty() {
+            // Hooks have a separate bounded allowance so a full tool result
+            // cannot silently erase a conflict notice. Bound inside the wrapper.
+            let content =
+                gate::truncate_text("Hook context", &neutralize_hook_body(&content), 32 * 1024);
+            self.result.content.push_str(&format!(
+                "\n<system_reminder>\n{content}\n</system_reminder>"
+            ));
+        }
+        self
+    }
+
     pub(crate) fn take_read_image(&mut self) -> Option<ReadImage> {
         self.read_image.take()
     }
 
     pub(crate) fn persist_read_image(&mut self, blob_id: &BlobId, image: &ReadImage) -> Result<()> {
-        self.result.content = format!("Read image file: {}", image.path);
         self.result.image = Some(ToolImageReference {
             blob_id: blob_id.to_base64(),
             mime_type: image.mime_type.clone(),
@@ -133,6 +160,19 @@ impl ToolCompletion {
     }
 }
 
+fn neutralize_hook_body(value: &str) -> String {
+    static REMINDER_TAG: OnceLock<Regex> = OnceLock::new();
+    let regex = REMINDER_TAG.get_or_init(|| {
+        Regex::new(r"(?i)<\s*/?\s*system[-_]reminder(?:\s[^>]*|)>")
+            .expect("hook reminder regex is valid")
+    });
+    regex
+        .replace_all(value, |matched: &regex::Captures<'_>| {
+            format!("&lt;{}", &matched[0][1..])
+        })
+        .into_owned()
+}
+
 #[derive(Clone)]
 pub struct ToolResultSender(mpsc::UnboundedSender<Result<ToolCompletion>>);
 pub struct ToolResultReceiver(mpsc::UnboundedReceiver<Result<ToolCompletion>>);
@@ -180,3 +220,6 @@ pub(super) fn prost_json(value: &prost_types::Value) -> Value {
         Some(Kind::ListValue(value)) => Value::Array(value.values.iter().map(prost_json).collect()),
     }
 }
+
+#[cfg(test)]
+mod tests;
