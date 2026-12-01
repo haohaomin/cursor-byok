@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-01",
+  "status": "locally_fixed_and_validated_pending_pr",
+  "implementation_base": "a9322905121e3e1b155113f3a18674bf79a49dde",
+  "branch": "codex/hook-context-delivery",
+  "upstream_issue": {
+    "url": "https://github.com/leookun/cursor-byok/issues/244",
+    "state": "OPEN",
+    "local_status": "partial"
+  },
+  "original_baseline": {
+    "date": "2026-12-01",
+    "baseline": "398b98a541588968a97a68c03e25982ae4d122f8",
+    "probe_sha256": "12556e50097886b960f8ea694cdf71d988ebee4ea2c95b2dd78738f75cb41625",
+    "log_sha256": "0c808a43c9aca3c68cf94a994f17d11c1db66c67d0e1f7d39da12367ffa1da4a",
+    "tests": {
+      "passed": 0,
+      "failed": 3
+    },
+    "cases": [
+      "terminal envelope hook context",
+      "ShellStream.HookContext before terminal",
+      "context-only envelope before terminal"
+    ],
+    "observed": "accept_hook_additional_contexts=true; canonical terminal result contains only shell completed without output; hook context absent",
+    "scope": "public Rust codec + CursorToolRuntime only, synthetic protobuf messages; no transport/SQLite/provider/UI acceptance",
+    "status": "reproduced, not fixed; separate from PR87",
+    "tail_after_terminal": "native static evidence only; still requires timing test and design"
+  },
+  "tail_baseline": {
+    "base": "f33f09e",
+    "scope": "intermediate patch that collected pre-terminal hooks but still completed at Exit",
+    "result": "1 failed, Shell exit must drain trailing hook context before completing",
+    "log_sha256": "89f35fea77245f6cec72945d74abab1a1fe4210f1af8899e5d32fee7783dc579"
+  },
+  "native_evidence": {
+    "cursor_version": "3.31.15",
+    "artifacts": [
+      {
+        "path": "extensions/cursor-local-agent-runtime/dist/main.js",
+        "bytes": 5277933,
+        "sha256": "a637fafae17faca9c0d07b6fac0a31c1cb63915335a78527e004567142cd834c"
+      },
+      {
+        "path": "extensions/cursor-agent-host/dist/main.js",
+        "bytes": 6875499,
+        "sha256": "c7170dacc639cfd42a671527fb40175594096f6db53c2a96fe738b85f7121528"
+      },
+      {
+        "path": "out/vs/workbench/workbench.desktop.main.js",
+        "bytes": 39951704,
+        "sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713"
+      }
+    ],
+    "reused_rea_evidence_id": "ev_a485fa596bb60a5bf97cc88b22f0197ca1c4331db3c49acfa96d3cc6ff31806b",
+    "scope": "static shipped artifact only; no Cursor runtime acceptance",
+    "controlled_stream_finally_character_offset": 667500,
+    "workbench_close_after_iteration": {
+      "character_start": 13262090,
+      "character_end": 13262530,
+      "excerpt_sha256": "b18fff7579f7baf57957c849922d15ceb674102713ee6c2cad7aa63213ca183e",
+      "observation": "Exec bridge iterates all yielded results then emits StreamClose"
+    },
+    "limitations": [
+      "prior analysis selected source files, 12156 files outside scope",
+      "bounded alias resolution",
+      "Agent Host static worker memory limit",
+      "focused text reads are not a new full REA analysis"
+    ]
+  },
+  "checks": {
+    "focused": {
+      "suites": 3,
+      "passed": 64,
+      "failed": 0,
+      "log_sha256": "07cd2e05304c978e217644ee6a125c8ce335a21c6fb1dd24788edef89303fe77"
+    },
+    "image_blob": {
+      "passed": 1,
+      "failed": 0,
+      "log_sha256": "aae6fcb3528e5bb4a9fd12ee36b78bd247d153b291f4dabd43e559d1312b4d7f"
+    },
+    "workspace": {
+      "suites": 52,
+      "passed": 806,
+      "failed": 0,
+      "ignored": 31,
+      "log_sha256": "f50cd019cf0755a4a634309fe3fe3c5e74b846a70cd94085fab49eac71e81827"
+    },
+    "clippy": {
+      "result": "passed",
+      "scope": "workspace all-targets -D warnings",
+      "log_sha256": "0ac964bd77b25de7d32c1d9fcabfb26baf2aa6f5f5688a323d102b59e3dd3139"
+    },
+    "format": "passed"
+  },
+  "implementation": [
+    "collect envelope and ShellStream HookContext by Exec id; deduplicate identical protobuf entries",
+    "retain first Shell terminal and drain until StreamClose; cancellation discards pending state",
+    "carry contexts across hidden edit Read/Write stages and error completions",
+    "append bounded reminder once before canonical persistence; preserve image result content",
+    "preserve native card metadata for checkpoints"
+  ],
+  "limits": [
+    "synthetic protocol client, real transport and SQLite, FakeProvider",
+    "no real Cursor UI, hook, mount, filesystem permission or provider acceptance",
+    "no formal Cursor installation or runtime configuration changed",
+    "Issue155 remains half complete; no 20-minute task"
+  ]
+}

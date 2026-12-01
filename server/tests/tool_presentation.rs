@@ -254,6 +254,14 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                         .await
                         .unwrap();
                     seqno += 1;
+                    handle
+                        .command(TransportCommand::Append {
+                            seqno,
+                            message: Box::new(shell_close(exec_ids[1])),
+                        })
+                        .await
+                        .unwrap();
+                    seqno += 1;
                     Some(shell_result(exec_ids[0], "success"))
                 } else if outcome == "cancel" {
                     Some(pb::AgentClientMessage {
@@ -368,6 +376,17 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
             _ => None,
         };
         if let Some(message) = reply {
+            let close_id = match &message.message {
+                Some(pb::agent_client_message::Message::ExecClientMessage(exec))
+                    if matches!(
+                        exec.message,
+                        Some(pb::exec_client_message::Message::ShellStream(_))
+                    ) =>
+                {
+                    Some(exec.id)
+                }
+                _ => None,
+            };
             handle
                 .command(TransportCommand::Append {
                     seqno,
@@ -376,6 +395,16 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                 .await
                 .unwrap();
             seqno += 1;
+            if let Some(id) = close_id {
+                handle
+                    .command(TransportCommand::Append {
+                        seqno,
+                        message: Box::new(shell_close(id)),
+                    })
+                    .await
+                    .unwrap();
+                seqno += 1;
+            }
         }
     }
     assert_eq!(completed, count);
@@ -486,6 +515,18 @@ fn assert_shell_stdout(original: &str, displayed: &str) {
     } else {
         assert!(displayed.contains("[truncated:"));
         assert!(displayed.contains("omitted middle"));
+    }
+}
+
+fn shell_close(id: u32) -> pb::AgentClientMessage {
+    pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ExecClientControlMessage(
+            pb::ExecClientControlMessage {
+                message: Some(pb::exec_client_control_message::Message::StreamClose(
+                    pb::ExecClientStreamClose { id },
+                )),
+            },
+        )),
     }
 }
 

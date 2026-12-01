@@ -46,12 +46,29 @@ pub async fn client_event(
             return Ok(ClientExecEvent::Pending);
         }
     };
+    if !message.hook_additional_contexts.is_empty() {
+        pending
+            .append_hook_additional_contexts(message.id, &message.hook_additional_contexts)
+            .await;
+    }
     if pending.is_semble(message.id).await {
         return super::super::semble::client_event(message, pending).await;
     }
     let Some(wire_result) = &message.message else {
         return Ok(ClientExecEvent::Pending);
     };
+    if let pb::exec_client_message::Message::ShellStream(pb::ShellStream {
+        event: Some(pb::shell_stream::Event::HookContext(context)),
+    }) = wire_result
+    {
+        pending
+            .append_hook_additional_contexts(message.id, &context.hook_additional_contexts)
+            .await;
+        return Ok(ClientExecEvent::Pending);
+    }
+    if pending.is_shell_draining(message.id).await {
+        return Ok(ClientExecEvent::Pending);
+    }
     if pending.is_await(message.id).await {
         let Some(entry) = pending.take_exec(message.id).await else {
             return Ok(ClientExecEvent::Pending);
@@ -70,6 +87,7 @@ pub async fn client_event(
             }
             ExecStage::EditRead => advance_edit(entry, wire_result, pending).await,
             ExecStage::Direct
+            | ExecStage::ShellDraining(_)
             | ExecStage::DynamicMcp(_)
             | ExecStage::EditWrite(_)
             | ExecStage::Semble(_) => completed(entry, wire_result.clone()),
@@ -93,59 +111,56 @@ pub async fn client_event(
         }
         Some(Event::Start(_)) | Some(Event::HookContext(_)) => ClientExecEvent::Pending,
         Some(Event::Exit(exit)) => {
-            let entry = take(message.id, pending).await?;
-            let result = shell_exit_result(message, exit, &entry.stdout, &entry.stderr);
-            completed(entry, pb::exec_client_message::Message::ShellResult(result))?
+            pending
+                .finish_shell_stream(message.id, |entry| {
+                    shell_exit_result(message, exit, &entry.stdout, &entry.stderr)
+                })
+                .await;
+            ClientExecEvent::Pending
         }
         Some(Event::Backgrounded(backgrounded)) => {
-            let entry = take(message.id, pending).await?;
-            let result = shell_backgrounded_result(
-                backgrounded,
-                &entry.stdout,
-                &entry.stderr,
-                &entry.context.terminals_folder,
-            );
-            completed(entry, pb::exec_client_message::Message::ShellResult(result))?
+            pending
+                .finish_shell_stream(message.id, |entry| {
+                    shell_backgrounded_result(
+                        backgrounded,
+                        &entry.stdout,
+                        &entry.stderr,
+                        &entry.context.terminals_folder,
+                    )
+                })
+                .await;
+            ClientExecEvent::Pending
         }
         Some(Event::Rejected(value)) => {
-            let result = pb::ShellResult {
-                result: Some(pb::shell_result::Result::Rejected(value.clone())),
-                ..Default::default()
-            };
-            complete(
-                message.id,
-                pending,
-                pb::exec_client_message::Message::ShellResult(result),
-            )
-            .await?
+            pending
+                .finish_shell_stream(message.id, |_| pb::ShellResult {
+                    result: Some(pb::shell_result::Result::Rejected(value.clone())),
+                    ..Default::default()
+                })
+                .await;
+            ClientExecEvent::Pending
         }
         Some(Event::PermissionDenied(value)) => {
-            let result = pb::ShellResult {
-                result: Some(pb::shell_result::Result::PermissionDenied(value.clone())),
-                ..Default::default()
-            };
-            complete(
-                message.id,
-                pending,
-                pb::exec_client_message::Message::ShellResult(result),
-            )
-            .await?
+            pending
+                .finish_shell_stream(message.id, |_| pb::ShellResult {
+                    result: Some(pb::shell_result::Result::PermissionDenied(value.clone())),
+                    ..Default::default()
+                })
+                .await;
+            ClientExecEvent::Pending
         }
         Some(Event::SandboxUnsupported(value)) => {
-            let result = pb::ShellResult {
-                result: Some(pb::shell_result::Result::SpawnError(pb::ShellSpawnError {
-                    command: value.command.clone(),
-                    working_directory: value.working_directory.clone(),
-                    error: value.reason.clone(),
-                })),
-                ..Default::default()
-            };
-            complete(
-                message.id,
-                pending,
-                pb::exec_client_message::Message::ShellResult(result),
-            )
-            .await?
+            pending
+                .finish_shell_stream(message.id, |_| pb::ShellResult {
+                    result: Some(pb::shell_result::Result::SpawnError(pb::ShellSpawnError {
+                        command: value.command.clone(),
+                        working_directory: value.working_directory.clone(),
+                        error: value.reason.clone(),
+                    })),
+                    ..Default::default()
+                })
+                .await;
+            ClientExecEvent::Pending
         }
         None => ClientExecEvent::Pending,
     };
@@ -157,9 +172,20 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
         pending.discard_exec(id).await;
         return Ok(ClientExecEvent::Pending);
     }
-    let Some(entry) = pending.take_exec(id).await else {
+    let Some(mut entry) = pending.take_exec(id).await else {
         return Ok(ClientExecEvent::Pending);
     };
+    if matches!(entry.stage, ExecStage::ShellDraining(_)) {
+        let ExecStage::ShellDraining(result) =
+            std::mem::replace(&mut entry.stage, ExecStage::Direct)
+        else {
+            unreachable!()
+        };
+        return completed(
+            entry,
+            pb::exec_client_message::Message::ShellResult(*result),
+        );
+    }
     let error = "Cursor Exec stream closed before returning a terminal result";
     if let ExecStage::Await(sender) = entry.stage {
         let _ = sender.send(Err(error.into()));
@@ -173,6 +199,7 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
 
     if entry.call.name.eq_ignore_ascii_case("Shell") || entry.call.name.eq_ignore_ascii_case("Bash")
     {
+        let contexts = entry.hook_additional_contexts.clone();
         let command = entry
             .call
             .arguments
@@ -187,17 +214,20 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
-        return Ok(ClientExecEvent::Completed(Box::new(result::from_exec(
-            entry,
-            &pb::exec_client_message::Message::ShellResult(pb::ShellResult {
-                result: Some(pb::shell_result::Result::SpawnError(pb::ShellSpawnError {
-                    command,
-                    working_directory,
-                    error: error.into(),
-                })),
-                ..Default::default()
-            }),
-        )?)));
+        return Ok(ClientExecEvent::Completed(Box::new(
+            result::from_exec(
+                entry,
+                &pb::exec_client_message::Message::ShellResult(pb::ShellResult {
+                    result: Some(pb::shell_result::Result::SpawnError(pb::ShellSpawnError {
+                        command,
+                        working_directory,
+                        error: error.into(),
+                    })),
+                    ..Default::default()
+                }),
+            )?
+            .with_hook_additional_contexts(contexts),
+        )));
     }
     let rendered = match &entry.stage {
         ExecStage::DynamicMcp(definition) => {
@@ -209,12 +239,14 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
         Ok(rendered) => rendered,
         Err(Error::Protocol(message)) => {
             return Ok(ClientExecEvent::Completed(Box::new(
-                compat::failure_with_message(&entry.call, message),
+                compat::failure_with_message(&entry.call, message)
+                    .with_hook_additional_contexts(entry.hook_additional_contexts.clone()),
             )));
         }
         Err(Error::Json(error)) => {
             return Ok(ClientExecEvent::Completed(Box::new(
-                compat::failure_with_message(&entry.call, error.to_string()),
+                compat::failure_with_message(&entry.call, error.to_string())
+                    .with_hook_additional_contexts(entry.hook_additional_contexts.clone()),
             )));
         }
         Err(error) => return Err(error),
@@ -226,7 +258,8 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
             error.into(),
             true,
             rendered,
-        )?,
+        )?
+        .with_hook_additional_contexts(entry.hook_additional_contexts),
     )))
 }
 
@@ -253,11 +286,10 @@ async fn advance_edit(
 ) -> Result<ClientExecEvent> {
     if let Some(plan) = &entry.context.plan {
         if let Err(error) = plan.validate(&edit::path(&entry.call)?) {
-            return Ok(ClientExecEvent::Completed(Box::new(result::edit_failure(
-                &entry.call,
-                entry.started_at_ms,
-                error,
-            )?)));
+            return Ok(ClientExecEvent::Completed(Box::new(
+                result::edit_failure(&entry.call, entry.started_at_ms, error)?
+                    .with_hook_additional_contexts(entry.hook_additional_contexts),
+            )));
         }
     }
     let read = match result {
@@ -266,18 +298,18 @@ async fn advance_edit(
         _ => {
             let message = format!("expected ReadResult for edit tool {}", entry.call.name);
             return Ok(ClientExecEvent::Completed(Box::new(
-                compat::failure_with_message(&entry.call, message),
+                compat::failure_with_message(&entry.call, message)
+                    .with_hook_additional_contexts(entry.hook_additional_contexts),
             )));
         }
     };
     let write = match edit::after_read(&entry.call, read) {
         Ok(write) => write,
         Err(error) => {
-            return Ok(ClientExecEvent::Completed(Box::new(result::edit_failure(
-                &entry.call,
-                entry.started_at_ms,
-                error,
-            )?)))
+            return Ok(ClientExecEvent::Completed(Box::new(
+                result::edit_failure(&entry.call, entry.started_at_ms, error)?
+                    .with_hook_additional_contexts(entry.hook_additional_contexts),
+            )))
         }
     };
     let id = registry
@@ -286,6 +318,7 @@ async fn advance_edit(
             &entry.context,
             write.clone(),
             entry.started_at_ms,
+            entry.hook_additional_contexts,
         )
         .await?;
     Ok(ClientExecEvent::Message(Box::new(edit_write_request(
@@ -294,14 +327,6 @@ async fn advance_edit(
         &write,
         entry.context.plan.is_some(),
     )?)))
-}
-
-async fn complete(
-    id: u32,
-    pending: &CursorToolRuntime,
-    result: pb::exec_client_message::Message,
-) -> Result<ClientExecEvent> {
-    completed(take(id, pending).await?, result)
 }
 
 async fn take(id: u32, pending: &CursorToolRuntime) -> Result<PendingExec> {
@@ -316,13 +341,16 @@ fn completed(
     result: pb::exec_client_message::Message,
 ) -> Result<ClientExecEvent> {
     let call = pending.call.clone();
+    let contexts = pending.hook_additional_contexts.clone();
     let completion = match result::from_exec(pending, &result) {
         Ok(completion) => completion,
         Err(Error::Protocol(message)) => compat::failure_with_message(&call, message),
         Err(Error::Json(error)) => compat::failure_with_message(&call, error.to_string()),
         Err(error) => return Err(error),
     };
-    Ok(ClientExecEvent::Completed(Box::new(completion)))
+    Ok(ClientExecEvent::Completed(Box::new(
+        completion.with_hook_additional_contexts(contexts),
+    )))
 }
 
 fn shell_exit_result(

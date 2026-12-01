@@ -659,7 +659,10 @@ async fn shell_uses_background_timeout_and_preserves_stream_identity() {
     )
     .await
     .unwrap();
-    let codec::ClientExecEvent::Completed(completion) = completion else {
+    assert!(matches!(completion, codec::ClientExecEvent::Pending));
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::stream_closed(id, &pending).await.unwrap()
+    else {
         panic!("expected background completion")
     };
     assert_eq!(

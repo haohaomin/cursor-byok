@@ -636,7 +636,7 @@ fn gate_generate_image(tool: &mut pb::GenerateImageToolCall) {
     }
 }
 
-fn truncate_text(tool_name: &str, content: &str, limit: usize) -> String {
+pub(super) fn truncate_text(tool_name: &str, content: &str, limit: usize) -> String {
     if content.len() <= limit {
         return content.to_string();
     }
