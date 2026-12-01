@@ -72,11 +72,14 @@
     },
     "pr_ci": {
       "sha256": "a4024b55239e08f75fc40c6e3e69b627aaa56138392c1d2774dc060bfa98c707"
+    },
+    "main_ci": {
+      "sha256": "f2f5097e8c05d8fb373dc9fee07fc00710fcc211c6cfa011cbde47782e273b3d"
     }
   },
   "delivery": {
     "branch": "codex/shell-approval-audit",
-    "status": "merged; main CI pending; no production behavior changed",
+    "status": "merged; main CI passed; published in v1.2.32; no production behavior changed",
     "pr": "https://github.com/haohaomin/cursor-byok/pull/86",
     "head": "2ea5888ce6503c191b7ff65d6ff811e6b49fcafd",
     "merge_commit": "22b813559f0f8eec1febee0937dfa690f9fb9478",
@@ -110,6 +113,16 @@
       }
     },
     "code_review": "Codex completed on exact head, no findings; Sourcery budget skipped",
-    "release_boundary": "not included in v1.2.31; test/docs changes only"
+    "release_boundary": "not included in v1.2.31; test/docs changes only",
+    "main_ci": 46464790792,
+    "main_ci_counts": {
+      "suites": 48,
+      "passed": 785,
+      "failed": 0,
+      "ignored": 31
+    },
+    "release": "v1.2.32",
+    "release_run": 46467081780,
+    "release_evidence": "../releases/2026-12-01-v1.2.32-evidence.json"
   }
 }

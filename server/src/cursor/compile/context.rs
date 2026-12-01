@@ -222,6 +222,7 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             neutralize_prompt_body(&env.terminals_folder),
             neutralize_prompt_body(today),
         ));
+        sections.push(super::agent_stores::compile(&env.mounted_agent_stores));
         if !env.agent_transcripts_folder.is_empty() {
             transcripts = Some(format!(
                 "<agent_transcripts>\nAgent transcripts (past chats) live in {}. They have names like <uuid>.jsonl, cite parent chat transcripts to the user as [<title for chat <=6 words>\n](<uuid excluding .jsonl>). Don't discuss the folder structure.\n</agent_transcripts>",
@@ -710,7 +711,7 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
     static STRUCTURAL_CLOSING_TAG: OnceLock<Regex> = OnceLock::new();
     let regex = STRUCTURAL_CLOSING_TAG.get_or_init(|| {
         let tags = concat!(
-            "agent_skill|agent_skills|agent_transcripts|approved_plan|attached_files|available_skills|",
+            "agent_skill|agent_skills|agent_store|agent_stores|agent_transcripts|approved_plan|attached_files|available_skills|",
             "code|command|commit_attribution_message|conversation_summary|current_file_contents|",
             "current_plan|custom_subagent|definition_path|delegation|delegation_examples|description|external_links|",
             "file|frontmatter|git_status|glob|globs|hooks_additional_context|input_schema|",

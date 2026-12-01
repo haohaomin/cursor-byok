@@ -51,4 +51,4 @@ cargo test --locked --config 'profile.dev.package.sqlx-macros.strip="none"' \
 
 状态与日志哈希见 [结构化证据](2026-12-01-pr293-shell-approval-evidence.json)。
 
-交付：[PR #86](https://github.com/haohaomin/cursor-byok/pull/86) 已合入 main（`22b8135`），head `2ea5888` 的分支/PR CI 全部通过，Codex 审查无发现，Sourcery 额度跳过。PR CI 的 Linux 工作区 785 passed / 31 ignored，三平台插件专项各 72 passed；这些是新增协议回归后的结果，不回写为此前 v1.2.31 的测试数量。主线 CI 待完成；此测试与文档提交不包含于 v1.2.31，也未修改应用运行行为。
+交付：[PR #86](https://github.com/haohaomin/cursor-byok/pull/86) 已合入 main（`22b8135`），head `2ea5888` 的分支/PR CI 全部通过，Codex 审查无发现，Sourcery 额度跳过。PR CI 的 Linux 工作区 785 passed / 31 ignored，三平台插件专项各 72 passed；这些是新增协议回归后的结果，不回写为此前 v1.2.31 的测试数量。主线 CI `46464790792` 全部通过（48 个 suite、785 passed / 31 ignored），已随 v1.2.32 发布并完成 20 项资产、7 份签名与三个更新清单核验。此测试与文档提交不包含于 v1.2.31，也未修改应用运行行为。
