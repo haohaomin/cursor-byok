@@ -823,3 +823,17 @@
 - 测试为合成客户端与 FakeProvider，真实 Cursor 审批未验收，#155 保持完成一半，未测试 20 分钟任务。正在开发的 Agent Store 上下文不包含在此包中。
 
 [测试记录](pull-requests/2026-12-01-pr293-shell-approval.md) · [结构化发布证据](releases/2026-12-01-v1.2.32-evidence.json)。
+
+
+<a id="v1233"></a>
+
+## v1.2.33：Agent Store 挂载上下文
+
+2026-12-01（UTC 发布日期见证据）。[PR #87](https://github.com/haohaomin/cursor-byok/pull/87) 修复 Cursor 已报告的 Agent Store 挂载信息在 BYOK 上下文编译中丢失的问题。路径、类别、别名和只读标记现在进入 append-only request-context；挂载变化、卸载、重启恢复和自动压缩都有回归覆盖。
+
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46559468742) 四项全部成功：1068 passed / 31 ignored / 0 failed。PR #87 的分支 CI、PR CI、Codex 审查也已通过。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46560883156) 全部成功；合并提交 `f5718e5`，发布提交 `f33f09e`，五个版本文件一致，沿用原 updater 公钥。
+- [Release v1.2.33](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.33) 为公开普通 Latest。20 项资产实际下载并核对大小/SHA-256，7 份 Minisign 签名和 3 个更新清单全部通过。未安装下载包。
+- 范围边界：实现只投影客户端已报告的挂载元数据；真实挂载、权限强制、冲突通知、动态/继承挂载和云端 SendToAgent 仍未完成。
+
+[Issue #244 记录](issues/2026-12-01-issue244-agent-stores.md) · [结构化发布证据](releases/2026-12-01-v1.2.33-evidence.json)。

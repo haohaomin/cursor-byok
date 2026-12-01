@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-01 Issue #244 Agent Store 挂载上下文
+
+当前客户端报告的挂载路径、类别、别名和只读属性原先被上下文编译丢弃；新增 request-context 投影及重启、前缀、卸载和自动压缩回归。PR #87 已合入（`f5718e5`），主线 CI 1068 passed / 31 ignored，随 v1.2.33 发布；真实挂载、权限/冲突执行和云端跨代理仍待实现。[记录](history/issues/2026-12-01-issue244-agent-stores.md)。
+
 ## 2026-12-01 上游 PR #293 审批等待
 
 当前 Rust 链路未复现旧 Go 审批计时问题，不采用原补丁。新增六项协议回归通过，相关工具/transport 共 55 项通过，PR #86 已合入，最终分支/PR CI 与 Codex 审查通过（工作区 785 passed / 31 ignored）；主线 CI 和 v1.2.32 发布资产核验通过；等待不提前完成，拒绝、取消及明确断流只处理一次。API head 与实际 PR Git ref 不一致，审查绑定可取得的 `e3f26f8`；真实 Cursor 审批未验收，#155 仍为完成一半。[证据与边界](history/pull-requests/2026-12-01-pr293-shell-approval.md)。

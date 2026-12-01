@@ -1,6 +1,6 @@
 # Issue #244：Agent Store 挂载上下文
 
-2026-12-01。已复现并修复“客户端提交了挂载路径和只读属性，但模型上下文缺失”的独立缺口。本地验证通过，待 PR CI、合入与发布；#244 保持部分完成。
+2026-12-01。已复现并修复“客户端提交了挂载路径和只读属性，但模型上下文缺失”的独立缺口。本地验证、PR CI、合入与发布均已完成；#244 保持部分完成。
 
 ## 触发、基线与实际结果
 
@@ -39,7 +39,7 @@ server/tests/
 - 5 项编译/检查点专项、2 项真实 transport + SQLite + FakeProvider 集成，共 7 项通过。
 - 集成覆盖传统 request_context 和动态 context parts；每一轮重建 TransportRegistry，从数据库和检查点恢复；相同挂载不重复，权限变化、还原与卸载只追加新消息，历史前缀、系统提示词和工具目录保持稳定。
 - 自动压缩后只保留最新挂载上下文，旧挂载信息不再作为当前 request-context 出现。
-- macOS 全工作区：51 个 suite、794 passed / 31 ignored / 0 failed。workspace/all-targets Clippy `-D warnings`、全仓格式与差异检查通过。
+- 本地 macOS 全工作区：51 个 suite、794 passed / 31 ignored / 0 failed；workspace/all-targets Clippy `-D warnings`、全仓格式与差异检查通过。PR #87 跨平台 CI 通过，主线 CI `46559468742` 为 1068 passed / 31 ignored / 0 failed；已随 v1.2.33 发布并完成资产核验。
 
 ## 原生证据与边界
 
@@ -54,3 +54,5 @@ Cursor 3.31.15 local-agent-runtime 中 `zue` 把已挂载 store 的路径、类�
 未操作正式 Cursor 安装、代理、凭据或数据库，未运行 20 分钟任务，未把 FakeProvider 当成真实供应商或 UI 验收。
 
 [结构化证据](2026-12-01-issue244-agent-stores-evidence.json)。
+
+交付：[PR #87](https://github.com/haohaomin/cursor-byok/pull/87)（合并提交 `f5718e5`）；[v1.2.33 发布记录](../releases.md#v1233)。

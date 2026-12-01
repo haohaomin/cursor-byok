@@ -5,6 +5,8 @@
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
 - [2026-12-01 · Issue #244：Agent Store 挂载上下文](issues/2026-12-01-issue244-agent-stores.md)
+- [2026-12-01 · v1.2.33 发布与资产核验](releases.md#v1233)
+- [2026-12-01 · Issue #244：Agent Store 挂载上下文](issues/2026-12-01-issue244-agent-stores.md)
 - [2026-12-01 · PR #293：Shell 审批等待与完成边界](pull-requests/2026-12-01-pr293-shell-approval.md)
 - [2026-11-30 · PR #437：账号边界审查与模型目录修复](pull-requests/2026-11-30-pr437-account-regressions.md)
 - [2026-11-30 · PR #360：设备授权轮询边界](pull-requests/2026-11-30-pr360-oauth-boundaries.md)

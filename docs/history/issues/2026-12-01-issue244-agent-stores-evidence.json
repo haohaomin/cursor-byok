@@ -2,8 +2,8 @@
   "date": "2026-12-01",
   "issue": "https://github.com/leookun/cursor-byok/issues/244",
   "upstream_state": "open",
-  "baseline": "8a63edfdc54e42a52616fb53b9f4b25e7d30e584",
-  "status": "fixed; local validation passed; pending PR CI/merge/release; issue remains partial",
+  "baseline": "8a63edf",
+  "status": "fixed; merged in PR #87; published in v1.2.33; issue remains partial",
   "scope": "client-reported mounted agent stores in append-only request context",
   "native": {
     "cursor_version": "3.31.15",
@@ -86,7 +86,21 @@
     },
     "clippy": {
       "sha256": "c83a2e2ce9ac0b2d74187274e2632fd5841bbb5672a68e82bd5202cb20066d92"
+    },
+    "main_ci": {
+      "sha256": "7584fe3d41f78dba209d923c589c418c8a80956911f2767fa6be860562216606"
     }
   },
-  "format": "cargo fmt --all -- --check passed"
+  "format": "cargo fmt --all -- --check passed",
+  "merge_commit": "f5718e5173d74e56f87cb928d7a703b2241c887d",
+  "workspace_main_ci": {
+    "suites": 59,
+    "passed": 1068,
+    "failed": 0,
+    "ignored": 31
+  },
+  "main_ci": 46559468742,
+  "release": "v1.2.33",
+  "release_run": 46560883156,
+  "release_evidence": "../../releases/2026-12-01-v1.2.33-evidence.json"
 }
