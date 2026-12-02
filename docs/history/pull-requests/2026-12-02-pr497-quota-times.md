@@ -37,7 +37,7 @@ apps/desktop/src/features/plugins/
 
 ## 合并与发布进度
 
-[PR #91](https://github.com/haohaomin/cursor-byok/pull/91) 已合入 main，最终 head `fd4e1e6039e2a782c50a2310db418c1aeade3376`，合并提交 `daa5edf71ce09178eb9178b95d2ffcc6849ec0b7`。最终分支 CI `46838914050` 与 PR CI `46838988142` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，资产下载核验进行中。
+[PR #91](https://github.com/haohaomin/cursor-byok/pull/91) 已合入 main，最终 head `fd4e1e6039e2a782c50a2310db418c1aeade3376`，合并提交 `daa5edf71ce09178eb9178b95d2ffcc6849ec0b7`。最终分支 CI `46838914050` 与 PR CI `46838988142` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，20 项资产、7 份签名和 3 个更新清单核验通过。
 
 合并后统一主线 Linux 日志：49 个工作区 suite，812 passed / 0 failed / 33 ignored；随后启用 Deno 的插件组为 82 passed / 0 failed / 0 ignored，属于重复覆盖，不与工作区计数相加。
 

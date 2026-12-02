@@ -52,7 +52,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 270,
+          "line": 274,
           "column": 39
         }
       ]
@@ -67,7 +67,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 378,
+          "line": 384,
           "column": 16
         }
       ]
@@ -358,12 +358,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 270,
+          "line": 274,
           "column": 93
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 332,
+          "line": 336,
           "column": 72
         }
       ]
@@ -892,7 +892,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 132,
+          "line": 133,
           "column": 15
         }
       ]
@@ -1005,7 +1005,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 463,
+          "line": 470,
           "column": 14
         }
       ]
@@ -1162,7 +1162,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 437,
+          "line": 444,
           "column": 50
         }
       ]
@@ -1377,7 +1377,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 140,
+          "line": 141,
           "column": 73
         }
       ]
@@ -1634,7 +1634,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 414,
+          "line": 421,
           "column": 68
         }
       ]
@@ -1646,7 +1646,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 485,
+          "line": 492,
           "column": 28
         }
       ]
@@ -1658,7 +1658,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 499,
+          "line": 506,
           "column": 81
         }
       ]
@@ -1682,12 +1682,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 360,
+          "line": 365,
           "column": 32
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 360,
+          "line": 365,
           "column": 56
         }
       ]
@@ -1716,7 +1716,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 144,
+          "line": 145,
           "column": 64
         }
       ]
@@ -1928,7 +1928,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 311,
+          "line": 315,
           "column": 106
         },
         {
@@ -2090,7 +2090,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 434,
+          "line": 441,
           "column": 82
         }
       ]
@@ -2284,7 +2284,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 140,
+          "line": 141,
           "column": 92
         }
       ]
@@ -2516,12 +2516,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 482,
+          "line": 489,
           "column": 30
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 501,
+          "line": 508,
           "column": 42
         }
       ]
@@ -2873,7 +2873,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 465,
+          "line": 472,
           "column": 21
         }
       ]
@@ -3047,7 +3047,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 276,
+          "line": 280,
           "column": 102
         }
       ]
@@ -3194,7 +3194,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 135,
+          "line": 136,
           "column": 30
         }
       ]
@@ -3213,7 +3213,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 304,
+          "line": 308,
           "column": 12
         }
       ]
@@ -3492,7 +3492,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 411,
+          "line": 418,
           "column": 65
         }
       ]
@@ -3508,6 +3508,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 142,
           "column": 46
+        }
+      ]
+    },
+    "71659de804df039d": {
+      "source": "正在刷新…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 420,
+          "column": 120
         }
       ]
     },
@@ -3535,12 +3547,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 258,
+          "line": 280,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 265,
+          "line": 287,
           "column": 25
         }
       ]
@@ -3754,7 +3766,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 402,
+          "line": 409,
           "column": 13
         }
       ]
@@ -3950,7 +3962,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 278,
+          "line": 282,
           "column": 33
         }
       ]
@@ -4025,7 +4037,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 379,
+          "line": 385,
           "column": 110
         },
         {
@@ -4126,7 +4138,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 135,
+          "line": 136,
           "column": 19
         }
       ]
@@ -4298,7 +4310,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 278,
+          "line": 282,
           "column": 20
         }
       ]
@@ -4344,7 +4356,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 484,
+          "line": 491,
           "column": 25
         }
       ]
@@ -4418,7 +4430,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 430,
+          "line": 437,
           "column": 111
         }
       ]
@@ -4442,7 +4454,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 142,
+          "line": 143,
           "column": 147
         }
       ]
@@ -4591,7 +4603,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 93,
+          "line": 94,
           "column": 22
         }
       ]
@@ -5007,7 +5019,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 409,
+          "line": 416,
           "column": 32
         }
       ]
@@ -5065,7 +5077,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 312,
+          "line": 316,
           "column": 107
         },
         {
@@ -5176,8 +5188,8 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 413,
-          "column": 84
+          "line": 420,
+          "column": 133
         },
         {
           "file": "shell/AppLayout.tsx",
@@ -5200,7 +5212,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 446,
+          "line": 453,
           "column": 84
         }
       ]
@@ -5535,7 +5547,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 496,
+          "line": 503,
           "column": 81
         }
       ]
@@ -5758,7 +5770,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 374,
+          "line": 380,
           "column": 66
         }
       ]
@@ -5823,7 +5835,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 377,
+          "line": 383,
           "column": 102
         },
         {
@@ -5881,7 +5893,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 316,
+          "line": 320,
           "column": 37
         }
       ]
@@ -6139,7 +6151,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 272,
+          "line": 276,
           "column": 32
         }
       ]
@@ -6225,7 +6237,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 326,
+          "line": 330,
           "column": 22
         }
       ]
@@ -6367,7 +6379,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 473,
+          "line": 480,
           "column": 11
         }
       ]
@@ -6490,7 +6502,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 36,
+          "line": 37,
           "column": 71
         }
       ]
@@ -6564,7 +6576,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 140,
+          "line": 141,
           "column": 34
         }
       ]
@@ -6576,7 +6588,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 101,
+          "line": 102,
           "column": 36
         }
       ]
@@ -6740,7 +6752,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 272,
+          "line": 276,
           "column": 43
         }
       ]
@@ -6846,7 +6858,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 439,
+          "line": 446,
           "column": 100
         }
       ]
@@ -7067,7 +7079,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 445,
+          "line": 452,
           "column": 84
         }
       ]
@@ -7161,7 +7173,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 316,
+          "line": 320,
           "column": 69
         }
       ]
@@ -7343,7 +7355,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 308,
+          "line": 312,
           "column": 18
         }
       ]

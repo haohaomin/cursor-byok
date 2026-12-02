@@ -877,3 +877,16 @@
 - 范围边界：这是 Issue #244 的通知交付部分；真实 Cursor Hook、Agent Store 冲突生成、挂载权限、跨代理编排和 UI 仍未验收。Issue #155 保持完成一半，未运行 20 分钟任务。
 
 [实现与边界](issues/2026-12-01-issue244-hook-context.md) · [结构化发布证据](releases/2026-12-02-v1.2.34-evidence.json)。
+
+
+<a id="v1237"></a>
+
+## v1.2.37：插件刷新、时间展示与取消保护
+
+- [Release v1.2.37](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.37) 已公开发布；核验时为普通 Latest，发布提交 `1f4f9259`，来源提交 `0cf2c392`。
+- 包含 #91 额度/冷却时间、#92 清理与重置保护、#93 快照顺序、#94 读取取消锁，以及 #95 重置后的迟到错误保护。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46891858523) 与 [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46894448991) 全部成功。主线 815 项工作区测试、单独运行的 85 项宿主插件测试通过；两组有重叠，不累加。
+- 20 项资产通过 GitHub HTTPS 在 Windows 临时目录下载，核对大小/SHA-256 后经 SFTP 传回本机；本机再次验证大小、GitHub 摘要、7 份 Minisign 签名和三个更新清单，全部通过。
+- 五个版本文件一致，公钥及更新源不变，未安装下载包。#96 重置卡消费补修不在此版本；真实账号和原生 Cursor 验收边界不变。
+
+[结构化发布证据](releases/2026-12-02-v1.2.37-evidence.json)

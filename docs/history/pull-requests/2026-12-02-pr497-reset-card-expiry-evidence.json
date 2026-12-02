@@ -72,6 +72,10 @@
     {
       "path": "/private/tmp/pr497-card-expiry-reviewed-clippy.log",
       "sha256": "cb550a66e2225c5e11e934aa98ced9a1eb5d424a76e72091e02b29c2323adea3"
+    },
+    {
+      "path": "/private/tmp/pr96-final-linux.log",
+      "sha256": "461573a9f709b06a3e768bdb7b56ec69a74df2520ca09d42a8b9578e68117f92"
     }
   ],
   "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/96",
@@ -85,5 +89,28 @@
     "malformed_expiry": "present unparseable/null/unrepresentable expiry rejected",
     "global_clock": "no Date.now replacement remains in card tests",
     "refresh_data": "distinct non-default cards and quota checked with deep equality"
+  },
+  "integration": {
+    "head": "37115348df954097fd0bbdb90719d04b5f23317f",
+    "merge": "6dc41d59b482fbdd475debb37cef42818ed081d5",
+    "branch_ci": {
+      "id": 46908330754,
+      "conclusion": "success"
+    },
+    "pr_ci": {
+      "id": 46908345767,
+      "conclusion": "success"
+    },
+    "workspace": {
+      "suites": 49,
+      "passed": 815,
+      "failed": 0,
+      "ignored": 33
+    },
+    "main_ci": {
+      "id": 46911017406,
+      "status": "rerunning macOS only after no hosted runner was acquired; other jobs passed"
+    },
+    "release": "pending main CI"
   }
 }

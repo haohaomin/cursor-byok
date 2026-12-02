@@ -21,6 +21,7 @@ import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
 import { ResourceTime } from "./ResourceTime";
+import { resourceKey, useResourceRefresh } from "./useResourceRefresh";
 import styles from "./PluginResourcePanels.module.scss";
 
 const PAGE_SIZE = 10;
@@ -148,6 +149,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
 
 export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
   const [modelProviderId, setModelProviderId] = useState<string | null>(null);
   const [resourceAction, setResourceAction] = useState<{
@@ -218,17 +220,19 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       key={resource.type}
       resource={resource}
       busy={busy !== null}
+      refreshing={automaticRefresh.pending}
       onAction={(item, action) => openResourceAction(resource, item, action)}
       onEnabledChange={(item, enabled) => void run(`enabled:${item.id}`, async () => {
         await api.setPluginResourceEnabled(plugin.id, resource.type, item.id, enabled);
       })}
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
-        await api.refreshPluginResource(plugin.id, resource.type, item.id);
+        await automaticRefresh.refresh(resource.type, item.id);
       })}
       onDelete={(item) => void run(`delete:${item.id}`, async () => {
         await api.deletePluginResource(plugin.id, resource.type, item.id);
       })}
     />)}
+    {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
     {error && <span className={styles.error} role="alert">{error}</span>}
     {modelProvider && <ModelManagementModal
       provider={modelProvider}
@@ -334,9 +338,10 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   </Modal>;
 }
 
-function ResourceList({ resource, busy, onAction, onEnabledChange, onRefresh, onDelete }: {
+function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
   busy: boolean;
+  refreshing: string | null;
   onAction: (item: PluginResourceView, action: PluginResourceAction) => void;
   onEnabledChange: (item: PluginResourceView, enabled: boolean) => void;
   onRefresh: (item: PluginResourceView) => void;
@@ -365,7 +370,8 @@ function ResourceList({ resource, busy, onAction, onEnabledChange, onRefresh, on
           item={item}
           actions={resource.actions.filter((action) => action.target === "resource")}
           canRefresh={resource.canRefresh}
-          disabled={busy}
+          disabled={busy || refreshing === resourceKey(resource.type, item.id)}
+          refreshing={refreshing === resourceKey(resource.type, item.id)}
           onEnabledChange={(enabled) => onEnabledChange(item, enabled)}
           onAction={(action) => onAction(item, action)}
           onRefresh={() => onRefresh(item)}
@@ -382,11 +388,12 @@ function ResourceList({ resource, busy, onAction, onEnabledChange, onRefresh, on
   </FormField>;
 }
 
-function ResourceRow({ item, actions, canRefresh, disabled, onAction, onEnabledChange, onRefresh, onDelete }: {
+function ResourceRow({ item, actions, canRefresh, disabled, refreshing, onAction, onEnabledChange, onRefresh, onDelete }: {
   item: PluginResourceView;
   actions: PluginResourceAction[];
   canRefresh: boolean;
   disabled: boolean;
+  refreshing: boolean;
   onAction: (action: PluginResourceAction) => void;
   onEnabledChange: (enabled: boolean) => void;
   onRefresh: () => void;
@@ -410,7 +417,7 @@ function ResourceRow({ item, actions, canRefresh, disabled, onAction, onEnabledC
       {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
       {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={() => onAction(action)}>{pluginText(action.displayName, locale)}</Button>)}
-      {canRefresh && <Button size="small" disabled={disabled} onClick={onRefresh}>{t("刷新")}</Button>}
+      {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
       <Button size="small" disabled={disabled} onClick={onDelete}>{t("删除")}</Button>
     </div>
   </Card>;

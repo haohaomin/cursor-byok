@@ -41,7 +41,7 @@ server/src/plugin/
 
 ## 合并与发布进度
 
-[PR #92](https://github.com/haohaomin/cursor-byok/pull/92) 已合入 main，最终 head `16e6ada5d773237c04fa8730d2a6312b19f21074`，合并提交 `2bb2aedb82fb001c3f12645074b44981ff74a528`。最终分支 CI `46842050933` 与 PR CI `46842058902` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，资产下载核验进行中。
+[PR #92](https://github.com/haohaomin/cursor-byok/pull/92) 已合入 main，最终 head `16e6ada5d773237c04fa8730d2a6312b19f21074`，合并提交 `2bb2aedb82fb001c3f12645074b44981ff74a528`。最终分支 CI `46842050933` 与 PR CI `46842058902` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，20 项资产、7 份签名和 3 个更新清单核验通过。
 
 PR CI 首次 macOS 因 hosted runner 容量不足未获得执行机会，重跑已通过；合并时同一 head 的分支 macOS 已通过。旧 main CI `46845073021` 被后续合并取代，不作为当前主线的成功证据。
 
