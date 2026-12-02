@@ -95,7 +95,7 @@ impl ResourceRecord {
     }
 }
 
-fn state_json(state: &ResourceState) -> serde_json::Value {
+pub(super) fn state_json(state: &ResourceState) -> serde_json::Value {
     match state {
         ResourceState::Ready => serde_json::json!({ "status": "ready" }),
         ResourceState::Cooling {
