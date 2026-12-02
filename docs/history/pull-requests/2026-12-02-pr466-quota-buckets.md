@@ -52,7 +52,7 @@ server/src/plugin/
 - 工作区 all-targets Clippy、cargo fmt 与 diff 检查通过。
 - 本地未重复全工作区测试；提交后的完整跨平台 CI 单独记录，不沿用上一任务计数。
 
-实现提交 `e394fd3` 已推送并创建 [本 fork PR #89](https://github.com/haohaomin/cursor-byok/pull/89)，审查补修待最终 CI。尚未合入或发布。
+[本 fork PR #89](https://github.com/haohaomin/cursor-byok/pull/89) 最终 head `f6e9374eaba84c825ccdb63bd71be2848c9d455a` 的分支/PR 跨平台 CI 全部通过，审查意见逐项补修或提供反证后解决。已合入 main（`c8891e07a428911d6c3f2648fb881f535efd2d82`）；主线 CI 通过并自动发布 v1.2.35（`d35028bdf6e6f0276c2b7ec2de4d48f8e56f90c3`）。
 
 ## PR #89 审查补修
 
@@ -61,6 +61,14 @@ server/src/plugin/
 [TokenTracker #1210](https://github.com/xiufengsun/TokenTracker/issues/1210) 的第一手响应对照报告 daily 端点缺少 Gemini 窗口，production 返回更多窗口，但也可能给出不准确的 100%。据此添加部分摘要查询与保守合并，不从模型额度猜测 5 小时/每周值，仍不承诺实时数值与官方 IDE 一致。[agy-powerline 的配置说明](https://agy-powerline.com/docs/configuration/) 记录了 disabled 窗口的展示处理，据此加入明确不可用状态。两者都是第三方实现/报告，不能代替 Google 官方协议或本 fork 真实账号验收。
 
 “取消后网络仍挂起”的审查意见经代码与测试复核：SDK 使用 invocation ID，宿主 `worker.rs` 为 HTTP 发送和响应体读取绑定 CancellationToken；无需向不支持 signal 字段的 SDK 请求体添加参数。新增本地 TCP 服务故意不完成 TLS，取消后真实 HostContext.fetch 返回 Cancelled 且对端连接关闭；没有修改生产信任策略或访问外网。另行修复了插件登录/导入捕获取消后仍返回草稿的逻辑。
+
+## 交付与发布核验
+
+- 最终 PR CI 和主线 Linux 工作区各为 49 个 suite、805 passed / 0 failed / 33 ignored；宿主插件测试在 Linux/macOS/Windows 各 75 项通过，独立组不与工作区重复累计。
+- Codex 首版两条发现经回归补修并标记解决；Sourcery 四条意见复查均标记解决。未发送公开评论或触发评论，不把首版审查冒充最终 head 的新 Codex 审查。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46815409277) 与 [发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46816800060) 均成功。
+- [v1.2.35](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.35) 为普通公开 Latest，中文修复说明已更新。20 个资产实际下载并核对大小/SHA-256，7 份 Minisign 签名、三个更新清单的版本/平台/URL/签名与校验和均通过；公钥未改变。
+- [结构化发布证据](../releases/2026-12-02-v1.2.35-evidence.json)。本轮未安装到正式 Cursor/BYOK 环境。
 
 ## 未验收边界
 

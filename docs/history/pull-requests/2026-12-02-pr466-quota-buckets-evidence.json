@@ -94,5 +94,26 @@
   "release_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46816800060",
   "assets_verified": 20,
   "signatures_verified": 7,
-  "manifests_verified": 3
+  "manifests_verified": 3,
+  "final_head": "f6e9374eaba84c825ccdb63bd71be2848c9d455a",
+  "branch_ci_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46813736128",
+  "pr_ci_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46813742404",
+  "ci_workspace": {
+    "suites": 49,
+    "passed": 805,
+    "failed": 0,
+    "ignored": 33
+  },
+  "ci_plugin_lifecycle": {
+    "linux": 75,
+    "macos": 75,
+    "windows": 75
+  },
+  "release_evidence": "../releases/2026-12-02-v1.2.35-evidence.json",
+  "review_status": {
+    "first_head_codex_findings": 2,
+    "sourcery_findings": 4,
+    "unresolved_threads": 0,
+    "final_head_new_codex_review": false
+  }
 }

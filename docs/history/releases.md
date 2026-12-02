@@ -851,7 +851,7 @@
 - 自动发布运行：[CI](https://github.com/haohaomin/cursor-byok/actions/runs/46815409277)，[Release](https://github.com/haohaomin/cursor-byok/actions/runs/46816800060)。四平台 20 个资产已下载并核对 SHA-256，7 个签名和 `latest.json`、`portable-latest.json`、`update.json` 全部通过。
 - 额度响应为合成 fixture；未做真实 Google OAuth 账号或桌面 UI 验收，不宣称实时值已与官方 IDE 一致。
 
-[实现与边界](pull-requests/2026-12-02-pr466-quota-buckets.md) · [结构化证据](pull-requests/2026-12-02-pr466-quota-buckets-evidence.json)
+[实现与边界](pull-requests/2026-12-02-pr466-quota-buckets.md) · [结构化发布证据](releases/2026-12-02-v1.2.35-evidence.json)
 
 <a id="v1234"></a>
 

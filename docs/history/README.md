@@ -7,6 +7,7 @@
 - [2026-12-02 · PR #466：Google 额度窗口与冷却保护](pull-requests/2026-12-02-pr466-quota-buckets.md)
 - [2026-12-02 · PR #378：当前主线覆盖范围复核](pull-requests/2026-12-02-pr378-current-audit.md)
 - [2026-12-01 · Issue #244：Hook 附加上下文交付](issues/2026-12-01-issue244-hook-context.md)
+- [2026-12-02 · v1.2.35 发布与资产核验](releases.md#v1235)
 - [2026-12-02 · v1.2.34 发布与资产核验](releases.md#v1234)
 - [2026-12-01 · v1.2.33 发布与资产核验](releases.md#v1233)
 - [2026-12-01 · Issue #244：Agent Store 挂载上下文](issues/2026-12-01-issue244-agent-stores.md)
