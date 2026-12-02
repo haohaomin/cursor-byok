@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-02",
+  "baseline": "e65feb733919ba7988804439c9fa71fd9efa586c",
+  "related_fork_pr": 93,
+  "related_upstream_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "baseline_regression": {
+    "passed": 16,
+    "failed": 3,
+    "observed": "late runtime errors published after successful plugin reset"
+  },
+  "fixed_store_tests": {
+    "passed": 19,
+    "failed": 0
+  },
+  "frontend_check": "passed: real state module tests, both TypeScript checks, production build",
+  "desktop_debug_no_bundle_build": "passed on macOS",
+  "real_accounts_validated": false,
+  "native_cursor_ui_validated": false,
+  "production_data_modified": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-runtime-errors-baseline.log",
+      "sha256": "a25e6cf81a47db9d5b4e2ebe4f182282d9dc810523de6d94d51ad7d116efc923"
+    },
+    {
+      "path": "/private/tmp/pr497-runtime-errors-check.log",
+      "sha256": "2738d8ac9c751f40593f5aa3ea1e611af6ac59e3ae0eec6c2b92e3e2b635b0c5"
+    },
+    {
+      "path": "/private/tmp/pr497-runtime-errors-desktop.log",
+      "sha256": "463c01f581d2f62c404334ab2fbd0e196138136e15bfb97d08974f1d57aa7520"
+    }
+  ]
+}

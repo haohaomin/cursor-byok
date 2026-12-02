@@ -170,7 +170,9 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },
@@ -187,7 +189,9 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },
@@ -199,7 +203,9 @@ export const appStore = {
       update({ pluginRuntime });
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },
