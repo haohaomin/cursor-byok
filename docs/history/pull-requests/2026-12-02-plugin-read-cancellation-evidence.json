@@ -32,6 +32,13 @@
     {
       "path": "/private/tmp/pr497-read-clippy.log",
       "sha256": "7206fbfa7e89a26bc2d118d660c8ef48092a62a21d000336950c81754d69f3f9"
+    },
+    {
+      "path": "/private/tmp/pr497-read-integrated-frontend.log",
+      "sha256": "f4a9195ba98fab82cfceede08a0456883ea57daf76b326f03f12be98b522c5df"
     }
-  ]
+  ],
+  "integrated_main": "e65feb733919ba7988804439c9fa71fd9efa586c",
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/94",
+  "integrated_frontend_check": "13 store tests, type checks and production build passed"
 }
