@@ -6,7 +6,7 @@
 
 ## 2026-12-02 上游 PR #466 额度窗口
 
-在当前 API 2 独立实现 5 小时/每周窗口，保留零值、未知窗口及重置时间；刷新错误不覆盖额度，额度刷新和令牌轮换不提前解除推理冷却。48 项 Google、74 项宿主插件、类型和 Clippy 检查通过。分支待合入发布，真实 Google 账号和 UI 未验收。[实现与证据](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
+在当前 API 2 独立实现 5 小时/每周窗口，保留零值、未知窗口及重置时间；刷新错误不覆盖额度，额度刷新和令牌轮换不提前解除推理冷却。53 项 Google、75 项宿主插件、类型和 Clippy 检查通过。PR #89 已提交，审查补齐部分窗口、禁用状态和登录/导入取消；待最终 CI 与合入发布，真实 Google 账号和 UI 未验收。[实现与证据](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
 
 ## 2026-12-02 上游 PR #378：采用范围收尾
 
@@ -271,7 +271,7 @@
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | ✅ 已完成：Anthropic 拒绝不执行工具、不重试 | A（已完成，v1.0.5） | 原 PR 1；+78/-15；完整修复 7 个生产文件 | 原 PR 4✓；本地 270 测试✓ | 修复 `89d90c6`，已合入 main（分支末端 `6402ef7`） | 明确拒绝类型贯穿运行层和 Cursor 协议；请求 1 次、执行消息 0 条、客户端不可重试。详见 [修复记录](history/pull-requests/2026-09-30-pr423-fix-result.md)。 |
 | [#421](https://github.com/leookun/cursor-byok/pull/421) | ✅ 已完成：Responses 按输出项补全文本 | A（已完成，v1.0.6） | 原 PR 1；+79/-0 | 原 PR 4✓；组合 287 测试✓；CI 全✓ | 已合入个人 fork main（`e08cab5`） | 原 PR 的 3 个失败场景已补齐；真实 UI 验证通过，Skipped 独立修复一并发布。详见 [发布记录](history/releases.md#v106)。 |
 | [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | D（原服务不采用；UI 独立修复） | 12；+1211/-121 | 未见 | 历史无文本冲突；当前 API 1 不兼容 | 2026-11-30：官方明确限制免费层第三方访问；普通请求返回 429，原 15 项通过但新增三个工具/请求标识契约用例失败。不采用免费服务与客户端伪装；通用界面由本 fork PR #80 合入并随 v1.2.26 发布核验，[审查与验证](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。 |
-| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。2026-12-02 配额桶独立实现，48 项 Google 和 74 项宿主插件测试通过。**下一步：**合入发布及真实账号验收。[额度窗口记录](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
+| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。2026-12-02 配额桶独立实现，53 项 Google 和 75 项宿主插件测试通过。**下一步：**合入发布及真实账号验收。[额度窗口记录](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
 | [#420](https://github.com/leookun/cursor-byok/pull/420) | MCP schema 整数约束规范化 | B（本地已合入） | 原 PR：1；+182/-31 | 本轮服务端 387 测试及 Clippy 通过 | 已合入并推送 main（`e2f17e0`） | 已补齐原补丁的大整数精度缺陷；合并保留空 schema、properties 和 required 修复，新增组合回归。v1.1.0 已包含该合入，未新增真实 UI 验证；上游仍 OPEN、仓库已归档。见 [合并记录](history/pull-requests/2026-10-19-branch-integration.md)。 |

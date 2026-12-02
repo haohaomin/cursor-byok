@@ -28,12 +28,12 @@
   "tests": [
     {
       "scope": "Google Deno suite",
-      "passed": 48,
+      "passed": 53,
       "failed": 0
     },
     {
       "scope": "host plugin suite including ignored Deno Worker tests",
-      "passed": 74,
+      "passed": 75,
       "failed": 0,
       "ignored": 0
     }
@@ -53,16 +53,38 @@
     },
     {
       "path": "/private/tmp/pr466-buckets-deno.log",
-      "sha256": "e1fdbb27a20e0d61c88f780b24f45204cbdecd969b69d6813c9d00cd4c223b4e"
+      "sha256": "adaad3d45c4f2429e7e4de0b3675cfbf50bf0584e970fc98c8d21f9f0e954039"
     },
     {
       "path": "/private/tmp/pr466-buckets-host.log",
-      "sha256": "9701d1d289d4bf688d65d702085bb049bd4e7b10c5b93608e650576e7fa0aafb"
+      "sha256": "12f48867e8ba135d613442bdeba0ee72273d0f3f06bf30e2f8e3d0790c439e19"
+    },
+    {
+      "path": "/private/tmp/pr89-review-baseline.log",
+      "sha256": "9eb05c56c9cb081a1f498776bc2a1af24f25331e2b1f6f398464cb1a95e2378a"
     }
   ],
   "real_google_account_validated": false,
   "real_desktop_ui_validated": false,
   "live_google_endpoint_contract_validated": false,
   "merged": false,
-  "released": false
+  "released": false,
+  "review_baseline": {
+    "commit": "e394fd3ca621f945607bb1afb52cd117acceee4d",
+    "passed": 11,
+    "failed": 5
+  },
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/89",
+  "review_evidence_sources": [
+    "https://github.com/xiufengsun/TokenTracker/issues/1210",
+    "https://agy-powerline.com/docs/configuration/"
+  ],
+  "review_decisions": {
+    "4764801766": "fixed abort propagation in OAuth and import",
+    "4764801772": "host already binds request cancellation; added real pending TCP connection regression",
+    "4764801776": "initial quota missing has localized refresh hint",
+    "4764801781": "assert full map, including nonzero quota",
+    "4764809521": "probe partial summaries and merge conservative values",
+    "4764809535": "preserve disabled flag and present unavailable effective quota"
+  }
 }

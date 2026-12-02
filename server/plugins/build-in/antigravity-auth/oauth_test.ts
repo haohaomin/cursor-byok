@@ -81,3 +81,23 @@ Deno.test("authorization completion exchanges the code with the Core PKCE verifi
     "the account email must be the resource key",
   );
 });
+
+Deno.test("authorization cancellation during quota lookup returns no account", async () => {
+  const controller = new AbortController();
+  const ctx = context([]);
+  ctx.signal = controller.signal;
+  const fetch = ctx.network.fetch;
+  ctx.network.fetch = async (url, init) => {
+    const result = await fetch(url, init);
+    if (url.endsWith(":loadCodeAssist")) controller.abort();
+    return result;
+  };
+  let error: unknown;
+  try {
+    await antigravityAuthorizationCodeOAuth.complete(
+      { createdAtMs: Date.now() },
+      { code: "code", codeVerifier: "verifier", redirectUri: "http://127.0.0.1/callback" }, ctx,
+    );
+  } catch (caught) { error = caught; }
+  assert(error instanceof DOMException && error.name === "AbortError", "cancelled login returns no drafts");
+});

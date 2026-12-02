@@ -100,3 +100,58 @@ async fn cached_client_does_not_bypass_each_requests_host_permissions() {
         );
     }
 }
+
+#[tokio::test]
+async fn invocation_cancellation_aborts_a_pending_host_network_request() {
+    let (_directory, mut host) = host().await;
+    host.network_hosts = Arc::new(HashSet::from(["127.0.0.1".into()]));
+    let cancellation = CancellationToken::new();
+    host.invocations.lock().await.insert(
+        "pending".into(),
+        Arc::new(InvocationState {
+            cancellation: cancellation.clone(),
+            recorder: None,
+            recorder_claimed: AtomicBool::new(false),
+        }),
+    );
+    // A local peer accepts TCP but never completes TLS. No trust policy is weakened.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("https://{}/quota", listener.local_addr().unwrap());
+    let (accepted, connected) = tokio::sync::oneshot::channel();
+    let peer = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let (mut stream, _) = listener.accept().await.unwrap();
+        accepted.send(()).unwrap();
+        let mut bytes = [0; 4096];
+        loop {
+            match stream.read(&mut bytes).await {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    break
+                }
+                Err(error) => panic!("unexpected peer error: {error}"),
+            }
+        }
+    });
+    let request = tokio::spawn(async move { host.fetch("pending", json!({"url": url})).await });
+    tokio::time::timeout(Duration::from_secs(3), connected)
+        .await
+        .unwrap()
+        .unwrap();
+    cancellation.cancel();
+    let result = tokio::time::timeout(Duration::from_secs(3), request)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(result, Err(Error::Cancelled)), "{result:?}");
+    tokio::time::timeout(Duration::from_secs(3), peer)
+        .await
+        .unwrap()
+        .unwrap();
+}

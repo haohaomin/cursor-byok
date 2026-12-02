@@ -17,7 +17,13 @@ import {
 } from "./models.ts";
 import { CLIENT_ID, CLIENT_SECRET } from "./google_oauth.ts";
 import { quotaRetryAtMs } from "./quota_retry.ts";
-import { accountMetrics, type AccountQuota, parseQuotaSummary } from "./quota.ts";
+import {
+  accountMetrics,
+  type AccountQuota,
+  hasAllQuotaWindows,
+  mergeQuotaBuckets,
+  parseQuotaSummary,
+} from "./quota.ts";
 
 export const RESOURCE_TYPE = "antigravity-account";
 
@@ -58,50 +64,49 @@ export type CredentialCandidate = {
   quota?: AccountQuota | null;
 };
 
+/** The host binds network calls to this invocation's cancellation token. */
 async function fetchAccountMetadata(
+  endpoint: string,
   accessToken: string,
   method: string,
   body: Record<string, unknown>,
   network: PluginContext["network"],
   signal?: AbortSignal,
-): Promise<Record<string, unknown>> {
-  for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
+): Promise<Record<string, unknown> | null> {
+  signal?.throwIfAborted();
+  let response;
+  try {
+    response = await network.fetch(`${endpoint}/v1internal:${method}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+        accept: "application/json",
+        "user-agent": ANTIGRAVITY_USER_AGENT,
+        ...ANTIGRAVITY_CLIENT_HEADERS,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
     signal?.throwIfAborted();
-    let response;
-    try {
-      response = await network.fetch(`${endpoint}/v1internal:${method}`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-          accept: "application/json",
-          "user-agent": ANTIGRAVITY_USER_AGENT,
-          ...ANTIGRAVITY_CLIENT_HEADERS,
-        },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      signal?.throwIfAborted();
-      continue;
-    }
-    signal?.throwIfAborted();
-    if (response.status === 401) {
-      throw new AccountAuthenticationError("Google account metadata rejected the access token");
-    }
-    if ([404, 408, 500, 502, 503, 504].includes(response.status)) continue;
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`Google ${method} failed (HTTP ${response.status})`);
-    }
-    let root: Record<string, unknown> | null;
-    try {
-      root = object(JSON.parse(response.body));
-    } catch {
-      throw new Error(`Google ${method} returned invalid JSON`);
-    }
-    if (!root) throw new Error(`Google ${method} returned an invalid response`);
-    return root;
+    return null;
   }
-  throw new Error(`Google ${method} failed on all endpoints; retry shortly`);
+  signal?.throwIfAborted();
+  if (response.status === 401) {
+    throw new AccountAuthenticationError("Google account metadata rejected the access token");
+  }
+  if ([404, 408, 500, 502, 503, 504].includes(response.status)) return null;
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Google ${method} failed (HTTP ${response.status})`);
+  }
+  let root: Record<string, unknown> | null;
+  try {
+    root = object(JSON.parse(response.body));
+  } catch {
+    throw new Error(`Google ${method} returned invalid JSON`);
+  }
+  if (!root) throw new Error(`Google ${method} returned an invalid response`);
+  return root;
 }
 
 export async function fetchAccountProjectAndTier(
@@ -109,13 +114,19 @@ export async function fetchAccountProjectAndTier(
   network: PluginContext["network"],
   signal?: AbortSignal,
 ): Promise<{ projectId: string; planLabel: string }> {
-  const body = await fetchAccountMetadata(
-    accessToken,
-    "loadCodeAssist",
-    { metadata: { ideType: "ANTIGRAVITY" } },
-    network,
-    signal,
-  );
+  let body: Record<string, unknown> | null = null;
+  for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
+    body = await fetchAccountMetadata(
+      endpoint,
+      accessToken,
+      "loadCodeAssist",
+      { metadata: { ideType: "ANTIGRAVITY" } },
+      network,
+      signal,
+    );
+    if (body) break;
+  }
+  if (!body) throw new Error("Google project lookup failed on all endpoints; retry shortly");
   const projectId = text(body.cloudaicompanionProject);
   if (!projectId) throw new Error("Google project lookup returned no project");
   const paid = object(body.paidTier);
@@ -138,13 +149,21 @@ export async function queryAccountQuota(
   signal?: AbortSignal,
 ): Promise<{ quota: AccountQuota; projectId: string }> {
   const { projectId, planLabel } = await fetchAccountProjectAndTier(accessToken, network, signal);
-  const root = await fetchAccountMetadata(
-    accessToken,
-    "retrieveUserQuotaSummary",
-    { project: projectId },
-    network,
-    signal,
-  );
+  let buckets: AccountQuota["buckets"] | null = null;
+  for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
+    const root = await fetchAccountMetadata(
+      endpoint,
+      accessToken,
+      "retrieveUserQuotaSummary",
+      { project: projectId },
+      network,
+      signal,
+    );
+    if (!root) continue;
+    buckets = mergeQuotaBuckets(buckets ?? {}, parseQuotaSummary(root));
+    if (hasAllQuotaWindows(buckets)) break;
+  }
+  if (!buckets) throw new Error("Google quota lookup failed on all endpoints; retry shortly");
   return {
     projectId,
     quota: {
@@ -152,7 +171,7 @@ export async function queryAccountQuota(
       limitReached: false,
       coolingUntilMs: null,
       updatedAtMs: Date.now(),
-      buckets: parseQuotaSummary(root),
+      buckets,
     },
   };
 }
@@ -306,7 +325,12 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
   const metrics = accountMetrics(data.quota);
   return {
     displayName: data.displayName,
-    ...(data.quota?.planLabel ? { description: data.quota.planLabel } : {}),
+    ...(data.quota ? (data.quota.planLabel ? { description: data.quota.planLabel } : {}) : {
+      description: {
+        "en-US": "Quota unavailable; refresh to retry",
+        "zh-CN": "额度暂不可用，请刷新重试",
+      },
+    }),
     ...(metrics.length > 0 ? { metrics } : {}),
   };
 }
@@ -508,7 +532,9 @@ export const credentialImport: ResourceImportSupport = {
     files: ResourceImportFile[],
     context: PluginContext,
   ): Promise<ResourceImportResult> => {
+    context.signal.throwIfAborted();
     const { credentials, warnings } = await parseCredentialFiles(files, context.network);
+    context.signal.throwIfAborted();
     if (credentials.length === 0) {
       throw new Error(
         warnings.join("; ") ||
@@ -522,11 +548,13 @@ export const credentialImport: ResourceImportSupport = {
           c.quota = res.quota;
           c.projectId = res.projectId;
         } catch {
-          // ignore error
+          context.signal.throwIfAborted();
+          // Keep valid credentials; presentation explains unavailable quota.
         }
         return credentialDraft(c);
       }),
     );
+    context.signal.throwIfAborted();
     return {
       resources: drafts,
       ...(warnings.length > 0 ? { warnings } : {}),

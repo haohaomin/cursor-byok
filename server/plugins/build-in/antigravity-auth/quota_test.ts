@@ -1,6 +1,7 @@
 import type { PluginContext } from "cursor-byok:plugin";
 import type { ResourceSnapshot } from "cursor-byok:resource";
 import {
+  credentialImport,
   presentAccount,
   queryAccountQuota,
   quotaExhaustedPatch,
@@ -177,12 +178,97 @@ Deno.test("rate-limit patch retains all quota windows and credentials", () => {
   );
   const after = { ...resource(quota), privateData: patch.privateData! };
   assert(
-    JSON.stringify((after.privateData as Record<string, unknown>).quota).includes('"gemini-5h"'),
-    "retain all windows",
+    JSON.stringify(
+      ((after.privateData as Record<string, unknown>).quota as typeof quota).buckets,
+    ) ===
+      JSON.stringify(quota.buckets),
+    "retain complete windows, including nonzero percentages and reset times",
   );
   assert(
     (patch.privateData as Record<string, unknown>).refreshToken === "keep",
     "retain credentials",
+  );
+});
+
+Deno.test("partial summary probes the next endpoint and retains the tighter duplicate window", async () => {
+  const { ctx, calls } = context();
+  const fetch = ctx.network.fetch;
+  let summaries = 0;
+  ctx.network.fetch = async (url, init) => {
+    const response = await fetch(url, init);
+    if (url.endsWith(":retrieveUserQuotaSummary") && ++summaries === 1) {
+      response.body = JSON.stringify({
+        groups: [{
+          buckets: [
+            { bucketId: "3p-5h", remainingFraction: 0.4, resetTime: "2027-01-01T06:00:00Z" },
+            { bucketId: "3p-weekly", remainingFraction: 0.2 },
+          ],
+        }],
+      });
+    }
+    return response;
+  };
+  const result = await queryAccountQuota("synthetic", ctx.network);
+  assert(calls.length === 3, "partial 200 must query another summary endpoint");
+  const metrics = presentAccount(resource(result.quota)).metrics!;
+  assert(metrics.find((m) => m.id === "gemini-5h")?.value === 80, "missing Gemini window restored");
+  assert(metrics.find((m) => m.id === "3p-5h")?.value === 40, "later 90% cannot overwrite 40%");
+  assert(
+    metrics.find((m) => m.id === "3p-5h")?.resetAtMs === Date.parse("2027-01-01T06:00:00Z"),
+    "keep reset time belonging to the selected bucket",
+  );
+});
+
+Deno.test("disabled windows are not presented as usable 100 percent quota", async () => {
+  const body = structuredClone(payload);
+  Object.assign(body.groups[0].buckets.find((b) => b.bucketId === "3p-5h")!, {
+    remainingFraction: 1,
+    disabled: true,
+  });
+  const { ctx } = context(body);
+  const result = await queryAccountQuota("synthetic", ctx.network);
+  const metric = presentAccount(resource(result.quota)).metrics!.find((m) => m.id === "3p-5h")!;
+  assert(metric.value === 0, "disabled allocation has no usable quota");
+  assert(
+    typeof metric.label === "object" && metric.label["zh-CN"].includes("不可用"),
+    "explain disabled status instead of silently changing the percentage",
+  );
+  assert(!result.quota.limitReached, "a disabled window must not disable all account models");
+});
+
+Deno.test("credential import rejects cancellation during quota lookup", async () => {
+  const { ctx } = context();
+  const controller = new AbortController();
+  ctx.signal = controller.signal;
+  const fetch = ctx.network.fetch;
+  ctx.network.fetch = async (url, init) => {
+    const result = await fetch(url, init);
+    controller.abort();
+    return result;
+  };
+  let error: unknown;
+  try {
+    await credentialImport.parse([{
+      name: "account.json",
+      content: JSON.stringify({
+        access_token: "synthetic",
+        refresh_token: "keep",
+      }),
+    }], ctx);
+  } catch (caught) {
+    error = caught;
+  }
+  assert(
+    error instanceof DOMException && error.name === "AbortError",
+    "cancelled import returns no drafts",
+  );
+});
+
+Deno.test("missing initial quota explicitly asks the user to refresh", () => {
+  const view = presentAccount(resource(null));
+  assert(
+    typeof view.description === "object" && view.description["zh-CN"].includes("刷新"),
+    "initial metadata failure must have a visible retry hint",
   );
 });
 

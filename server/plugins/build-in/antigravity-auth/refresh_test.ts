@@ -95,7 +95,7 @@ Deno.test("Google manual refresh queries quota without exchanging a fresh token"
   });
   assert(result.status === "completed", "quota refresh must succeed");
   assert(result.patch.state?.status === "ready", "successful quota refresh should be ready");
-  assert(calls.length === 2 && calls.every((url) => !url.endsWith("/token")), "no token exchange");
+  assert(calls.length === 4 && calls.every((url) => !url.endsWith("/token")), "probe partial summaries without a token exchange");
 });
 
 Deno.test("Google manual refresh can use the next metadata endpoint after a temporary failure", async () => {
@@ -117,7 +117,7 @@ Deno.test("Google manual refresh can use the next metadata endpoint after a temp
         stream: () => Promise.reject(new Error("unexpected stream")),
       },
     });
-    assert(attempts === 2, `${phase}: expected to try the next endpoint`);
+    assert(attempts === (phase === "loadCodeAssist" ? 2 : 3), `${phase}: try alternate endpoints and finish probing empty summaries`);
     assert(result.status === "completed", "a successful alternate endpoint should recover");
   }
 });

@@ -5,6 +5,7 @@ type QuotaBucket = {
   remainingPercent: number;
   resetAtMs: number | null;
   label: string | null;
+  disabled?: boolean;
 };
 
 export type AccountQuota = {
@@ -40,7 +41,8 @@ export function parseQuotaSummary(root: Record<string, unknown>): AccountQuota["
       const fraction = bucket?.remainingFraction;
       if (
         !id || typeof fraction !== "number" || !Number.isFinite(fraction) ||
-        fraction < 0 || fraction > 1 || buckets.has(id)
+        fraction < 0 || fraction > 1 || buckets.has(id) ||
+        (bucket?.disabled !== undefined && typeof bucket.disabled !== "boolean")
       ) {
         throw new Error("Google quota response has an invalid or duplicate bucket");
       }
@@ -49,7 +51,28 @@ export function parseQuotaSummary(root: Record<string, unknown>): AccountQuota["
         remainingPercent: Math.round(fraction * 100),
         resetAtMs: Number.isFinite(resetAtMs) ? resetAtMs : null,
         label: typeof bucket?.displayName === "string" ? bucket.displayName.trim() || null : null,
+        ...(bucket?.disabled === true ? { disabled: true } : {}),
       });
+    }
+  }
+  return Object.fromEntries(buckets);
+}
+
+export function hasAllQuotaWindows(buckets: AccountQuota["buckets"]): boolean {
+  return [...LABELS.keys()].every((id) => Object.hasOwn(buckets, id));
+}
+
+export function mergeQuotaBuckets(
+  previous: AccountQuota["buckets"],
+  next: AccountQuota["buckets"],
+): AccountQuota["buckets"] {
+  const buckets = new Map(Object.entries(previous));
+  for (const [id, bucket] of Object.entries(next)) {
+    const old = buckets.get(id);
+    if (
+      !old || (!old.disabled && (bucket.disabled || bucket.remainingPercent < old.remainingPercent))
+    ) {
+      buckets.set(id, bucket);
     }
   }
   return Object.fromEntries(buckets);
@@ -61,11 +84,18 @@ export function accountMetrics(quota: AccountQuota | null): ResourceMetric[] {
   const unknown = [...buckets.keys()].filter((id) => !LABELS.has(id)).sort();
   return [...known, ...unknown].map((id) => {
     const bucket = buckets.get(id)!;
+    let label = LABELS.get(id) ?? bucket.label ?? id;
+    if (bucket.disabled) {
+      label = {
+        "en-US": `${typeof label === "string" ? label : label["en-US"]} (Unavailable)`,
+        "zh-CN": `${typeof label === "string" ? label : label["zh-CN"]}（不可用）`,
+      };
+    }
     return {
       id,
-      label: LABELS.get(id) ?? bucket.label ?? id,
+      label,
       unit: "percent",
-      value: bucket.remainingPercent,
+      value: bucket.disabled ? 0 : bucket.remainingPercent,
       ...(bucket.resetAtMs !== null ? { resetAtMs: bucket.resetAtMs } : {}),
     };
   });
