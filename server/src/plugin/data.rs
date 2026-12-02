@@ -6,7 +6,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 use crate::{config, Error, Result};
 
@@ -59,8 +59,8 @@ impl PluginDataStore {
     ) -> Result<()> {
         let path = self.path(plugin_id, key)?;
         let lock = self.lock(plugin_id);
-        let _guard = lock.lock().await;
-        self.write_locked(&path, key, value)
+        let guard = lock.lock_owned().await;
+        self.write_locked(&path, key, value, guard)
             .await
             // 带上具体路径,Windows 上的拒绝访问才能定位到是哪一步。
             .map_err(|error| {
@@ -73,7 +73,13 @@ impl PluginDataStore {
 
     /// 全程使用同步 IO 在阻塞线程完成:tokio 异步文件的关闭是延迟的,
     /// 替换前句柄可能仍被本进程持有;同步写入保证替换时句柄已确定关闭。
-    async fn write_locked(&self, path: &Path, key: &str, value: &serde_json::Value) -> Result<()> {
+    async fn write_locked(
+        &self,
+        path: &Path,
+        key: &str,
+        value: &serde_json::Value,
+        guard: OwnedMutexGuard<()>,
+    ) -> Result<()> {
         let directory = path
             .parent()
             .expect("plugin data path has a parent")
@@ -82,6 +88,9 @@ impl PluginDataStore {
         let target = path.to_owned();
         let bytes = serde_json::to_vec_pretty(value)?;
         tokio::task::spawn_blocking(move || {
+            // Cancelling the caller does not cancel blocking IO. Keep the plugin
+            // lock through replacement so later readers, writers and clears wait.
+            let _guard = guard;
             // Windows 上杀软或索引器会短暂锁住新建文件,任何一步都可能
             // 拒绝访问,因此把整个序列作为一个整体重试。
             let mut attempts = 0;
@@ -226,6 +235,85 @@ fn set_file_permissions(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_update_retains_lock_until_disk_write_finishes() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            // Queue the real update behind one occupied blocking thread. Polling it
+            // once reaches spawn_blocking without relying on a timing delay.
+            let (release, wait) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                let _ = wait.recv();
+            });
+            ready.await.unwrap();
+            let value = serde_json::json!({"refreshToken": "rotated"});
+            let mut update = Box::pin(store.update("test.plugin", "tokens", &value));
+            assert!(futures_util::poll!(&mut update).is_pending());
+            drop(update);
+
+            let lock = store.lock("test.plugin");
+            let still_locked = lock.try_lock().is_err();
+            // Always release the thread before assertions so a failing baseline
+            // cannot leave runtime shutdown waiting on our test barrier.
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            let stored = store.read("test.plugin", "tokens").await.unwrap();
+            assert!(
+                still_locked,
+                "cancelled update released the lock before disk completion"
+            );
+            assert_eq!(
+                stored, value,
+                "the next reader must observe the committed token"
+            );
+
+            store
+                .update(
+                    "test.plugin",
+                    "tokens",
+                    &serde_json::json!({"refreshToken": "newer"}),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                store.read("test.plugin", "tokens").await.unwrap()["refreshToken"],
+                "newer"
+            );
+            store.clear("test.plugin").await.unwrap();
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+        });
+    }
+
+    #[tokio::test]
+    async fn failed_replacement_releases_lock_for_the_next_update() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let path = store.path("test.plugin", "tokens").unwrap();
+        // A directory at the target makes atomic replacement fail on every host.
+        std::fs::create_dir_all(&path).unwrap();
+        let error = store
+            .update("test.plugin", "tokens", &serde_json::json!(1))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("replace target file"));
+        assert!(store.lock("test.plugin").try_lock().is_ok());
+        std::fs::remove_dir(&path).unwrap();
+        store
+            .update("test.plugin", "tokens", &serde_json::json!(2))
+            .await
+            .unwrap();
+        assert_eq!(store.read("test.plugin", "tokens").await.unwrap(), 2);
+    }
+
     #[tokio::test]
     async fn credential_replacement_has_no_missing_or_partial_file_window() {
         use std::sync::{

@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-02",
+  "baseline": "8807c1516a46c7fe42a73ba004db791558e1a0ca",
+  "source": {
+    "url": "https://github.com/leookun/cursor-byok/pull/497",
+    "head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+    "comments": 0,
+    "reviews": 0,
+    "checks": 0
+  },
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/90",
+  "decision": "selective cancellation-safe plugin data write; explicit account policy remains unfinished",
+  "baseline_regression": {
+    "passed": 0,
+    "failed": 1,
+    "failure": "cancelled update released the lock before disk completion"
+  },
+  "storage_tests": {
+    "passed": 4,
+    "failed": 0
+  },
+  "plugin_tests_without_deno": {
+    "passed": 45,
+    "failed": 0,
+    "ignored": 32
+  },
+  "workspace_all_targets_clippy": "passed",
+  "real_accounts_validated": false,
+  "production_data_modified": false,
+  "review_corrections": [
+    "stream_model already pins resource ID within a call",
+    "resource selection belongs to registry.rs, not provider.ts"
+  ],
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-cancel-write-baseline.log",
+      "sha256": "fb265b3fd01cb1e8a16742db9d6d81cadc81cf1ac8916d13a63fedb6c52e02af"
+    },
+    {
+      "path": "/private/tmp/pr497-cancel-write-fixed.log",
+      "sha256": "bfcbf743871ce44165af88dc9dc67c6f80307dad6f383767f2663bee6b15d467"
+    },
+    {
+      "path": "/private/tmp/pr497-plugin-tests.log",
+      "sha256": "3da1577b5d0d4ba3be894b87f890a4cdc99d132d4aa6350933768e25be91d180"
+    },
+    {
+      "path": "/private/tmp/pr497-clippy.log",
+      "sha256": "51722d2577a0fc905b7725d2c463d2f8dbedd2b45250e789524136195ba36732"
+    },
+    {
+      "path": "/private/tmp/pr497-codex-check.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/private/tmp/pr497-codex-deno.log",
+      "sha256": "8514aebb4363d5a62e6f56c4aa538cf648196c2a792efbf83f19177c7f633b8a"
+    },
+    {
+      "path": "/private/tmp/pr497-plugin-all-tests.log",
+      "sha256": "32c891327d1eed7183d946be80a8e2bd4a6c02459e86745cff76af37a4dafc75"
+    }
+  ],
+  "plugin_tests_with_deno": {
+    "codex_check": "passed",
+    "codex_deno": {
+      "passed": 26,
+      "failed": 0
+    }
+  }
+}
