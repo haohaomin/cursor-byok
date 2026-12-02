@@ -16,7 +16,7 @@
 | 默认关闭自动切换；启用时只在首个内容之前切换到可用账号 | 未实现；须同时验证外层重试、部分输出和工具事件，不能只改下拉框 |
 | 额度重置时间和冷却截止时间 | PR #91 已合入，真实模块与合成浏览器验证通过；待自动发布核验 |
 | 并发插件快照与全局刷新 | PR #93 已合入，13 项回归与合成浏览器通过；重置后迟到运行时错误补修为 PR #95，尚未合入 |
-| 打开管理页刷新、最近重置卡到期时间 | 未实现 |
+| 打开管理页刷新、最近重置卡到期时间 | 未实现；已到期卡消费检查单独提交为 PR #96，29 项 Codex 测试通过，尚未合入 |
 | 取消请求后保护文件 IO 与重置等待 | 写盘 #90 已随 v1.2.36 发布；清理/ID 校验/重置屏障 #92 已合入待发布；读取 #94 已补活跃 IO 回归，尚未合入 |
 
 ## 当前边界与数据流
@@ -72,4 +72,4 @@ apps/desktop/src/features/plugins/
 
 ## 后续合并进度
 
-额度时间 [#91](2026-12-02-pr497-quota-times.md)、清理/重置 [#92](2026-12-02-plugin-clear-cancellation.md)、快照顺序 [#93](2026-12-02-pr497-snapshot-ordering.md) 已合入；最新公开核验版本仍为 v1.2.36。读取取消 [PR #94](https://github.com/haohaomin/cursor-byok/pull/94) 和重置后旧错误 [PR #95](https://github.com/haohaomin/cursor-byok/pull/95) 为独立后续修复，尚未合入。各项实机边界不因合并而扩大。
+额度时间 [#91](2026-12-02-pr497-quota-times.md)、清理/重置 [#92](2026-12-02-plugin-clear-cancellation.md)、快照顺序 [#93](2026-12-02-pr497-snapshot-ordering.md) 已合入；最新公开核验版本仍为 v1.2.36。读取取消 [PR #94](https://github.com/haohaomin/cursor-byok/pull/94) 、重置后旧错误 [PR #95](https://github.com/haohaomin/cursor-byok/pull/95) 和到期卡消费保护 [PR #96](https://github.com/haohaomin/cursor-byok/pull/96) 为独立后续修复，尚未合入。各项实机边界不因合并而扩大。
