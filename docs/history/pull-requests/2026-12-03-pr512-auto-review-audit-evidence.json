@@ -1,0 +1,166 @@
+{
+  "recorded_at": "2026-12-02T19:05:25.749560+00:00",
+  "source": {
+    "repository": "leookun/cursor-byok",
+    "pr": 512,
+    "issue": 389,
+    "head": "08f5c335c6a00271aa58b8a35bf4f97f68ab27d6",
+    "base": "eb7c270022c5cd8d831307adf571a78542d1c676",
+    "state": "open",
+    "draft": false,
+    "files": [
+      {
+        "filename": "server/prompt/cursor/auto_review/prompt.md",
+        "sha": "e0984adc26ed1a5ce6f48fd44b7d04de6194635d",
+        "status": "added",
+        "additions": 56,
+        "deletions": 0
+      },
+      {
+        "filename": "server/src/cursor/compile/run.rs",
+        "sha": "b78ef128ce9f9fb016e2c117818cacfa6111b3fc",
+        "status": "modified",
+        "additions": 12,
+        "deletions": 1
+      },
+      {
+        "filename": "server/src/cursor/conversation/registry.rs",
+        "sha": "c263b91aa54ad6bd3659b27692b5cece023b5039",
+        "status": "modified",
+        "additions": 2,
+        "deletions": 0
+      },
+      {
+        "filename": "server/src/cursor/conversation/runtime.rs",
+        "sha": "1e3700e0ab95927e074f442c5e57044d07cb53b9",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 0
+      },
+      {
+        "filename": "server/src/cursor/services/model_catalog.rs",
+        "sha": "743e54e0ebba01df78521ecfa3b31d0557af00e2",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 0
+      },
+      {
+        "filename": "server/src/cursor/tools/auto_review.rs",
+        "sha": "6318ea039c9603852784c1b7a2190ac6484fa132",
+        "status": "added",
+        "additions": 983,
+        "deletions": 0
+      },
+      {
+        "filename": "server/src/cursor/tools/mod.rs",
+        "sha": "2a6629a4c57fe9bca244cd62db27eca5d4c5a5ee",
+        "status": "modified",
+        "additions": 23,
+        "deletions": 1
+      },
+      {
+        "filename": "server/src/cursor/tools/runtime.rs",
+        "sha": "31ac4cdf0f21ae1cdeb6d5979dced2ad7bfd0fec",
+        "status": "modified",
+        "additions": 31,
+        "deletions": 1
+      },
+      {
+        "filename": "server/src/cursor/tools/tool_call_dispatch/exec.rs",
+        "sha": "b191a2b77f41c04e22583477cfd27326238bf87d",
+        "status": "modified",
+        "additions": 62,
+        "deletions": 5
+      },
+      {
+        "filename": "server/src/cursor/tools/tool_call_dispatch/interaction.rs",
+        "sha": "e94e57e7b9bd348f86e3edf8131b964967dc339b",
+        "status": "modified",
+        "additions": 30,
+        "deletions": 2
+      },
+      {
+        "filename": "server/src/cursor/tools/tool_call_dispatch/mod.rs",
+        "sha": "b21fb56e8a54bbc04d5b3a5940786105db27ed3f",
+        "status": "modified",
+        "additions": 46,
+        "deletions": 5
+      },
+      {
+        "filename": "server/tests/tool_round.rs",
+        "sha": "39fa574a8c590405424ea75aa5bb403e7fc7a713",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0
+      }
+    ]
+  },
+  "construction": "Archive exact local base, apply complete GitHub file patches, verify all 12 resulting changed blobs against GitHub before appending tests. No candidate implementation changes.",
+  "fork_apply_check": {
+    "head": "984aa9f3fce540c3db09b1ba5773e8775bdd17c3",
+    "applies": false,
+    "conflicting_existing_files": 6
+  },
+  "tests": {
+    "original": {
+      "passed": 12,
+      "failed": 0,
+      "ignored": 0
+    },
+    "added_contracts": {
+      "passed": 1,
+      "failed": 6,
+      "ignored": 0
+    },
+    "passed_control": "complete_allow_is_accepted_control",
+    "failed_cases": [
+      "long_shell_is_reviewed_in_full_or_deferred_to_manual_approval",
+      "long_url_is_reviewed_in_full_or_deferred_to_manual_approval",
+      "long_mcp_arguments_are_reviewed_in_full_or_deferred_to_manual_approval",
+      "eof_without_completion_does_not_auto_approve",
+      "output_limit_does_not_auto_approve",
+      "reviewed_request_waits_for_the_tool_card_to_be_published"
+    ]
+  },
+  "regression_fixture": {
+    "path": "docs/history/pull-requests/2026-12-03-pr512-auto-review-audit-regression.rs",
+    "sha256": "2ffd558180a057bbf149b6ef827459fd24c0e37e2df01cf70aad3868d6282f07"
+  },
+  "logs": {
+    "original_tests": {
+      "path": "/private/tmp/pr512-original-tests.log",
+      "sha256": "26eea5c5cb1355dea3e1cdbfb77bcc220db05c79aaa1953db64daf8aa7c6b26a",
+      "result_lines": [
+        "test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 156 filtered out; finished in 0.70s"
+      ]
+    },
+    "audit_regressions": {
+      "path": "/private/tmp/pr512-audit-baseline.log",
+      "sha256": "b2fb501d8e6c06cfd215e56fec24d95c905678c2d1c02332b0872634efc63459",
+      "result_lines": [
+        "test result: FAILED. 1 passed; 6 failed; 0 ignored; 0 measured; 168 filtered out; finished in 0.25s"
+      ]
+    },
+    "fork_apply_check": {
+      "path": "/private/tmp/pr512-current-apply-check.log",
+      "sha256": "4b986297f9fd58575d2b6c5b1561d7454fecbe17a4d2d69952ac64482b030245",
+      "result_lines": [
+        "error: patch failed: server/src/cursor/compile/run.rs:11",
+        "error: patch failed: server/src/cursor/conversation/runtime.rs:11",
+        "error: patch failed: server/src/cursor/tools/mod.rs:6",
+        "error: patch failed: server/src/cursor/tools/runtime.rs:49",
+        "error: patch failed: server/src/cursor/tools/tool_call_dispatch/interaction.rs:8",
+        "error: patch failed: server/src/cursor/tools/tool_call_dispatch/mod.rs:58"
+      ]
+    }
+  },
+  "decision": "Do not adopt original patch. Issue 389 remains open for independent implementation and native acceptance.",
+  "limitations": [
+    "Candidate behavioral audit, not a production fix.",
+    "Provider outputs and permissions use synthetic fixtures.",
+    "No real shell/network/MCP action or paid provider call.",
+    "No native Cursor approval UI acceptance.",
+    "No claims about actual supplier EOF or native UI symptoms.",
+    "No production source or installed Cursor modification."
+  ]
+}
