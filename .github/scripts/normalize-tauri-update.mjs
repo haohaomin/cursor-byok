@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 function readOptions(args) {
@@ -65,9 +65,35 @@ export function normalizeTauriUpdate(manifest, release, repository, version) {
   return manifest;
 }
 
+const platformEntries = {
+  "linux-x86_64": ["linux-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb", "linux-x86_64-rpm"],
+  "windows-x86_64": ["windows-x86_64", "windows-x86_64-nsis"],
+  "macos-aarch64": ["darwin-aarch64", "darwin-aarch64-app"],
+  "macos-x86_64": ["darwin-x86_64", "darwin-x86_64-app"],
+};
+const buildPlatforms = Object.keys(platformEntries);
+
+export function mergeTauriUpdates(manifests, release, repository, version) {
+  if (manifests.length !== buildPlatforms.length) throw new Error("Expected four platform manifests");
+  if (release.draft !== true || release.prerelease !== false) throw new Error("Expected a normal release draft");
+  const platforms = {};
+  for (const [index, manifest] of manifests.entries()) {
+    // Other entries were inherited from a shared release and can be stale after a job retry.
+    const ownedEntries = Object.fromEntries(platformEntries[buildPlatforms[index]].map(platform => {
+      const entry = manifest.platforms?.[platform];
+      if (!entry) throw new Error(`Missing updater platform ${platform}`);
+      return [platform, structuredClone(entry)];
+    }));
+    const normalized = normalizeTauriUpdate({ ...manifest, platforms: ownedEntries }, release, repository, version);
+    Object.assign(platforms, normalized.platforms);
+  }
+  return { ...manifests[0], platforms };
+}
+
 async function main() {
   const options = readOptions(process.argv.slice(2));
-  const manifestPath = resolve(required(options, "manifest"));
+  const manifestsDir = resolve(required(options, "manifests-dir"));
+  const outputPath = resolve(required(options, "output"));
   const releasePath = resolve(required(options, "release"));
   const repository = required(options, "repository");
   const version = required(options, "version").replace(/^v/, "");
@@ -79,15 +105,17 @@ async function main() {
     throw new Error(`invalid semantic version: ${version}`);
   }
 
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifests = await Promise.all(buildPlatforms.map(async platform =>
+    JSON.parse(await readFile(join(manifestsDir, `tauri-update-${platform}`, "latest.json"), "utf8"))
+  ));
   const release = JSON.parse(await readFile(releasePath, "utf8"));
-  const normalized = normalizeTauriUpdate(
-    manifest,
+  const normalized = mergeTauriUpdates(
+    manifests,
     release,
     repository,
     version,
   );
-  await writeFile(manifestPath, `${JSON.stringify(normalized, null, 2)}\n`);
+  await writeFile(outputPath, `${JSON.stringify(normalized, null, 2)}\n`);
 }
 
 if (

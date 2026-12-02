@@ -4,6 +4,8 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-12-03 · v1.2.39 发布故障与统一草稿修复](releases/2026-12-03-single-draft.md)
+- [2026-12-03 · v1.2.38 发布与资产核验](releases.md#v1238)
 - [2026-12-02 · v1.2.37 发布与资产核验](releases.md#v1237)
 - [2026-12-02 · PR #497：打开账号管理自动刷新](pull-requests/2026-12-02-pr497-manager-refresh.md)
 - [2026-12-02 · PR #497：到期卡与消费结果校验](pull-requests/2026-12-02-pr497-reset-card-expiry.md)

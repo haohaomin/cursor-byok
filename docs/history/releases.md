@@ -890,3 +890,25 @@
 - 五个版本文件一致，公钥及更新源不变，未安装下载包。#96 重置卡消费补修不在此版本；真实账号和原生 Cursor 验收边界不变。
 
 [结构化发布证据](releases/2026-12-02-v1.2.37-evidence.json)
+
+
+<a id="v1238"></a>
+
+## v1.2.38：重置卡到期与消费结果确认
+
+- [Release v1.2.38](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.38) 已公开发布；核验时为普通 Latest，发布提交 `d71cbb4a`，来源提交 `6dc41d59`。
+- [PR #96](https://github.com/haohaomin/cursor-byok/pull/96) 阻止已过期、恰好到期和格式无效的卡片提交，并要求消费接口明确返回 `code=reset` 才报告成功；内置 Codex 插件升级到 0.1.11。HTTP Date 仅用于预检，不能消除远端处理前到期的时间差。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46911017406) 与 [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46918352321) 成功。主线 macOS 首次未获运行器，重跑通过；40 项 Codex、815 项工作区与另行执行的 85 项宿主插件测试通过，重叠组不累加。
+- 2026-12-03（本地日期）完成实际下载验证：20 项资产大小/GitHub SHA-256、7 份 Minisign 签名、3 个更新清单全部通过。五个版本文件一致，公钥及更新源不变，中文发布说明已回读。
+- 未安装下载包、连接真实账号或消费真实卡片。最近到期展示、账号偏好和自动切换不在此版本范围。
+
+[实现与边界](pull-requests/2026-12-02-pr497-reset-card-expiry.md) · [结构化发布证据](releases/2026-12-03-v1.2.38-evidence.json)
+
+
+<a id="v1239"></a>
+
+## v1.2.39：构建成功，发布未完成
+
+[发布工作流](https://github.com/haohaomin/cursor-byok/actions/runs/46921971707) 的四个平台构建全部成功，最终汇总步骤失败。REST 发布列表未返回草稿，各平台依次新建同名草稿；GraphQL 与按 ID 查询确认共有四份草稿，资产分散。v1.2.39 尚未公开，Latest 保持 v1.2.38。保留 tag `43702eba`，不移动已预留版本；修复后由新的补丁版本交付 PR #97 功能。
+
+[失败证据](releases/2026-12-03-v1.2.39-failure.json) · [流程修复](releases/2026-12-03-single-draft.md)

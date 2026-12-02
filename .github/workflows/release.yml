@@ -31,6 +31,7 @@ jobs:
       should_publish: ${{ steps.release.outputs.should_publish }}
       version: ${{ steps.version.outputs.version }}
       release_sha: ${{ steps.version.outputs.release_sha }}
+      release_id: ${{ steps.release.outputs.release_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,22 +94,14 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
           echo "release_sha=${release_sha}" >> "${GITHUB_OUTPUT}"
 
-      - name: Check whether this version is already published
+      - name: Prepare one release draft for all platforms
         if: steps.version.outputs.version != ''
         id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        shell: bash
-        run: |
-          state=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" \
-            --jq ".[] | select(.tag_name == \"v${VERSION}\") | if .draft then \"draft\" else \"published\" end")
-          if [[ "${state}" = "published" ]]; then
-            echo "Version ${VERSION} is already published; nothing to do."
-            echo "should_publish=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "should_publish=true" >> "${GITHUB_OUTPUT}"
-          fi
+          RELEASE_SHA: ${{ steps.version.outputs.release_sha }}
+        run: node .github/scripts/prepare-release-draft.mjs
 
   publish:
     name: Publish (${{ matrix.platform }})
@@ -176,13 +169,17 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ contains(matrix.platform, 'macos') && '-' || '' }}
         with:
           projectPath: apps/desktop
-          tagName: v__VERSION__
-          releaseName: Cursor BYOK v__VERSION__
-          releaseBody: ${{ contains(needs.prepare.outputs.version, '-') && 'Beta release. Download the installer for your platform from the assets below.' || 'Download the installer for your platform from the assets below.' }}
-          releaseDraft: true
-          prerelease: false
+          releaseId: ${{ needs.prepare.outputs.release_id }}
           uploadUpdaterJson: true
           args: ${{ matrix.args }}
+
+      - name: Preserve this platform's updater manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-update-${{ matrix.platform }}
+          path: latest.json
+          if-no-files-found: error
+          overwrite: true
 
       - name: Package legacy Linux updater asset
         if: matrix.platform == 'linux-x86_64'
@@ -235,6 +232,7 @@ jobs:
           name: legacy-update-${{ matrix.platform }}
           path: legacy-update/*
           if-no-files-found: error
+          overwrite: true
 
   finalize:
     name: Publish GitHub Release
@@ -245,6 +243,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tauri-update-*
+          path: tauri-update-input
 
       - uses: actions/download-artifact@v4
         with:
@@ -277,26 +284,17 @@ jobs:
             --signature "legacy-update/${asset}.sig" \
             --output legacy-update/portable-latest.json
 
-      - name: Normalize Tauri updater download URLs
+      - name: Merge all platform manifests and normalize download URLs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
         run: |
           mkdir -p tauri-update
-          release_id=$(
-            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              --jq ".[] | select(.tag_name == \"v${VERSION}\") | .id"
-          )
-          test -n "${release_id}"
-          gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}" > tauri-update/release.json
-          asset_id=$(node -p 'require("./tauri-update/release.json").assets.find(({ name }) => name === "latest.json")?.id ?? ""')
-          test -n "${asset_id}"
-          gh api \
-            -H "Accept: application/octet-stream" \
-            "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" \
-            > tauri-update/latest.json
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > tauri-update/release.json
           node .github/scripts/normalize-tauri-update.mjs \
-            --manifest tauri-update/latest.json \
+            --manifests-dir tauri-update-input \
+            --output tauri-update/latest.json \
             --release tauri-update/release.json \
             --repository "${GITHUB_REPOSITORY}" \
             --version "${VERSION}"

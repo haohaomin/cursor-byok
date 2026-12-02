@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-03",
+  "version": "1.2.39",
+  "release_commit": "43702eba",
+  "source_commit": "e9f0d60b789f50d27078691fd2e1c47711c124c0",
+  "run": "https://github.com/haohaomin/cursor-byok/actions/runs/46921971707",
+  "conclusion": "failure",
+  "build_jobs": "all four successful",
+  "failure_step": "Normalize Tauri updater download URLs",
+  "observed": "REST list omitted drafts; direct ID and GraphQL returned four separate drafts. Each matrix job created a draft; final release_id lookup returned empty. Cause of API listing discrepancy not established.",
+  "drafts": [
+    {
+      "id": 466569922,
+      "platform": "linux-x86_64",
+      "assets": [
+        "Cursor.BYOK-1.2.39-1.x86_64.rpm",
+        "Cursor.BYOK-1.2.39-1.x86_64.rpm.sig",
+        "Cursor.BYOK_1.2.39_amd64.AppImage",
+        "Cursor.BYOK_1.2.39_amd64.AppImage.sig",
+        "Cursor.BYOK_1.2.39_amd64.deb",
+        "Cursor.BYOK_1.2.39_amd64.deb.sig",
+        "latest.json"
+      ],
+      "updater_platforms": [
+        "linux-x86_64",
+        "linux-x86_64-appimage",
+        "linux-x86_64-deb",
+        "linux-x86_64-rpm"
+      ]
+    },
+    {
+      "id": 466571640,
+      "platform": "windows-x86_64",
+      "assets": [
+        "Cursor.BYOK_1.2.39_x64-setup.exe",
+        "Cursor.BYOK_1.2.39_x64-setup.exe.sig",
+        "latest.json"
+      ],
+      "updater_platforms": [
+        "windows-x86_64",
+        "windows-x86_64-nsis"
+      ]
+    },
+    {
+      "id": 466575398,
+      "platform": "macos-aarch64",
+      "assets": [
+        "Cursor.BYOK_1.2.39_aarch64.app.tar.gz",
+        "Cursor.BYOK_1.2.39_aarch64.app.tar.gz.sig",
+        "latest.json"
+      ],
+      "updater_platforms": [
+        "darwin-aarch64",
+        "darwin-aarch64-app"
+      ]
+    },
+    {
+      "id": 466577267,
+      "platform": "macos-x86_64",
+      "assets": [
+        "Cursor.BYOK_1.2.39_x64.app.tar.gz",
+        "Cursor.BYOK_1.2.39_x64.app.tar.gz.sig",
+        "latest.json"
+      ],
+      "updater_platforms": [
+        "darwin-x86_64",
+        "darwin-x86_64-app"
+      ]
+    }
+  ],
+  "published": false,
+  "latest_unchanged": "v1.2.38",
+  "log_sha256": "a21fb3f9e9614a279ea65cd77abbc6c96cb386cb7aa25ac3595f5f314ff69bf8",
+  "preserved_tag": true,
+  "local_repair_validation": {
+    "script_tests": {
+      "passed": 24,
+      "failed": 0,
+      "log_sha256": "61d995b5543b22f363f294e4e907311d14e4fddbc4f6dde70e72cf84d6e3aa12"
+    },
+    "actionlint": "1.7.12 passed",
+    "actual_draft_manifests_combined_locally": true,
+    "merged_platforms": 10,
+    "published_local_merge": false
+  }
+}
