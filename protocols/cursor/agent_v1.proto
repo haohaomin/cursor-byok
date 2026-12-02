@@ -6832,6 +6832,8 @@ message ShellArgs {
   optional ShellHookApprovalRequirement hook_approval_requirement = 20;
   optional string conversation_id = 21;
   repeated string admin_command_denylist = 22;
+  // Cursor 3.31.15: classifier approval must still obey FORCE_PROMPT hooks.
+  bool smart_mode_classifier_allowed = 25;
 }
 
 // Copied from: local:agent.v1.ShellBackgroundReason (var: npn)

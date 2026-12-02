@@ -441,6 +441,11 @@ pub(crate) async fn prepare(
         &subagent_model_overrides,
     );
     exec.project_root = project_root;
+    exec.auto_review = super::super::tools::auto_review::AutoReviewContext::from_request(
+        &request_context,
+        &model.model_id,
+        mode_number,
+    );
     exec.plan = (mode_number == pb::AgentMode::Plan as i32)
         .then(|| PlanEdits::new(request_context.env.as_ref()));
     Ok((
@@ -787,6 +792,7 @@ fn exec_context(
         crate::model::SubagentModelOverride::Disabled => SubagentModel::Disabled,
     });
     ExecContext {
+        auto_review: None,
         plan: None,
         project_root: false,
         conversation_id: conversation_id.to_string(),

@@ -75,6 +75,8 @@ struct AvailableModel {
     vendor_name: Option<String>,
     #[prost(message, optional, tag = "42")]
     vendor: Option<AvailableModelVendor>,
+    #[prost(bool, optional, tag = "45")]
+    supports_smart_mode_classifier: Option<bool>,
     #[prost(message, repeated, tag = "48")]
     model_picker_badges: Vec<ModelPickerBadge>,
 }
@@ -519,6 +521,7 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         supports_plan_mode: Some(true),
         inputbox_short_model_name: Some(model.display_name.clone()),
         supports_sandboxing: Some(true),
+        supports_smart_mode_classifier: Some(true),
         supports_cmd_k: Some(false),
         parameter_definitions: model_parameters(&contexts, true),
         variants,
@@ -775,6 +778,7 @@ fn available_plugin_model(model: &PluginModelDescriptor) -> AvailableModel {
         supports_plan_mode: Some(true),
         inputbox_short_model_name: Some(model.display_name.clone()),
         supports_sandboxing: Some(true),
+        supports_smart_mode_classifier: Some(false),
         supports_cmd_k: Some(false),
         parameter_definitions: model_parameters(&contexts, true),
         variants,
@@ -965,6 +969,7 @@ mod tests {
 
         assert_eq!(available.context_token_limit, Some(272_000));
         assert_eq!(available.context_token_limit_for_max_mode, Some(272_000));
+        assert_eq!(available.supports_smart_mode_classifier, Some(true));
     }
 
     #[test]
@@ -994,6 +999,7 @@ mod tests {
             enabled: true,
         });
 
+        assert_eq!(available.supports_smart_mode_classifier, Some(false));
         assert_eq!(available.context_token_limit, None);
         assert_eq!(available.context_token_limit_for_max_mode, None);
     }

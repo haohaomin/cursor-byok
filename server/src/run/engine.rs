@@ -290,6 +290,7 @@ impl RunEngine {
                     format!("{}:{provider_call_index}:retry-{retries}", prepared.run_id)
                 };
                 let invocation = crate::model::ModelInvocation {
+                    require_explicit_completion: false,
                     call_state: call_state.clone(),
                     call_id,
                     run_id: prepared.run_id.to_string(),

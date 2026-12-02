@@ -83,7 +83,7 @@ impl Provider for OpenAiResponsesProvider {
         let recorder = self.recorder.clone();
         Box::pin(try_stream! {
             let cache_key = invocation.cache_key();
-            let ModelInvocation { call_id, request, .. } = invocation;
+            let ModelInvocation { call_id, request, require_explicit_completion, .. } = invocation;
             let input = responses_input(&request.history)?;
             let mut body = json!({
                 "model": request.model.model_id, "input": input, "stream": true,
@@ -292,7 +292,7 @@ impl Provider for OpenAiResponsesProvider {
                     _ => {}
                 }
             }
-            if !terminal && saw_completed_item {
+            if !require_explicit_completion && !terminal && saw_completed_item {
                 if thinking_open { yield ModelEvent::ThinkingEnd; }
                 if text_open { yield ModelEvent::TextEnd; }
                 if tools.values().any(|tool| !tool.ended) {

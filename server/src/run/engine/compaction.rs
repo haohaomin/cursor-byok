@@ -117,6 +117,7 @@ impl RunEngine {
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
             last_call_index = Some(provider_call_index);
             let invocation = crate::model::ModelInvocation {
+                require_explicit_completion: false,
                 call_state: call_state.clone(),
                 call_id: format!("{}:{provider_call_index}", prepared.run_id),
                 run_id: prepared.run_id.to_string(),

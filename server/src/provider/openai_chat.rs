@@ -79,7 +79,7 @@ impl Provider for OpenAiChatProvider {
         let recorder = self.recorder.clone();
         Box::pin(try_stream! {
             let cache_key = invocation.cache_key();
-            let ModelInvocation { call_id, request, .. } = invocation;
+            let ModelInvocation { call_id, request, require_explicit_completion, .. } = invocation;
             tracing::debug!(
                 model = %request.model.model_id,
                 call_id = %call_id,
@@ -136,6 +136,7 @@ impl Provider for OpenAiChatProvider {
             let mut tools = BTreeMap::<usize, ChatToolState>::new();
             let mut final_usage = None;
             let mut finish = None;
+            let mut explicit_normal_stop = false;
             let mut saw_done_marker = false;
             let mut loop_iteration: u64 = 0;
             loop {
@@ -173,6 +174,11 @@ impl Provider for OpenAiChatProvider {
                     final_usage = Some(openai_usage(usage));
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
+                // Usage-only trailers have no choices. A completed review must
+                // never accept more output or a replacement finish reason.
+                if require_explicit_completion && finish.is_some() {
+                    Err(Error::Provider("OpenAI Chat received a choice after its finish reason".into()))?;
+                }
                 let delta = choice.get("delta").unwrap_or(&Value::Null);
                 if let Some(reasoning_delta) = delta.get("reasoning_content").and_then(Value::as_str)
                     .or_else(|| delta.get("reasoning").and_then(Value::as_str)) {
@@ -200,6 +206,7 @@ impl Provider for OpenAiChatProvider {
                     }
                 }
                 if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+                    explicit_normal_stop = reason == "stop";
                     finish = Some(map_finish(reason, !tools.is_empty()));
                 }
             }
@@ -228,6 +235,9 @@ impl Provider for OpenAiChatProvider {
                     provider_kind: "openai_chat".into(),
                     value: json!({"reasoning_content": reasoning}),
                 });
+            }
+            if require_explicit_completion && !explicit_normal_stop {
+                Err(Error::Provider("Approval requires an explicit normal OpenAI Chat finish reason".into()))?;
             }
             let finish = finish.or_else(|| saw_done_marker.then_some(if tools.is_empty() { FinishReason::Stop } else { FinishReason::ToolUse }))
                 .ok_or_else(|| Error::Provider("OpenAI Chat stream ended without finish_reason".into()))?;

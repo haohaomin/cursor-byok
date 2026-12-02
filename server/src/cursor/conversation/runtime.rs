@@ -679,7 +679,8 @@ async fn start_generation(
         results.clone(),
         dependencies.store.clone(),
         dependencies.web_cache.clone(),
-    );
+    )
+    .with_auto_review(dependencies.provider.clone());
     let generation = RunGeneration {
         id: *next_generation,
         request: request.clone(),
@@ -891,6 +892,11 @@ fn spawn_run_request(
             request.conversation_state.clone(),
         );
         let prepared = if let Some((mut prepared, mut context)) = continuation {
+            // An internal continuation has no new client mode/permission
+            // snapshot. Keep native approval instead of reusing an old allow
+            // configuration. Client Resume/background requests are compiled
+            // separately from their current RequestContext.
+            context.exec.auto_review = None;
             prepared.run_id = compile::execution_run_id(handle.request_id());
             prepared.initial_messages = generation.tasks.take_ready();
             prepared.action = crate::model::RunAction::Resume {

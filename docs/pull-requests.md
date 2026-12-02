@@ -6,7 +6,7 @@
 
 ## 2026-12-03 上游 PR #512 / Issue #389 自动审批
 
-固定 head `08f5c335c6a0` 已完成隔离审查：原 12 项测试通过，新增契约检查 1 通过、6 失败，复现动作截短、异常结束仍放行和审批请求早于卡片三类问题。**不原样采用；Auto-review 仍待独立实现及真实 Cursor 验收。** [审查与复现](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。
+固定 head `08f5c335c6a0` 已完成隔离审查：原 12 项测试通过，新增契约检查 1 通过、6 失败，复现动作截短、异常结束仍放行和审批请求早于卡片三类问题。**不原样采用。当前分支独立实现已通过本地工作区回归和 Clippy，待合入及真实 Cursor 验收，尚未合入/发布。** [实现与限制](history/issues/2026-12-03-issue389-auto-review.md)。 [审查与复现](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。
 
 当前 Cursor 3.31.15 的只读静态核对已补齐双开关、实际沙箱策略、阻止后明确重试人工审批、Ask 只读和强制提示 Hook 的约束。Exec 分类消息存在不等于 BYOK 有可用分类后端；[静态契约与证据](history/pull-requests/2026-12-03-pr512-native-contract.md)。
 
@@ -247,7 +247,7 @@
 | [#515](https://github.com/leookun/cursor-byok/pull/515) fix: accept Cursor subagent runs with empty message_id | `ef0bd94b8681` | 6 | 不采用。主线准入 8 项通过；移植内容身份/丢弃单父头后 3 项回归，重复轮次历史缩短且父任务进度丢失，见 [复核](history/pull-requests/2026-10-28-pr515-check.md)。 |
 | [#514](https://github.com/leookun/cursor-byok/pull/514) fix: 修复提示缓存键固定值，并在模型测试中省略缓存键 | `bf4fab373aae` | 10 | 已复现并移植，补真实连通性入口测试；源码修复，已随 v1.1.0 发布。 |
 | [#513](https://github.com/leookun/cursor-byok/pull/513) fix: keep sessions running after failed writes and incomplete subagent requests | `87ee81dced16` | 17 | 已独立修复可复现的连接池污染；使用 SQLx 归还检查，保留正常回滚连接，未导入 WriteSession 或重复子代理补丁。7 项定向与 446 项工作区回归通过，[证据](history/pull-requests/2026-10-27-pr513-recovery.md)；已随 v1.1.0 发布。 |
-| [#512](https://github.com/leookun/cursor-byok/pull/512) feat(auto-review): review Shell, WebFetch and MCP calls when Auto-review is on | `08f5c335c6a0` | 12 | **不原样采用：**新增 6 项失败复现截短动作、异常审查流放行及消息顺序问题；需求仍待独立实现。[审查](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。 |
+| [#512](https://github.com/leookun/cursor-byok/pull/512) feat(auto-review): review Shell, WebFetch and MCP calls when Auto-review is on | `08f5c335c6a0` | 12 | **不原样采用：**新增 6 项失败复现截短动作、异常审查流放行及消息顺序问题；独立实现已本地验证，待合入和原生验收，尚未合入/发布。[实现](history/issues/2026-12-03-issue389-auto-review.md) · [审查](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。 |
 | [#485](https://github.com/leookun/cursor-byok/pull/485) [codex] Fix BYOK Agent tools, subagents and native todos | `49e29e3756e1` | 12 | Todo 完整列表与压缩后恢复已通过 fork #52 合入并随 v1.2.5 发布核验；团队配置接口已由 fork #53 合入并随 v1.2.6 发布核验；DeepSeek 跨 Responses/Chat 续写已通过 fork #57 合入并随 v1.2.7 发布核验，隔离 HTTP、SQLite/检查点、全量服务端和跨平台 CI 均通过，[记录](history/pull-requests/2026-11-24-pr485-deepseek-review.md)。其余子代理路径仍单独评估。 |
 | [#498](https://github.com/leookun/cursor-byok/pull/498) fix(remote-ssh): restore BYOK for Cursor 3.21+ SSH (#469) | `c7114878c330` | 35 | 选择性采用，未整体合入。配置指南与 WebFetch 分页已有 [真实 SSH 验证](history/issues/2026-10-27-issue469-webfetch-fix.md)；早期快照候选的 [启动/忽略/身份缺陷](history/issues/2026-10-27-issue469-semble-check.md)有独立失败证据。重写的采集及分页实现已通过 fork PR #8 合入 main，采集实现已随 v1.1.0 发布，审批修复已通过 #13 合入并随 v1.2.1 发布；真实批准/拒绝待验收，见 [工作状态](work-status.md)。 |
 | [#497](https://github.com/leookun/cursor-byok/pull/497) CODEX ACCOUNTS: choose one Codex account and show remaining quota | `a4199525ab82` | 40 | **部分覆盖：**#90–#99 已合入并随 v1.2.36–40 发布核验。账号偏好与自动切换已由 #100 合入，最终 PR/主线 CI 通过，已随 v1.2.41 发布核验；真实账号未验收。[采用表](history/pull-requests/2026-12-02-pr497-current-audit.md)。 |

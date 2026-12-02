@@ -240,6 +240,11 @@ async fn background_subagent_completion_starts_a_simulated_parent_turn() {
 
 #[tokio::test]
 async fn background_completion_joins_the_active_run_instead_of_replacing_it() {
+    use tracing_subscriber::prelude::*;
+    // The current-thread runtime keeps spawned tasks under this subscriber.
+    let queued = Arc::new(tokio::sync::Notify::new());
+    let subscriber = tracing_subscriber::registry().with(ActiveRunQueueSignal(queued.clone()));
+    let _subscriber = tracing::subscriber::set_default(subscriber);
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let first_ready = provider.push_gated(stop_response("model-call-1", "first response"));
@@ -283,7 +288,11 @@ async fn background_completion_joins_the_active_run_instead_of_replacing_it() {
         )
         .await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    // Delivery is acknowledged after the model boundary. Observe the actual
+    // enqueue before releasing that boundary, as in the overlapping batch test.
+    tokio::time::timeout(std::time::Duration::from_secs(5), queued.notified())
+        .await
+        .expect("the completion must reach the gated active Run");
     first_ready.notify_one();
 
     second_run.await.unwrap();

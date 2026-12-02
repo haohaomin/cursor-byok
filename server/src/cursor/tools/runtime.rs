@@ -21,13 +21,19 @@ pub struct CursorToolRuntime {
     completed: Arc<Mutex<HashMap<u32, String>>>,
     interrupted: Arc<Mutex<HashSet<u32>>>,
     workers: Arc<Mutex<HashMap<String, ToolWork>>>,
-    outgoing: Arc<Mutex<VecDeque<(u32, pb::AgentServerMessage)>>>,
+    outgoing: Arc<Mutex<VecDeque<(PendingMessage, pb::AgentServerMessage)>>>,
     outgoing_ready: Arc<Notify>,
 }
 
 struct ToolWork {
     cancelled: Arc<AtomicBool>,
     worker: Option<tokio::task::AbortHandle>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PendingMessage {
+    Exec(u32),
+    Interaction(u32),
 }
 
 pub(crate) struct PendingExec {
@@ -52,6 +58,7 @@ pub(crate) enum ExecStage {
 
 #[derive(Clone, Debug, Default)]
 pub struct ExecContext {
+    pub auto_review: Option<super::auto_review::AutoReviewContext>,
     pub plan: Option<PlanEdits>,
     pub project_root: bool,
     pub conversation_id: String,
@@ -216,6 +223,19 @@ impl CursorToolRuntime {
         }
     }
 
+    pub(crate) async fn release_worker(&self, call_id: &str, cancelled: &Arc<AtomicBool>) -> bool {
+        let mut workers = self.workers.lock().await;
+        if workers
+            .get(call_id)
+            .is_some_and(|owner| Arc::ptr_eq(&owner.cancelled, cancelled))
+        {
+            workers.remove(call_id);
+            !cancelled.load(Ordering::Acquire)
+        } else {
+            false
+        }
+    }
+
     pub(crate) async fn reserve_await(
         &self,
         call: &ToolCall,
@@ -247,7 +267,15 @@ impl CursorToolRuntime {
     }
 
     pub(crate) async fn queue_exec(&self, id: u32, message: pb::AgentServerMessage) {
-        self.outgoing.lock().await.push_back((id, message));
+        self.queue_message(PendingMessage::Exec(id), message).await;
+    }
+
+    pub(crate) async fn queue_message(
+        &self,
+        target: PendingMessage,
+        message: pb::AgentServerMessage,
+    ) {
+        self.outgoing.lock().await.push_back((target, message));
         self.outgoing_ready.notify_one();
     }
 
@@ -256,11 +284,16 @@ impl CursorToolRuntime {
             let notified = self.outgoing_ready.notified();
             {
                 let execs = self.execs.lock().await;
+                let interactions = self.interactions.lock().await;
                 let mut outgoing = self.outgoing.lock().await;
-                while let Some((id, message)) = outgoing.pop_front() {
+                while let Some((target, message)) = outgoing.pop_front() {
                     // No await between removing a message and returning it: callers
                     // select this future alongside model events and cancellation.
-                    if execs.contains_key(&id) {
+                    let pending = match target {
+                        PendingMessage::Exec(id) => execs.contains_key(&id),
+                        PendingMessage::Interaction(id) => interactions.contains_key(&id),
+                    };
+                    if pending {
                         return message;
                     }
                 }

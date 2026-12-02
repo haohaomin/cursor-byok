@@ -95,6 +95,7 @@ async fn call(mock: &mut Mock, messages: &[CanonicalMessage]) -> (ModelCycleResu
     let mut model = ModelSpec::new("test-claude");
     model.reasoning.enabled = true;
     let invocation = ModelInvocation {
+        require_explicit_completion: false,
         call_state: Default::default(),
         call_id: "signature-call".into(),
         run_id: "signature-run".into(),

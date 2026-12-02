@@ -137,6 +137,7 @@ fn build_invocation(
 ) -> ModelInvocation {
     let call_id = format!("commit-message-{}", uuid::Uuid::new_v4());
     ModelInvocation {
+        require_explicit_completion: false,
         call_state: Default::default(),
         call_id: call_id.clone(),
         run_id: call_id.clone(),
