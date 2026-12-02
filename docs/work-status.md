@@ -2,6 +2,8 @@
 
 更新：2026-12-02；v1.2.34 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
+**2026-12-02 上游 PR #466 额度窗口：**当前 API 2 已独立实现 5 小时/每周额度，并修复手动刷新与令牌轮换提前解除推理冷却。七项窗口基线和一项令牌轮换基线失败均已修复；53 项 Google、75 项宿主插件测试及 Clippy 通过，真实账号和桌面 UI 未验收。[PR #89](https://github.com/haohaomin/cursor-byok/pull/89) 已提交，审查补齐部分窗口、禁用状态和登录/导入取消，待最终 CI 与合入发布。[记录](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
+
 **2026-12-02 PR #378 复核收尾：**当前主线 49 项压缩、预算及重复压缩回归通过，代码采用范围已评估完毕。三项核心缺口已由 PR #71/#72/#73 修复并发布，不重复合入旧补丁；固定参数与有损摘录兜底不采用。Issue #373 仅保留真实 Cursor/供应商验收项，本轮无生产或测试代码变更。[逐项对照](history/pull-requests/2026-12-02-pr378-current-audit.md)。
 
 **2026-12-01 Hook 通知续修：**客户端附加上下文丢失及 Shell 退出后尾部通知遗漏均已复现并本地修复；普通结果、编辑衔接、去重、取消和错误路径专项通过，806 项工作区回归、Clippy、格式检查、分支/PR 跨平台 CI 和 Codex 审查通过，PR #88 已合入（`5066957`），主线 CI 已通过，v1.2.34 已发布并完成 20 项资产、7 份签名和 3 个更新清单核验。真实 Hook 与 Agent Store 冲突未验收。[记录](history/issues/2026-12-01-issue244-hook-context.md)。
@@ -52,7 +54,7 @@
 
 **2026-11-13 进展：**#150/#417 的逐模型 Token 定价已通过 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39) 合入 `main`（合并提交 `e53e97e`）；原 #35 是合入已先落地的 #34 分支，未直接进入主线，已由 #39 在当前主线基线上重新集成。设置页按 `model_hash` 保存输入、输出、缓存读取和缓存写入单价；首页总计与按模型明细按覆盖价计算，未配置覆盖时使用全局价格。当前主线联合回归为 293 个服务端单测通过、0 失败、14 忽略，桌面检查、Clippy 和生产构建通过。插件模型暂使用全局价格，真实供应商和发布版本仍待验收，见 [定价验证记录](history/issues/2026-11-13-issue150-model-pricing.md)。
 
-**当前结论：**截至 2026-12-02，近期维护 PR #70–#88 均已合入 main，本 fork 开放 PR 为 0；最新已核验公开版本为 v1.2.34，已包含 OAuth 轮询修复、Shell 审批协议回归、Agent Store 挂载上下文和 Hook 附加上下文交付。PR #378 的代码采用范围已收尾，真实 Cursor/供应商验收仍保留。#483 已复现凭据失败路径，不能原样采用，尚未实现 CodeBuddy 接入。真实 OAuth、Semble 批准/拒绝、DeepSeek 账号、完整 Agent Store/跨代理路由和 Cursor 原生 Agent UI 仍待完成。此前已发布功能见 [维护状态](maintenance-status.md)。
+**当前结论：**截至 2026-12-02，近期维护 PR #70–#88 均已合入 main，当前开放 PR #89 待最终 CI 与合入；最新已核验公开版本为 v1.2.34，已包含 OAuth 轮询修复、Shell 审批协议回归、Agent Store 挂载上下文和 Hook 附加上下文交付。PR #378 的代码采用范围已收尾，真实 Cursor/供应商验收仍保留。#483 已复现凭据失败路径，不能原样采用，尚未实现 CodeBuddy 接入。真实 OAuth、Semble 批准/拒绝、DeepSeek 账号、完整 Agent Store/跨代理路由和 Cursor 原生 Agent UI 仍待完成。此前已发布功能见 [维护状态](maintenance-status.md)。
 
 **2026-11-13 进展：**上游 PR #433 已按当前 Rust/Tauri 架构选择性重实现：非 Tab 的 Cursor host 请求进入本地路由，CONNECT 隧道保持原始 authority；硬编码云端 400/404 短路和 `custom-protocol` feature 未采用。定向代理测试、Clippy、桌面检查和工作区回归通过，真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。**
 

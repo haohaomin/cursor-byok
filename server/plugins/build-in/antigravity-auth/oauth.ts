@@ -72,6 +72,7 @@ async function complete(
   input: { code: string; redirectUri: string; codeVerifier: string },
   context: PluginContext,
 ): Promise<ResourceDraft[]> {
+  context.signal.throwIfAborted();
   parseSession(sessionValue);
   const tokenResponse = await context.network.fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
@@ -88,6 +89,7 @@ async function complete(
       redirect_uri: input.redirectUri,
     }).toString(),
   });
+  context.signal.throwIfAborted();
   const tokenBody = parseBody(tokenResponse.body);
   if (tokenResponse.status < 200 || tokenResponse.status >= 300) {
     const detail = text(tokenBody.error_description) ?? text(tokenBody.error) ??
@@ -111,30 +113,32 @@ async function complete(
       displayName = text(parseBody(userInfoResponse.body).email) ?? displayName;
     }
   } catch {
+    context.signal.throwIfAborted();
     // Account identity has a token fingerprint fallback.
   }
 
   let projectId = "bamboo-precept-lgxtn";
   let quota = null;
   try {
-    const result = await queryAccountQuota(accessToken, context.network);
+    const result = await queryAccountQuota(accessToken, context.network, context.signal);
     projectId = result.projectId;
     quota = result.quota;
   } catch {
-    // Quota can be refreshed after the account has been persisted.
+    context.signal.throwIfAborted();
+    // Preserve successful authorization; presentation asks for a quota refresh.
   }
 
   const expiresIn = typeof tokenBody.expires_in === "number" ? tokenBody.expires_in : null;
-  return [
-    await credentialDraft({
-      accessToken,
-      refreshToken: text(tokenBody.refresh_token),
-      displayName: displayName ?? "Google Antigravity",
-      projectId,
-      expiresAtMs: expiresIn === null ? null : Date.now() + expiresIn * 1000,
-      quota,
-    }),
-  ];
+  const draft = await credentialDraft({
+    accessToken,
+    refreshToken: text(tokenBody.refresh_token),
+    displayName: displayName ?? "Google Antigravity",
+    projectId,
+    expiresAtMs: expiresIn === null ? null : Date.now() + expiresIn * 1000,
+    quota,
+  });
+  context.signal.throwIfAborted();
+  return [draft];
 }
 
 export const antigravityAuthorizationCodeOAuth: OAuth2AuthorizationCodeAddMethod = {

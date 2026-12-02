@@ -1,7 +1,7 @@
 import type { JsonValue, PluginContext } from "cursor-byok:plugin";
 import type { ResourcePatch, ResourceSnapshot } from "cursor-byok:resource";
 import { CLIENT_ID, CLIENT_SECRET, GOOGLE_TOKEN_URL } from "./google_oauth.ts";
-import { accountData, isTokenExpired } from "./resources.ts";
+import { accountData, isTokenExpired, quotaState } from "./resources.ts";
 
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -119,7 +119,7 @@ export async function prepareAccount(
         refreshToken,
         expiresAtMs,
       } as unknown as JsonValue,
-      state: { status: "ready" },
+      state: quotaState(data.quota),
     };
   }
 

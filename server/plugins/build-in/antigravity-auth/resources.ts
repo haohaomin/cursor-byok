@@ -4,7 +4,6 @@ import type {
   ResourceImportFile,
   ResourceImportResult,
   ResourceImportSupport,
-  ResourceMetric,
   ResourcePatch,
   ResourceRefreshResult,
   ResourceSnapshot,
@@ -18,6 +17,13 @@ import {
 } from "./models.ts";
 import { CLIENT_ID, CLIENT_SECRET } from "./google_oauth.ts";
 import { quotaRetryAtMs } from "./quota_retry.ts";
+import {
+  accountMetrics,
+  type AccountQuota,
+  hasAllQuotaWindows,
+  mergeQuotaBuckets,
+  parseQuotaSummary,
+} from "./quota.ts";
 
 export const RESOURCE_TYPE = "antigravity-account";
 
@@ -37,20 +43,6 @@ async function fetchText(
   const response = await fetch(url, init);
   return { status: response.status, body: await response.text() };
 }
-
-export type QuotaMetric = {
-  remainingPercent: number;
-  resetAtMs: number | null;
-};
-
-export type AccountQuota = {
-  planLabel: string | null;
-  limitReached: boolean;
-  coolingUntilMs: number | null;
-  updatedAtMs: number;
-  claude?: QuotaMetric | null;
-  gemini?: QuotaMetric | null;
-};
 
 export type AccountData = {
   accessToken: string;
@@ -72,128 +64,116 @@ export type CredentialCandidate = {
   quota?: AccountQuota | null;
 };
 
+/** The host binds network calls to this invocation's cancellation token. */
+async function fetchAccountMetadata(
+  endpoint: string,
+  accessToken: string,
+  method: string,
+  body: Record<string, unknown>,
+  network: PluginContext["network"],
+  signal?: AbortSignal,
+): Promise<Record<string, unknown> | null> {
+  signal?.throwIfAborted();
+  let response;
+  try {
+    response = await network.fetch(`${endpoint}/v1internal:${method}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+        accept: "application/json",
+        "user-agent": ANTIGRAVITY_USER_AGENT,
+        ...ANTIGRAVITY_CLIENT_HEADERS,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
+  signal?.throwIfAborted();
+  if (response.status === 401) {
+    throw new AccountAuthenticationError("Google account metadata rejected the access token");
+  }
+  if ([404, 408, 500, 502, 503, 504].includes(response.status)) return null;
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Google ${method} failed (HTTP ${response.status})`);
+  }
+  let root: Record<string, unknown> | null;
+  try {
+    root = object(JSON.parse(response.body));
+  } catch {
+    throw new Error(`Google ${method} returned invalid JSON`);
+  }
+  if (!root) throw new Error(`Google ${method} returned an invalid response`);
+  return root;
+}
+
 export async function fetchAccountProjectAndTier(
   accessToken: string,
   network: PluginContext["network"],
+  signal?: AbortSignal,
 ): Promise<{ projectId: string; planLabel: string }> {
+  let body: Record<string, unknown> | null = null;
   for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
-    try {
-      const assistRes = await network.fetch(`${endpoint}/v1internal:loadCodeAssist`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-          "user-agent": ANTIGRAVITY_USER_AGENT,
-          ...ANTIGRAVITY_CLIENT_HEADERS,
-        },
-        body: JSON.stringify({ metadata: { ideType: "ANTIGRAVITY" } }),
-      });
-      if (assistRes.status === 401) {
-        throw new AccountAuthenticationError("Google project lookup rejected the access token");
-      }
-      if (assistRes.status >= 200 && assistRes.status < 300) {
-        const body = object(JSON.parse(assistRes.body));
-        if (!body) throw new Error("Google project lookup returned an invalid response");
-        const project = text(body?.cloudaicompanionProject);
-        const paid = object(body?.paidTier);
-        const current = object(body?.currentTier);
-        const tierName = text(paid?.name) ?? text(paid?.id) ?? text(current?.name) ??
-          text(current?.id);
-        let planLabel = "FREE";
-        if (tierName) {
-          const lower = tierName.toLowerCase();
-          if (lower.includes("ultra")) planLabel = "ULTRA";
-          else if (
-            lower.includes("pro") || lower.includes("premium") || lower.includes("advanced")
-          ) planLabel = "PRO";
-        }
-        return { projectId: project ?? "bamboo-precept-lgxtn", planLabel };
-      }
-    } catch (error) {
-      if (error instanceof AccountAuthenticationError) throw error;
-      // Continue next endpoint
+    body = await fetchAccountMetadata(
+      endpoint,
+      accessToken,
+      "loadCodeAssist",
+      { metadata: { ideType: "ANTIGRAVITY" } },
+      network,
+      signal,
+    );
+    if (body) break;
+  }
+  if (!body) throw new Error("Google project lookup failed on all endpoints; retry shortly");
+  const projectId = text(body.cloudaicompanionProject);
+  if (!projectId) throw new Error("Google project lookup returned no project");
+  const paid = object(body.paidTier);
+  const current = object(body.currentTier);
+  const tierName = text(paid?.name) ?? text(paid?.id) ?? text(current?.name) ?? text(current?.id);
+  let planLabel = "FREE";
+  if (tierName) {
+    const lower = tierName.toLowerCase();
+    if (lower.includes("ultra")) planLabel = "ULTRA";
+    else if (lower.includes("pro") || lower.includes("premium") || lower.includes("advanced")) {
+      planLabel = "PRO";
     }
   }
-  throw new Error("Google project lookup failed on all endpoints; retry shortly");
+  return { projectId, planLabel };
 }
 
 export async function queryAccountQuota(
   accessToken: string,
   network: PluginContext["network"],
-): Promise<{ quota: AccountQuota | null; projectId: string }> {
-  const { projectId, planLabel } = await fetchAccountProjectAndTier(accessToken, network);
-
+  signal?: AbortSignal,
+): Promise<{ quota: AccountQuota; projectId: string }> {
+  const { projectId, planLabel } = await fetchAccountProjectAndTier(accessToken, network, signal);
+  let buckets: AccountQuota["buckets"] | null = null;
   for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
-    try {
-      const response = await network.fetch(`${endpoint}/v1internal:fetchAvailableModels`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-          accept: "application/json",
-          "user-agent": ANTIGRAVITY_USER_AGENT,
-          ...ANTIGRAVITY_CLIENT_HEADERS,
-        },
-        body: JSON.stringify({ project: projectId }),
-      });
-      if (response.status === 401) {
-        throw new AccountAuthenticationError("Google quota lookup rejected the access token");
-      }
-      if (response.status < 200 || response.status >= 300) continue;
-      const root = object(JSON.parse(response.body));
-      const models = object(root?.models);
-      if (!models) continue;
-
-      let claudeFraction: number | null = null;
-      let claudeResetAtMs: number | null = null;
-      let geminiFraction: number | null = null;
-      let geminiResetAtMs: number | null = null;
-
-      for (const [key, value] of Object.entries(models)) {
-        const info = object(value);
-        const quota = object(info?.quotaInfo);
-        const fraction = typeof quota?.remainingFraction === "number"
-          ? quota.remainingFraction
-          : null;
-        const resetTime = text(quota?.resetTime);
-        const resetAtMs = resetTime ? Date.parse(resetTime) : null;
-        if (fraction === null) continue;
-
-        const k = key.toLowerCase();
-        if (k.includes("claude") || k.includes("sonnet") || k.includes("opus")) {
-          if (claudeFraction === null || fraction < claudeFraction) {
-            claudeFraction = fraction;
-            claudeResetAtMs = resetAtMs;
-          }
-        } else if (k.includes("gemini") || k.includes("flash") || k.includes("pro")) {
-          if (geminiFraction === null || fraction < geminiFraction) {
-            geminiFraction = fraction;
-            geminiResetAtMs = resetAtMs;
-          }
-        }
-      }
-
-      return {
-        projectId,
-        quota: {
-          planLabel,
-          limitReached: false,
-          coolingUntilMs: null,
-          updatedAtMs: Date.now(),
-          claude: claudeFraction !== null
-            ? { remainingPercent: Math.round(claudeFraction * 100), resetAtMs: claudeResetAtMs }
-            : null,
-          gemini: geminiFraction !== null
-            ? { remainingPercent: Math.round(geminiFraction * 100), resetAtMs: geminiResetAtMs }
-            : null,
-        },
-      };
-    } catch (error) {
-      if (error instanceof AccountAuthenticationError) throw error;
-      // Continue next endpoint
-    }
+    const root = await fetchAccountMetadata(
+      endpoint,
+      accessToken,
+      "retrieveUserQuotaSummary",
+      { project: projectId },
+      network,
+      signal,
+    );
+    if (!root) continue;
+    buckets = mergeQuotaBuckets(buckets ?? {}, parseQuotaSummary(root));
+    if (hasAllQuotaWindows(buckets)) break;
   }
-  throw new Error("Google quota lookup failed on all endpoints; retry shortly");
+  if (!buckets) throw new Error("Google quota lookup failed on all endpoints; retry shortly");
+  return {
+    projectId,
+    quota: {
+      planLabel,
+      limitReached: false,
+      coolingUntilMs: null,
+      updatedAtMs: Date.now(),
+      buckets,
+    },
+  };
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -332,8 +312,7 @@ export function quotaExhaustedPatch(
     limitReached: true,
     coolingUntilMs,
     updatedAtMs: nowMs,
-    claude: data.quota?.claude ?? null,
-    gemini: data.quota?.gemini ?? null,
+    buckets: data.quota?.buckets ?? {},
   };
   return {
     privateData: { ...data, quota } as unknown as JsonValue,
@@ -343,28 +322,15 @@ export function quotaExhaustedPatch(
 
 export function presentAccount(resource: ResourceSnapshot): ResourceView {
   const data = accountData(resource);
-  const metrics: ResourceMetric[] = [];
-  if (data.quota?.claude) {
-    metrics.push({
-      id: "claude",
-      label: { "en-US": "Claude", "zh-CN": "Claude" },
-      unit: "percent",
-      value: data.quota.claude.remainingPercent,
-      ...(data.quota.claude.resetAtMs ? { resetAtMs: data.quota.claude.resetAtMs } : {}),
-    });
-  }
-  if (data.quota?.gemini) {
-    metrics.push({
-      id: "gemini",
-      label: { "en-US": "Gemini", "zh-CN": "Gemini" },
-      unit: "percent",
-      value: data.quota.gemini.remainingPercent,
-      ...(data.quota.gemini.resetAtMs ? { resetAtMs: data.quota.gemini.resetAtMs } : {}),
-    });
-  }
+  const metrics = accountMetrics(data.quota);
   return {
     displayName: data.displayName,
-    ...(data.quota?.planLabel ? { description: data.quota.planLabel } : {}),
+    ...(data.quota ? (data.quota.planLabel ? { description: data.quota.planLabel } : {}) : {
+      description: {
+        "en-US": "Quota unavailable; refresh to retry",
+        "zh-CN": "额度暂不可用，请刷新重试",
+      },
+    }),
     ...(metrics.length > 0 ? { metrics } : {}),
   };
 }
@@ -375,7 +341,12 @@ export async function refreshAccount(
 ): Promise<ResourceRefreshResult> {
   const data = accountData(resource);
   try {
-    const result = await queryAccountQuota(data.accessToken, context.network);
+    const result = await queryAccountQuota(data.accessToken, context.network, context.signal);
+    // A metadata read is not evidence that an inference RetryInfo cooldown ended.
+    if (data.quota?.limitReached && (data.quota.coolingUntilMs ?? 0) > Date.now()) {
+      result.quota.limitReached = true;
+      result.quota.coolingUntilMs = data.quota.coolingUntilMs;
+    }
     const updatedData: AccountData = {
       ...data,
       projectId: result.projectId,
@@ -385,7 +356,7 @@ export async function refreshAccount(
       status: "completed",
       patch: {
         privateData: updatedData as unknown as JsonValue,
-        state: { status: "ready" },
+        state: quotaState(result.quota),
       },
     };
   } catch (error) {
@@ -561,7 +532,9 @@ export const credentialImport: ResourceImportSupport = {
     files: ResourceImportFile[],
     context: PluginContext,
   ): Promise<ResourceImportResult> => {
+    context.signal.throwIfAborted();
     const { credentials, warnings } = await parseCredentialFiles(files, context.network);
+    context.signal.throwIfAborted();
     if (credentials.length === 0) {
       throw new Error(
         warnings.join("; ") ||
@@ -571,15 +544,17 @@ export const credentialImport: ResourceImportSupport = {
     const drafts = await Promise.all(
       credentials.map(async (c) => {
         try {
-          const res = await queryAccountQuota(c.accessToken, context.network);
+          const res = await queryAccountQuota(c.accessToken, context.network, context.signal);
           c.quota = res.quota;
           c.projectId = res.projectId;
         } catch {
-          // ignore error
+          context.signal.throwIfAborted();
+          // Keep valid credentials; presentation explains unavailable quota.
         }
         return credentialDraft(c);
       }),
     );
+    context.signal.throwIfAborted();
     return {
       resources: drafts,
       ...(warnings.length > 0 ? { warnings } : {}),

@@ -56,6 +56,10 @@ pub(super) async fn fixture() -> (
             include_str!("../../../plugins/build-in/antigravity-auth/quota_retry.ts"),
         ),
         (
+            "quota.ts",
+            include_str!("../../../plugins/build-in/antigravity-auth/quota.ts"),
+        ),
+        (
             "credentials.ts",
             include_str!("../../../plugins/build-in/antigravity-auth/credentials.ts"),
         ),
