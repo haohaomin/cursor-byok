@@ -20,6 +20,7 @@ import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
+import { ResourceTime } from "./ResourceTime";
 import styles from "./PluginResourcePanels.module.scss";
 
 const PAGE_SIZE = 10;
@@ -396,11 +397,13 @@ function ResourceRow({ item, actions, canRefresh, disabled, onAction, onEnabledC
     <div>
       <strong>{item.displayName}</strong>
       {item.description && <span>{pluginText(item.description, locale)}</span>}
-      {item.metrics.map((metric) => <span key={metric.id}>
-        {metric.unit === "percent"
+      {item.metrics.map((metric) => <div key={metric.id} className={styles.resourceMetric}>
+        <span>{metric.unit === "percent"
           ? t("{label} 剩余 {percent}%", { label: pluginText(metric.label, locale), percent: Math.round(metric.value) })
-          : `${pluginText(metric.label, locale)}: ${metric.value}`}
-      </span>)}
+          : `${pluginText(metric.label, locale)}: ${metric.value}`}</span>
+        {(metric.unit === "percent" || metric.resetAtMs != null) && <ResourceTime kind="reset" value={metric.resetAtMs} />}
+      </div>)}
+      {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
     <div className={styles.actions}>
       {!item.enabled && <span>{t("已停用")}</span>}

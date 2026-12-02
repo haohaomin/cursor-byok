@@ -168,6 +168,17 @@
   gap: 12px;
 }
 
+.resourceMetric {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 3px;
+}
+
+.resourceTime {
+  overflow-wrap: anywhere;
+}
+
 .actionDescription {
   color: var(--vscode-descriptionForeground);
   font-size: type.$font-size-xs;

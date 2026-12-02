@@ -57,10 +57,12 @@ apps/desktop/src/features/plugins/
 
 修复只把已有互斥锁的 owned guard 移入阻塞写盘任务，保留原子替换、Windows 重试和私有文件权限。没有引入多文件事务、迁移或新的存储格式。
 
-四项文件存储测试通过：取消后仍持锁并让后续读到已提交值、下一次更新/清理成功、替换失败后释放锁，以及既有凭据替换始终可读、正常读写删除。插件常规测试为 45 passed / 0 failed / 32 ignored；忽略项依赖 Deno，将单独执行并记录。工作区 all-targets Clippy、格式和 diff 检查通过。
+四项文件存储测试通过：取消后仍持锁并让后续读到已提交值、下一次更新/清理成功、替换失败后释放锁，以及既有凭据替换始终可读、正常读写删除。插件常规测试为 45 passed / 0 failed / 32 ignored；补装隔离 Deno 后全组为 77 passed / 0 failed / 0 ignored，Codex 插件 26 项和类型检查通过。工作区 all-targets Clippy、格式和 diff 检查通过。
 
-[失败日志与验证证据](2026-12-02-pr497-storage-evidence.json)。后续 CI 与合并状态以 [PR #90](https://github.com/haohaomin/cursor-byok/pull/90) 为准，首版文档 CI 不能替代当前代码提交的验证。
+[失败日志与验证证据](2026-12-02-pr497-storage-evidence.json)。[PR #90](https://github.com/haohaomin/cursor-byok/pull/90) 已合入，合并提交 `a8c65407c5cbd591cd31638d1a3c352b4b39fa6f`。最终代码提交 `79b7547` 的分支 CI `46833641165`、PR CI `46833647192` 和主线 CI `46835574595` 全部通过；主线 Rust 全工作区为 807 passed / 0 failed / 33 ignored，后续 Deno 插件组另行通过。首版文档 CI 不作为代码验证。
 
 ## 未完成边界
 
 没有真实 ChatGPT 账号、真实桌面 UI 或真实多账号并发验收；没有消费重置卡、修改正式插件数据或操作 Cursor 安装。账号选择剩余范围继续保留：持久化偏好、删除/禁用/冷却/重启行为、默认手动模式、首内容前的有限切换、外层重试约束、模型同步时的选择变更保护以及桌面刷新和过期时间展示。
+
+后续已另行复现公开冷却时间字段不匹配并补齐额度时间展示，见 [时间链路续修](2026-12-02-pr497-quota-times.md)。当前账号选择与自动切换仍待实现。

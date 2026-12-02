@@ -161,11 +161,19 @@ pub struct PluginResourceDescriptor {
 pub struct PluginResourceView {
     pub id: String,
     pub enabled: bool,
+    #[serde(serialize_with = "serialize_public_resource_state")]
     pub state: ResourceState,
     pub display_name: String,
     pub description: LocalizedText,
     pub metrics: Vec<ResourceMetric>,
     pub created_at_ms: i64,
+}
+
+fn serialize_public_resource_state<S: serde::Serializer>(
+    state: &ResourceState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    super::state::state_json(state).serialize(serializer)
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -305,6 +313,41 @@ impl PluginModelDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_resource_cooldown_matches_the_desktop_timestamp_contract() {
+        let record = ResourceRecord {
+            id: "account".into(),
+            key: "private-key".into(),
+            private_data: serde_json::json!({"accessToken": "private-token"}),
+            state: ResourceState::Cooling {
+                retry_at_ms: Some(1_800_000_000_000),
+                message: Some("quota exhausted".into()),
+            },
+            enabled: true,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let view = PluginResourceView::from_record(
+            &record,
+            ResourcePresentation {
+                display_name: "Test account".into(),
+                description: serde_json::Value::Null,
+                metrics: Vec::new(),
+            },
+        );
+        let value = serde_json::to_value(view).unwrap();
+        assert_eq!(value["state"]["retryAtMs"], 1_800_000_000_000_i64);
+        assert!(value["state"].get("retry_at_ms").is_none());
+        assert_eq!(value["state"]["message"], "quota exhausted");
+        assert!(!value.to_string().contains("private-token"));
+        assert!(!value.to_string().contains("private-key"));
+        // Desktop JSON must not redefine the separate persisted resource format.
+        assert_eq!(
+            serde_json::to_value(&record).unwrap()["state"]["retry_at_ms"],
+            1_800_000_000_000_i64
+        );
+    }
 
     #[test]
     fn parses_stable_model_ids_with_slashes() {
