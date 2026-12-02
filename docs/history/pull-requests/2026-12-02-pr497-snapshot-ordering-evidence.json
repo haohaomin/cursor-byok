@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-02",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+  "baseline": "16e6ada5d773237c04fa8730d2a6312b19f21074",
+  "baseline_tests": {
+    "passed": 0,
+    "failed": 7
+  },
+  "final_store_tests": {
+    "passed": 13,
+    "failed": 0
+  },
+  "frontend_check": "passed",
+  "desktop_debug_build": "passed; SQLx macros strip none",
+  "browser_fixture": {
+    "baseline_after_new": "fresh-snapshot",
+    "baseline_after_old": "stale-snapshot",
+    "fixed_after_old": "fresh-snapshot",
+    "initial_fixed_probe": "ran before fixture ready; repeated after explicit fixture load",
+    "reviewed_global_failure": "fresh plugin snapshot preserved while unrelated model error remains visible"
+  },
+  "real_accounts_validated": false,
+  "native_desktop_ui_validated": false,
+  "production_data_modified": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-snapshot-baseline.log",
+      "sha256": "d3544040ec837ddb82d4649ff3e22a7bd9a8f897965b8dc1a1b2a1d60e5d8ab0"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-fixed.log",
+      "sha256": "5a46f05c65b5b16c70609f429c06d2c932c981801ec6263de744c6b1846505c3"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-check.log",
+      "sha256": "ab4d7c33b4dd22cd67a8df2f2f6b7dc223d201e693d861505cf0af6b74591560"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-desktop.log",
+      "sha256": "62ec1c01fd21d2821c619a61e8512fd37020a9d2817da1426531823e2357668f"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-browser-fixed.log",
+      "sha256": "cdf8779765cc7ebc123f074e1192cd484db41f2a7e340907cd0cd459e903643c"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-integrated-check.log",
+      "sha256": "52e08481dd389f69dd1356f77048131460f9dca2b4ab555828b45569c5ef2d1a"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-review-baseline-final.log",
+      "sha256": "22a6784200e1a3a9f8d1bbe7a4bb27f68b5abc0d53141d5aca832404b70e6df5"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-reviewed-check.log",
+      "sha256": "f68af7935d077b84afae36c7e5183fd412f3fa0154cc76f793dce239521afe82"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-reviewed-desktop.log",
+      "sha256": "88e031033e51c3c1392abecd378a675ab05a653493564460f33ad71baaf075c2"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-browser-reviewed.log",
+      "sha256": "77b928ae850f8e2f0f93bcda1943b9a7fd65b52d6a3b2ba5fa9f1b011dfa8b84"
+    }
+  ],
+  "integrated_main": "2bb2aedb82fb001c3f12645074b44981ff74a528",
+  "integrated_frontend_check": "passed",
+  "review_baseline": {
+    "head": "78b2424f28f26cb9ebc53c998844b521161c2fba",
+    "passed": 9,
+    "failed": 4
+  },
+  "review_fixes": [
+    "independent global plugin snapshot publication",
+    "no second-stage stale plugin error publication",
+    "runtime and initialization return values recheck reset lifecycle"
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/93"
+}
