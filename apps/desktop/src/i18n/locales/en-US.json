@@ -231,6 +231,7 @@
   "6e86570183c3cdd0": "You're up to date",
   "6ef70ab095562e98": "Enable {name}",
   "7005693f4f050bce": "Cache I/O {cost}",
+  "71659de804df039d": "Refreshing…",
   "72644ec4389da2f7": "Default layout",
   "736c9dc2a04c65fd": "The model configuration changed. Refresh and try again.",
   "7392e20d61abaa07": "Also store complete requests and streamed responses; by default only timing, status, and usage are stored.",
