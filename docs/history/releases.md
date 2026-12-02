@@ -840,6 +840,18 @@
 
 
 
+<a id="v1236"></a>
+
+## v1.2.36：取消请求时的插件写盘锁
+
+- [Release v1.2.36](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.36) 已公开为 Latest；PR #90 合并提交 `a8c65407c5cbd591cd31638d1a3c352b4b39fa6f`，发布提交 `5c546f369a5ab024e6ca02fd90d6016ab8e4304f`。
+- 取消插件数据更新后，实际写盘任务继续持锁，直到文件替换完成或失败。保留既有权限、原子替换和 Windows 短暂占用重试。
+- 基线失败已复现；四项文件存储、77 项宿主插件、26 项 Codex 插件测试通过。主线 Linux 工作区 807 passed / 0 failed / 33 ignored，Deno 插件组及三平台生命周期检查另行通过。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46835574595) 与 [发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46837210562) 全部成功。20 项资产已实际下载并核对大小和 SHA-256，7 份签名、`latest.json`、`portable-latest.json`、`update.json` 核验通过，更新源和公钥保持不变。
+- 未安装到正式环境。该版本不包含后续 PR #91 时间展示或 PR #92 清理边界补修；当前账号选择、自动切换和真实 OAuth 验收仍未完成。
+
+[实现与边界](pull-requests/2026-12-02-pr497-current-audit.md) · [结构化发布证据](releases/2026-12-02-v1.2.36-evidence.json)
+
 <a id="v1235"></a>
 
 ## v1.2.35：Google 额度窗口与冷却保护

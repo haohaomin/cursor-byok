@@ -122,6 +122,7 @@ impl PluginDataStore {
 
     pub async fn clear(&self, plugin_id: &str) -> Result<()> {
         validate_component(plugin_id, "plugin id")?;
+        super::manifest::validate_id(plugin_id, "plugin id")?;
         let lock = self.lock(plugin_id);
         let guard = lock.lock_owned().await;
         let path = self.root.join(plugin_id);
@@ -144,6 +145,7 @@ impl PluginDataStore {
 
     fn path(&self, plugin_id: &str, key: &str) -> Result<PathBuf> {
         validate_component(plugin_id, "plugin id")?;
+        super::manifest::validate_id(plugin_id, "plugin id")?;
         validate_component(key, "plugin data key")?;
         Ok(self.root.join(plugin_id).join(format!("{key}.json")))
     }
@@ -154,6 +156,17 @@ impl PluginDataStore {
             .entry(plugin_id.to_owned())
             .or_insert_with(|| Arc::new(AsyncMutex::new(())))
             .clone()
+    }
+
+    /// The caller must first prevent new operations from registering plugin locks.
+    /// Keep these guards through parent-directory removal, including detached IO.
+    pub(super) async fn lock_all(&self) -> Vec<OwnedMutexGuard<()>> {
+        let locks = self.locks.lock().values().cloned().collect::<Vec<_>>();
+        let mut guards = Vec::with_capacity(locks.len());
+        for lock in locks {
+            guards.push(lock.lock_owned().await);
+        }
+        guards
     }
 }
 
@@ -243,6 +256,32 @@ fn set_file_permissions(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn plugin_data_paths_reject_noncanonical_plugin_ids() {
+        let mut accepted = Vec::new();
+        for id in [".", "..", "...", "test.plugin.", "Test.Plugin"] {
+            let root = tempfile::tempdir().unwrap();
+            let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+            // Check before starting any destructive IO: these IDs must never
+            // resolve to a plugin data path in the first place.
+            if store.path(id, "tokens").is_ok() {
+                accepted.push(id);
+                continue;
+            }
+            assert!(store.read(id, "tokens").await.is_err());
+            assert!(store
+                .update(id, "tokens", &serde_json::json!("rejected"))
+                .await
+                .is_err());
+            assert!(store.clear(id).await.is_err());
+            assert!(store.root.is_dir());
+        }
+        assert!(
+            accepted.is_empty(),
+            "accepted invalid plugin IDs: {accepted:?}"
+        );
+    }
+
     #[test]
     fn cancelled_clear_retains_lock_until_directory_removal_finishes() {
         let root = tempfile::tempdir().unwrap();
@@ -274,6 +313,7 @@ mod tests {
                 still_locked,
                 "cancelled clear released the lock before directory removal"
             );
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
             // Recreating configuration must wait for old cleanup, never race it.
             store
                 .update("test.plugin", "tokens", &serde_json::json!("new"))
