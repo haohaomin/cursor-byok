@@ -4,6 +4,7 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-12-02 · PR #497：账号选择审查与取消写盘修复](pull-requests/2026-12-02-pr497-current-audit.md)
 - [2026-12-02 · PR #466：Google 额度窗口与冷却保护](pull-requests/2026-12-02-pr466-quota-buckets.md)
 - [2026-12-02 · PR #378：当前主线覆盖范围复核](pull-requests/2026-12-02-pr378-current-audit.md)
 - [2026-12-01 · Issue #244：Hook 附加上下文交付](issues/2026-12-01-issue244-hook-context.md)
