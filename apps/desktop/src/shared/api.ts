@@ -238,6 +238,7 @@ export interface PluginResourceMetric {
   unit: "percent" | "count";
   value: number;
   resetAtMs?: number | null;
+  nextExpiryAtMs?: number | null;
 }
 
 export interface PluginResourceView {

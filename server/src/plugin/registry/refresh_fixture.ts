@@ -3,6 +3,7 @@ import type { PluginContext } from "cursor-byok:plugin";
 import { prepareAccount, refreshAccount } from "../../../plugins/build-in/grok-auth/resources.ts";
 import { prepareAccount as prepareGoogle } from "../../../plugins/build-in/antigravity-auth/credentials.ts";
 import { presentAccount as presentGoogle, refreshAccount as refreshGoogle } from "../../../plugins/build-in/antigravity-auth/resources.ts";
+import { presentAccount as presentCodex, refreshAccount as refreshCodex } from "../../../plugins/build-in/codex-auth/resources.ts";
 
 type TestData = { token: string; delayMs?: number; rejectedDelayMs?: number };
 
@@ -11,6 +12,25 @@ let exchanges = 0;
 const invocations: unknown[] = [];
 const grokCalls: string[] = [];
 const googleCalls: string[] = [];
+const codexCalls: string[] = [];
+const codexContext: PluginContext = {
+  signal: new AbortController().signal,
+  network: {
+    fetch: async url => {
+      codexCalls.push(url.split("/").at(-1)!);
+      if (url.endsWith("/usage")) return { status: 200, headers: {}, body: JSON.stringify({
+        rate_limit: { primary_window: { used_percent: 25 } },
+        rate_limit_reset_credits: { available_count: 7 },
+      }) };
+      if (!url.endsWith("/rate-limit-reset-credits")) throw new Error("unexpected Codex endpoint");
+      return { status: 200, headers: {}, body: JSON.stringify({ available_count: 9, credits: [
+        { id: "future", status: "available", expires_at: Date.parse("2099-03-01T00:00:00Z") + 0.5 },
+        { id: "unknown", status: "available" },
+      ] }) };
+    },
+    stream: () => { throw new Error("unexpected inference network call"); },
+  },
+};
 const googleContext: PluginContext = {
   signal: new AbortController().signal,
   network: {
@@ -93,7 +113,7 @@ export default defineProviderPlugin({
   }],
   resources: [{
     type: "account", displayName: "account",
-    present: () => ({ displayName: JSON.stringify({ exchanges, invocations, grokCalls, googleCalls }) }),
+    present: () => ({ displayName: JSON.stringify({ exchanges, invocations, grokCalls, googleCalls, codexCalls }) }),
     prepare: async (resource, rejected) => {
       const data = resource.privateData as TestData;
       if (data.token.startsWith("fresh-") && !rejected) return null;
@@ -115,5 +135,9 @@ export default defineProviderPlugin({
     present: presentGoogle,
     prepare: (resource, rejected) => prepareGoogle(resource, rejected, googleContext),
     refresh: (resource) => refreshGoogle(resource, googleContext),
+  }, {
+    type: "chatgpt-account", displayName: "Synthetic Codex account",
+    present: presentCodex,
+    refresh: (resource, context) => refreshCodex(resource, { ...codexContext, signal: context.signal }),
   }],
 });

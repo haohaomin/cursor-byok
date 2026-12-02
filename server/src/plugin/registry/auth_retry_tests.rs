@@ -42,6 +42,10 @@ pub(super) async fn fixture() -> (
                 "../../../plugins/build-in/grok-auth/resources.ts",
                 "./grok_resources.ts",
             )
+            .replace(
+                "../../../plugins/build-in/codex-auth/resources.ts",
+                "./codex_resources.ts",
+            )
             .replace("../../../plugins/build-in/antigravity-auth/", "./google/"),
     )
     .unwrap();
@@ -74,6 +78,11 @@ pub(super) async fn fixture() -> (
     ] {
         std::fs::write(directory.join("google").join(name), source).unwrap();
     }
+    std::fs::write(
+        directory.join("codex_resources.ts"),
+        include_str!("../../../plugins/build-in/codex-auth/resources.ts"),
+    )
+    .unwrap();
     std::fs::write(
         directory.join("grok_resources.ts"),
         include_str!("../../../plugins/build-in/grok-auth/resources.ts"),
