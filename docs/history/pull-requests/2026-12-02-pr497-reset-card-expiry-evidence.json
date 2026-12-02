@@ -109,8 +109,33 @@
     },
     "main_ci": {
       "id": 46911017406,
-      "status": "rerunning macOS only after no hosted runner was acquired; other jobs passed"
+      "conclusion": "success",
+      "attempt": 2,
+      "first_attempt": "macOS hosted runner not acquired; capacity constraint; other jobs passed",
+      "run": 46911017406,
+      "job": 143580269778,
+      "workspace": {
+        "suites": 49,
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_plugin_group": {
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "log": {
+        "path": "/private/tmp/pr96-main-linux-final.log",
+        "sha256": "c1057850897e86fca50cb499794ce0c96293997326dd03d7584da9091983b0aa"
+      }
     },
-    "release": "pending main CI"
+    "release": {
+      "version": "1.2.38",
+      "run": 46918352321,
+      "status": "published and verified",
+      "evidence": "../releases/2026-12-03-v1.2.38-evidence.json"
+    }
   }
 }

@@ -50,6 +50,10 @@
     {
       "path": "/private/tmp/pr497-manager-english.log",
       "sha256": "e28ec932c528c2c417e049915a0f9c9988650c35f84c6a065c6cd9f0bd77b10f"
+    },
+    {
+      "path": "/private/tmp/pr97-final-linux.log",
+      "sha256": "c57247bce9031fa7c497381a705e6b06765db1f50053bdd969d9805150bb7012"
     }
   ],
   "screenshots": [
@@ -57,5 +61,56 @@
       "path": "/private/tmp/pr497-manager-en.png",
       "sha256": "da4933f7241106d165d0c53bb51f6a03c38b3fa4e206ec37429869963e42d592"
     }
-  ]
+  ],
+  "integration": {
+    "head": "9ffc9f2da066f1931ed546312121ade09ffa1c2d",
+    "merge": "e9f0d60b789f50d27078691fd2e1c47711c124c0",
+    "branch_ci": {
+      "id": 46916617146,
+      "conclusion": "success"
+    },
+    "pr_ci": {
+      "id": 46916744275,
+      "conclusion": "success"
+    },
+    "workspace": {
+      "suites": 49,
+      "passed": 815,
+      "failed": 0,
+      "ignored": 33
+    },
+    "separate_plugin_group": {
+      "passed": 85,
+      "overlaps_workspace_tests": true
+    },
+    "review": "local source review and browser checks; Sourcery skipped due weekly diff-character budget, not an approval",
+    "main_ci": {
+      "run": 46919472709,
+      "job": 143596587226,
+      "workspace": {
+        "suites": 49,
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_plugin_group": {
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "log": {
+        "path": "/private/tmp/pr97-main-linux-final.log",
+        "sha256": "6a3ab06f873c05e78a04bf78009bea6a91ebd2cca78a664caead758e89c4e689"
+      },
+      "conclusion": "success"
+    },
+    "release": {
+      "version": "1.2.39",
+      "run": 46921971707,
+      "status": "failed during finalization; four draft releases; not published",
+      "evidence": "../releases/2026-12-03-v1.2.39-failure.json"
+    }
+  },
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/97"
 }

@@ -33,3 +33,10 @@ apps/desktop/tests/browser/
 使用真实 React 页面、Playwright Chromium 和合成管理 HTTP 响应；文档可见性通过合成 `visibilitychange` 事件验证。没有连接真实 OAuth 账号、执行真实额度查询或完成原生桌面最小化/锁屏验收。账号选择、自动换号、最近重置卡到期展示不在本次范围。
 
 九组浏览器场景、23 项状态测试、完整前端检查和 macOS 桌面 debug/no-bundle 构建通过；英文 1000×720 页面无横向溢出。桌面构建使用既有 sqlx-macros `strip=none` 本机工具链覆盖。日志摘要和构建结果见 [结构化证据](2026-12-02-pr497-manager-refresh-evidence.json)。最终 CI、合并和发布进度在此追加。
+
+
+## 合并与发布（2026-12-03）
+
+[PR #97](https://github.com/haohaomin/cursor-byok/pull/97) 已合入 main（`e9f0d60b789f50d27078691fd2e1c47711c124c0`），最终提交 `9ffc9f2` 的分支 CI `46916617146`、PR CI `46916744275` 和主线 CI `46919472709` 全部通过。主线工作区 49 个 suite，815 passed / 0 failed / 33 ignored；独立宿主插件组 85 项通过，与工作区有重叠，不累加。Sourcery 因每周 diff 字符额度耗尽而跳过，不记作审查通过；已完成本地源码检查和上述浏览器验证。
+
+v1.2.39 四个平台构建成功，但各自生成独立草稿，发布汇总未找到统一 ID 而失败；尚未公开，也未取代 v1.2.38。发布流程正在独立修复，见 [故障记录](../releases/2026-12-03-single-draft.md)。真实账号与原生可见性验收边界不变。
