@@ -17,7 +17,7 @@ const resource: ResourceSnapshot = {
 const refresh = plugin.resources!.find((item) => item.type === RESOURCE_TYPE)!.refresh!;
 
 Deno.test("Google manual refresh forwards project and quota 401 to the host", async () => {
-  for (const phase of ["loadCodeAssist", "fetchAvailableModels"]) {
+  for (const phase of ["loadCodeAssist", "retrieveUserQuotaSummary"]) {
     let calls = 0;
     const context: PluginContext = {
       signal: new AbortController().signal,
@@ -40,7 +40,7 @@ Deno.test("Google manual refresh forwards project and quota 401 to the host", as
 });
 
 Deno.test("Google manual refresh reports unavailable metadata instead of success", async () => {
-  for (const phase of ["loadCodeAssist", "fetchAvailableModels"]) {
+  for (const phase of ["loadCodeAssist", "retrieveUserQuotaSummary"]) {
     for (const failure of ["http", "network", "malformed"]) {
       const context: PluginContext = {
         signal: new AbortController().signal,
@@ -57,7 +57,7 @@ Deno.test("Google manual refresh reports unavailable metadata instead of success
             return Promise.resolve({
               status: 200,
               headers: {},
-              body: JSON.stringify({ cloudaicompanionProject: "project", models: {} }),
+              body: JSON.stringify({ cloudaicompanionProject: "project", groups: [] }),
             });
           },
           stream: () => Promise.reject(new Error("unexpected stream")),
@@ -86,7 +86,7 @@ Deno.test("Google manual refresh queries quota without exchanging a fresh token"
           headers: {},
           body: JSON.stringify({
             cloudaicompanionProject: "project",
-            models: { "gemini-test": { quotaInfo: { remainingFraction: 0.75 } } },
+            groups: [{ buckets: [{ bucketId: "gemini-5h", remainingFraction: 0.75 }] }],
           }),
         });
       },
@@ -99,7 +99,7 @@ Deno.test("Google manual refresh queries quota without exchanging a fresh token"
 });
 
 Deno.test("Google manual refresh can use the next metadata endpoint after a temporary failure", async () => {
-  for (const phase of ["loadCodeAssist", "fetchAvailableModels"]) {
+  for (const phase of ["loadCodeAssist", "retrieveUserQuotaSummary"]) {
     let attempts = 0;
     const result = await refresh(resource, {
       signal: new AbortController().signal,
@@ -111,7 +111,7 @@ Deno.test("Google manual refresh can use the next metadata endpoint after a temp
           return Promise.resolve({
             status: 200,
             headers: {},
-            body: JSON.stringify({ cloudaicompanionProject: "project", models: {} }),
+            body: JSON.stringify({ cloudaicompanionProject: "project", groups: [] }),
           });
         },
         stream: () => Promise.reject(new Error("unexpected stream")),

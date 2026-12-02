@@ -2,7 +2,7 @@ import { defineProviderPlugin } from "cursor-byok:plugin";
 import type { PluginContext } from "cursor-byok:plugin";
 import { prepareAccount, refreshAccount } from "../../../plugins/build-in/grok-auth/resources.ts";
 import { prepareAccount as prepareGoogle } from "../../../plugins/build-in/antigravity-auth/credentials.ts";
-import { refreshAccount as refreshGoogle } from "../../../plugins/build-in/antigravity-auth/resources.ts";
+import { presentAccount as presentGoogle, refreshAccount as refreshGoogle } from "../../../plugins/build-in/antigravity-auth/resources.ts";
 
 type TestData = { token: string; delayMs?: number; rejectedDelayMs?: number };
 
@@ -27,6 +27,7 @@ const googleContext: PluginContext = {
         }) };
       }
       const phase = url.endsWith("loadCodeAssist") ? "project" : "quota";
+      if (phase === "quota" && !url.endsWith("retrieveUserQuotaSummary")) throw new Error("unexpected Google metadata endpoint");
       googleCalls.push(`${phase}:${token}`);
       const rotated = token.endsWith("-rotated");
       const status = phase === "project"
@@ -34,7 +35,12 @@ const googleContext: PluginContext = {
         : rotated ? (token.includes("-reject") ? 401 : token.includes("-unavailable") ? 503 : 200) : 401;
       return { status, headers: {}, body: JSON.stringify({
         cloudaicompanionProject: "synthetic-project",
-        models: { "gemini-test": { quotaInfo: { remainingFraction: 0.75 } } },
+        groups: [{ buckets: [
+          { bucketId: "3p-weekly", remainingFraction: 0.25 },
+          { bucketId: "gemini-5h", remainingFraction: 0.75, resetTime: "2027-01-01T05:00:00Z" },
+          { bucketId: "3p-5h", remainingFraction: 0 },
+          { bucketId: "gemini-weekly", remainingFraction: 0.5 },
+        ] }],
       }) };
     },
     stream: () => { throw new Error("unexpected inference network call"); },
@@ -106,7 +112,7 @@ export default defineProviderPlugin({
     refresh: (resource) => refreshAccount(resource, grokContext),
   }, {
     type: "antigravity-account", displayName: "Synthetic Google account",
-    present: () => ({ displayName: "test" }),
+    present: presentGoogle,
     prepare: (resource, rejected) => prepareGoogle(resource, rejected, googleContext),
     refresh: (resource) => refreshGoogle(resource, googleContext),
   }],

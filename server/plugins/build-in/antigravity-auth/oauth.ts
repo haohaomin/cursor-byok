@@ -117,7 +117,7 @@ async function complete(
   let projectId = "bamboo-precept-lgxtn";
   let quota = null;
   try {
-    const result = await queryAccountQuota(accessToken, context.network);
+    const result = await queryAccountQuota(accessToken, context.network, context.signal);
     projectId = result.projectId;
     quota = result.quota;
   } catch {

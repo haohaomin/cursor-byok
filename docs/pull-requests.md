@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-02 上游 PR #466 额度窗口
+
+在当前 API 2 独立实现 5 小时/每周窗口，保留零值、未知窗口及重置时间；刷新错误不覆盖额度，额度刷新和令牌轮换不提前解除推理冷却。48 项 Google、74 项宿主插件、类型和 Clippy 检查通过。分支待合入发布，真实 Google 账号和 UI 未验收。[实现与证据](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
+
 ## 2026-12-02 上游 PR #378：采用范围收尾
 
 当前 main 的 49 项压缩、预算及重复压缩回归通过。检查点发布、跨 Run 用量和输出预算已由 PR #71/#72/#73 独立修复并发布；其他适用行为已有实现。固定参数和有损摘录兜底不采用，不再重复移植旧架构补丁。Issue #373 保留真实 Cursor/供应商验收项，本轮只有文档变更。[逐项对照与证据](history/pull-requests/2026-12-02-pr378-current-audit.md)。
@@ -42,7 +46,7 @@
 
 ## 2026-11-29 上游 PR #466 账号与限流部分
 
-限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），已随 v1.2.23 发布，主线 CI 和资产/签名/更新清单核验通过；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶仍未完成。
+限流时间及端点重试已另行复现和修复，26 项 Google 插件测试、53 项宿主插件测试（含内置安装/升级加载）、Clippy 通过，[PR #76](https://github.com/haohaomin/cursor-byok/pull/76) 最终分支/PR CI 与 Codex 复审通过，已合入 main（`5458edd`），已随 v1.2.23 发布，主线 CI 和资产/签名/更新清单核验通过；[续修记录](history/pull-requests/2026-11-29-pr466-google-retry.md)。五小时/每周配额桶在 2026-12-02 已独立实现并通过自动化，待合入与真实账号验收，见上方续修记录。
 
 基于来源 head `1cfcf4a994f357f27426387344efc0c795dcc6dd` 选择性重实现：宿主启停独立于健康状态，无可用账号时拒绝调用，刷新中的停用不丢失轮换凭据。三项基线失败已转绿；768 项工作区、52 项插件专项、Clippy、前端和桌面构建通过。浏览器合成接口启停及管理入口已核验；[PR #75](https://github.com/haohaomin/cursor-byok/pull/75) 已合入（`efa6ce2`）并随 v1.2.22 发布，跨平台 CI 及全部资产/签名/清单核验通过；Google 配额桶和真实账号验收仍未完成。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。
 
@@ -267,7 +271,7 @@
 | [#423](https://github.com/leookun/cursor-byok/pull/423) | ✅ 已完成：Anthropic 拒绝不执行工具、不重试 | A（已完成，v1.0.5） | 原 PR 1；+78/-15；完整修复 7 个生产文件 | 原 PR 4✓；本地 270 测试✓ | 修复 `89d90c6`，已合入 main（分支末端 `6402ef7`） | 明确拒绝类型贯穿运行层和 Cursor 协议；请求 1 次、执行消息 0 条、客户端不可重试。详见 [修复记录](history/pull-requests/2026-09-30-pr423-fix-result.md)。 |
 | [#421](https://github.com/leookun/cursor-byok/pull/421) | ✅ 已完成：Responses 按输出项补全文本 | A（已完成，v1.0.6） | 原 PR 1；+79/-0 | 原 PR 4✓；组合 287 测试✓；CI 全✓ | 已合入个人 fork main（`e08cab5`） | 原 PR 的 3 个失败场景已补齐；真实 UI 验证通过，Skipped 独立修复一并发布。详见 [发布记录](history/releases.md#v106)。 |
 | [#479](https://github.com/leookun/cursor-byok/pull/479) | OpenCode 免费模型插件 | D（原服务不采用；UI 独立修复） | 12；+1211/-121 | 未见 | 历史无文本冲突；当前 API 1 不兼容 | 2026-11-30：官方明确限制免费层第三方访问；普通请求返回 429，原 15 项通过但新增三个工具/请求标识契约用例失败。不采用免费服务与客户端伪装；通用界面由本 fork PR #80 合入并随 v1.2.26 发布核验，[审查与验证](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。 |
-| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。**下一步：**Google 配额桶及真实账号验收。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
+| [#466](https://github.com/leookun/cursor-byok/pull/466) | Antigravity 额度与账号启停 | B | 15；+649/-119 | 未见 | 选择性重实现 | 2026-11-29 账号启停、冷却/失效准入及并发轮换保护已由本 fork PR #75 合入并随 v1.2.22 发布核验；不采用覆盖健康状态和提前选择冷却账号的原方案。限流时间已由 PR #76 合入并随 v1.2.23 发布核验。2026-12-02 配额桶独立实现，48 项 Google 和 74 项宿主插件测试通过。**下一步：**合入发布及真实账号验收。[额度窗口记录](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。[记录](history/pull-requests/2026-11-29-pr466-account-availability.md)。 |
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
 | [#420](https://github.com/leookun/cursor-byok/pull/420) | MCP schema 整数约束规范化 | B（本地已合入） | 原 PR：1；+182/-31 | 本轮服务端 387 测试及 Clippy 通过 | 已合入并推送 main（`e2f17e0`） | 已补齐原补丁的大整数精度缺陷；合并保留空 schema、properties 和 required 修复，新增组合回归。v1.1.0 已包含该合入，未新增真实 UI 验证；上游仍 OPEN、仓库已归档。见 [合并记录](history/pull-requests/2026-10-19-branch-integration.md)。 |

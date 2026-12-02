@@ -68,6 +68,28 @@ Deno.test("Google refresh persists a rotated token and explicit expiry", async (
   );
 });
 
+Deno.test("Google token rotation cannot release an active inference cooldown", async () => {
+  const retryAtMs = Date.now() + 3_600_000;
+  const account = snapshot({
+    accessToken: "expired", refreshToken: "keep", expiresAtMs: 1,
+    quota: { limitReached: true, coolingUntilMs: retryAtMs, buckets: {} },
+  }, { status: "cooling", retryAtMs });
+  const context: PluginContext = {
+    signal: new AbortController().signal,
+    network: {
+      fetch: () => Promise.resolve({ status: 200, headers: {}, body: JSON.stringify({
+        access_token: "rotated-access", refresh_token: "rotated-refresh", expires_in: 3600,
+      }) }),
+      stream: () => Promise.reject(new Error("unexpected stream")),
+    },
+  };
+  const patch = await prepareAccount(account, null, context);
+  assert(patch?.state?.status === "cooling" && patch.state.retryAtMs === retryAtMs,
+    "credential refresh must not clear inference cooldown");
+  assert((patch.privateData as Record<string, JsonValue>).refreshToken === "rotated-refresh",
+    "rotation must still be persisted");
+});
+
 Deno.test("Google invalid_grant requires a new login and is not retried", async () => {
   let calls = 0;
   const context = {

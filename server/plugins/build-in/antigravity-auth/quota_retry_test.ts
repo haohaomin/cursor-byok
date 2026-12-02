@@ -94,14 +94,14 @@ Deno.test("a later saved cooldown is preserved together with credentials and quo
       limitReached: true,
       coolingUntilMs: now + 3_600_000,
       updatedAtMs: now - 1,
-      gemini: { remainingPercent: 0, resetAtMs: now + 3_600_000 },
+      buckets: { "gemini-5h": { remainingPercent: 0, resetAtMs: now + 3_600_000, label: null } },
     },
   };
   const patch = quotaExhaustedPatch(data, "retry after 54", now);
   const saved = patch.privateData as unknown as AccountData;
   if (
     patch.state?.status !== "cooling" || patch.state.retryAtMs !== now + 3_600_000 ||
-    saved.refreshToken !== data.refreshToken || saved.quota?.gemini?.remainingPercent !== 0
+    saved.refreshToken !== data.refreshToken || saved.quota?.buckets["gemini-5h"]?.remainingPercent !== 0
   ) {
     throw new Error("existing cooldown, quota and credentials must survive a rate-limit patch");
   }

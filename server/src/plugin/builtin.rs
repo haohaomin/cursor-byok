@@ -174,6 +174,13 @@ const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
         )),
     ),
     (
+        "quota.ts",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/plugins/build-in/antigravity-auth/quota.ts"
+        )),
+    ),
+    (
         "credentials.ts",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -306,6 +313,7 @@ mod tests {
                 manifest["version"] = serde_json::json!("0.0.1");
                 std::fs::write(path, manifest.to_string()).unwrap();
                 std::fs::remove_file(google.join("quota_retry.ts")).unwrap();
+                std::fs::remove_file(google.join("quota.ts")).unwrap();
             }
             catalog.prepare().unwrap();
             let entries = catalog.entries(&executable).await;

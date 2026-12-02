@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-02",
+  "repository": "haohaomin/cursor-byok",
+  "baseline": "f7c075b1b8695de255535506248c0cc74996e8ae",
+  "source": {
+    "url": "https://github.com/leookun/cursor-byok/pull/466",
+    "head": "1cfcf4a994f357f27426387344efc0c795dcc6dd",
+    "state": "OPEN",
+    "comments": 0,
+    "reviews": 0,
+    "checks": 0
+  },
+  "decision": "selective_reimplementation_for_current_api_2",
+  "branch": "codex/google-quota-buckets",
+  "plugin_version": "0.1.13",
+  "baseline_tests": [
+    {
+      "scope": "new quota behavior on production HEAD",
+      "passed": 0,
+      "failed": 7
+    },
+    {
+      "scope": "credential rotation cooldown before credentials.ts fix",
+      "passed": 0,
+      "failed": 1
+    }
+  ],
+  "tests": [
+    {
+      "scope": "Google Deno suite",
+      "passed": 48,
+      "failed": 0
+    },
+    {
+      "scope": "host plugin suite including ignored Deno Worker tests",
+      "passed": 74,
+      "failed": 0,
+      "ignored": 0
+    }
+  ],
+  "deno_version": "2.9.6",
+  "typecheck": "passed",
+  "clippy_workspace_all_targets": "passed",
+  "full_workspace_local_test": "not_repeated",
+  "logs": [
+    {
+      "path": "/private/tmp/pr466-buckets-baseline.log",
+      "sha256": "6221374ad87822b08322895b90e9cd82c468ce49624dcdb7027908ba5687f3e4"
+    },
+    {
+      "path": "/private/tmp/pr466-buckets-rotation-baseline.log",
+      "sha256": "d011a9688b7760079c63e3652f832cfdcb88c7982f589de70075dd140915c2ca"
+    },
+    {
+      "path": "/private/tmp/pr466-buckets-deno.log",
+      "sha256": "e1fdbb27a20e0d61c88f780b24f45204cbdecd969b69d6813c9d00cd4c223b4e"
+    },
+    {
+      "path": "/private/tmp/pr466-buckets-host.log",
+      "sha256": "9701d1d289d4bf688d65d702085bb049bd4e7b10c5b93608e650576e7fa0aafb"
+    }
+  ],
+  "real_google_account_validated": false,
+  "real_desktop_ui_validated": false,
+  "live_google_endpoint_contract_validated": false,
+  "merged": false,
+  "released": false
+}

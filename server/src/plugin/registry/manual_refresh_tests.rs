@@ -124,7 +124,7 @@ async fn add_google_account(
                 private_data: serde_json::json!({
                     "accessToken": format!("opaque-google-{mode}"),
                     "refreshToken": format!("refresh-google-{mode}"),
-                    "displayName": "test", "quota": { "gemini": { "remainingPercent": 30 } },
+                    "displayName": "test", "quota": { "buckets": { "gemini-5h": { "remainingPercent": 30, "resetAtMs": null, "label": null } } },
                 }),
                 state: invalid.then(|| super::super::state::ResourceStateInput::Invalid {
                     message: Some("Access token expired".into()),
@@ -169,7 +169,7 @@ async fn google_manual_refresh_recovers_project_and_quota_authentication_errors(
             format!("rotated-google-{mode}")
         );
         assert_eq!(
-            saved.private_data["quota"]["gemini"]["remainingPercent"],
+            saved.private_data["quota"]["buckets"]["gemini-5h"]["remainingPercent"],
             75
         );
         let mut calls = Vec::new();
@@ -211,8 +211,8 @@ async fn google_manual_refresh_failure_preserves_rotation_and_previous_quota() {
         stop_workers(&registry).await;
         assert!(result.is_err(), "{mode}: quota failure must be reported");
         assert_eq!(
-            saved.private_data["quota"]["gemini"]["remainingPercent"],
-            30
+            saved.private_data["quota"], record.private_data["quota"],
+            "failed refresh must retain every saved quota field"
         );
         if mode == "revoked" {
             assert!(!saved.state.is_ready(now_ms()));
@@ -232,4 +232,112 @@ async fn google_manual_refresh_failure_preserves_rotation_and_previous_quota() {
             1
         );
     }
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_quota_windows_survive_storage_and_desktop_projection() {
+    let (_root, registry, _, _, _) = fixture().await;
+    let record = add_google_account(&registry, "quota", false).await;
+    registry
+        .refresh_resource("dev.refresh", "antigravity-account", &record.id)
+        .await
+        .unwrap();
+    let reopened =
+        PluginStateStore::new(PluginDataStore::for_test(registry.inner.root.join("data")).unwrap());
+    let saved = reopened
+        .resources("dev.refresh", "antigravity-account")
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(saved.private_data["refreshToken"], "rotated-google-quota");
+    let expected = [
+        ("gemini-5h", 75),
+        ("gemini-weekly", 50),
+        ("3p-5h", 0),
+        ("3p-weekly", 25),
+    ];
+    let buckets = saved.private_data["quota"]["buckets"].as_object().unwrap();
+    assert_eq!(buckets.len(), expected.len());
+    for (id, percent) in expected {
+        assert_eq!(buckets[id]["remainingPercent"], percent);
+    }
+    let reset_at_ms = chrono::DateTime::parse_from_rfc3339("2027-01-01T05:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    assert_eq!(buckets["gemini-5h"]["resetAtMs"], reset_at_ms);
+    let plugins = registry.plugins().await;
+    stop_workers(&registry).await;
+    let view = plugins
+        .iter()
+        .find(|plugin| plugin.id == "dev.refresh")
+        .unwrap()
+        .resources
+        .iter()
+        .find(|resource| resource.resource_type == "antigravity-account")
+        .unwrap()
+        .resources
+        .iter()
+        .find(|resource| resource.id == record.id)
+        .unwrap();
+    assert!(
+        view.state.is_ready(now_ms()),
+        "one exhausted bucket must not disable all models"
+    );
+    assert_eq!(
+        view.metrics
+            .iter()
+            .map(|metric| (metric.id.as_str(), metric.value))
+            .collect::<Vec<_>>(),
+        expected.map(|(id, percent)| (id, f64::from(percent)))
+    );
+    assert_eq!(view.metrics[0].reset_at_ms, Some(reset_at_ms));
+    assert_eq!(view.metrics[0].label["zh-CN"], "Gemini（5 小时）");
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_token_rotation_persists_without_releasing_inference_cooldown() {
+    let (_root, registry, entry, executable, _) = fixture().await;
+    let record = add_google_account(&registry, "quota", false).await;
+    let retry_at_ms = now_ms() + 3_600_000;
+    let mut data = record.private_data.clone();
+    data["expiresAtMs"] = serde_json::json!(1);
+    data["quota"]["limitReached"] = serde_json::json!(true);
+    data["quota"]["coolingUntilMs"] = serde_json::json!(retry_at_ms);
+    registry
+        .inner
+        .state
+        .upsert_resources(
+            "dev.refresh",
+            "antigravity-account",
+            vec![ResourceDraft {
+                key: record.key.clone(),
+                private_data: data.clone(),
+                state: Some(super::super::state::ResourceStateInput::Cooling {
+                    retry_at_ms: Some(retry_at_ms),
+                    message: None,
+                }),
+            }],
+        )
+        .await
+        .unwrap();
+    let result = registry
+        .refresh_resource("dev.refresh", "antigravity-account", &record.id)
+        .await;
+    let saved = registry
+        .find_record("dev.refresh", "antigravity-account", &record.id)
+        .await
+        .unwrap();
+    let observed = worker_observations(&registry, &entry, &executable).await;
+    stop_workers(&registry).await;
+    assert!(
+        result.is_err(),
+        "host must retain its post-preparation availability check"
+    );
+    assert!(!saved.state.is_ready(retry_at_ms - 1));
+    assert!(saved.state.is_ready(retry_at_ms));
+    assert_eq!(saved.private_data["refreshToken"], "rotated-google-quota");
+    assert_eq!(saved.private_data["quota"], data["quota"]);
+    assert_eq!(observed["googleCalls"], serde_json::json!(["token"]));
 }
