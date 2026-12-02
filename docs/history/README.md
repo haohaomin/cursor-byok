@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-03 · v1.2.40：账号刷新、重置卡日期与发布汇总](releases.md#v1240)
 - [2026-12-03 · PR #512 / Issue #389：自动审批边界审查](pull-requests/2026-12-03-pr512-auto-review-audit.md)
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)

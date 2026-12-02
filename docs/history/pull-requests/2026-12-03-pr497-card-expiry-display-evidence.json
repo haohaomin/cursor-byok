@@ -173,6 +173,15 @@
         "overlaps_workspace": true
       }
     },
-    "release": "not yet published"
+    "release": {
+      "version": "1.2.40",
+      "run": 46938015164,
+      "conclusion": "success",
+      "attempt": 2,
+      "assets": 20,
+      "signatures": 7,
+      "manifests": 3,
+      "evidence": "docs/history/releases/2026-12-03-v1.2.40-evidence.json"
+    }
   }
 }

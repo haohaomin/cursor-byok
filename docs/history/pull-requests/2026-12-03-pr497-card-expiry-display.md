@@ -1,6 +1,6 @@
 # PR #497：账号列表显示已知重置卡到期时间
 
-日期：2026-12-03；基线 `96fa5ac1a040a01a166b5be13bea339ccb923aa9`。来源为 [上游 PR #497](https://github.com/leookun/cursor-byok/pull/497)，复核 head 仍为 `a4199525ab82802d4ed2ac47c2e655bfed04b765`。按当前 API 2 独立实现这一展示范围，未采用整包账号选择方案。[PR #99](https://github.com/haohaomin/cursor-byok/pull/99) 已合入（`d1be108e`）；最终提交 `615c4387` 的分支跨平台 CI 全部通过，主线 CI 也全部通过，发布待完成。
+日期：2026-12-03；基线 `96fa5ac1a040a01a166b5be13bea339ccb923aa9`。来源为 [上游 PR #497](https://github.com/leookun/cursor-byok/pull/497)，复核 head 仍为 `a4199525ab82802d4ed2ac47c2e655bfed04b765`。按当前 API 2 独立实现这一展示范围，未采用整包账号选择方案。[PR #99](https://github.com/haohaomin/cursor-byok/pull/99) 已合入（`d1be108e`）；最终提交 `615c4387` 的分支跨平台 CI 全部通过，主线 CI 也全部通过，已随 v1.2.40 发布；20 项资产、7 份签名和三个更新清单实际核验通过，见 [发布证据](../releases/2026-12-03-v1.2.40-evidence.json)。
 
 ## 行为与边界
 
