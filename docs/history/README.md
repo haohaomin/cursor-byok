@@ -4,6 +4,7 @@
 
 - [2026-12-03 · v1.2.40：账号刷新、重置卡日期与发布汇总](releases.md#v1240)
 - [2026-12-03 · PR #512 / Issue #389：自动审批边界审查](pull-requests/2026-12-03-pr512-auto-review-audit.md)
+- [2026-12-03 · Issue #389：Cursor 3.31.15 自动审批静态契约](pull-requests/2026-12-03-pr512-native-contract.md)
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
 - [2026-12-03 · PR #497：持久化账号选择与输出前自动切换](pull-requests/2026-12-03-pr497-account-choice.md)

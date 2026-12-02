@@ -61,4 +61,4 @@ apps/desktop/src/features/plugins/
 
 ## 验收边界
 
-没有真实供应商登录、多账号付费请求、额度耗尽或 Cursor 原生窗口验收；没有消费重置卡或修改正式插件数据。自动化与合成浏览器通过不能标记上游 #497 完全解决。公开版本状态单独记录：[PR #100](https://github.com/haohaomin/cursor-byok/pull/100) 已合入 main（`295f5d1`），完整 PR CI `46948529940` 的 Linux、Windows、macOS、前端全部通过；工作区 824 passed / 0 failed / 40 ignored（49 组，未包含本地 doc-test），另行执行的 100 项宿主测试通过且与工作区重叠。重复分支运行的 macOS 作业因 hosted runner 容量不足在执行前取消，同一 head 的 PR macOS 检查成功，未重跑重复作业。合入时没有外部提交的 review 或行内评论，Sourcery 跳过，不计作外部批准。主线验证和后续发包待完成；上一轮 #97–#99 已随 v1.2.40 发布并完整核验，该版本不包含本功能。
+没有真实供应商登录、多账号付费请求、额度耗尽或 Cursor 原生窗口验收；没有消费重置卡或修改正式插件数据。自动化与合成浏览器通过不能标记上游 #497 完全解决。公开版本状态单独记录：[PR #100](https://github.com/haohaomin/cursor-byok/pull/100) 已合入 main（`295f5d1`），完整 PR CI `46948529940` 的 Linux、Windows、macOS、前端全部通过；工作区 824 passed / 0 failed / 40 ignored（49 组，未包含本地 doc-test），另行执行的 100 项宿主测试通过且与工作区重叠。重复分支运行的 macOS 作业因 hosted runner 容量不足在执行前取消，同一 head 的 PR macOS 检查成功，未重跑重复作业。合入时没有外部提交的 review 或行内评论，Sourcery 跳过，不计作外部批准。主线 CI `46951837081` 四项全部通过；v1.2.41 正在构建，尚未发布核验；上一轮 #97–#99 已随 v1.2.40 发布并完整核验，该版本不包含本功能。
