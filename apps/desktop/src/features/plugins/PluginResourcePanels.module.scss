@@ -135,6 +135,17 @@
   gap: 8px;
 }
 
+.selectionControl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  > span {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+  }
+}
+
 .resourceList {
   display: flex;
   flex-direction: column;

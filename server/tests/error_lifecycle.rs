@@ -156,6 +156,11 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
     );
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
+    let states = provider.call_states();
+    assert!(
+        Arc::ptr_eq(&states[0], &states[1]),
+        "outer retry must retain its account binding"
+    );
     assert_eq!(requests[0].prompt, requests[1].prompt);
     assert_eq!(requests[0].model, requests[1].model);
     assert!(requests[1].history.starts_with(&requests[0].history));
@@ -179,14 +184,27 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
 
 #[tokio::test]
 async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_error() {
+    assert_structured_provider_error(false).await;
+}
+
+#[tokio::test]
+async fn account_failure_is_terminal_in_engine_and_native_error() {
+    assert_structured_provider_error(true).await;
+}
+
+async fn assert_structured_provider_error(account_error: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
-    provider.push(vec![
-        ModelEvent::Start {
-            model_call_id: "length-limited".into(),
-        },
-        ModelEvent::Done(FinishReason::Length),
-    ]);
+    if account_error {
+        provider.push_error(Error::ProviderAccount("synthetic exhausted account".into()));
+    } else {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "length-limited".into(),
+            },
+            ModelEvent::Done(FinishReason::Length),
+        ]);
+    }
     let assets = PromptAssets::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("prompt/cursor")
@@ -271,8 +289,8 @@ async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_e
     assert_eq!(decoded.is_expected, Some(true));
     let custom = decoded.details.unwrap();
     assert_eq!(custom.title, "Provider Error");
-    assert_eq!(custom.is_retryable, Some(true));
-    assert_eq!(custom.should_show_immediate_error, Some(false));
+    assert_eq!(custom.is_retryable, Some(!account_error));
+    assert_eq!(custom.should_show_immediate_error, Some(account_error));
     assert_eq!(
         tokio::time::timeout(std::time::Duration::from_secs(1), output.recv())
             .await
@@ -280,7 +298,11 @@ async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_e
         None
     );
 
-    assert_eq!(provider.requests().len(), 1, "Length must not retry");
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "terminal provider error must not retry"
+    );
     let messages = store
         .load_current_messages(&cursor_server::model::ConversationId::new(
             "failed-conversation",

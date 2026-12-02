@@ -22,8 +22,11 @@ pub struct ModelRequest {
     pub history: Vec<ProjectedMessage>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ModelInvocation {
+    /// Shared only within a logical call; no account state enters serialized history.
+    #[serde(skip)]
+    pub call_state: std::sync::Arc<super::ModelCallState>,
     pub call_id: String,
     pub run_id: String,
     pub conversation_id: String,

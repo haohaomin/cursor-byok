@@ -5,10 +5,11 @@ import { prepareAccount as prepareGoogle } from "../../../plugins/build-in/antig
 import { presentAccount as presentGoogle, refreshAccount as refreshGoogle } from "../../../plugins/build-in/antigravity-auth/resources.ts";
 import { presentAccount as presentCodex, refreshAccount as refreshCodex } from "../../../plugins/build-in/codex-auth/resources.ts";
 
-type TestData = { token: string; delayMs?: number; rejectedDelayMs?: number };
+type TestData = { token: string; delayMs?: number; rejectedDelayMs?: number; rejectPrepare?: boolean; rejectRefresh?: boolean; discoveryDelayMs?: number };
 
 // Synthetic worker state is only observed by the host integration tests.
 let exchanges = 0;
+let discoveries = 0;
 const invocations: unknown[] = [];
 const grokCalls: string[] = [];
 const googleCalls: string[] = [];
@@ -90,9 +91,38 @@ const grokContext: PluginContext = {
 export default defineProviderPlugin({
   providers: [{
     id: "fake", displayName: "fake", providerType: "test", resourceType: "account",
+    models: { list: async input => {
+      discoveries++;
+      await new Promise(resolve => setTimeout(resolve, (input.resource!.privateData as TestData).discoveryDelayMs ?? 0));
+      return [{ id: input.resource!.key, displayName: input.resource!.key }];
+    } },
     invoke: async (input, output) => {
       invocations.push(structuredClone(input));
       const scenario = input.request.instructions;
+      if (scenario.startsWith("event-before-error:") && input.resource!.key === "one") {
+        switch (scenario.split(":")[1]) {
+          case "text": output.emit({ type: "text-delta", text: "partial" }); break;
+          case "thinking": output.emit({ type: "thinking-delta", text: "partial" }); break;
+          case "tool": output.emit({ type: "tool-call-start", index: 0, callId: "partial-tool", name: "Read" }); break;
+          case "usage": output.emit({ type: "usage", usage: { inputTokens: 10 } }); break;
+        }
+        return { status: "resource-error", message: "synthetic after-output error" };
+      }
+      if ((scenario === "exhausted-one" || scenario === "delayed-exhausted") && input.resource!.key === "one" || scenario === "exhausted-all") {
+        if (scenario === "delayed-exhausted") await new Promise(resolve => setTimeout(resolve, 300));
+        return { status: "resource-error", message: "synthetic account exhausted", patch: {
+          state: { status: "cooling", retryAtMs: Date.now() + 3600000 },
+        } };
+      }
+      if (scenario === "reject-one" && input.resource!.key === "one") {
+        return { status: "auth-error", message: "synthetic 401" };
+      }
+      if (scenario === "partial-resource-error" && input.resource!.key === "one") {
+        output.emit({ type: "text-delta", text: "partial-one" });
+        return { status: "resource-error", message: "synthetic account exhausted", patch: {
+          state: { status: "cooling", retryAtMs: Date.now() + 3600000 },
+        } };
+      }
       if (scenario === "after-output") {
         output.emit({ type: "text-delta", text: "partial" });
       }
@@ -113,9 +143,12 @@ export default defineProviderPlugin({
   }],
   resources: [{
     type: "account", displayName: "account",
-    present: () => ({ displayName: JSON.stringify({ exchanges, invocations, grokCalls, googleCalls, codexCalls }) }),
+    present: () => ({ displayName: JSON.stringify({ exchanges, discoveries, invocations, grokCalls, googleCalls, codexCalls }) }),
     prepare: async (resource, rejected) => {
       const data = resource.privateData as TestData;
+      if (data.rejectPrepare || (data.rejectRefresh && rejected)) {
+        return { state: { status: "invalid", message: "synthetic revoked account" } };
+      }
       if (data.token.startsWith("fresh-") && !rejected) return null;
       const generation = ++exchanges;
       await new Promise(resolve => setTimeout(resolve,

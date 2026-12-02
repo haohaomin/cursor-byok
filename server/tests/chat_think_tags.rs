@@ -55,6 +55,7 @@ async fn cycle(
         },
     );
     let invocation = ModelInvocation {
+        call_state: Default::default(),
         call_id: "think-tag-call".into(),
         run_id: "think-tag-run".into(),
         conversation_id: "think-tag-conversation".into(),

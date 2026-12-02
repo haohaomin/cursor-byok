@@ -553,6 +553,7 @@ mod tests {
         let (_directory, store, router, model_hash, server) = routed_test_setup(None).await;
         let mut stream = router.stream(
             ModelInvocation {
+                call_state: Default::default(),
                 call_id: "call-estimated-usage".into(),
                 run_id: "run-estimated-usage".into(),
                 conversation_id: "conversation-estimated-usage".into(),
@@ -615,6 +616,7 @@ mod tests {
             routed_test_setup(Some((31, 7, 38))).await;
         let mut stream = router.stream(
             ModelInvocation {
+                call_state: Default::default(),
                 call_id: "call-reported-usage".into(),
                 run_id: "run-reported-usage".into(),
                 conversation_id: "conversation-reported-usage".into(),

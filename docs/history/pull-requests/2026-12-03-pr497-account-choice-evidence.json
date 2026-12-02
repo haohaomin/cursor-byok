@@ -1,0 +1,204 @@
+{
+  "date": "2026-12-03",
+  "baseline": "d1be108e156da190d09a515a79d2c7a36cbd002c",
+  "branch": "codex/plugin-account-choice",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+  "adoption": "independent host implementation for provider-backed resource groups; no plugin API 1 patch import",
+  "status": "local validation complete; remote CI and merge pending",
+  "baselines": {
+    "selection": {
+      "passed": 8,
+      "failed": 2,
+      "ignored": 2
+    },
+    "outer_retry": {
+      "passed": 0,
+      "failed": 1
+    },
+    "prepare_failure": {
+      "passed": 0,
+      "failed": 1
+    }
+  },
+  "workspace": {
+    "result_groups": 52,
+    "doc_test_groups": 3,
+    "passed": 826,
+    "failed": 0,
+    "ignored": 40
+  },
+  "host_plugin_tests": {
+    "passed": 100,
+    "failed": 0,
+    "ignored": 0,
+    "real_deno_worker": true,
+    "synthetic_credentials_and_responses": true,
+    "overlaps_workspace": true
+  },
+  "clippy": "passed workspace all-targets -D warnings",
+  "format": "passed",
+  "diff_check": "passed",
+  "frontend": {
+    "store_tests": 23,
+    "check": "passed",
+    "locales": [
+      "zh-CN",
+      "en-US",
+      "pt-BR",
+      "ru-RU"
+    ]
+  },
+  "desktop_debug_no_bundle": "passed with --config profile.dev.package.sqlx-macros.strip=\"none\"",
+  "browser": {
+    "selection": {
+      "passed": true,
+      "scenarios": [
+        "zh-CN: default and persisted choice; no optimistic false success",
+        "zh-CN: failed writes preserve account and switch",
+        "zh-CN: pre-save snapshot cannot hide saved choice",
+        "zh-CN: delete cancel/confirm and reopen at 820×558",
+        "en-US: default and persisted choice; no optimistic false success",
+        "en-US: failed writes preserve account and switch",
+        "en-US: pre-save snapshot cannot hide saved choice",
+        "en-US: delete cancel/confirm and reopen at 820×558"
+      ]
+    },
+    "manager_refresh": {
+      "passed": true,
+      "scenarios": [
+        "open, local polling, new account, close",
+        "synthetic document visibility pauses queue and polling, visible resumes",
+        "cached route pauses and resumes without remount requirement",
+        "close/reopen joins in-flight refresh and discards old queue",
+        "one failure does not block other accounts; manual retry recovers",
+        "manual work pauses queue and counts as this window's refresh",
+        "a read started before refresh is followed by a fresh snapshot",
+        "resources without refresh support are skipped",
+        "removed accounts no longer show obsolete refresh failures"
+      ]
+    },
+    "viewport": "820x558",
+    "real_react_synthetic_http": true
+  },
+  "resolved_validation_problems": [
+    "Initial workspace unit/integration groups passed825/0failed/38ignored, but doc tests failed E0463 after overlapping builds in the shared target. Full workspace rerun alone passed all52 result groups.",
+    "Initial desktop command used an ineffective package-profile environment override and failed to load SQLx macros. Explicit Cargo --config override passed, including final source rebuild.",
+    "Initial Clippy found cloned_ref_to_slice_refs; fixed with std::slice::from_ref and final all-targets check passed."
+  ],
+  "acceptance": {
+    "real_oauth_accounts": false,
+    "real_provider_inference": false,
+    "native_cursor_or_tauri_ui": false,
+    "real_card_consumption": false,
+    "production_install_modified": false
+  },
+  "prior_release": {
+    "version": "v1.2.40",
+    "source": "d1be108e156da190d09a515a79d2c7a36cbd002c",
+    "version_commit": "3d11adb3e52254a4588d75635475249ac8a1d2fa",
+    "run": 46938015164,
+    "draft_id": 466702158,
+    "first_attempt": "failed: macOS ARM hosted runner not acquired; other three platforms succeeded; finalization skipped",
+    "failed_jobs_rerun": "accepted, awaiting runner",
+    "contains_this_feature": false
+  },
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-account-choice-baseline.log",
+      "sha256": "d0f36f423e6bc5df5d3556609a50360aa68fa8a7e919c3b2e1f796fdca7cd612"
+    },
+    {
+      "path": "/private/tmp/pr497-account-retry-baseline.log",
+      "sha256": "c588c9cb8c65b8060b506a59c3c2c5bee0a3b97f739471e045bdd5865f4b840f"
+    },
+    {
+      "path": "/private/tmp/pr497-prepare-selection-baseline.log",
+      "sha256": "1d315b75866c7c128801b268fb2101323880c0ad5cf48fc765f4b7f7435a2487"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-host-final.log",
+      "sha256": "cc811a37c1e04978116b64dc276c6e42d63cf836734415608d4f83e872097352"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-workspace-final.log",
+      "sha256": "9a6d9af0aa8f62dcf7d5e2f7f6fbf8016673fcdbe10fa92a56f6f8f64c845734"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-clippy-final.log",
+      "sha256": "31b45cb019aba34a7c6419d0382e292a1f06dbbe99e474f81a1e3d020f0187ec"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-frontend.log",
+      "sha256": "f57a4eb11c5af185170827919113873a53ac79dfea917e93971e9867ee560904"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-desktop-final.log",
+      "sha256": "8f96a852fd95fd133c158918d550751bde13c9663f7df8c3a9bfd5d06b4043d8"
+    },
+    {
+      "path": "/private/tmp/pr497-choice-browser.log",
+      "sha256": "0c7551b3e5727d970d49bd54874cb2bf27c8fe038860cf29965b9d643e943342"
+    },
+    {
+      "path": "/private/tmp/pr497-choice-manager-regression.log",
+      "sha256": "ff6dd95bdd1b283b83c638f05037747a0d287e69547fcdb1d9402ea0dd7748f7"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-workspace.log",
+      "sha256": "6136fa22ff9186d5b88db150d650febc4dc14a220fab8934614bccc46abda5cc"
+    },
+    {
+      "path": "/private/tmp/pr497-account-choice-desktop.log",
+      "sha256": "5942170c2f44ba6e9ed060fc881ece27db626686f259685adc65d4d87d710e70"
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "/private/tmp/pr497-choice-zh-CN.png",
+      "sha256": "4b9455b76c60678f282650738c406a2f833b4478ec6350e519f6ae11fe4afd8c"
+    },
+    {
+      "path": "/private/tmp/pr497-choice-en-US.png",
+      "sha256": "3bbff19615482d3b89935911564d7044d3f894395e31abbed05cf0b2cc373dda"
+    }
+  ],
+  "integration": {
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/100",
+    "head": "984aa9f3fce540c3db09b1ba5773e8775bdd17c3",
+    "merge": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+    "merged_at": "2026-12-02T19:26:12Z",
+    "pr_ci": {
+      "run": 46948529940,
+      "conclusion": "success",
+      "platforms": [
+        "Rust (Linux)",
+        "Frontend",
+        "Desktop Rust (windows-latest)",
+        "Desktop Rust (macos-latest)"
+      ],
+      "workspace": {
+        "groups": 49,
+        "passed": 824,
+        "failed": 0,
+        "ignored": 40
+      },
+      "separate_plugin_group": {
+        "passed": 100,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace": true
+      },
+      "log_sha256": "3c2510feb02118493f8ec054849f35f3221d742a4893fd44ced97aa99dae35ef"
+    },
+    "duplicate_branch_ci": {
+      "run": 46947201405,
+      "linux_windows_frontend": "success",
+      "macos": "cancelled before steps; hosted runner not acquired due to capacity",
+      "same_head_pr_macos": "success"
+    },
+    "review": "Local source review; no submitted reviews or inline comments at merge; Sourcery skipped, not an external approval.",
+    "main_ci": "pending",
+    "release": "pending; not part of v1.2.40"
+  }
+}
