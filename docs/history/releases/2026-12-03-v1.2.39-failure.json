@@ -82,5 +82,38 @@
     "actual_draft_manifests_combined_locally": true,
     "merged_platforms": 10,
     "published_local_merge": false
+  },
+  "repair": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/98",
+    "head": "a8e095ccea2854fc38a587fad263fd59e0ad7ef8",
+    "merge": "ed5a8e7799c0bda06792323e1aa3beab10dd0e66",
+    "ci": {
+      "run": 46926543604,
+      "head": "a8e095ccea2854fc38a587fad263fd59e0ad7ef8",
+      "conclusion": "success",
+      "workspace": {
+        "suites": 49,
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "plugin": {
+        "suites": 1,
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0
+      },
+      "groups_overlap": true,
+      "log_sha256": "886d71431396f00ce1b0a68b0d2183dfbecdfd112314ded609ab3d6c76b0020b"
+    },
+    "main_ci": {
+      "run": 46928492817,
+      "status": "cancelled",
+      "reason": "Canceling since a higher priority waiting request for ci-refs/heads/main exists",
+      "conflicting_run": 46929310504,
+      "conflicting_event": "pull_request"
+    },
+    "live_read_only_checks": "published v1.2.38 skipped; duplicate v1.2.39 drafts rejected before any mutation",
+    "followup": "Isolate CI concurrency by event and PR number/ref; cancelled redundant late PR run after exact head branch CI passed and PR merged; new main push CI will validate final implementation."
   }
 }

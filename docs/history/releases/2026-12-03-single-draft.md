@@ -34,6 +34,15 @@
 - 24 项发布脚本测试全部通过，包含既有版本预留/原子推送/文档跳过测试。
 - actionlint 1.7.12 检查通过。
 - 实际下载四份失败草稿的微型清单，用本地合成的汇总资产元数据运行新 CLI，得到完整 10 个入口；没有上传该测试结果或把它当作成功发布。
-- 真实新版 CI、合并及发布结果待后续追加。v1.2.38 仍是最新公开且完整核验版本。
+- [PR #98](https://github.com/haohaomin/cursor-byok/pull/98) 已合入 main（`ed5a8e77`）。最终 head `a8e095cc` 的分支 CI `46926543604` 全部通过：815 项工作区测试、33 ignored；单独插件组 85 项通过，与工作区重叠，不累加。主线 CI `46928492817` 被延迟 PR 运行取消，见下方并发修复；真实新版发布待验证；v1.2.38 仍是最新公开且完整核验版本。
 
 实现参照 [tauri-action v1 输入](https://github.com/tauri-apps/tauri-action/blob/v1/action.yml) 的 `releaseId`，以及 [更新清单上传代码](https://github.com/tauri-apps/tauri-action/blob/v1/src/upload-version-json.ts)。
+
+实时只读 GitHub 核验：新准备逻辑对 v1.2.38 返回跳过，对 v1.2.39 的四份草稿在任何写操作前明确拒绝。未进行试验性草稿创建。
+
+
+## 主线 CI 与延迟 PR 运行冲突
+
+主线 CI `46928492817` 的日志注明 `Canceling since a higher priority waiting request for ci-refs/heads/main exists`；紧接着出现延迟的 pull_request 运行 `46929310504`，源 head 仍是已通过分支 CI 的 `a8e095cc`，PR #98 当时已合并。没有新 main 提交，不能把这次取消解释成代码失败或主线更新。macOS 另外记录了运行器容量提示，但 Linux 的主动取消来自并发组冲突。
+
+CI 并发键从单独的 `github.ref` 改为事件类型与 PR 编号（push 使用 ref），使 PR 与 main push 各自取消自身过时运行。取消这份重复、迟到的 PR 运行；新版 main CI 负责最终验证，不再重跑会被新提交替代的旧主线任务。actionlint 再次通过。没有降低任何检查或修改自动发布的成功主线 CI 门禁。
