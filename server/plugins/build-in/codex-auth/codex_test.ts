@@ -192,62 +192,116 @@ Deno.test("reset card action lists safe card metadata and optional expiry", asyn
   }]);
 });
 
-Deno.test("reset card action consumes a selected card and refreshes quota state", async () => {
-  let requestNumber = 0;
-  const result = await consumeResetCardAction.run(
-    snapshot({
-      accessToken: "access-secret",
-      accountId: "acct-1",
-      refreshToken: null,
-      displayName: "person@example.com",
-      quota: null,
-    }),
-    { cardId: "credit-1" },
-    context({
-      fetch: (url, init) => {
-        requestNumber += 1;
-        if (requestNumber === 1 || requestNumber === 4) {
-          assertEquals(url, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits");
+for (const expiresAt of [undefined, "2100-01-01T00:00:00Z"]) {
+  Deno.test(`reset card action consumes and refreshes with ${expiresAt ?? "unknown expiry"}`, async () => {
+    let requestNumber = 0;
+    const result = await consumeResetCardAction.run(
+      snapshot({
+        accessToken: "access-secret",
+        accountId: "acct-1",
+        refreshToken: null,
+        displayName: "person@example.com",
+        quota: null,
+      }),
+      { cardId: "credit-1" },
+      context({
+        fetch: (url, init) => {
+          requestNumber += 1;
+          if (requestNumber === 1 || requestNumber === 4) {
+            assertEquals(url, "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits");
+            return {
+              status: 200,
+              headers: {},
+              body: JSON.stringify(
+                requestNumber === 1
+                  ? {
+                    available_count: 1,
+                    credits: [{ id: "credit-1", status: "available", expires_at: expiresAt }],
+                  }
+                  : { available_count: 0, credits: [] },
+              ),
+            };
+          }
+          if (requestNumber === 2) {
+            assertEquals(
+              url,
+              "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+            );
+            assertEquals(JSON.parse(init?.body ?? "{}"), {
+              credit_id: "credit-1",
+              redeem_request_id: JSON.parse(init?.body ?? "{}").redeem_request_id,
+            });
+            return { status: 200, headers: {}, body: JSON.stringify({ code: "reset" }) };
+          }
+          assertEquals(url, "https://chatgpt.com/backend-api/wham/usage");
           return {
             status: 200,
             headers: {},
-            body: JSON.stringify(
-              requestNumber === 1
-                ? { available_count: 1, credits: [{ id: "credit-1", status: "available" }] }
-                : { available_count: 0, credits: [] },
-            ),
+            body: JSON.stringify({ rate_limit_reset_credits: { available_count: 0 } }),
           };
-        }
-        if (requestNumber === 2) {
-          assertEquals(
-            url,
-            "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
-          );
-          assertEquals(JSON.parse(init?.body ?? "{}"), {
-            credit_id: "credit-1",
-            redeem_request_id: JSON.parse(init?.body ?? "{}").redeem_request_id,
-          });
-          return { status: 200, headers: {}, body: JSON.stringify({ code: "reset" }) };
-        }
-        assertEquals(url, "https://chatgpt.com/backend-api/wham/usage");
-        return {
-          status: 200,
-          headers: {},
-          body: JSON.stringify({ rate_limit_reset_credits: { available_count: 0 } }),
-        };
-      },
-    }),
-  );
-  assertEquals(requestNumber, 4);
-  assertEquals(result.cards, []);
-  const quota = (result.patch?.privateData as Record<string, unknown>).quota as Record<
-    string,
-    unknown
-  >;
-  assertEquals(quota.resetCreditsAvailable, 0);
-  assertEquals(quota.weekly, null);
-  assertEquals(quota.fiveHour, null);
-});
+        },
+      }),
+    );
+    assertEquals(requestNumber, 4);
+    assertEquals(result.cards, []);
+    const quota = (result.patch?.privateData as Record<string, unknown>).quota as Record<
+      string,
+      unknown
+    >;
+    assertEquals(quota.resetCreditsAvailable, 0);
+    assertEquals(quota.weekly, null);
+    assertEquals(quota.fiveHour, null);
+  });
+}
+
+for (
+  const [name, expiry] of [
+    ["expired", "2026-01-01T00:00:00Z"],
+    ["at its exact deadline", "2026-12-02T00:00:00Z"],
+  ]
+) {
+  Deno.test(`reset card action rejects a card ${name} before consumption`, async () => {
+    const originalNow = Date.now;
+    Date.now = () => Date.parse("2026-12-02T00:00:00Z");
+    const requests: string[] = [];
+    let failure: unknown;
+    try {
+      await consumeResetCardAction.run(
+        snapshot({
+          accessToken: "access-secret",
+          accountId: "acct-1",
+          refreshToken: null,
+          displayName: "person@example.com",
+          quota: null,
+        }),
+        { cardId: "credit-1" },
+        context({
+          fetch: (url) => {
+            requests.push(url);
+            if (url.endsWith("/consume")) {
+              throw new Error("expired card reached the consumption endpoint");
+            }
+            return {
+              status: 200,
+              headers: {},
+              body: JSON.stringify({
+                available_count: 1,
+                credits: [{ id: "credit-1", status: "available", expires_at: expiry }],
+              }),
+            };
+          },
+        }),
+      );
+    } catch (cause) {
+      failure = cause;
+    } finally {
+      Date.now = originalNow;
+    }
+    assertEquals(requests, ["https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"]);
+    assert(failure instanceof Error);
+    assertEquals(failure.message, "The selected reset card is not available");
+  });
+}
 
 Deno.test("exhausted quota projects a cooling state until the latest reset", () => {
   const quota = parseCodexUsage({

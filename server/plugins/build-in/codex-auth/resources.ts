@@ -413,7 +413,10 @@ async function consumeResetCard(
 
   const data = accountData(resource);
   const available = await fetchResetCredits(data, context);
-  const card = available.cards.find((item) => item.id === creditId && item.status === "available");
+  const card = available.cards.find((item) =>
+    item.id === creditId && item.status === "available" &&
+    (item.expiresAtMs === undefined || item.expiresAtMs > Date.now())
+  );
   if (!card) throw new Error("The selected reset card is not available");
 
   const response = await context.network.fetch(RESET_CREDITS_CONSUME_URL, {

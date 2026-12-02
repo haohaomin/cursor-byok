@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-02",
+  "baseline": "e65feb733919ba7988804439c9fa71fd9efa586c",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+  "adoption": "select expiry guard only, adapted to current API 2",
+  "baseline_regression": {
+    "passed": 0,
+    "failed": 2,
+    "observed": "expired and exact-deadline available cards reached synthetic consume endpoint"
+  },
+  "fixed_codex_tests": {
+    "passed": 29,
+    "failed": 0
+  },
+  "host_plugin_tests": {
+    "passed": 82,
+    "failed": 0,
+    "ignored": 0,
+    "stage": "before manifest-only 0.1.11 bump"
+  },
+  "post_version_bump_installed_bundle_tests": {
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "includes": "version-gated installation/upgrade and actual Deno loading from installed directories"
+  },
+  "codex_plugin_version": "0.1.11",
+  "deno_typecheck": "passed",
+  "workspace_all_targets_clippy": "passed",
+  "real_accounts_validated": false,
+  "real_reset_cards_consumed": false,
+  "production_data_modified": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-card-expiry-baseline.log",
+      "sha256": "b1c1a9f05d628d52896c5821f5239f96a71882e7c4505d7aa19f5b31a0f7f538"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-fixed.log",
+      "sha256": "1e8c666a9a454732dd351c26c0a24d81ecd1403c88a7bb860c69bde696a337f3"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-host.log",
+      "sha256": "d80887e7a4a1bfca7f065687ddbface52fefa152b268069f09dfd2270cc5e459"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-bundle.log",
+      "sha256": "51a587488bf878330a8fc5572f9282bf76e408617091fd7f665fa0d3dc4590bf"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-clippy.log",
+      "sha256": "c234dac75f8c1ad4e9d509f5707f763f7297f6f2d83bc8fd8b7749651df28608"
+    }
+  ]
+}
