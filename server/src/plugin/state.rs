@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use super::data::PluginDataStore;
 use crate::{Error, Result};
 
+mod selection;
+pub use selection::ResourceSelection;
+pub(super) use selection::SelectionSnapshot;
+
 /// 核心理解的资源运行状态;插件只能通过 draft/patch/report 改变它。
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -77,7 +81,7 @@ impl ResourceRecord {
                 ResourceState::Ready => unreachable!(),
             }
         };
-        Err(Error::Provider(format!(
+        Err(Error::ProviderAccount(format!(
             "plugin resource '{}' is {reason}",
             self.id
         )))
@@ -351,7 +355,7 @@ impl PluginStateStore {
         resource_type: &str,
         snapshot: &ResourceRecord,
         patch: ResourcePatch,
-    ) -> Result<bool> {
+    ) -> Result<Option<ResourceRecord>> {
         self.apply_patch_checked(
             plugin_id,
             resource_type,
@@ -369,7 +373,7 @@ impl PluginStateStore {
         resource_id: &str,
         patch: ResourcePatch,
         expected: Option<&ResourceRecord>,
-    ) -> Result<bool> {
+    ) -> Result<Option<ResourceRecord>> {
         let _mutation = self.mutations.lock().await;
         let mut records = self.resources(plugin_id, resource_type).await?;
         let record = records
@@ -379,7 +383,7 @@ impl PluginStateStore {
         if expected.is_some_and(|old| {
             old.updated_at_ms != record.updated_at_ms || old.private_data != record.private_data
         }) {
-            return Ok(false);
+            return Ok(None);
         }
         if let Some(private_data) = patch.private_data {
             record.private_data = private_data;
@@ -388,9 +392,10 @@ impl PluginStateStore {
             record.state = state.into();
         }
         record.updated_at_ms = now_ms();
+        let updated = record.clone();
         self.save_resources(plugin_id, resource_type, &records)
             .await?;
-        Ok(true)
+        Ok(Some(updated))
     }
 
     pub async fn set_resource_enabled(
@@ -446,6 +451,16 @@ impl PluginStateStore {
         models: &[StoredModel],
     ) -> Result<()> {
         let _mutation = self.mutations.lock().await;
+        self.replace_models_locked(plugin_id, provider_id, models)
+            .await
+    }
+
+    async fn replace_models_locked(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+        models: &[StoredModel],
+    ) -> Result<()> {
         let previous = self.models(plugin_id, provider_id).await?;
         let models = models
             .iter()
@@ -553,8 +568,9 @@ mod tests {
                 }
             )
             .await
-            .unwrap());
-        assert!(!store
+            .unwrap()
+            .is_some());
+        assert!(store
             .apply_patch_if_current(
                 "dev.example",
                 "account",
@@ -567,7 +583,8 @@ mod tests {
                 }
             )
             .await
-            .unwrap());
+            .unwrap()
+            .is_none());
         let current = store
             .resources("dev.example", "account")
             .await

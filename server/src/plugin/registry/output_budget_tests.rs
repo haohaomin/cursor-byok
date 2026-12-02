@@ -74,6 +74,7 @@ async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary
         request.max_output_tokens = Some(cap);
         let resolved = router.resolve_model(request, "conversation").await.unwrap();
         let wire = wire::llm_request(&ModelInvocation {
+            call_state: Default::default(),
             call_id: "call".into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),

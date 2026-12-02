@@ -118,6 +118,7 @@ async fn cycle(events: Vec<Value>) -> Result<ModelCycleResult, Box<ModelCycleFai
     let fixture = mock(events).await;
     let cancellation = CancellationToken::new();
     let invocation = ModelInvocation {
+        call_state: Default::default(),
         call_id: "pr423-call".into(),
         run_id: "pr423-run".into(),
         conversation_id: "pr423-conversation".into(),

@@ -64,6 +64,7 @@ pub async fn name_tab(
     };
     let id = format!("conversation-title-{}", uuid::Uuid::new_v4());
     let invocation = ModelInvocation {
+        call_state: Default::default(),
         call_id: id.clone(),
         run_id: id.clone(),
         conversation_id: id,

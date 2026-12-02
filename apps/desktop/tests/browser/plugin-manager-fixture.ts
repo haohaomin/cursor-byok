@@ -30,6 +30,7 @@ const plugin = {
     actions: [],
     canRefresh: true,
     canRemove: true,
+    selection: { resourceId: "a" as string | null, autoSwitch: false },
     resources: [makeAccount("a"), makeAccount("b"), makeAccount("c")],
   }],
 };
@@ -77,6 +78,25 @@ window.fetch = async (input, init) => {
     return new Response(body, {
       headers: { "content-type": "application/json" },
     });
+  }
+  const selection = path.match(/\/resources\/account\/(selection|auto-switch)$/);
+  if (selection && init?.method === "PUT") {
+    const action = selection[1];
+    const body = JSON.parse(String(init.body));
+    fixture.events.push(`${action}:${body.resourceId ?? body.enabled}`);
+    if (fixture.hold.has(action)) await new Promise<void>((resolve) => fixture.held.set(action, resolve));
+    if (fixture.fail.has(action)) return Response.json({error: `${action} failed`}, {status: 503});
+    if (action === "selection") plugin.resources[0].selection.resourceId = body.resourceId;
+    else plugin.resources[0].selection.autoSwitch = body.enabled;
+    return new Response(null, {status: 204});
+  }
+  const remove = path.match(/\/resources\/account\/([^/]+)$/);
+  if (remove && init?.method === "DELETE") {
+    fixture.events.push(`delete:${remove[1]}`);
+    const group = plugin.resources[0];
+    group.resources = group.resources.filter(account => account.id !== remove[1]);
+    if (group.selection.resourceId === remove[1]) group.selection.resourceId = group.resources[0]?.id ?? null;
+    return new Response(null, {status: 204});
   }
   const refresh = path.match(/\/resources\/account\/([^/]+)\/refresh$/);
   if (refresh) {

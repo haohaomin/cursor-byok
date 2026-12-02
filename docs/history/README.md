@@ -4,6 +4,7 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-12-03 · PR #497：持久化账号选择与输出前自动切换](pull-requests/2026-12-03-pr497-account-choice.md)
 - [2026-12-03 · PR #497：账号列表显示已知重置卡到期时间](pull-requests/2026-12-03-pr497-card-expiry-display.md)
 - [2026-12-03 · v1.2.39 发布故障与统一草稿修复](releases/2026-12-03-single-draft.md)
 - [2026-12-03 · v1.2.38 发布与资产核验](releases.md#v1238)

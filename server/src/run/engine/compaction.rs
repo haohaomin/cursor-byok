@@ -80,6 +80,7 @@ impl RunEngine {
         let mut compaction_usage = None;
         let mut last_call_index = None;
         let mut retry_history = None;
+        let mut call_state = std::sync::Arc::new(crate::model::ModelCallState::default());
         let mut batch_retries = 0u32;
         let mut transcript_limit = None;
         let summary_window = model
@@ -116,6 +117,7 @@ impl RunEngine {
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
             last_call_index = Some(provider_call_index);
             let invocation = crate::model::ModelInvocation {
+                call_state: call_state.clone(),
                 call_id: format!("{}:{provider_call_index}", prepared.run_id),
                 run_id: prepared.run_id.to_string(),
                 conversation_id: prepared.conversation_id.to_string(),
@@ -216,6 +218,7 @@ impl RunEngine {
                 {
                     summary = cycle.text.trim().to_string();
                     batch_retries = 0;
+                    call_state = Default::default();
                     continue;
                 }
             }

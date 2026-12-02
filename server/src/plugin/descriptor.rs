@@ -152,6 +152,7 @@ pub struct PluginResourceDescriptor {
     pub actions: Vec<ResourceActionDefinition>,
     pub can_refresh: bool,
     pub can_remove: bool,
+    pub selection: Option<super::state::ResourceSelection>,
     pub resources: Vec<PluginResourceView>,
 }
 

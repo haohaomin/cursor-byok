@@ -108,6 +108,7 @@ async fn openai_cache_keys_follow_conversations_across_turns_retries_and_model_t
             ),
         ] {
             let invocation = ModelInvocation {
+                call_state: Default::default(),
                 call_id: call.into(),
                 run_id: run.into(),
                 conversation_id: conversation.into(),

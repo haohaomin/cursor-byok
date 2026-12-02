@@ -152,6 +152,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
   const [modelProviderId, setModelProviderId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView } | null>(null);
   const [resourceAction, setResourceAction] = useState<{
     resource: PluginResourceDescriptor;
     item: PluginResourceView;
@@ -225,15 +226,28 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       onEnabledChange={(item, enabled) => void run(`enabled:${item.id}`, async () => {
         await api.setPluginResourceEnabled(plugin.id, resource.type, item.id, enabled);
       })}
+      onSelect={(item) => void run(`select:${item.id}`, async () => {
+        await api.selectPluginResource(plugin.id, resource.type, item.id);
+      })}
+      onAutoSwitchChange={(enabled) => void run(`auto-switch:${resource.type}`, async () => {
+        await api.setPluginResourceAutoSwitch(plugin.id, resource.type, enabled);
+      })}
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
         await automaticRefresh.refresh(resource.type, item.id);
       })}
-      onDelete={(item) => void run(`delete:${item.id}`, async () => {
-        await api.deletePluginResource(plugin.id, resource.type, item.id);
-      })}
+      onDelete={(item) => setPendingDelete({ type: resource.type, item })}
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
     {error && <span className={styles.error} role="alert">{error}</span>}
+    {pendingDelete && <ConfirmDialog open title={t("删除账号")} busy={busy !== null}
+      confirmLabel={t("删除")} onCancel={() => setPendingDelete(null)}
+      onConfirm={() => void run(`delete:${pendingDelete.item.id}`, async () => {
+        await api.deletePluginResource(plugin.id, pendingDelete.type, pendingDelete.item.id);
+        setPendingDelete(null);
+      })}>
+      <p>{t("确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。", { name: pendingDelete.item.displayName })}</p>
+      {error && <span className={styles.error} role="alert">{error}</span>}
+    </ConfirmDialog>}
     {modelProvider && <ModelManagementModal
       provider={modelProvider}
       busy={busy !== null}
@@ -338,12 +352,14 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   </Modal>;
 }
 
-function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, onRefresh, onDelete }: {
+function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
   busy: boolean;
   refreshing: string | null;
   onAction: (item: PluginResourceView, action: PluginResourceAction) => void;
   onEnabledChange: (item: PluginResourceView, enabled: boolean) => void;
+  onSelect: (item: PluginResourceView) => void;
+  onAutoSwitchChange: (enabled: boolean) => void;
   onRefresh: (item: PluginResourceView) => void;
   onDelete: (item: PluginResourceView) => void;
 }) {
@@ -361,6 +377,14 @@ function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, o
 
   return <FormField label={pluginText(resource.displayName, locale)}>
     <div className={styles.resourceSection}>
+      {resource.selection && <div className={styles.selectionControl}>
+        <div className={styles.toolbar}>
+          <Switch checked={resource.selection.autoSwitch} disabled={busy || resource.resources.length === 0}
+            label={t("自动切换账号")} onChange={onAutoSwitchChange} />
+          <span>{t("自动切换账号")}</span>
+        </div>
+        <span>{t("默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。")}</span>
+      </div>}
       {resource.resources.length > PAGE_SIZE && <div className={styles.toolbar}>
         <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query} onChange={(event) => setQuery(event.target.value)} />
       </div>}
@@ -370,9 +394,12 @@ function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, o
           item={item}
           actions={resource.actions.filter((action) => action.target === "resource")}
           canRefresh={resource.canRefresh}
+          selectable={resource.selection !== null}
+          selected={resource.selection?.resourceId === item.id}
           disabled={busy || refreshing === resourceKey(resource.type, item.id)}
           refreshing={refreshing === resourceKey(resource.type, item.id)}
           onEnabledChange={(enabled) => onEnabledChange(item, enabled)}
+          onSelect={() => onSelect(item)}
           onAction={(action) => onAction(item, action)}
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
@@ -388,14 +415,17 @@ function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, o
   </FormField>;
 }
 
-function ResourceRow({ item, actions, canRefresh, disabled, refreshing, onAction, onEnabledChange, onRefresh, onDelete }: {
+function ResourceRow({ item, actions, canRefresh, selectable, selected, disabled, refreshing, onAction, onEnabledChange, onSelect, onRefresh, onDelete }: {
   item: PluginResourceView;
   actions: PluginResourceAction[];
   canRefresh: boolean;
+  selectable: boolean;
+  selected: boolean;
   disabled: boolean;
   refreshing: boolean;
   onAction: (action: PluginResourceAction) => void;
   onEnabledChange: (enabled: boolean) => void;
+  onSelect: () => void;
   onRefresh: () => void;
   onDelete: () => void;
 }) {
@@ -414,6 +444,9 @@ function ResourceRow({ item, actions, canRefresh, disabled, refreshing, onAction
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
     <div className={styles.actions}>
+      {selectable && <Button size="small" disabled={disabled || selected}
+        aria-label={selected ? t("当前账号：{name}", { name: item.displayName }) : t("使用账号 {name}", { name: item.displayName })}
+        onClick={onSelect}>{selected ? t("当前账号") : t("使用此账号")}</Button>}
       {!item.enabled && <span>{t("已停用")}</span>}
       {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />

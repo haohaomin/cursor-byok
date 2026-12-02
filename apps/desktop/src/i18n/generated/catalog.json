@@ -52,7 +52,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 274,
+          "line": 288,
           "column": 39
         }
       ]
@@ -67,7 +67,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 384,
+          "line": 411,
           "column": 16
         }
       ]
@@ -358,12 +358,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 274,
+          "line": 288,
           "column": 93
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 336,
+          "line": 350,
           "column": 72
         }
       ]
@@ -938,6 +938,18 @@
         }
       ]
     },
+    "1bb1e785ad5a8608": {
+      "source": "当前账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 449,
+          "column": 40
+        }
+      ]
+    },
     "1c4c128970fd9a84": {
       "source": "使用 Cursor 3.21.16 或更新版本，通过 Remote SSH 连接目标主机。",
       "kind": "text",
@@ -1005,7 +1017,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 471,
+          "line": 504,
           "column": 14
         }
       ]
@@ -1162,7 +1174,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 445,
+          "line": 478,
           "column": 50
         }
       ]
@@ -1634,7 +1646,12 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 422,
+          "line": 243,
+          "column": 21
+        },
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 455,
           "column": 68
         }
       ]
@@ -1646,7 +1663,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 493,
+          "line": 526,
           "column": 28
         }
       ]
@@ -1658,7 +1675,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 507,
+          "line": 540,
           "column": 81
         }
       ]
@@ -1682,12 +1699,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 365,
+          "line": 389,
           "column": 32
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 365,
+          "line": 389,
           "column": 56
         }
       ]
@@ -1928,7 +1945,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 315,
+          "line": 329,
           "column": 106
         },
         {
@@ -2090,7 +2107,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 442,
+          "line": 475,
           "column": 82
         }
       ]
@@ -2516,12 +2533,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 490,
+          "line": 523,
           "column": 30
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 509,
+          "line": 542,
           "column": 42
         }
       ]
@@ -2873,7 +2890,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 473,
+          "line": 506,
           "column": 21
         }
       ]
@@ -3047,7 +3064,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 280,
+          "line": 294,
           "column": 102
         }
       ]
@@ -3213,7 +3230,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 308,
+          "line": 322,
           "column": 12
         }
       ]
@@ -3225,7 +3242,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 569,
+          "line": 572,
           "column": 43
         }
       ]
@@ -3492,7 +3509,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 419,
+          "line": 452,
           "column": 65
         }
       ]
@@ -3518,7 +3535,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 421,
+          "line": 454,
           "column": 120
         }
       ]
@@ -3612,7 +3629,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 564,
+          "line": 567,
           "column": 43
         }
       ]
@@ -3626,6 +3643,20 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 114,
           "column": 50
+        }
+      ]
+    },
+    "7b9c8a654f2cfded": {
+      "source": "使用账号 {name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 448,
+          "column": 79
         }
       ]
     },
@@ -3766,7 +3797,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 409,
+          "line": 439,
           "column": 13
         }
       ]
@@ -3790,7 +3821,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 499,
+          "line": 500,
           "column": 21
         }
       ]
@@ -3962,7 +3993,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 282,
+          "line": 296,
           "column": 33
         }
       ]
@@ -4037,7 +4068,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 385,
+          "line": 412,
           "column": 110
         },
         {
@@ -4257,6 +4288,20 @@
         }
       ]
     },
+    "930152ddfd8fef6c": {
+      "source": "确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 248,
+          "column": 11
+        }
+      ]
+    },
     "9305c0e13642cab4": {
       "source": "未接管",
       "kind": "text",
@@ -4324,7 +4369,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 282,
+          "line": 296,
           "column": 20
         }
       ]
@@ -4370,7 +4415,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 492,
+          "line": 525,
           "column": 25
         }
       ]
@@ -4444,7 +4489,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 438,
+          "line": 471,
           "column": 111
         }
       ]
@@ -5033,7 +5078,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 417,
+          "line": 450,
           "column": 32
         }
       ]
@@ -5091,7 +5136,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 316,
+          "line": 330,
           "column": 107
         },
         {
@@ -5132,7 +5177,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 544,
+          "line": 545,
           "column": 43
         }
       ]
@@ -5202,7 +5247,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 421,
+          "line": 454,
           "column": 133
         },
         {
@@ -5226,7 +5271,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 454,
+          "line": 487,
           "column": 84
         }
       ]
@@ -5561,7 +5606,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 504,
+          "line": 537,
           "column": 81
         }
       ]
@@ -5784,7 +5829,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 380,
+          "line": 407,
           "column": 66
         }
       ]
@@ -5849,7 +5894,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 383,
+          "line": 410,
           "column": 102
         },
         {
@@ -5885,7 +5930,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 546,
+          "line": 547,
           "column": 86
         }
       ]
@@ -5907,7 +5952,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 320,
+          "line": 334,
           "column": 37
         }
       ]
@@ -5933,6 +5978,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 195,
           "column": 26
+        }
+      ]
+    },
+    "cd3266d91ae10abc": {
+      "source": "删除账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 242,
+          "column": 50
         }
       ]
     },
@@ -6165,7 +6222,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 276,
+          "line": 290,
           "column": 32
         }
       ]
@@ -6251,7 +6308,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 330,
+          "line": 344,
           "column": 22
         }
       ]
@@ -6393,7 +6450,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 481,
+          "line": 514,
           "column": 11
         }
       ]
@@ -6482,6 +6539,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 64,
           "column": 32
+        }
+      ]
+    },
+    "dfab20b22d033af4": {
+      "source": "默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 386,
+          "column": 16
         }
       ]
     },
@@ -6766,7 +6835,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 276,
+          "line": 290,
           "column": 43
         }
       ]
@@ -6872,7 +6941,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 447,
+          "line": 480,
           "column": 100
         }
       ]
@@ -7093,7 +7162,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 453,
+          "line": 486,
           "column": 84
         }
       ]
@@ -7112,6 +7181,20 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 245,
           "column": 24
+        }
+      ]
+    },
+    "f0066d9b38394e82": {
+      "source": "当前账号：{name}",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 448,
+          "column": 32
         }
       ]
     },
@@ -7138,6 +7221,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 144,
           "column": 15
+        }
+      ]
+    },
+    "f3c1c197e6c604e2": {
+      "source": "使用此账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 449,
+          "column": 52
         }
       ]
     },
@@ -7187,7 +7282,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 320,
+          "line": 334,
           "column": 69
         }
       ]
@@ -7381,7 +7476,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 312,
+          "line": 326,
           "column": 18
         }
       ]
@@ -7559,6 +7654,23 @@
           "file": "shared/ui/ModelSelect.tsx",
           "line": 194,
           "column": 49
+        }
+      ]
+    },
+    "fde0acab820590f1": {
+      "source": "自动切换账号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 383,
+          "column": 20
+        },
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 384,
+          "column": 18
         }
       ]
     },
