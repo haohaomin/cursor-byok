@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-02",
+  "baseline": "2bb2aedb82fb001c3f12645074b44981ff74a528",
+  "related_fork_prs": [
+    90,
+    92
+  ],
+  "related_upstream_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "baseline_regression": {
+    "passed": 0,
+    "failed": 1,
+    "observed": "cancelled read released the lock before disk completion"
+  },
+  "plugin_tests_with_deno": {
+    "passed": 85,
+    "failed": 0,
+    "ignored": 0
+  },
+  "workspace_all_targets_clippy": "passed",
+  "production_data_modified": false,
+  "real_accounts_validated": false,
+  "os_delete_error_reproduced": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-read-baseline.log",
+      "sha256": "df183083eb3aca05da823e3e876c7fd7baafaa5996a9cdbe3ef9082695d42007"
+    },
+    {
+      "path": "/private/tmp/pr497-read-fixed.log",
+      "sha256": "760137743611adc8ae529767a57f59d1523c9b4935a9f428fd5b8335184180fe"
+    },
+    {
+      "path": "/private/tmp/pr497-read-clippy.log",
+      "sha256": "7206fbfa7e89a26bc2d118d660c8ef48092a62a21d000336950c81754d69f3f9"
+    },
+    {
+      "path": "/private/tmp/pr497-read-integrated-frontend.log",
+      "sha256": "f4a9195ba98fab82cfceede08a0456883ea57daf76b326f03f12be98b522c5df"
+    },
+    {
+      "path": "/private/tmp/pr497-read-active-mutation.log",
+      "sha256": "d158086a17a1a88001d5deef8d5af2251ab6fbfc68c110978435f7b159f103eb"
+    },
+    {
+      "path": "/private/tmp/pr497-read-active-fixed.log",
+      "sha256": "dda5fb06c4163007ac4966641185cd3ecb8e416fcfdd2092d65c7ef69e9e5814"
+    },
+    {
+      "path": "/private/tmp/pr497-read-active-clippy.log",
+      "sha256": "af38b8132abfa3021c55e60b600da96840cbbdb076229394dc2e7ec405ce9a89"
+    }
+  ],
+  "integrated_main": "e65feb733919ba7988804439c9fa71fd9efa586c",
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/94",
+  "integrated_frontend_check": "13 store tests, type checks and production build passed",
+  "active_read_regression": {
+    "platform": "macOS; test cfg(unix), not a Windows FIFO test",
+    "synchronization": "real FIFO read-open handshake, held writer until cancellation and lock/barrier checks",
+    "premature_guard_release_mutation": {
+      "passed": 0,
+      "failed": 1,
+      "observed": "cancelled active read released its data lock"
+    },
+    "fixed": "passed as part of 85 plugin tests"
+  }
+}

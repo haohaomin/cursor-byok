@@ -38,17 +38,24 @@ impl PluginDataStore {
     pub async fn read(&self, plugin_id: &str, key: &str) -> Result<serde_json::Value> {
         let path = self.path(plugin_id, key)?;
         let lock = self.lock(plugin_id);
-        let _guard = lock.lock().await;
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(serde_json::Value::Null)
+        let guard = lock.lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            // A cancelled async read leaves its blocking file IO running too.
+            // Keep cleanup and reset waiting until that file handle is closed.
+            let _guard = guard;
+            match std::fs::read(&path) {
+                Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Ok(serde_json::Value::Null)
+                }
+                Err(error) => Err(Error::Config(format!(
+                    "plugin data read failed at {}: {error}",
+                    path.display()
+                ))),
             }
-            Err(error) => Err(Error::Config(format!(
-                "plugin data read failed at {}: {error}",
-                path.display()
-            ))),
-        }
+        })
+        .await
+        .expect("plugin data read task panicked")
     }
 
     pub async fn update(
@@ -283,6 +290,99 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_read_retains_lock_until_disk_read_finishes() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            store
+                .update("test.plugin", "tokens", &serde_json::json!("original"))
+                .await
+                .unwrap();
+            let (release, wait) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                let _ = wait.recv();
+            });
+            ready.await.unwrap();
+            let mut read = Box::pin(store.read("test.plugin", "tokens"));
+            assert!(futures_util::poll!(&mut read).is_pending());
+            drop(read);
+            let still_locked = store.lock("test.plugin").try_lock().is_err();
+            let mut reset_barrier = Box::pin(store.lock_all());
+            let reset_waited = futures_util::poll!(&mut reset_barrier).is_pending();
+            drop(reset_barrier);
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(
+                still_locked,
+                "cancelled read released the lock before disk completion"
+            );
+            assert!(reset_waited, "reset did not wait for the cancelled read");
+            assert_eq!(
+                store.read("test.plugin", "tokens").await.unwrap(),
+                "original"
+            );
+            store.clear("test.plugin").await.unwrap();
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+        });
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancelled_active_read_retains_lock_until_file_closes() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let path = store.path("test.plugin", "tokens").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, wait) = std::sync::mpsc::channel();
+            let (opened, ready) = tokio::sync::oneshot::channel();
+            let writer = std::thread::spawn(move || {
+                // FIFO write-only open completes only once the real reader opens
+                // its handle. Keep that handle blocked on data/EOF until released.
+                let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+                let _ = opened.send(());
+                let _ = wait.recv();
+                file.write_all(b"\"finished\"").unwrap();
+            });
+            let mut read = Box::pin(store.read("test.plugin", "tokens"));
+            assert!(futures_util::poll!(&mut read).is_pending());
+            tokio::time::timeout(std::time::Duration::from_secs(10), ready)
+                .await
+                .expect("the real file read did not open its handle")
+                .unwrap();
+            drop(read);
+            let still_locked = store.lock("test.plugin").try_lock().is_err();
+            let mut reset_barrier = Box::pin(store.lock_all());
+            let reset_waited = futures_util::poll!(&mut reset_barrier).is_pending();
+            drop(reset_barrier);
+            release.send(()).unwrap();
+            writer.join().unwrap();
+            assert!(still_locked, "cancelled active read released its data lock");
+            assert!(reset_waited, "reset passed an active cancelled read");
+            store.clear("test.plugin").await.unwrap();
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+        });
+    }
+
+    #[test]
     fn cancelled_clear_retains_lock_until_directory_removal_finishes() {
         let root = tempfile::tempdir().unwrap();
         let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
@@ -321,6 +421,34 @@ mod tests {
                 .unwrap();
             assert_eq!(store.read("test.plugin", "tokens").await.unwrap(), "new");
         });
+    }
+
+    #[tokio::test]
+    async fn read_errors_release_lock_and_missing_values_remain_null() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+        store
+            .update("test.plugin", "tokens", &serde_json::json!("saved"))
+            .await
+            .unwrap();
+        let path = store.path("test.plugin", "tokens").unwrap();
+        std::fs::write(&path, "invalid json").unwrap();
+        assert!(store.read("test.plugin", "tokens").await.is_err());
+        assert!(store.lock("test.plugin").try_lock().is_ok());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(store.read("test.plugin", "tokens").await.is_err());
+        assert!(store.lock("test.plugin").try_lock().is_ok());
+        std::fs::remove_dir(&path).unwrap();
+        store
+            .update("test.plugin", "tokens", &serde_json::json!("repaired"))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.read("test.plugin", "tokens").await.unwrap(),
+            "repaired"
+        );
     }
 
     #[tokio::test]
