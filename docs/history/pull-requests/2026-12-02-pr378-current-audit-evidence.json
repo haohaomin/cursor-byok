@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-02",
+  "repository": "haohaomin/cursor-byok",
+  "baseline": "13e325e7f112126c10356bd77dfb79c85475d214",
+  "source": {
+    "url": "https://github.com/leookun/cursor-byok/pull/378",
+    "head": "1b29c79f1baac8295141f7e96e429b803980d2a1",
+    "state": "OPEN",
+    "draft": false,
+    "mergeable": "CONFLICTING",
+    "comments": 0,
+    "reviews": 0,
+    "checks": 0,
+    "apply_check_exit_code": 1
+  },
+  "decision": "adoption_scope_reviewed_no_additional_production_change",
+  "existing_fork_fixes": [
+    {"pr": 71, "scope": "automatic checkpoint publication", "version": "v1.2.18"},
+    {"pr": 72, "scope": "persisted usage bound to request prefix", "version": "v1.2.20"},
+    {"pr": 73, "scope": "resolved output budget", "version": "v1.2.21"}
+  ],
+  "not_adopted": [
+    "fixed reserve formula and inclusive threshold",
+    "fixed 2048-token summary output",
+    "fixed 30-second timeout",
+    "lossy final-12000-character fallback"
+  ],
+  "test_environment": {
+    "target_dir": "/Users/renhao/works/cursor-byok/target",
+    "cargo_options": ["--locked", "--config", "profile.dev.package.sqlx-macros.strip=\"none\""]
+  },
+  "tests": [
+    {"target": "cargo test --test compaction", "passed": 35, "failed": 0, "ignored": 0, "seconds": 44.32},
+    {"target": "cargo test --test tool_round one_run_can_auto_compact_again_after_more_tool_output", "passed": 1, "failed": 0, "ignored": 0, "seconds": 2.25},
+    {"target": "cargo test -p cursor-server --lib run::compaction::tests", "passed": 13, "failed": 0, "ignored": 0, "seconds": 0.06}
+  ],
+  "total": {"passed": 49, "failed": 0, "ignored": 0},
+  "latest_release": "v1.2.34",
+  "fork_open_prs_at_check": 0,
+  "production_changes": false,
+  "test_code_changes": false,
+  "real_cursor_ui_validated": false,
+  "real_provider_validated": false,
+  "os_process_crash_validated": false,
+  "issue_373_fully_accepted": false
+}

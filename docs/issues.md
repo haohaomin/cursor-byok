@@ -15,7 +15,7 @@
 | 项目 | 已完成 | 剩余 |
 | --- | --- | --- |
 | [本 fork #54](https://github.com/haohaomin/cursor-byok/issues/54) 二进制 BidiAppend 被拒绝 | 经 PR #59 合入，原 PR #55 已标记合并、Issue 已关闭；560 项回归及跨平台 CI 通过 | v1.2.8 已发布核验，真实 Cursor 复测待完成；见 [验证记录](history/pull-requests/2026-11-26-pr55-binary-append.md) |
-| #373 / 上游 PR #378 压缩恢复与预算 | 检查点发布及跨 Run 用量分别随 v1.2.18/v1.2.20 发布；输出预算修复已由本 fork PR #73 合入，本地 760 项回归及最终跨平台 CI 通过 | #73 主线 CI 和 v1.2.21 发布通过，全部资产/签名/更新清单核验完成，真实 Cursor/供应商未验收；[预算记录](history/pull-requests/2026-11-29-pr378-output-budget-investigation.md) |
+| #373 / 上游 PR #378 压缩恢复与预算 | PR #71/#72/#73 分别修复检查点发布、跨 Run 用量和输出预算，随 v1.2.18/v1.2.20/v1.2.21 发布核验；2026-12-02 当前主线 49 项专项通过，代码采用范围已收尾 | 真实 Cursor/供应商未验收；不重复合入旧补丁，不恢复有损摘录兜底；[当前对照](history/pull-requests/2026-12-02-pr378-current-audit.md) |
 | [本 fork PR #56](https://github.com/haohaomin/cursor-byok/pull/56) 自动压缩超时 | 经 PR #60 合入并随 v1.2.9 发布；629 项工作区测试、跨平台 CI 和发布资产核验通过 | 真实慢供应商/Cursor 长会话待验收；[记录](history/pull-requests/2026-11-27-pr56-compaction-timeout.md) |
 | [本 fork PR #61](https://github.com/haohaomin/cursor-byok/pull/61) 摘要输出截断 | 经 PR #62 合入 main，原 #61 已合并；635 项回归、最终跨平台 CI 与演示 UI 通过 | v1.2.10 已发布核验；真实 Cursor/原网关未验收；[记录](history/pull-requests/2026-11-27-pr61-compaction-output-cap.md) |
 | Cursor HTTP 大请求上限 | 经 PR #63 合入并随 v1.2.11 发布；压缩前后各限 64 MiB，保留无正文探针和流式传输；645 项回归、跨平台 CI 与发布核验通过 | 真实 Cursor 超限 UI 待验收；[记录](history/issues/2026-11-27-cursor-request-body-limit.md) |
@@ -102,7 +102,7 @@
 | ◐（已合并，UI 待验） | [#139](https://github.com/leookun/cursor-byok/issues/139) cursorplan模式可以直接改之前的计划 | C | 已复现并修复工具缺失、Plan 写入标记、路径限制及无客户端 checkpoint 时的模式丢失 | PR #70 已合并，11 项协议、10 项路径单测及 250 个有效原生路径对照通过；740 项工作区、Clippy 和最终跨平台 CI 通过，v1.2.19 已发布核验，真实 Cursor UI/模型待验收。见[修复记录](history/issues/2026-11-28-issue139-plan-fix.md)。 |
 | ☐ | [#123](https://github.com/leookun/cursor-byok/issues/123) debug模式稳定性提升，如服务启动，日志追踪链路 | C | 需求待评估 | 拆分 Debug 的服务启动和日志追踪需求，先给可验证的验收场景。 |
 | ☐ | [#473](https://github.com/leookun/cursor-byok/issues/473) 内置读取文件工具不可用？ | D | 待补信息 | 主要证据为截图；补 Read 参数、返回结果及当前版本后复测。 |
-| ◐ | [#373](https://github.com/leookun/cursor-byok/issues/373) Compressed requests that encounter errors may not be able to continue | D | 检查点发布修复已随 v1.2.18 发布；旧用量重复压缩另行补修 | 2026-11-29 PR #71 已合并并发布核验，恢复组 4 项、工作区 719 项通过；另已复现并修复旧用量重复压缩，见 [续修](history/pull-requests/2026-11-29-pr378-context-usage.md)，真实 UI/供应商未验收，见 [记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。 |
+| ◐（代码修复已发布，实机待验） | [#373](https://github.com/leookun/cursor-byok/issues/373) Compressed requests that encounter errors may not be able to continue | D | 检查点发布、旧用量重复压缩及输出预算已分别随 v1.2.18/v1.2.20/v1.2.21 发布 | 2026-12-02 当前主线 49 项专项通过，#378 代码采用范围已收尾；真实 UI/供应商仍未验收，见 [当前对照](history/pull-requests/2026-12-02-pr378-current-audit.md)。 |
 | ☐ | [#348](https://github.com/leookun/cursor-byok/issues/348) Official model did not record thought Effort and Fast | D | 待补信息 | 需补官方模型的 effort/fast 选择值与调用记录，判断是统计还是路由问题。 |
 | ☐ | [#296](https://github.com/leookun/cursor-byok/issues/296) 可能看不到历史的编辑 | D | 待补信息 | 仅截图提示编辑历史不可见；需补具体编辑工具和重放步骤。 |
 | ☐ | [#126](https://github.com/leookun/cursor-byok/issues/126) 空壳mcp调用或者不积极调用 | D | 待补信息 | 正文为空；补 MCP 列表、工具声明及实际调用日志。 |
