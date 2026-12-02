@@ -114,6 +114,34 @@
       "conflicting_event": "pull_request"
     },
     "live_read_only_checks": "published v1.2.38 skipped; duplicate v1.2.39 drafts rejected before any mutation",
-    "followup": "Isolate CI concurrency by event and PR number/ref; cancelled redundant late PR run after exact head branch CI passed and PR merged; new main push CI will validate final implementation."
+    "followup": "Isolate CI concurrency by event and PR number/ref; cancelled redundant late PR run after exact head branch CI passed and PR merged; new main push CI will validate final implementation.",
+    "final_main_ci": {
+      "run": 46929758661,
+      "head": "96fa5ac1a040a01a166b5be13bea339ccb923aa9",
+      "conclusion": "success",
+      "workspace": {
+        "suites": 49,
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "plugin": {
+        "suites": 1,
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0
+      },
+      "groups_overlap": true,
+      "log_sha256": "15b898b4ff31bf46e13578d0d575317e45835e9deb8bfcad53a07843abd24573"
+    },
+    "ci_isolation_commit": "96fa5ac1a040a01a166b5be13bea339ccb923aa9",
+    "later_github_incident": {
+      "id": "121bhnw0ptrb",
+      "url": "https://stspg.io/1vhl5mtky7g3",
+      "started_at": "2026-12-02T16:26:01Z",
+      "status_observed": "investigating",
+      "impact": "major",
+      "scope": "Webhooks and Actions delay during subsequent repair CI; not established as the cause of the earlier v1.2.39 draft-list discrepancy"
+    }
   }
 }

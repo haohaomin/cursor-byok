@@ -46,3 +46,7 @@
 主线 CI `46928492817` 的日志注明 `Canceling since a higher priority waiting request for ci-refs/heads/main exists`；紧接着出现延迟的 pull_request 运行 `46929310504`，源 head 仍是已通过分支 CI 的 `a8e095cc`，PR #98 当时已合并。没有新 main 提交，不能把这次取消解释成代码失败或主线更新。macOS 另外记录了运行器容量提示，但 Linux 的主动取消来自并发组冲突。
 
 CI 并发键从单独的 `github.ref` 改为事件类型与 PR 编号（push 使用 ref），使 PR 与 main push 各自取消自身过时运行。取消这份重复、迟到的 PR 运行；新版 main CI 负责最终验证，不再重跑会被新提交替代的旧主线任务。actionlint 再次通过。没有降低任何检查或修改自动发布的成功主线 CI 门禁。
+
+并发组修复提交 `96fa5ac1` 的主线 CI `46929758661` 已全部通过（815 passed / 0 failed / 33 ignored；单独插件组 85 项通过且与工作区重叠）。新版自动发布结果仍待追加。
+
+GitHub 随后公布 [Webhooks 与 Actions 故障](https://stspg.io/1vhl5mtky7g3)（2026-12-02 16:26 UTC 起）。主线成功 CI 已完成，但对应的新发布事件尚未出现；平台仍在调查。该事件晚于最初 v1.2.39 草稿失败，不能据此认定它是草稿列表异常的根因。
