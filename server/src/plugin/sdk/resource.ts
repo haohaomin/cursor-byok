@@ -47,6 +47,8 @@ export type ResourceMetric = {
   /** percent 指标表示剩余占比,0..100。 */
   value: number;
   resetAtMs?: number;
+  /** Earliest known upcoming expiry among the counted items; missing dates are not inferred. */
+  nextExpiryAtMs?: number;
 };
 
 export type ResourceActionTarget = "resource" | "card";

@@ -36,6 +36,7 @@ export type AccountQuota = {
   weekly: QuotaWindow | null;
   fiveHour: QuotaWindow | null;
   resetCreditsAvailable: number | null;
+  resetCreditsNextExpiryAtMs?: number;
   limitReached: boolean;
   updatedAtMs: number;
 };
@@ -405,7 +406,8 @@ function timestampMs(value: unknown): number | null {
   const numeric = number(value);
   if (numeric !== null) {
     const milliseconds = numeric > 10_000_000_000 ? numeric : numeric * 1000;
-    return Number.isFinite(new Date(milliseconds).getTime()) ? milliseconds : null;
+    const timestamp = new Date(milliseconds).getTime();
+    return Number.isFinite(timestamp) ? timestamp : null;
   }
   if (typeof value === "string") {
     const parsed = Date.parse(value);
@@ -475,7 +477,7 @@ async function consumeResetCard(
     throw new Error("Codex reset card consumption did not confirm a quota reset");
   }
 
-  const refresh = await refreshAccount(resource, context);
+  const refresh = await refreshUsage(resource, context);
   if (refresh.status === "auth-error") throw new Error(refresh.message);
   const patch = refresh.patch;
   const refreshedResource: ResourceSnapshot = {
@@ -487,7 +489,7 @@ async function consumeResetCard(
     title: { "en-US": "Codex reset card used", "zh-CN": "Codex 重置卡已使用" },
     description: actionDescription(refreshed.availableCount),
     cards: refreshed.cards,
-    patch,
+    patch: withCardExpiry(refreshedResource, patch, refreshed),
   };
 }
 
@@ -544,6 +546,9 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
       label: { "en-US": "Reset cards", "zh-CN": "重置卡" },
       unit: "count",
       value: resetCreditsAvailable,
+      ...(data.quota?.resetCreditsNextExpiryAtMs !== undefined
+        ? { nextExpiryAtMs: data.quota.resetCreditsNextExpiryAtMs }
+        : {}),
     });
   }
   return {
@@ -555,6 +560,51 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
 }
 
 export async function refreshAccount(
+  resource: ResourceSnapshot,
+  context: PluginContext,
+): Promise<ResourceRefreshResult> {
+  context.signal.throwIfAborted();
+  const refresh = await refreshUsage(resource, context);
+  context.signal.throwIfAborted();
+  if (refresh.status !== "completed") return refresh;
+  const refreshedResource = { ...resource, privateData: refresh.patch.privateData! };
+  try {
+    const credits = await fetchResetCredits(accountData(refreshedResource), context);
+    context.signal.throwIfAborted();
+    return {
+      status: "completed",
+      patch: withCardExpiry(refreshedResource, refresh.patch, credits),
+    };
+  } catch {
+    context.signal.throwIfAborted();
+    // Optional card details must not discard a successful usage refresh.
+    return refresh;
+  }
+}
+
+function withCardExpiry(
+  resource: ResourceSnapshot,
+  patch: ResourcePatch,
+  credits: ResetCredits,
+): ResourcePatch {
+  const data = accountData(resource);
+  const dates = credits.parsedCards.flatMap(({ card, expiresAtMs }) =>
+    card.status === "available" && expiresAtMs !== null && expiresAtMs > credits.observedAtMs
+      ? [expiresAtMs]
+      : []
+  );
+  if (dates.length === 0) return patch;
+  const nextExpiryAtMs = dates.reduce((earliest, value) => Math.min(earliest, value));
+  return {
+    ...patch,
+    privateData: {
+      ...data,
+      quota: { ...data.quota, resetCreditsNextExpiryAtMs: nextExpiryAtMs },
+    } as unknown as JsonValue,
+  };
+}
+
+async function refreshUsage(
   resource: ResourceSnapshot,
   context: PluginContext,
 ): Promise<ResourceRefreshResult> {

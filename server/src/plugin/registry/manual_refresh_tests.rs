@@ -1,8 +1,81 @@
-//! Exercise the actual Grok and Google resource functions through the host refresh entry point.
+//! Exercise the actual built-in resource functions through the host refresh entry point.
 use super::{
     auth_retry_tests::{fixture, stop_workers, worker_observations},
     *,
 };
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn codex_card_expiry_survives_worker_storage_and_public_projection() {
+    let (_root, registry, entry, executable, _) = fixture().await;
+    registry.inner.state.upsert_resources("dev.refresh", "chatgpt-account", vec![ResourceDraft {
+        key: "codex:test".into(),
+        private_data: serde_json::json!({
+            "accessToken": "expiry-test-secret", "refreshToken": null, "accountId": "acct-test",
+            "displayName": "Codex expiry test", "quota": null,
+        }),
+        state: None,
+    }]).await.unwrap();
+    let record = registry
+        .inner
+        .state
+        .resources("dev.refresh", "chatgpt-account")
+        .await
+        .unwrap()
+        .remove(0);
+    registry
+        .refresh_resource("dev.refresh", "chatgpt-account", &record.id)
+        .await
+        .unwrap();
+    let reopened =
+        PluginStateStore::new(PluginDataStore::for_test(registry.inner.root.join("data")).unwrap());
+    let saved = reopened
+        .resources("dev.refresh", "chatgpt-account")
+        .await
+        .unwrap()
+        .remove(0);
+    let deadline = chrono::DateTime::parse_from_rfc3339("2099-03-01T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    assert_eq!(
+        saved.private_data["quota"]["resetCreditsNextExpiryAtMs"],
+        deadline
+    );
+    assert_eq!(saved.private_data["quota"]["resetCreditsAvailable"], 7);
+    let plugins = registry.plugins().await;
+    let observations = worker_observations(&registry, &entry, &executable).await;
+    stop_workers(&registry).await;
+    let view = plugins
+        .iter()
+        .find(|plugin| plugin.id == "dev.refresh")
+        .unwrap()
+        .resources
+        .iter()
+        .find(|resource| resource.resource_type == "chatgpt-account")
+        .unwrap()
+        .resources
+        .iter()
+        .find(|resource| resource.id == record.id)
+        .unwrap();
+    let cards = view
+        .metrics
+        .iter()
+        .find(|metric| metric.id == "reset-credits")
+        .unwrap();
+    assert_eq!(cards.value, 7.0);
+    assert_eq!(cards.next_expiry_at_ms, Some(deadline));
+    assert_eq!(
+        serde_json::to_value(cards).unwrap()["nextExpiryAtMs"],
+        deadline
+    );
+    assert!(!serde_json::to_string(view)
+        .unwrap()
+        .contains("expiry-test-secret"));
+    assert_eq!(
+        observations["codexCalls"],
+        serde_json::json!(["usage", "rate-limit-reset-credits"])
+    );
+}
 
 async fn add_grok_account(registry: &PluginRegistry, mode: &str) -> ResourceRecord {
     registry.inner.state.upsert_resources("dev.refresh", "grok-account", vec![ResourceDraft {

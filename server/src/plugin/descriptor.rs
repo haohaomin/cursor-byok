@@ -185,6 +185,8 @@ pub struct ResourceMetric {
     pub value: f64,
     #[serde(default)]
     pub reset_at_ms: Option<i64>,
+    #[serde(default)]
+    pub next_expiry_at_ms: Option<i64>,
 }
 
 /// 插件对一条资源的展示投影(resource.present 的返回值)。

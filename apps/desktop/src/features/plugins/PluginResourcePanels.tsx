@@ -409,6 +409,7 @@ function ResourceRow({ item, actions, canRefresh, disabled, refreshing, onAction
           ? t("{label} 剩余 {percent}%", { label: pluginText(metric.label, locale), percent: Math.round(metric.value) })
           : `${pluginText(metric.label, locale)}: ${metric.value}`}</span>
         {(metric.unit === "percent" || metric.resetAtMs != null) && <ResourceTime kind="reset" value={metric.resetAtMs} />}
+        {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
