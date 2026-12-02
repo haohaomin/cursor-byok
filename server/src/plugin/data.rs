@@ -334,6 +334,55 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn cancelled_active_read_retains_lock_until_file_closes() {
+        use std::io::Write;
+
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let path = store.path("test.plugin", "tokens").unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, wait) = std::sync::mpsc::channel();
+            let (opened, ready) = tokio::sync::oneshot::channel();
+            let writer = std::thread::spawn(move || {
+                // FIFO write-only open completes only once the real reader opens
+                // its handle. Keep that handle blocked on data/EOF until released.
+                let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+                let _ = opened.send(());
+                let _ = wait.recv();
+                file.write_all(b"\"finished\"").unwrap();
+            });
+            let mut read = Box::pin(store.read("test.plugin", "tokens"));
+            assert!(futures_util::poll!(&mut read).is_pending());
+            tokio::time::timeout(std::time::Duration::from_secs(10), ready)
+                .await
+                .expect("the real file read did not open its handle")
+                .unwrap();
+            drop(read);
+            let still_locked = store.lock("test.plugin").try_lock().is_err();
+            let mut reset_barrier = Box::pin(store.lock_all());
+            let reset_waited = futures_util::poll!(&mut reset_barrier).is_pending();
+            drop(reset_barrier);
+            release.send(()).unwrap();
+            writer.join().unwrap();
+            assert!(still_locked, "cancelled active read released its data lock");
+            assert!(reset_waited, "reset passed an active cancelled read");
+            store.clear("test.plugin").await.unwrap();
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+        });
+    }
+
+    #[test]
     fn cancelled_clear_retains_lock_until_directory_removal_finishes() {
         let root = tempfile::tempdir().unwrap();
         let store = PluginDataStore::for_test(root.path().join("data")).unwrap();

@@ -22,7 +22,8 @@ server/src/plugin/registry/reset.rs
 - 使用临时目录和一个被显式屏障占用的阻塞线程，轮询真实读取一次后取消；不依赖定时碰撞。
 - 修复后确认单插件锁仍占用，整体重置使用的 `lock_all` 等待读取；释放屏障后原值保留，后续清理完成。
 - 缺失文件、损坏 JSON、目录代替文件的 IO 错误都覆盖；错误后可以重新写入并读取。
-- 宿主插件全组（含真实 Deno Worker）**84 passed / 0 failed / 0 ignored**。工作区 Clippy 和最终 CI 记录见 [结构化证据](2026-12-02-plugin-read-cancellation-evidence.json)。
+- 审查补充 Unix FIFO 活跃读取回归：写端握手证明真实读端已经打开，再阻塞数据/EOF、取消 async future，确认单插件锁和 `lock_all` 仍等待；放行并关闭文件后清理完成。刻意在进入 IO 时提前释放 guard 的变异版本为 **0 passed / 1 failed**，失败为 `cancelled active read released its data lock`，证明测试覆盖实际读取阶段。该 FIFO 用例在 macOS 本机通过，仅适用于 Unix；Windows 保留排队取消及错误回归。
+- 最终宿主插件全组（含真实 Deno Worker）**85 passed / 0 failed / 0 ignored**。工作区 Clippy 和最终 CI 记录见 [结构化证据](2026-12-02-plugin-read-cancellation-evidence.json)。
 - 基线证实的是锁提前释放，没有声称直接复现 Windows 文件删除错误、正式账号损坏或数据丢失。正式环境未修改，真实 OAuth 账号未验收。
 
 [PR #94](https://github.com/haohaomin/cursor-byok/pull/94) 已提交推送。同步已合入 PR #93 的主线 `e65feb7` 后，前端十三项状态回归、类型检查和生产构建通过；最终 CI、合并和发布状态待补齐。
