@@ -6,6 +6,7 @@ use std::{
 
 use tokio::sync::Mutex;
 
+pub mod auto_review;
 pub(crate) mod await_task;
 pub mod codec;
 pub(crate) mod compat;
@@ -40,6 +41,7 @@ pub struct ToolDispatcher {
     fetch: WebFetch,
     store: Option<Store>,
     edit_schedule: Arc<Mutex<EditSchedule>>,
+    reviewer: Option<auto_review::AutoReviewer>,
 }
 
 pub struct DispatchedTool {
@@ -70,6 +72,7 @@ impl ToolDispatcher {
             fetch: WebFetch::built_in(),
             store: None,
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
+            reviewer: None,
         }
     }
 
@@ -86,7 +89,13 @@ impl ToolDispatcher {
             fetch: WebFetch::managed(store.clone(), web_cache),
             store: Some(store),
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
+            reviewer: None,
         }
+    }
+
+    pub(crate) fn with_auto_review(mut self, provider: Arc<dyn crate::provider::Provider>) -> Self {
+        self.reviewer = Some(auto_review::AutoReviewer::new(provider));
+        self
     }
 
     pub async fn start_batch(
@@ -158,6 +167,7 @@ impl ToolDispatcher {
                         next.publish_started,
                         dynamic_mcp,
                         &next.context,
+                        messages,
                     )
                     .await;
                 dispatched.push(match started {
@@ -167,7 +177,14 @@ impl ToolDispatcher {
                 continue;
             }
             let started = self
-                .start(call, message_index, publish_started, dynamic_mcp, context)
+                .start(
+                    call,
+                    message_index,
+                    publish_started,
+                    dynamic_mcp,
+                    context,
+                    messages,
+                )
                 .await;
             dispatched.push(match started {
                 Ok(started) => started,
@@ -189,6 +206,7 @@ impl ToolDispatcher {
                 next.publish_started,
                 &BTreeMap::new(),
                 &next.context,
+                &[],
             )
             .await
         {
@@ -206,6 +224,7 @@ impl ToolDispatcher {
         self.runtime.interrupt_for_message().await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn start(
         &self,
         call: &ToolCall,
@@ -213,6 +232,7 @@ impl ToolDispatcher {
         publish_started: bool,
         dynamic_mcp: &BTreeMap<String, pb::McpToolDefinition>,
         context: &ExecContext,
+        history: &[CanonicalMessage],
     ) -> Result<DispatchedTool> {
         let call = context.prepare_call(call)?;
         let mut messages = if publish_started {
@@ -230,7 +250,38 @@ impl ToolDispatcher {
             self.store.as_ref(),
         )
         .await?;
-        messages.extend(started.messages);
+        let description = dynamic_mcp
+            .get(&call.name)
+            .map(|tool| tool.description.as_str())
+            .or_else(|| {
+                let server = call.arguments.get("server")?.as_str()?;
+                let tool = call.arguments.get("toolName")?.as_str()?;
+                context
+                    .mcp_routes
+                    .get(&(server.into(), tool.into()))
+                    .map(|route| route.description.as_str())
+            });
+        for message in started.messages {
+            let message = if let (Some(reviewer), Some(review_context)) =
+                (&self.reviewer, &context.auto_review)
+            {
+                reviewer
+                    .hold(
+                        &self.runtime,
+                        &self.results,
+                        &call,
+                        review_context,
+                        &context.conversation_id,
+                        history,
+                        description,
+                        message,
+                    )
+                    .await
+            } else {
+                Some(message)
+            };
+            messages.extend(message);
+        }
         Ok(DispatchedTool {
             messages,
             completion: started.completion,

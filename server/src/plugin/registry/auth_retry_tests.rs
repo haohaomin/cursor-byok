@@ -213,6 +213,7 @@ pub(super) async fn model_stream_with_state(
     .unwrap();
     registry.stream_model(
         ModelInvocation {
+            require_explicit_completion: false,
             call_state,
             call_id: call_id.into(),
             run_id: "run".into(),

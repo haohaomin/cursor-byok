@@ -181,6 +181,7 @@ async fn generate(
     let mut request = parsed.request;
     request.model.model_id = model.internal_id.clone();
     let invocation = ModelInvocation {
+        require_explicit_completion: false,
         call_state: Default::default(),
         call_id: id.clone(),
         run_id: id.clone(),

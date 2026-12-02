@@ -44,6 +44,7 @@ pub struct ConversationOutput {
     handle: TransportHandle,
     store: Store,
     context: CursorRunContext,
+    auto_review_mode: i32,
     core: RunSession,
     run: RunHandle,
     registry: ConversationRegistry,
@@ -98,6 +99,7 @@ impl ConversationOutput {
         Self {
             handle,
             store,
+            auto_review_mode: context.mode,
             context,
             core,
             run,
@@ -1002,6 +1004,7 @@ impl ConversationOutput {
             &self.blob_sync,
         )
         .await?;
+        self.refresh_auto_review(action.request_context.as_ref(), user_message.mode);
         self.queue_injection(
             injection_id,
             Some(user_message),
@@ -1054,6 +1057,17 @@ impl ConversationOutput {
         };
         let message =
             compile_injection(&action, self.context.mode, &self.compiler, &self.blob_sync).await?;
+        if let Some(pb::inject_context_action::Payload::UserContext(context)) =
+            action.payload.as_ref()
+        {
+            self.refresh_auto_review(
+                context.request_context.as_ref(),
+                context
+                    .user_message
+                    .as_ref()
+                    .map_or(self.context.mode, |user| user.mode),
+            );
+        }
         self.queue_injection(
             action.injection_id,
             user_message,
@@ -1067,6 +1081,23 @@ impl ConversationOutput {
             },
         )
         .await
+    }
+
+    fn refresh_auto_review(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
+        if mode != pb::AgentMode::Unspecified as i32 {
+            self.auto_review_mode = mode;
+        }
+        // Missing current configuration never inherits a previous auto-approval.
+        if let Some(context) = context {
+            self.context.exec.admin_command_denylist = context.admin_command_denylist.clone();
+        }
+        self.context.exec.auto_review = context.and_then(|context| {
+            crate::cursor::tools::auto_review::AutoReviewContext::from_request(
+                context,
+                &self.context.exec.default_subagent_model,
+                self.auto_review_mode,
+            )
+        });
     }
 
     async fn queue_injection(

@@ -42,6 +42,7 @@ async fn cycle(mut events: Vec<Value>, completed: bool) -> ModelCycleResult {
         },
     ));
     let invocation = ModelInvocation {
+        require_explicit_completion: false,
         call_state: Default::default(),
         call_id: "text-call".into(),
         run_id: "text-run".into(),

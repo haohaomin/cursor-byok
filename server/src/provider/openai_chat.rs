@@ -79,7 +79,7 @@ impl Provider for OpenAiChatProvider {
         let recorder = self.recorder.clone();
         Box::pin(try_stream! {
             let cache_key = invocation.cache_key();
-            let ModelInvocation { call_id, request, .. } = invocation;
+            let ModelInvocation { call_id, request, require_explicit_completion, .. } = invocation;
             tracing::debug!(
                 model = %request.model.model_id,
                 call_id = %call_id,
@@ -136,6 +136,7 @@ impl Provider for OpenAiChatProvider {
             let mut tools = BTreeMap::<usize, ChatToolState>::new();
             let mut final_usage = None;
             let mut finish = None;
+            let mut explicit_normal_stop = false;
             let mut saw_done_marker = false;
             let mut loop_iteration: u64 = 0;
             loop {
@@ -200,6 +201,7 @@ impl Provider for OpenAiChatProvider {
                     }
                 }
                 if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+                    explicit_normal_stop = reason == "stop";
                     finish = Some(map_finish(reason, !tools.is_empty()));
                 }
             }
@@ -228,6 +230,9 @@ impl Provider for OpenAiChatProvider {
                     provider_kind: "openai_chat".into(),
                     value: json!({"reasoning_content": reasoning}),
                 });
+            }
+            if require_explicit_completion && !explicit_normal_stop {
+                Err(Error::Provider("Approval requires an explicit normal OpenAI Chat finish reason".into()))?;
             }
             let finish = finish.or_else(|| saw_done_marker.then_some(if tools.is_empty() { FinishReason::Stop } else { FinishReason::ToolUse }))
                 .ok_or_else(|| Error::Provider("OpenAI Chat stream ended without finish_reason".into()))?;

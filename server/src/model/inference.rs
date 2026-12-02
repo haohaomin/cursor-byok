@@ -24,6 +24,10 @@ pub struct ModelRequest {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ModelInvocation {
+    /// Approval calls require the provider's explicit terminal response, never
+    /// a completion inferred from partial output or an unspecified stop reason.
+    #[serde(skip)]
+    pub require_explicit_completion: bool,
     /// Shared only within a logical call; no account state enters serialized history.
     #[serde(skip)]
     pub call_state: std::sync::Arc<super::ModelCallState>,

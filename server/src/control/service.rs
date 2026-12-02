@@ -467,6 +467,7 @@ impl ControlService {
         }
         let call_id = format!("model-test-{}", uuid::Uuid::new_v4());
         let invocation = ModelInvocation {
+            require_explicit_completion: false,
             call_state: Default::default(),
             call_id: call_id.clone(),
             run_id: call_id.clone(),

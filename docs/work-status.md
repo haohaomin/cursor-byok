@@ -2,9 +2,7 @@
 
 更新：2026-12-03；最新公开并完整核验版本为 v1.2.41（20 项资产、7 份签名、3 个更新清单），#97–#100 已交付。#100 账号选择的最终 PR/主线 CI 和四平台发布全部通过；真实账号及原生 Cursor 验收仍待完成。历史测试与环境状态保留原日期。逐项见 [Issue 清单](issues.md)、[PR 清单](pull-requests.md)和 [历史资料](history/README.md)。
 
-**2026-12-03 PR #512 / Issue #389：**隔离运行原补丁后确认三类审批边界缺口：完整动作被截短后审查、异常结束仍放行、审批请求可能早于工具卡片。原 12 项测试通过，新增 1 通过/6 失败；不原样采用，需求仍待独立实现及原生验收。[复现记录](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。
-
-**2026-12-03 自动审批客户端契约：**已只读核对 Cursor 3.31.15 的模式开关、实际沙箱策略、阻止后人工审批重试、Ask 只读和 Hook 约束，固定六个文件哈希及 12 处源码观察。当前仅完成静态边界调查，没有 Auto-review 生产接入或原生验收。[契约](history/pull-requests/2026-12-03-pr512-native-contract.md)。
+**2026-12-03 PR #512 / Issue #389：**原补丁三类审批边界问题已复现，不原样采用。当前分支已独立实现完整动作审查、严格裁决、取消和原生人工重试；15 项 Transport、6 项生命周期/预算/原始 HTTP 流回归通过，847 项工作区回归、Clippy、格式和文档链接检查通过，尚未合入/发布。插件模型暂保留原生审批；真实 Cursor、Hook 和真实模型仍待验收。[实现与限制](history/issues/2026-12-03-issue389-auto-review.md) · [原补丁审查](history/pull-requests/2026-12-03-pr512-auto-review-audit.md) · [客户端静态契约](history/pull-requests/2026-12-03-pr512-native-contract.md)。
 
 **2026-12-03 上游 PR #497 续修：**#90–#95 已随 v1.2.36/37 发布核验；#96 重置卡到期/消费确认已合入（`6dc41d59`）并随 v1.2.38 发布核验。#97 管理页打开自动刷新已合入（`e9f0d60b`），九组浏览器场景、23 项状态测试、前端与桌面构建，以及最终分支/PR/主线跨平台 CI 通过；v1.2.39 发布失败后，已由 v1.2.40 交付。最近到期展示已独立实现，本地 817 项工作区、86 项宿主插件、47 项 Codex 测试及中英文浏览器检查通过，[PR #99](https://github.com/haohaomin/cursor-byok/pull/99) 已合入，最终分支和主线 CI 通过，已随 v1.2.40 发布核验；[记录](history/pull-requests/2026-12-03-pr497-card-expiry-display.md)。账号偏好与输出前自动切换已由 [PR #100](https://github.com/haohaomin/cursor-byok/pull/100) 合入，完整 PR/主线 CI 通过，已随 v1.2.41 发布核验；[实现与边界](history/pull-requests/2026-12-03-pr497-account-choice.md)；真实账号验收仍待处理。[采用表](history/pull-requests/2026-12-02-pr497-current-audit.md) · [发布故障与修复](history/releases/2026-12-03-single-draft.md)。
 

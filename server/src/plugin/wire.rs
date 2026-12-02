@@ -202,6 +202,7 @@ mod tests {
     #[test]
     fn projects_history_into_wire_messages() {
         let invocation = ModelInvocation {
+            require_explicit_completion: false,
             call_state: Default::default(),
             call_id: "call".into(),
             run_id: "run".into(),

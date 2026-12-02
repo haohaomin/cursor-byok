@@ -63,7 +63,7 @@ impl Provider for AnthropicProvider {
         let config = self.config.clone();
         let recorder = self.recorder.clone();
         Box::pin(try_stream! {
-            let ModelInvocation { call_id, request, .. } = invocation;
+            let ModelInvocation { call_id, request, require_explicit_completion, .. } = invocation;
             let mut messages = anthropic_messages(&request.history)?;
             mark_cache_breakpoint(&mut messages);
             let system = if request.prompt.instructions.is_empty() {
@@ -130,6 +130,7 @@ impl Provider for AnthropicProvider {
             let mut thinking_signatures = std::collections::HashMap::<usize, String>::new();
             let mut thinking_blocks = Vec::new();
             let mut finish = None;
+            let mut explicit_normal_stop = false;
             let mut refused = false;
             let mut saw_tool = false;
             let mut terminal = false;
@@ -221,6 +222,9 @@ impl Provider for AnthropicProvider {
                             merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
                         }
                         let stop_reason = value.pointer("/delta/stop_reason").and_then(Value::as_str);
+                        if stop_reason.is_some() {
+                            explicit_normal_stop = matches!(stop_reason, Some("end_turn" | "stop_sequence"));
+                        }
                         refused |= stop_reason == Some("refusal");
                         finish = match stop_reason {
                             Some("tool_use") => Some(FinishReason::ToolUse),
@@ -231,6 +235,9 @@ impl Provider for AnthropicProvider {
                         };
                     }
                     "message_stop" => {
+                        if require_explicit_completion && !explicit_normal_stop {
+                            Err(Error::Provider("Approval requires an explicit normal Anthropic stop reason".into()))?;
+                        }
                         for (index, kind) in std::mem::take(&mut block_types) {
                             for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
                                 yield event;
@@ -253,7 +260,7 @@ impl Provider for AnthropicProvider {
                     _ => {}
                 }
             }
-            if !terminal && finish.is_some() {
+            if !require_explicit_completion && !terminal && finish.is_some() {
                 for (index, kind) in std::mem::take(&mut block_types) {
                     for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
                         yield event;

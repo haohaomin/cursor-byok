@@ -29,6 +29,7 @@ pub struct FakeProvider {
     responses: Arc<Mutex<VecDeque<FakeResponse>>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
     call_states: Arc<Mutex<Vec<Arc<ModelCallState>>>>,
+    cancellations: Arc<Mutex<Vec<CancellationToken>>>,
 }
 
 impl FakeProvider {
@@ -76,15 +77,19 @@ impl FakeProvider {
     pub fn requests(&self) -> Vec<ModelRequest> {
         self.requests.lock().unwrap().clone()
     }
+    pub fn cancellations(&self) -> Vec<CancellationToken> {
+        self.cancellations.lock().unwrap().clone()
+    }
 }
 
 impl Provider for FakeProvider {
     fn stream(
         &self,
         invocation: ModelInvocation,
-        _cancellation: CancellationToken,
+        cancellation: CancellationToken,
     ) -> ProviderStream {
         self.call_states.lock().unwrap().push(invocation.call_state);
+        self.cancellations.lock().unwrap().push(cancellation);
         self.requests.lock().unwrap().push(invocation.request);
         let events = self
             .responses

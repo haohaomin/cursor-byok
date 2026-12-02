@@ -42,6 +42,7 @@ async fn held_model_stream(registry: &PluginRegistry) -> (ProviderStream, Cancel
     let cancellation = CancellationToken::new();
     let stream = registry.stream_model(
         ModelInvocation {
+            require_explicit_completion: false,
             call_state: Default::default(),
             call_id: "install-stream".into(),
             run_id: "run".into(),
