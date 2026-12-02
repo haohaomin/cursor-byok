@@ -66,6 +66,25 @@
     "codex_deno": {
       "passed": 26,
       "failed": 0
+    },
+    "host": {
+      "passed": 77,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "merge_commit": "a8c65407c5cbd591cd31638d1a3c352b4b39fa6f",
+  "code_head": "79b7547443be6c7173997e731e41cdaba61a9011",
+  "ci": {
+    "branch": 46833641165,
+    "pull_request": 46833647192,
+    "main": 46835574595,
+    "conclusion": "success",
+    "main_workspace": {
+      "suites": 49,
+      "passed": 807,
+      "failed": 0,
+      "ignored": 33
     }
   }
 }
