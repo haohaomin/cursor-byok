@@ -162,5 +162,43 @@
       "path": "/private/tmp/pr497-choice-en-US.png",
       "sha256": "3bbff19615482d3b89935911564d7044d3f894395e31abbed05cf0b2cc373dda"
     }
-  ]
+  ],
+  "integration": {
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/100",
+    "head": "984aa9f3fce540c3db09b1ba5773e8775bdd17c3",
+    "merge": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+    "merged_at": "2026-12-02T19:26:12Z",
+    "pr_ci": {
+      "run": 46948529940,
+      "conclusion": "success",
+      "platforms": [
+        "Rust (Linux)",
+        "Frontend",
+        "Desktop Rust (windows-latest)",
+        "Desktop Rust (macos-latest)"
+      ],
+      "workspace": {
+        "groups": 49,
+        "passed": 824,
+        "failed": 0,
+        "ignored": 40
+      },
+      "separate_plugin_group": {
+        "passed": 100,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace": true
+      },
+      "log_sha256": "3c2510feb02118493f8ec054849f35f3221d742a4893fd44ced97aa99dae35ef"
+    },
+    "duplicate_branch_ci": {
+      "run": 46947201405,
+      "linux_windows_frontend": "success",
+      "macos": "cancelled before steps; hosted runner not acquired due to capacity",
+      "same_head_pr_macos": "success"
+    },
+    "review": "Local source review; no submitted reviews or inline comments at merge; Sourcery skipped, not an external approval.",
+    "main_ci": "pending",
+    "release": "pending; not part of v1.2.40"
+  }
 }

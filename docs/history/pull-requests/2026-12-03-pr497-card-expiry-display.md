@@ -1,6 +1,6 @@
 # PR #497：账号列表显示已知重置卡到期时间
 
-日期：2026-12-03；基线 `96fa5ac1a040a01a166b5be13bea339ccb923aa9`。来源为 [上游 PR #497](https://github.com/leookun/cursor-byok/pull/497)，复核 head 仍为 `a4199525ab82802d4ed2ac47c2e655bfed04b765`。按当前 API 2 独立实现这一展示范围，未采用整包账号选择方案。当前为本地验证通过的候选，尚未合入或发布。
+日期：2026-12-03；基线 `96fa5ac1a040a01a166b5be13bea339ccb923aa9`。来源为 [上游 PR #497](https://github.com/leookun/cursor-byok/pull/497)，复核 head 仍为 `a4199525ab82802d4ed2ac47c2e655bfed04b765`。按当前 API 2 独立实现这一展示范围，未采用整包账号选择方案。[PR #99](https://github.com/haohaomin/cursor-byok/pull/99) 已合入（`d1be108e`）；最终提交 `615c4387` 的分支跨平台 CI 全部通过，主线 CI 也全部通过，已随 v1.2.40 发布；20 项资产、7 份签名和三个更新清单实际核验通过，见 [发布证据](../releases/2026-12-03-v1.2.40-evidence.json)。
 
 ## 行为与边界
 
@@ -48,3 +48,5 @@ apps/desktop/src/
 首次前端检查发现新翻译使用了错误的目录键，改为扫描生成的 ID 后重跑通过。桌面构建沿用本机 `sqlx-macros.strip="none"` 工具链覆盖。日志摘要和 SHA-256 见 [结构化证据](2026-12-03-pr497-card-expiry-display-evidence.json)。浏览器与开发服务已停止，临时日志和截图保留。
 
 尚未验证真实 ChatGPT 账号、真实卡片消费或原生桌面窗口；没有修改正式插件数据和 Cursor 安装。#497 的持久化账号偏好、自动切换及真实账号验收仍未完成。
+
+最终分支 CI [46933648704](https://github.com/haohaomin/cursor-byok/actions/runs/46933648704) 的工作区为 815 passed / 0 failed / 34 ignored；宿主组 86 项另行通过。Linux all-targets 与本机 workspace/doc-test 组数不同，分别记录，不合并计数。合入前没有审查线程或外部提交的 review，完成了本地源码审查，不能称为外部审查批准。主线检查 [46934260764](https://github.com/haohaomin/cursor-byok/actions/runs/46934260764) 已全部通过：工作区 815 passed / 0 failed / 34 ignored，宿主组另行 86 项通过。

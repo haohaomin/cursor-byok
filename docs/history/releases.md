@@ -909,6 +909,19 @@
 
 ## v1.2.39：构建成功，发布未完成
 
-[发布工作流](https://github.com/haohaomin/cursor-byok/actions/runs/46921971707) 的四个平台构建全部成功，最终汇总步骤失败。REST 发布列表未返回草稿，各平台依次新建同名草稿；GraphQL 与按 ID 查询确认共有四份草稿，资产分散。v1.2.39 尚未公开，Latest 保持 v1.2.38。保留 tag `43702eba`，不移动已预留版本；修复后由新的补丁版本交付 PR #97 功能。
+[发布工作流](https://github.com/haohaomin/cursor-byok/actions/runs/46921971707) 的四个平台构建全部成功，最终汇总步骤失败。REST 发布列表未返回草稿，各平台依次新建同名草稿；GraphQL 与按 ID 查询确认共有四份草稿，资产分散。v1.2.39 未公开，当时 Latest 保持 v1.2.38。保留 tag `43702eba`，不移动已预留版本；修复后由新的补丁版本交付 PR #97 功能。
 
 [失败证据](releases/2026-12-03-v1.2.39-failure.json) · [流程修复](releases/2026-12-03-single-draft.md)
+
+
+<a id="v1240"></a>
+
+## v1.2.40：账号管理刷新、重置卡日期与发布汇总
+
+- [Release v1.2.40](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.40) 已公开，核验时为普通 Latest；来源提交 `d1be108e`，发布提交 `3d11adb3`，五个版本文件一致，公钥与更新源不变。
+- 交付 #97 管理页打开自动刷新、#99 可用重置卡的已知最近到期时间，以及 #98 单一草稿和按平台汇总更新清单修复。内置 Codex 插件为 0.1.12；不包含开放的 #100 账号选择。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46934260764) 通过；[发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46938015164) 第一次因 macOS ARM 运行器未分配而未完成，失败作业重跑后四平台与发布汇总全部成功。沿用同一运行、同一版本提交和草稿 `466702158`；未移动标签，也未公开 v1.2.39 的旧草稿。
+- 20 项资产经 Windows 下载并核对大小/SHA-256，再经 SFTP 传回本机独立核对；7 份 Minisign 签名、三个更新清单及全部平台 URL/签名/校验和通过。中文发布说明已更新并回读。
+- 未安装下载包、连接真实账号、消费重置卡或进行 Cursor 原生 UI 验收；这些边界没有因发版而转为已通过。
+
+[结构化发布证据](releases/2026-12-03-v1.2.40-evidence.json) · [首次失败及修复记录](releases/2026-12-03-single-draft.md)
