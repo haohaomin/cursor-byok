@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-03 上游 PR #491：本机 Agent 管理接口
+
+固定 head `c6373fcc30a6` 不原样采用；按当前路由和持久化架构独立实现默认关闭的应用 API，保留回环限制、密钥验证和原生插件安装审批。9 项新增回归、858 项工作区回归及合成浏览器检查通过；尚未合入或发布。[实现与边界](history/pull-requests/2026-12-03-pr491-app-api.md) · [使用说明](app-api.md)。
+
 ## 2026-12-03 上游 PR #512 / Issue #389 自动审批
 
 固定 head `08f5c335c6a0` 已完成隔离审查：原 12 项测试通过，新增契约检查 1 通过、6 失败，复现动作截短、异常结束仍放行和审批请求早于卡片三类问题。**不原样采用。独立实现已由本 fork PR #103 合入，849 项本地回归、Clippy 和最终分支/PR/主线 CI 全部通过；v1.2.42 已发布并完成资产/签名/清单核验，真实 Cursor 仍待验收。** [实现与限制](history/issues/2026-12-03-issue389-auto-review.md)。 [审查与复现](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。
@@ -253,7 +257,7 @@
 | [#497](https://github.com/leookun/cursor-byok/pull/497) CODEX ACCOUNTS: choose one Codex account and show remaining quota | `a4199525ab82` | 40 | **部分覆盖：**#90–#99 已合入并随 v1.2.36–40 发布核验。账号偏好与自动切换已由 #100 合入，最终 PR/主线 CI 通过，已随 v1.2.41 发布核验；真实账号未验收。[采用表](history/pull-requests/2026-12-02-pr497-current-audit.md)。 |
 | [#496](https://github.com/leookun/cursor-byok/pull/496) ALIAS MODELS: create model groups that fail over by priority | `fda59c5157a0` | 100 | 模型别名与故障转移共 100 文件；需数据库、会话粘性、失败重试语义专项设计。 |
 | [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 不采用共享暂存目录的原补丁，已按 API 2 独立实现安装/确认替换、账号保留与生命周期互斥；原生目录选择器签发短期服务端票据，HTTP 请求不能凭空指定路径；68 项插件测试、前端与桌面构建通过；[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入并随 v1.2.25 发布，最终 CI/审查和资产核验通过；原生选目录和真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。 |
-| [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | 本地管理 API；需默认关闭、凭据保护和授权边界验证，未合入。 |
+| [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | **独立实现待交付：**默认关闭、回环监听、所选请求头鉴权、密钥脱敏与原生安装授权回归通过；858 项工作区和合成浏览器检查通过，未合入/发布。[记录](history/pull-requests/2026-12-03-pr491-app-api.md)。 |
 | [#494](https://github.com/leookun/cursor-byok/pull/494) LANGUAGE: add Russian (ru-RU) localization | `d44e5fe92451` | 9 | 2026-11-29 复核：已由本 fork PR #18 合入（`b6936e8`），进入 v1.2.0；当前 514 个词条及占位符校验通过，不重复合入。已安装包系统语言验收仍待完成。[记录](history/pull-requests/2026-11-06-pr494-russian-locale.md)。 |
 | [#492](https://github.com/leookun/cursor-byok/pull/492) PLUGIN: Claude OAuth — complete subscription connection | `5fff04775a17` | 17 | Claude OAuth 插件及辅助网络日志隔离；需账号、刷新、worker 日志与原生 thinking 回放专项验证。 |
 

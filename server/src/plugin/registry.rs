@@ -152,6 +152,11 @@ pub struct PluginInvocationPlan {
 
 impl PluginRegistry {
     #[cfg(test)]
+    pub(crate) fn test_runtime(&self) -> PluginRuntime {
+        self.inner.runtime.clone()
+    }
+
+    #[cfg(test)]
     pub(crate) fn for_test(store: Store, root: &Path) -> Result<Self> {
         let root = root.to_path_buf();
         let runtime = PluginRuntime::new(root.join("runtime"))?;

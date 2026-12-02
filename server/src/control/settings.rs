@@ -38,6 +38,19 @@ pub async fn update_ports(
     Ok(Json(service.set_ports(settings).await?))
 }
 
+pub async fn get_app_api(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::AppApiSettings>> {
+    Ok(Json(service.app_api_settings().await?))
+}
+
+pub async fn update_app_api(
+    State(service): State<ControlService>,
+    Json(settings): Json<crate::store::AppApiSettingsInput>,
+) -> Result<Json<crate::store::AppApiSettings>> {
+    Ok(Json(service.set_app_api_settings(settings).await?))
+}
+
 pub async fn get_external_api(
     State(service): State<ControlService>,
 ) -> Result<Json<ExternalApiSettings>> {

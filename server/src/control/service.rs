@@ -729,6 +729,21 @@ impl ControlService {
         self.store.port_settings().await
     }
 
+    pub(crate) async fn app_api_config(&self) -> Result<crate::store::AppApiConfig> {
+        self.store.app_api_config().await
+    }
+
+    pub async fn app_api_settings(&self) -> Result<crate::store::AppApiSettings> {
+        self.store.app_api_settings().await
+    }
+
+    pub async fn set_app_api_settings(
+        &self,
+        settings: crate::store::AppApiSettingsInput,
+    ) -> Result<crate::store::AppApiSettings> {
+        self.store.set_app_api_settings(settings).await
+    }
+
     pub async fn external_api_settings(&self) -> Result<ExternalApiSettings> {
         self.store.external_api_settings().await
     }

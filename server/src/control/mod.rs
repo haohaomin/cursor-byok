@@ -1,4 +1,5 @@
 //! Exposes the local control API.
+mod app_api;
 mod calls;
 mod harness;
 mod models;
@@ -6,6 +7,9 @@ mod overview;
 mod plugins;
 mod service;
 mod settings;
+
+#[cfg(test)]
+mod app_api_tests;
 
 use axum::{
     body::{to_bytes, Body},
@@ -113,158 +117,177 @@ fn proxy_error(error: impl std::fmt::Display) -> Response<Body> {
 }
 
 pub fn api_router(service: ControlService) -> Router {
+    let authorization = axum::middleware::from_fn_with_state(service.clone(), app_api::authorize);
+    let app_routes = management_routes(service.clone())
+        .route("/", any(|| async { StatusCode::NOT_FOUND }))
+        .fallback(|| async { StatusCode::NOT_FOUND })
+        .layer(authorization.clone());
     Router::new()
+        .nest("/__byok-api__/api", management_routes(service))
+        .nest("/byok/app/v1", app_routes)
+        // Axum's nest without a trailing slash does not match this exact path.
         .route(
-            "/__byok-api__/api/models",
-            get(models::list).post(models::create),
+            "/byok/app/v1/",
+            any(|| async { StatusCode::NOT_FOUND }).layer(authorization),
         )
+        .layer(desktop_cors())
+}
+
+fn management_routes(service: ControlService) -> Router {
+    Router::new()
+        .route("/models", get(models::list).post(models::create))
         .route(
-            "/__byok-api__/api/models/backup/import",
+            "/models/backup/import",
             post(models::import_backup).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
-        .route("/__byok-api__/api/models/discover", post(models::discover))
+        .route("/models/discover", post(models::discover))
         .route(
-            "/__byok-api__/api/models/import-v0049",
+            "/models/import-v0049",
             get(models::preview_v0049).post(models::import_v0049),
         )
-        .route("/__byok-api__/api/models/order", put(models::reorder))
-        .route("/__byok-api__/api/overview", get(overview::get))
+        .route("/models/order", put(models::reorder))
+        .route("/overview", get(overview::get))
         .route(
-            "/__byok-api__/api/models/{model_hash}",
+            "/models/{model_hash}",
             put(models::update).delete(models::remove),
         )
         .route(
-            "/__byok-api__/api/models/{model_hash}/test/{test_id}",
+            "/models/{model_hash}/test/{test_id}",
             post(models::test).delete(models::cancel),
         )
-        .route("/__byok-api__/api/llm-calls", get(calls::list))
-        .route("/__byok-api__/api/llm-calls/{call_id}", get(calls::detail))
-        .route("/__byok-api__/api/plugins", get(plugins::list).delete(plugins::reset))
-        .route("/__byok-api__/api/plugins/install", post(plugins::install))
+        .route("/llm-calls", get(calls::list))
+        .route("/llm-calls/{call_id}", get(calls::detail))
+        .route("/plugins", get(plugins::list).delete(plugins::reset))
+        .route("/plugins/install", post(plugins::install))
         .route(
-            "/__byok-api__/api/plugins/runtime",
+            "/plugins/runtime",
             get(plugins::runtime_status)
                 .post(plugins::initialize_runtime)
                 .delete(plugins::cancel_runtime_initialization),
         )
         .route(
-            "/__byok-api__/api/plugins/oauth/{session_id}/poll",
+            "/plugins/oauth/{session_id}/poll",
             post(plugins::oauth_poll),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}",
+            "/plugins/{plugin_id}",
             axum::routing::delete(plugins::remove),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/add/{method_id}/begin",
+            "/plugins/{plugin_id}/resources/{resource_type}/add/{method_id}/begin",
             post(plugins::oauth_begin),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/import",
+            "/plugins/{plugin_id}/resources/{resource_type}/import",
             post(plugins::import),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/export",
+            "/plugins/{plugin_id}/resources/{resource_type}/export",
             get(plugins::export_resources),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/selection",
+            "/plugins/{plugin_id}/resources/{resource_type}/selection",
             put(plugins::set_resource_selection),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/auto-switch",
+            "/plugins/{plugin_id}/resources/{resource_type}/auto-switch",
             put(plugins::set_resource_auto_switch),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}",
+            "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}",
             axum::routing::delete(plugins::delete_resource),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/actions/{action_id}",
+            "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/actions/{action_id}",
             post(plugins::action),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/enabled",
+            "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/enabled",
             put(plugins::set_resource_enabled),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/refresh",
+            "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/refresh",
             post(plugins::refresh_resource),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/providers/{provider_id}/models/sync",
+            "/plugins/{plugin_id}/providers/{provider_id}/models/sync",
             post(plugins::sync_models),
         )
         .route(
-            "/__byok-api__/api/plugins/{plugin_id}/providers/{provider_id}/models/enabled",
+            "/plugins/{plugin_id}/providers/{provider_id}/models/enabled",
             put(plugins::set_model_enabled),
         )
         .route(
-            "/__byok-api__/api/settings/observability",
+            "/settings/observability",
             get(settings::get).put(settings::update),
         )
         .route(
-            "/__byok-api__/api/settings/ports",
+            "/settings/ports",
             get(settings::get_ports).put(settings::update_ports),
         )
         .route(
-            "/__byok-api__/api/settings/external-api",
+            "/settings/app-api",
+            get(settings::get_app_api).put(settings::update_app_api),
+        )
+        .route(
+            "/settings/external-api",
             get(settings::get_external_api).put(settings::update_external_api),
         )
         .route(
-            "/__byok-api__/api/settings/storage/statistics",
+            "/settings/storage/statistics",
             get(settings::get_storage).delete(settings::clear_storage),
         )
         .route(
-            "/__byok-api__/api/settings/proxy",
+            "/settings/proxy",
             get(settings::get_proxy).put(settings::update_proxy),
         )
         .route(
-            "/__byok-api__/api/settings/tab",
+            "/settings/tab",
             get(settings::get_tab).put(settings::update_tab),
         )
         .route(
-            "/__byok-api__/api/settings/compaction",
+            "/settings/compaction",
             get(settings::get_compaction).patch(settings::update_compaction),
         )
         .route(
-            "/__byok-api__/api/settings/desktop",
+            "/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),
         )
         .route(
-            "/__byok-api__/api/settings/commit",
+            "/settings/commit",
             get(settings::get_commit).put(settings::update_commit),
         )
         .route(
-            "/__byok-api__/api/settings/pricing",
+            "/settings/pricing",
             get(settings::get_pricing_settings).put(settings::update_pricing_settings),
         )
         .route(
-            "/__byok-api__/api/settings/model-pricing",
+            "/settings/model-pricing",
             get(settings::get_model_pricing_settings).put(settings::update_model_pricing_settings),
         )
+        .route("/harness/cursor/status", get(harness::status))
         .route(
-            "/__byok-api__/api/harness/cursor/status",
-            get(harness::status),
-        )
-        .route(
-            "/__byok-api__/api/harness/cursor/ca/initialize",
+            "/harness/cursor/ca/initialize",
             post(harness::initialize_ca),
         )
-        .route(
-            "/__byok-api__/api/harness/cursor/enabled",
-            put(harness::set_enabled),
-        )
+        .route("/harness/cursor/enabled", put(harness::set_enabled))
         .with_state(service)
-        .layer(desktop_cors())
 }
 
 fn desktop_cors() -> CorsLayer {
     CorsLayer::new()
         .allow_origin(AllowOrigin::predicate(|origin, _| local_origin(origin)))
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers([
             CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::HeaderName::from_static("x-api-key"),
             header::ACCEPT_LANGUAGE,
             header::HeaderName::from_static("disable-ad-ids"),
         ])

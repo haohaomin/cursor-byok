@@ -198,8 +198,14 @@ fn router_for_listener(
         router.merge(control_router)
     } else {
         tracing::warn!(%address, "control API and console disabled on a non-loopback listener");
-        // Reserve the namespace so these requests cannot reach the Cursor proxy.
+        // Reserve both namespaces so management requests cannot reach the Cursor proxy.
         router
+            .route("/byok/app/v1", axum::routing::any(control_unavailable))
+            .route("/byok/app/v1/", axum::routing::any(control_unavailable))
+            .route(
+                "/byok/app/v1/{*path}",
+                axum::routing::any(control_unavailable),
+            )
             .route("/__byok-api__", axum::routing::any(control_unavailable))
             .route("/__byok-api__/", axum::routing::any(control_unavailable))
             .route(

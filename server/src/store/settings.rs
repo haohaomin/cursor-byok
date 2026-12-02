@@ -1,4 +1,7 @@
 //! Persists application settings.
+mod app_api;
+pub(crate) use app_api::AppApiConfig;
+pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
 pub use compaction::*;
 use std::collections::BTreeSet;

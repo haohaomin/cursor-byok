@@ -1,6 +1,6 @@
 # 文档导航
 
-维护：2026-11-02。先看当前状态，需要复核时再进入历史证据。
+维护：2026-12-03。先看当前状态，需要复核时再进入历史证据。
 
 | 你要找什么 | 入口 |
 | --- | --- |
@@ -12,6 +12,7 @@
 | Linux 安装包依赖和发行版边界 | [Linux 安装指南](linux.md) |
 | CA、证书和无证书使用方式 | [CA 与证书说明](certificates.md) |
 | Remote SSH 如何配置 | [远程连接指南](remote-ssh.md) |
+| 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
 | 如何添加和替换自定义插件 | [插件安装](plugins.md) |
 | 复现、失败基线、验收、截图与旧发布 | [历史资料](history/README.md) |
 | 安装、功能和使用说明 | [中文 README](../README.md) / [English README](../README-EN.md) |
@@ -28,6 +29,7 @@ docs/
 ├── linux.md               # Linux 安装依赖与兼容边界
 ├── certificates.md        # Cursor 接管的 CA 要求与外部 API 替代路径
 ├── remote-ssh.md          # 当前使用指南
+├── app-api.md             # 本机 Agent 管理接口与验证边界
 ├── plugins.md             # 自定义插件安装和替换
 └── history/               # 按日期保留的证据
 ```
