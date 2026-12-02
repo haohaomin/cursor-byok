@@ -67,8 +67,8 @@
   "real_google_account_validated": false,
   "real_desktop_ui_validated": false,
   "live_google_endpoint_contract_validated": false,
-  "merged": false,
-  "released": false,
+  "merged": true,
+  "released": true,
   "review_baseline": {
     "commit": "e394fd3ca621f945607bb1afb52cd117acceee4d",
     "passed": 11,
@@ -86,5 +86,13 @@
     "4764801781": "assert full map, including nonzero quota",
     "4764809521": "probe partial summaries and merge conservative values",
     "4764809535": "preserve disabled flag and present unavailable effective quota"
-  }
+  },
+  "merge_commit": "c8891e07a428911d6c3f2648fb881f535efd2d82",
+  "release": "v1.2.35",
+  "release_commit": "d35028bdf6e6f0276c2b7ec2de4d48f8e56f90c3",
+  "ci_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46815409277",
+  "release_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46816800060",
+  "assets_verified": 20,
+  "signatures_verified": 7,
+  "manifests_verified": 3
 }

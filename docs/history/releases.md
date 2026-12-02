@@ -839,6 +839,20 @@
 [Issue #244 记录](issues/2026-12-01-issue244-agent-stores.md) · [结构化发布证据](releases/2026-12-01-v1.2.33-evidence.json)。
 
 
+
+<a id="v1235"></a>
+
+## v1.2.35：Google 额度窗口与冷却保护
+
+- [Release v1.2.35](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.35) 已公开为 Latest；PR #89 合并提交 `c8891e07a428911d6c3f2648fb881f535efd2d82`，发布提交 `d35028bdf6e6f0276c2b7ec2de4d48f8e56f90c3`。
+- Google 账号分别显示 Gemini/Claude 的 5 小时与每周窗口，保留 0%、重置时间、未知窗口；部分摘要继续查询其他端点，禁用窗口标明不可用。
+- 手动额度刷新和令牌轮换保留仍有效的推理冷却；取消登录/凭据导入不再生成账号草稿；额度暂不可用时显示刷新提示。
+- Google 插件 53 项、宿主插件 75 项、主线 Linux 805 项工作区测试及三平台生命周期测试通过；Clippy、类型检查和格式检查通过。
+- 自动发布运行：[CI](https://github.com/haohaomin/cursor-byok/actions/runs/46815409277)，[Release](https://github.com/haohaomin/cursor-byok/actions/runs/46816800060)。四平台 20 个资产已下载并核对 SHA-256，7 个签名和 `latest.json`、`portable-latest.json`、`update.json` 全部通过。
+- 额度响应为合成 fixture；未做真实 Google OAuth 账号或桌面 UI 验收，不宣称实时值已与官方 IDE 一致。
+
+[实现与边界](pull-requests/2026-12-02-pr466-quota-buckets.md) · [结构化证据](pull-requests/2026-12-02-pr466-quota-buckets-evidence.json)
+
 <a id="v1234"></a>
 
 ## v1.2.34：Hook 附加上下文交付

@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-02；v1.2.34 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-02；v1.2.35 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -8,13 +8,13 @@
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
 
-源码与安装包分别标记。近期 v1.2.18–v1.2.34 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理、结构标签空白变体处理、账号模型目录同步、插件连接复用和 Codex OAuth 轮询边界；具体内容与资产核验见 [发布记录](history/releases.md#v1234)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
+源码与安装包分别标记。近期 v1.2.18–v1.2.35 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理、结构标签空白变体处理、账号模型目录同步、插件连接复用和 Codex OAuth 轮询边界；具体内容与资产核验见 [发布记录](history/releases.md#v1235)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
 
 v1.2.32 补充 Shell 审批与终态回归，生产运行逻辑与 v1.2.31 相同；主线 CI 和全部资产核验通过，真实审批 UI 仍待验收。
 
 v1.2.33 修复 Cursor 已报告的 Agent Store 挂载上下文丢失：路径、类别、别名和只读标记进入可持久化 request-context，挂载变化、卸载、重启与自动压缩保持正确；实际挂载权限、冲突通知和云端跨代理仍未实现。[发布记录](history/releases.md#v1233)。
 
-v1.2.34 修复 Hook 附加上下文在工具结果和 Shell 流尾部丢失的问题；PR #88 已合入，主线 CI 和四平台发布成功，20 项资产、7 份签名和 3 个更新清单已核验。真实 Cursor Hook、Agent Store 冲突产生、权限执行和跨代理编排仍未验收。[发布记录](history/releases.md#v1234)。
+v1.2.34 修复 Hook 附加上下文在工具结果和 Shell 流尾部丢失的问题；PR #88 已合入。v1.2.35 继续修复 Google 5 小时/每周额度窗口、部分端点合并、禁用窗口、取消登录/导入和推理冷却保护；PR #89 已合入，主线 CI 与四平台发布成功，20 项资产、7 份签名和 3 个更新清单已核验。真实 Google 账号、Cursor UI、Hook、Agent Store 冲突产生、权限执行和跨代理编排仍未验收。[发布记录](history/releases.md#v1235)。
 
 PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中包括 Windows 用户级 CA、模型备份、批量添加模型、上下文上限与终端文件提示。Windows 普通用户下，有效 CA 的安装、生产 Ready 状态、系统信任 HTTPS、错误主机名拒绝及移除后拒绝连接均已实测通过；临时信任和私钥等已清理。BYOK 安装包的 CA 初始化和 Cursor 接管 UI 已通过；真实 Agent 验收尚未完成：提交与 provider 存活未可靠确认，账号 401 和空日志不足以定位根因（2026-11-24 更正），见 [CA 记录](history/issues/2026-11-23-windows-ca-valid-check.md) 与 [Agent 记录](history/issues/2026-11-23-windows-cursor-agent-acceptance.md)。
 
