@@ -68,6 +68,7 @@ let snapshot: AppSnapshot = {
 };
 
 let pluginRevision = 0;
+let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
 
 const listeners = new Set<() => void>();
@@ -96,6 +97,7 @@ export const appStore = {
   async refresh() {
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
+    const pluginSnapshotAtStart = ++pluginSnapshotRevision;
     update({ busy: true, error: null });
     try {
       const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, plugins] = await Promise.all([
@@ -108,10 +110,17 @@ export const appStore = {
         api.modelPricingSettings(),
         api.cursorHarness(),
         api.pluginRuntime(),
-        api.plugins(),
+        api.plugins().catch((cause) => {
+          if (pluginRevisionAtStart !== pluginRevision || pluginSnapshotAtStart !== pluginSnapshotRevision) return null;
+          throw cause;
+        }),
       ]);
       if (refreshId === refreshRevision) {
-        update({ models, calls, overview, detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness, ...(pluginRevisionAtStart === pluginRevision ? { pluginRuntime, plugins } : {}) });
+        update({
+          models, calls, overview, detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
+          ...(pluginRevisionAtStart === pluginRevision ? { pluginRuntime } : {}),
+          ...(pluginRevisionAtStart === pluginRevision && pluginSnapshotAtStart === pluginSnapshotRevision && plugins ? { plugins } : {}),
+        });
       }
     } catch (cause) {
       if (refreshId === refreshRevision) update({ error: cause instanceof Error ? cause.message : String(cause) });
@@ -175,9 +184,7 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       update({ pluginRuntime });
       if (!wasReady && pluginRuntime.state === "ready") {
-        const plugins = await api.plugins();
-        if (revision !== pluginRevision) return null;
-        update({ plugins });
+        await appStore.refreshPlugins();
       }
       return pluginRuntime;
     } catch (cause) {
@@ -199,17 +206,20 @@ export const appStore = {
   },
   async refreshPlugins() {
     const revision = pluginRevision;
+    const request = ++pluginSnapshotRevision;
     try {
       const plugins = await api.plugins();
-      if (revision === pluginRevision) update({ plugins });
+      if (revision === pluginRevision && request === pluginSnapshotRevision) update({ plugins });
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision && request === pluginSnapshotRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
     }
   },
   async removePluginConfiguration(pluginId: string) {
     await perform(async () => {
       await api.removePluginConfiguration(pluginId);
-      update({ plugins: await api.plugins() });
+      await appStore.refreshPlugins();
     });
   },
   async setCursorEnabled(enabled: boolean) {
