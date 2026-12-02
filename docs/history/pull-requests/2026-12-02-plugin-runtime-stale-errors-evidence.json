@@ -53,5 +53,43 @@
     ]
   },
   "review_fix": "isolate global runtime rejection by both refresh and plugin lifecycle revisions; keep unrelated errors and successful data",
-  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/95"
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/95",
+  "final_head": "fc7e9cbdccfff145a8e55f32638ee4abe8d776b5",
+  "merge_commit": "0cf2c392919ec6aa339062ce8a6cf5e1057eb53b",
+  "ci": {
+    "branch": {
+      "id": 46853161511,
+      "conclusion": "success"
+    },
+    "pull_request": {
+      "id": 46853169815,
+      "conclusion": "macOS unacquired hosted runner; other checks success; same-head branch macOS success"
+    },
+    "main": {
+      "id": 46891858523,
+      "source": "0cf2c392919ec6aa339062ce8a6cf5e1057eb53b",
+      "status": "completed",
+      "conclusion": "success",
+      "workspace_tests": {
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr94-pr95-main-linux.log",
+        "sha256": "4b1e2df52cffe521a57858f559efa451f1260e798a6b23b54496ab0cf98dd365"
+      }
+    }
+  },
+  "release": {
+    "version": "1.2.37",
+    "run": 46894448991,
+    "status": "published; local asset verification in progress"
+  }
 }

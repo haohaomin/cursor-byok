@@ -22,7 +22,7 @@ server/src/plugin/data.rs  # 插件文件读写及目录删除的排他锁
 
 新增取消清理、之后重建配置保留、删除失败释放锁、缺失目录重复清理测试；补齐下述 ID 和整体重置边界后，宿主插件全组（真实 Deno Worker、临时文件和临时库）为 **81 passed / 0 failed / 0 ignored**。工作区 Clippy 与格式检查结果见结构化证据。未修改正式插件数据或 Cursor 安装；不扩大真实 OAuth 账号验收结论。
 
-[PR #92](https://github.com/haohaomin/cursor-byok/pull/92) 的最终 CI、合并及发布状态将在通过后补齐。[验证证据](2026-12-02-plugin-clear-cancellation-evidence.json)。
+[验证证据](2026-12-02-plugin-clear-cancellation-evidence.json)。
 
 ## 路径校验与整体重置复核
 
@@ -38,3 +38,13 @@ server/src/plugin/
 ```
 
 已补充“取消后旧键确实消失”的断言，防止只持锁但没有实际删除的实现误通过。两条审查意见分别由顺序回归和数据删除断言处理；最终结果以更新提交的 CI 为准。
+
+## 合并与发布进度
+
+[PR #92](https://github.com/haohaomin/cursor-byok/pull/92) 已合入 main，最终 head `16e6ada5d773237c04fa8730d2a6312b19f21074`，合并提交 `2bb2aedb82fb001c3f12645074b44981ff74a528`。最终分支 CI `46842050933` 与 PR CI `46842058902` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，资产下载核验进行中。
+
+PR CI 首次 macOS 因 hosted runner 容量不足未获得执行机会，重跑已通过；合并时同一 head 的分支 macOS 已通过。旧 main CI `46845073021` 被后续合并取代，不作为当前主线的成功证据。
+
+合并后统一主线 Linux 日志：49 个工作区 suite，812 passed / 0 failed / 33 ignored；随后启用 Deno 的插件组为 82 passed / 0 failed / 0 ignored，属于重复覆盖，不与工作区计数相加。
+
+最终统一主线 CI 为 815 passed / 0 failed / 33 ignored，另启用 Deno 的插件组 85 passed / 0 failed / 0 ignored；两组有重叠，不相加。

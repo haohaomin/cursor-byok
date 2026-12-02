@@ -4,6 +4,12 @@
 
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
+- [2026-12-02 · PR #497：到期卡与消费结果校验](pull-requests/2026-12-02-pr497-reset-card-expiry.md)
+- [2026-12-02 · 读取取消的排队与活跃 IO 保护](pull-requests/2026-12-02-plugin-read-cancellation.md)
+- [2026-12-02 · 重置后迟到的运行时错误](pull-requests/2026-12-02-plugin-runtime-stale-errors.md)
+- [2026-12-02 · PR #497：插件快照顺序与全局刷新边界](pull-requests/2026-12-02-pr497-snapshot-ordering.md)
+- [2026-12-02 · 插件清理取消、路径校验与重置等待](pull-requests/2026-12-02-plugin-clear-cancellation.md)
+- [2026-12-02 · v1.2.36 发布与资产核验](releases.md#v1236)
 - [2026-12-02 · PR #497：额度重置和冷却时间](pull-requests/2026-12-02-pr497-quota-times.md)
 - [2026-12-02 · PR #497：账号选择审查与取消写盘修复](pull-requests/2026-12-02-pr497-current-audit.md)
 - [2026-12-02 · PR #466：Google 额度窗口与冷却保护](pull-requests/2026-12-02-pr466-quota-buckets.md)

@@ -33,4 +33,12 @@ apps/desktop/src/features/plugins/
 
 ## 保留范围
 
-这不是整个 #497 完成：持久化当前账号、自动切换与首内容后的重试限制、打开页面刷新、重置卡最近到期时间仍待处理。没有真实账号或原生桌面 UI 验收；浏览器合成快照不替代这些场景。合并、CI 和发布状态将另行记录。
+这不是整个 #497 完成：持久化当前账号、自动切换与首内容后的重试限制、打开页面刷新、重置卡最近到期时间仍待处理。没有真实账号或原生桌面 UI 验收；浏览器合成快照不替代这些场景。
+
+## 合并与发布进度
+
+[PR #91](https://github.com/haohaomin/cursor-byok/pull/91) 已合入 main，最终 head `fd4e1e6039e2a782c50a2310db418c1aeade3376`，合并提交 `daa5edf71ce09178eb9178b95d2ffcc6849ec0b7`。最终分支 CI `46838914050` 与 PR CI `46838988142` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，资产下载核验进行中。
+
+合并后统一主线 Linux 日志：49 个工作区 suite，812 passed / 0 failed / 33 ignored；随后启用 Deno 的插件组为 82 passed / 0 failed / 0 ignored，属于重复覆盖，不与工作区计数相加。
+
+最终统一主线 CI 为 815 passed / 0 failed / 33 ignored，另启用 Deno 的插件组 85 passed / 0 failed / 0 ignored；两组有重叠，不相加。

@@ -39,3 +39,11 @@ apps/desktop/
 审查指出全局异常回传的微任务间隙仍可能发布过时插件错误、其他 API 失败时丢弃成功插件读取，以及重置后返回旧的运行时就绪状态。独立新增四项回归（含初始化同类边界）在首版上为 9 passed / 4 failed；修复后 13 passed / 0 failed。全局刷新将插件读取交给既有统一入口独立发布，运行时刷新与初始化在插件读取完成后再检查生命周期。
 
 最终前端检查、macOS debug/no-bundle 构建通过。Chromium 合成接口复测同时制造倒序插件响应和模型接口失败，确认仍显示新插件数据，并正常保留无关模型错误。没有接入真实服务。
+
+## 合并与发布进度
+
+[PR #93](https://github.com/haohaomin/cursor-byok/pull/93) 已合入 main，最终 head `ab573d076ae94b58ebdcca89999142571406d0fa`，合并提交 `e65feb733919ba7988804439c9fa71fd9efa586c`。最终分支 CI `46847703195` 与 PR CI `46847711595` 均通过。早期主线 `46849978437` 两次未获得 macOS 运行器，后被新主线取代。最终主线 `0cf2c392` 的 CI `46891858523` 跨平台全部通过，v1.2.37 已发布，资产下载核验进行中。
+
+合并后统一主线 Linux 日志：49 个工作区 suite，812 passed / 0 failed / 33 ignored；随后启用 Deno 的插件组为 82 passed / 0 failed / 0 ignored，属于重复覆盖，不与工作区计数相加。
+
+最终统一主线 CI 为 815 passed / 0 failed / 33 ignored，另启用 Deno 的插件组 85 passed / 0 failed / 0 ignored；两组有重叠，不相加。
