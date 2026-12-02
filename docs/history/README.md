@@ -5,6 +5,7 @@
 - [2026-11-04 分支合并与验证](2026-11-04-branch-integration.md)
 - [历史发布与资产核验](releases.md)
 - [2026-12-01 · Issue #244：Hook 附加上下文交付](issues/2026-12-01-issue244-hook-context.md)
+- [2026-12-02 · v1.2.34 发布与资产核验](releases.md#v1234)
 - [2026-12-01 · v1.2.33 发布与资产核验](releases.md#v1233)
 - [2026-12-01 · Issue #244：Agent Store 挂载上下文](issues/2026-12-01-issue244-agent-stores.md)
 - [2026-12-01 · PR #293：Shell 审批等待与完成边界](pull-requests/2026-12-01-pr293-shell-approval.md)

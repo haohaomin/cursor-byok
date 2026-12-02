@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-02 本 fork PR #88：Hook 附加上下文交付
+
+客户端已发送的 Hook 附加上下文原先被结果编解码丢弃，Shell 在退出事件后也可能在 StreamClose 前发送尾部通知。PR #88（`5066957`）按 Exec 生命周期收集、去重并交付上下文，跨编辑读写、错误、取消、检查点和图片结果保持一致；已随 v1.2.34 发布。806 项本地回归、分支/PR/主线跨平台 CI 和 Codex 审查通过，20 项资产、7 份签名和 3 个更新清单核验通过。真实 Cursor Hook、Agent Store 冲突生成和 UI 仍未验收。[记录](history/issues/2026-12-01-issue244-hook-context.md) · [发布证据](history/releases/2026-12-02-v1.2.34-evidence.json)。
+
 ## 2026-12-01 Issue #244 Agent Store 挂载上下文
 
 当前客户端报告的挂载路径、类别、别名和只读属性原先被上下文编译丢弃；新增 request-context 投影及重启、前缀、卸载和自动压缩回归。PR #87 已合入（`f5718e5`），主线 CI 1068 passed / 31 ignored，随 v1.2.33 发布；真实挂载、权限/冲突执行和云端跨代理仍待实现。[记录](history/issues/2026-12-01-issue244-agent-stores.md)。

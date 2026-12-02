@@ -1,6 +1,6 @@
 {
   "date": "2026-12-01",
-  "status": "locally_fixed_and_validated_pending_pr",
+  "status": "merged_and_published",
   "implementation_base": "a9322905121e3e1b155113f3a18674bf79a49dde",
   "branch": "codex/hook-context-delivery",
   "upstream_issue": {
@@ -92,7 +92,25 @@
       "scope": "workspace all-targets -D warnings",
       "log_sha256": "0ac964bd77b25de7d32c1d9fcabfb26baf2aa6f5f5688a323d102b59e3dd3139"
     },
-    "format": "passed"
+    "format": "passed",
+    "branch_ci": {
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46570876200",
+      "result": "success",
+      "result_rows": 60,
+      "passed": 1080,
+      "failed": 0,
+      "ignored": 31,
+      "log_sha256": "ef00b5bd7dd08b58ad2c628c224c86370044be5b6dad676c0ac404ecd1594ac3"
+    },
+    "pr_ci": {
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46571089539",
+      "result": "success",
+      "result_rows": 60,
+      "passed": 1080,
+      "failed": 0,
+      "ignored": 31,
+      "log_sha256": "5b163ff807dd5c8d2533f074c5a5443cdc3ec545bf3c7bb17d34fb821092f290"
+    }
   },
   "implementation": [
     "collect envelope and ShellStream HookContext by Exec id; deduplicate identical protobuf entries",
@@ -106,5 +124,47 @@
     "no real Cursor UI, hook, mount, filesystem permission or provider acceptance",
     "no formal Cursor installation or runtime configuration changed",
     "Issue155 remains half complete; no 20-minute task"
-  ]
+  ],
+  "fix_commit": "feb300be6056c10f431b35f54604b6ae6ec46541",
+  "pull_request": {
+    "number": 88,
+    "url": "https://github.com/haohaomin/cursor-byok/pull/88",
+    "state": "MERGED",
+    "merged_at": "2026-12-01T04:00:10Z",
+    "merge_commit": "506695736abe6269abd3b59fe087907241a84514"
+  },
+  "review": {
+    "codex": {
+      "commit": "feb300be6056c10f431b35f54604b6ae6ec46541",
+      "completed": true,
+      "has_findings": false
+    },
+    "sourcery": "skipped: review budget exhausted"
+  },
+  "main_ci": {
+    "url": "https://github.com/haohaomin/cursor-byok/actions/runs/46572579923",
+    "result": "success",
+    "result_rows": 60,
+    "passed": 1080,
+    "failed": 0,
+    "ignored": 31,
+    "log_sha256": "ebcf229deed1d1f84cddbb958d538f08c0ad01b851fa025f80bef976d5a7cd5b"
+  },
+  "release": {
+    "version": "1.2.34",
+    "tag": "v1.2.34",
+    "url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.34",
+    "run_id": 46573944532,
+    "run_url": "https://github.com/haohaomin/cursor-byok/actions/runs/46573944532",
+    "release_commit": "f00c100e67920a92bb8814d79e7dd5e8b3abc6b2",
+    "published_at": "2026-12-01T04:20:40Z",
+    "latest": true,
+    "draft": false,
+    "prerelease": false,
+    "assets": 20,
+    "signatures": 7,
+    "manifests": 3,
+    "verification_log": "/tmp/cursor-byok-v1.2.34-verify.log",
+    "verification_evidence": "docs/history/releases/2026-12-02-v1.2.34-evidence.json"
+  }
 }

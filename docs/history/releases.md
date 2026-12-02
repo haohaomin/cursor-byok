@@ -837,3 +837,17 @@
 - 范围边界：实现只投影客户端已报告的挂载元数据；真实挂载、权限强制、冲突通知、动态/继承挂载和云端 SendToAgent 仍未完成。
 
 [Issue #244 记录](issues/2026-12-01-issue244-agent-stores.md) · [结构化发布证据](releases/2026-12-01-v1.2.33-evidence.json)。
+
+
+<a id="v1234"></a>
+
+## v1.2.34：Hook 附加上下文交付
+
+2026-12-01（UTC 发布日期见证据）。[PR #88](https://github.com/haohaomin/cursor-byok/pull/88) 修复工具回包、Shell 流事件和独立 Exec 消息中的 Hook 附加上下文丢失；Shell 终态保留到 StreamClose，确保退出之后到达的尾部通知也进入模型结果、工具卡片和检查点。
+
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46572579923) 全部成功：1080 passed / 31 ignored / 0 failed；PR #88 的 Linux、Windows、macOS、前端 CI 和 Codex 审查通过。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/46573944532) 全部成功；合并提交 `5066957`，发布提交 `f00c100`，五个版本文件一致，沿用原 updater 公钥。
+- [Release v1.2.34](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.34) 为公开普通 Latest。20 项资产已实际断点续传并核对 GitHub 大小/SHA-256，7 份 Minisign 签名和 3 个更新清单的版本、平台、URL、签名/校验和全部通过。中文发布说明已回读。
+- 范围边界：这是 Issue #244 的通知交付部分；真实 Cursor Hook、Agent Store 冲突生成、挂载权限、跨代理编排和 UI 仍未验收。Issue #155 保持完成一半，未运行 20 分钟任务。
+
+[实现与边界](issues/2026-12-01-issue244-hook-context.md) · [结构化发布证据](releases/2026-12-02-v1.2.34-evidence.json)。
