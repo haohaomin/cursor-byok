@@ -198,7 +198,57 @@
       "same_head_pr_macos": "success"
     },
     "review": "Local source review; no submitted reviews or inline comments at merge; Sourcery skipped, not an external approval.",
-    "main_ci": "pending",
-    "release": "pending; not part of v1.2.40"
+    "main_ci": {
+      "run": 46951837081,
+      "head": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+      "conclusion": "success",
+      "platforms": [
+        {
+          "name": "Desktop Rust (windows-latest)",
+          "conclusion": "success",
+          "job_id": 143715026623
+        },
+        {
+          "name": "Frontend",
+          "conclusion": "success",
+          "job_id": 143715027163
+        },
+        {
+          "name": "Desktop Rust (macos-latest)",
+          "conclusion": "success",
+          "job_id": 143715027196
+        },
+        {
+          "name": "Rust (Linux)",
+          "conclusion": "success",
+          "job_id": 143715027392
+        }
+      ],
+      "workspace": {
+        "groups": 49,
+        "passed": 824,
+        "failed": 0,
+        "ignored": 40
+      },
+      "separate_plugin_group": {
+        "passed": 100,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace": true
+      },
+      "log_sha256": "8e33e27d4f0aeb0376d30311154b153b32a89d0528634b72162925b32a64bcb1"
+    },
+    "release": {
+      "version": "1.2.41",
+      "run": 46954210592,
+      "conclusion": "success",
+      "source": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+      "release_commit": "2b75804e66b8bf5c0b46d2a9dbb357e9db39e4b7",
+      "verified_assets": 20,
+      "verified_update_signatures": 7,
+      "verified_manifests": 3,
+      "evidence": "docs/history/releases/2026-12-03-v1.2.41-evidence.json",
+      "installed": false
+    }
   }
 }

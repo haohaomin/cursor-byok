@@ -919,9 +919,23 @@
 ## v1.2.40：账号管理刷新、重置卡日期与发布汇总
 
 - [Release v1.2.40](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.40) 已公开，核验时为普通 Latest；来源提交 `d1be108e`，发布提交 `3d11adb3`，五个版本文件一致，公钥与更新源不变。
-- 交付 #97 管理页打开自动刷新、#99 可用重置卡的已知最近到期时间，以及 #98 单一草稿和按平台汇总更新清单修复。内置 Codex 插件为 0.1.12；不包含开放的 #100 账号选择。
+- 交付 #97 管理页打开自动刷新、#99 可用重置卡的已知最近到期时间，以及 #98 单一草稿和按平台汇总更新清单修复。内置 Codex 插件为 0.1.12；不包含 #100 账号选择。
 - [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46934260764) 通过；[发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46938015164) 第一次因 macOS ARM 运行器未分配而未完成，失败作业重跑后四平台与发布汇总全部成功。沿用同一运行、同一版本提交和草稿 `466702158`；未移动标签，也未公开 v1.2.39 的旧草稿。
 - 20 项资产经 Windows 下载并核对大小/SHA-256，再经 SFTP 传回本机独立核对；7 份 Minisign 签名、三个更新清单及全部平台 URL/签名/校验和通过。中文发布说明已更新并回读。
 - 未安装下载包、连接真实账号、消费重置卡或进行 Cursor 原生 UI 验收；这些边界没有因发版而转为已通过。
 
 [结构化发布证据](releases/2026-12-03-v1.2.40-evidence.json) · [首次失败及修复记录](releases/2026-12-03-single-draft.md)
+
+
+<a id="v1241"></a>
+
+## v1.2.41：持久化账号选择与输出前自动切换
+
+- [Release v1.2.41](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.41) 已公开，核验时为普通 Latest。来源提交 `295f5d12`，发布提交 `2b75804e`，五个版本文件、公钥与更新源核验通过。
+- 交付 [PR #100](https://github.com/haohaomin/cursor-byok/pull/100)：保存当前插件账号，默认关闭自动切换；开启后仅在任何 provider 输出之前尝试其他账号，外层重试共享绑定，迟到错误和目录结果不能覆盖手动选择。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46951837081) 四项成功；工作区 824 passed / 0 failed / 40 ignored，单独运行的 100 项宿主测试通过且与工作区重叠。本地含文档测试的计数为 826 passed。
+- [发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46954210592) 首次运行全部成功；四个平台共用草稿 `466790863`，公开时间为 2026-12-02 19:56:28 UTC。
+- 20 项资产已实际下载并核对大小/GitHub SHA-256；7 份 Minisign 更新签名、三个更新清单的版本/平台/URL/签名/校验和全部通过。中文发布说明已更新并回读。
+- 未安装下载包、连接真实账号或执行真实额度/重置卡请求；#497 保持部分完成。#512 自动审批仍处于独立实现前的审查阶段，不包含在此版本。
+
+[账号选择实现与边界](pull-requests/2026-12-03-pr497-account-choice.md) · [结构化发布证据](releases/2026-12-03-v1.2.41-evidence.json)

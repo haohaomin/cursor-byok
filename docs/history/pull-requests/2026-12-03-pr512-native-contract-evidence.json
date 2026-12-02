@@ -1,0 +1,190 @@
+{
+  "recorded_at": "2026-12-02T19:39:41.612879+00:00",
+  "cursor_version": "3.31.15",
+  "artifact_root": "/Applications/Cursor.app/Contents/Resources/app",
+  "repository_baseline": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+  "rea": {
+    "version": "6.9.0",
+    "node": "24.22.3",
+    "parent_evidence_id": "ev_3e1901912beadddef5055e368e763a68571ae528be1a2797e9a8ce4b22bdaada",
+    "summary_evidence_id": "ev_2142271663e00da7b029924e019d3e6edcec1cbaf21375fd2c46600ead89c227",
+    "root_artifact_sha256": "19aca926ce48afeb989e4a007088564dacb1ad6e10eaf467435d2112b7270d81",
+    "evidence_bundle": "/private/tmp/pr512-current-native-20261203.evidence.json",
+    "summary_file": "/private/tmp/pr512-current-native-20261203.summary.json",
+    "parsed_javascript_files": 3,
+    "parse_failures": 0,
+    "unselected_files": 12155,
+    "application_and_semantic_graph_coverage": "partial; alias, node and unknown retention limits reached",
+    "target_module_asset_node": "jag_node_0e2370cd899f223f34c3f1f053b40a856df0e4d6727412c6d96603bea64d4e13",
+    "claims": "Source identities and parse coverage. Behavioral findings below are direct static source reads, not graph/runtime conclusions.",
+    "asset_view_file": "/private/tmp/pr512-rea-asset-view.json"
+  },
+  "assets": [
+    {
+      "path": "package.json",
+      "bytes": 421,
+      "sha256": "31a25fa530466d2628603f4328d67828761601babb97d8faf0b831b6263e089e",
+      "rea_parsed_in_this_analysis": false
+    },
+    {
+      "path": "extensions/cursor-agent-host/dist/2567.js",
+      "bytes": 3276059,
+      "sha256": "91d91694a3e46833812abdc495b797cabea3a587b4e6f010945879c246c08bbd",
+      "rea_parsed_in_this_analysis": true
+    },
+    {
+      "path": "extensions/cursor-agent-host/dist/3891.js",
+      "bytes": 266640,
+      "sha256": "328a1fcb75f9c36b40b156192bd0b5aad910fbf8f18a55df306f87daae63a60c",
+      "rea_parsed_in_this_analysis": true
+    },
+    {
+      "path": "extensions/cursor-agent-host/dist/7361.js",
+      "bytes": 645873,
+      "sha256": "9d3bd3fa6d03e2c0d344d77845a72fcaa9a522b00f6f404f6b16e974443eefea",
+      "rea_parsed_in_this_analysis": true
+    },
+    {
+      "path": "extensions/cursor-agent-host/dist/9115.js",
+      "bytes": 7593,
+      "sha256": "7a7c8aeb5eae3d29f5df1a4e7456294769651cb7a925e5fba4a93b1634070230",
+      "rea_parsed_in_this_analysis": false
+    },
+    {
+      "path": "extensions/cursor-agent-host/dist/main.js",
+      "bytes": 6875499,
+      "sha256": "c7170dacc639cfd42a671527fb40175594096f6db53c2a96fe738b85f7121528",
+      "rea_parsed_in_this_analysis": false
+    }
+  ],
+  "observations": [
+    {
+      "id": "auto_mode_gate",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1883312,
+      "unicode_character_offset": 1882389,
+      "span_characters": 700,
+      "span_sha256": "22fa3c1990e37437c4826115482f294b808cf77a4c62e5a4e949a852b43e50c7",
+      "finding": "IDE Auto-review requires both configured classifier mode and request-context auto-mode flag; background agent type is excluded."
+    },
+    {
+      "id": "timeout_and_retry",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1873825,
+      "unicode_character_offset": 1872902,
+      "span_characters": 2100,
+      "span_sha256": "3bb9f2934bc8946874978a118447545b6d1b09be5fe6e09cd3d6166f6d5fb9c2",
+      "finding": "Default classifier timeout is 10000 ms and maximum attempts defaults to 2; AbortError is not retried."
+    },
+    {
+      "id": "only_explicit_allow",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1904990,
+      "unicode_character_offset": 1904059,
+      "span_characters": 2100,
+      "span_sha256": "73b36aed1646a0fe402df8a5ceb29d6a9c6b7b17be8e80747998af99c96e51c0",
+      "finding": "Explicit success/ALLOW permits autonomous execution. BLOCK requests the blocked-action path. Missing, unknown or errored results reject; no automatic allow."
+    },
+    {
+      "id": "sandbox_policy",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1912120,
+      "unicode_character_offset": 1911189,
+      "span_characters": 490,
+      "span_sha256": "574579d564af42cfa10df97dbff2ce224f7a9b971ab0c52905280e36dd713d02",
+      "finding": "Sandbox bypass additionally requires an actual requested policy other than INSECURE_NONE and no required_permissions."
+    },
+    {
+      "id": "block_then_explicit_retry",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1914988,
+      "unicode_character_offset": 1914057,
+      "span_characters": 900,
+      "span_sha256": "fcb10f1cd117cf9514c2a7995efe9f5c693c49fd1ae99f4e0cfe8e89f043693a",
+      "finding": "The Shell rejection asks the agent to use a safer authorized action or immediately retry the exact same command with request_smart_mode_approval and the original block reason to display native approval."
+    },
+    {
+      "id": "readonly_wrapper",
+      "source": "extensions/cursor-agent-host/dist/3891.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 13005,
+      "unicode_character_offset": 13005,
+      "span_characters": 240,
+      "span_sha256": "5e4b310f36b61bfbe0a7490348e8751e7f10a791e295c9262b6b25cea7416352",
+      "finding": "The wrapper clones execution arguments and clears skipApproval instead of mutating the original."
+    },
+    {
+      "id": "readonly_wrapper_scope",
+      "source": "extensions/cursor-agent-host/dist/3891.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 124810,
+      "unicode_character_offset": 124808,
+      "span_characters": 85,
+      "span_sha256": "b3a63f298bb0a34a4458ad62488d7eacb73446d65549fcca7ebb9cafdce978c0",
+      "finding": "The inspected local-loop configuration applies the wrapper when the agent mode is ASK. This does not establish universal stripping for all remote BYOK calls."
+    },
+    {
+      "id": "managed_classifier_rpc",
+      "source": "extensions/cursor-agent-host/dist/3891.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 109137,
+      "unicode_character_offset": 109137,
+      "span_characters": 500,
+      "span_sha256": "f9913f3fd2831a5f046fcf73808ff1b503a900e5f81e6db01c02fc50b6462d01",
+      "finding": "The managed local loop can delegate to ClassifyAgentAutoReview; it requires a returned result."
+    },
+    {
+      "id": "private_classifier_catalog",
+      "source": "extensions/cursor-agent-host/dist/3891.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 141513,
+      "unicode_character_offset": 141507,
+      "span_characters": 1700,
+      "span_sha256": "757bd50f54a74833c3e72850d5f39497eecf3d1f26736f4cdd52f4b2487e1efd",
+      "finding": "The private-inference path can instead use dedicated catalog autoReviewModels and an isolated prompt session, selected per attempt."
+    },
+    {
+      "id": "force_prompt_hook",
+      "source": "extensions/cursor-agent-host/dist/9115.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 646,
+      "unicode_character_offset": 646,
+      "span_characters": 145,
+      "span_sha256": "d8df41fc6a77b1af595c00b0b6276e4f186205143177bc849e922e076af13f9a",
+      "finding": "In this helper, FORCE_PROMPT overrides skipApproval when smartModeClassifierAllowed is also true; this is not a claim that all skipApproval uses are overridden."
+    },
+    {
+      "id": "exec_protocol_bridge",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 14091,
+      "unicode_character_offset": 14091,
+      "span_characters": 330,
+      "span_sha256": "61455756680fee916b1c2d72204adf0445e30aca8c51cd6ff5d0c5ed6897b482",
+      "finding": "A resource bridge serializes SmartModeClassifierArgs/Result using Exec. This alone does not prove a working receiver or backend endpoint for BYOK."
+    },
+    {
+      "id": "shell_target_serialization",
+      "source": "extensions/cursor-agent-host/dist/2567.js",
+      "basis": "direct read-only shipped JavaScript source; static observation",
+      "utf8_byte_offset": 1903772,
+      "unicode_character_offset": 1902841,
+      "span_characters": 900,
+      "span_sha256": "6442ad6d1f7b7f8fcd0594925a814a1c63e74b3ccbb12767fc6e3ffab12805a8",
+      "finding": "Shell target construction supplies command, cwd, shell, timeout/background plan, permissions and sandbox policy. It does not slice the command at this construction site; this is not an end-to-end transport-size guarantee."
+    }
+  ],
+  "limits": [
+    "No Cursor process launched or modified.",
+    "No real model, OAuth, payment, approval UI, Shell or MCP action invoked.",
+    "No whole-application completeness or native acceptance claim.",
+    "Exec message schemas do not prove a usable classifier executor in the BYOK route.",
+    "Current fork SmartModeClassifierSuccess has fields 1-2; the shipped client also has optional rule and risk metadata. No protocol changes made."
+  ],
+  "next_step": "Implement preflight within the current tool-runtime/output ownership; verify full action input, explicit terminal allow, safe manual approval/error handling, cancellation and exact approval binding. Track synthetic regression and native acceptance separately."
+}

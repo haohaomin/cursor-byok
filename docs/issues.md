@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-12-03；最新公开并完整核验版本为 v1.2.40，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理、Agent 首次上传乱序、结构标签空白变体修复、插件连接复用、Codex OAuth 轮询边界和 Google 额度窗口/冷却保护；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-12-03；最新公开并完整核验版本为 v1.2.41，新增持久化当前账号与输出前自动切换，包含此前压缩/Plan 修复及插件账号启停、Google 限流、自定义插件安装、无账号插件模型管理、Agent 首次上传乱序、结构标签空白变体修复、插件连接复用、Codex OAuth 轮询边界和 Google 额度窗口/冷却保护；[发布与核验](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -125,7 +125,7 @@
 | ☐ | [#175](https://github.com/leookun/cursor-byok/issues/175) StreamableHttp Mcp 工具在ssh 远程服务器上不工作 | B | 待现版复测 | 需 Remote SSH 实测 Streamable HTTP MCP 的请求出口与代理透传。 |
 | ☐ | [#480](https://github.com/leookun/cursor-byok/issues/480) BYOK 会话无法使用 GenerateImage；同一条 Agent 对话里「生图 + 写代码」需要混合路由 | C | 需求待评估 | 核对 GenerateImage 的服务端 executor 边界；混合路由涉及官方服务，先明确支持范围。 |
 | ☐ | [#476](https://github.com/leookun/cursor-byok/issues/476) 各位大佬， 能不能支持 remote-control 中使用 api | C | 需求待评估 | 需补 remote-control 的使用入口和失败阶段，再评估 API 接入。 |
-| ☐ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 原补丁不采用，待独立实现 | PR #512 的 12 项原测试通过，但新增 6 项失败复现动作截短、异常流放行及审批顺序问题；尚无生产实现或真实客户端验收。[审查](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。 |
+| ☐ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 原补丁不采用，待独立实现 | PR #512 的 12 项原测试通过，但新增 6 项失败复现动作截短、异常流放行及审批顺序问题；已补齐 Cursor 3.31.15 的[静态审批契约](history/pull-requests/2026-12-03-pr512-native-contract.md)，尚无生产实现或真实客户端验收。[审查](history/pull-requests/2026-12-03-pr512-auto-review-audit.md)。 |
 | ☐ | [#122](https://github.com/leookun/cursor-byok/issues/122) 支持同时生成多张图片 | C | 需求待评估 | 先明确 GenerateImage 的执行能力及多图返回协议，与 #480 归组。 |
 | ☐ | [#121](https://github.com/leookun/cursor-byok/issues/121) 能否支持和cursor本身的模型共存 | C | 需求待评估 | 核对当前官方/自定义模型共存能力，进一步区分 Multi-model review 的 #478。 |
 | ☐ | [#104](https://github.com/leookun/cursor-byok/issues/104) cursor3的Multi Root的Set up workspace能支持吗 | C | 需求待评估 | 明确 Multi Root workspace 设置与代理文件访问的边界。 |

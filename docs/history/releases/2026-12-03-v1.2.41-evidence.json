@@ -1,0 +1,238 @@
+{
+  "version": "1.2.41",
+  "repository": "haohaomin/cursor-byok",
+  "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.41",
+  "release_commit": "2b75804e66b8bf5c0b46d2a9dbb357e9db39e4b7",
+  "source_commit": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+  "release_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46954210592",
+  "ci_run": "https://github.com/haohaomin/cursor-byok/actions/runs/46951837081",
+  "published_at": "2026-12-02T19:56:28Z",
+  "verified_at": "2026-12-02T19:58:17.704569+00:00",
+  "draft": false,
+  "prerelease": false,
+  "latest": true,
+  "updater_public_key_sha256": "a4e4479f2f264e2aa24e384b67e9adb0b57efa5225f1f76cad0be0249a28ce15",
+  "updater_public_key_encoding": "SHA-256 of decoded Minisign public-key text",
+  "signature_verifier": "minisign-verify 0.2.5; source retained at /tmp/cursor-byok-release-verifier-20261201/src/main.rs",
+  "assets": [
+    {
+      "name": "cursor-byok-1.2.41-linux-amd64.tar.gz",
+      "size": 32193826,
+      "sha256": "dc155943d7c025367a93a6772d067efe5ad15a2d63e4159f5bb205d6ef189811",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.41-macos-amd64.tar.gz",
+      "size": 30546070,
+      "sha256": "0b329fc11ac06dc6efba968360f6853a07fd96d55e852b832956f027793f99e3",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.41-macos-arm64.tar.gz",
+      "size": 29546334,
+      "sha256": "cdfd72dff77adead9e961b8d7850705b5497d6667989b9c978f3981a28662d03",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.41-windows-amd64.zip",
+      "size": 28539561,
+      "sha256": "cab71179b4c0717f70f127bba20bde940632618a6d25af98003f006d52b8b9dc",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "cursor-byok-1.2.41-windows-amd64.zip.sig",
+      "size": 428,
+      "sha256": "1f6f093c94d9997325a893a30848655aa965c087b091959aa313764d997d8ba3",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK-1.2.41-1.x86_64.rpm",
+      "size": 32758773,
+      "sha256": "213b12161c67f42d7c4770dc36657d8a0fcfb1414f464c3e632a31cf3a89f909",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK-1.2.41-1.x86_64.rpm.sig",
+      "size": 424,
+      "sha256": "6eb35f2c2a2ec73516ca6d159f5c7e8006c82e6ccff7a45d4c7cf87988e0e6c4",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_aarch64.app.tar.gz",
+      "size": 29546334,
+      "sha256": "cdfd72dff77adead9e961b8d7850705b5497d6667989b9c978f3981a28662d03",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_aarch64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "b23ca8c82a31e70181187e9ee87ba2d38e47f6ed69acd153bd85cd7b2c96190c",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_amd64.AppImage",
+      "size": 110332408,
+      "sha256": "79a0022a69de34fd46ca067765e33470e31ca5346a8121f034dfc5a8494d5dd6",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_amd64.AppImage.sig",
+      "size": 424,
+      "sha256": "ae1ff4542005eadd3fd0938f83d5ff7743431951b192ea522e1b55cc2c438546",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_amd64.deb",
+      "size": 32760216,
+      "sha256": "0a191d455667f8d905571d0d16432cb10a70427c54a24f559048806e59b7cf72",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_amd64.deb.sig",
+      "size": 420,
+      "sha256": "4f37cc307b7170da3e9f0bd1679cc108a53d73eabc9c7e20d0b338104ce3da56",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_x64-setup.exe",
+      "size": 21552148,
+      "sha256": "185296c9d3fa13e0ed287b044fa65f61b49763722dd83ddd9cbb9957010ac6b1",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_x64-setup.exe.sig",
+      "size": 424,
+      "sha256": "59b9542da9713ef1450ef5d478232b3d31088d366674552ec13ccd5253fcbf5b",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_x64.app.tar.gz",
+      "size": 30546070,
+      "sha256": "0b329fc11ac06dc6efba968360f6853a07fd96d55e852b832956f027793f99e3",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.41_x64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "2c7aba60cc627c028abdc42f421a963e9c5251a98e60f7d00eea0799206a34e1",
+      "github_digest_verified": true
+    },
+    {
+      "name": "latest.json",
+      "size": 6011,
+      "sha256": "c1cd6920d904da04fedc83583269df0755153c90738c519ba56e0b89be0103ba",
+      "github_digest_verified": true
+    },
+    {
+      "name": "portable-latest.json",
+      "size": 724,
+      "sha256": "6e116aceb08bfe7f56ca08af9f861402ca83a896233cb831d622a36684c263ae",
+      "github_digest_verified": true
+    },
+    {
+      "name": "update.json",
+      "size": 1218,
+      "sha256": "1a815b3b2c437bdb5319c460ce76342a8ee46982f6c82971565f894c23a4b4ed",
+      "github_digest_verified": true
+    }
+  ],
+  "manifests": {
+    "latest.json": {
+      "version": "1.2.41",
+      "platform_count": 10,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "portable-latest.json": {
+      "version": "1.2.41",
+      "platform_count": 1,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "update.json": {
+      "version": "1.2.41",
+      "platform_count": 4,
+      "repository_urls_verified": true,
+      "signatures_verified": false,
+      "checksums_verified": true
+    }
+  },
+  "installed": false,
+  "release_id": 466790863,
+  "release_attempt": 1,
+  "jobs": [
+    {
+      "name": "Prepare release",
+      "job_id": 143723781961,
+      "conclusion": "success"
+    },
+    {
+      "name": "Publish (linux-x86_64)",
+      "job_id": 143723953610,
+      "conclusion": "success"
+    },
+    {
+      "name": "Publish (windows-x86_64)",
+      "job_id": 143723953647,
+      "conclusion": "success"
+    },
+    {
+      "name": "Publish (macos-aarch64)",
+      "job_id": 143723953651,
+      "conclusion": "success"
+    },
+    {
+      "name": "Publish (macos-x86_64)",
+      "job_id": 143723953720,
+      "conclusion": "success"
+    },
+    {
+      "name": "Publish GitHub Release",
+      "job_id": 143736287980,
+      "conclusion": "success"
+    }
+  ],
+  "release_notes": {
+    "language": "zh-CN",
+    "readback_verified": true,
+    "sha256": "3fa7816d1837d50cdf51bd7b7c4dfda1f8ccef95169d375273fbe9aeca255b80"
+  },
+  "download": {
+    "location": "Local isolated temporary directory",
+    "all_size_and_github_sha256_verified": true,
+    "installer_executed": false
+  },
+  "documentation_integration": {
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/101",
+    "head": "bc131d5eb0a9e79f67c1a54a2d3fbd5d560fe18e",
+    "merge": "55577beb88d7c8a23d893dedfbcd94ec3439eaa2",
+    "merged_at": "2026-12-02T19:45:24Z",
+    "branch_ci": {
+      "run": 46952559869,
+      "all_four_jobs": "success"
+    },
+    "duplicate_pr_ci": {
+      "run": 46952575371,
+      "conclusion": "failure",
+      "linux_windows_frontend": "success",
+      "macos_job": 143718016400,
+      "macos_conclusion": "cancelled before steps; no hosted runner acquired",
+      "annotations": [
+        "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+      ],
+      "same_head_branch_macos": "success"
+    },
+    "reviews": "No submitted reviews or inline comments at merge. No claim of external approval."
+  },
+  "verification_log_sha256": "901bb804d83c1fd259d6320b5bea7890bffda691d9370d9a4721c533959aba02"
+}
