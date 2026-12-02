@@ -62,5 +62,43 @@
       "observed": "cancelled active read released its data lock"
     },
     "fixed": "passed as part of 85 plugin tests"
+  },
+  "final_head": "202f9057b0ebbed76abe46ac15ade2cec3314bf2",
+  "merge_commit": "609a9070a4da6f87c73aa26d00d27d30f46de90f",
+  "ci": {
+    "branch": {
+      "id": 46851552380,
+      "conclusion": "success"
+    },
+    "pull_request": {
+      "id": 46851562805,
+      "conclusion": "success"
+    },
+    "main": {
+      "id": 46891858523,
+      "source": "0cf2c392919ec6aa339062ce8a6cf5e1057eb53b",
+      "status": "completed",
+      "conclusion": "success",
+      "workspace_tests": {
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr94-pr95-main-linux.log",
+        "sha256": "4b1e2df52cffe521a57858f559efa451f1260e798a6b23b54496ab0cf98dd365"
+      }
+    }
+  },
+  "release": {
+    "version": "1.2.37",
+    "run": 46894448991,
+    "status": "published; local asset verification in progress"
   }
 }

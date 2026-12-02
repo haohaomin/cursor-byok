@@ -318,10 +318,23 @@ export function quotaExhaustedPatch(
   };
 }
 
+type ParsedResetCredit = {
+  card: ResourceActionCard;
+  expiryPresent: boolean;
+  expiresAtMs: number | null;
+};
+
+type ResetCredits = {
+  cards: ResourceActionCard[];
+  parsedCards: ParsedResetCredit[];
+  availableCount: number;
+  observedAtMs: number;
+};
+
 async function fetchResetCredits(
   data: AccountData,
   context: PluginContext,
-): Promise<{ cards: ResourceActionCard[]; availableCount: number }> {
+): Promise<ResetCredits> {
   const accountId = data.accountId ?? chatGptAccountId(data.accessToken);
   if (!accountId) throw new Error("ChatGPT account is missing its account ID");
   const response = await context.network.fetch(RESET_CREDITS_URL, {
@@ -341,19 +354,22 @@ async function fetchResetCredits(
   }
   const root = object(body) ?? {};
   const rawCredits = Array.isArray(root.credits) ? root.credits : [];
-  const cards = rawCredits.flatMap((value, index): ResourceActionCard[] => {
+  const parsedCards = rawCredits.flatMap((value, index): ParsedResetCredit[] => {
     const credit = object(value);
     const id = text(credit?.id);
     if (!id) return [];
     const resetType = text(credit?.reset_type ?? credit?.resetType);
     const grantedAt = timestampMs(credit?.granted_at ?? credit?.grantedAt);
-    const expiresAt = timestampMs(credit?.expires_at ?? credit?.expiresAt);
-    return [{
+    const expiryValue = credit?.expires_at ?? credit?.expiresAt;
+    const expiryPresent = credit !== null &&
+      (Object.hasOwn(credit, "expires_at") || Object.hasOwn(credit, "expiresAt"));
+    const expiresAtMs = expiryPresent ? timestampMs(expiryValue) : null;
+    const card: ResourceActionCard = {
       id,
       title: text(credit?.title) ?? resetType ?? `Codex reset card ${index + 1}`,
       ...(text(credit?.status) ? { status: text(credit?.status)! } : {}),
+      ...(expiresAtMs !== null ? { expiresAtMs } : {}),
       ...(grantedAt !== null ? { grantedAtMs: grantedAt } : {}),
-      ...(expiresAt !== null ? { expiresAtMs: expiresAt } : {}),
       fields: resetType
         ? [{
           id: "reset-type",
@@ -361,20 +377,36 @@ async function fetchResetCredits(
           value: resetType,
         }]
         : [],
-    }];
+    };
+    return [{ card, expiryPresent, expiresAtMs }];
   });
+  const cards = parsedCards.map(({ card }) => card);
   const availableCount = number(root.available_count ?? root.availableCount);
   return {
     cards,
+    parsedCards,
     availableCount: availableCount === null
       ? cards.filter((card) => card.status === "available").length
       : Math.max(0, Math.floor(availableCount)),
+    // A service clock ahead of the host can already rule out a stale card.
+    // This is only a preflight check; /consume must confirm the final outcome.
+    observedAtMs: Math.max(Date.now(), responseDateMs(response.headers) ?? -Infinity),
   };
+}
+
+function responseDateMs(headers: Record<string, string>): number | null {
+  const value = headers.date ?? headers.Date;
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function timestampMs(value: unknown): number | null {
   const numeric = number(value);
-  if (numeric !== null) return numeric > 10_000_000_000 ? numeric : numeric * 1000;
+  if (numeric !== null) {
+    const milliseconds = numeric > 10_000_000_000 ? numeric : numeric * 1000;
+    return Number.isFinite(new Date(milliseconds).getTime()) ? milliseconds : null;
+  }
   if (typeof value === "string") {
     const parsed = Date.parse(value);
     if (Number.isFinite(parsed)) return parsed;
@@ -413,11 +445,15 @@ async function consumeResetCard(
 
   const data = accountData(resource);
   const available = await fetchResetCredits(data, context);
-  const card = available.cards.find((item) =>
-    item.id === creditId && item.status === "available" &&
-    (item.expiresAtMs === undefined || item.expiresAtMs > Date.now())
+  const selected = available.parsedCards.find(({ card }) =>
+    card.id === creditId && card.status === "available"
   );
-  if (!card) throw new Error("The selected reset card is not available");
+  if (
+    !selected || (selected.expiryPresent &&
+      (selected.expiresAtMs === null || selected.expiresAtMs <= available.observedAtMs))
+  ) {
+    throw new Error("The selected reset card is not available");
+  }
 
   const response = await context.network.fetch(RESET_CREDITS_CONSUME_URL, {
     method: "POST",
@@ -428,6 +464,15 @@ async function consumeResetCard(
     throw new Error(
       `Codex reset card consumption failed (HTTP ${response.status}): ${response.body}`,
     );
+  }
+  let consumeResult: unknown;
+  try {
+    consumeResult = JSON.parse(response.body);
+  } catch {
+    throw new Error("Codex reset card consumption returned invalid JSON");
+  }
+  if (object(consumeResult)?.code !== "reset") {
+    throw new Error("Codex reset card consumption did not confirm a quota reset");
   }
 
   const refresh = await refreshAccount(resource, context);

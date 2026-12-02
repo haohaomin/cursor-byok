@@ -95,9 +95,30 @@
       "conclusion": "success"
     },
     "main": {
+      "id": 46891858523,
+      "source": "0cf2c392919ec6aa339062ce8a6cf5e1057eb53b",
+      "status": "completed",
+      "conclusion": "success",
+      "workspace_tests": {
+        "passed": 815,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 85,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr94-pr95-main-linux.log",
+        "sha256": "4b1e2df52cffe521a57858f559efa451f1260e798a6b23b54496ab0cf98dd365"
+      }
+    },
+    "superseded_main": {
       "id": 46849978437,
       "source": "e65feb733919ba7988804439c9fa71fd9efa586c",
-      "status": "rerunning macOS only after hosted runner capacity failure; Linux, Windows, frontend succeeded",
+      "status": "completed: failed twice to acquire macOS hosted runner; superseded by main 0cf2c392",
       "workspace_tests": {
         "suites": 49,
         "passed": 812,
@@ -116,5 +137,10 @@
       },
       "macos_first_attempt": "not acquired by hosted Runner; macOS arm64 capacity constraints"
     }
+  },
+  "release": {
+    "version": "1.2.37",
+    "run": 46894448991,
+    "status": "published; local asset verification in progress"
   }
 }

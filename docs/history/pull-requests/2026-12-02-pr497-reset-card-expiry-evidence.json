@@ -3,21 +3,22 @@
   "baseline": "e65feb733919ba7988804439c9fa71fd9efa586c",
   "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
   "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
-  "adoption": "select expiry guard only, adapted to current API 2",
+  "adoption": "expiry and consumption confirmation adapted to API 2; independent malformed-date and HTTP Date preflight handling",
   "baseline_regression": {
     "passed": 0,
     "failed": 2,
     "observed": "expired and exact-deadline available cards reached synthetic consume endpoint"
   },
   "fixed_codex_tests": {
-    "passed": 29,
-    "failed": 0
+    "passed": 40,
+    "failed": 0,
+    "parallel_run": "passed without global clock mocks"
   },
   "host_plugin_tests": {
-    "passed": 82,
+    "passed": 85,
     "failed": 0,
     "ignored": 0,
-    "stage": "before manifest-only 0.1.11 bump"
+    "integrated_main": "0cf2c392919ec6aa339062ce8a6cf5e1057eb53b"
   },
   "post_version_bump_installed_bundle_tests": {
     "passed": 2,
@@ -51,6 +52,38 @@
     {
       "path": "/private/tmp/pr497-card-expiry-clippy.log",
       "sha256": "c234dac75f8c1ad4e9d509f5707f763f7297f6f2d83bc8fd8b7749651df28608"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-reviewed-baseline.log",
+      "sha256": "ba8c3c7de9fa165f0b6ea31526377197eb98a01af5a28ad2344f2b856cd8d24c"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-reviewed-fixed-2.log",
+      "sha256": "3b1c6e25330470ac1477ebe6e428fcb7be69766fc3e00f7189626b192e4c9c64"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-reviewed-parallel.log",
+      "sha256": "4573d7e0c1fad26a6b971b69f3bfc16fc21a3dca91db157fa7c109d0083ac13d"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-reviewed-host.log",
+      "sha256": "de024f3339a1c54a361a6781edad0057a4341f22ac7a344f07c2afd508501bfb"
+    },
+    {
+      "path": "/private/tmp/pr497-card-expiry-reviewed-clippy.log",
+      "sha256": "cb550a66e2225c5e11e934aa98ced9a1eb5d424a76e72091e02b29c2323adea3"
     }
-  ]
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/96",
+  "review_baseline": {
+    "head": "a148256efa53e0088ac4dc59d86e6fa5bcb1e408",
+    "passed": 30,
+    "failed": 10
+  },
+  "review_dispositions": {
+    "expired_during_transit": "HTTP Date improves preflight only; final service rejection is honored; no remote atomicity claim",
+    "malformed_expiry": "present unparseable/null/unrepresentable expiry rejected",
+    "global_clock": "no Date.now replacement remains in card tests",
+    "refresh_data": "distinct non-default cards and quota checked with deep equality"
+  }
 }

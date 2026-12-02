@@ -26,4 +26,8 @@ server/src/plugin/registry/reset.rs
 - 最终宿主插件全组（含真实 Deno Worker）**85 passed / 0 failed / 0 ignored**。工作区 Clippy 和最终 CI 记录见 [结构化证据](2026-12-02-plugin-read-cancellation-evidence.json)。
 - 基线证实的是锁提前释放，没有声称直接复现 Windows 文件删除错误、正式账号损坏或数据丢失。正式环境未修改，真实 OAuth 账号未验收。
 
-[PR #94](https://github.com/haohaomin/cursor-byok/pull/94) 已提交推送。同步已合入 PR #93 的主线 `e65feb7` 后，前端十三项状态回归、类型检查和生产构建通过；最终 CI、合并和发布状态待补齐。
+[PR #94](https://github.com/haohaomin/cursor-byok/pull/94) 已提交推送。同步已合入 PR #93 的主线 `e65feb7` 后，前端十三项状态回归、类型检查和生产构建通过；最终合并和发布见下方。
+
+## 合并与发布
+
+PR #94 已合入 main，最终 head `202f9057b0ebbed76abe46ac15ade2cec3314bf2`，合并提交 `609a9070a4da6f87c73aa26d00d27d30f46de90f`。最终分支 CI `46851552380` 通过；PR CI 也全部通过。最终主线 `46891858523` 跨平台全部通过，已随 v1.2.37 发布，资产下载核验进行中。
