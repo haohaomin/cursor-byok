@@ -77,5 +77,39 @@
     "no second-stage stale plugin error publication",
     "runtime and initialization return values recheck reset lifecycle"
   ],
-  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/93"
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/93",
+  "final_head": "ab573d076ae94b58ebdcca89999142571406d0fa",
+  "merge_commit": "e65feb733919ba7988804439c9fa71fd9efa586c",
+  "ci": {
+    "branch": {
+      "id": 46847703195,
+      "conclusion": "success"
+    },
+    "pull_request": {
+      "id": 46847711595,
+      "conclusion": "success"
+    },
+    "main": {
+      "id": 46849978437,
+      "source": "e65feb733919ba7988804439c9fa71fd9efa586c",
+      "status": "rerunning macOS only after hosted runner capacity failure; Linux, Windows, frontend succeeded",
+      "workspace_tests": {
+        "suites": 49,
+        "passed": 812,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 82,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr91-pr93-main-linux-raw.log",
+        "sha256": "ad304d88cc543ba9a35babca44f609e56f7268012e8db9ebc61b70dd8baf934e"
+      },
+      "macos_first_attempt": "not acquired by hosted Runner; macOS arm64 capacity constraints"
+    }
+  }
 }

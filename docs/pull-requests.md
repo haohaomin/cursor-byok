@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-02 上游 PR #497 续修
+
+写盘取消保护已通过 PR #90 随 v1.2.36 发布核验；#91 额度重置/冷却时间、#92 清理与重置屏障、#93 快照顺序已合入，最终分支/PR CI 通过，统一主线 CI 等待 macOS 运行器。#94 读取取消的最终分支/PR CI 已通过，#95 重置后迟到错误和 #96 已到期重置卡消费保护完成本地回归并提交；三项尚未合并。账号偏好、自动切换、打开管理页刷新、重置卡最近到期和真实账号仍待处理。[采用表](history/pull-requests/2026-12-02-pr497-current-audit.md)。
+
 ## 2026-12-02 上游 PR #466 额度窗口
 
 在当前 API 2 独立实现 5 小时/每周窗口，保留零值、未知窗口及重置时间；刷新错误不覆盖额度，额度刷新和令牌轮换不提前解除推理冷却。53 项 Google、75 项宿主插件、类型和 Clippy 检查通过。PR #89 已合入（`c8891e0`），审查补齐部分窗口、禁用状态和登录/导入取消；最终分支/PR/主线跨平台 CI 通过，v1.2.35 已发布并核验全部资产，真实 Google 账号和 UI 未验收。[实现与证据](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
@@ -238,7 +242,7 @@
 | [#512](https://github.com/leookun/cursor-byok/pull/512) feat(auto-review): review Shell, WebFetch and MCP calls when Auto-review is on | `08f5c335c6a0` | 12 | Auto-review 新协议与审批行为；需真实客户端验收，未合入。 |
 | [#485](https://github.com/leookun/cursor-byok/pull/485) [codex] Fix BYOK Agent tools, subagents and native todos | `49e29e3756e1` | 12 | Todo 完整列表与压缩后恢复已通过 fork #52 合入并随 v1.2.5 发布核验；团队配置接口已由 fork #53 合入并随 v1.2.6 发布核验；DeepSeek 跨 Responses/Chat 续写已通过 fork #57 合入并随 v1.2.7 发布核验，隔离 HTTP、SQLite/检查点、全量服务端和跨平台 CI 均通过，[记录](history/pull-requests/2026-11-24-pr485-deepseek-review.md)。其余子代理路径仍单独评估。 |
 | [#498](https://github.com/leookun/cursor-byok/pull/498) fix(remote-ssh): restore BYOK for Cursor 3.21+ SSH (#469) | `c7114878c330` | 35 | 选择性采用，未整体合入。配置指南与 WebFetch 分页已有 [真实 SSH 验证](history/issues/2026-10-27-issue469-webfetch-fix.md)；早期快照候选的 [启动/忽略/身份缺陷](history/issues/2026-10-27-issue469-semble-check.md)有独立失败证据。重写的采集及分页实现已通过 fork PR #8 合入 main，采集实现已随 v1.1.0 发布，审批修复已通过 #13 合入并随 v1.2.1 发布；真实批准/拒绝待验收，见 [工作状态](work-status.md)。 |
-| [#497](https://github.com/leookun/cursor-byok/pull/497) CODEX ACCOUNTS: choose one Codex account and show remaining quota | `a4199525ab82` | 40 | **部分覆盖、存储已合入：**已核实调用内固定资源 ID；已复现并修复取消请求提前释放写盘锁。账号偏好及首内容前自动切换未完成；额度重置和冷却时间已本地修复并验证，原 API 1 整包不直接采用；[本轮记录](history/pull-requests/2026-12-02-pr497-current-audit.md)。 |
+| [#497](https://github.com/leookun/cursor-byok/pull/497) CODEX ACCOUNTS: choose one Codex account and show remaining quota | `a4199525ab82` | 40 | **部分覆盖：**#90 写盘保护已发布；#91 时间展示、#92 清理/重置、#93 快照顺序已合入待发布；#94 读取取消已通过 CI 待合并；#95 旧运行时错误与 #96 已到期卡消费保护待 CI/合并。账号偏好、首内容前自动切换、打开刷新与到期展示未完成，不采用原 API 1 整包；[采用表](history/pull-requests/2026-12-02-pr497-current-audit.md)。 |
 | [#496](https://github.com/leookun/cursor-byok/pull/496) ALIAS MODELS: create model groups that fail over by priority | `fda59c5157a0` | 100 | 模型别名与故障转移共 100 文件；需数据库、会话粘性、失败重试语义专项设计。 |
 | [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 不采用共享暂存目录的原补丁，已按 API 2 独立实现安装/确认替换、账号保留与生命周期互斥；原生目录选择器签发短期服务端票据，HTTP 请求不能凭空指定路径；68 项插件测试、前端与桌面构建通过；[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入并随 v1.2.25 发布，最终 CI/审查和资产核验通过；原生选目录和真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。 |
 | [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | 本地管理 API；需默认关闭、凭据保护和授权边界验证，未合入。 |
