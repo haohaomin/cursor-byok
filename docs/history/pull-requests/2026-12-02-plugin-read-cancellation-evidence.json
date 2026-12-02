@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-02",
+  "baseline": "2bb2aedb82fb001c3f12645074b44981ff74a528",
+  "related_fork_prs": [
+    90,
+    92
+  ],
+  "related_upstream_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "baseline_regression": {
+    "passed": 0,
+    "failed": 1,
+    "observed": "cancelled read released the lock before disk completion"
+  },
+  "plugin_tests_with_deno": {
+    "passed": 84,
+    "failed": 0,
+    "ignored": 0
+  },
+  "workspace_all_targets_clippy": "passed",
+  "production_data_modified": false,
+  "real_accounts_validated": false,
+  "os_delete_error_reproduced": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-read-baseline.log",
+      "sha256": "df183083eb3aca05da823e3e876c7fd7baafaa5996a9cdbe3ef9082695d42007"
+    },
+    {
+      "path": "/private/tmp/pr497-read-fixed.log",
+      "sha256": "760137743611adc8ae529767a57f59d1523c9b4935a9f428fd5b8335184180fe"
+    },
+    {
+      "path": "/private/tmp/pr497-read-clippy.log",
+      "sha256": "7206fbfa7e89a26bc2d118d660c8ef48092a62a21d000336950c81754d69f3f9"
+    }
+  ]
+}
