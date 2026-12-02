@@ -23,7 +23,7 @@ apps/desktop/
 - Chromium 加载真实前端状态模块，使用合成 API：修复前新值 `fresh-snapshot` 被 `stale-snapshot` 覆盖；修复后保持新值。
 - 首批七项回归在基线全部失败，均为旧快照或旧错误覆盖断言。新增全局其他请求较慢、插件旧失败与无关模型错误的边界后，最终九项通过。
 - 测试由现有 Vite 加载真实 `appStore.ts` 和 `api.ts`，只替换 API 返回值；使用 Node 内置测试运行器，无新增依赖。
-- `npm run check`（状态回归、两组类型检查和生产构建）通过。
+- `npm run check`（状态回归、两组类型检查和生产构建）通过；同步已合入 PR #91/#92 的主线 `2bb2aed` 后复测仍通过。
 - macOS debug/no-bundle 构建通过，使用既有 SQLx 宏配置 `profile.dev.package.sqlx-macros.strip="none"`。
 - 首次修复后浏览器探针在 fixture 加载完成前运行，未取得账号列表；增加 fixture 就绪前提后复测通过。没有把该测试准备错误作为产品回归结论。
 - [结构化证据](2026-12-02-pr497-snapshot-ordering-evidence.json)。
