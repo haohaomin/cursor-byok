@@ -238,6 +238,17 @@
       },
       "log_sha256": "8e33e27d4f0aeb0376d30311154b153b32a89d0528634b72162925b32a64bcb1"
     },
-    "release": "v1.2.41 build pending; run46954210592; not yet published or verified"
+    "release": {
+      "version": "1.2.41",
+      "run": 46954210592,
+      "conclusion": "success",
+      "source": "295f5d12760d27088e5f59f42245b21d4f0397f6",
+      "release_commit": "2b75804e66b8bf5c0b46d2a9dbb357e9db39e4b7",
+      "verified_assets": 20,
+      "verified_update_signatures": 7,
+      "verified_manifests": 3,
+      "evidence": "docs/history/releases/2026-12-03-v1.2.41-evidence.json",
+      "installed": false
+    }
   }
 }
