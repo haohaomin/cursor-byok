@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-03",
+  "baseline": "96fa5ac1a040a01a166b5be13bea339ccb923aa9",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+  "adoption": "independent API 2 implementation of earliest known reset-card expiry display",
+  "status": "local candidate; not merged or released",
+  "baseline_tests": {
+    "passed": 2,
+    "failed": 3
+  },
+  "fractional_ms_baseline": {
+    "passed": 0,
+    "failed": 1
+  },
+  "codex_tests": {
+    "passed": 47,
+    "failed": 0
+  },
+  "host_plugin_tests": {
+    "passed": 86,
+    "failed": 0,
+    "ignored": 0,
+    "external_responses": "synthetic",
+    "real_deno_worker_and_disk_reload": true,
+    "overlaps_workspace": true
+  },
+  "workspace": {
+    "result_groups": 52,
+    "zero_test_doc_groups": 3,
+    "passed": 817,
+    "failed": 0,
+    "ignored": 34
+  },
+  "clippy": "passed workspace all-targets -D warnings",
+  "frontend": {
+    "store_tests": 23,
+    "check": "passed after correcting translation IDs"
+  },
+  "desktop_debug_no_bundle": "passed with existing sqlx-macros strip=none override",
+  "browser": {
+    "passed": true,
+    "viewport": "820x558",
+    "zh": {
+      "timeCount": 1,
+      "dateTime": "2099-03-01T00:00:00.000Z",
+      "text": "已知最近到期：2099/3/1 08:00:00",
+      "rows": {
+        "Account a": "Account a\n周额度 剩余 11%\n重置时间未知\n重置卡: 7\n已知最近到期：2099/3/1 08:00:00",
+        "Account b": "Account b\n周额度 剩余 11%\n重置时间未知\n重置卡: 2",
+        "Account c": "Account c\n周额度 剩余 11%\n重置时间未知\n请求: 99"
+      },
+      "overflow": {
+        "scroll": 618,
+        "client": 618,
+        "document": 820,
+        "viewport": 820
+      }
+    },
+    "en": {
+      "timeCount": 1,
+      "dateTime": "2099-03-01T00:00:00.000Z",
+      "text": "Earliest known expiry: 3/1/2099, 8:00:00 AM",
+      "rows": {
+        "Account a": "Account a\nWeekly quota: 11% left\nReset time unknown\nReset cards: 7\nEarliest known expiry: 3/1/2099, 8:00:00 AM",
+        "Account b": "Account b\nWeekly quota: 11% left\nReset time unknown\nReset cards: 2",
+        "Account c": "Account c\nWeekly quota: 11% left\nReset time unknown\nRequests: 99"
+      },
+      "overflow": {
+        "scroll": 618,
+        "client": 618,
+        "document": 820,
+        "viewport": 820
+      }
+    }
+  },
+  "real_oauth_accounts": false,
+  "real_card_consumption": false,
+  "native_desktop_acceptance": false,
+  "production_install_modified": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-expiry-display-baseline.log",
+      "sha256": "69dab64fa5500812e380ac585e06abf78b42568bec86aba958050e22d1087f55"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-fractional-baseline.log",
+      "sha256": "4deca44b57382aa3bc7197d06f7953bf3b9092c3397f2528c0ef7ae1c6a9cb05"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-fixed.log",
+      "sha256": "838260dbad4cb114f0b82177ce10660f8251e593c1f01bea8c83d16b820db153"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-host.log",
+      "sha256": "d41b88b5e0bcffa962177d077c6f507be85c45e442cc90b83260d3b9a35a906c"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-workspace.log",
+      "sha256": "e37594369edab9c81e07f9653d5be4db1c9f20861cb6d78ba9cef8d857666c16"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-frontend.log",
+      "sha256": "8c1a779589da5a865fb09ed47bf1dc6772864e2b0b4de2d378b39680fb7e9704"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-clippy.log",
+      "sha256": "cf8b8a00a31e50b1724e1fee26cc4e72348c7e05906c7ae4313fd3e645faf5ee"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-desktop.log",
+      "sha256": "d01d08de59bf16335cc3ddebce74e3c50a7b8911ca7ddddb67d41d7221691c43"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-display-browser.log",
+      "sha256": "474045d21ae942329b8f5230dfd5be0c92ffce92e57d9cefccffa7b4a53d8d91"
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "/private/tmp/pr497-expiry-zh.png",
+      "sha256": "88f859177c30eb2c02954b10ceac7495bbfb582f3029e607762e69094faee12b"
+    },
+    {
+      "path": "/private/tmp/pr497-expiry-en.png",
+      "sha256": "178ca00953cce1bc2f8c49279a2dc736bb9d070a7cabd05dd588f7b7a3138e11"
+    }
+  ]
+}
