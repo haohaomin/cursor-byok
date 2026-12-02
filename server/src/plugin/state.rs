@@ -258,6 +258,11 @@ pub struct UpsertOutcome {
 }
 
 impl PluginStateStore {
+    /// Called only with the registry's exclusive operation gate held.
+    pub(super) async fn lock_data(&self) -> Vec<tokio::sync::OwnedMutexGuard<()>> {
+        self.data.lock_all().await
+    }
+
     pub fn new(data: PluginDataStore) -> Self {
         Self {
             data,

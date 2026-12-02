@@ -47,6 +47,10 @@ impl PluginRegistry {
                 worker.stop().await;
             }
             *self.inner.entries.write().await = None;
+            // Cancelled callers may leave blocking writes/deletes running after
+            // their operation guards drop. No new operation can register a lock
+            // while we hold the exclusive gate, so this drains all remaining IO.
+            let _data = self.inner.state.lock_data().await;
             let status = self.inner.runtime.uninstall().await?;
             // Only plugin-owned files live here; ordinary models and history stay in SQLite.
             match tokio::fs::remove_dir_all(&self.inner.root).await {
@@ -222,6 +226,27 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+        assert!(!registry.inner.root.exists());
+        assert!(registry.begin_operation().is_ok());
+    }
+
+    #[tokio::test]
+    async fn reset_waits_for_data_io_after_the_operation_guard_is_gone() {
+        let (_directory, registry) = setup().await;
+        // Blocking IO retains these same locks after its caller/operation guard
+        // is dropped. The global operation gate alone cannot drain it.
+        let data_io = registry.inner.state.lock_data().await;
+        let mut reset = Box::pin(registry.reset_inner());
+        assert!(futures_util::poll!(&mut reset).is_pending());
+        let status_while_locked = registry.inner.runtime.status().state;
+        assert!(registry.begin_operation().is_err());
+        drop(data_io);
+        reset.await.unwrap();
+        assert_eq!(
+            status_while_locked,
+            PluginRuntimeState::Ready,
+            "reset started uninstalling before pending data IO finished"
+        );
         assert!(!registry.inner.root.exists());
         assert!(registry.begin_operation().is_ok());
     }

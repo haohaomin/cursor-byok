@@ -122,21 +122,30 @@ impl PluginDataStore {
 
     pub async fn clear(&self, plugin_id: &str) -> Result<()> {
         validate_component(plugin_id, "plugin id")?;
+        super::manifest::validate_id(plugin_id, "plugin id")?;
         let lock = self.lock(plugin_id);
-        let _guard = lock.lock().await;
+        let guard = lock.lock_owned().await;
         let path = self.root.join(plugin_id);
-        match tokio::fs::remove_dir_all(&path).await {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(Error::Config(format!(
-                "plugin data cleanup failed at {}: {error}",
-                path.display()
-            ))),
-        }
+        tokio::task::spawn_blocking(move || {
+            // Deletion also survives cancellation of the async caller. A newly
+            // imported configuration must not race this earlier cleanup.
+            let _guard = guard;
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(Error::Config(format!(
+                    "plugin data cleanup failed at {}: {error}",
+                    path.display()
+                ))),
+            }
+        })
+        .await
+        .expect("plugin data cleanup task panicked")
     }
 
     fn path(&self, plugin_id: &str, key: &str) -> Result<PathBuf> {
         validate_component(plugin_id, "plugin id")?;
+        super::manifest::validate_id(plugin_id, "plugin id")?;
         validate_component(key, "plugin data key")?;
         Ok(self.root.join(plugin_id).join(format!("{key}.json")))
     }
@@ -147,6 +156,17 @@ impl PluginDataStore {
             .entry(plugin_id.to_owned())
             .or_insert_with(|| Arc::new(AsyncMutex::new(())))
             .clone()
+    }
+
+    /// The caller must first prevent new operations from registering plugin locks.
+    /// Keep these guards through parent-directory removal, including detached IO.
+    pub(super) async fn lock_all(&self) -> Vec<OwnedMutexGuard<()>> {
+        let locks = self.locks.lock().values().cloned().collect::<Vec<_>>();
+        let mut guards = Vec::with_capacity(locks.len());
+        for lock in locks {
+            guards.push(lock.lock_owned().await);
+        }
+        guards
     }
 }
 
@@ -235,6 +255,92 @@ fn set_file_permissions(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn plugin_data_paths_reject_noncanonical_plugin_ids() {
+        let mut accepted = Vec::new();
+        for id in [".", "..", "...", "test.plugin.", "Test.Plugin"] {
+            let root = tempfile::tempdir().unwrap();
+            let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+            // Check before starting any destructive IO: these IDs must never
+            // resolve to a plugin data path in the first place.
+            if store.path(id, "tokens").is_ok() {
+                accepted.push(id);
+                continue;
+            }
+            assert!(store.read(id, "tokens").await.is_err());
+            assert!(store
+                .update(id, "tokens", &serde_json::json!("rejected"))
+                .await
+                .is_err());
+            assert!(store.clear(id).await.is_err());
+            assert!(store.root.is_dir());
+        }
+        assert!(
+            accepted.is_empty(),
+            "accepted invalid plugin IDs: {accepted:?}"
+        );
+    }
+
+    #[test]
+    fn cancelled_clear_retains_lock_until_directory_removal_finishes() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            store
+                .update("test.plugin", "tokens", &serde_json::json!("old"))
+                .await
+                .unwrap();
+            let (release, wait) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                let _ = wait.recv();
+            });
+            ready.await.unwrap();
+            let mut clear = Box::pin(store.clear("test.plugin"));
+            assert!(futures_util::poll!(&mut clear).is_pending());
+            drop(clear);
+            let still_locked = store.lock("test.plugin").try_lock().is_err();
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(
+                still_locked,
+                "cancelled clear released the lock before directory removal"
+            );
+            assert!(store.read("test.plugin", "tokens").await.unwrap().is_null());
+            // Recreating configuration must wait for old cleanup, never race it.
+            store
+                .update("test.plugin", "tokens", &serde_json::json!("new"))
+                .await
+                .unwrap();
+            assert_eq!(store.read("test.plugin", "tokens").await.unwrap(), "new");
+        });
+    }
+
+    #[tokio::test]
+    async fn failed_clear_releases_lock_and_missing_directory_is_idempotent() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PluginDataStore::for_test(root.path().join("data")).unwrap();
+        let path = store.root.join("test.plugin");
+        // A regular file is not a plugin data directory on any supported host.
+        std::fs::write(&path, "not a directory").unwrap();
+        assert!(store.clear("test.plugin").await.is_err());
+        assert!(store.lock("test.plugin").try_lock().is_ok());
+        std::fs::remove_file(path).unwrap();
+        store.clear("test.plugin").await.unwrap();
+        store.clear("test.plugin").await.unwrap();
+        store
+            .update("test.plugin", "tokens", &serde_json::json!("new"))
+            .await
+            .unwrap();
+        assert_eq!(store.read("test.plugin", "tokens").await.unwrap(), "new");
+    }
 
     #[test]
     fn cancelled_update_retains_lock_until_disk_write_finishes() {
