@@ -108,7 +108,14 @@ export const appStore = {
         api.pricingSettings(),
         api.modelPricingSettings(),
         api.cursorHarness(),
-        api.pluginRuntime(),
+        api.pluginRuntime().catch((cause) => {
+          // Runtime failures belong to the plugin lifecycle. Keep them out of
+          // the aggregate catch, which also handles unrelated model/settings IO.
+          if (refreshId === refreshRevision && pluginRevisionAtStart === pluginRevision) {
+            update({ error: cause instanceof Error ? cause.message : String(cause) });
+          }
+          return null;
+        }),
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
@@ -116,7 +123,7 @@ export const appStore = {
       if (refreshId === refreshRevision) {
         update({
           models, calls, overview, detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
-          ...(pluginRevisionAtStart === pluginRevision ? { pluginRuntime } : {}),
+          ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
         });
       }
     } catch (cause) {
@@ -170,7 +177,9 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },
@@ -187,7 +196,9 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },
@@ -199,7 +210,9 @@ export const appStore = {
       update({ pluginRuntime });
       return pluginRuntime;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === pluginRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
       return null;
     }
   },

@@ -33,7 +33,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  Object.assign(api, {
+  Object.assign(api, originalApi, {
     models: async () => [],
     calls: async () => [],
     overview: async () => initial.overview,
@@ -244,4 +244,76 @@ test("reset invalidates old snapshots and their errors, then permits new reads",
   requests[2].resolve(snapshot("fresh"));
   await fresh;
   assert.equal(appStore.getSnapshot().plugins[0].name, "fresh");
+});
+
+for (const [operation, endpoint] of [
+  ["refreshPluginRuntime", "pluginRuntime"],
+  ["initializePluginRuntime", "initializePluginRuntime"],
+  ["cancelPluginRuntimeInitialization", "cancelPluginRuntimeInitialization"],
+]) {
+  test(`reset discards a late failure from ${operation}`, async () => {
+    let reject;
+    api[endpoint] = () => new Promise((_, fail) => { reject = fail; });
+    const pending = appStore[operation]();
+    await appStore.resetPlugins();
+    reject(new Error("runtime failed before reset"));
+    assert.equal(await pending, null);
+    assert.equal(appStore.getSnapshot().error, null);
+    assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+    assert.deepEqual(appStore.getSnapshot().plugins, []);
+  });
+
+  test(`a current failure from ${operation} remains visible`, async () => {
+    api[endpoint] = async () => { throw new Error("current runtime failure"); };
+    assert.equal(await appStore[operation](), null);
+    assert.equal(appStore.getSnapshot().error, "current runtime failure");
+  });
+}
+
+test("reset discards a late global runtime error without losing unrelated results", async () => {
+  let rejectRuntime;
+  api.pluginRuntime = () => new Promise((_, reject) => { rejectRuntime = reject; });
+  api.models = async () => [{ model_hash: "fresh-model" }];
+  const refreshing = appStore.refresh();
+  await appStore.resetPlugins();
+  rejectRuntime(new Error("old global runtime failure"));
+  await refreshing;
+  assert.equal(appStore.getSnapshot().error, null);
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+  assert.equal(appStore.getSnapshot().models[0]?.model_hash, "fresh-model");
+  assert.equal(appStore.getSnapshot().busy, false);
+});
+
+test("reset does not hide an unrelated global refresh error", async () => {
+  let rejectModels;
+  api.models = () => new Promise((_, reject) => { rejectModels = reject; });
+  const refreshing = appStore.refresh();
+  await appStore.resetPlugins();
+  rejectModels(new Error("current model list failure"));
+  await refreshing;
+  assert.equal(appStore.getSnapshot().error, "current model list failure");
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+  assert.equal(appStore.getSnapshot().busy, false);
+});
+
+test("a current global runtime error remains visible and preserves other results", async () => {
+  api.pluginRuntime = async () => { throw new Error("current global runtime failure"); };
+  api.models = async () => [{ model_hash: "fresh-model" }];
+  await appStore.refresh();
+  assert.equal(appStore.getSnapshot().error, "current global runtime failure");
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "ready");
+  assert.equal(appStore.getSnapshot().models[0]?.model_hash, "fresh-model");
+  assert.equal(appStore.getSnapshot().busy, false);
+});
+
+test("a newer global refresh discards an older runtime error", async () => {
+  let rejectRuntime;
+  api.pluginRuntime = () => new Promise((_, reject) => { rejectRuntime = reject; });
+  const older = appStore.refresh();
+  api.pluginRuntime = async () => ready;
+  await appStore.refresh();
+  rejectRuntime(new Error("obsolete global runtime failure"));
+  await older;
+  assert.equal(appStore.getSnapshot().error, null);
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "ready");
 });
