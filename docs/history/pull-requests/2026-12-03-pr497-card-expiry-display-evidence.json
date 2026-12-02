@@ -4,7 +4,7 @@
   "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
   "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
   "adoption": "independent API 2 implementation of earliest known reset-card expiry display",
-  "status": "local candidate; not merged or released",
+  "status": "merged; exact-head branch CI passed; main CI and release pending",
   "baseline_tests": {
     "passed": 2,
     "failed": 3
@@ -114,6 +114,10 @@
     {
       "path": "/private/tmp/pr497-expiry-display-browser.log",
       "sha256": "474045d21ae942329b8f5230dfd5be0c92ffce92e57d9cefccffa7b4a53d8d91"
+    },
+    {
+      "path": "/private/tmp/pr99-final-linux.log",
+      "sha256": "b34fc62700935b7911b86bb4fc0ab336e8080d90a57743dc18ce2e521d9277e9"
     }
   ],
   "screenshots": [
@@ -125,5 +129,32 @@
       "path": "/private/tmp/pr497-expiry-en.png",
       "sha256": "178ca00953cce1bc2f8c49279a2dc736bb9d070a7cabd05dd588f7b7a3138e11"
     }
-  ]
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/99",
+  "integration": {
+    "head": "615c4387c0fbf1edfa505e2c92e8ff260c97f14d",
+    "merge": "d1be108e156da190d09a515a79d2c7a36cbd002c",
+    "branch_ci": {
+      "run": 46933648704,
+      "conclusion": "success",
+      "event": "push",
+      "workspace": {
+        "groups": 49,
+        "passed": 815,
+        "failed": 0,
+        "ignored": 34
+      },
+      "separate_plugin_group": {
+        "passed": 86,
+        "failed": 0,
+        "overlaps_workspace": true
+      }
+    },
+    "review": "local source review; no review threads or submitted external reviews observed at merge; not an external approval",
+    "main_ci": {
+      "run": 46934260764,
+      "status": "in_progress"
+    },
+    "release": "not yet published"
+  }
 }
