@@ -174,6 +174,11 @@ impl Provider for OpenAiChatProvider {
                     final_usage = Some(openai_usage(usage));
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
+                // Usage-only trailers have no choices. A completed review must
+                // never accept more output or a replacement finish reason.
+                if require_explicit_completion && finish.is_some() {
+                    Err(Error::Provider("OpenAI Chat received a choice after its finish reason".into()))?;
+                }
                 let delta = choice.get("delta").unwrap_or(&Value::Null);
                 if let Some(reasoning_delta) = delta.get("reasoning_content").and_then(Value::as_str)
                     .or_else(|| delta.get("reasoning").and_then(Value::as_str)) {

@@ -150,3 +150,50 @@ async fn chat_requires_explicit_normal_finish_reason() {
         decision::Decision::Allow
     );
 }
+
+#[tokio::test]
+async fn chat_rejects_output_after_finish_reason() {
+    for delta in [
+        json!({"content":"Authorized.\"}"}),
+        json!({"reasoning_content":"late reasoning"}),
+        json!({"reasoning":"late reasoning"}),
+        json!({"tool_calls":[{"index":0,"id":"late-tool","function":{"name":"Shell","arguments":"{}"}}]}),
+    ] {
+        let text = if delta.get("content").is_some() {
+            r#"{"decision":"allow","reason":""#
+        } else {
+            ALLOW
+        };
+        let events = vec![
+            json!({"choices":[{"index":0,"delta":{"content":text},"finish_reason":"stop"}]}),
+            json!({"choices":[{"index":0,"delta":delta,"finish_reason":null}]}),
+        ];
+        assert!(
+            classify(ProviderKind::OpenAiChat, events, true)
+                .await
+                .is_err(),
+            "post-finish delta: {delta}"
+        );
+    }
+    // A later choice cannot replace an unsuccessful terminal reason either.
+    let mut events = chat(Some("length"));
+    events.push(json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}));
+    assert!(classify(ProviderKind::OpenAiChat, events, true)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn chat_accepts_usage_only_trailer_after_finish_reason() {
+    let mut events = chat(Some("stop"));
+    events.push(
+        json!({"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":10,"total_tokens":30}}),
+    );
+    assert_eq!(
+        classify(ProviderKind::OpenAiChat, events, true)
+            .await
+            .unwrap()
+            .decision,
+        decision::Decision::Allow
+    );
+}

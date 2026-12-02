@@ -15,7 +15,7 @@
     "transport": {
       "passed": 15,
       "failed": 0,
-      "log": "/private/tmp/pr389-auto-review-final-workspace.log"
+      "log": "/private/tmp/pr103-final-workspace.log"
     },
     "worker_lifecycle": {
       "passed": 3,
@@ -26,21 +26,21 @@
       "passed": 9,
       "failed": 0,
       "scope": "configured models advertise, plugin models retain native approval",
-      "log": "/private/tmp/pr389-auto-review-final-workspace.log"
+      "log": "/private/tmp/pr103-final-workspace.log"
     },
     "workspace": {
       "status": "passed",
       "groups": 53,
-      "passed": 847,
+      "passed": 849,
       "failed": 0,
       "ignored": 40,
-      "log": "/private/tmp/pr389-auto-review-final-workspace.log",
-      "log_sha256": "0a56b9903c805b2bab63bd5f06f2d49d52550ae61a5b0b82a0f24a8ab038f9ca"
+      "log": "/private/tmp/pr103-final-workspace.log",
+      "log_sha256": "39a5d68cddbd4f9ea57b9be2578ce82852abb142edb7c882ab6d3b6afa70aa2e"
     },
     "clippy": {
       "status": "passed",
       "scope": "workspace --all-targets -- -D warnings",
-      "log": "/private/tmp/pr389-auto-review-clippy.log"
+      "log": "/private/tmp/pr103-final-clippy.log"
     },
     "http_stream_baseline": {
       "passed": 0,
@@ -48,9 +48,9 @@
       "log": "/private/tmp/pr389-auto-review-wire-baseline.log"
     },
     "http_stream_and_lifecycle": {
-      "passed": 6,
+      "passed": 8,
       "failed": 0,
-      "log": "/private/tmp/pr389-auto-review-wire-fixed.log"
+      "log": "/private/tmp/pr103-chat-terminal-fixed.log"
     },
     "workspace_before_strict_wire_completion": {
       "groups": 53,
@@ -65,7 +65,16 @@
       "scope": "tracked docs/ and README Markdown plus new report, excluding prompt templates"
     },
     "format": "passed",
-    "diff_check": "passed"
+    "diff_check": "passed",
+    "workspace_before_review_followup": {
+      "status": "passed",
+      "groups": 53,
+      "passed": 847,
+      "failed": 0,
+      "ignored": 40,
+      "log": "/private/tmp/pr389-auto-review-final-workspace.log",
+      "log_sha256": "0a56b9903c805b2bab63bd5f06f2d49d52550ae61a5b0b82a0f24a8ab038f9ca"
+    }
   },
   "native_protocol_spans": [
     {
@@ -109,6 +118,33 @@
       "conclusion": "success",
       "result": "documentation-only: publication skipped",
       "log": "/private/tmp/pr102-docs-release-skip.log"
+    }
+  },
+  "review_followup": {
+    "review_url": "https://github.com/haohaomin/cursor-byok/pull/103#discussion_r4776053998",
+    "reviewed_head": "359f4a4f2aec0511cf64c49c61f18b64885cdfe7",
+    "finding": "Post-finish Chat choices could complete an allow verdict or replace the finish reason.",
+    "baseline": {
+      "passed": 2,
+      "failed": 1,
+      "log": "/private/tmp/pr103-chat-terminal-baseline.log"
+    },
+    "fix": "Strict reviews reject choices after the finish reason; usage-only trailers remain valid.",
+    "focused": {
+      "passed": 8,
+      "failed": 0,
+      "log": "/private/tmp/pr103-chat-terminal-fixed.log"
+    },
+    "ci_fixture": {
+      "failed_run": 46969479437,
+      "same_head_successful_run": 46969602273,
+      "log": "/private/tmp/pr103-ci-failure.log",
+      "test": "background_completion_joins_the_active_run_instead_of_replacing_it",
+      "cause": "A 50 ms delay did not guarantee completion delivery reached the gated active Run.",
+      "fix": "Reuse the existing run.messages.queued tracing signal; preserve lifecycle assertions and timeout.",
+      "passed": 34,
+      "failed": 0,
+      "fixed_log": "/private/tmp/pr103-delivery-queued-fixed.log"
     }
   }
 }

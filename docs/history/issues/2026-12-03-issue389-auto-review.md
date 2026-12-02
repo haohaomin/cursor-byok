@@ -57,7 +57,9 @@ server/
 - Worker/预算：3 项通过，覆盖已经允许但尚未发送的 Exec/Interaction 被取消、同调用 ID 新旧工作隔离，以及完整输入不适合已解析模型预算时不发模型请求。
 - 模型目录：配置模型声明分类能力，插件模型明确不声明；插件调用保持原生审批。
 - 复核发现规范化 Provider 事件会掩盖原始响应缺少终止标志。新增本地 HTTP/SSE 回归为 0 passed / 3 failed；修复后 Responses、Chat、Anthropic 三项均通过，包含正常响应对照。审批调用显式要求原始结束标志及正常终止原因，普通会话保持既有完成策略。
-- 补充校验前的工作区回归为 843 passed / 0 failed / 40 ignored；新增严格结束校验后的最终工作区回归为 847 passed / 0 failed / 40 ignored，共 53 组（含文档测试）。最终 Clippy workspace/all-targets `-D warnings` 已通过。
+- [PR #103 自动审阅](https://github.com/haohaomin/cursor-byok/pull/103#discussion_r4776053998) 发现 Chat 在 `finish_reason` 后仍能追加文字补全允许 JSON。本地回归复现为 2 passed / 1 failed；严格审批现在拒绝结束后的任何 choice，包括文本、思考、工具和替换终止原因，继续接受没有 choice 的用量尾包。修复后生命周期/预算/原始 HTTP 流合计 8 项通过。
+- 旧 head `359f4a4` 的分支 Linux CI 在既有后台完成用例出现两次 Run；同 head 的 PR CI 全部通过。原因是用例仅等待 50 毫秒，无法保证第二条通知已经入队。测试现复用既有 `run.messages.queued` 信号，在入队后释放模型响应，保留同一 Run、两次模型调用及历史内容断言；完整通知测试组 34 项通过。没有调整生产通知逻辑或放宽等待时限。
+- 补充校验前的工作区回归为 843 passed / 0 failed / 40 ignored；补齐严格结束与审阅边界后的最终工作区回归为 849 passed / 0 failed / 40 ignored，共 53 组（含文档测试）。最终 Clippy workspace/all-targets `-D warnings` 已通过。
 
 插件模型保留原生审批的 Transport 用例已通过。
 
