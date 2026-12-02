@@ -156,6 +156,68 @@ test("runtime readiness uses the same snapshot ordering", async () => {
   assert.equal(appStore.getSnapshot().plugins[0].name, "newer");
 });
 
+test("reset invalidates the status returned by a pending runtime refresh", async () => {
+  await appStore.resetPlugins();
+  const requests = deferSnapshots();
+  const refreshing = appStore.refreshPluginRuntime();
+  await waitForRequest(requests, 1);
+  await appStore.resetPlugins();
+  requests[0].resolve(snapshot("before reset"));
+  assert.equal(await refreshing, null);
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+  assert.deepEqual(appStore.getSnapshot().plugins, []);
+});
+
+test("reset invalidates the status returned by pending initialization", async () => {
+  api.initializePluginRuntime = async () => ready;
+  const requests = deferSnapshots();
+  const initializing = appStore.initializePluginRuntime();
+  await waitForRequest(requests, 1);
+  await appStore.resetPlugins();
+  requests[0].resolve(snapshot("before reset"));
+  assert.equal(await initializing, null);
+  assert.deepEqual(appStore.getSnapshot().plugins, []);
+});
+
+test("an unrelated global-refresh failure cannot discard a successful plugin read", async () => {
+  const requests = deferSnapshots();
+  const older = appStore.refreshPlugins();
+  api.models = async () => { throw new Error("model list failed"); };
+  const newer = appStore.refresh();
+  requests[1].resolve(snapshot("newer"));
+  requests[0].resolve(snapshot("older"));
+  await Promise.all([older, newer]);
+  assert.equal(appStore.getSnapshot().plugins[0].name, "newer");
+  assert.equal(appStore.getSnapshot().error, "model list failed");
+});
+
+test("a plugin rejection cannot surface later through the global refresh catch", async () => {
+  const requests = deferSnapshots();
+  api.models = async () => [{ model_hash: "fresh-model" }];
+  const errorPublications = [];
+  const unsubscribe = appStore.subscribe(() => {
+    if (appStore.getSnapshot().error === "old plugin error") errorPublications.push(requests.length);
+  });
+  let newer;
+  try {
+    const older = appStore.refresh();
+    requests[0].reject(new Error("old plugin error"));
+    queueMicrotask(() => {
+      newer = appStore.refreshPlugins();
+      requests[1].resolve(snapshot("newer"));
+    });
+    await older;
+    await newer;
+    assert.equal(appStore.getSnapshot().models[0]?.model_hash, "fresh-model");
+    assert.equal(appStore.getSnapshot().plugins[0].name, "newer");
+    // A failure published before the newer read exists is current at that point.
+    // Do not count later unrelated updates that retain the same error field.
+    assert.ok(errorPublications.length === 0 || errorPublications[0] === 1);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("configuration removal uses the same snapshot ordering", async () => {
   const requests = deferSnapshots();
   const older = appStore.removePluginConfiguration("fixture.plugin");

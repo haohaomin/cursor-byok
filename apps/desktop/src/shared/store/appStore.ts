@@ -97,10 +97,9 @@ export const appStore = {
   async refresh() {
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
-    const pluginSnapshotAtStart = ++pluginSnapshotRevision;
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, plugins] = await Promise.all([
+      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
@@ -110,16 +109,14 @@ export const appStore = {
         api.modelPricingSettings(),
         api.cursorHarness(),
         api.pluginRuntime(),
-        api.plugins().catch((cause) => {
-          if (pluginRevisionAtStart !== pluginRevision || pluginSnapshotAtStart !== pluginSnapshotRevision) return null;
-          throw cause;
-        }),
+        // Publish plugin reads independently: an unrelated API failure must not
+        // discard a successfully fetched, newer plugin snapshot.
+        appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
         update({
           models, calls, overview, detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
           ...(pluginRevisionAtStart === pluginRevision ? { pluginRuntime } : {}),
-          ...(pluginRevisionAtStart === pluginRevision && pluginSnapshotAtStart === pluginSnapshotRevision && plugins ? { plugins } : {}),
         });
       }
     } catch (cause) {
@@ -170,6 +167,7 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       update({ pluginRuntime });
       if (pluginRuntime.state === "ready") await appStore.refreshPlugins();
+      if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
@@ -186,6 +184,7 @@ export const appStore = {
       if (!wasReady && pluginRuntime.state === "ready") {
         await appStore.refreshPlugins();
       }
+      if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });

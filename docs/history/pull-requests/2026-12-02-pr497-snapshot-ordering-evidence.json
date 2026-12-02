@@ -8,7 +8,7 @@
     "failed": 7
   },
   "final_store_tests": {
-    "passed": 9,
+    "passed": 13,
     "failed": 0
   },
   "frontend_check": "passed",
@@ -17,7 +17,8 @@
     "baseline_after_new": "fresh-snapshot",
     "baseline_after_old": "stale-snapshot",
     "fixed_after_old": "fresh-snapshot",
-    "initial_fixed_probe": "ran before fixture ready; repeated after explicit fixture load"
+    "initial_fixed_probe": "ran before fixture ready; repeated after explicit fixture load",
+    "reviewed_global_failure": "fresh plugin snapshot preserved while unrelated model error remains visible"
   },
   "real_accounts_validated": false,
   "native_desktop_ui_validated": false,
@@ -46,8 +47,35 @@
     {
       "path": "/private/tmp/pr497-snapshot-integrated-check.log",
       "sha256": "52e08481dd389f69dd1356f77048131460f9dca2b4ab555828b45569c5ef2d1a"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-review-baseline-final.log",
+      "sha256": "22a6784200e1a3a9f8d1bbe7a4bb27f68b5abc0d53141d5aca832404b70e6df5"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-reviewed-check.log",
+      "sha256": "f68af7935d077b84afae36c7e5183fd412f3fa0154cc76f793dce239521afe82"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-reviewed-desktop.log",
+      "sha256": "88e031033e51c3c1392abecd378a675ab05a653493564460f33ad71baaf075c2"
+    },
+    {
+      "path": "/private/tmp/pr497-snapshot-browser-reviewed.log",
+      "sha256": "77b928ae850f8e2f0f93bcda1943b9a7fd65b52d6a3b2ba5fa9f1b011dfa8b84"
     }
   ],
   "integrated_main": "2bb2aedb82fb001c3f12645074b44981ff74a528",
-  "integrated_frontend_check": "passed"
+  "integrated_frontend_check": "passed",
+  "review_baseline": {
+    "head": "78b2424f28f26cb9ebc53c998844b521161c2fba",
+    "passed": 9,
+    "failed": 4
+  },
+  "review_fixes": [
+    "independent global plugin snapshot publication",
+    "no second-stage stale plugin error publication",
+    "runtime and initialization return values recheck reset lifecycle"
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/93"
 }
