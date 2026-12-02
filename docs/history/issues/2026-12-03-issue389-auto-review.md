@@ -8,7 +8,7 @@
 
 只有完整正常结束的明确 `allow` 才能放行原动作。`block`、缺少明确结束标志的 EOF、截断、供应商错误、无效 JSON、未知字段、工具调用、超长响应或 30 秒超时均不自动执行。完整动作、目标和上下文超出 256 KiB 或所选模型上下文预算时直接阻止，不先截短再批准。审查输出最多 1024 token，并遵守已配置的更小输出限制。
 
-目前通过的是合成 Provider、真实服务端 Transport、生命周期回归与三种本地 HTTP/SSE 适配器对照；**真实 Cursor 的 Auto-review 开关、Hook、人工审批卡片及真实模型判断质量仍未验收。尚未合入或发布此实现，v1.2.41 不包含该功能。**
+目前通过的是合成 Provider、真实服务端 Transport、生命周期回归与三种本地 HTTP/SSE 适配器对照；**真实 Cursor 的 Auto-review 开关、Hook、人工审批卡片及真实模型判断质量仍未验收。已通过 [PR #103](https://github.com/haohaomin/cursor-byok/pull/103) 合入主线（`b4076482`），最终分支、PR 和主线 CI 均通过；v1.2.42 已公开发布并完成资产、签名与更新清单核验。v1.2.41 不包含该功能。**
 
 ## 执行路径
 
@@ -64,3 +64,12 @@ server/
 插件模型保留原生审批的 Transport 用例已通过。
 
 这些测试没有执行客户端命令、联网抓取测试 URL、访问真实 MCP 服务或使用任何账号。测试不证明模型的真实分类效果、原生 UI、端到端人工审批或应用内升级已经完成；Issue #389 保持待验收。
+
+## 合入与发布跟踪
+
+- 修复提交 `8a31ee7bb1529c71e1f7da8a65bf9681b14f5e0a` 的[分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46973755035)及 [PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/46973765150) 全部成功。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46976059229) 首次运行全部成功；Linux `--all-targets` 为 847 passed / 0 failed / 40 ignored，本地含文档测试的 849 项为另一统计范围，不累加。
+- 自动审阅针对 `359f4a4`；该意见已复现、修复并通过回归，线程已标记解决。最终 head 没有新增自动复审结论。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/46979129204) 已准备 v1.2.42，版本提交为 `d960ed7ff03d9c10960a2f1461fa5c764806d239`，首次运行六项作业全部成功，20 项资产大小/SHA-256、7 份 Minisign 签名和三个更新清单已实际下载核验，中文发布说明已回读。未安装下载包。
+
+[发布记录](../releases.md#v1242) · [发布证据](../releases/2026-12-03-v1.2.42-evidence.json)

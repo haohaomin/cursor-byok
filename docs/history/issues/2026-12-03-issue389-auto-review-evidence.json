@@ -146,5 +146,47 @@
       "failed": 0,
       "fixed_log": "/private/tmp/pr103-delivery-queued-fixed.log"
     }
+  },
+  "delivery": {
+    "pr": 103,
+    "head": "8a31ee7bb1529c71e1f7da8a65bf9681b14f5e0a",
+    "merge_commit": "b4076482c77860e7268396f4a0bf024161c968e3",
+    "branch_ci": {
+      "run": 46973755035,
+      "conclusion": "success"
+    },
+    "pr_ci": {
+      "run": 46973765150,
+      "conclusion": "success"
+    },
+    "main_ci": {
+      "run": 46976059229,
+      "conclusion": "success",
+      "attempt": 1,
+      "linux_all_targets": {
+        "groups": 50,
+        "passed": 847,
+        "failed": 0,
+        "ignored": 40
+      },
+      "log": "/private/tmp/pr103-main-ci.log"
+    },
+    "review": "Original-head automated finding reproduced, fixed and tested; thread marked resolved. No final-head automated re-review claimed.",
+    "release": {
+      "version": "1.2.42",
+      "commit": "d960ed7ff03d9c10960a2f1461fa5c764806d239",
+      "run": 46979129204,
+      "status": "published_and_verified",
+      "attempt": 1,
+      "assets": 20,
+      "signatures": 7,
+      "manifests": 3,
+      "evidence": "../releases/2026-12-03-v1.2.42-evidence.json",
+      "installed": false
+    },
+    "documentation_links": {
+      "checked": 1011,
+      "broken": 0
+    }
   }
 }

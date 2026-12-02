@@ -125,7 +125,7 @@
 | ☐ | [#175](https://github.com/leookun/cursor-byok/issues/175) StreamableHttp Mcp 工具在ssh 远程服务器上不工作 | B | 待现版复测 | 需 Remote SSH 实测 Streamable HTTP MCP 的请求出口与代理透传。 |
 | ☐ | [#480](https://github.com/leookun/cursor-byok/issues/480) BYOK 会话无法使用 GenerateImage；同一条 Agent 对话里「生图 + 写代码」需要混合路由 | C | 需求待评估 | 核对 GenerateImage 的服务端 executor 边界；混合路由涉及官方服务，先明确支持范围。 |
 | ☐ | [#476](https://github.com/leookun/cursor-byok/issues/476) 各位大佬， 能不能支持 remote-control 中使用 api | C | 需求待评估 | 需补 remote-control 的使用入口和失败阶段，再评估 API 接入。 |
-| ☐ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 独立实现已本地验证，待合入及原生验收 | 原补丁不采用；当前分支新增完整动作审查、严格裁决、取消和人工审批重试，15 项 Transport、8 项生命周期/原始 HTTP 流及 849 项工作区回归通过，尚未合入或发布。[实现与边界](history/issues/2026-12-03-issue389-auto-review.md)。 |
+| ◐ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 独立实现已随 v1.2.42 发布，原生验收待完成 | 原补丁不采用；当前分支新增完整动作审查、严格裁决、取消和人工审批重试，15 项 Transport、8 项生命周期/原始 HTTP 流及 849 项工作区回归通过；PR #103 已合入，最终分支/PR/主线 CI 全部成功，v1.2.42 已发布并完成资产/签名/清单核验。[实现与边界](history/issues/2026-12-03-issue389-auto-review.md)。 |
 | ☐ | [#122](https://github.com/leookun/cursor-byok/issues/122) 支持同时生成多张图片 | C | 需求待评估 | 先明确 GenerateImage 的执行能力及多图返回协议，与 #480 归组。 |
 | ☐ | [#121](https://github.com/leookun/cursor-byok/issues/121) 能否支持和cursor本身的模型共存 | C | 需求待评估 | 核对当前官方/自定义模型共存能力，进一步区分 Multi-model review 的 #478。 |
 | ☐ | [#104](https://github.com/leookun/cursor-byok/issues/104) cursor3的Multi Root的Set up workspace能支持吗 | C | 需求待评估 | 明确 Multi Root workspace 设置与代理文件访问的边界。 |

@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-02；v1.2.35 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-03；最新 v1.2.42 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.42 新增明确开启 Auto-review 时的独立工具审查，严格检查完整输入、正常响应结束、取消和人工审批重试；原上游 PR #512 不原样采用。实现支持配置的 OpenAI Chat、OpenAI Responses 和 Anthropic 模型，插件模型保持原生审批；审查会增加模型请求和费用。849 项本地回归及最终跨平台 CI 通过，20 项资产、7 份签名和三个更新清单已核验。真实 Cursor、Hook、人工审批和真实模型判断仍待验收，[实现与边界](history/issues/2026-12-03-issue389-auto-review.md)。近期 v1.2.36–41 的取消写盘保护、账号刷新、重置卡日期和持久化账号选择见[发布记录](history/releases.md#v1241)。
 
 源码与安装包分别标记。近期 v1.2.18–v1.2.35 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理、结构标签空白变体处理、账号模型目录同步、插件连接复用和 Codex OAuth 轮询边界；具体内容与资产核验见 [发布记录](history/releases.md#v1235)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
 
