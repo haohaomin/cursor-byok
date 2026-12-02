@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-03",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/491",
+    "head": "c6373fcc30a6153610878247fb8fefb2b2efffc8",
+    "base": "9a8fde279c701b47dae97b7a18ebe92fa0119013",
+    "state": "OPEN",
+    "reviews": [],
+    "checks": [],
+    "original_tests_executed": false,
+    "author": "sunrisegm"
+  },
+  "adoption": "Independent implementation on current management router and SQLite settings; original patch not applied",
+  "fork_base": "6aeed47b685ce7a35d7d2ea78bf09aa4f396bba7",
+  "branch": "codex/app-control-api",
+  "baseline": [
+    {
+      "test": "disabled_application_api_preserves_desktop_access",
+      "observed": 404,
+      "expected": 403,
+      "result": "failed before implementation"
+    },
+    {
+      "test": "management_routes_require_an_actual_loopback_listener",
+      "observed": 502,
+      "expected": 403,
+      "listener": "0.0.0.0:3000",
+      "path": "/byok/app/v1",
+      "result": "failed before implementation"
+    }
+  ],
+  "validation": {
+    "workspace": {
+      "groups": 53,
+      "passed": 858,
+      "failed": 0,
+      "ignored": 40,
+      "new_app_api_tests": 9,
+      "log_sha256": "e063fb49ffd8cdaecee0b3c538cec7e2a2739c466fb8dc7712a750c48cc0cb91"
+    },
+    "clippy": "workspace/all-targets -D warnings passed",
+    "format": "passed",
+    "frontend": {
+      "state_tests_passed": 23,
+      "typecheck": "passed",
+      "production_build": "passed",
+      "locales": [
+        "zh-CN",
+        "en-US",
+        "pt-BR",
+        "ru-RU"
+      ]
+    },
+    "browser": {
+      "environment": "Chromium, real React page with demo/mock HTTP; no native shell or real accounts",
+      "main_assertions": 12,
+      "loading_assertions": 3,
+      "layout_assertions": 7,
+      "minimum_viewport": [
+        820,
+        558
+      ],
+      "locales": [
+        "zh-CN",
+        "en-US"
+      ],
+      "status": "passed",
+      "address": "actual window origin remains unchanged when pending port settings change",
+      "observer_regression": {
+        "baseline_main": "6aeed47b685ce7a35d7d2ea78bf09aa4f396bba7",
+        "baseline_errors": 2,
+        "candidate_before_fix_errors": 2,
+        "fix": "defer virtual row resize measurement to the next frame; cancel pending frame on cleanup",
+        "after_fix_errors": 0
+      }
+    },
+    "desktop_build": {
+      "result": "passed",
+      "mode": "debug, no bundle; not launched or installed",
+      "cargo_config": "profile.dev.package.sqlx-macros.strip=\"none\""
+    },
+    "relative_doc_links": 1032
+  },
+  "previous_delivery_followup": {
+    "docs_commit": "6aeed47b685ce7a35d7d2ea78bf09aa4f396bba7",
+    "main_ci": {
+      "run": 46982906716,
+      "result": "success, four jobs"
+    },
+    "release": {
+      "run": 46985122571,
+      "prepare": "success",
+      "publish": "skipped documentation-only"
+    }
+  },
+  "limits": [
+    "No original upstream tests run",
+    "No native Tauri window or native clipboard acceptance",
+    "No real Agent, provider account, OAuth or paid-model test",
+    "No formal Cursor or production data changes",
+    "No 20-minute issue155 test",
+    "App API key is not isolation from other local processes or the existing internal desktop API"
+  ],
+  "delivery": {
+    "commit": null,
+    "pull_request": null,
+    "merge": null,
+    "release": null,
+    "status": "Local validation complete; remote CI, merge and release pending"
+  }
+}

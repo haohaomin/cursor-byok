@@ -1,4 +1,6 @@
 import type {
+  AppApiSettings,
+  AppApiSettingsInput,
   CallDetail,
   CompactionSettings,
   CursorHarnessStatus,
@@ -96,6 +98,7 @@ let pricing: TokenPricingSettings = {
   cache_read_per_million: 0.5,
   cache_write_per_million: 6.25,
 };
+let appApiSettings: AppApiSettings = { enabled: false, auth_required: false, auth_method: "bearer", has_api_key: false };
 let externalApiSettings: ExternalApiSettings = { enabled: false, api_key: "" };
 let proxySettings: ProxySettings = {
   mode: "default",
@@ -176,6 +179,14 @@ export function installDemoApi() {
     if (path === "/settings/pricing") {
       pricing = body as TokenPricingSettings;
       return json(pricing);
+    }
+    if (path === "/settings/app-api" && method === "GET") return json(appApiSettings);
+    if (path === "/settings/app-api" && method === "PUT") {
+      const next = body as AppApiSettingsInput;
+      const hasKey = next.api_key === undefined ? appApiSettings.has_api_key : next.api_key.length > 0;
+      if (next.enabled && next.auth_required && !hasKey) return json({ message: "App API authentication requires a key" }, 400);
+      appApiSettings = { enabled: next.enabled, auth_required: next.auth_required, auth_method: next.auth_method, has_api_key: hasKey };
+      return json(appApiSettings);
     }
     if (path === "/settings/external-api" && method === "GET") return json(externalApiSettings);
     if (path === "/settings/external-api") {

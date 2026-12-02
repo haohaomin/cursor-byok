@@ -120,6 +120,22 @@ export interface PortSettings {
   service_port: number;
 }
 
+export type AppApiAuthMethod = "bearer" | "x_api_key";
+
+export interface AppApiSettings {
+  enabled: boolean;
+  auth_required: boolean;
+  auth_method: AppApiAuthMethod;
+  has_api_key: boolean;
+}
+
+export interface AppApiSettingsInput {
+  enabled: boolean;
+  auth_required: boolean;
+  auth_method: AppApiAuthMethod;
+  api_key?: string;
+}
+
 export interface ExternalApiSettings {
   enabled: boolean;
   api_key: string;
@@ -586,6 +602,8 @@ export const api = {
   setObservability: (detailed: boolean) => request<{ detailed: boolean }>("/settings/observability", { method: "PUT", body: JSON.stringify({ detailed }) }),
   ports: () => request<PortSettings>("/settings/ports"),
   setPorts: (settings: PortSettings) => request<PortSettings>("/settings/ports", { method: "PUT", body: JSON.stringify(settings) }),
+  appApiSettings: () => request<AppApiSettings>("/settings/app-api"),
+  setAppApiSettings: (settings: AppApiSettingsInput) => request<AppApiSettings>("/settings/app-api", { method: "PUT", body: JSON.stringify(settings) }),
   externalApiSettings: () => request<ExternalApiSettings>("/settings/external-api"),
   setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiSettings>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),

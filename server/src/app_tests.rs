@@ -34,6 +34,10 @@ async fn management_routes_require_an_actual_loopback_listener() {
             "/__byok-api__/api/settings/compaction",
             "/__byok-api__/api/desktop/open-external-url",
             "/__byok-api__/assets/index.js",
+            "/byok/app/v1",
+            "/byok/app/v1/",
+            "/byok/app/v1/models",
+            "/byok/app/v1/settings/app-api",
         ];
         for path in management_paths {
             control = control.route(path, any(|| async { StatusCode::NO_CONTENT }));

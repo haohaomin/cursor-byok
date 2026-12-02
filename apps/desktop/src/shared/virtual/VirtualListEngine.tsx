@@ -107,13 +107,21 @@ function VirtualRow(props: VirtualRowProps) {
     if (!node) return
 
     measure(index, node)
+    let frame: number | null = null
     const resizeObserver = new ResizeObserver(() => {
-      measure(index, node)
+      // Measurement updates the ancestor spacer. Defer that layout write until
+      // the next frame so it cannot retrigger an ancestor observer in this delivery.
+      if (frame !== null) return
+      frame = requestAnimationFrame(() => {
+        frame = null
+        measure(index, node)
+      })
     })
     resizeObserver.observe(node)
 
     return () => {
       resizeObserver.disconnect()
+      if (frame !== null) cancelAnimationFrame(frame)
       measure(index, null)
     }
   }, [index, measure])
