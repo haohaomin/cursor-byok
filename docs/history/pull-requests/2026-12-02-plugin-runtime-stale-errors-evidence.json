@@ -9,7 +9,7 @@
     "observed": "late runtime errors published after successful plugin reset"
   },
   "fixed_store_tests": {
-    "passed": 19,
+    "passed": 23,
     "failed": 0
   },
   "frontend_check": "passed: real state module tests, both TypeScript checks, production build",
@@ -29,6 +29,29 @@
     {
       "path": "/private/tmp/pr497-runtime-errors-desktop.log",
       "sha256": "463c01f581d2f62c404334ab2fbd0e196138136e15bfb97d08974f1d57aa7520"
+    },
+    {
+      "path": "/private/tmp/pr497-runtime-errors-review-baseline.log",
+      "sha256": "0e7146f3d3e189be04e9d2bd809e82d12a622f4d8d82388806fc72576ac1d2e1"
+    },
+    {
+      "path": "/private/tmp/pr497-runtime-errors-reviewed-check.log",
+      "sha256": "55928df4f69ae865f697103d6fde6f632985252caf60b9654075d560a760200a"
+    },
+    {
+      "path": "/private/tmp/pr497-runtime-errors-reviewed-desktop.log",
+      "sha256": "2daa838c3d816f314655ab5b1ce870431388b0000d7c23013ffa9033a677adf8"
     }
-  ]
+  ],
+  "review_baseline": {
+    "head": "bd47153c57a4923fd12235a3be3356483f58bf29",
+    "passed": 21,
+    "failed": 2,
+    "observed": [
+      "late global runtime error after reset",
+      "current runtime failure discards unrelated successful model data"
+    ]
+  },
+  "review_fix": "isolate global runtime rejection by both refresh and plugin lifecycle revisions; keep unrelated errors and successful data",
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/95"
 }
