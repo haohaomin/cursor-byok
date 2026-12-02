@@ -67,5 +67,40 @@
   "review_corrections": [
     "reset holds all existing data locks after closing the operation gate",
     "cancelled cleanup test verifies the old value was deleted"
-  ]
+  ],
+  "final_head": "16e6ada5d773237c04fa8730d2a6312b19f21074",
+  "merge_commit": "2bb2aedb82fb001c3f12645074b44981ff74a528",
+  "ci": {
+    "branch": {
+      "id": 46842050933,
+      "conclusion": "success"
+    },
+    "pull_request": {
+      "id": 46842058902,
+      "conclusion": "success",
+      "note": "First macOS attempt did not acquire a runner; rerun succeeded. At merge time the same head branch macOS was already green."
+    },
+    "main": {
+      "id": 46849978437,
+      "source": "e65feb733919ba7988804439c9fa71fd9efa586c",
+      "status": "rerunning macOS only after hosted runner capacity failure; Linux, Windows, frontend succeeded",
+      "workspace_tests": {
+        "suites": 49,
+        "passed": 812,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 82,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr91-pr93-main-linux-raw.log",
+        "sha256": "ad304d88cc543ba9a35babca44f609e56f7268012e8db9ebc61b70dd8baf934e"
+      },
+      "macos_first_attempt": "not acquired by hosted Runner; macOS arm64 capacity constraints"
+    }
+  }
 }

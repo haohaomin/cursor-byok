@@ -81,5 +81,40 @@
       "path": "/private/tmp/pr497-timing-desktop-recheck.log",
       "sha256": "2e5669f4d69c21bd5e0d8ede09e135a1629796f29fc9ab52ce5e98ee9d4daf10"
     }
-  ]
+  ],
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/91",
+  "final_head": "fd4e1e6039e2a782c50a2310db418c1aeade3376",
+  "merge_commit": "daa5edf71ce09178eb9178b95d2ffcc6849ec0b7",
+  "ci": {
+    "branch": {
+      "id": 46838914050,
+      "conclusion": "success"
+    },
+    "pull_request": {
+      "id": 46838988142,
+      "conclusion": "success"
+    },
+    "main": {
+      "id": 46849978437,
+      "source": "e65feb733919ba7988804439c9fa71fd9efa586c",
+      "status": "rerunning macOS only after hosted runner capacity failure; Linux, Windows, frontend succeeded",
+      "workspace_tests": {
+        "suites": 49,
+        "passed": 812,
+        "failed": 0,
+        "ignored": 33
+      },
+      "separate_deno_plugin_group": {
+        "passed": 82,
+        "failed": 0,
+        "ignored": 0,
+        "overlaps_workspace_tests": true
+      },
+      "linux_log": {
+        "path": "/private/tmp/pr91-pr93-main-linux-raw.log",
+        "sha256": "ad304d88cc543ba9a35babca44f609e56f7268012e8db9ebc61b70dd8baf934e"
+      },
+      "macos_first_attempt": "not acquired by hosted Runner; macOS arm64 capacity constraints"
+    }
+  }
 }

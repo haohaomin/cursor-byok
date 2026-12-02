@@ -1,8 +1,8 @@
 # 工作状态
 
-更新：2026-12-02；v1.2.35 已发布并完成下载、签名和更新清单核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
+更新：2026-12-02；最新已核验版本为 v1.2.36。PR #91–#93 已合入，统一主线 CI 等待 macOS 运行器；v1.2.37 尚未发布核验。历史测试与环境状态保留原核对日期。逐项调查见 [Issue 清单](issues.md)，原始测试见 [历史资料](history/README.md)。
 
-**2026-12-02 上游 PR #497 续修：**确认同次模型调用已固定资源 ID，修正首版审查中的错误待办；另已复现并修复取消请求过早释放插件写盘锁的问题，四项存储、77 项宿主插件、26 项 Codex 回归及 Clippy 通过，PR #90 已合入，最终分支/PR/主线 CI 全部通过。显式当前账号与自动切换策略仍未实现；额度重置及冷却时间链路已另行本地修复，78 项插件回归、桌面构建和中英文浏览器检查通过，见 [时间续修](history/pull-requests/2026-12-02-pr497-quota-times.md)。[记录](history/pull-requests/2026-12-02-pr497-current-audit.md)。
+**2026-12-02 上游 PR #497 续修：**写盘取消保护已由 PR #90 合入并随 v1.2.36 发布核验；额度重置/冷却时间（#91）、清理取消/路径/整体重置边界（#92）、插件快照顺序（#93）已合入，最终分支与 PR CI 全部通过。读取取消补修 [#94](https://github.com/haohaomin/cursor-byok/pull/94) 的 85 项插件测试与 Clippy 通过；重置后旧运行时错误 [#95](https://github.com/haohaomin/cursor-byok/pull/95) 的 19 项前端状态测试和桌面构建通过，两项仍待最终 CI/合并。持久化当前账号、默认关闭的自动切换、管理页打开刷新和重置卡最近到期时间仍未完成。[当前采用表](history/pull-requests/2026-12-02-pr497-current-audit.md)。
 
 **2026-12-02 上游 PR #466 额度窗口：**当前 API 2 已独立实现 5 小时/每周额度，并修复手动刷新与令牌轮换提前解除推理冷却。七项窗口基线和一项令牌轮换基线失败均已修复；53 项 Google、75 项宿主插件测试及 Clippy 通过，真实账号和桌面 UI 未验收。[PR #89](https://github.com/haohaomin/cursor-byok/pull/89) 已合入（`c8891e0`），审查补齐部分窗口、禁用状态和登录/导入取消；最终分支/PR/主线跨平台 CI 通过，v1.2.35 已发布，20 项资产、7 份签名和 3 个更新清单核验通过。[记录](history/pull-requests/2026-12-02-pr466-quota-buckets.md)。
 
@@ -56,7 +56,7 @@
 
 **2026-11-13 进展：**#150/#417 的逐模型 Token 定价已通过 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39) 合入 `main`（合并提交 `e53e97e`）；原 #35 是合入已先落地的 #34 分支，未直接进入主线，已由 #39 在当前主线基线上重新集成。设置页按 `model_hash` 保存输入、输出、缓存读取和缓存写入单价；首页总计与按模型明细按覆盖价计算，未配置覆盖时使用全局价格。当前主线联合回归为 293 个服务端单测通过、0 失败、14 忽略，桌面检查、Clippy 和生产构建通过。插件模型暂使用全局价格，真实供应商和发布版本仍待验收，见 [定价验证记录](history/issues/2026-11-13-issue150-model-pricing.md)。
 
-**当前结论：**截至 2026-12-02，近期维护 PR #70–#89 均已合入 main，本 fork 开放 PR 为 0；最新已核验公开版本为 v1.2.35，已包含 OAuth 轮询修复、Shell 审批协议回归、Agent Store 挂载上下文、Hook 附加上下文交付和 Google 额度窗口/冷却保护。PR #378 的代码采用范围已收尾，真实 Cursor/供应商验收仍保留。#483 已复现凭据失败路径，不能原样采用，尚未实现 CodeBuddy 接入。真实 OAuth、Semble 批准/拒绝、DeepSeek 账号、完整 Agent Store/跨代理路由和 Cursor 原生 Agent UI 仍待完成。此前已发布功能见 [维护状态](maintenance-status.md)。
+**当前结论：**截至 2026-12-02，近期 PR #90–#93 已合入 main，开放 PR 为 #94 和 #95；最新已完成资产、签名及更新清单核验的版本为 v1.2.36。#91–#93 等待统一主线 CI 和自动发布；分支/PR 检查通过不等于安装包已发布。PR #378 的代码采用范围已收尾，真实 Cursor/供应商仍待验收；#497 保持部分完成，#155 保持“完成一半”且不测 20 分钟任务。
 
 **2026-11-13 进展：**上游 PR #433 已按当前 Rust/Tauri 架构选择性重实现：非 Tab 的 Cursor host 请求进入本地路由，CONNECT 隧道保持原始 authority；硬编码云端 400/404 短路和 `custom-protocol` feature 未采用。定向代理测试、Clippy、桌面检查和工作区回归通过，真实代理网络与 Cursor UI 待验，见[验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md)。**
 
@@ -89,6 +89,8 @@
 **2026-11-27 HTTP 大请求限制：**经 PR #63 合入并随 v1.2.11 发布；压缩前后各限 64 MiB，健康检查立即返回，Tab/文件上传保持流式传输。最终 645 项回归、Clippy、跨平台 CI、20 项资产/7 份签名/三个更新清单核验通过，真实 Cursor 超限 UI 待验；[验证记录](history/issues/2026-11-27-cursor-request-body-limit.md)。
 
 ## 1. 已发布的成果
+
+近期新增 v1.2.36 取消写盘保护、v1.2.35 Google 额度窗口、v1.2.34 Hook 上下文、v1.2.33 Agent Store 挂载上下文、v1.2.32 Shell 审批协议回归、v1.2.31 OAuth 轮询边界和 v1.2.30 插件连接复用；各版资产、签名与更新清单核验见 [发布记录](history/releases.md)。真实账号和客户端边界仍按各项记录保留。
 
 v1.2.15 修复子代理运行状态保存、旧检查点覆盖与结束补发（[发布核验](history/releases.md#v1215)）；v1.2.14 修复新类型子代理通知接收、去重与顺序（[发布核验](history/releases.md#v1214)）；v1.2.13 新增目标模式与续跑协议（[发布核验](history/releases.md#v1213)）；v1.2.12 新增自定义子代理角色传递与明确停用（[发布核验](history/releases.md#v1212)）；v1.2.11 新增 HTTP 请求体与解压大小限制（[发布核验](history/releases.md#v1211)）；v1.2.10 新增摘要输出上限及每批有限重试（[发布核验](history/releases.md#v1210)）；v1.2.9 新增自动压缩时限设置及本地管理接口边界（[发布核验](history/releases.md#v129)）；v1.2.8 新增二进制 BidiAppend 修复（[发布核验](history/releases.md#v128)）；v1.2.7 新增 DeepSeek 跨协议 reasoning 回放修复（[发布核验](history/releases.md#v127)）；v1.2.6 新增本地身份团队配置路由（[发布核验](history/releases.md#v126)）；v1.2.5 新增 Todo 完整列表与压缩恢复（[发布核验](history/releases.md#v125)）；v1.2.4 新增自动压缩修复（[发布核验](history/releases.md#v124)）；v1.2.3 新增 HTTP/2 代理修复（[发布核验](history/releases.md#v123)）；v1.2.1 已涵盖 v1.1.0 之后的模型备份、批量添加、逐模型定价、Windows 用户级 CA、上下文和终端修复，见 [发布与资产核验](history/releases.md#v121)。发布没有扩大真实账号、客户端审批等未完成场景的验收范围。
 
