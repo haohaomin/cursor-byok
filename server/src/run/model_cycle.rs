@@ -382,7 +382,10 @@ fn failure(
         RunFailure::Protocol(_) => true,
         RunFailure::Provider(message) if is_rejected_request(message) => false,
         RunFailure::Provider(_) => true,
-        RunFailure::ProviderRefusal(_) | RunFailure::Store(_) | RunFailure::Client(_) => false,
+        RunFailure::ProviderAccount(_)
+        | RunFailure::ProviderRefusal(_)
+        | RunFailure::Store(_)
+        | RunFailure::Client(_) => false,
     };
     Box::new(ModelCycleFailure {
         failure,

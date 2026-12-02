@@ -281,6 +281,7 @@ impl RunEngine {
                 history,
             };
             let mut retries = 0_u32;
+            let call_state = std::sync::Arc::new(crate::model::ModelCallState::default());
             let mut pending_insertions = Vec::new();
             let cycle = 'attempt: loop {
                 let call_id = if retries == 0 {
@@ -289,6 +290,7 @@ impl RunEngine {
                     format!("{}:{provider_call_index}:retry-{retries}", prepared.run_id)
                 };
                 let invocation = crate::model::ModelInvocation {
+                    call_state: call_state.clone(),
                     call_id,
                     run_id: prepared.run_id.to_string(),
                     conversation_id: prepared.conversation_id.to_string(),
@@ -963,6 +965,7 @@ fn failure_message(failure: &RunFailure) -> String {
     match failure {
         RunFailure::Protocol(message)
         | RunFailure::Provider(message)
+        | RunFailure::ProviderAccount(message)
         | RunFailure::ProviderRefusal(message)
         | RunFailure::Store(message)
         | RunFailure::Client(message) => message.clone(),

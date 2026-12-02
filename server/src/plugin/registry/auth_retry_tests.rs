@@ -165,6 +165,16 @@ pub(super) async fn model_stream(
     scenario: &str,
     cancellation: CancellationToken,
 ) -> ProviderStream {
+    model_stream_with_state(registry, scenario, cancellation, Default::default(), "call").await
+}
+
+pub(super) async fn model_stream_with_state(
+    registry: &PluginRegistry,
+    scenario: &str,
+    cancellation: CancellationToken,
+    call_state: Arc<crate::model::ModelCallState>,
+    call_id: &str,
+) -> ProviderStream {
     registry
         .inner
         .state
@@ -181,7 +191,7 @@ pub(super) async fn model_stream(
     let recorder = CallRecorder::start(
         registry.inner.store.clone(),
         NewLlmCall {
-            call_id: "call".into(),
+            call_id: call_id.into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),
             provider_call_index: 0,
@@ -203,7 +213,8 @@ pub(super) async fn model_stream(
     .unwrap();
     registry.stream_model(
         ModelInvocation {
-            call_id: "call".into(),
+            call_state,
+            call_id: call_id.into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),
             prompt_cache_enabled: true,
@@ -258,6 +269,62 @@ pub(super) async fn wait_for_exchange(
     })
     .await
     .expect("worker started the expected token exchange");
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn logical_retry_keeps_its_account_after_partial_output() {
+    let (_root, registry, entry, executable, _) = fixture().await;
+    registry
+        .inner
+        .state
+        .upsert_resources(
+            "dev.refresh",
+            "account",
+            vec![ResourceDraft {
+                key: "two".into(),
+                private_data: serde_json::json!({"token":"fresh-two"}),
+                state: None,
+            }],
+        )
+        .await
+        .unwrap();
+    registry
+        .set_resource_auto_switch("dev.refresh", "account", true)
+        .await
+        .unwrap();
+    let call_state = Arc::new(crate::model::ModelCallState::default());
+    let first = model_stream_with_state(
+        &registry,
+        "partial-resource-error",
+        CancellationToken::new(),
+        call_state.clone(),
+        "call",
+    )
+    .await
+    .collect::<Vec<_>>()
+    .await;
+    assert!(first
+        .iter()
+        .any(|event| matches!(event, Ok(ModelEvent::TextDelta(text)) if text == "partial-one")));
+    assert!(first.last().unwrap().is_err());
+    let second = model_stream_with_state(
+        &registry,
+        "partial-resource-error",
+        CancellationToken::new(),
+        call_state,
+        "call:retry-1",
+    )
+    .await
+    .collect::<Vec<_>>()
+    .await;
+    let observed = worker_observations(&registry, &entry, &executable).await;
+    stop_workers(&registry).await;
+    assert!(
+        second.last().unwrap().is_err(),
+        "a continuation cannot select another account after content: {second:?}"
+    );
+    assert_eq!(observed["invocations"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -324,7 +391,7 @@ async fn model_stream_stops_after_second_auth_failure_or_any_output() {
             .collect::<Vec<_>>()
             .await;
         assert!(
-            matches!(events.last(), Some(Err(Error::Provider(message))) if message == "synthetic 401")
+            matches!(events.last(), Some(Err(Error::ProviderAccount(message))) if message == "synthetic 401")
         );
         assert_eq!(
             events

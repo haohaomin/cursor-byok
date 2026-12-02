@@ -28,6 +28,72 @@ async fn fixture(states: Vec<Option<ResourceStateInput>>) -> (tempfile::TempDir,
 }
 
 #[tokio::test]
+async fn persisted_account_choice_is_used_and_survives_later_imports() {
+    let (root, registry) = fixture(vec![None, None]).await;
+    let records = registry
+        .inner
+        .state
+        .resources("dev.availability", "account")
+        .await
+        .unwrap();
+    PluginDataStore::for_test(root.path().join("data")).unwrap().update(
+        "dev.availability", "resource-selection-account",
+        &serde_json::json!({"resourceId": records[1].id, "autoSwitch": false, "revision": "choice-1"}),
+    ).await.unwrap();
+    registry
+        .inner
+        .state
+        .upsert_resources(
+            "dev.availability",
+            "account",
+            vec![ResourceDraft {
+                key: "later".into(),
+                private_data: serde_json::json!({}),
+                state: None,
+            }],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        registry
+            .select_resource("dev.availability", "account")
+            .await
+            .unwrap()
+            .id,
+        records[1].id
+    );
+    let reopened = PluginRegistry::for_test(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        root.path(),
+    )
+    .unwrap();
+    assert_eq!(
+        reopened
+            .select_resource("dev.availability", "account")
+            .await
+            .unwrap()
+            .id,
+        records[1].id
+    );
+}
+
+#[tokio::test]
+async fn default_manual_choice_does_not_silently_replace_an_unavailable_account() {
+    let (_root, registry) = fixture(vec![
+        Some(ResourceStateInput::Invalid { message: None }),
+        None,
+    ])
+    .await;
+    assert!(
+        registry
+            .select_resource("dev.availability", "account")
+            .await
+            .is_err(),
+        "manual mode must report the selected account's state instead of changing accounts"
+    );
+}
+
+#[tokio::test]
 async fn invalid_account_is_not_a_selection_fallback() {
     let (_root, registry) =
         fixture(vec![Some(ResourceStateInput::Invalid { message: None })]).await;
@@ -78,6 +144,10 @@ async fn selection_skips_invalid_and_future_cooling_but_accepts_expired_cooling(
         None,
     ])
     .await;
+    registry
+        .set_resource_auto_switch("dev.availability", "account", true)
+        .await
+        .unwrap();
     assert_eq!(
         registry
             .select_resource("dev.availability", "account")
@@ -91,6 +161,10 @@ async fn selection_skips_invalid_and_future_cooling_but_accepts_expired_cooling(
 #[tokio::test]
 async fn disabled_accounts_are_skipped_and_selection_reports_all_disabled() {
     let (_root, registry) = fixture(vec![None, None]).await;
+    registry
+        .set_resource_auto_switch("dev.availability", "account", true)
+        .await
+        .unwrap();
     let first = registry
         .select_resource("dev.availability", "account")
         .await
@@ -200,7 +274,8 @@ async fn disable_does_not_discard_rotation_or_allow_plugin_and_import_to_reenabl
             }
         )
         .await
-        .unwrap());
+        .unwrap()
+        .is_some());
     let rotated = registry
         .find_record("dev.availability", "account", &selected.id)
         .await

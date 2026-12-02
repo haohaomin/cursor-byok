@@ -140,6 +140,7 @@ async fn assert_openai_accepts(schema: Value, expected: Value, chat: bool) {
         Box::new(OpenAiResponsesProvider::new(client, config))
     };
     let invocation = ModelInvocation {
+        call_state: Default::default(),
         call_id: "schema-call".into(),
         run_id: "schema-run".into(),
         conversation_id: "schema-conversation".into(),

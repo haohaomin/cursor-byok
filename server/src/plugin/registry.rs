@@ -33,6 +33,7 @@ use crate::{
 };
 
 mod reset;
+mod selection;
 
 #[cfg(test)]
 mod availability_tests;
@@ -302,8 +303,7 @@ impl PluginRegistry {
         Ok(PluginInvocationPlan { model, request_url })
     }
 
-    /// 插件模型的统一 Provider 流:选首个可用资源,经 Worker 执行,
-    /// 事件与内置 Provider 走同一管道。未来的负载均衡在这里换资源重试。
+    /// Plugin streams bind an account across logical retries and switch only before output.
     pub fn stream_model(
         &self,
         invocation: ModelInvocation,
@@ -331,14 +331,8 @@ impl PluginRegistry {
                 .ok_or_else(|| Error::RunNotFound(format!("plugin model {model_id}")))?;
             let mut resource = match &provider.resource_type {
                 Some(resource_type) => {
-                    let record = registry.select_resource(&plugin_id, resource_type).await?;
-                    let prepared = tokio::select! {
-                        biased;
-                        _ = reset.cancelled() => Err(Error::Cancelled),
-                        _ = cancellation.cancelled() => Err(Error::Cancelled),
-                        prepared = registry.prepare_invocation_resource(&entry, &executable, resource_type, record, None) => prepared,
-                    }?;
-                    Some((resource_type.clone(), prepared))
+                    let record = registry.call_resource(&plugin_id, resource_type, &invocation.call_state).await?;
+                    Some((resource_type.clone(), record))
                 }
                 None => None,
             };
@@ -346,10 +340,35 @@ impl PluginRegistry {
             let worker = registry.worker(&entry, &executable).await;
             drop(operation);
             yield ModelEvent::Start { model_call_id: invocation.call_id.clone() };
-            for attempt in 0..2 {
+            let mut auth_attempt = 0;
+            let mut rejected = None;
+            loop {
                 if cancellation.is_cancelled() || reset.is_cancelled() { Err(Error::Cancelled)?; }
                 if let Some((kind, record)) = resource.as_mut() {
-                    *record = registry.available_record(&plugin_id, kind, &record.id).await?;
+                    let prepared = tokio::select! {
+                        biased;
+                        _ = reset.cancelled() => Err(Error::Cancelled),
+                        _ = cancellation.cancelled() => Err(Error::Cancelled),
+                        prepared = registry.prepare_invocation_resource(&entry, &executable, kind, record.clone(), rejected.take()) => prepared,
+                    };
+                    match prepared {
+                        Ok(prepared) => *record = prepared,
+                        Err(Error::ProviderAccount(message)) => {
+                            let current = registry.find_record(&plugin_id, kind, &record.id).await?;
+                            // Only an account actually marked unavailable by preparation may
+                            // trigger switching; a new import supersedes a late rejection.
+                            if !current.is_available(now_ms()) {
+                                if let Some(next) = registry.switch_call_resource(&plugin_id, kind, &invocation.call_state, &current).await? {
+                                    *record = next;
+                                    recorder.restart_for_resource_retry(&message).await?;
+                                    auth_attempt = 0;
+                                    continue;
+                                }
+                            }
+                            Err(Error::ProviderAccount(message))?;
+                        }
+                        Err(error) => Err(error)?,
+                    }
                 }
                 let params = serde_json::json!({
                     "providerId": provider_id,
@@ -373,26 +392,25 @@ impl PluginRegistry {
                     match item {
                         WorkerStreamItem::Event(event) => {
                             emitted = true;
+                            if let Some(binding) = invocation.call_state.resource.lock().as_mut() {
+                                binding.emitted = true;
+                            }
                             yield wire::model_event(&event)?;
                         }
                         WorkerStreamItem::Result(result) => {
                             let _operation = registry.begin_operation()?;
                             let value = result?;
                             let status = value.get("status").and_then(serde_json::Value::as_str).unwrap_or_default();
-                            if should_retry_auth(status, attempt, emitted) {
+                            let previously_emitted = invocation.call_state.resource.lock().as_ref().is_some_and(|binding| binding.emitted);
+                            if should_retry_auth(status, auth_attempt, emitted || previously_emitted) {
                                 if let Some((kind, record)) = resource.as_ref() {
                                     if find_resource(&entry, kind)?.can_prepare {
-                                        let prepared = tokio::select! {
-                                            biased;
-                                            _ = reset.cancelled() => Err(Error::Cancelled),
-                                            _ = cancellation.cancelled() => Err(Error::Cancelled),
-                                            prepared = registry.prepare_invocation_resource(&entry, &executable, kind, record.clone(), Some(record.clone())) => prepared,
-                                        }?;
-                                        resource = Some((kind.clone(), prepared));
+                                        rejected = Some(record.clone());
                                         recorder.restart_for_auth_retry(
                                             value.get("message").and_then(serde_json::Value::as_str)
                                                 .unwrap_or("plugin authentication failed"),
                                         ).await?;
+                                        auth_attempt += 1;
                                         retry = true;
                                         break;
                                     }
@@ -400,15 +418,37 @@ impl PluginRegistry {
                             }
                             let patch = value.get("patch").filter(|patch| !patch.is_null())
                                 .map(|patch| serde_json::from_value::<ResourcePatch>(patch.clone())).transpose()?;
+                            let mut patch_current = true;
                             if let (Some(patch), Some((kind, record))) = (patch, resource.as_ref()) {
                                 let lock = registry.preparation_lock(&plugin_id, kind, &record.id).await;
                                 let _guard = lock.lock().await;
                                 registry.persist_pending_preparation(&plugin_id, kind, &record.id).await?;
-                                registry.inner.state.apply_patch_if_current(&plugin_id, kind, record, patch).await?;
+                                let patched = registry.inner.state.apply_patch_if_current(&plugin_id, kind, record, patch).await?;
+                                patch_current = patched.is_some();
+                                if let Some(patched) = patched {
+                                    // Compare the exact snapshot saved by this request. Reloading
+                                    // here could adopt credentials from a concurrent import.
+                                    resource = Some((kind.clone(), patched));
+                                }
+                            }
+                            if patch_current && matches!(status, "auth-error" | "resource-error") {
+                                if let Some((kind, record)) = resource.as_ref() {
+                                    if let Some(next) = registry.switch_call_resource(&plugin_id, kind, &invocation.call_state, record).await? {
+                                        resource = Some((kind.clone(), next));
+                                        recorder.restart_for_resource_retry(value.get("message").and_then(serde_json::Value::as_str).unwrap_or("plugin account unavailable")).await?;
+                                        auth_attempt = 0;
+                                        retry = true;
+                                        break;
+                                    }
+                                }
                             }
                             match status {
                                 "completed" => return,
-                                "auth-error" | "resource-error" | "request-error" => {
+                                "auth-error" | "resource-error" => {
+                                    let message = value.get("message").and_then(serde_json::Value::as_str).unwrap_or("plugin account unavailable");
+                                    Err(Error::ProviderAccount(message.to_owned()))?;
+                                }
+                                "request-error" => {
                                     let message = value.get("message").and_then(serde_json::Value::as_str).unwrap_or("plugin provider call failed");
                                     Err(Error::Provider(message.to_owned()))?;
                                 }
@@ -419,7 +459,6 @@ impl PluginRegistry {
                 }
                 if !retry { Err(Error::Provider(format!("plugin '{plugin_id}' worker stopped mid-stream")))?; }
             }
-            Err(Error::Provider("plugin authentication retry exhausted".into()))?;
         })
     }
 
@@ -1196,6 +1235,18 @@ impl PluginRegistry {
                 actions: definition.actions.clone(),
                 can_refresh: definition.can_refresh,
                 can_remove: definition.can_remove,
+                selection: if entry.definition.providers.iter().any(|provider| {
+                    provider.resource_type.as_ref() == Some(&definition.resource_type)
+                }) {
+                    self.inner
+                        .state
+                        .selection_snapshot(plugin_id, &definition.resource_type)
+                        .await
+                        .ok()
+                        .map(|snapshot| snapshot.public())
+                } else {
+                    None
+                },
                 resources: views,
             });
         }
@@ -1329,11 +1380,19 @@ impl PluginRegistry {
         let plugin_id = &entry.manifest.id;
         let resource = match &provider.resource_type {
             Some(resource_type) => {
-                let record = self.select_resource(plugin_id, resource_type).await?;
+                let selected = self
+                    .inner
+                    .state
+                    .choose_resource(plugin_id, resource_type)
+                    .await?;
+                let record = selected
+                    .record
+                    .clone()
+                    .expect("a selected resource is present");
                 let record = self
                     .prepare_invocation_resource(entry, executable, resource_type, record, None)
                     .await?;
-                Some(record.snapshot(resource_type))
+                Some((resource_type, selected, record))
             }
             None => None,
         };
@@ -1342,7 +1401,7 @@ impl PluginRegistry {
             .await
             .invoke(
                 "models.list",
-                serde_json::json!({ "providerId": provider.id, "resource": resource }),
+                serde_json::json!({ "providerId": provider.id, "resource": resource.as_ref().map(|(kind, _, record)| record.snapshot(kind)) }),
                 self.cancellation(),
             )
             .await?;
@@ -1363,33 +1422,45 @@ impl PluginRegistry {
                 provider.id
             )));
         }
-        self.inner
-            .state
-            .replace_models(plugin_id, &provider.id, &models)
-            .await?;
+        if let Some((kind, selected, record)) = &resource {
+            if !self
+                .inner
+                .state
+                .replace_models_if_selected(
+                    plugin_id,
+                    &provider.id,
+                    &models,
+                    kind,
+                    selected,
+                    record,
+                )
+                .await?
+            {
+                return Err(Error::Provider("account selection or credentials changed during model discovery; retry the sync".into()));
+            }
+        } else {
+            self.inner
+                .state
+                .replace_models(plugin_id, &provider.id, &models)
+                .await?;
+        }
         Ok(models.len())
     }
 
-    /// 按创建顺序选择已启用且可用的资源;冷却到期后可再次选择。
+    /// Use the stored account choice; only explicit automatic mode may replace it.
+    #[cfg(test)]
     async fn select_resource(
         &self,
         plugin_id: &str,
         resource_type: &str,
     ) -> Result<ResourceRecord> {
-        let records = self.inner.state.resources(plugin_id, resource_type).await?;
-        if records.is_empty() {
-            return Err(Error::Provider(format!(
-                "plugin '{plugin_id}' has no '{resource_type}' resource; add one first"
-            )));
-        }
-        let now = now_ms();
-        records
-            .iter()
-            .find(|record| record.is_available(now))
-            .cloned()
-            .ok_or_else(|| Error::Provider(format!(
-                "plugin '{plugin_id}' has no available '{resource_type}' resource; enable a ready account, refresh its status, or wait for cooldown"
-            )))
+        Ok(self
+            .inner
+            .state
+            .choose_resource(plugin_id, resource_type)
+            .await?
+            .record
+            .expect("a selected resource is present"))
     }
 
     async fn available_record(
@@ -1621,7 +1692,7 @@ impl PluginRegistry {
                     _ => None,
                 }
                 .unwrap_or_else(|| "plugin account is not ready".into());
-                return Err(Error::Provider(message));
+                return Err(Error::ProviderAccount(message));
             }
             Ok(prepared)
         })
@@ -1750,6 +1821,8 @@ fn should_retry_auth(status: &str, attempt: usize, emitted: bool) -> bool {
     status == "auth-error" && attempt == 0 && !emitted
 }
 
+#[cfg(test)]
+mod account_selection_tests;
 #[cfg(test)]
 mod auth_retry_tests;
 #[cfg(test)]

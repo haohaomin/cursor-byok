@@ -72,6 +72,7 @@ struct Inner {
     detailed: bool,
     attempt: Mutex<AttemptState>,
     next_generation: AtomicU64,
+    next_retry: AtomicU64,
     finished: AtomicBool,
 }
 
@@ -120,6 +121,7 @@ impl CallRecorder {
                 detailed: call.detailed,
                 attempt: Mutex::new(AttemptState::new(call.call_id.clone())),
                 next_generation: AtomicU64::new(0),
+                next_retry: AtomicU64::new(0),
                 finished: AtomicBool::new(false),
             }),
         })
@@ -141,9 +143,22 @@ impl CallRecorder {
 
     /// Keep the rejected request and the single authentication retry separate.
     pub(crate) async fn restart_for_auth_retry(&self, message: &str) -> Result<()> {
+        self.restart_for_retry(message, "auth-retry").await
+    }
+
+    pub(crate) async fn restart_for_resource_retry(&self, message: &str) -> Result<()> {
+        self.restart_for_retry(message, "resource-retry").await
+    }
+
+    async fn restart_for_retry(&self, message: &str, kind: &str) -> Result<()> {
         self.failed(&crate::Error::Provider(message.into())).await?;
         let mut call = self.inner.base_call.clone();
-        call.call_id = format!("{}:auth-retry", call.call_id);
+        let retry = self.inner.next_retry.fetch_add(1, Ordering::Relaxed) + 1;
+        call.call_id = if retry == 1 {
+            format!("{}:{kind}", call.call_id)
+        } else {
+            format!("{}:{kind}-{retry}", call.call_id)
+        };
         let mut attempt = self.inner.attempt.lock().await;
         self.inner.store.start_llm_call(&call).await?;
         *attempt = AttemptState::new(call.call_id);
@@ -377,9 +392,10 @@ fn finish_reason(reason: FinishReason) -> &'static str {
 
 fn error_kind(error: &crate::Error) -> &'static str {
     match error {
-        crate::Error::Provider(_) | crate::Error::ProviderRefusal(_) | crate::Error::Http(_) => {
-            "provider"
-        }
+        crate::Error::Provider(_)
+        | crate::Error::ProviderAccount(_)
+        | crate::Error::ProviderRefusal(_)
+        | crate::Error::Http(_) => "provider",
         crate::Error::Cancelled => "cancelled",
         crate::Error::Database(_) | crate::Error::Store(_) => "store",
         _ => "internal",

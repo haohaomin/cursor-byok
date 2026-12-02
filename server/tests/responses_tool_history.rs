@@ -110,6 +110,7 @@ async fn cycle_model(
     model: &str,
 ) -> ModelCycleResult {
     let invocation = ModelInvocation {
+        call_state: Default::default(),
         call_id: "model-call".into(),
         run_id: "run".into(),
         conversation_id: "issue102".into(),

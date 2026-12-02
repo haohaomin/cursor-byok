@@ -7,7 +7,7 @@ use std::{
 };
 
 use cursor_server::{
-    model::{ModelInvocation, ModelRequest},
+    model::{ModelCallState, ModelInvocation, ModelRequest},
     provider::{ModelEvent, Provider, ProviderStream},
     Error,
 };
@@ -28,6 +28,7 @@ enum FakeResponse {
 pub struct FakeProvider {
     responses: Arc<Mutex<VecDeque<FakeResponse>>>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
+    call_states: Arc<Mutex<Vec<Arc<ModelCallState>>>>,
 }
 
 impl FakeProvider {
@@ -69,6 +70,9 @@ impl FakeProvider {
             });
         ready
     }
+    pub fn call_states(&self) -> Vec<Arc<ModelCallState>> {
+        self.call_states.lock().unwrap().clone()
+    }
     pub fn requests(&self) -> Vec<ModelRequest> {
         self.requests.lock().unwrap().clone()
     }
@@ -80,6 +84,7 @@ impl Provider for FakeProvider {
         invocation: ModelInvocation,
         _cancellation: CancellationToken,
     ) -> ProviderStream {
+        self.call_states.lock().unwrap().push(invocation.call_state);
         self.requests.lock().unwrap().push(invocation.request);
         let events = self
             .responses

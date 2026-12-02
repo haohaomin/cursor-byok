@@ -200,6 +200,34 @@ pub struct ResourceEnabledInput {
     enabled: bool,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResourceSelectionInput {
+    resource_id: String,
+}
+
+pub async fn set_resource_selection(
+    State(service): State<ControlService>,
+    Path((plugin, kind)): Path<(String, String)>,
+    Json(input): Json<ResourceSelectionInput>,
+) -> Result<StatusCode> {
+    service
+        .plugin_set_resource_selection(&plugin, &kind, &input.resource_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn set_resource_auto_switch(
+    State(service): State<ControlService>,
+    Path((plugin, kind)): Path<(String, String)>,
+    Json(input): Json<ResourceEnabledInput>,
+) -> Result<StatusCode> {
+    service
+        .plugin_set_resource_auto_switch(&plugin, &kind, input.enabled)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn set_resource_enabled(
     State(service): State<ControlService>,
     Path((plugin_id, resource_type, resource_id)): Path<(String, String, String)>,

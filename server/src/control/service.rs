@@ -281,6 +281,26 @@ impl ControlService {
             .await
     }
 
+    pub async fn plugin_set_resource_selection(
+        &self,
+        plugin: &str,
+        kind: &str,
+        id: &str,
+    ) -> Result<()> {
+        self.plugins.set_resource_selection(plugin, kind, id).await
+    }
+
+    pub async fn plugin_set_resource_auto_switch(
+        &self,
+        plugin: &str,
+        kind: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        self.plugins
+            .set_resource_auto_switch(plugin, kind, enabled)
+            .await
+    }
+
     pub async fn plugin_refresh_resource(
         &self,
         plugin_id: &str,
@@ -447,6 +467,7 @@ impl ControlService {
         }
         let call_id = format!("model-test-{}", uuid::Uuid::new_v4());
         let invocation = ModelInvocation {
+            call_state: Default::default(),
             call_id: call_id.clone(),
             run_id: call_id.clone(),
             conversation_id: call_id.clone(),
