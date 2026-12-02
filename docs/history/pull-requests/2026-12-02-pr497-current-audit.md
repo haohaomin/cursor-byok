@@ -16,7 +16,7 @@
 | 默认关闭自动切换；启用时只在首个内容之前切换到可用账号 | 未实现；须同时验证外层重试、部分输出和工具事件，不能只改下拉框 |
 | 额度重置时间和冷却截止时间 | PR #91 已合入并随 v1.2.37 发布；合成浏览器通过，真实账号待验 |
 | 并发插件快照与全局刷新 | PR #93/#95 已合入并随 v1.2.37 发布，23 项状态回归通过 |
-| 打开管理页刷新、最近重置卡到期时间 | 未实现；到期卡消费与结果确认 PR #96 的 40 项 Codex 回归通过，尚未合入 |
+| 打开管理页刷新、最近重置卡到期时间 | 打开刷新已完成本地实现，见 [浏览器验证](2026-12-02-pr497-manager-refresh.md)；最近到期展示未实现。消费校验 PR #96 已合入，新包待主线 CI |
 | 取消请求后保护文件 IO 与重置等待 | 写盘 #90 已随 v1.2.36 发布；清理/ID/重置屏障 #92 和读取 #94 已随 v1.2.37 发布 |
 
 ## 当前边界与数据流
@@ -72,4 +72,4 @@ apps/desktop/src/features/plugins/
 
 ## 后续合并进度
 
-#91–#95 已合入并随 v1.2.37 发布，最终主线跨平台 CI 通过，资产核验进行中。到期卡与消费结果保护 [PR #96](https://github.com/haohaomin/cursor-byok/pull/96) 仍待最终 CI/合并。[额度时间](2026-12-02-pr497-quota-times.md)、[清理/重置](2026-12-02-plugin-clear-cancellation.md)、[快照](2026-12-02-pr497-snapshot-ordering.md)、[读取](2026-12-02-plugin-read-cancellation.md)、[迟到错误](2026-12-02-plugin-runtime-stale-errors.md)、[消费校验](2026-12-02-pr497-reset-card-expiry.md) 分别记录验证边界。
+#91–#95 已合入并随 v1.2.37 发布，最终主线跨平台 CI 通过，全部资产、签名和更新清单核验通过。到期卡与消费结果保护 [PR #96](https://github.com/haohaomin/cursor-byok/pull/96) 已合入 main（`6dc41d59`），新包待主线 macOS 重排通过。[额度时间](2026-12-02-pr497-quota-times.md)、[清理/重置](2026-12-02-plugin-clear-cancellation.md)、[快照](2026-12-02-pr497-snapshot-ordering.md)、[读取](2026-12-02-plugin-read-cancellation.md)、[迟到错误](2026-12-02-plugin-runtime-stale-errors.md)、[消费校验](2026-12-02-pr497-reset-card-expiry.md) 分别记录验证边界。

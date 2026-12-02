@@ -31,3 +31,7 @@ HTTP Date 只是响应生成时的观测值，不能消除传输延迟、缓存�
 - 没有使用真实账号、消费真实卡片或修改正式安装。最近到期时间展示、账号偏好和自动切换仍待处理。
 
 [PR #96](https://github.com/haohaomin/cursor-byok/pull/96) · [结构化证据](2026-12-02-pr497-reset-card-expiry-evidence.json)。最终 CI、合并和发布状态以该证据后续记录为准。
+
+## 合并进度
+
+最终提交 `37115348` 的分支和 PR 跨平台 CI 全部通过；Linux 工作区 49 个 suite、815 passed / 0 failed / 33 ignored，另行执行的 Deno 宿主插件组 85 项通过（与工作区有重叠，不累加）。PR #96 已合入 main（`6dc41d59`）。主线 CI `46911017406` 的 Linux、Windows 和前端通过，macOS 因 hosted runner 容量不足、始终未分配运行器而取消，已单独重排；新安装包尚未发布。

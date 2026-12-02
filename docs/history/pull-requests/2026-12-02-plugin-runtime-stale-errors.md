@@ -30,4 +30,4 @@ apps/desktop/tests/plugin-snapshots.test.mjs # 旧错误隔离、当前错误保
 
 ## 合并与发布
 
-PR #95 已合入 main，最终 head `fc7e9cbdccfff145a8e55f32638ee4abe8d776b5`，合并提交 `0cf2c392919ec6aa339062ce8a6cf5e1057eb53b`。最终分支 CI `46853161511` 通过；PR CI macOS 因容量不足未取得运行器，其他检查通过；同 head 分支 macOS 已通过。最终主线 `46891858523` 跨平台全部通过，已随 v1.2.37 发布，资产下载核验进行中。
+PR #95 已合入 main，最终 head `fc7e9cbdccfff145a8e55f32638ee4abe8d776b5`，合并提交 `0cf2c392919ec6aa339062ce8a6cf5e1057eb53b`。最终分支 CI `46853161511` 通过；PR CI macOS 因容量不足未取得运行器，其他检查通过；同 head 分支 macOS 已通过。最终主线 `46891858523` 跨平台全部通过，已随 v1.2.37 发布，20 项资产、7 份签名和 3 个更新清单核验通过。

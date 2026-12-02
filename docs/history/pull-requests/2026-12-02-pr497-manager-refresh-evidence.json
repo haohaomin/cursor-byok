@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-02",
+  "baseline": "6dc41d59b482fbdd475debb37cef42818ed081d5",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/497",
+  "source_head": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+  "adoption": "independent API 2 implementation of manager-open refresh and active/visible local snapshot polling",
+  "baseline_observation": {
+    "remote_refresh_requests": 0,
+    "displayed_percent": 11,
+    "accounts": 3
+  },
+  "browser": {
+    "scenario_groups": 9,
+    "passed": true,
+    "fixture": "apps/desktop/tests/browser/plugin-manager-fixture.ts",
+    "runner": "Playwright CLI with real React UI and synthetic HTTP responses",
+    "visibility": "synthetic visibilitychange; actual native backgrounding not claimed",
+    "english": {
+      "locale": "en-US",
+      "viewport_width": 1000,
+      "viewport_height": 720,
+      "horizontal_overflow": false
+    }
+  },
+  "frontend_check": {
+    "status": "passed",
+    "store_tests_passed": 23
+  },
+  "desktop_debug_no_bundle": "passed using existing sqlx-macros strip=none override for local toolchain",
+  "real_oauth_accounts": false,
+  "native_desktop_visibility_acceptance": false,
+  "production_install_modified": false,
+  "logs": [
+    {
+      "path": "/private/tmp/pr497-manager-baseline.log",
+      "sha256": "faf56252ba641a0145f79188303b82298a9995233795a8457e6fc0414332f46a"
+    },
+    {
+      "path": "/private/tmp/pr497-manager-browser-final.log",
+      "sha256": "c16370ee6996332f58d229eedc8bc82a8ea1dcee532b753a622b5436bbed2404"
+    },
+    {
+      "path": "/private/tmp/pr497-manager-check-final.log",
+      "sha256": "9cd3e3e677af0ffc38cdd516d6228afd3618fc8ee514c19ad1acdc2de224f131"
+    },
+    {
+      "path": "/private/tmp/pr497-manager-desktop-final.log",
+      "sha256": "79196eb35c6bcc5b7b972a40bb3bd27bd95d1f819cedc53dea3f7fd984df8632"
+    },
+    {
+      "path": "/private/tmp/pr497-manager-english.log",
+      "sha256": "e28ec932c528c2c417e049915a0f9c9988650c35f84c6a065c6cd9f0bd77b10f"
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "/private/tmp/pr497-manager-en.png",
+      "sha256": "da4933f7241106d165d0c53bb51f6a03c38b3fa4e206ec37429869963e42d592"
+    }
+  ]
+}
