@@ -967,3 +967,15 @@
 - 未安装下载包，未执行原生 Tauri 窗口、剪贴板/目录选择或真实 Agent/模型验收。应用 API 密钥不构成本机进程之间的隔离。上游 #496 模型分组仅有初审，不包含在此版本。
 
 [应用 API 使用说明](../app-api.md) · [实现与验证边界](pull-requests/2026-12-03-pr491-app-api.md) · [结构化发布证据](releases/2026-12-03-v1.2.43-evidence.json)
+
+
+<a id="v1244"></a>
+
+## v1.2.44：GitHub Copilot 内置插件
+
+- [Release v1.2.44](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.44) 已公开，核验时为普通 Latest，`draft=false`、`prerelease=false`；来源提交 `0c579db9`、发布提交 `4ee5edec`，五个版本文件及原 updater 公钥均已核对；自动发布运行 [47039108292](https://github.com/haohaomin/cursor-byok/actions/runs/47039108292) 全部成功。
+- 交付 [PR #105](https://github.com/haohaomin/cursor-byok/pull/105)，合并提交 `0c579db928b83c893f379f5451ee218cc8dbab7f`：按当前 API 2 独立接入 GitHub Copilot 内置插件，包含设备码授权、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 `model_max_prompt_tokens_exceeded` 到现有自动压缩识别。
+- 主线 CI [47037592765](https://github.com/haohaomin/cursor-byok/actions/runs/47037592765) 四项检查全部成功；24 项 Deno、无源码内置插件加载、18 项压缩回归和完整 Cargo workspace 回归通过。
+- 20 项发布资产、7 份 Minisign 签名和 `latest.json`、`portable-latest.json`、`update.json` 三个更新清单已实际下载核验；结构化证据见 [2026-12-03-v1.2.44-evidence.json](releases/2026-12-03-v1.2.44-evidence.json)。
+- 中文发布说明已更新并回读；公开时间为 2026-12-03 05:10:13 UTC。
+- 未使用真实 GitHub/Copilot 账号、付费模型或真实 Cursor UI/安装包验收；插件 README 已说明 VS Code Copilot OAuth Client ID 和请求头的非官方使用风险。

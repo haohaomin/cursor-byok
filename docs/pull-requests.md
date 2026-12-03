@@ -6,7 +6,7 @@
 
 ## 2026-12-03 上游 PR #510：GitHub Copilot 内置插件
 
-固定 head `2d882ea88e8e` 已按当前 API 2 独立移植 Copilot 设备码 OAuth、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 `model_max_prompt_tokens_exceeded` 到现有自动压缩识别。原补丁不直接应用，旧压缩上下文已由当前主线覆盖。24 项 Deno、内置插件发布式加载和 18 项压缩回归通过；真实 GitHub/Copilot 账号、Cursor UI、付费模型和安装包尚未验收，尚未发布版本。[实现与证据](history/pull-requests/2026-12-03-pr510-copilot.md) · [结构化证据](history/pull-requests/2026-12-03-pr510-copilot-evidence.json)。
+固定 head `2d882ea88e8e` 已按当前 API 2 独立移植 Copilot 设备码 OAuth、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 `model_max_prompt_tokens_exceeded` 到现有自动压缩识别。原补丁不直接应用，旧压缩上下文已由当前主线覆盖。24 项 Deno、内置插件发布式加载和 18 项压缩回归通过；本 fork [PR #105](https://github.com/haohaomin/cursor-byok/pull/105) 已合入，主线 CI 和自动发布均成功，v1.2.44 的 20 项资产、7 份签名及三个更新清单已核验。真实 GitHub/Copilot 账号、Cursor UI、付费模型和安装包交互仍未验收。[实现与证据](history/pull-requests/2026-12-03-pr510-copilot.md) · [结构化证据](history/pull-requests/2026-12-03-pr510-copilot-evidence.json) · [发布证据](history/releases/2026-12-03-v1.2.44-evidence.json)。
 
 ## 2026-12-03 上游 PR #491：本机 Agent 管理接口
 

@@ -71,7 +71,36 @@
     "没有真实 GitHub/Copilot OAuth 账号",
     "没有真实模型或付费请求",
     "没有真实 Cursor UI、安装包和 GitHub Enterprise Server 验收",
-    "非官方 VS Code Copilot OAuth Client ID 及请求头存在服务条款和账号风险",
-    "尚未发布版本，等待分支/PR CI 与合入"
-  ]
+    "非官方 VS Code Copilot OAuth Client ID 及请求头存在服务条款和账号风险"
+  ],
+  "delivery": {
+    "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/105",
+    "commit": "614e393943ae6543670544b273166621922f6833",
+    "merge_commit": "0c579db928b83c893f379f5451ee218cc8dbab7f",
+    "main_ci": {
+      "run": 47037592765,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47037592765",
+      "status": "success"
+    },
+    "release": {
+      "tag": "v1.2.44",
+      "run": 47039108292,
+      "url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.44",
+      "published": true,
+      "assets_verified": 20,
+      "signatures_verified": 7,
+      "manifests_verified": 3,
+      "evidence": "docs/history/releases/2026-12-03-v1.2.44-evidence.json",
+      "release_commit": "4ee5edecc095c87378fe6a385d7a70e1985da714",
+      "latest_verified": true,
+      "release_notes_readback_verified": true
+    },
+    "pr_ci": {
+      "head": "614e393943ae6543670544b273166621922f6833",
+      "branch_run": 47035785449,
+      "pr_run": 47035892192,
+      "status": "success",
+      "sourcery_review": "skipped"
+    }
+  }
 }
