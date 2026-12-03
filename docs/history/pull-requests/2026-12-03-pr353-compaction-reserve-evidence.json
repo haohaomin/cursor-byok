@@ -6,7 +6,7 @@
   "fork_base": "bdfed57ab3cce831060e465a430d44253b459dd5",
   "branch": "codex/compaction-reserve",
   "adoption": "independent implementation; original patch not applied",
-  "delivery": "unmerged; unpublished",
+  "delivery": "merged and released in v1.2.46; assets, signatures and manifests verified",
   "baseline": {
     "target": "current fork before production edits",
     "failed": 2,
@@ -161,6 +161,92 @@
     {
       "path": ".task/pr353-compaction-reserve/desktop-build.log",
       "sha256": "0522efd84c7b3ec7482a7f3529919feced480a832a5204aa50ffe5abb12ec8cc"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/ci-summary.json",
+      "sha256": "327b69aabaaec6c59ab91aaa776ff6e21ce26ea8879ed13325f310a0354345e0"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/main-ci-final.json",
+      "sha256": "18b05ec9f38dfe33660f2f289c262249f528e3c76838f56fd17cb0d035d5eec9"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/main-ci.log",
+      "sha256": "4bc71eed890a68f1d9c0dcb6ab5f12b11aa0fc18b468746d510114dcc6a966ee"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/pr-ci.log",
+      "sha256": "67135f6c446b27fa4312e65bbf937b65fb96695f1d21b193215bf65952cb3e52"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/pr-comments.json",
+      "sha256": "85970672e82c92e75bef34391a557f34ed90db473f1bc0c1344d6d8ad955679f"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/release-final.json",
+      "sha256": "96a5d50e8926e431be979b02b4c92e268972cbb26c4b2801a733c17f09adee9e"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/release-verification.log",
+      "sha256": "a06ad0e96e7e41e2697e7e22f95854acc6d0fc2ad05b2e70a8513d8a012ba352"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/published-release.json",
+      "sha256": "b41b641bb6bcb6546903c1733b02539e51a149ff262f9ab30509fabf95f45cea"
     }
-  ]
+  ],
+  "implementation_commit": "f86320b9ea9eee619deedf70291adc69ce3502fd",
+  "pull_request": "https://github.com/haohaomin/cursor-byok/pull/107",
+  "merge_commit": "ae3ac60ada138e4b794b33c335f1a33be097003d",
+  "ci": {
+    "commit": "f86320b9ea9eee619deedf70291adc69ce3502fd",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/107",
+    "pr_ci": {
+      "run": 47118927476,
+      "conclusion": "success",
+      "linux_workspace": {
+        "suites": 52,
+        "passed": 902,
+        "failed": 0,
+        "ignored": 43
+      }
+    },
+    "push_ci": {
+      "run": 47118824862,
+      "linux_windows_frontend": "success",
+      "macos": "cancelled without runner or steps after 15 minutes"
+    },
+    "codex_review": {
+      "commit": "f86320b9ea9eee619deedf70291adc69ce3502fd",
+      "completed": true,
+      "findings": false
+    },
+    "merge_commit": "ae3ac60ada138e4b794b33c335f1a33be097003d",
+    "main_ci": 47129071257,
+    "main_conclusion": "success"
+  },
+  "release_sources": {
+    "tag": "v1.2.46",
+    "release_commit": "74f684d165da04fef20097e4607db1dd45fe6241",
+    "source_commit": "ae3ac60ada138e4b794b33c335f1a33be097003d",
+    "source_contained_in_release": true,
+    "tag_contained_in_main": true,
+    "changes_since_tested_source": [
+      "Cargo.lock",
+      "apps/desktop/package.json",
+      "apps/desktop/package-lock.json",
+      "apps/desktop/src-tauri/Cargo.toml",
+      "apps/desktop/src-tauri/tauri.conf.json"
+    ],
+    "version_files": {
+      "Cargo.lock": "1.2.46",
+      "apps/desktop/package.json": "1.2.46",
+      "apps/desktop/package-lock.json": "1.2.46",
+      "apps/desktop/src-tauri/Cargo.toml": "1.2.46",
+      "apps/desktop/src-tauri/tauri.conf.json": "1.2.46"
+    }
+  },
+  "release_run": 47131722422,
+  "release_evidence": "../releases/2026-12-03-v1.2.46-evidence.json",
+  "release_verified": true
 }

@@ -39,7 +39,7 @@ Authorization: Bearer YOUR_APP_API_KEY
 
 完整路由见 [管理接口实现](../server/src/control/mod.rs)。该入口不包含桌面专用 IPC 或窗口操作。自定义插件安装仍须通过原生目录选择取得安装授权，应用 API 密钥不能替代该授权。
 
-模型组开发分支新增 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。该功能尚未随 v1.2.44 发布，行为与统计口径见 [模型组说明](model-groups.md)。
+v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。行为与统计口径见 [模型组说明](model-groups.md)。
 
 ## 自动压缩预留空间
 

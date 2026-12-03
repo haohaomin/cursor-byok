@@ -2,7 +2,7 @@
 
 日期：2026-12-03。来源：[上游 PR #353](https://github.com/leookun/cursor-byok/pull/353)，固定 head `1583059aa177dcf1ce15e674c0b8791bb288afd3`，base `df053c372079ef251c2668864c4d8c8836844fec`。读取时 OPEN、非草稿、11 个文件，无评论、review 或检查结果。当前 fork 基线为 `bdfed57ab3cce831060e465a430d44253b459dd5`，实现分支 `codex/compaction-reserve`。
 
-**不原样采用；按当前架构独立实现配置目标。** 当前修改尚未合入或发布。原 PR 默认 100k 固定预留，在窗口不大于预留值时会直接跳过预检；还使用 Start-only、单轮单次压缩路径。此前 [静态边界复核](2026-11-29-pr353-current-review.md) 仍是源码算术分析，不是执行原补丁的 Rust 集成验收。
+**不原样采用；按当前架构独立实现配置目标。** 已由 [fork PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 合入，已随 [v1.2.46](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.46) 发布并完成资产核验。原 PR 默认 100k 固定预留，在窗口不大于预留值时会直接跳过预检；还使用 Start-only、单轮单次压缩路径。此前 [静态边界复核](2026-11-29-pr353-current-review.md) 仍是源码算术分析，不是执行原补丁的 Rust 集成验收。
 
 ## 实现与生效边界
 
@@ -43,3 +43,12 @@ UI 留空即自动；下一轮任务生效，保存失败保留草稿。中文�
 ## 验收范围
 
 服务端集成使用真实 Transport、Run、checkpoint 和临时 SQLite，模型由 FakeProvider 返回受控响应；没有真实供应商或原生 Cursor/Tauri 交互验收。没有登录真实账号、收费调用、修改正式 Cursor 或运行 #155 的 20 分钟任务。
+
+## CI、合入与发布
+
+实现提交 `f86320b9ea9eee619deedf70291adc69ce3502fd`；[PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 合并提交 `ae3ac60ada138e4b794b33c335f1a33be097003d`。
+
+- 最终 [PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47118927476) 四项通过，Linux 工作区 52 组、902 passed / 0 failed / 43 ignored；插件专项 Linux/macOS 各 104、Windows 103 通过，计数与工作区重叠。Codex 同提交审查完成，无发现；Sourcery 配额跳过。
+- [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47118824862) Linux、Windows、前端通过，重复 macOS 作业未取得运行器、无执行步骤，15 分钟后取消；同提交 PR macOS 检查完整通过。
+- [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47129071257) 四项全部通过。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47131722422) 已生成 v1.2.46，提交 `74f684d165da04fef20097e4607db1dd45fe6241`；五个版本文件一致，发布提交只比已测试合并提交更新这五个文件。四平台与最终发布均成功；20 项资产哈希、7 份 Minisign 签名和三个更新清单已实际下载核验。v1.2.46 为正常 Latest，非草稿、非预发布，中文说明已回读；没有安装或启动发布包。[发布证据](../releases/2026-12-03-v1.2.46-evidence.json)。

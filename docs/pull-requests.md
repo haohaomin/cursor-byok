@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-03 上游 PR #353：自动压缩预留设置
+
+保留 10% 自动默认值，新增精确固定预留和清空恢复；每个新 Run 固定设置，保留实际输出预算，超限时明确报错并保留历史。独立实现由 [PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 合入，904 项本地工作区回归、浏览器十组、最终 PR/主线 CI 通过；v1.2.46 已发布并完成资产、签名和更新清单核验。真实 Cursor/供应商仍待验收。[实现与证据](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。
+
 ## 2026-12-03 上游 PR #510：GitHub Copilot 内置插件
 
 固定 head `2d882ea88e8e` 已按当前 API 2 独立移植 Copilot 设备码 OAuth、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 `model_max_prompt_tokens_exceeded` 到现有自动压缩识别。原补丁不直接应用，旧压缩上下文已由当前主线覆盖。24 项 Deno、内置插件发布式加载和 18 项压缩回归通过；本 fork [PR #105](https://github.com/haohaomin/cursor-byok/pull/105) 已合入，主线 CI 和自动发布均成功，v1.2.44 的 20 项资产、7 份签名及三个更新清单已核验。真实 GitHub/Copilot 账号、Cursor UI、付费模型和安装包交互仍未验收。[实现与证据](history/pull-requests/2026-12-03-pr510-copilot.md) · [结构化证据](history/pull-requests/2026-12-03-pr510-copilot-evidence.json) · [发布证据](history/releases/2026-12-03-v1.2.44-evidence.json)。
@@ -305,7 +309,7 @@
 | [#375](https://github.com/leookun/cursor-byok/pull/375) | ResumeAction 上下文与继续执行 | C | 5；+295/-18 | 未见 | 冲突 3 | 2026-11-29 复核：已选择性重实现并通过本 fork PR #20 合入，v1.2.0 起包含；现有 compile/恢复回归仍在。无需重复移植，剩余真实 Cursor/供应商验收；[记录](history/pull-requests/2026-11-06-pr375-resume-progress.md)。 |
 | [#364](https://github.com/leookun/cursor-byok/pull/364) | 工具调用 ID 上限 64→256 | C（选择性重实现） | 1 个生产文件；新增 4 项回归 | 本 fork 本地全目标通过；[PR #19](https://github.com/haohaomin/cursor-byok/pull/19) CI 全平台通过 | 冲突 1 | 不采用全局 256；保留 provider 的 64 字节边界，长 ID 用完整 SHA-256 十六进制值稳定映射，避免截断碰撞。实现与测试见[记录](history/pull-requests/2026-11-06-pr364-tool-call-id.md)。 |
 | [#354](https://github.com/leookun/cursor-byok/pull/354) | 重复自动压缩与工具输出截断 | C | 6；+505/-77 | 未见 | 冲突 5 | 2026-11-29 复核：重复压缩、唯一事件 ID 及两次 4 MiB Read 回归已覆盖，本轮 760 项工作区通过。保留完成边界的按工具限制，不重复采用投影截断；完整原始结果存储未采用，真实 UI 未验收。[复核记录](history/pull-requests/2026-11-29-pr354-current-review.md)。 |
-| [#353](https://github.com/leookun/cursor-byok/pull/353) | 压缩保留空间可配置 | C | 11；+433/-64 | 未见 | 冲突 10 | 2026-12-03 已按当前架构独立实现固定预留、自动值恢复、每 Run 固定预算及窗口错误保护；22 项定向、904 项工作区回归、浏览器 10 组、Clippy、前端与桌面构建通过，交付验证进行中。默认仍为 10% 加有效输出预算，原补丁不采用；真实 Cursor/供应商待验。[实现与验证](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。 |
+| [#353](https://github.com/leookun/cursor-byok/pull/353) | 压缩保留空间可配置 | C | 11；+433/-64 | 未见 | 冲突 10 | 2026-12-03 已按当前架构独立实现固定预留、自动值恢复、每 Run 固定预算及窗口错误保护；22 项定向、904 项工作区回归、浏览器 10 组、Clippy、前端与桌面构建通过，[PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 已合入，最终 PR/主线 CI、v1.2.46 发布与全部资产核验通过。默认仍为 10% 加有效输出预算，原补丁不采用；真实 Cursor/供应商待验。[实现与验证](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。 |
 | [#350](https://github.com/leookun/cursor-byok/pull/350) | ✅ 已选择性实现：自定义上下文窗口优先 | C | 7；+69/-38（上游）；本 fork 9 个文件 | 上游未见；本地 255 单元测试及集成测试✓，桌面检查✓；个人 fork PR #16 CI 全✓ | 已提交个人 fork [PR #16](https://github.com/haohaomin/cursor-byok/pull/16) | 已按当前 `cursor/services/model_catalog` 和 `ModelConfig` 路径重实现；配置上下文排在第一项并成为默认变体，真实上下文选择不会覆盖保存值。未导入旧 protobuf 字段和无关刷新改动。详见[验证记录](history/pull-requests/2026-11-06-pr350-context-priority.md)。 |
 | [#345](https://github.com/leookun/cursor-byok/pull/345) | 全局 Cursor 规则持久化和注入 | C（已选择性实现） | 7；+527/-8 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #22 已合入（`af8e1a0f`），v1.2.1 起包含；使用现有 KnowledgeService/请求上下文合并，已补相关规则查询入口。三项协议集成与两项合并单测通过，不重复移植旧存储/提示词实现；真实客户端待验收。[记录](history/pull-requests/2026-11-06-pr345-global-rules-relevance.md)。 |
 | [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布；手动/自动压缩每次读取 `prompts/compaction.md`，四项聚焦回归通过。无需重复移植；默认文件自动创建、桌面编辑页及真实 Cursor/供应商验收未完成。[记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |

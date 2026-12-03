@@ -992,3 +992,17 @@
 - [最终 PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101115778)、[分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101108633)、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47103420405) 与 [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47105532961) 全部通过。最终 PR Linux 工作区 892 passed / 0 failed / 43 ignored；插件专项 Linux/macOS 104、Windows 103，通过数有重叠。
 - [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.45) 为正常 Latest，draft=false、prerelease=false。实际下载 20 项资产，校验 GitHub SHA-256；沿用原 updater 公钥验证 7 份 Minisign 签名；三个更新清单的版本、仓库 URL、签名/校验和一致，中文发布说明已回读。[结构化证据](releases/2026-12-03-v1.2.45-evidence.json)。
 - 未安装这些资产；真实 Cursor、供应商账号和原生桌面交互未验收，不运行 #155 的 20 分钟任务。
+
+<a id="v1246"></a>
+
+## v1.2.46：可配置自动压缩预留空间
+
+日期：2026-12-03。按当前架构独立实现上游 PR #353 的配置目标，保留 10% 自动默认，支持固定 token 预留、清空恢复、每 Run 冻结和超限历史保护；补齐设置页、四种语言和最小窗口输入布局。
+
+- [PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 实现 `f86320b9`，合并 `ae3ac60ada138e4b794b33c335f1a33be097003d`；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47129071257) 全部通过。
+- 本地工作区 904 passed / 0 failed / 43 ignored；22 项定向和浏览器十组通过，Clippy、前端及 macOS debug/no-bundle 构建通过。PR Linux 工作区 902 passed / 43 ignored，平台/专项统计有重叠，不相加。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47131722422) 四平台及最终发布全部成功；发布提交 `74f684d165da04fef20097e4607db1dd45fe6241` 仅更新五个版本文件，包含已测试合并提交且位于 main。
+- [v1.2.46](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.46) 为正常 Latest，draft=false、prerelease=false。20 项资产哈希、7 份签名与 latest.json / portable-latest.json / update.json 实际下载核验通过，所有 URL 指向本 fork 对应版本；中文说明已回读。
+- 没有安装运行发布包、真实供应商/账号或原生 Cursor/Tauri 交互验收；#155 仍保持原有边界，不测 20 分钟。
+
+[实现记录](pull-requests/2026-12-03-pr353-compaction-reserve.md) · [发布证据](releases/2026-12-03-v1.2.46-evidence.json)。
