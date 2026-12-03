@@ -76,7 +76,7 @@
     "initial_commit": "65258e1613552c2b74b7d7e0116702ac4e850da8",
     "review_fix": "908 workspace tests, workspace/all-target Clippy, formatting and final branch/PR CI passed; original Sourcery finding resolved, final-head review succeeded.",
     "merged": true,
-    "released": false,
+    "released": true,
     "final_source_commit": "a1847be4eb82b294f4083e6fab00a3a46e60c318",
     "merge_commit": "5a5fa27f9f13221104b848fe82c783153f59c550",
     "merged_at": "2026-12-03T16:18:36Z",
@@ -100,13 +100,21 @@
       "conclusion": "success",
       "main_ci": 47159566255,
       "main_status": "success"
-    }
+    },
+    "version": "v1.2.47",
+    "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47",
+    "release_commit": "f487be477a1911cef8619ecc92fac83a95d79fac",
+    "release_workflow": "https://github.com/haohaomin/cursor-byok/actions/runs/47162222581",
+    "release_evidence": "../releases/2026-12-04-v1.2.47-evidence.json",
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3
   },
   "boundaries": [
     "Temporary SQLite and FakeProvider through actual Transport/Run/checkpoint paths; no real Cursor UI or supplier acceptance.",
     "No real account, paid model, installed Cursor modification, or Issue155 20-minute test."
   ],
-  "verified_at": "2026-12-03T16:05:52.399499+00:00",
+  "verified_at": "2026-12-03T17:46:47.882645+00:00",
   "format": "cargo fmt --all -- --check and git diff --check passed",
   "commands": {
     "cargo_prefix": "CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo --locked (with profile.dev.package.sqlx-macros.strip=\"none\")",

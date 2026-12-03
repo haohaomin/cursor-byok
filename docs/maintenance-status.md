@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-03；最新 v1.2.46 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.47 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.47 统一手动/自动压缩的自定义提示词来源与模型名替换，并在自动压缩读取错误时保存已接收的排队消息；CI 的 macOS 检查与 ARM 发布使用同一镜像。#108/#109 已合入，主线跨平台 CI、四平台发布及 20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商与安装包交互仍待验收。[使用说明](compaction-prompts.md) · [发布记录](history/releases.md#v1247)。
 
 v1.2.46 新增可选固定自动压缩预留空间；留空沿用上下文 10% 默认值，另保留模型输出额度。下一轮任务生效，设置或压缩结果超限时保留历史并明确报错。PR #107 已合入，最终 PR/主线 CI、20 项资产、7 份签名及三个更新清单通过；真实 Cursor/供应商和原生桌面交互仍待验收。[实现与边界](history/pull-requests/2026-12-03-pr353-compaction-reserve.md) · [发布记录](history/releases.md#v1246)。
 

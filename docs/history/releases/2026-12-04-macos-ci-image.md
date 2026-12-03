@@ -16,8 +16,8 @@ CI 原来使用会更新的 `macos-latest`；发布早已使用 `macos-15` 构�
 - 本地 24 项发布自动化测试、actionlint（CI 与 release 工作流）和 diff 检查通过。应用源码未变，本地未重复执行 Cargo 工作区。
 - [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47156747957) 和 [PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47156825708) 的前端、Linux、Windows、macOS 四项全部成功；Sourcery 最终 head 审查通过，没有行内发现。
 - 使用精确 head 条件正常 squash 合并，没有绕过检查或更改分支保护。
-- [新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47159566255) 已启动；发布与资产核验待完成。目前最新完整核验版本仍为 v1.2.46。
+- [新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47159566255) 和 [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47162222581) 全部成功；与 PR #108 一起随 [v1.2.47](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47) 交付。20 项资产、7 份签名和三个更新清单均已核验；[发布证据](2026-12-04-v1.2.47-evidence.json)。
 
-没有更改版本、标签、签名密钥、更新源、发布工作流或正式 Cursor 安装。原上游补丁与本 fork 的应用修复状态见 [PR #343 记录](../pull-requests/2026-12-03-pr343-compaction-runtime.md)。
+PR #109 本身没有更改版本、标签、签名密钥、更新源、发布工作流或正式 Cursor 安装。原上游补丁与本 fork 的应用修复状态见 [PR #343 记录](../pull-requests/2026-12-03-pr343-compaction-runtime.md)。
 
 [结构化证据](2026-12-04-macos-ci-image-evidence.json)。

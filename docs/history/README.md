@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · v1.2.47：压缩提示词一致性与错误恢复](releases.md#v1247)
 - [2026-12-04 · macOS CI 镜像与发布环境对齐](releases/2026-12-04-macos-ci-image.md)
 - [2026-12-04 · PR #210：当前重试能力与旧补丁对照](pull-requests/2026-12-04-pr210-current-review.md)
 - [2026-12-03 · PR #343：运行时压缩提示词来源与模型名](pull-requests/2026-12-03-pr343-compaction-runtime.md)

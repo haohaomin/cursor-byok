@@ -1006,3 +1006,18 @@
 - 没有安装运行发布包、真实供应商/账号或原生 Cursor/Tauri 交互验收；#155 仍保持原有边界，不测 20 分钟。
 
 [实现记录](pull-requests/2026-12-03-pr353-compaction-reserve.md) · [发布证据](releases/2026-12-03-v1.2.46-evidence.json)。
+
+
+<a id="v1247"></a>
+
+## v1.2.47：压缩提示词一致性与错误恢复
+
+日期：2026-12-04。
+
+- [PR #108](https://github.com/haohaomin/cursor-byok/pull/108) 补齐手动/自动压缩同源读取、模型名替换、文件重载及读取错误时的队列消息保存；审查缺口有失败基线，修复后本地 908 passed、0 failed、43 ignored，Clippy 和格式检查通过。真实 Cursor/供应商未验收。
+- [PR #109](https://github.com/haohaomin/cursor-byok/pull/109) 把 CI 的 macOS ARM 镜像固定为发布已使用的 macOS 15。原主线的 macOS 作业三次因容量问题取消，均未执行任何步骤；两组新分支/PR CI 与[新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47159566255) 全部通过，发布条件未削弱。[故障与验证](releases/2026-12-04-macos-ci-image.md)。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47162222581) 四平台及最终发布成功；来源 `71fb1a36d4b64296bd112c1e2b7b2dc27ecc07b4`，发布提交 `f487be477a1911cef8619ecc92fac83a95d79fac` 仅更新五个版本文件，包含 #108/#109 合并且位于 main。
+- [v1.2.47](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47) 为正常 Latest，draft=false、prerelease=false。20 项资产 SHA-256、7 份 Minisign 签名和 latest.json / portable-latest.json / update.json 三个清单实际下载核验通过；原公钥与更新源保持不变，中文发布说明已回读。
+- 没有安装或运行发布包，不将合成供应商、服务器回归及构建通过描述成真实客户端验收；#155 不测试 20 分钟任务。
+
+[使用说明](../compaction-prompts.md) · [修复记录](pull-requests/2026-12-03-pr343-compaction-runtime.md) · [结构化发布证据](releases/2026-12-04-v1.2.47-evidence.json)。

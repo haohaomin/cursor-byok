@@ -113,7 +113,13 @@
       }
     ]
   },
-  "release": null,
+  "release": {
+    "version": "v1.2.47",
+    "url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47",
+    "workflow": "https://github.com/haohaomin/cursor-byok/actions/runs/47162222581",
+    "conclusion": "success",
+    "evidence": "2026-12-04-v1.2.47-evidence.json"
+  },
   "boundaries": [
     "Pinning a runner image does not guarantee GitHub capacity.",
     "No application code, signing key, update URL, release workflow or installed Cursor was changed.",

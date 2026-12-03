@@ -6,7 +6,7 @@
 
 维护者在[第一条说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5412223796)和[最终范围说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5428693686)中明确收窄为：只读取 `~/.cursor-byok-v3/prompts/compaction.md`，存在且非空则覆盖提示词，缺失/空白则使用默认；不创建文件、不增加配置 UI、不混入全局规则。当前 head 的四文件补丁与此一致。旧正文仍保留更宽范围，不据此追加需求。
 
-基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。本 fork [PR #108](https://github.com/haohaomin/cursor-byok/pull/108) 已合入，合并提交 `5a5fa27f9f13221104b848fe82c783153f59c550`；审查补修已通过 908 项完整回归、Clippy 和最终分支/PR 跨平台 CI。主线 macOS-latest 连续三次未分配到运行器，另由 [PR #109](https://github.com/haohaomin/cursor-byok/pull/109) 对齐发布使用的 macOS 15 镜像；该 PR 的两组跨平台 CI 通过并已合入。新主线 CI 与自动发布仍在进行，尚未宣称新版本交付。
+基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。本 fork [PR #108](https://github.com/haohaomin/cursor-byok/pull/108) 已合入，合并提交 `5a5fa27f9f13221104b848fe82c783153f59c550`；审查补修已通过 908 项完整回归、Clippy 和最终分支/PR 跨平台 CI。主线 macOS-latest 连续三次未分配到运行器，另由 [PR #109](https://github.com/haohaomin/cursor-byok/pull/109) 对齐发布使用的 macOS 15 镜像；该 PR 的两组跨平台 CI 通过并已合入。新主线 CI 和四平台自动发布全部通过，已随 [v1.2.47](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47) 发布并完成资产、签名与清单核验。
 
 ## 失败基线与影响
 
@@ -62,3 +62,10 @@ server/tests/compaction/              # 真实 Transport/Run、临时 SQLite、�
 ## 使用
 
 见[自定义压缩提示词](../../compaction-prompts.md)。保存后下一次手动或自动压缩读取；删除或清空文件恢复各路径既有默认。
+
+## 2026-12-04 交付
+
+- 最终修复源码 `a1847be4eb82b294f4083e6fab00a3a46e60c318`；PR #108 合并 `5a5fa27f9f13221104b848fe82c783153f59c550`。随后 PR #109 仅对齐 CI 镜像，合并 `71fb1a36d4b64296bd112c1e2b7b2dc27ecc07b4`；[新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47159566255) 全部通过。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47162222581) 全部成功，发布提交 `f487be477a1911cef8619ecc92fac83a95d79fac` 只比已测试主线更新五个版本文件，包含两项合并并位于 main。
+- [v1.2.47](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.47) 为正常 Latest，非草稿、非预发布；20 项资产 SHA-256、7 份原公钥 Minisign 签名和三个更新清单实际下载核验通过，中文说明已回读。
+- [结构化发布证据](../releases/2026-12-04-v1.2.47-evidence.json)；没有安装发布包，不扩大真实 Cursor/供应商验收范围。
