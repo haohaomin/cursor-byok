@@ -22,10 +22,22 @@ pub struct PluginManifest {
     /// 插件要求的最低应用版本;应用过旧时插件被忽略。
     #[serde(default)]
     pub min_app_version: Option<String>,
+    /// Required host behavior, independent of desktop and standalone release numbering.
+    /// Older strict manifest readers reject this field instead of running a partial contract.
+    #[serde(default)]
+    pub required_capabilities: Vec<PluginCapability>,
     pub icon: String,
     pub entry: String,
     #[serde(default)]
     pub permissions: PluginPermissions,
+}
+
+/// Only behavior implemented by this host may appear here; unknown requirements fail parsing.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginCapability {
+    ResourceActionAuthRetry,
+    DailyResourceActions,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -50,6 +62,15 @@ impl PluginManifest {
         if let Some(minimum) = &self.min_app_version {
             parse_version(minimum)
                 .ok_or_else(|| Error::Config(format!("invalid plugin minAppVersion: {minimum}")))?;
+        }
+        let mut capabilities = HashSet::new();
+        for capability in &self.required_capabilities {
+            if !capabilities.insert(capability) {
+                return Err(Error::Config(format!(
+                    "plugin '{}' repeats required capability {capability:?}",
+                    self.id
+                )));
+            }
         }
         validate_entry_path(directory, &self.entry)?;
         validate_asset_path(directory, &self.icon)?;
@@ -194,6 +215,28 @@ fn validate_asset_path(directory: &Path, value: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_host_capabilities_independently_of_application_version() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("main.ts"), "export default {};").unwrap();
+        std::fs::write(root.path().join("icon.svg"), "<svg/>").unwrap();
+        let mut value = serde_json::json!({
+            "apiVersion": 2, "id": "test.capabilities", "name": "Capabilities",
+            "version": "0.1.0", "minAppVersion": "0.1.0", "entry": "main.ts",
+            "icon": "icon.svg", "requiredCapabilities": [
+                "resource-action-auth-retry", "daily-resource-actions"
+            ]
+        });
+        let manifest: PluginManifest = serde_json::from_value(value.clone()).unwrap();
+        manifest.validate(root.path()).unwrap();
+        value["requiredCapabilities"] = serde_json::json!(["not-implemented"]);
+        assert!(serde_json::from_value::<PluginManifest>(value.clone()).is_err());
+        value["requiredCapabilities"] =
+            serde_json::json!(["daily-resource-actions", "daily-resource-actions"]);
+        let manifest: PluginManifest = serde_json::from_value(value).unwrap();
+        assert!(manifest.validate(root.path()).is_err());
+    }
 
     #[test]
     fn rejects_urls_in_network_host_allowlist() {

@@ -9,9 +9,10 @@
   "base": "f2bc810f4acdb3976f07ac6cd5444441de96b505",
   "branch": "codex/codebuddy-cn",
   "delivery": {
-    "status": "pushed; PR open; awaiting CI and review",
+    "status": "PR111 merged; publication deferred for independently reproduced standalone-host version gate fix",
     "pr": "https://github.com/haohaomin/cursor-byok/pull/111",
-    "feature_commit": "d2d1fc45"
+    "feature_commit": "d2d1fc45",
+    "merge_commit": "c8a50c1734199cbf85782c9df54973bce491fd60"
   },
   "validation": {
     "prompt_baseline": {
@@ -39,7 +40,7 @@
     },
     "clippy": "workspace all-targets -D warnings passed",
     "desktop": "debug no-bundle build passed",
-    "builtin_final": "installed-only module load after install and upgrade passed with final minimum-version metadata",
+    "builtin_final": "Passed installed-only load at the actual standalone host version, on install and upgrade",
     "actionlint": "passed",
     "workflow_scripts": {
       "passed": 24,
@@ -146,6 +147,30 @@
     "ci-47208662406-failure.log": {
       "path": ".task/pr483-api2/ci-47208662406-failure.log",
       "sha256": "6ee41ff9e5f5c825bd63e07564ea0066eb097adf199ce2fe19289c81b2136532"
+    },
+    "standalone-baseline.log": {
+      "path": ".task/pr483-api2/standalone-baseline.log",
+      "sha256": "c711941bdc55231699d88533c9e771cc3de634bc8ebccc67aa816c4282325190"
+    },
+    "standalone-fixed.log": {
+      "path": ".task/pr483-api2/standalone-fixed.log",
+      "sha256": "b5c53444c7b0c0daf015abed56d3c3f2cd07b46e68f67b5cdd289184986c7d93"
+    },
+    "host-version-clippy.log": {
+      "path": ".task/pr483-api2/host-version-clippy.log",
+      "sha256": "3cf7714401c9e99a80b6ff9fd543c8312206596fca4384097fab213ee32dd668"
+    },
+    "host-version-desktop.log": {
+      "path": ".task/pr483-api2/host-version-desktop.log",
+      "sha256": "2e239aef4ee8fd0df3789637665fe00900666b287f4bb7411e94a7873c1742c8"
+    },
+    "host-upgrade-baseline.log": {
+      "path": ".task/pr483-api2/host-upgrade-baseline.log",
+      "sha256": "45bd2f9093d5cf5c7d4337e0c0428262f62726f68a61a307baaa51bdff3c4d8e"
+    },
+    "host-version-final-plugin.log": {
+      "path": ".task/pr483-api2/host-version-final-plugin.log",
+      "sha256": "16ef2429cb003edfff846a340e9b4534bc2a52af4d3295ea1655dbf1bca5e540"
     }
   },
   "screenshots": {
@@ -171,5 +196,44 @@
       "reason": "Codex reset-card test files did not narrow the new ResourceActionOutcome before accessing success fields (5 TS2339 errors). Rust workspace and CodeBuddy checks passed.",
       "fix": "Assert completed outcome in three existing success cases; rerun all five builtin plugin suites with type checks."
     }
-  ]
+  ],
+  "host_version_followup": {
+    "baseline": {
+      "passed": 0,
+      "failed": 1,
+      "loaded": 4,
+      "expected": 5,
+      "host_version": "0.1.0"
+    },
+    "fixed": {
+      "passed": 1,
+      "failed": 0
+    },
+    "main_ci_cancelled": 47214056338,
+    "release_skipped": 47215342354,
+    "reason": "Prevent publication before correcting the standalone host gate; not a CI assertion failure",
+    "branch": "codex/codebuddy-host-version",
+    "desktop": "final capability declaration and cache-upgrade patch: debug no-bundle passed",
+    "cached_upgrade_baseline": {
+      "passed": 0,
+      "failed": 1,
+      "loaded": 4,
+      "expected": 5
+    },
+    "final_plugin_tests": {
+      "passed": 113,
+      "failed": 0
+    },
+    "plugin_version": "0.1.1",
+    "required_capabilities": [
+      "resource-action-auth-retry",
+      "daily-resource-actions"
+    ],
+    "old_host_evidence": "v1.2.48 manifest parser uses deny_unknown_fields; source-contract check, not old-binary acceptance",
+    "review_fixes": [
+      "explicit capability requirements reject unsupported hosts",
+      "plugin version bump refreshes installed 0.1.0 bundle",
+      "independent CodeBuddy manifest ID assertion"
+    ]
+  }
 }

@@ -437,9 +437,12 @@ mod tests {
         );
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().canonicalize().unwrap();
-        // The test catalog reads only installed/, just like release builds.
-        let catalog =
-            super::super::catalog::PluginCatalog::for_test_version(root.clone(), "99.0.0");
+        // Read only installed/, like release builds, and use the actual standalone
+        // host version so a desktop-only minimum cannot silently hide a bundle.
+        let catalog = super::super::catalog::PluginCatalog::for_test_version(
+            root.clone(),
+            env!("CARGO_PKG_VERSION"),
+        );
         for upgrade in [false, true] {
             if upgrade {
                 let google = root.join("installed/antigravity-auth");
@@ -450,6 +453,17 @@ mod tests {
                 std::fs::write(path, manifest.to_string()).unwrap();
                 std::fs::remove_file(google.join("quota_retry.ts")).unwrap();
                 std::fs::remove_file(google.join("quota.ts")).unwrap();
+                // Reproduce the pre-publication CodeBuddy bundle already on disk.
+                let path = root.join("installed/codebuddy-cn-auth/plugin.json");
+                let mut manifest: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                manifest["version"] = serde_json::json!("0.1.0");
+                manifest["minAppVersion"] = serde_json::json!("1.2.49");
+                manifest
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("requiredCapabilities");
+                std::fs::write(path, manifest.to_string()).unwrap();
             }
             catalog.prepare().unwrap();
             let entries = catalog.entries(&executable).await;
@@ -461,6 +475,12 @@ mod tests {
                     .iter()
                     .map(|entry| &entry.manifest.id)
                     .collect::<Vec<_>>()
+            );
+            assert!(
+                entries
+                    .iter()
+                    .any(|entry| entry.manifest.id == "dev.cursorbyok.plugins.codebuddy-cn-auth"),
+                "CodeBuddy must load independently of the bundle table length"
             );
             assert!(entries
                 .iter()

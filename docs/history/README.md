@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · CodeBuddy：独立服务端版本门槛补修](pull-requests/2026-12-04-codebuddy-host-version.md)
 - [2026-12-04 · PR #483：CodeBuddy CN API 2 适配与每日签到](pull-requests/2026-12-04-pr483-codebuddy.md)
 - [2026-12-04 · v1.2.48：逐模型系统提示词](releases.md#v1248)
 - [2026-12-04 · PR #208：逐模型系统提示词（已随 v1.2.48 发布）](pull-requests/2026-12-04-pr208-model-system-prompts.md)

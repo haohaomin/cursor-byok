@@ -2,9 +2,9 @@
   "apiVersion": 2,
   "id": "dev.cursorbyok.plugins.codebuddy-cn-auth",
   "name": "CodeBuddy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "@czpGhost",
-  "minAppVersion": "1.2.49",
+  "minAppVersion": "0.1.0",
   "icon": "assets/codebuddy.svg",
   "entry": "main.ts",
   "permissions": {
@@ -12,5 +12,9 @@
       "copilot.tencent.com",
       "www.codebuddy.cn"
     ]
-  }
+  },
+  "requiredCapabilities": [
+    "resource-action-auth-retry",
+    "daily-resource-actions"
+  ]
 }
