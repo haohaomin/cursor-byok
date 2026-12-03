@@ -101,7 +101,9 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
   );
   const body = parseBody(response.body);
   const code = number(body.code);
-  if (code === 11217) return { status: "pending" };
+  if (response.status >= 200 && response.status < 300 && code === 11217) {
+    return { status: "pending" };
+  }
   if (response.status < 200 || response.status >= 300 || code !== 0) {
     return {
       status: "failed",

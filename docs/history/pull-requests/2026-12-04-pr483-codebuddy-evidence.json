@@ -18,7 +18,7 @@
       "failed": 3
     },
     "deno": {
-      "passed": 32
+      "passed": 33
     },
     "workspace": {
       "suites": 56,
@@ -44,6 +44,10 @@
     "workflow_scripts": {
       "passed": 24,
       "failed": 0
+    },
+    "oauth_http_regression": {
+      "baseline_failed": 1,
+      "fixed": "HTTP 401/403/500/503 cannot override failure with pending code 11217"
     }
   },
   "real_acceptance": {
@@ -60,7 +64,7 @@
     },
     "deno-tests.log": {
       "path": ".task/pr483-api2/deno-tests.log",
-      "sha256": "7c5eadb6fe464c318ecb4d4749b0182adedd7c2eeb90b9cba3401a0196ba7728"
+      "sha256": "b94f4d33a7c9cd34b536fca226b20ff6f46d8ae21aef71e70845eb78e2607fc4"
     },
     "workspace.log": {
       "path": ".task/pr483-api2/workspace.log",
@@ -68,7 +72,7 @@
     },
     "plugin-host-final.log": {
       "path": ".task/pr483-api2/plugin-host-final.log",
-      "sha256": "b7a2d93cc61fddc165c37195b96391517ec77b91ca1742035a2fe0c621e36228"
+      "sha256": "fb7df0f51dc1ebb375f2b43baacd12d32fbd95adc079439149ac25bf5f39ec20"
     },
     "action-final.log": {
       "path": ".task/pr483-api2/action-final.log",
@@ -88,7 +92,7 @@
     },
     "desktop-build.log": {
       "path": ".task/pr483-api2/desktop-build.log",
-      "sha256": "3624071824c5aec9f770fcebe8b0220a8d319e7521f53c6a1dd8db43d3005d92"
+      "sha256": "61191ccfffa7666ffff14b78615f1166b18c1dafb10aa2c7f4f18b54178990e1"
     },
     "builtin-final.log": {
       "path": ".task/pr483-api2/builtin-final.log",
@@ -101,6 +105,14 @@
     "workflows-tests.log": {
       "path": ".task/pr483-api2/workflows-tests.log",
       "sha256": "88188e44d250156f466ebf84606c2143b7e94e6ed711472ee00cf9df4eda418d"
+    },
+    "deno-check.log": {
+      "path": ".task/pr483-api2/deno-check.log",
+      "sha256": "f196240d1bdfc0d909338f519c2742cb598da1a64fde4a0d8466109c881aa426"
+    },
+    "oauth-http-baseline.log": {
+      "path": ".task/pr483-api2/oauth-http-baseline.log",
+      "sha256": "d9714c468a18b5b974d8bdd9c84b9b6621dd2f27f34e49aad8fcd00e04355bb8"
     }
   },
   "screenshots": {

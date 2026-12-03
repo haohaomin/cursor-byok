@@ -10,6 +10,7 @@ import { checkInAction } from "./checkin.ts";
 import { codeBuddyModels } from "./models.ts";
 import { codeBuddyProvider } from "./provider.ts";
 import { refreshAccount } from "./resources.ts";
+import { codeBuddyOAuth } from "./oauth.ts";
 
 function assert(value: unknown, message = "assertion failed"): asserts value {
   if (!value) throw new Error(message);
@@ -205,4 +206,16 @@ Deno.test("daily scheduling is declared without dropping the manual action", () 
       JSON.stringify({ kind: "daily", defaultEnabled: true, hidden: true }),
   );
   assert(checkInAction.id === "check-in");
+});
+
+Deno.test("OAuth pending code cannot override HTTP failure", async () => {
+  for (const status of [401, 403, 500, 503]) {
+    let calls = 0;
+    const result = await codeBuddyOAuth.poll({ state: "synthetic-state" }, context(() => {
+      calls += 1;
+      return response(status, { code: 11217 });
+    }));
+    assert(result.status === "failed", `HTTP ${status} incorrectly kept waiting`);
+    assert(calls === 1, "HTTP failure must not fetch an account profile");
+  }
 });
