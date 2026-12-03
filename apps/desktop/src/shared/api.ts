@@ -207,6 +207,7 @@ export interface TabSettings {
 export interface CompactionSettings {
   auto_compaction_timeout_secs: number;
   auto_compaction_output_tokens: number;
+  auto_compaction_reserve_tokens: number | null;
 }
 
 export interface DesktopSettings {

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 const TIMEOUT_KEY: &str = "run_compaction";
 const OUTPUT_KEY: &str = "run_compaction_output_tokens";
+const RESERVE_KEY: &str = "run_compaction_reserve_tokens";
 pub const DEFAULT_AUTO_COMPACTION_TIMEOUT_SECS: u64 = 180;
 pub const DEFAULT_AUTO_COMPACTION_OUTPUT_TOKENS: u64 = 16_384;
 
@@ -12,6 +13,8 @@ pub const DEFAULT_AUTO_COMPACTION_OUTPUT_TOKENS: u64 = 16_384;
 pub struct CompactionSettings {
     pub auto_compaction_timeout_secs: u64,
     pub auto_compaction_output_tokens: u64,
+    /// None uses 10% of the model window; a value is an exact token reserve.
+    pub auto_compaction_reserve_tokens: Option<u64>,
 }
 
 impl Default for CompactionSettings {
@@ -19,11 +22,12 @@ impl Default for CompactionSettings {
         Self {
             auto_compaction_timeout_secs: DEFAULT_AUTO_COMPACTION_TIMEOUT_SECS,
             auto_compaction_output_tokens: DEFAULT_AUTO_COMPACTION_OUTPUT_TOKENS,
+            auto_compaction_reserve_tokens: None,
         }
     }
 }
 
-/// Only edited fields are sent. Missing fields stay unchanged; null is invalid.
+/// Missing fields stay unchanged. Only reserve accepts null, restoring automatic mode.
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompactionSettingsUpdate {
@@ -31,6 +35,23 @@ pub struct CompactionSettingsUpdate {
     pub auto_compaction_timeout_secs: Option<u64>,
     #[serde(default, deserialize_with = "present_u64")]
     pub auto_compaction_output_tokens: Option<u64>,
+    #[serde(default, deserialize_with = "present_optional_u64")]
+    pub auto_compaction_reserve_tokens: Option<Option<u64>>,
+}
+
+fn present_optional_u64<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<u64>>, D::Error> {
+    Option::<u64>::deserialize(deserializer).map(Some)
+}
+
+fn validate_reserve(tokens: u64) -> Result<u64> {
+    if !(1..=1_000_000).contains(&tokens) {
+        return Err(crate::Error::Config(
+            "automatic compaction reserve must be between 1 and 1000000 tokens".into(),
+        ));
+    }
+    Ok(tokens)
 }
 
 fn present_u64<'de, D: serde::Deserializer<'de>>(
@@ -39,7 +60,7 @@ fn present_u64<'de, D: serde::Deserializer<'de>>(
     u64::deserialize(deserializer).map(Some)
 }
 
-/// The timeout row owns only the timeout. Output tokens have their own key;
+/// The timeout row owns only the timeout. Output and reserve have their own keys;
 /// changing one setting never rewrites or backfills the other setting's row.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -51,10 +72,11 @@ async fn read_settings<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
 ) -> Result<CompactionSettings> {
     let rows = sqlx::query_as::<_, (String, String)>(
-        "SELECT setting_key, value_json FROM service_settings WHERE setting_key IN (?, ?)",
+        "SELECT setting_key, value_json FROM service_settings WHERE setting_key IN (?, ?, ?)",
     )
     .bind(TIMEOUT_KEY)
     .bind(OUTPUT_KEY)
+    .bind(RESERVE_KEY)
     .fetch_all(executor)
     .await?;
     let mut settings = CompactionSettings::default();
@@ -64,9 +86,12 @@ async fn read_settings<'e>(
                 serde_json::from_str::<TimeoutSettings>(&value)?
                     .auto_compaction_timeout_secs
                     .clamp(30, 3600);
-        } else {
+        } else if key == OUTPUT_KEY {
             settings.auto_compaction_output_tokens =
                 serde_json::from_str::<u64>(&value)?.clamp(1024, 65536);
+        } else {
+            settings.auto_compaction_reserve_tokens =
+                Some(validate_reserve(serde_json::from_str::<u64>(&value)?)?);
         }
     }
     Ok(settings)
@@ -81,6 +106,9 @@ impl Store {
         &self,
         update: CompactionSettingsUpdate,
     ) -> Result<CompactionSettings> {
+        if let Some(Some(tokens)) = update.auto_compaction_reserve_tokens {
+            validate_reserve(tokens)?;
+        }
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
         let timeout = update
@@ -98,6 +126,18 @@ impl Store {
             if let Some(value) = value {
                 sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
                     .bind(key).bind(value).bind(now_ms()).execute(&mut *tx).await?;
+            }
+        }
+        if let Some(reserve) = update.auto_compaction_reserve_tokens {
+            if let Some(tokens) = reserve {
+                sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms")
+                    .bind(RESERVE_KEY).bind(tokens.to_string()).bind(now_ms())
+                    .execute(&mut *tx).await?;
+            } else {
+                sqlx::query("DELETE FROM service_settings WHERE setting_key = ?")
+                    .bind(RESERVE_KEY)
+                    .execute(&mut *tx)
+                    .await?;
             }
         }
         let settings = read_settings(&mut *tx).await?;

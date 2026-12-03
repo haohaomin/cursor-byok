@@ -27,7 +27,8 @@
 }
 
 .control {
-  width: min(320px, 50%);
+  flex-shrink: 0;
+  width: min(260px, 45%);
 }
 
 .value {

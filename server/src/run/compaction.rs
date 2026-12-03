@@ -37,10 +37,27 @@ pub(super) fn context_budget(context_window: u64) -> u64 {
     context_window.saturating_sub(context_window / CONTEXT_RESERVE_DIVISOR)
 }
 
-pub(super) fn input_budget(prepared: &PreparedRun) -> Option<u64> {
+pub(super) fn input_budget(prepared: &PreparedRun, reserve: Option<u64>) -> Option<u64> {
     prepared.model.context_window_tokens.map(|window| {
-        context_budget(window).saturating_sub(prepared.model.max_output_tokens.unwrap_or(0))
+        let reserved = reserve.unwrap_or(window / CONTEXT_RESERVE_DIVISOR);
+        window
+            .saturating_sub(reserved)
+            .saturating_sub(prepared.model.max_output_tokens.unwrap_or(0))
     })
+}
+
+/// An explicit reserve that leaves no input space is a configuration error,
+/// never a reason to skip preflight and send an oversized request.
+pub(super) fn validate_reserve(prepared: &PreparedRun, reserve: Option<u64>) -> crate::Result<()> {
+    if let (Some(window), Some(reserve)) = (prepared.model.context_window_tokens, reserve) {
+        let output = prepared.model.max_output_tokens.unwrap_or(0);
+        if reserve >= window || output >= window - reserve {
+            return Err(crate::Error::Config(format!(
+                "automatic compaction reserve {reserve} tokens plus model output {output} tokens leaves no input space in the {window}-token context window; reduce the reserve or restore automatic mode"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Whether a provider failure means the prompt did not fit.
@@ -91,8 +108,9 @@ pub(super) fn compaction_estimate(
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
     source: Option<&crate::model::ModelSpec>,
+    reserve: Option<u64>,
 ) -> Option<u64> {
-    let budget = input_budget(prepared)?;
+    let budget = input_budget(prepared, reserve)?;
     let estimated = estimated_tokens(prepared, projected_messages, anchor, source);
     (estimated > budget).then_some(estimated)
 }
@@ -103,15 +121,16 @@ pub(super) fn should_compact(
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
 ) -> bool {
-    compaction_estimate(prepared, projected_messages, anchor, None).is_some()
+    compaction_estimate(prepared, projected_messages, anchor, None, None).is_some()
 }
 
 pub(super) fn validate_compacted(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
+    reserve: Option<u64>,
 ) -> std::result::Result<u64, String> {
     let estimated = estimate_context_tokens(&prepared.prompt, projected_messages);
-    let Some(budget) = input_budget(prepared) else {
+    let Some(budget) = input_budget(prepared, reserve) else {
         return Ok(estimated);
     };
     if estimated <= budget {
@@ -261,21 +280,21 @@ mod tests {
         .unwrap();
         let estimated = estimate_context_tokens(&request.prompt, &projected);
         assert!(estimated > 30_000 && estimated < 90_000);
-        assert_eq!(input_budget(&request), Some(30_000));
+        assert_eq!(input_budget(&request, None), Some(30_000));
         assert!(should_compact(&request, &projected, None));
-        assert!(validate_compacted(&request, &projected).is_err());
+        assert!(validate_compacted(&request, &projected, None).is_err());
     }
 
     #[test]
     fn output_reserve_saturates_and_unknown_windows_remain_unknown() {
         let mut request = prepared(100_000);
-        assert_eq!(input_budget(&request), Some(90_000));
+        assert_eq!(input_budget(&request, None), Some(90_000));
         for output in [90_000, 100_000, u64::MAX] {
             request.model.max_output_tokens = Some(output);
-            assert_eq!(input_budget(&request), Some(0));
+            assert_eq!(input_budget(&request, None), Some(0));
         }
         request.model.context_window_tokens = None;
-        assert_eq!(input_budget(&request), None);
+        assert_eq!(input_budget(&request, None), None);
     }
 
     #[test]
@@ -466,11 +485,15 @@ mod tests {
             )
             .unwrap(),
         };
-        assert!(compaction_estimate(&request, &history, Some(anchor), Some(&primary)).is_some());
-        assert!(compaction_estimate(&request, &history, Some(anchor), Some(&backup)).is_none());
+        assert!(
+            compaction_estimate(&request, &history, Some(anchor), Some(&primary), None).is_some()
+        );
+        assert!(
+            compaction_estimate(&request, &history, Some(anchor), Some(&backup), None).is_none()
+        );
         // A new Run has not selected a source. It must not attribute the old
         // provider's measured usage to whichever candidate will answer next.
-        assert!(compaction_estimate(&request, &history, Some(anchor), None).is_none());
+        assert!(compaction_estimate(&request, &history, Some(anchor), None, None).is_none());
     }
 
     #[test]
@@ -488,10 +511,10 @@ mod tests {
         assert!(context_budget(window - 10) < estimated);
 
         assert_eq!(
-            validate_compacted(&prepared(window), &projected),
+            validate_compacted(&prepared(window), &projected, None),
             Ok(estimated)
         );
-        assert!(validate_compacted(&prepared(window - 10), &projected)
+        assert!(validate_compacted(&prepared(window - 10), &projected, None)
             .unwrap_err()
             .contains("context overflow after compaction"));
     }

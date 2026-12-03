@@ -41,9 +41,13 @@ Authorization: Bearer YOUR_APP_API_KEY
 
 模型组开发分支新增 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。该功能尚未随 v1.2.44 发布，行为与统计口径见 [模型组说明](model-groups.md)。
 
+## 自动压缩预留空间
+
+压缩配置的 `auto_compaction_reserve_tokens` 为整数或 `null`：`null` 表示按模型上下文的 10% 自动预留；固定值为 1–1000000 token，并另外扣除已解析的模型输出上限。PATCH 省略此字段会保留当前值，显式发送 `null` 恢复自动模式。新 Run（含 Resume）读取一次，当前 Run 的重试不受中途修改影响。固定值与输出额度占满已知窗口时，新 Run 明确报错并保留历史；可在「系统设置 → 自动压缩设置」清空预留值后重试。
+
 ## 密钥与生效时机
 
-设置响应只返回 `enabled`、`auth_required`、`auth_method`、`has_api_key`。PUT 必须明确提供前三个字段；`api_key` 可省略以保留当前密钥，传空字符串会清除密钥，`null` 无效。开启接口且要求验证时，密钥不能为空。
+应用 API 设置响应只返回 `enabled`、`auth_required`、`auth_method`、`has_api_key`。PUT 必须明确提供前三个字段；`api_key` 可省略以保留当前密钥，传空字符串会清除密钥，`null` 无效。开启接口且要求验证时，密钥不能为空。
 
 密钥更新与其他设置写入一个 SQLite 事务。并发修改验证方式时，不会把旧密钥写回。每个新请求读取当前设置；关闭或轮换密钥会影响后续请求，已经通过验证的操作可能继续完成。
 

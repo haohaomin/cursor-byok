@@ -109,6 +109,10 @@ impl RunEngine {
         cancellation: &CancellationToken,
     ) -> (RunOutcome, Option<Usage>) {
         let mut usage = None;
+        let reserve = match self.store.compaction_settings().await {
+            Ok(settings) => settings.auto_compaction_reserve_tokens,
+            Err(error) => return (RunOutcome::Failed(error.into()), usage),
+        };
         let mut context_usage_anchor = match self
             .store
             .context_usage(prepared.conversation_id.as_str())
@@ -199,6 +203,16 @@ impl RunEngine {
             },
         };
         let prepared = &resolved;
+        if prepared.action != RunAction::Compact {
+            if let Err(error) = super::compaction::validate_reserve(prepared, reserve) {
+                return (RunOutcome::Failed(error.into()), usage);
+            }
+        }
+        let compaction_run = compaction::CompactionRun {
+            prepared,
+            model_run: &model_run,
+            reserve,
+        };
 
         // A provider refusal for an over-limit prompt triggers one compaction
         // per run. A second refusal after compacting means the current input
@@ -223,6 +237,7 @@ impl RunEngine {
                         &history,
                         context_usage_anchor,
                         model_run.binding().as_ref().map(|binding| &binding.model),
+                        reserve,
                     )
                 })
                 .flatten();
@@ -237,14 +252,7 @@ impl RunEngine {
                     return (client_failure(), usage);
                 }
                 match self
-                    .auto_compact(
-                        prepared,
-                        checkpoint,
-                        &messages,
-                        client,
-                        cancellation,
-                        &model_run,
-                    )
+                    .auto_compact(&compaction_run, checkpoint, &messages, client, cancellation)
                     .await
                 {
                     Ok((next_checkpoint, compaction_usage)) => {
@@ -528,12 +536,11 @@ impl RunEngine {
                                 };
                             match self
                                 .auto_compact(
-                                    prepared,
+                                    &compaction_run,
                                     checkpoint,
                                     &messages,
                                     client,
                                     cancellation,
-                                    &model_run,
                                 )
                                 .await
                             {

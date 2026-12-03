@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-03",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/353",
+  "source_head": "1583059aa177dcf1ce15e674c0b8791bb288afd3",
+  "source_base": "df053c372079ef251c2668864c4d8c8836844fec",
+  "fork_base": "bdfed57ab3cce831060e465a430d44253b459dd5",
+  "branch": "codex/compaction-reserve",
+  "adoption": "independent implementation; original patch not applied",
+  "delivery": "unmerged; unpublished",
+  "baseline": {
+    "target": "current fork before production edits",
+    "failed": 2,
+    "observed": [
+      "PATCH unknown reserve field returns 422",
+      "persisted reserve does not trigger Run preflight"
+    ],
+    "original_pr_runtime_test": false
+  },
+  "behavior": {
+    "default": "10 percent of context window",
+    "fixed_tokens_range": [
+      1,
+      1000000
+    ],
+    "patch_missing": "preserve",
+    "patch_null": "restore automatic by deleting only reserve key",
+    "run_snapshot": true,
+    "model_output_reserved_separately": true,
+    "known_window_no_input": "configuration error before provider dispatch",
+    "unknown_window": "unknown",
+    "manual_compact_exempt": true,
+    "summary_batch_budget": "existing proportional reserve and resolved output cap",
+    "schema_migration": false
+  },
+  "verification": {
+    "focused": {
+      "passed": 22,
+      "failed": 0,
+      "scope": "compaction filter across compaction, external_api and settings; includes existing tests"
+    },
+    "workspace": {
+      "suites": 55,
+      "passed": 904,
+      "failed": 0,
+      "ignored": 43,
+      "command": "CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo test --locked --config 'profile.dev.package.sqlx-macros.strip=\"none\"' --workspace",
+      "overlap_with_focused": true
+    },
+    "clippy": {
+      "passed": true,
+      "scope": "workspace all-targets -D warnings"
+    },
+    "fmt": {
+      "passed": true
+    },
+    "frontend": {
+      "passed": true,
+      "store_tests": 24,
+      "typecheck": true,
+      "production_build": true
+    },
+    "browser": {
+      "passed": true,
+      "scenarios": 10,
+      "viewport": [
+        820,
+        558
+      ],
+      "locales": [
+        "zh-CN",
+        "en-US"
+      ],
+      "management_data": "synthetic fetch",
+      "real_react": true,
+      "screenshots_reviewed": true,
+      "input_width_pixels": 242.09375,
+      "document_scrolled": false
+    },
+    "initial_retry_test_timeout": {
+      "cause": "5 second frame deadline equals existing 5 second retry delay",
+      "resolution": "test frame deadline 15 seconds",
+      "production_retry_changed": false
+    },
+    "desktop_debug_build": {
+      "passed": true,
+      "bundle": false,
+      "installed_or_launched": false
+    }
+  },
+  "boundaries": {
+    "provider": "FakeProvider in Run integration",
+    "store": "temporary SQLite",
+    "transport": "real Cursor protobuf transport and checkpoint acknowledgements",
+    "native_cursor": false,
+    "native_tauri_interaction": false,
+    "real_accounts": false,
+    "paid_model_calls": false,
+    "issue155_20min": false
+  },
+  "artifacts": [
+    {
+      "path": ".task/pr353-compaction-reserve/upstream.json",
+      "sha256": "a15849d5e71c1dea147afaf3c7be5de4b22ea9f7757bbd564ed747ecc521831c"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/upstream.diff",
+      "sha256": "3f53b697be0ab266a2eb32fbd85c5a3e8b44feb34d48efd71357fecad86410b9"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/current-baseline.log",
+      "sha256": "a0986a567dbed500f37381ae1945a4ae1fae514889ee29eb63e3856fdf28f7df"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/baseline-reserve-test.rs",
+      "sha256": "b55f28e50126e93bdaf28471d12d130884725112259e7c8cb2edb7a141d9b417"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/baseline-external-api.rs",
+      "sha256": "f645cf7928c84250e607dd4f74d97f03c7d34b57aea9e9feb4efa677bba42725"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/reserve-first-fix.log",
+      "sha256": "644cf0b62b4cbad3ebc26d37d199954aa03bd67bb79f25bd8eeb4ec99944a65c"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/compaction-focused.log",
+      "sha256": "81c7e75bdbc5e8969f2313ddce41f7f1ad9a22cfc477e29cdf78ca8be202a974"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/compaction-focused-v2.log",
+      "sha256": "677a21ca7bb7756e66a18596d5dbcb2b17d621690ad360e22e6bfbdd741dd007"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/workspace.log",
+      "sha256": "d5d4d50d04e3d3f704009cd66e99ea1e57da564f80074980b1e4c1ae4495c185"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/clippy.log",
+      "sha256": "8954b8f10edafd45057e9ccce3bbf82d138b299fe681cb8365c25b81c79b9e06"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/fmt.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/browser.log",
+      "sha256": "3d6da342af72cee8b273a78615547eab1ef864c862fed9825b1ca400df677e3a"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/frontend.log",
+      "sha256": "bcf36d42ca5b0f6e602fc5e17230a3d89667e522a60bcbf8efbecf422179cc8f"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/browser-artifacts/pr353-compaction-zh-minimum.png",
+      "sha256": "f8112af45d92f92cb556932ee4863814b16cde4561c44acbc90b8d619df7affd"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/browser-artifacts/pr353-compaction-en-minimum.png",
+      "sha256": "796836bcd582260c688e4def7e8177080cfe274986e22ae3e38b5ea3973e2cbd"
+    },
+    {
+      "path": ".task/pr353-compaction-reserve/desktop-build.log",
+      "sha256": "0522efd84c7b3ec7482a7f3529919feced480a832a5204aa50ffe5abb12ec8cc"
+    }
+  ]
+}

@@ -27,6 +27,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
   return {
     timeoutSecs: String(settings.auto_compaction_timeout_secs),
     outputTokens: String(settings.auto_compaction_output_tokens),
+    reserveTokens: settings.auto_compaction_reserve_tokens === null ? "" : String(settings.auto_compaction_reserve_tokens),
   };
 }
 
@@ -52,7 +53,7 @@ export function SettingsPage() {
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
-  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ timeoutSecs: "", outputTokens: "" });
+  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [editingCompaction, setEditingCompaction] = useState(false);
   const [savingCompaction, setSavingCompaction] = useState(false);
   useEffect(() => {
@@ -183,6 +184,11 @@ export function SettingsPage() {
   };
   const saveCompaction = async () => {
     if (savingCompaction || !compaction) return;
+    const reserveTokens = compactionDraft.reserveTokens.trim() === "" ? null : Number(compactionDraft.reserveTokens);
+    if (reserveTokens !== null && (!Number.isSafeInteger(reserveTokens) || reserveTokens < 1 || reserveTokens > 1_000_000)) {
+      message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
+      return;
+    }
     const seconds = Number(compactionDraft.timeoutSecs);
     if (!Number.isInteger(seconds) || seconds < 30 || seconds > 3600) {
       message(t("自动压缩超时必须是 30 到 3600 之间的整数"));
@@ -196,6 +202,7 @@ export function SettingsPage() {
     try {
       setSavingCompaction(true);
       const changes: Partial<CompactionSettings> = {};
+      if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
       if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
       if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
       const saved = await api.setCompactionSettings(changes);
