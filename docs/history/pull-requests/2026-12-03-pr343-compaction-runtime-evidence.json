@@ -99,7 +99,7 @@
       "pr_ci": 47156825708,
       "conclusion": "success",
       "main_ci": 47159566255,
-      "main_status": "in_progress"
+      "main_status": "success"
     }
   },
   "boundaries": [

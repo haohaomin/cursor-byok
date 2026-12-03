@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-04",
+  "pr": "https://github.com/haohaomin/cursor-byok/pull/109",
+  "source_commit": "21d997c6a235b981848623343752e87e3475f4e1",
+  "merge_commit": "71fb1a36d4b64296bd112c1e2b7b2dc27ecc07b4",
+  "merged_at": "2026-12-03T17:11:43Z",
+  "change": {
+    "path": ".github/workflows/ci.yml",
+    "before": "macos-latest",
+    "after": "macos-15",
+    "reason": "Align ARM CI image with existing release ARM image; no check or publication gate removed."
+  },
+  "previous_main_ci": {
+    "run": 47149048381,
+    "head": "5a5fa27f9f13221104b848fe82c783153f59c550",
+    "attempts": 3,
+    "macos_job_ids": [
+      144405064221,
+      144417105603,
+      144428683812
+    ],
+    "macos_steps": 0,
+    "macos_conclusion": "cancelled",
+    "annotation": "The job was not acquired by Runner of type hosted even after multiple attempts",
+    "other_checks": "Frontend, Linux and Windows succeeded; no source failure observed in the macOS job."
+  },
+  "local": {
+    "automation_tests": {
+      "passed": 24,
+      "failed": 0,
+      "log_sha256": "03c8e36258f090ef0aa3f03f22342d340d6d32147751055653b4cbc3d6db9426"
+    },
+    "actionlint": {
+      "exit_code": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "diff_check": "passed"
+  },
+  "branch_ci": {
+    "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47156747957",
+    "head": "21d997c6a235b981848623343752e87e3475f4e1",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Frontend",
+        "conclusion": "success"
+      },
+      {
+        "name": "Rust (Linux)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Desktop Rust (windows-latest)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Desktop Rust (macos-15)",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "pr_ci": {
+    "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47156825708",
+    "head": "21d997c6a235b981848623343752e87e3475f4e1",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Desktop Rust (windows-latest)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Frontend",
+        "conclusion": "success"
+      },
+      {
+        "name": "Desktop Rust (macos-15)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Rust (Linux)",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "review": {
+    "provider": "Sourcery",
+    "source_commit": "21d997c6a235b981848623343752e87e3475f4e1",
+    "conclusion": "success",
+    "inline_comments": 0
+  },
+  "main_ci": {
+    "run": 47159566255,
+    "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47159566255",
+    "head": "71fb1a36d4b64296bd112c1e2b7b2dc27ecc07b4",
+    "status": "completed",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "name": "Rust (Linux)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Desktop Rust (macos-15)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Desktop Rust (windows-latest)",
+        "conclusion": "success"
+      },
+      {
+        "name": "Frontend",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "release": null,
+  "boundaries": [
+    "Pinning a runner image does not guarantee GitHub capacity.",
+    "No application code, signing key, update URL, release workflow or installed Cursor was changed.",
+    "Cloud tests do not imply native Cursor, real provider or installer acceptance."
+  ]
+}

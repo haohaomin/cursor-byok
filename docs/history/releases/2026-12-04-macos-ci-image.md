@@ -19,3 +19,5 @@ CI 原来使用会更新的 `macos-latest`；发布早已使用 `macos-15` 构�
 - [新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47159566255) 已启动；发布与资产核验待完成。目前最新完整核验版本仍为 v1.2.46。
 
 没有更改版本、标签、签名密钥、更新源、发布工作流或正式 Cursor 安装。原上游补丁与本 fork 的应用修复状态见 [PR #343 记录](../pull-requests/2026-12-03-pr343-compaction-runtime.md)。
+
+[结构化证据](2026-12-04-macos-ci-image-evidence.json)。
