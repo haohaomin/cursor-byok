@@ -262,11 +262,79 @@ const COPILOT_AUTH: &[(&str, &str)] = &[
     ),
 ];
 
+pub(super) const CODEBUDDY_AUTH: &[(&str, &str)] = &[
+    (
+        "assets/codebuddy.svg",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/assets/codebuddy.svg"),
+    ),
+    (
+        "checkin.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/checkin.ts"),
+    ),
+    (
+        "constants.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/constants.ts"),
+    ),
+    (
+        "credentials.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/credentials.ts"),
+    ),
+    (
+        "http.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/http.ts"),
+    ),
+    (
+        "import.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/import.ts"),
+    ),
+    (
+        "main.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/main.ts"),
+    ),
+    (
+        "models.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/models.ts"),
+    ),
+    (
+        "oauth.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/oauth.ts"),
+    ),
+    (
+        "parsing.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/parsing.ts"),
+    ),
+    (
+        "plugin.json",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/plugin.json"),
+    ),
+    (
+        "profile.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/profile.ts"),
+    ),
+    (
+        "provider.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/provider.ts"),
+    ),
+    (
+        "quota.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/quota.ts"),
+    ),
+    (
+        "resources.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/resources.ts"),
+    ),
+    (
+        "types.ts",
+        include_str!("../../plugins/build-in/codebuddy-cn-auth/types.ts"),
+    ),
+];
+
 const PLUGINS: &[(&str, &[(&str, &str)])] = &[
     ("codex-auth", CODEX_AUTH),
     ("grok-auth", GROK_AUTH),
     ("antigravity-auth", ANTIGRAVITY_AUTH),
     ("copilot-auth", COPILOT_AUTH),
+    ("codebuddy-cn-auth", CODEBUDDY_AUTH),
 ];
 
 pub(super) fn is_reserved_plugin(id: &str) -> bool {
@@ -370,7 +438,8 @@ mod tests {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().canonicalize().unwrap();
         // The test catalog reads only installed/, just like release builds.
-        let catalog = super::super::catalog::PluginCatalog::for_test(root.clone());
+        let catalog =
+            super::super::catalog::PluginCatalog::for_test_version(root.clone(), "99.0.0");
         for upgrade in [false, true] {
             if upgrade {
                 let google = root.join("installed/antigravity-auth");

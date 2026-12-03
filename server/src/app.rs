@@ -27,6 +27,7 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     store: Store,
+    plugins: PluginRegistry,
     plugin_install_authorizer: control::PluginInstallAuthorizer,
 }
 
@@ -81,7 +82,7 @@ impl App {
             store.clone(),
             provider,
             plugin_runtime,
-            plugins,
+            plugins.clone(),
             clients.clone(),
         )?;
         let harness = control.cursor_harness().clone();
@@ -101,6 +102,7 @@ impl App {
             harness,
             store,
             plugin_install_authorizer,
+            plugins,
             config,
         })
     }
@@ -152,6 +154,9 @@ impl App {
 
     pub async fn serve_on(self, listener: TcpListener, shutdown: CancellationToken) -> Result<()> {
         let address = listener.local_addr()?;
+        let automation_stop = shutdown.child_token();
+        let _automation_guard = automation_stop.clone().drop_guard();
+        let automations = tokio::spawn(self.plugins.run_automations(automation_stop.clone()));
         self.harness.set_backend_addr(address);
         tracing::info!(%address, "cursor server listening");
         let registry = self.registry;
@@ -183,6 +188,8 @@ impl App {
                 }
             }
         }
+        automation_stop.cancel();
+        let _ = automations.await;
         Ok(())
     }
 }

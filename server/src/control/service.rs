@@ -328,6 +328,21 @@ impl ControlService {
             .await
     }
 
+    pub async fn plugin_set_daily_action_enabled(
+        &self,
+        plugin: &str,
+        kind: &str,
+        id: &str,
+        action: &str,
+        enabled: bool,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::to_value(
+            self.plugins
+                .set_daily_action_enabled(plugin, kind, id, action, enabled)
+                .await?,
+        )?)
+    }
+
     pub async fn plugin_delete_resource(
         &self,
         plugin_id: &str,

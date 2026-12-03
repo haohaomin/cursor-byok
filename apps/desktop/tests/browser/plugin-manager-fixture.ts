@@ -14,6 +14,7 @@ const makeAccount = (id: string) => ({
     value: 11,
   }],
   createdAtMs: 0,
+  automations: {},
 });
 const plugin = {
   id: "fixture.manager",
@@ -29,6 +30,7 @@ const plugin = {
     import: null,
     actions: [],
     canRefresh: true,
+    canExport: true,
     canRemove: true,
     selection: { resourceId: "a" as string | null, autoSwitch: false },
     resources: [makeAccount("a"), makeAccount("b"), makeAccount("c")],

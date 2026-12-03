@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use super::data::PluginDataStore;
 use crate::{Error, Result};
 
+mod automation;
 mod selection;
+pub use automation::DailyActionState;
 pub use selection::ResourceSelection;
 pub(super) use selection::SelectionSnapshot;
 
@@ -48,6 +50,8 @@ pub struct ResourceRecord {
     pub enabled: bool,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
+    #[serde(default)]
+    pub automations: std::collections::BTreeMap<String, DailyActionState>,
 }
 
 impl ResourceRecord {
@@ -341,6 +345,7 @@ impl PluginStateStore {
                         enabled: true,
                         created_at_ms: now,
                         updated_at_ms: now,
+                        automations: Default::default(),
                     });
                     outcome.added += 1;
                 }

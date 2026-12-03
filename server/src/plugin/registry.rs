@@ -32,6 +32,8 @@ use crate::{
     Error, Result,
 };
 
+mod action;
+mod automation;
 mod provider_failure;
 mod reset;
 mod selection;
@@ -65,6 +67,7 @@ struct RegistryInner {
     workers: Mutex<HashMap<String, Arc<PluginWorker>>>,
     oauth_sessions: Mutex<HashMap<String, OAuthSession>>,
     preparation_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    action_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pending_preparations: Mutex<HashMap<String, (ResourceRecord, serde_json::Value)>>,
 }
 
@@ -179,6 +182,7 @@ impl PluginRegistry {
                 workers: Mutex::new(HashMap::new()),
                 oauth_sessions: Mutex::new(HashMap::new()),
                 preparation_locks: Mutex::new(HashMap::new()),
+                action_locks: Mutex::new(HashMap::new()),
                 pending_preparations: Mutex::new(HashMap::new()),
             }),
         })
@@ -211,6 +215,7 @@ impl PluginRegistry {
                 workers: Mutex::new(HashMap::new()),
                 oauth_sessions: Mutex::new(HashMap::new()),
                 preparation_locks: Mutex::new(HashMap::new()),
+                action_locks: Mutex::new(HashMap::new()),
                 pending_preparations: Mutex::new(HashMap::new()),
             }),
         })
@@ -960,7 +965,9 @@ impl PluginRegistry {
         let _operation = self.begin_operation()?;
         let executable = self.executable()?;
         let entry = self.find_entry(&executable, plugin_id).await?;
-        find_resource(&entry, resource_type)?;
+        if !find_resource(&entry, resource_type)?.can_export {
+            return Err(Error::Config("plugin resource export is disabled".into()));
+        }
         let records = self.inner.state.resources(plugin_id, resource_type).await?;
         Ok(serde_json::json!({
             "accounts": records
@@ -1003,7 +1010,7 @@ impl PluginRegistry {
         let record = self
             .find_record(plugin_id, resource_type, resource_id)
             .await?;
-        self.prepare_resource(&entry, &executable, resource_type, record, None)
+        self.prepare_resource(&entry, &executable, resource_type, record, None, false)
             .await?;
         let lock = self
             .preparation_lock(plugin_id, resource_type, resource_id)
@@ -1042,6 +1049,7 @@ impl PluginRegistry {
                         resource_type,
                         record.clone(),
                         Some(record),
+                        false,
                     )
                     .await?;
                 }
@@ -1050,65 +1058,6 @@ impl PluginRegistry {
         Err(Error::Provider(
             "plugin account authentication retry exhausted".into(),
         ))
-    }
-
-    pub async fn resource_action(
-        &self,
-        plugin_id: &str,
-        resource_type: &str,
-        resource_id: &str,
-        action_id: &str,
-        input: serde_json::Value,
-    ) -> Result<serde_json::Value> {
-        let _operation = self.begin_operation()?;
-        let executable = self.executable()?;
-        let entry = self.find_entry(&executable, plugin_id).await?;
-        let resource = find_resource(&entry, resource_type)?;
-        let action = resource
-            .actions
-            .iter()
-            .find(|action| action.id == action_id)
-            .ok_or_else(|| {
-                Error::Config(format!(
-                    "plugin '{plugin_id}' resource '{resource_type}' does not define action '{action_id}'"
-                ))
-            })?;
-        if !matches!(action.target.as_str(), "resource" | "card") {
-            return Err(Error::Config(format!(
-                "plugin '{plugin_id}' resource action '{action_id}' has an invalid target"
-            )));
-        }
-        let lock = self
-            .preparation_lock(plugin_id, resource_type, resource_id)
-            .await;
-        let _guard = lock.lock().await;
-        self.persist_pending_preparation(plugin_id, resource_type, resource_id)
-            .await?;
-        let record = self
-            .find_record(plugin_id, resource_type, resource_id)
-            .await?;
-        let value = self
-            .worker(&entry, &executable)
-            .await
-            .invoke(
-                "resource.action",
-                serde_json::json!({
-                    "resourceType": resource_type,
-                    "actionId": action_id,
-                    "resource": record.snapshot(resource_type),
-                    "input": input,
-                }),
-                self.cancellation(),
-            )
-            .await?;
-        let result: ResourceActionResult = serde_json::from_value(value)?;
-        if let Some(patch) = result.patch.clone() {
-            self.inner
-                .state
-                .apply_patch_if_current(plugin_id, resource_type, &record, patch)
-                .await?;
-        }
-        Ok(serde_json::to_value(ResourceActionResponse::from(result))?)
     }
 
     pub async fn delete_resource(
@@ -1121,6 +1070,19 @@ impl PluginRegistry {
         let executable = self.executable()?;
         let entry = self.find_entry(&executable, plugin_id).await?;
         let resource = find_resource(&entry, resource_type)?;
+        let action_lock = self
+            .action_lock(plugin_id, resource_type, resource_id)
+            .await;
+        let _action = action_lock.lock().await;
+        let lock = self
+            .preparation_lock(plugin_id, resource_type, resource_id)
+            .await;
+        let cancellation = self.cancellation();
+        let _guard = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(Error::Cancelled),
+            guard = lock.lock() => guard,
+        };
         let record = self
             .find_record(plugin_id, resource_type, resource_id)
             .await?;
@@ -1239,6 +1201,7 @@ impl PluginRegistry {
                 add: definition.add.clone(),
                 import: definition.import.clone(),
                 actions: definition.actions.clone(),
+                can_export: definition.can_export,
                 can_refresh: definition.can_refresh,
                 can_remove: definition.can_remove,
                 selection: if entry.definition.providers.iter().any(|provider| {
@@ -1491,7 +1454,7 @@ impl PluginRegistry {
         let current = self
             .available_record(&entry.manifest.id, kind, &record.id)
             .await?;
-        self.prepare_resource(entry, executable, kind, current, rejected)
+        self.prepare_resource(entry, executable, kind, current, rejected, false)
             .await?;
         // A disable or health update may arrive while credentials are being refreshed.
         // Save rotated credentials first, then reject inference if the account is no longer usable.
@@ -1576,7 +1539,7 @@ impl PluginRegistry {
                         .unwrap_or_default();
                     for record in records.into_iter().filter(|record| record.enabled) {
                         if let Err(error) = registry
-                            .prepare_resource(&entry, &executable, &kind, record, None)
+                            .prepare_resource(&entry, &executable, &kind, record, None, false)
                             .await
                         {
                             tracing::warn!(plugin = %entry.manifest.id, %error, "startup credential preparation failed");
@@ -1639,6 +1602,7 @@ impl PluginRegistry {
         kind: &str,
         record: ResourceRecord,
         rejected: Option<ResourceRecord>,
+        allow_cooling: bool,
     ) -> Result<ResourceRecord> {
         if !find_resource(entry, kind)?.can_prepare {
             return Ok(record);
@@ -1691,7 +1655,10 @@ impl PluginRegistry {
                     .await?;
             }
             let prepared = registry.find_record(plugin, &kind, &record.id).await?;
-            if had_patch && !prepared.state.is_ready(now_ms()) {
+            if had_patch
+                && (matches!(prepared.state, super::state::ResourceState::Invalid { .. })
+                    || (!allow_cooling && !prepared.state.is_ready(now_ms())))
+            {
                 let message = match &prepared.state {
                     super::state::ResourceState::Invalid { message }
                     | super::state::ResourceState::Cooling { message, .. } => message.clone(),
@@ -1832,9 +1799,13 @@ fn should_retry_auth(status: &str, attempt: usize, emitted: bool) -> bool {
 #[cfg(test)]
 mod account_selection_tests;
 #[cfg(test)]
+mod action_tests;
+#[cfg(test)]
 mod alias_tests;
 #[cfg(test)]
 mod auth_retry_tests;
+#[cfg(test)]
+mod codebuddy_tests;
 #[cfg(test)]
 mod manual_refresh_tests;
 #[cfg(test)]
