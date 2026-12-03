@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-03；最新 v1.2.44 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-03；最新 v1.2.45 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.45 新增可命名、排序的 API/插件模型组，支持输出前故障切换、同一 Run 输出后的模型绑定、可取消测试和实际目标统计；并发冷却与键盘操作回归已补齐。PR #106 已合入，最终跨平台 CI、20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商账号和原生桌面仍待验收。[使用说明](model-groups.md) · [发布记录](history/releases.md#v1245)。
 
 v1.2.44 新增 GitHub Copilot 内置插件，支持设备码授权、账号模型发现、Responses/Chat 调用、token 续期和额度冷却，并补充上下文溢出识别。PR #105 已合入，分支/主线 CI、20 项资产、7 份签名和三个更新清单核验通过。真实 GitHub/Copilot 账号、付费模型、Cursor UI 和安装包交互仍未验收；非官方接入的使用边界见 [实现记录](history/pull-requests/2026-12-03-pr510-copilot.md)与[发布记录](history/releases.md#v1244)。
 

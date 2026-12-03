@@ -13,7 +13,7 @@
     "inline_comments": []
   },
   "fork_base": "a2048f85ea385719185ff93f5f6ccbe4468f2b6c",
-  "decision": "Original patch not adopted; independent current-architecture model groups implemented and local validation passed; CI pending",
+  "decision": "Original patch not adopted; independent model groups merged via fork PR #106 and released as v1.2.45; assets, signatures and manifests verified",
   "apply_check": {
     "result": "failed",
     "files": 42,
@@ -86,18 +86,18 @@
     "Controlled server lifecycle tests and synthetic fetch browser tests are not native Cursor/Tauri acceptance",
     "No real OAuth, accounts, paid-model requests or official Cursor changes",
     "Original 11 aliases.rs tests passed; original full workspace/frontend not validated",
-    "Current branch is not merged or released; v1.2.44 does not include model groups",
+    "Model groups are available from v1.2.45; native Cursor/Tauri and real supplier acceptance remain pending",
     "Unknown plugin context capacities cannot be inferred; actual supplier behavior still needs acceptance"
   ],
-  "next": "Commit and push review fixes to fork PR #106; validate final-head cross-platform CI before authorized merge and automatic release",
+  "next": "Native Cursor/Tauri and real supplier acceptance; #155 20-minute test remains excluded",
   "implementation": {
     "branch": "codex/model-alias-groups",
     "base": "5d69a46a7aff0ead5fd9eafafd99332878478cec",
-    "status": "local_validation_passed_pending_ci",
+    "status": "merged_released_verified",
     "storage_tests_passed": 7,
     "run_state_unit_tests_passed": 2,
-    "merged": false,
-    "released": false,
+    "merged": true,
+    "released": true,
     "engine_binding_test_passed": 1,
     "targeted_tests_passed": 24,
     "full_lifecycle_tests_passed": 3,
@@ -259,6 +259,42 @@
       "desktop-review-final.log": {
         "path": ".task/pr496-alias-audit/desktop-review-final.log",
         "sha256": "331177a9fe3056a1ae0520965e08eec2ac6fdf61b44f2cd3e1ff85c1fc9267a7"
+      },
+      "ci-final-pr.json": {
+        "path": ".task/pr496-alias-audit/ci-final-pr.json",
+        "sha256": "54a82c6200b7c215c9205b29179088c8eca55578da60fd53bec0752965ecde9d"
+      },
+      "ci-review-linux.log": {
+        "path": ".task/pr496-alias-audit/ci-review-linux.log",
+        "sha256": "1abdd0f2ec0b4eb4a48444ea79d825ee44f0d42a78aa4fa7b8485ae3bbbc6fb4"
+      },
+      "ci-review-windows.log": {
+        "path": ".task/pr496-alias-audit/ci-review-windows.log",
+        "sha256": "2da0e4aeddf8ac5ac44b89a5f5798f2f05c8b7422441d2a8f94d9dd5b700e1b7"
+      },
+      "ci-review-macos.log": {
+        "path": ".task/pr496-alias-audit/ci-review-macos.log",
+        "sha256": "77d63763388b69a1effc131233f8644c8f2329820f5d0f81b6421548b2b02677"
+      },
+      "review-after-fixes.json": {
+        "path": ".task/pr496-alias-audit/review-after-fixes.json",
+        "sha256": "30b8e343802ecd0bc2c38995f1abac817a865207a2114003ede82ac66fe1b3a3"
+      },
+      "ci-main.json": {
+        "path": ".task/pr496-alias-audit/ci-main.json",
+        "sha256": "ff68e8115de3d4403e91d6b161c774ea521baf446e75b8c86239737b39ced903"
+      },
+      "ci-main-linux.log": {
+        "path": ".task/pr496-alias-audit/ci-main-linux.log",
+        "sha256": "73beb66c41aa197d823cfe8fbcbd9d9c7897d1334aab2e3a1ffd2329b8213e79"
+      },
+      "ci-main-windows.log": {
+        "path": ".task/pr496-alias-audit/ci-main-windows.log",
+        "sha256": "af2c47ac7e2f687b6942dadbd6c624caca23cab8f77a932ced5986938e927f3f"
+      },
+      "ci-main-macos.log": {
+        "path": ".task/pr496-alias-audit/ci-main-macos.log",
+        "sha256": "4768cb1661ec4a13b29e6c4dd6ab79c3779c4d94a5cb9840b3463b6ffb53eccb"
       }
     },
     "entrypoint_tests_passed": 2,
@@ -276,7 +312,7 @@
     "fmt": "passed",
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/106",
     "review_followup": {
-      "status": "local_validation_passed_pending_final_head_ci",
+      "status": "fixed_verified_resolved",
       "findings": [
         {
           "url": "https://github.com/haohaomin/cursor-byok/pull/106#discussion_r4784148150",
@@ -298,7 +334,30 @@
       "pull_request_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097465828",
       "pull_request_conclusion": "success",
       "push_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097406556",
-      "push_note": "Linux, Windows and frontend passed; macOS cancelled after 15 minutes without acquiring a runner or executing steps. PR run passed all four jobs."
+      "push_note": "Linux, Windows and frontend passed. GitHub annotations report hosted macOS arm64 capacity constraints; macOS was cancelled after 15 minutes without a runner or executed steps. The same-head PR run passed all four jobs."
+    },
+    "final_commit": "b7f60c13f7f3271d4c5fd493b470e0e98511d4ab",
+    "merge_commit": "203aba45d1e7c62203e4c2849137be8fc3be272f",
+    "version": "1.2.45",
+    "release_evidence": "docs/history/releases/2026-12-03-v1.2.45-evidence.json",
+    "final_ci": {
+      "commit": "b7f60c13f7f3271d4c5fd493b470e0e98511d4ab",
+      "pull_request_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47101115778",
+      "push_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47101108633",
+      "main_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47103420405",
+      "conclusion": "success",
+      "linux_workspace": {
+        "suites": 52,
+        "passed": 892,
+        "failed": 0,
+        "ignored": 43
+      },
+      "plugin_lifecycle": {
+        "linux": 104,
+        "macos": 104,
+        "windows": 103
+      },
+      "counts_overlap": true
     }
   }
 }

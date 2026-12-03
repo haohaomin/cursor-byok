@@ -2,7 +2,7 @@
 
 日期：2026-12-03。来源：sunrisegm 的 [上游 PR #496](https://github.com/leookun/cursor-byok/pull/496)，固定 head `fda59c5157a057b9f7b603cfafb88d93faba8d1e`，base `9a8fde279c701b47dae97b7a18ebe92fa0119013`。读取时 OPEN、非草稿、100 个文件，无检查结果、review 或行内评论；作者正文测试计划未勾选。当前 fork 对照为 `a2048f85ea385719185ff93f5f6ccbe4468f2b6c`。
 
-**不原样采用；独立实现和本地验证完成，尚未合入或发布。** 原补丁的跨连接旧 Run 覆盖新 Run 绑定，已通过真实服务端生命周期和本地 HTTP 模型在受控调度下复现。原有 11 项测试仍通过，无法覆盖该竞态。当前从 `5d69a46a7aff0ead5fd9eafafd99332878478cec` 建立 `codex/model-alias-groups` 分支，按当前架构实现；v1.2.44 不包含此功能。
+**不原样采用；独立实现已由 fork PR #106 合入，并随 v1.2.45 发布核验。** 原补丁的跨连接旧 Run 覆盖新 Run 绑定，已通过真实服务端生命周期和本地 HTTP 模型在受控调度下复现。原有 11 项测试仍通过，无法覆盖该竞态。当前从 `5d69a46a7aff0ead5fd9eafafd99332878478cec` 建立 `codex/model-alias-groups` 分支，按当前架构实现；v1.2.45 起包含此功能。
 
 ## 产品目标与当前差异
 
@@ -134,8 +134,14 @@ API 来源外键更新级联，密钥变化保留成员 ID；删除来源保留�
 - 并发新尝试开始后，旧尝试返回 429；若新尝试取消，旧实现丢弃旧 429，下一轮错误请求主模型。真实 HTTP 回归从 `primary → primary → backup → primary` 修正为 `primary → primary → backup → backup`。健康状态现在只让较新的已完成结果覆盖旧结果；既有“较旧错误不得覆盖较新成功”测试仍通过。
 - 单选模型菜单的 Tab 曾循环停在同一选项。现在关闭菜单并按正常顺序移到相邻控件；浏览器分别验证 Tab/Shift+Tab，原有多选菜单和父对话框的焦点约束仍通过。
 
-补充修正的本地定向测试 24 通过、浏览器 15 组通过，前端、Clippy 和桌面 debug/no-bundle 构建通过。最后提交仍需重新执行跨平台 CI；不能用首次提交的绿灯替代后续提交。
+补充修正的本地定向测试 24 通过、浏览器 15 组通过，前端、Clippy 和桌面 debug/no-bundle 构建通过。最终提交 `b7f60c13` 的分支和 PR 跨平台 CI 均已通过，两项审查线程已解决。
+
+## 合入与发布
+
+- [PR #106](https://github.com/haohaomin/cursor-byok/pull/106) 已合入，merge `203aba45d1e7c62203e4c2849137be8fc3be272f`；临时分支已清理。
+- 最终 [PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101115778)、[分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101108633) 和 [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47103420405) 全部通过。最终 PR Linux 工作区 52 个结果组：892 passed / 0 failed / 43 ignored；插件专项 Linux/macOS 各 104、Windows 103 通过。计数有重叠，不相加为独立用例总数。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47105532961) 成功；[v1.2.45](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.45) 为正常 Latest，20 项资产、7 份签名、三个更新清单和五个版本文件已核验，中文发布说明已回读。[发布证据](../releases/2026-12-03-v1.2.45-evidence.json)。
 
 ## 交付边界
 
-尚未完成最终跨平台 CI、合并和发布。原生 Cursor、真实供应商/账号以及原生桌面交互均未验收；没有修改正式 Cursor，不运行 #155 的 20 分钟任务。完整产品目标保持不变，不把合成客户端或浏览器管理夹具当作原生验收。
+已完成代码、自动化验证、合并和发布。原生 Cursor、真实供应商/账号以及原生桌面交互均未验收；没有修改正式 Cursor，不运行 #155 的 20 分钟任务。完整产品目标保持不变，不把合成客户端或浏览器管理夹具当作原生验收。

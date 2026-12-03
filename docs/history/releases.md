@@ -979,3 +979,16 @@
 - 20 项发布资产、7 份 Minisign 签名和 `latest.json`、`portable-latest.json`、`update.json` 三个更新清单已实际下载核验；结构化证据见 [2026-12-03-v1.2.44-evidence.json](releases/2026-12-03-v1.2.44-evidence.json)。
 - 中文发布说明已更新并回读；公开时间为 2026-12-03 05:10:13 UTC。
 - 未使用真实 GitHub/Copilot 账号、付费模型或真实 Cursor UI/安装包验收；插件 README 已说明 VS Code Copilot OAuth Client ID 和请求头的非官方使用风险。
+
+
+<a id="v1245"></a>
+
+## v1.2.45 模型组与输出前故障切换
+
+来源日期：2026-12-03。
+
+- [PR #106](https://github.com/haohaomin/cursor-byok/pull/106) 按当前架构独立实现上游 #496：模型组管理、优先级、输出前切换、Run 绑定、预算与实际来源用量、插件账号隔离和调用统计；补齐并发取消/冷却与单选 Tab 回归。
+- 合并提交 `203aba45d1e7c62203e4c2849137be8fc3be272f`；发布提交 `1b7dbb5ab537f37a0c21062a7caf9b5d92f19dea`。五个版本文件一致；tag 位于 main，并包含已测试合并提交。
+- [最终 PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101115778)、[分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47101108633)、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47103420405) 与 [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47105532961) 全部通过。最终 PR Linux 工作区 892 passed / 0 failed / 43 ignored；插件专项 Linux/macOS 104、Windows 103，通过数有重叠。
+- [Release](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.45) 为正常 Latest，draft=false、prerelease=false。实际下载 20 项资产，校验 GitHub SHA-256；沿用原 updater 公钥验证 7 份 Minisign 签名；三个更新清单的版本、仓库 URL、签名/校验和一致，中文发布说明已回读。[结构化证据](releases/2026-12-03-v1.2.45-evidence.json)。
+- 未安装这些资产；真实 Cursor、供应商账号和原生桌面交互未验收，不运行 #155 的 20 分钟任务。

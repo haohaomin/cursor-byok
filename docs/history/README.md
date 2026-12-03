@@ -2,11 +2,12 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-03 · v1.2.45：模型组与输出前故障切换](releases.md#v1245)
 - [2026-12-03 · v1.2.44：GitHub Copilot 内置插件](releases.md#v1244)
 - [2026-12-03 · v1.2.43：本机管理 API 与设置页布局修复](releases.md#v1243)
 - [2026-12-03 · PR #510 / PR #105：GitHub Copilot 内置插件](pull-requests/2026-12-03-pr510-copilot.md)
 - [2026-12-03 · PR #510：结构化证据](pull-requests/2026-12-03-pr510-copilot-evidence.json)
-- [2026-12-03 · PR #496：模型分组与输出前切换初审](pull-requests/2026-12-03-pr496-alias-audit.md)
+- [2026-12-03 · PR #496：模型分组审查、独立实现与发布](pull-requests/2026-12-03-pr496-alias-audit.md)
 - [2026-12-03 · PR #491：本机 Agent 管理接口](pull-requests/2026-12-03-pr491-app-api.md)
 - [2026-12-03 · v1.2.42：工具执行前的独立自动审查](releases.md#v1242)
 - [2026-12-03 · Issue #389：独立自动审批实现与验证](issues/2026-12-03-issue389-auto-review.md)
