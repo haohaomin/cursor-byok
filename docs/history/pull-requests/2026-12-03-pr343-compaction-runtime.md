@@ -6,7 +6,7 @@
 
 维护者在[第一条说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5412223796)和[最终范围说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5428693686)中明确收窄为：只读取 `~/.cursor-byok-v3/prompts/compaction.md`，存在且非空则覆盖提示词，缺失/空白则使用默认；不创建文件、不增加配置 UI、不混入全局规则。当前 head 的四文件补丁与此一致。旧正文仍保留更宽范围，不据此追加需求。
 
-基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。代码与本地验证已完成；远端 CI、合入及发布待完成。
+基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。首版已提交至本 fork [PR #108](https://github.com/haohaomin/cursor-byok/pull/108)；审查补修已通过 908 项完整回归和 Clippy，最终提交的远端 CI、合入及发布待完成。
 
 ## 失败基线与影响
 
@@ -14,6 +14,12 @@
 2. 只统一路径的中间候选：自动请求读到 `EDITED {{FAKE_MODEL_NAME}} summary`，但占位符仍未替换；同一集成测试继续失败。手动压缩原本已有替换。这项行为差异也存在于原自动实现。
 
 两个失败日志分别为 `.task/pr343-compaction-runtime/baseline.log` 和 `path-only-baseline.log`；它们来自不同代码阶段，不表述为两个原基线集成失败。证据摘要见[结构化记录](2026-12-03-pr343-compaction-runtime-evidence.json)。
+
+## 2026-12-04 审查补修：读取失败时保存已接收消息
+
+[审查发现](https://github.com/haohaomin/cursor-byok/pull/108#discussion_r4787311868)指出，提示词渲染的提前返回绕过了压缩失败收尾。基于首版 `65258e1613552c2b74b7d7e0116702ac4e850da8` 新增确定性 Run 回归：先把消息提交到命令队列，再触发读取错误。基线返回 `RunEnded` 而不是 `Applied`，与该消息未经过检查点提交路径一致；这是服务端边界，不声称已经复现真实 Cursor 界面丢消息。
+
+候选将提示词错误交给既有摘要失败处理：Run 先进入 Finalizing，再取出已接收的消息并等待检查点发布；之后到达的消息返回 `RunClosing`，交由原有调用方安排后续 Run。回归验证队列消息恰好存储一次、原历史保留、不调用摘要模型，以及收尾期间不再接收消息。三个提示词集成回归均通过；补修后全工作区 908 passed、0 failed、43 ignored，Clippy workspace/all-targets 与格式检查通过。
 
 ## 实现
 
@@ -37,7 +43,8 @@ server/tests/compaction/              # 真实 Transport/Run、临时 SQLite、�
 自动请求 → RunEngine 接收同一路径 → 达到压缩条件时读取文件
          → 替换模型显示名（无显示名时为 model_id）
          → 原有分批摘要循环 → 完整摘要持久化/发布检查点 → 模型继续
-读取失败 → 返回含路径的错误，不发摘要请求、不替换原历史
+读取失败 → 进入 Finalizing → 保存已排队消息并发布检查点
+         → 返回含路径的错误，不发摘要请求、不替换原历史
 修正文件 → 新 Resume Run 从本地会话恢复 → 重新读取 → 压缩并继续
 ```
 
@@ -45,9 +52,9 @@ server/tests/compaction/              # 真实 Transport/Run、临时 SQLite、�
 
 ## 验证
 
-- 两项新增集成回归已通过：同一注册器手动/自动请求使用当前文件、显示名替换、文件不被改写；非法 UTF-8 时两条路径报错且不新增模型调用，历史保留，修正后无客户端检查点 Resume 可恢复。
+- 首版两项新增集成回归已通过：同一注册器手动/自动请求使用当前文件、显示名替换、文件不被改写；非法 UTF-8 时两条路径报错且不新增模型调用，历史保留，修正后无客户端检查点 Resume 可恢复。
 - 单元回归覆盖缺失、空白、删除、目录代替文件、非法 UTF-8、保留原文空白、重复占位符、无显示名时使用模型 ID，以及未配置路径时不读取用户文件。
-- 541 项定向回归通过；全工作区 55 个 suite 共 907 passed、0 failed、43 ignored（与定向结果重叠）。
+- 首版 541 项定向回归通过；全工作区 55 个 suite 共 907 passed、0 failed、43 ignored（与定向结果重叠）。审查补修后全工作区为 908 passed、0 failed、43 ignored。
 - `cargo clippy --workspace --all-targets -- -D warnings`、格式与 diff 检查通过，文档本地链接检查通过。旧 `runtime_modes` 独立目标已不存在，其模式模板检查在 `prefix_stability` 和编译器单元测试中执行。远端 CI 待完成。
 
 `FakeProvider` 仅用于检查实际发出的模型请求及恢复顺序，不代表真实供应商响应质量。未使用真实 Cursor UI、付费模型或账号，也未验收安装包交互；不扩大 #155 或其他 Issue 的验收结论。

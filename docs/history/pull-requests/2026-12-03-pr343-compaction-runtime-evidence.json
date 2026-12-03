@@ -71,12 +71,18 @@
     "exit_code": 0,
     "log_sha256": "7631265ff7d0faaccc94b42d38c0a68e0ea7548a1e2a50c9f74741d1bc492a4d"
   },
-  "delivery": "Local validation passed; remote CI, merge and publication pending.",
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/108",
+    "initial_commit": "65258e1613552c2b74b7d7e0116702ac4e850da8",
+    "review_fix": "908 workspace tests, workspace/all-target Clippy and formatting passed; final remote CI pending.",
+    "merged": false,
+    "released": false
+  },
   "boundaries": [
     "Temporary SQLite and FakeProvider through actual Transport/Run/checkpoint paths; no real Cursor UI or supplier acceptance.",
     "No real account, paid model, installed Cursor modification, or Issue155 20-minute test."
   ],
-  "verified_at": "2026-12-03T15:45:34.379826+00:00",
+  "verified_at": "2026-12-03T16:05:52.399499+00:00",
   "format": "cargo fmt --all -- --check and git diff --check passed",
   "commands": {
     "cargo_prefix": "CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo --locked (with profile.dev.package.sqlx-macros.strip=\"none\")",
@@ -84,5 +90,37 @@
     "workspace": "test --workspace",
     "clippy": "clippy --workspace --all-targets -- -D warnings",
     "runtime_modes_note": "The old runtime_modes target no longer exists; mode templates are covered by prefix_stability and compiler library tests."
+  },
+  "review_followup": {
+    "review": "https://github.com/haohaomin/cursor-byok/pull/108#discussion_r4787311868",
+    "baseline_commit": "65258e1613552c2b74b7d7e0116702ac4e850da8",
+    "baseline": {
+      "passed": 0,
+      "failed": 1,
+      "actual_ack": "RunEnded",
+      "expected_ack": "Applied",
+      "log_sha256": "242e9e530ecbd1f47058a477db57c2d54663a55265e342cdb01c177550768e47"
+    },
+    "fix": "Route prompt-rendering error through the summary failure handler; enter Finalizing, drain accepted messages, and wait for their checkpoint publication before ending.",
+    "focused": {
+      "passed": 3,
+      "failed": 0,
+      "log_sha256": "f4c253b3a2d24b82fcc6df83989974a1018647b170e3020fc071d74fe495eb18"
+    },
+    "full_workspace": {
+      "suites": 55,
+      "passed": 908,
+      "failed": 0,
+      "ignored": 43,
+      "exit_code": 0,
+      "log_sha256": "daf9c919c46f01674173149d5c4b291e378954d05163486190d2f192882b6182"
+    },
+    "clippy": {
+      "scope": "workspace --all-targets -- -D warnings",
+      "exit_code": 0,
+      "log_sha256": "1638df49e6dc5b7f7d263aece6dd2dc0e005b9f7321e2768fe501f7c0784acec"
+    },
+    "boundary": "Deterministic queued Run command and temporary SQLite; not a real Cursor UI message-loss reproduction.",
+    "date": "2026-12-04 Asia/Shanghai"
   }
 }
