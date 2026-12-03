@@ -44,6 +44,7 @@ Cursor BYOK runs a local gateway that connects Cursor Agent requests to your con
 | Agent workflows | Tool calls, subagents, Skills, MCP, multi-turn conversations, and context compaction. Compatibility depends on the model, API, and Cursor version. |
 | Model management and diagnostics | Add, duplicate, reorder, and batch-test models; inspect first-token latency, generation speed, token usage, cache metrics, and errors. |
 | Plugins and external API | Manage built-in plugins and expose model endpoints to other local applications. |
+| Local Agent management | Enable the optional [App API](docs/app-api.md) to manage models, plugins, and settings over local HTTP, with optional API key authentication. |
 | Independent TAB settings | Public, official direct, and custom service options remain available. |
 
 The application is free and open source; your model provider may charge for API usage. Requests go to the model service you select. A local gateway does not imply local model inference.

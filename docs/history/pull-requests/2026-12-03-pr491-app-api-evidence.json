@@ -102,10 +102,74 @@
     "App API key is not isolation from other local processes or the existing internal desktop API"
   ],
   "delivery": {
-    "commit": null,
-    "pull_request": null,
-    "merge": null,
-    "release": null,
-    "status": "Local validation complete; remote CI, merge and release pending"
+    "commit": "5d2c7268eeb48a930876ae1b2e96ba9713b4c745",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/104",
+    "merge": "20a9bba66cb03f62ab6a888b1045836621228070",
+    "release": {
+      "tag": "v1.2.43",
+      "commit": "a2048f85ea385719185ff93f5f6ccbe4468f2b6c",
+      "run": 46995923601,
+      "status": "completed",
+      "conclusion": "success",
+      "published": true,
+      "published_at": "2026-12-02T23:55:56Z",
+      "assets_verified": 20,
+      "signatures_verified": 7,
+      "manifests_verified": 3,
+      "release_notes_readback": true,
+      "evidence": "../releases/2026-12-03-v1.2.43-evidence.json"
+    },
+    "status": "Merged, main CI passed, v1.2.43 published and verified",
+    "merged_at": "2026-12-02T23:21:35Z",
+    "branch_ci": {
+      "run": 46990502370,
+      "result": "success, all four jobs, attempt 1"
+    },
+    "pull_request_ci": {
+      "run": 46990619982,
+      "result": "failure due solely to unstarted macOS hosted-runner capacity cancellation",
+      "passed": [
+        "Frontend",
+        "Rust (Linux)",
+        "Desktop Rust (windows-latest)"
+      ],
+      "macos": {
+        "result": "cancelled",
+        "steps": [],
+        "annotation": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "same_head_branch_macos": "success"
+      },
+      "linux_workspace": {
+        "groups": 50,
+        "passed": 856,
+        "failed": 0,
+        "ignored": 40
+      },
+      "additional_plugin_tests": {
+        "passed": 100,
+        "overlap_with_workspace": true
+      }
+    },
+    "reviews": {
+      "external_reviews": [],
+      "inline_comments": [],
+      "sourcery": "skipped; not an approval"
+    },
+    "main_ci": {
+      "run": 46993883908,
+      "status": "completed",
+      "conclusion": "success",
+      "jobs_passed": 4,
+      "workspace": {
+        "groups": 50,
+        "passed": 856,
+        "failed": 0,
+        "ignored": 40
+      },
+      "additional_plugin_tests": {
+        "passed": 100,
+        "overlap_with_workspace": true
+      }
+    }
   }
 }

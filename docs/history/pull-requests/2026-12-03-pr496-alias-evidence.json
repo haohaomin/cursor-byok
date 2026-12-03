@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-03",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/496",
+    "author": "sunrisegm",
+    "head": "fda59c5157a057b9f7b603cfafb88d93faba8d1e",
+    "base": "9a8fde279c701b47dae97b7a18ebe92fa0119013",
+    "state": "OPEN",
+    "draft": false,
+    "files": 100,
+    "checks": [],
+    "reviews": [],
+    "inline_comments": []
+  },
+  "fork_base": "a2048f85ea385719185ff93f5f6ccbe4468f2b6c",
+  "decision": "Do not apply original patch; partial audit and isolated regression only",
+  "apply_check": {
+    "result": "failed",
+    "files": 42,
+    "log_sha256": "0df424332c21c727e601983717bd0ae7fdf1bb762a5b9e6d3586114cefda58ea"
+  },
+  "validation": {
+    "kind": "Unmodified original resolver/state with controlled directory, Store and provider substitutes; mirrors only model-cycle select poll order",
+    "source_bytes_verified_against_github": true,
+    "modules": {
+      "server/src/alias/resolver.rs": {
+        "sha256": "cb5b6a1412fcfd1a0af143923938d573c15a367eae5d1593e615ab88b276c713",
+        "lines": 155
+      },
+      "server/src/alias/state.rs": {
+        "sha256": "5849c06128909d25cadd89698428761f516ed3ed51bdb1d0c5c1a4dcf252a88e",
+        "lines": 247
+      }
+    },
+    "original_state_tests_passed": 2,
+    "new_control_passed": 1,
+    "new_race_regressions_failed": 2,
+    "passed": 3,
+    "failed": 2,
+    "ignored": 0,
+    "failed_tests": [
+      "cancelled_old_source_read_cannot_erase_new_run_output_commit",
+      "obsolete_old_source_read_cannot_erase_new_run_output_commit"
+    ],
+    "observed": "A late old begin clears the newer run output commit; a later tool round can call backup after primary already emitted output",
+    "log_sha256": "5219ed7da35f8792dd4df3213f24d41c7681e15e59f04a295a4a8e911d7009a2",
+    "harness_sha256": "dd3e640655ff19801a9552748b46c12cd98a5711297bd92dc49be5c1eb2f2e0e",
+    "lock_sha256": "d91d6ca43775e3562b93423fd448dacf07e25f234d13263bcd82767df337add2",
+    "retained_task_path": ".task/pr496-alias-audit/resolver-repro/",
+    "integration": {
+      "tests_passed": 11,
+      "failed": 0,
+      "ignored": 0,
+      "kind": "Original aliases.rs against temporary SQLite and localhost HTTP provider",
+      "snapshot_only_change": "managed_data_dir fixed to isolated snapshot path",
+      "cargo_config": "profile.dev.package.sqlx-macros.strip=\"none\"",
+      "initial_build_error": "macOS SQLx macro dylib LINKEDIT error before tests; resolved by established no-strip build setting",
+      "log_sha256": "8c04a01fdedf9e9ea67539a2def1426a14db06333c129b576bb7e53bb14cfcc6"
+    },
+    "runtime_boundary": "Same-transport generation replacement awaits previous_finished; cross-transport activate replaces and cancels handle. Full overlapping-run reachability remains unverified."
+  },
+  "limits": [
+    "Original 11 aliases.rs integration tests passed; frontend and whole workspace not run",
+    "Concurrency race used substitute Store; no complete RunEngine concurrency acceptance",
+    "Only the consumer select order was mirrored; complete consume_model_cycle was not executed",
+    "No current-fork feature implementation or production change",
+    "No real Cursor, native UI, model, OAuth or account access",
+    "Not included as a feature in v1.2.43"
+  ],
+  "next": "Establish full lifecycle regression, then design current routing/persistence ownership before implementation"
+}

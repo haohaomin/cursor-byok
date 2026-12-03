@@ -953,3 +953,17 @@
 - 支持配置的 OpenAI Chat、OpenAI Responses 和 Anthropic 模型；插件模型保持原生审批。未安装下载包或执行真实 Cursor Auto-review、Hook、人工审批及真实模型判断质量验收；Issue #389 保持部分完成。
 
 [实现与验证边界](issues/2026-12-03-issue389-auto-review.md) · [结构化发布证据](releases/2026-12-03-v1.2.42-evidence.json)
+
+
+<a id="v1243"></a>
+
+## v1.2.43：本机管理 API 与设置页布局修复
+
+- [Release v1.2.43](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.43) 已公开，核验时为普通 Latest。来源提交 `20a9bba6`，发布提交 `a2048f85`；五个版本文件、原 updater 公钥及更新源均核验通过。
+- 交付 [PR #104](https://github.com/haohaomin/cursor-byok/pull/104)：默认关闭的 `/byok/app/v1` 复用管理处理器，仅在回环监听可用；可选 Bearer/X-Api-Key，密钥脱敏、原子轮换与清除，保留原生插件安装授权。设置页同时修复虚拟行测量触发的 ResizeObserver 循环告警。
+- 完整分支与[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/46993883908) 四项全部通过；本地工作区 858 passed / 0 failed / 40 ignored（含文档测试），主线 Linux 为 856 passed。23 项前端状态测试、22 项合成浏览器检查、类型检查、生产与桌面 debug 构建通过。PR 重复 macOS 作业因托管运行器容量不足在执行前取消；不记作该次 PR CI 全绿，同 head 分支 macOS 与合入后主线均成功。
+- [发布运行](https://github.com/haohaomin/cursor-byok/actions/runs/46995923601) 第一次六项作业全部成功；公开时间为 2026-12-02 23:55:56 UTC（本地 2026-12-03）。
+- 20 项资产已实际下载并验证大小/GitHub SHA-256；7 份 Minisign 签名、三个更新清单的平台/版本/URL/签名/校验和全部通过。中文发布说明已更新并回读。
+- 未安装下载包，未执行原生 Tauri 窗口、剪贴板/目录选择或真实 Agent/模型验收。应用 API 密钥不构成本机进程之间的隔离。上游 #496 模型分组仅有初审，不包含在此版本。
+
+[应用 API 使用说明](../app-api.md) · [实现与验证边界](pull-requests/2026-12-03-pr491-app-api.md) · [结构化发布证据](releases/2026-12-03-v1.2.43-evidence.json)
