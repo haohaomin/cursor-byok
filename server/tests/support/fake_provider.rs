@@ -61,13 +61,19 @@ impl FakeProvider {
             .push_back(FakeResponse::Pending);
     }
     pub fn push_gated(&self, events: Vec<ModelEvent>) -> Arc<tokio::sync::Notify> {
+        self.push_gated_results(events.into_iter().map(Ok).collect())
+    }
+    pub fn push_gated_results(
+        &self,
+        events: Vec<Result<ModelEvent, Error>>,
+    ) -> Arc<tokio::sync::Notify> {
         let ready = Arc::new(tokio::sync::Notify::new());
         self.responses
             .lock()
             .unwrap()
             .push_back(FakeResponse::Gated {
                 ready: ready.clone(),
-                events: events.into_iter().map(Ok).collect(),
+                events,
             });
         ready
     }

@@ -11,6 +11,8 @@ mod output_budget;
 mod output_cap;
 #[path = "compaction/recovery.rs"]
 mod recovery;
+#[path = "compaction/reserve.rs"]
+mod reserve;
 #[path = "compaction/retention.rs"]
 mod retention;
 #[path = "compaction/usage_anchor.rs"]

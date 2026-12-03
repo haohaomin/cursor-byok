@@ -2,6 +2,8 @@
 
 更新：2026-12-03；最新公开并完整核验版本为 v1.2.45（20 项资产、7 份签名、3 个更新清单），#97–#100、#103–#106 已交付。#106 模型组的最终分支/PR/主线 CI 和四平台发布全部通过；真实账号及原生 Cursor 验收仍待完成。历史测试与环境状态保留原日期。逐项见 [Issue 清单](issues.md)、[PR 清单](pull-requests.md)和 [历史资料](history/README.md)。
 
+**2026-12-03 PR #353：**已独立实现自动压缩预留空间设置：留空使用现有 10%，固定值另扣模型输出预算；新 Run 读取一次，配置超出窗口或摘要仍过大时保留历史并报错。22 项定向、904 项工作区回归、十组合成浏览器流程、Clippy、前端及桌面构建通过；准备提交，尚未发布。[实现与证据](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。
+
 **2026-12-03 PR #510：**按当前 API 2 独立接入 GitHub Copilot 内置插件，包含设备码授权、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 Copilot 上下文溢出标识。24 项 Deno、内置插件无源码加载和 18 项压缩回归通过，已由本 fork [PR #105](https://github.com/haohaomin/cursor-byok/pull/105) 合入并随 v1.2.44 发布，20 项资产、7 份签名和三个更新清单已核验。真实账号、Cursor UI、付费模型和安装包交互仍待验收。[记录](history/pull-requests/2026-12-03-pr510-copilot.md)。
 
 **2026-12-03 PR #496 已交付：**按当前架构独立实现模型组存储、输出前故障切换、Run 独占绑定、预算/实际来源用量、管理 UI 和调用统计；补齐并发冷却和单选键盘操作回归。[PR #106](https://github.com/haohaomin/cursor-byok/pull/106) 已合入，最终分支/PR/主线 CI、浏览器 15 组流程及桌面构建通过；v1.2.45 已发布，20 项资产、7 份签名和三个更新清单已核验。真实 Cursor/供应商和原生桌面待验收。[实现与发布证据](history/pull-requests/2026-12-03-pr496-alias-audit.md)。

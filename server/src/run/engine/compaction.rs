@@ -10,16 +10,24 @@ use crate::run::compaction;
 /// the original history.
 const MAX_COMPACTION_BATCH_RETRIES: u32 = 3;
 
+/// The resolved model and reserve are fixed for one Run, including its retries.
+pub(super) struct CompactionRun<'a> {
+    pub prepared: &'a PreparedRun,
+    pub model_run: &'a crate::model::ModelRunState,
+    pub reserve: Option<u64>,
+}
+
 impl RunEngine {
     pub(super) async fn auto_compact(
         &self,
-        prepared: &PreparedRun,
+        run: &CompactionRun<'_>,
         checkpoint: crate::model::CheckpointId,
         messages: &[CanonicalMessage],
         client: &mut RunPort,
         cancellation: &CancellationToken,
-        model_run: &crate::model::ModelRunState,
     ) -> std::result::Result<(crate::model::CheckpointId, Option<Usage>), RunOutcome> {
+        let prepared = run.prepared;
+        let model_run = run.model_run;
         let current_ids = prepared
             .initial_messages
             .iter()
@@ -29,7 +37,7 @@ impl RunEngine {
         if compactable.is_empty() {
             let projected = crate::model::project_messages(messages)
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
-            let message = compaction::validate_compacted(prepared, &projected)
+            let message = compaction::validate_compacted(prepared, &projected, run.reserve)
                 .err()
                 .unwrap_or_else(|| {
                     "context overflow after compaction: no conversation history can be compacted"
@@ -288,7 +296,7 @@ impl RunEngine {
         replacement.extend(prepared.initial_messages.iter().cloned());
         let projected_replacement = crate::model::project_messages(&replacement)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
-        compaction::validate_compacted(prepared, &projected_replacement)
+        compaction::validate_compacted(prepared, &projected_replacement, run.reserve)
             .map_err(|message| RunOutcome::Failed(RunFailure::Protocol(message)))?;
         let mut checkpoint = self
             .store

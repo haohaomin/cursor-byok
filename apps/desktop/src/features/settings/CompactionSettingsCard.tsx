@@ -7,6 +7,7 @@ import styles from "./CompactionSettingsCard.module.scss";
 export interface CompactionDraft {
   timeoutSecs: string;
   outputTokens: string;
+  reserveTokens: string;
 }
 
 export function CompactionSettingsCard({
@@ -42,6 +43,21 @@ export function CompactionSettingsCard({
       {editing ? <>
         <div className={styles.row}>
           <div className={styles.description}>
+            <strong>{t("自动压缩预留空间（token）")}</strong>
+            <small>{t("留空按模型上下文的 10% 自动预留；固定值范围 1–1000000，另保留模型输出额度。下一轮任务生效；若合计占满上下文，本轮会报错并保留历史。")}</small>
+          </div>
+          <div className={styles.control}><TextInput
+            value={draft.reserveTokens}
+            disabled={saving}
+            inputMode="numeric"
+            placeholder={t("自动（上下文的 10%）")}
+            aria-label={t("自动压缩预留空间（token）")}
+            onChange={(event) => onDraftChange({ ...draft, reserveTokens: event.target.value })}
+            onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
+          /></div>
+        </div>
+        <div className={styles.row}>
+          <div className={styles.description}>
             <strong>{t("自动压缩超时（秒）")}</strong>
             <small>{t("自动上下文压缩每批摘要调用的最长等待时间。上游响应较慢、压缩经常超时时可适当调大。")}</small>
           </div>
@@ -69,6 +85,10 @@ export function CompactionSettingsCard({
           /></div>
         </div>
       </> : <>
+        <div className={styles.row}>
+          <strong>{t("自动压缩预留空间（token）")}</strong>
+          <span className={styles.value}>{settings ? settings.auto_compaction_reserve_tokens === null ? t("自动（上下文的 10%）") : String(settings.auto_compaction_reserve_tokens) : t("加载中…")}</span>
+        </div>
         <div className={styles.row}>
           <strong>{t("自动压缩超时（秒）")}</strong>
           <span className={styles.value}>{settings ? String(settings.auto_compaction_timeout_secs) : t("加载中…")}</span>

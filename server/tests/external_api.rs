@@ -87,6 +87,76 @@ async fn setup() -> (
 }
 
 #[tokio::test]
+async fn compaction_reserve_api_updates_preserves_and_resets_the_fixed_value() {
+    let (router, _, store, _directory) = setup().await;
+    let path = "/__byok-api__/api/settings/compaction";
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_reserve_tokens":150_000}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["auto_compaction_reserve_tokens"],
+        150_000
+    );
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_timeout_secs":600}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["auto_compaction_reserve_tokens"],
+        150_000
+    );
+    assert_eq!(
+        serde_json::to_value(store.compaction_settings().await.unwrap()).unwrap()
+            ["auto_compaction_reserve_tokens"],
+        150_000
+    );
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_reserve_tokens":null}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value["auto_compaction_reserve_tokens"], Value::Null);
+    assert_eq!(value["auto_compaction_timeout_secs"], 600);
+}
+
+#[tokio::test]
+async fn compaction_reserve_api_rejects_invalid_values_without_partial_updates() {
+    let (router, _, store, _directory) = setup().await;
+    let path = "/__byok-api__/api/settings/compaction";
+    let before = store.compaction_settings().await.unwrap();
+    for (invalid, expected) in [
+        (json!(0), StatusCode::BAD_REQUEST),
+        (json!(1_000_001), StatusCode::BAD_REQUEST),
+        (json!(-1), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!(1.5), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!("150000"), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!(true), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let (status, body) = send(router.clone(), "PATCH", path, None,
+            json!({"auto_compaction_reserve_tokens":invalid,"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":8192})
+        ).await;
+        assert_eq!(status, expected, "{invalid}: {body}");
+        assert_eq!(store.compaction_settings().await.unwrap(), before);
+    }
+}
+
+#[tokio::test]
 async fn compaction_settings_round_trip_and_reject_invalid_types() {
     let (router, _provider, store, _directory) = setup().await;
     let path = "/__byok-api__/api/settings/compaction";
@@ -94,7 +164,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384})
+        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
     );
     for (requested, expected) in [(600, 600), (0, 30), (7200, 3600)] {
         let (status, body) = send(
@@ -108,7 +178,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
         );
         assert_eq!(
             store
@@ -122,7 +192,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
         );
     }
     for invalid in [json!(-1), json!(30.5), json!("600"), Value::Null] {
@@ -171,7 +241,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected})
+            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected,"auto_compaction_reserve_tokens":null})
         );
     }
     for invalid in [json!(-1), json!(1.5), json!("8192"), Value::Null] {
@@ -200,7 +270,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000})
+        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000,"auto_compaction_reserve_tokens":null})
     );
 }
 

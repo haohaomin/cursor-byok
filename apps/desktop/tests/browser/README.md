@@ -1,4 +1,18 @@
-# 插件账号管理浏览器回归
+# 浏览器回归
+
+## 自动压缩设置
+
+在下述开发服务器运行 `compaction.html#/settings` 和 `compaction.check.js`：
+
+```sh
+playwright-cli --session compaction open 'http://127.0.0.1:1426/__byok-api__/tests/browser/compaction.html#/settings'
+playwright-cli --session compaction run-code --filename tests/browser/compaction.check.js
+playwright-cli --session compaction close
+```
+
+真实 React 页面加合成管理响应，覆盖默认值、固定值保存、独立字段 PATCH、非法值、失败草稿重试、清空恢复自动值、取消、820×558 布局、中英文和页面返回十组流程。不调用模型，不代表原生 Cursor/Tauri 验收。
+
+## 插件账号管理
 
 使用真实 React 页面和合成管理 HTTP 响应，不连接真实账号或本地管理服务。
 测试覆盖打开刷新、局部失败、手动恢复、排队、重新打开、迟到快照、页面缓存和关闭。
