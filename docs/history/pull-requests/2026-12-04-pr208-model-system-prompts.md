@@ -2,7 +2,7 @@
 
 日期：2026-12-04。来源：[上游 PR #208](https://github.com/leookun/cursor-byok/pull/208)，head `0a3c5ffd21c9a3ff12bfeb334f6e576773ccaaa4`，base `799dbda7e0ca30ab5d0bfe965fd1ab3c5da5c588`。读取时 OPEN、非草稿、15 个旧 Go/Vue 文件，无评论、review 或检查结果。fork 基线 `e392896894b1253ef8d675e10bea058360c2dedd`，实现分支 `codex/model-system-prompts`。
 
-**不原样合并，按当前 Rust/React 架构独立实现。本地验证已完成，等待云端 CI 和交付，尚未合入或发布。** 不引入旧 Go 的注入标记或字段别名。原 PR 的公开状态与本 fork 的实现状态分别维护。
+**不原样合并，按当前 Rust/React 架构独立实现。本地验证、最终分支/PR CI 与自动审查已通过，[本 fork PR #110](https://github.com/haohaomin/cursor-byok/pull/110) 已合入，最终主线 CI 与四平台发布通过，已随 v1.2.48 发布并完成资产核验。** 不引入旧 Go 的注入标记或字段别名。原 PR 的公开状态与本 fork 的实现状态分别维护。
 
 ## 实际基线
 
@@ -49,7 +49,13 @@ Agent 请求 → cursor/compile/run.rs       # 读取当前模型配置，编译
 - 首轮相关回归：543 通过、43 忽略、0 失败；另增强手动/自动压缩回归通过。
 - React 合成浏览器：11 组流程通过，包括中文/英文、UTF-8、保存/重开、禁用保留、超限、空值、失败重试、取消、Esc 和 820×558 布局。发现并修复 Select 的 Esc 冒泡关闭编辑弹窗。
 - 自动审批隔离：新增两项测试先复现自定义内容泄入直接模型与模型组审查请求，补修后均通过。
-- 最终全工作区 56 个 suite，924 通过、43 忽略、0 失败；Clippy 全工作区/全目标、格式检查及桌面 debug no-bundle 构建通过。云端交付待完成。
+- 最终全工作区 56 个 suite，924 通过、43 忽略、0 失败；Clippy 全工作区/全目标、格式检查及桌面 debug no-bundle 构建通过。最终分支/PR CI 均成功，Codex 在最终 head 上未报告问题；Sourcery 因额度跳过，不记为审查通过。主线 CI 最终第 2 次通过，四平台发布成功。首次主线因依赖下载缓慢而人工取消，随后仅重跑 Linux 作业；没有记录为代码测试失败。
 - 未使用真实供应商或账号；未完成原生 Cursor/Tauri、安装包交互；不测试 #155 的 20 分钟命令。
 
 [使用说明](../../model-system-prompts.md) · [结构化证据](2026-12-04-pr208-model-system-prompts-evidence.json)。
+
+## 交付
+
+最终 head `e6e6be8a05a97d679798ff30da849fe8adadd9f6`，合并 `b81b778eda646dac5161f2edf8ed2fd4b26dcf41`，文件树一致。本次临时分支已清理。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47184258075) 和 [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47191928697) 成功；发布提交 `b3a772cdf5ea311008679aeb983bd381c23ca3bc` 仅更新五个版本文件。20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单实际下载核验通过，原 updater 公钥不变；中文发布说明已回读。
+
+[发布记录](../releases.md#v1248) · [发布证据](../releases/2026-12-04-v1.2.48-evidence.json)。真实 Cursor/供应商及原生桌面验收仍待完成。

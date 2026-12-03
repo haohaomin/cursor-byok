@@ -13,9 +13,14 @@
     "repository": "haohaomin/cursor-byok",
     "base": "e392896894b1253ef8d675e10bea058360c2dedd",
     "branch": "codex/model-system-prompts",
-    "status": "local_validation_complete",
-    "pull_request": null,
-    "published": false
+    "status": "published_verified",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/110",
+    "published": true,
+    "head": "e6e6be8a05a97d679798ff30da849fe8adadd9f6",
+    "merge": "b81b778eda646dac5161f2edf8ed2fd4b26dcf41",
+    "merged_tree_matches_tested_head": true,
+    "version": "v1.2.48",
+    "release_commit": "b3a772cdf5ea311008679aeb983bd381c23ca3bc"
   },
   "baseline": {
     "passed": 1,
@@ -141,6 +146,47 @@
     "desktop-build.log": {
       "path": ".task/pr208-current-audit/desktop-build.log",
       "sha256": "6e75030773106d35ae8659342289ded430169900d5e50af297ba00a249761041"
+    }
+  },
+  "cloud": {
+    "branch_ci": {
+      "id": 47181463680,
+      "conclusion": "success"
+    },
+    "pr_ci": {
+      "id": 47181625023,
+      "conclusion": "success"
+    },
+    "main_ci": {
+      "id": 47184258075,
+      "conclusion": "success",
+      "attempt": 2
+    },
+    "codex_review": {
+      "url": "https://github.com/haohaomin/cursor-byok/pull/110#issuecomment-7389211140",
+      "state": {
+        "commit_sha": "e6e6be8a05a97d679798ff30da849fe8adadd9f6",
+        "has_any_findings": false,
+        "has_unresolved_findings": false,
+        "status": "completed"
+      }
+    },
+    "sourcery": "skipped: weekly diff quota exhausted; not a passing review",
+    "main_ci_first_attempt": {
+      "run_id": 47184258075,
+      "attempt": 1,
+      "conclusion": "cancelled",
+      "cancelled_by_agent": true,
+      "reason": "Linux dependency installation remained active nearly 12 minutes; live logs were unavailable",
+      "observed_log": "Ubuntu libjavascriptcoregtk-4.1-0 download preceded a 154s gap; libwebkit2gtk-4.1-0 download preceded a 449s gap. Installation finished while cancellation was requested; cancellation landed during cache restoration before code checks.",
+      "code_failure_observed": false,
+      "retry": "Linux job only, same merge SHA; retain other successful checks",
+      "log_sha256": "cc9993874069b931b2a538a32955c7c6ec62b556536edd2423c49029fc971673"
+    },
+    "release": {
+      "id": 47191928697,
+      "conclusion": "success",
+      "evidence": "docs/history/releases/2026-12-04-v1.2.48-evidence.json"
     }
   }
 }

@@ -62,3 +62,7 @@ AgentRunRequest.subagent_type_name          # 选中的角色名称
 最终 head `ce5d9e41701db6a51b0aac878c01e03a18cc2c68`：工作区 **650 通过、0 失败、14 忽略**，Clippy 与格式检查通过；[PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/45984797911) 和 [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/45984789724) 四组检查均成功。2026-11-27 已合入 main，合并提交 `d84223518ffbbf49e7deeb55e22952bc8207e082` 与测试 head 文件树一致。临时分支已清理；已随 v1.2.12 发布并完成全部资产、签名和更新清单核验。
 
 [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/45986011706) 与 [发布流程](https://github.com/haohaomin/cursor-byok/actions/runs/45987451810) 成功。发布提交 `3972b49b1431293f075030c0e787239be3f50d89` 仅更新五处版本文件；[v1.2.12](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.12) 为公开 Latest，中文说明已补齐。实际下载的 20 项资产、7 个签名和 3 份更新清单核验通过；[结构化证据](../2026-11-27-v1.2.12-release-evidence.json)已存档，临时下载和传输目录已清理。未安装新包，也未扩大真实客户端验收结论。
+
+## 2026-12-04 编辑入口进展
+
+[本 fork PR #110](https://github.com/haohaomin/cursor-byok/pull/110) 已合入逐模型附加系统提示词编辑器，支持开关、前后位置、32 KiB 校验和持久化。它覆盖按模型注入附加指令的编辑需求；`common_prefix.md` 和各模式提示词文件的编辑、全量系统提示替换仍未实现。Issue #251 保持部分完成，真实 Cursor/模型验收边界不变。[实现与交付状态](../pull-requests/2026-12-04-pr208-model-system-prompts.md)。

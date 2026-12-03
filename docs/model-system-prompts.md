@@ -1,6 +1,6 @@
 # 按模型配置系统提示词
 
-当前实现位于 `codex/model-system-prompts`，尚未发布；来源与验证见 [PR #208 实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。
+v1.2.48 起提供；来源与验证见 [PR #208 实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。
 
 在 **Cursor → 编辑模型 → 自定义系统提示词** 中开启功能、填写内容，并选择放在内置指令之前或之后。默认关闭，位置默认“之后”。关闭时保留已填写内容；开启但内容为空时使用原有指令。
 

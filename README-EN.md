@@ -88,6 +88,8 @@ Choose the protocol supported by your provider's endpoint, rather than inferring
 
 The server address can be a base address or a complete request URL. Use the model ID accepted by the API; the display name only changes its label in Cursor. Set context limits, maximum output, custom headers, and extra parameters according to the provider's documentation. Headers and extra parameters must be JSON objects.
 
+Each model can optionally use [custom system instructions](docs/model-system-prompts.md) before or after the built-in instructions. This is disabled by default. New runs read the latest configuration; active runs retain their original settings.
+
 After the connection test, verify streaming tool calls too. Cache support, reasoning parameters, and pricing depend on the model service.
 
 <details>

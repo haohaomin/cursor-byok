@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-04 上游 PR #208：逐模型系统提示词
+
+已按当前架构独立实现，通过 [PR #110](https://github.com/haohaomin/cursor-byok/pull/110) 合入并随 v1.2.48 发布。最终 CI、四平台产物及资产/更新签名核验通过；真实 Cursor/供应商验收仍待完成。[实现与验证](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。
+
 ## 2026-12-03 上游 PR #343：运行时压缩提示词续修
 
 按维护者最终四文件范围复核，自动创建文件和配置 UI 不属于待办。当前 fork 的可选文件覆盖已由 #17 发布；本轮补修自动压缩未使用编译器文件来源、未替换模型名占位符，保留各路径既有默认提示词。审查补齐读取失败时已接收消息的保存，908 项工作区回归、Clippy 与格式检查通过，最终分支/PR CI 与主线 CI 全部通过，#108/#109 已合入并随 v1.2.47 发布，20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商未验收。[续修与范围更正](history/pull-requests/2026-12-03-pr343-compaction-runtime.md)。
@@ -327,7 +331,7 @@
 | [#216](https://github.com/leookun/cursor-byok/pull/216) | 思考链、AOS、代理和 UI 综合增强 | D | 423；+61346/-14030 | 未见 | 冲突 109 | 极高：423 文件；上游作者已要求拆分，含旧构建、后端、前端与证书路径。 **下一步：**拒绝整体合入；按单一功能重做，不导入证书材料。 |
 | [#211](https://github.com/leookun/cursor-byok/pull/211)（草稿） | 保留 grep/ls 结果 | D（Rust 选择性实现） | 原 PR：2；+304/-3 | 原 PR 未见；本地服务端 503 项通过 | 不直接移植旧 Go 路径 | 当前正文与大小限制已有；补齐分页、计数和范围标签，旧 Ls 不移植。最新 head `d280adae51f69`，详见[复现与验证](history/pull-requests/2026-11-06-pr211-grep-result-context.md)。 |
 | [#210](https://github.com/leookun/cursor-byok/pull/210)（草稿） | 临时过载流式重试 | D（原补丁不采用） | 7；+311/-16 | 上游未见 | 当前 Rust 已有对应能力，策略不同 | 2026-12-04 固定 head `f9792dc1fb88` 复核：同一 Run 内已有有限重试、取消/新输入处理和部分输出检查点保存，现有回归通过；不移植旧 Go 的零输出三次重试层。仅更正文档状态，未新增生产修复或真实供应商/UI 验收。[当前对照](history/pull-requests/2026-12-04-pr210-current-review.md)。 |
-| [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | C（独立实现，验证中） | 15；+486/-9 | 上游未见 | 旧 Go/Vue 补丁不采用 | 2026-12-04：当前 fork 复现前置/后置配置失效，按当前架构实现存储、协议投影、模型组预算、检查点及 React 编辑入口；同一 Run 固定配置，新 Run 重读。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 与桌面构建通过，等待云端 CI 和交付。[实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。 |
+| [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | C（独立实现，已发布） | 15；+486/-9 | 上游未见 | 旧 Go/Vue 补丁不采用 | 2026-12-04：当前 fork 复现前置/后置配置失效，按当前架构实现存储、协议投影、模型组预算、检查点及 React 编辑入口；同一 Run 固定配置，新 Run 重读。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 与桌面构建通过，最终分支/PR/主线 CI 通过，PR #110 已合入并随 v1.2.48 发布，20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商待验收。[实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。 |
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
 | [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 未见 | 冲突 15 | 旧 Vue/Go 请求和配置链。 **下一步：**有需求再按现有架构单独实现。 |
 | [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 旧 Vue/Go；触及旧 AdModelProvider 和 AGENTS，不能覆盖当前无广告定制及规则。 **下一步：**只比较功能缺口，不整体合入。 |

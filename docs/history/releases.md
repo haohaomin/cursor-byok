@@ -1021,3 +1021,17 @@
 - 没有安装或运行发布包，不将合成供应商、服务器回归及构建通过描述成真实客户端验收；#155 不测试 20 分钟任务。
 
 [使用说明](../compaction-prompts.md) · [修复记录](pull-requests/2026-12-03-pr343-compaction-runtime.md) · [结构化发布证据](releases/2026-12-04-v1.2.47-evidence.json)。
+
+<a id="v1248"></a>
+
+## v1.2.48：逐模型系统提示词
+
+日期：2026-12-04。
+
+- [PR #110](https://github.com/haohaomin/cursor-byok/pull/110) 独立实现上游 #208：逐模型开关、前后位置、32 KiB UTF-8 校验、持久化与备份；接通三种供应商协议、模型组来源、Run 快照、摘要预算与检查点，保留自动审批独立指令，补修 Select 的 Esc 冒泡。
+- 本地全工作区 924 passed / 0 failed / 43 ignored；Clippy、格式、前端 25 项测试与构建、桌面 debug no-bundle、11 组 React 合成浏览器流程通过。最终分支/PR CI 通过，Codex 在最终 head 未报告问题；Sourcery 因额度跳过。
+- 合并提交 `b81b778eda646dac5161f2edf8ed2fd4b26dcf41` 与最终测试 head 文件树一致。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47184258075) 第 2 次通过；首次依赖下载缓慢、人工取消时已进入缓存恢复阶段，随后仅重跑 Linux，没有代码检查失败。
+- [四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47191928697) 成功，发布提交 `b3a772cdf5ea311008679aeb983bd381c23ca3bc` 仅更新五个版本文件且位于 main。[v1.2.48](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.48) 为正常 Latest；20 项资产 SHA-256、7 份 Minisign 签名及三个更新清单实际下载核验通过，中文说明已回读。
+- 未安装或运行发布包，未验收真实 Cursor、供应商或原生桌面。#251 的内置提示词文件编辑与完整覆盖仍待处理；#155 不测试 20 分钟任务。
+
+[实现记录](pull-requests/2026-12-04-pr208-model-system-prompts.md) · [发布证据](releases/2026-12-04-v1.2.48-evidence.json)。
