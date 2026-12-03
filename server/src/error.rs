@@ -15,8 +15,10 @@ pub enum Error {
     Protocol(String),
     #[error("provider error: {0}")]
     Provider(String),
+    #[error("provider error: {0}")]
+    Upstream(#[from] crate::provider::failure::ProviderFailure),
     #[error("provider account unavailable: {0}")]
-    ProviderAccount(String),
+    ProviderAccount(crate::provider::failure::ProviderFailure),
     #[error("provider refusal: {0}")]
     ProviderRefusal(String),
     #[error("store error: {0}")]
@@ -53,6 +55,7 @@ impl IntoResponse for Error {
             }
             Self::RunNotFound(_) => StatusCode::NOT_FOUND,
             Self::Provider(_)
+            | Self::Upstream(_)
             | Self::ProviderAccount(_)
             | Self::ProviderRefusal(_)
             | Self::Http(_) => StatusCode::BAD_GATEWAY,

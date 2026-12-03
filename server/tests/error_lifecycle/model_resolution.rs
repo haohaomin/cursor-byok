@@ -25,6 +25,7 @@ impl Provider for ResolvingProvider {
         &'a self,
         _: ModelSpec,
         _: &'a str,
+        _run: &'a cursor_server::model::ModelRunState,
     ) -> BoxFuture<'a, cursor_server::Result<ModelSpec>> {
         Box::pin(async move {
             self.started.notify_one();

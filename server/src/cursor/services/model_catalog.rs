@@ -281,11 +281,15 @@ pub async fn available_models(
     );
     let mut available_models = models.iter().map(available_model).collect::<Vec<_>>();
     available_models.extend(plugin_models.iter().map(available_plugin_model));
+    let aliases =
+        crate::alias::catalog::catalog(&registry.store().aliases().await?, &models, &plugin_models);
+    available_models.extend(aliases.iter().map(available_alias));
     let local = AvailableModelsAddition {
         model_names: models
             .iter()
             .map(|model| model.model_hash.clone())
             .chain(plugin_models.iter().map(|model| model.id.clone()))
+            .chain(aliases.iter().map(|alias| alias.id.clone()))
             .collect(),
         models: available_models,
     }
@@ -319,6 +323,15 @@ pub async fn usable_models(
             .iter()
             .map(usable_model)
             .chain(plugin_models.iter().map(usable_plugin_model))
+            .chain(
+                crate::alias::catalog::catalog(
+                    &registry.store().aliases().await?,
+                    &models,
+                    &plugin_models,
+                )
+                .iter()
+                .map(usable_alias),
+            )
             .collect(),
     }
     .encode_to_vec();
@@ -540,6 +553,42 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
             variant: 1,
             dismiss_on_selection: false,
         }],
+    }
+}
+
+fn available_alias(alias: &crate::alias::catalog::AliasCatalogEntry) -> AvailableModel {
+    AvailableModel {
+        name: alias.id.clone(),
+        default_on: true,
+        supports_agent: Some(true),
+        supports_plan_mode: Some(true),
+        supports_sandboxing: Some(true),
+        supports_images: Some(alias.images),
+        supports_thinking: Some(false),
+        client_display_name: Some(alias.display_name.clone()),
+        server_model_name: Some(alias.id.clone()),
+        inputbox_short_model_name: Some(alias.display_name.clone()),
+        context_token_limit: alias
+            .context_window_tokens
+            .and_then(|tokens| i32::try_from(tokens).ok()),
+        tooltip_data: Some(TooltipData {
+            markdown_content: Some(alias.description.clone()),
+        }),
+        named_model_section_index: Some(1),
+        model_picker_badges: vec![ModelPickerBadge {
+            label: "Model group".into(),
+            variant: 1,
+            dismiss_on_selection: false,
+        }],
+        ..Default::default()
+    }
+}
+
+fn usable_alias(alias: &crate::alias::catalog::AliasCatalogEntry) -> agent::ModelDetails {
+    agent::ModelDetails {
+        model_id: alias.id.clone(),
+        display_name: alias.display_name.clone(),
+        ..Default::default()
     }
 }
 

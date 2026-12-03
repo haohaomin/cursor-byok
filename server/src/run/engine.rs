@@ -188,11 +188,12 @@ impl RunEngine {
             };
         }
 
+        let model_run = Arc::new(crate::model::ModelRunState::default());
         let mut resolved = prepared.clone();
         resolved.model = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return (RunOutcome::Cancelled, None),
-            result = self.provider.resolve_model(resolved.model, prepared.conversation_id.as_str()) => match result {
+            result = self.provider.resolve_model(resolved.model, prepared.conversation_id.as_str(), &model_run) => match result {
                 Ok(model) => model,
                 Err(error) => return (RunOutcome::Failed(error.into()), None),
             },
@@ -217,7 +218,12 @@ impl RunEngine {
             };
             let compaction_estimate = (prepared.action != RunAction::Compact)
                 .then(|| {
-                    super::compaction::compaction_estimate(prepared, &history, context_usage_anchor)
+                    super::compaction::compaction_estimate(
+                        prepared,
+                        &history,
+                        context_usage_anchor,
+                        model_run.binding().as_ref().map(|binding| &binding.model),
+                    )
                 })
                 .flatten();
             if let Some(estimated_tokens) = compaction_estimate {
@@ -231,7 +237,14 @@ impl RunEngine {
                     return (client_failure(), usage);
                 }
                 match self
-                    .auto_compact(prepared, checkpoint, &messages, client, cancellation)
+                    .auto_compact(
+                        prepared,
+                        checkpoint,
+                        &messages,
+                        client,
+                        cancellation,
+                        &model_run,
+                    )
                     .await
                 {
                     Ok((next_checkpoint, compaction_usage)) => {
@@ -281,7 +294,7 @@ impl RunEngine {
                 history,
             };
             let mut retries = 0_u32;
-            let call_state = std::sync::Arc::new(crate::model::ModelCallState::default());
+            let call_state = Arc::new(crate::model::ModelCallState::for_run(model_run.clone()));
             let mut pending_insertions = Vec::new();
             let cycle = 'attempt: loop {
                 let call_id = if retries == 0 {
@@ -357,7 +370,7 @@ impl RunEngine {
                                     if let Some(cycle_usage) = cycle.usage {
                                         if let Err(error) = update_context_usage_anchor(
                                             &self.store, prepared, &mut context_usage_anchor,
-                                            cycle_usage, anchored_messages, request_digest,
+                                            cycle_usage, anchored_messages, request_digest, &model_run,
                                         ).await {
                                             return (RunOutcome::Failed(error.into()), usage);
                                         }
@@ -368,7 +381,7 @@ impl RunEngine {
                                     if let Some(cycle_usage) = failure.usage {
                                         if let Err(error) = update_context_usage_anchor(
                                             &self.store, prepared, &mut context_usage_anchor,
-                                            cycle_usage, anchored_messages, request_digest,
+                                            cycle_usage, anchored_messages, request_digest, &model_run,
                                         ).await {
                                             return (RunOutcome::Failed(error.into()), usage);
                                         }
@@ -421,6 +434,7 @@ impl RunEngine {
                                 cycle_usage,
                                 anchored_messages,
                                 request_digest,
+                                &model_run,
                             )
                             .await
                             {
@@ -513,7 +527,14 @@ impl RunEngine {
                                     Err(error) => return (RunOutcome::Failed(error.into()), usage),
                                 };
                             match self
-                                .auto_compact(prepared, checkpoint, &messages, client, cancellation)
+                                .auto_compact(
+                                    prepared,
+                                    checkpoint,
+                                    &messages,
+                                    client,
+                                    cancellation,
+                                    &model_run,
+                                )
                                 .await
                             {
                                 Ok((next_checkpoint, compaction_usage)) => {
@@ -629,6 +650,7 @@ impl RunEngine {
                     cycle_usage,
                     anchored_messages,
                     request_digest,
+                    &model_run,
                 )
                 .await
                 {
@@ -912,12 +934,18 @@ async fn update_context_usage_anchor(
     usage: Usage,
     message_count: usize,
     request_digest: [u8; 32],
+    model_run: &crate::model::ModelRunState,
 ) -> crate::Result<()> {
     // Summary calls measure the discarded transcript, not the new conversation.
     if prepared.action == RunAction::Compact {
         return Ok(());
     }
     if let Some(context_input_tokens) = usage.context_input_tokens {
+        let binding = model_run.binding();
+        let request_digest = crate::model::context_usage_source_digest(
+            request_digest,
+            binding.as_ref().map(|binding| &binding.model),
+        )?;
         let measured = ContextUsageAnchor {
             context_input_tokens,
             message_count,

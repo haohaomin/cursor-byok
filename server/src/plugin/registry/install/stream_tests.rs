@@ -19,6 +19,7 @@ async fn held_model_stream(registry: &PluginRegistry) -> (ProviderStream, Cancel
     let recorder = CallRecorder::start(
         registry.inner.store.clone(),
         NewLlmCall {
+            alias: None,
             call_id: "install-stream".into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),

@@ -393,6 +393,7 @@ fn finish_reason(reason: FinishReason) -> &'static str {
 fn error_kind(error: &crate::Error) -> &'static str {
     match error {
         crate::Error::Provider(_)
+        | crate::Error::Upstream(_)
         | crate::Error::ProviderAccount(_)
         | crate::Error::ProviderRefusal(_)
         | crate::Error::Http(_) => "provider",
@@ -450,6 +451,7 @@ mod tests {
         let recorder = CallRecorder::start(
             store.clone(),
             NewLlmCall {
+                alias: None,
                 call_id: "cancel-on-drop".into(),
                 run_id: "run".into(),
                 conversation_id: "conversation".into(),

@@ -18,6 +18,7 @@ type ModelSelectProps = {
   label: string;
   options: ModelSelectOption[];
   disabled?: boolean;
+  emptyLabel?: string;
 } & (
   | { mode: "single"; value: string; onChange: (value: string) => void }
   | { mode: "multiple"; value: string[]; onChange: (value: string[]) => void }
@@ -117,7 +118,7 @@ export function ModelSelect(props: ModelSelectProps) {
   }, [open]);
 
   const summary = mode === "multiple"
-    ? props.value.length === 0 ? t("全部") : t("已选 {count} 项", { count: props.value.length })
+    ? props.value.length === 0 ? props.emptyLabel ?? t("全部") : t("已选 {count} 项", { count: props.value.length })
     : options.find((option) => option.value === props.value)?.label ?? props.value;
 
   const choose = (option: ModelSelectOption) => {
@@ -176,7 +177,20 @@ export function ModelSelect(props: ModelSelectProps) {
       aria-label={label}
       style={position}
       onPointerDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); close(); } }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+        if (event.key === "Tab") {
+          // A portaled menu owns focus while open, including its bulk actions.
+          // The parent dialog's DOM-based focus trap cannot see this subtree.
+          const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), [tabindex="0"]')]
+            .filter((element) => element.getClientRects().length > 0);
+          if (controls.length) {
+            event.preventDefault(); event.stopPropagation();
+            const current = controls.indexOf(document.activeElement as HTMLElement);
+            controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+          }
+        }
+      }}
     >
       <div
         className={styles.listFrame}

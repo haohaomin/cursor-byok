@@ -1,3 +1,4 @@
+import { requestError } from "cursor-byok:provider";
 import { defineProviderPlugin } from "cursor-byok:plugin";
 import type { PluginContext } from "cursor-byok:plugin";
 import { prepareAccount, refreshAccount } from "../../../plugins/build-in/grok-auth/resources.ts";
@@ -96,9 +97,21 @@ export default defineProviderPlugin({
       await new Promise(resolve => setTimeout(resolve, (input.resource!.privateData as TestData).discoveryDelayMs ?? 0));
       return [{ id: input.resource!.key, displayName: input.resource!.key }];
     } },
-    invoke: async (input, output) => {
+    invoke: async (input, output, context) => {
       invocations.push(structuredClone(input));
       const scenario = input.request.instructions;
+      if (scenario.startsWith("network:") || scenario.startsWith("uncaught-network:") || scenario.startsWith("blocked-network:")) {
+        const url = scenario.slice(scenario.indexOf(":") + 1);
+        if (scenario.startsWith("uncaught-network:")) await context.network.stream(url);
+        try { await context.network.stream(url); }
+        catch (error) { return requestError(error); }
+        throw new Error("fixture expected a network failure");
+      }
+
+      if (scenario === "request-503" || scenario === "request-400" || scenario === "partial-request-503") {
+        if (scenario === "partial-request-503") output.emit({ type: "text-delta", text: "partial" });
+        return { status: "request-error", httpStatus: scenario === "request-400" ? 400 : 503, message: "isolated upstream timeout 503" };
+      }
       if (scenario.startsWith("event-before-error:") && input.resource!.key === "one") {
         switch (scenario.split(":")[1]) {
           case "text": output.emit({ type: "text-delta", text: "partial" }); break;

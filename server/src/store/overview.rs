@@ -44,7 +44,7 @@ impl Store {
                 FROM llm_calls
                 WHERE (? IS NULL OR created_at_ms >= ?)
                   AND (? IS NULL OR created_at_ms < ?)
-                  AND (? IS NULL OR model_hash IN (SELECT value FROM json_each(?)))
+                  AND (? IS NULL OR model_hash IN (SELECT value FROM json_each(?)) OR call_id IN (SELECT call_id FROM model_alias_calls WHERE alias_id IN (SELECT value FROM json_each(?))))
             )
             SELECT model_hash, model_id,
                 MAX(CASE WHEN latest_rank = 1 THEN display_name END) AS display_name,
@@ -65,6 +65,7 @@ impl Store {
         .bind(start_ms)
         .bind(end_ms)
         .bind(end_ms)
+        .bind(model_hashes)
         .bind(model_hashes)
         .bind(model_hashes)
         .fetch_all(&mut *tx)
@@ -127,7 +128,7 @@ impl Store {
              FROM llm_calls
              WHERE created_at_ms >= ?
                AND (? IS NULL OR created_at_ms < ?)
-               AND (? IS NULL OR model_hash IN (SELECT value FROM json_each(?)))
+               AND (? IS NULL OR model_hash IN (SELECT value FROM json_each(?)) OR call_id IN (SELECT call_id FROM model_alias_calls WHERE alias_id IN (SELECT value FROM json_each(?))))
              GROUP BY bucket_start_ms
              ORDER BY bucket_start_ms",
             fresh_input = fresh_input_sql(),
@@ -135,6 +136,7 @@ impl Store {
         .bind(start_ms.unwrap_or(series_start_ms).max(series_start_ms))
         .bind(end_ms)
         .bind(end_ms)
+        .bind(model_hashes)
         .bind(model_hashes)
         .bind(model_hashes)
         .fetch_all(&mut *tx)

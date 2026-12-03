@@ -1,3 +1,4 @@
+import { requestError } from "cursor-byok:provider";
 import type {
   ProviderInvokeInput,
   ProviderOutput,
@@ -88,13 +89,13 @@ async function invoke(
           patch: quotaExhaustedPatch(data),
         };
       }
-      return { status: "request-error", message: error.message };
+      return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
     }
     const message = error instanceof Error ? error.message : String(error);
     if (isQuotaError(message)) {
       return { status: "resource-error", message, patch: quotaExhaustedPatch(data) };
     }
-    return { status: "request-error", message };
+    return requestError(error);
   }
 }
 

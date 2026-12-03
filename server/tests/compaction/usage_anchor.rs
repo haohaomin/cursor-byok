@@ -23,6 +23,7 @@ impl Provider for RecordingProvider {
         let this = self.clone();
         Box::pin(async_stream::try_stream! {
             let recorder = CallRecorder::start(this.store, NewLlmCall {
+            alias: None,
                 call_id: invocation.call_id.clone(),
                 run_id: invocation.run_id.clone(),
                 conversation_id: invocation.conversation_id.clone(),

@@ -63,6 +63,7 @@ impl Provider for OpenAiResponsesProvider {
         &'a self,
         model: crate::model::ModelSpec,
         _conversation_id: &'a str,
+        _run: &'a crate::model::ModelRunState,
     ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
         Box::pin(async move {
             super::output_limit::resolve(

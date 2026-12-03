@@ -238,12 +238,20 @@ pub(crate) async fn prepare(
         }
         None => proposed_base_checkpoint_id,
     };
-    let local_model_names = store
+    let mut local_model_names: std::collections::BTreeMap<String, String> = store
         .models()
         .await?
         .into_iter()
         .map(|model| (model.model_hash, model.display_name))
         .collect();
+    local_model_names.extend(
+        store
+            .aliases()
+            .await?
+            .into_iter()
+            .filter(|alias| alias.config.enabled)
+            .map(|alias| (alias.id, alias.config.display_name)),
+    );
     let subagent_context = [
         model::subagent_model_context(request, &local_model_names),
         subagents::instructions(request.subagent_type_name.as_deref(), &request_context),

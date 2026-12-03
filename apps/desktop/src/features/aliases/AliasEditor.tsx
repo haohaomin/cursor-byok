@@ -1,0 +1,59 @@
+import { useState } from "react";
+import type { AliasInput, AliasSource } from "../../shared/api";
+import { FormField, TextInput } from "../../shared/ui/FormControls";
+import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
+import { Modal } from "../../shared/ui/Modal";
+import { Switch } from "../../shared/ui/Switch";
+import { Button } from "../../shared/ui/Button";
+import { VirtualList } from "../../shared/virtual/VirtualList";
+import styles from "./Aliases.module.scss";
+
+export const sourceId = (source: AliasSource): string | null => source.type === "api" ? source.model_hash : source.model_id;
+
+export function AliasEditor({ initial, options, busy, error, onSave, onClose }: {
+  initial: AliasInput; options: ModelSelectOption[]; busy: boolean; error: string | null;
+  onSave: (input: AliasInput) => void; onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const key = (target: AliasInput["targets"][number]) => target.id || sourceId(target.source)!;
+  const selected = draft.targets.map((target) => sourceId(target.source) || `missing:${target.id}`);
+  const allOptions = [...options];
+  for (const [index, target] of draft.targets.entries()) {
+    if (!allOptions.some((option) => option.value === selected[index])) {
+      allOptions.push({ value: selected[index], label: sourceId(target.source) || t("来源已删除"), group: t("来源不可用") });
+    }
+  }
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= draft.targets.length || from === to) return;
+    const targets = [...draft.targets]; const [target] = targets.splice(from, 1); targets.splice(to, 0, target);
+    setDraft({ ...draft, targets });
+  };
+  const select = (values: string[]) => {
+    const targets = draft.targets.filter((_, index) => values.includes(selected[index]));
+    for (const value of values.filter((value) => !selected.includes(value))) {
+      targets.push({ source: value.startsWith("plugin:") ? { type: "plugin", model_id: value } : { type: "api", model_hash: value }, enabled: true });
+    }
+    setDraft({ ...draft, targets });
+  };
+  return <Modal open title={t("编辑模型组")} busy={busy} onClose={onClose} onSubmit={() => onSave(draft)} submitDisabled={!draft.display_name.trim()} wide scrollBody={false}>
+    <div className={styles.editor}>
+      {error && <p role="alert">{error}</p>}
+      <div className={styles.fields}><FormField label={t("模型组名称")}><TextInput value={draft.display_name} disabled={busy} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></FormField>
+      <FormField label={t("说明")}><TextInput value={draft.description} disabled={busy} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></FormField></div>
+      <div className={styles.row}><span>{t("启用模型组")}</span><Switch label={t("启用模型组")} checked={draft.enabled} disabled={busy} onChange={(enabled) => setDraft({ ...draft, enabled })} /></div>
+      <div className={styles.row}><span>{t("保留会话成功目标")}</span><Switch label={t("保留会话成功目标")} checked={draft.sticky} disabled={busy} onChange={(sticky) => setDraft({ ...draft, sticky })} /></div>
+      <div className={styles.row}><span>{t("新一轮优先尝试首选目标")}</span><Switch label={t("新一轮优先尝试首选目标")} checked={draft.return_mode === "immediate"} disabled={busy} onChange={(immediate) => setDraft({ ...draft, return_mode: immediate ? "immediate" : "new_sessions" })} /></div>
+      <ModelSelect label={t("选择模型")} emptyLabel={t("未选择模型")} mode="multiple" options={allOptions} value={selected} onChange={select} disabled={busy} />
+      <small>{t("从上到下依次尝试；拖动或使用箭头调整优先级。")}</small>
+      <VirtualList className={styles.targets} items={draft.targets} itemKey={key} estimatedItemHeight={50} empty={<p>{t("请选择至少一个目标；空组将停用。")}</p>}>
+        {(target, index) => <div className={styles.target} draggable={!busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", key(target)); setDragging(index); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !busy) move(dragging, index); setDragging(null); }}>
+          <span className={styles.name}>{index + 1}. {allOptions.find((option) => option.value === selected[index])?.label}</span>
+          <Switch label={t("启用目标")} checked={target.enabled} disabled={busy} onChange={(enabled) => setDraft({ ...draft, targets: draft.targets.map((item, i) => i === index ? { ...item, enabled } : item) })} />
+          <Button size="small" disabled={busy || index === 0} aria-label={t("上移")} onClick={() => move(index, index - 1)}>↑</Button>
+          <Button size="small" disabled={busy || index === draft.targets.length - 1} aria-label={t("下移")} onClick={() => move(index, index + 1)}>↓</Button>
+        </div>}
+      </VirtualList>
+    </div>
+  </Modal>;
+}

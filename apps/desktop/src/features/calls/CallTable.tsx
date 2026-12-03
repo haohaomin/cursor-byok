@@ -32,6 +32,12 @@ export function CallTable({ calls, onDetails }: { calls: LlmCall[]; onDetails: (
       title: (call) => call.display_name,
     },
     {
+      key: "alias",
+      header: t("模型组"),
+      render: (call) => call.alias ? t("{name} · 候选 {attempt}", { name: call.alias.alias_name, attempt: call.alias.attempt_index + 1 }) : "-",
+      title: (call) => call.alias?.alias_id ?? "",
+    },
+    {
       key: "created_at",
       header: t("时间"),
       render: (call) => new Date(call.created_at_ms).toLocaleString(),

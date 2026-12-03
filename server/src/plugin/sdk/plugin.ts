@@ -17,6 +17,9 @@ export type NetworkRequestInit = {
   body?: string;
 };
 
+/** A transport failure reported by the host; configuration and HTTP status errors are separate. */
+export class NetworkError extends Error {}
+
 export type NetworkResponse = {
   status: number;
   headers: Record<string, string>;

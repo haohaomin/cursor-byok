@@ -1,6 +1,26 @@
 //! Defines provider call and usage observability records.
 use super::ProviderType;
 
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct ModelAliasCall {
+    pub group_call_id: String,
+    pub alias_id: String,
+    pub alias_name: String,
+    pub target_id: String,
+    pub attempt_index: u32,
+}
+
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct ModelAliasMetrics {
+    pub alias_id: String,
+    pub calls: i64,
+    pub attempts: i64,
+    pub switches: i64,
+    pub succeeded: i64,
+    pub running: i64,
+    pub failed: i64,
+}
+
 mod usage {
     use std::ops::AddAssign;
 
@@ -106,6 +126,7 @@ mod llm_call {
 
     #[derive(Clone, Debug)]
     pub struct NewLlmCall {
+        pub alias: Option<super::ModelAliasCall>,
         pub call_id: String,
         pub run_id: String,
         pub conversation_id: String,

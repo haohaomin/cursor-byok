@@ -1,3 +1,4 @@
+import { requestError } from "cursor-byok:provider";
 import type { JsonValue, PluginContext } from "cursor-byok:plugin";
 import type {
   LlmMessage,
@@ -143,7 +144,7 @@ function invalidResult(message: string, stateMessage: string): ProviderResult {
 
 function tokenFailure(error: unknown): ProviderResult {
   if (error instanceof CopilotAuthError) return invalidResult(error.message, error.message);
-  return { status: "request-error", message: errorText(error) };
+  return requestError(error);
 }
 
 function classify(error: HttpError, data: AccountData): ProviderResult {
@@ -164,7 +165,7 @@ function classify(error: HttpError, data: AccountData): ProviderResult {
     };
   }
   // 带具体原因的 403(模型策略未启用等)只影响本次请求,不能把账号标为 invalid。
-  return { status: "request-error", message: error.message };
+  return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
 }
 
 async function invoke(
@@ -237,7 +238,7 @@ async function invoke(
     } catch (error) {
       const failure = httpError(error);
       // 流内错误可能已发出部分事件,不能重试。
-      if (!failure) return finish({ status: "request-error", message: errorText(error) });
+      if (!failure) return finish(requestError(error));
       // HttpError 一定发生在任何事件之前,重试是安全的。
       if (failure.status === 401 && !reexchanged) {
         reexchanged = true;
@@ -254,7 +255,7 @@ async function invoke(
         try {
           await sleep(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), context.signal);
         } catch {
-          return finish({ status: "request-error", message: failure.message });
+          return finish({ status: "request-error", message: failure.message, httpStatus: failure.status, retryAfter: failure.retryAfter });
         }
         continue;
       }

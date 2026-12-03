@@ -125,9 +125,11 @@ impl PluginStateStore {
         let _mutation = self.mutations.lock().await;
         let snapshot = self.selection_locked(plugin, kind).await?;
         let Some(record) = &snapshot.record else {
-            return Err(Error::ProviderAccount(format!(
-                "plugin '{plugin}' has no '{kind}' resource; add one first"
-            )));
+            return Err(Error::ProviderAccount(
+                crate::provider::failure::ProviderFailure::account(format!(
+                    "plugin '{plugin}' has no '{kind}' resource; add one first"
+                )),
+            ));
         };
         let now = now_ms();
         if record.is_available(now) {

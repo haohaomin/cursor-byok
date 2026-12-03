@@ -109,6 +109,7 @@ async fn invocation_cancellation_aborts_a_pending_host_network_request() {
     host.invocations.lock().await.insert(
         "pending".into(),
         Arc::new(InvocationState {
+            connect_timeout: None,
             cancellation: cancellation.clone(),
             recorder: None,
             recorder_claimed: AtomicBool::new(false),

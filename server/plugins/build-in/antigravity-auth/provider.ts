@@ -1,3 +1,4 @@
+import { requestError } from "cursor-byok:provider";
 import type {
   LlmContentPart,
   LlmMessage,
@@ -379,7 +380,7 @@ async function streamCloudCode(
 
       if (response.status < 200 || response.status >= 300) {
         const errorBody = await readBody(response.lines);
-        const httpError = new HttpError(response.status, errorBody);
+        const httpError = new HttpError(response.status, errorBody, response.headers["retry-after"]);
         lastError = httpError;
         if (
           !isQuotaHttpError(httpError) &&
@@ -638,13 +639,13 @@ async function invoke(
           patch: quotaExhaustedPatch(data, error.body),
         };
       }
-      return { status: "request-error", message: error.message };
+      return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
     }
     const message = error instanceof Error ? error.message : String(error);
     if (isQuotaError(message)) {
       return { status: "resource-error", message, patch: quotaExhaustedPatch(data, message) };
     }
-    return { status: "request-error", message };
+    return requestError(error);
   }
 }
 

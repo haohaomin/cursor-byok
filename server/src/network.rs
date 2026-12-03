@@ -30,8 +30,10 @@ pub struct NetworkClients {
 struct ClientCache {
     default: Option<reqwest::Client>,
     cursor: Option<reqwest::Client>,
-    plugin: Option<reqwest::Client>,
-    provider: Option<(Duration, reqwest::Client)>,
+    // Ordinary and model-group calls retain separate pools. Updating the one
+    // global group timeout replaces only its slot; cache size stays bounded.
+    plugin: [Option<(Duration, reqwest::Client)>; 2],
+    provider: [Option<(Duration, Option<Duration>, reqwest::Client)>; 2],
     proxy_fingerprint: Option<u64>,
     proxy_checked_at: Option<Instant>,
 }
@@ -75,49 +77,66 @@ impl NetworkClients {
         Ok(client)
     }
 
-    pub async fn plugin_client(&self) -> Result<reqwest::Client> {
+    pub async fn plugin_client(
+        &self,
+        connect_timeout: Option<Duration>,
+    ) -> Result<reqwest::Client> {
+        let cache_slot = usize::from(connect_timeout.is_some());
+        let connect_timeout = connect_timeout.unwrap_or(Duration::from_secs(30));
         self.refresh_proxy_config().await;
-        if let Some(client) = self.cache.read().await.plugin.clone() {
+        if let Some((_, client)) = self.cache.read().await.plugin[cache_slot]
+            .clone()
+            .filter(|(timeout, _)| *timeout == connect_timeout)
+        {
             return Ok(client);
         }
         let mut cache = self.cache.write().await;
-        if let Some(client) = cache.plugin.clone() {
+        if let Some((_, client)) = cache.plugin[cache_slot]
+            .clone()
+            .filter(|(timeout, _)| *timeout == connect_timeout)
+        {
             return Ok(client);
         }
         let client = client_builder(&self.store)
             .await?
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
+            .connect_timeout(connect_timeout)
             .build()?;
-        cache.plugin = Some(client.clone());
+        cache.plugin[cache_slot] = Some((connect_timeout, client.clone()));
         Ok(client)
     }
 
-    pub async fn provider_client(&self, timeout: Duration) -> Result<reqwest::Client> {
+    pub async fn provider_client(
+        &self,
+        timeout: Duration,
+        connect_timeout: Option<Duration>,
+    ) -> Result<reqwest::Client> {
+        let cache_slot = usize::from(connect_timeout.is_some());
         self.refresh_proxy_config().await;
-        if let Some((_, client)) = self
-            .cache
-            .read()
-            .await
-            .provider
+        if let Some((_, _, client)) = self.cache.read().await.provider[cache_slot]
             .as_ref()
-            .filter(|(cached_timeout, _)| *cached_timeout == timeout)
+            .filter(|(cached_timeout, cached_connect, _)| {
+                *cached_timeout == timeout && *cached_connect == connect_timeout
+            })
         {
             return Ok(client.clone());
         }
         let mut cache = self.cache.write().await;
-        if let Some((_, client)) = cache
-            .provider
-            .as_ref()
-            .filter(|(cached_timeout, _)| *cached_timeout == timeout)
+        if let Some((_, _, client)) =
+            cache.provider[cache_slot]
+                .as_ref()
+                .filter(|(cached_timeout, cached_connect, _)| {
+                    *cached_timeout == timeout && *cached_connect == connect_timeout
+                })
         {
             return Ok(client.clone());
         }
-        let client = client_builder(&self.store)
-            .await?
-            .timeout(timeout)
-            .build()?;
-        cache.provider = Some((timeout, client.clone()));
+        let mut builder = client_builder(&self.store).await?.timeout(timeout);
+        if let Some(connect_timeout) = connect_timeout {
+            builder = builder.connect_timeout(connect_timeout);
+        }
+        let client = builder.build()?;
+        cache.provider[cache_slot] = Some((timeout, connect_timeout, client.clone()));
         Ok(client)
     }
 
@@ -262,6 +281,114 @@ mod tests {
         assert!(reject_self_proxy("http://127.0.0.1:7890", 15721).is_ok());
         assert!(reject_self_proxy("http://192.168.1.2:15721", 15721).is_ok());
         assert!(reject_self_proxy("http://127.0.0.1:15721", 0).is_ok());
+    }
+
+    #[tokio::test]
+    async fn alternating_group_and_direct_calls_keep_both_connection_pools() {
+        use axum::{extract::ConnectInfo, routing::get, Router};
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        // Bypass the machine's proxy for the local peer: a proxy may close its
+        // upstream connection even when our cached client correctly reuses it.
+        store
+            .set_proxy_settings(crate::store::ProxySettingsInput {
+                mode: ProxyMode::Custom,
+                address: "http://127.0.0.1:9".into(),
+                auth_enabled: false,
+                username: String::new(),
+                password: None,
+            })
+            .await
+            .unwrap();
+        let clients = NetworkClients::new(store);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let app =
+            Router::new().route(
+                "/",
+                get(
+                    |ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>| async move {
+                        peer.to_string()
+                    },
+                ),
+            );
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+            .unwrap();
+        });
+        for plugin in [false, true] {
+            let mut peers = Vec::new();
+            for _ in 0..2 {
+                for timeout in [None, Some(Duration::from_secs(10))] {
+                    let client = if plugin {
+                        clients.plugin_client(timeout).await.unwrap()
+                    } else {
+                        clients
+                            .provider_client(Duration::from_secs(30), timeout)
+                            .await
+                            .unwrap()
+                    };
+                    peers.push(client.get(&url).send().await.unwrap().text().await.unwrap());
+                }
+            }
+            assert_eq!(
+                peers[0], peers[2],
+                "ordinary calls lost their connection pool; plugin={plugin}"
+            );
+            assert_eq!(
+                peers[1], peers[3],
+                "model-group calls lost their connection pool; plugin={plugin}"
+            );
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn model_group_connect_timeout_applies_to_api_and_plugin_tls() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        let network = NetworkClients::new(store);
+        for client in [
+            network
+                .provider_client(Duration::from_secs(5), Some(Duration::from_millis(50)))
+                .await
+                .unwrap(),
+            network
+                .plugin_client(Some(Duration::from_millis(50)))
+                .await
+                .unwrap(),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let peer = tokio::spawn(async move {
+                let (_socket, _) = listener.accept().await.unwrap();
+                std::future::pending::<()>().await;
+            });
+            let result = tokio::time::timeout(
+                Duration::from_secs(1),
+                client.get(format!("https://{address}/model")).send(),
+            )
+            .await;
+            peer.abort();
+            let error = result
+                .expect("connection timeout must stop the stalled TLS handshake")
+                .unwrap_err();
+            assert!(error.is_timeout(), "{error:?}");
+        }
     }
 
     #[tokio::test]

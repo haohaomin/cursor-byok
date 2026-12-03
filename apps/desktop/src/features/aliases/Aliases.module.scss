@@ -1,0 +1,14 @@
+@use "../../styles/typography" as type;
+.card, .editor { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.row, .target { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.row { flex-wrap: wrap; }
+.row > :first-child { margin-right: auto; }
+.name { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.help, .card small, .editor small, .summary { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
+.help p, .summary { margin: 0; overflow-wrap: anywhere; }
+.editor { flex: 1 1 auto; }
+.editor > :not(.targets) { flex-shrink: 0; }
+.fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.targets { height: 220px; min-height: 70px; flex: 1 1 220px; }
+.target { height: 48px; border-bottom: 1px solid var(--vscode-sideBar-border); }
+.target[draggable="true"] { cursor: grab; }

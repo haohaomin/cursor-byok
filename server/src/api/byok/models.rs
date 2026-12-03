@@ -21,7 +21,7 @@ pub(super) async fn list(store: &Store, plugins: &PluginRegistry) -> Result<Vec<
             .then_with(|| left.display_name.cmp(&right.display_name))
             .then_with(|| left.model_hash.cmp(&right.model_hash))
     });
-    for model in configured {
+    for model in &configured {
         let group = model
             .group_name
             .as_deref()
@@ -37,12 +37,23 @@ pub(super) async fn list(store: &Store, plugins: &PluginRegistry) -> Result<Vec<
         if ids.insert(public_id.clone()) {
             models.push(ListedModel {
                 public_id,
-                internal_id: model.model_hash,
-                display_name: model.display_name,
+                internal_id: model.model_hash.clone(),
+                display_name: model.display_name.clone(),
             });
         }
     }
-    for model in plugins.configured_models().await {
+    let plugin_models = plugins.configured_models().await;
+    for alias in
+        crate::alias::catalog::catalog(&store.aliases().await?, &configured, &plugin_models)
+    {
+        ids.insert(alias.id.clone());
+        models.push(ListedModel {
+            public_id: alias.id.clone(),
+            internal_id: alias.id,
+            display_name: alias.display_name,
+        });
+    }
+    for model in plugin_models {
         let public_id = format!(
             "plugin:{}:{}/{}",
             model.plugin_id, model.provider_id, model.model_id
@@ -51,7 +62,7 @@ pub(super) async fn list(store: &Store, plugins: &PluginRegistry) -> Result<Vec<
             models.push(ListedModel {
                 public_id,
                 internal_id: model.id,
-                display_name: model.display_name,
+                display_name: model.display_name.clone(),
             });
         }
     }

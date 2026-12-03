@@ -32,6 +32,7 @@ use crate::{
     Error, Result,
 };
 
+mod provider_failure;
 mod reset;
 mod selection;
 
@@ -358,19 +359,19 @@ impl PluginRegistry {
                     };
                     match prepared {
                         Ok(prepared) => *record = prepared,
-                        Err(Error::ProviderAccount(message)) => {
+                        Err(Error::ProviderAccount(failure)) => {
                             let current = registry.find_record(&plugin_id, kind, &record.id).await?;
                             // Only an account actually marked unavailable by preparation may
                             // trigger switching; a new import supersedes a late rejection.
                             if !current.is_available(now_ms()) {
                                 if let Some(next) = registry.switch_call_resource(&plugin_id, kind, &invocation.call_state, &current).await? {
                                     *record = next;
-                                    recorder.restart_for_resource_retry(&message).await?;
+                                    recorder.restart_for_resource_retry(&failure.message).await?;
                                     auth_attempt = 0;
                                     continue;
                                 }
                             }
-                            Err(Error::ProviderAccount(message))?;
+                            Err(Error::ProviderAccount(failure))?;
                         }
                         Err(error) => Err(error)?,
                     }
@@ -382,7 +383,7 @@ impl PluginRegistry {
                     "request": request,
                 });
                 let operation = registry.begin_operation()?;
-                let mut items = worker.invoke_streaming("provider.invoke", params, request_cancellation.clone(), Some(recorder.clone())).await?;
+                let mut items = worker.invoke_streaming("provider.invoke", params, request_cancellation.clone(), Some(recorder.clone()), invocation.call_state.connect_timeout).await?;
                 drop(operation);
                 let mut emitted = false;
                 let mut retry = false;
@@ -451,11 +452,11 @@ impl PluginRegistry {
                                 "completed" => return,
                                 "auth-error" | "resource-error" => {
                                     let message = value.get("message").and_then(serde_json::Value::as_str).unwrap_or("plugin account unavailable");
-                                    Err(Error::ProviderAccount(message.to_owned()))?;
+                                    Err(provider_failure::resource_error(&value, message))?;
                                 }
                                 "request-error" => {
                                     let message = value.get("message").and_then(serde_json::Value::as_str).unwrap_or("plugin provider call failed");
-                                    Err(Error::Provider(message.to_owned()))?;
+                                    Err(provider_failure::request_error(&value, message))?;
                                 }
                                 status => Err(Error::Protocol(format!("unknown plugin provider result: {status}")))?,
                             }
@@ -1697,7 +1698,9 @@ impl PluginRegistry {
                     _ => None,
                 }
                 .unwrap_or_else(|| "plugin account is not ready".into());
-                return Err(Error::ProviderAccount(message));
+                let mut failure = prepared.unavailable_failure(now_ms());
+                failure.message = message;
+                return Err(Error::ProviderAccount(failure));
             }
             Ok(prepared)
         })
@@ -1828,6 +1831,8 @@ fn should_retry_auth(status: &str, attempt: usize, emitted: bool) -> bool {
 
 #[cfg(test)]
 mod account_selection_tests;
+#[cfg(test)]
+mod alias_tests;
 #[cfg(test)]
 mod auth_retry_tests;
 #[cfg(test)]

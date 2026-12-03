@@ -34,6 +34,7 @@ async fn fixture(path: &Path) -> Store {
         .unwrap();
     store
         .start_llm_call(&NewLlmCall {
+            alias: None,
             call_id: "call".into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),

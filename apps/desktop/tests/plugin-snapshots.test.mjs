@@ -35,6 +35,9 @@ after(async () => {
 beforeEach(async () => {
   Object.assign(api, originalApi, {
     models: async () => [],
+    aliases: async () => [],
+    aliasMetrics: async () => [],
+    aliasSettings: async () => ({ rate_limit_seconds: 60, transient_seconds: 30, authorization_seconds: 600, connect_timeout_seconds: 10, first_token_timeout_seconds: 60 }),
     calls: async () => [],
     overview: async () => initial.overview,
     observability: async () => ({ detailed: false }),
@@ -53,6 +56,17 @@ beforeEach(async () => {
 function snapshot(name) {
   return [{ id: "fixture.plugin", name, resources: [], providers: [] }];
 }
+
+test("a delayed global refresh cannot overwrite a saved model group", async () => {
+  let finish;
+  api.aliases = () => new Promise((resolve) => { finish = resolve; });
+  const refresh = appStore.refresh();
+  appStore.updateAliases(() => [{ id: "alias:stable", display_name: "Saved name" }]);
+  finish([{ id: "alias:stable", display_name: "Old name" }]);
+  await refresh;
+  assert.equal(appStore.getSnapshot().aliases[0].display_name, "Saved name");
+  assert.equal(appStore.getSnapshot().error, null);
+});
 
 function deferSnapshots() {
   const requests = [];

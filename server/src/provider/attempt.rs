@@ -2,7 +2,7 @@
 
 use tokio_util::sync::CancellationToken;
 
-use crate::{Error, Result};
+use crate::Result;
 
 use super::CallRecorder;
 
@@ -34,19 +34,30 @@ where
         return Ok(Attempt::Response(response));
     }
     let status = response.status();
-    let bytes = tokio::select! {
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| super::failure::retry_after_seconds(value, std::time::SystemTime::now()));
+    let body = tokio::select! {
         _ = cancellation.cancelled() => return Ok(Attempt::Cancelled),
-        bytes = response.bytes() => bytes,
-    }?;
-    Err(Error::Provider(format!(
-        "{label} {status}: {}",
-        String::from_utf8_lossy(&bytes)
-    )))
+        bytes = response.bytes() => match bytes {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) => format!("could not read upstream error body: {error}"),
+        },
+    };
+    Err(super::failure::ProviderFailure::http(
+        status.as_u16(),
+        format!("{label} {status}: {body}"),
+        retry_after,
+    )
+    .into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn server(response: &'static [u8]) -> String {
@@ -70,7 +81,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            matches!(error, Error::Provider(message) if message.contains("503") && message.contains("down"))
+            matches!(error, Error::Upstream(failure) if failure.kind == super::super::failure::FailureKind::Transient && failure.message.contains("503") && failure.message.contains("down"))
         );
     }
 
@@ -82,7 +93,9 @@ mod tests {
         let error = send_once("test", || client.get(&url), &CancellationToken::new(), None)
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::Http(_)));
+        assert!(
+            matches!(error, Error::Upstream(failure) if failure.kind == super::super::failure::FailureKind::Transient)
+        );
     }
 
     #[tokio::test]

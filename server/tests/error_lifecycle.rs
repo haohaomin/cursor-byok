@@ -196,7 +196,11 @@ async fn assert_structured_provider_error(account_error: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     if account_error {
-        provider.push_error(Error::ProviderAccount("synthetic exhausted account".into()));
+        provider.push_error(Error::ProviderAccount(
+            cursor_server::provider::failure::ProviderFailure::account(
+                "synthetic exhausted account",
+            ),
+        ));
     } else {
         provider.push(vec![
             ModelEvent::Start {

@@ -47,6 +47,14 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
     ["Error Message", show(call.error_message)],
   ];
 
+  if (call.alias) fields.push(
+    [t("模型组"), call.alias.alias_name],
+    ["Group ID", call.alias.alias_id],
+    ["Group Call ID", call.alias.group_call_id],
+    ["Target ID", call.alias.target_id],
+    [t("候选尝试序号"), call.alias.attempt_index + 1],
+  );
+
   const tabs: TabItem[] = [
     { value: "call", label: t("调用信息"), content: <section>
       <dl className={styles.details}>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}</dl>

@@ -2,6 +2,7 @@
 mod anthropic;
 mod attempt;
 mod event;
+pub mod failure;
 mod normalize;
 mod openai_chat;
 mod openai_responses;
@@ -51,6 +52,7 @@ pub trait Provider: Send + Sync {
         &'a self,
         model: ModelSpec,
         _conversation_id: &'a str,
+        _run: &'a crate::model::ModelRunState,
     ) -> BoxFuture<'a, Result<ModelSpec>> {
         Box::pin(async move { Ok(model) })
     }
@@ -105,7 +107,25 @@ fn provider_event_error(label: &str, value: &serde_json::Value) -> Option<crate:
         })
         .unwrap_or("provider returned an error event without a message");
 
-    Some(crate::Error::Provider(format!("{label} error: {message}")))
+    let error = value
+        .get("error")
+        .or_else(|| value.pointer("/response/error"));
+    let code = error
+        .and_then(|error| error.get("code").or_else(|| error.get("type")))
+        .and_then(serde_json::Value::as_str);
+    let status = match code {
+        Some("rate_limit_error" | "rate_limit_exceeded" | "insufficient_quota") => Some(429),
+        Some("overloaded_error" | "server_error" | "api_error") => Some(503),
+        Some("authentication_error") => Some(401),
+        Some("permission_error") => Some(403),
+        Some("invalid_request_error" | "context_length_exceeded") => Some(400),
+        _ => None,
+    };
+    let message = format!("{label} error: {message}");
+    Some(match status {
+        Some(status) => failure::ProviderFailure::http(status, message, None).into(),
+        None => crate::Error::Provider(message),
+    })
 }
 
 fn merge_extra_params(body: &mut serde_json::Value, extra: &serde_json::Value) -> Result<()> {
@@ -233,9 +253,24 @@ mod tests {
     }
 
     fn assert_provider_error(label: &str, value: serde_json::Value, expected: &str) {
-        let Some(crate::Error::Provider(message)) = provider_event_error(label, &value) else {
-            panic!("expected provider error");
+        let message = match provider_event_error(label, &value) {
+            Some(crate::Error::Provider(message)) => message,
+            Some(crate::Error::Upstream(failure)) => failure.message,
+            error => panic!("expected provider error, got {error:?}"),
         };
         assert_eq!(message, expected);
+    }
+
+    #[test]
+    fn stream_failover_uses_structured_error_codes_only() {
+        for (code, expected) in [
+            ("overloaded_error", Some(failure::FailureKind::Transient)),
+            ("rate_limit_exceeded", Some(failure::FailureKind::RateLimit)),
+            ("invalid_request_error", None),
+            ("unknown", None),
+        ] {
+            let error = provider_event_error("upstream", &serde_json::json!({"error":{"type":code,"message":"503 timeout rate_limit_exceeded"}})).unwrap();
+            assert_eq!(failure::failover_kind(&error), expected, "{code}");
+        }
     }
 }

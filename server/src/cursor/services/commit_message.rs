@@ -115,6 +115,19 @@ pub(super) async fn ensure_configured_model(
     registry: &TransportRegistry,
     model_id: &str,
 ) -> Result<()> {
+    if model_id.starts_with(crate::alias::ALIAS_ID_PREFIX) {
+        if registry
+            .store()
+            .alias(model_id)
+            .await?
+            .is_some_and(|alias| alias.config.enabled)
+        {
+            return Ok(());
+        }
+        return Err(Error::Config(
+            "commit model group is disabled or missing".into(),
+        ));
+    }
     if model_id.starts_with(ADAPTER_ID_PREFIX) {
         let plugins = registry.plugins().ok_or_else(|| {
             Error::Provider(format!("commit plugin model {model_id} is unavailable"))

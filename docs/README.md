@@ -14,6 +14,7 @@
 | Remote SSH 如何配置 | [远程连接指南](remote-ssh.md) |
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
 | 如何添加和替换自定义插件 | [插件安装](plugins.md) |
+| 按优先级配置备用模型（开发中） | [模型组](model-groups.md) |
 | 复现、失败基线、验收、截图与旧发布 | [历史资料](history/README.md) |
 | 安装、功能和使用说明 | [中文 README](../README.md) / [English README](../README-EN.md) |
 | Semble 来源与基准测试 | [来源](../UPSTREAM.md) / [基准说明](../support/benchmarks/semble/README.md) |
@@ -31,6 +32,7 @@ docs/
 ├── remote-ssh.md          # 当前使用指南
 ├── app-api.md             # 本机 Agent 管理接口与验证边界
 ├── plugins.md             # 自定义插件安装和替换
+├── model-groups.md        # 模型组、故障切换与统计口径
 └── history/               # 按日期保留的证据
 ```
 
