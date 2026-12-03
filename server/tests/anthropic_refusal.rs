@@ -141,6 +141,7 @@ async fn cycle(events: Vec<Value>) -> Result<ModelCycleResult, Box<ModelCycleFai
             fixture.provider.stream(invocation, cancellation.clone()),
             &events,
             &cancellation,
+            &Default::default(),
         ),
     )
     .await

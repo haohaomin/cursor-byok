@@ -67,12 +67,13 @@ impl Provider for AnthropicProvider {
             let ModelInvocation { call_id, request, require_explicit_completion, .. } = invocation;
             let mut messages = anthropic_messages(&request.history)?;
             mark_cache_breakpoint(&mut messages);
-            let system = if request.prompt.instructions.is_empty() {
+            let instructions = request.model.instructions(&request.prompt.instructions);
+            let system = if instructions.is_empty() {
                 Value::String(String::new())
             } else {
                 json!([{
                     "type": "text",
-                    "text": request.prompt.instructions,
+                    "text": instructions,
                     "cache_control": {"type": "ephemeral"}
                 }])
             };

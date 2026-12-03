@@ -108,6 +108,8 @@ pub struct MessagesCommitted {
 
 #[derive(Debug)]
 pub enum RunEvent {
+    /// Selected group source, emitted before any visible output or checkpoint.
+    ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
     AutoCompactionStarted,
     AutoCompactionCompleted,
     CycleInterrupted,

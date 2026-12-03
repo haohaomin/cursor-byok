@@ -57,6 +57,9 @@ pub(super) async fn classify(
     model.inherit_model_options = false;
     model.reasoning = Default::default();
     model.extra_params = serde_json::json!({});
+    // Review policy is independent of the model's foreground instructions,
+    // including sources already snapshotted by a model group.
+    model.system_prompt = Some(Default::default());
     let output_tokens = model
         .max_output_tokens
         .unwrap_or(MAX_OUTPUT_TOKENS)

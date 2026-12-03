@@ -267,6 +267,19 @@ impl ConversationOutput {
                     return Err(Error::Protocol("core event channel closed".into()));
                 }
                 Input::Event(Some(event)) => match event {
+                    RunEvent::ModelSystemPrompt(config) => {
+                        self.checkpoint.set_system_prompt(config.clone());
+                        worker
+                            .jobs
+                            .send(CheckpointJob {
+                                kind: CheckpointKind::ModelSystemPrompt(config),
+                                presentation: Default::default(),
+                                context_tokens,
+                                ready: None,
+                            })
+                            .await
+                            .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
+                    }
                     RunEvent::AutoCompactionStarted => {
                         self.handle.emit(&events::summary_started())?;
                     }

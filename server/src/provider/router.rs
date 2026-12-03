@@ -11,7 +11,7 @@ use crate::{
     alias::ALIAS_ID_PREFIX,
     config::{ProviderConfig, ProviderKind},
     model::{
-        estimate_context_tokens, strip_images, ModelInvocation, ModelLatency, NewLlmCall,
+        estimate_model_context_tokens, strip_images, ModelInvocation, ModelLatency, NewLlmCall,
         ProviderType, Usage,
     },
     plugin::{PluginRegistry, ADAPTER_ID_PREFIX},
@@ -262,7 +262,8 @@ async fn resolve_model(
 }
 
 fn estimated_usage(request: &crate::model::ModelRequest) -> Usage {
-    let input_tokens = estimate_context_tokens(&request.prompt, &request.history);
+    let input_tokens =
+        estimate_model_context_tokens(&request.prompt, &request.model, &request.history);
     Usage {
         input_tokens: Some(input_tokens),
         context_input_tokens: Some(input_tokens),
@@ -569,6 +570,7 @@ mod tests {
                 anthropic_max_tokens: None,
                 anthropic_thinking_effort: None,
                 thinking_budget_tokens: None,
+                system_prompt: Default::default(),
             })
             .await
             .unwrap();

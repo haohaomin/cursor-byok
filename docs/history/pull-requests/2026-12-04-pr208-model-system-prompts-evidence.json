@@ -1,0 +1,146 @@
+{
+  "date": "2026-12-04",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/208",
+    "head": "0a3c5ffd21c9a3ff12bfeb334f6e576773ccaaa4",
+    "base": "799dbda7e0ca30ab5d0bfe965fd1ab3c5da5c588",
+    "state": "OPEN",
+    "draft": false,
+    "original_patch_executed": false,
+    "adoption": "independent Rust/React implementation"
+  },
+  "fork": {
+    "repository": "haohaomin/cursor-byok",
+    "base": "e392896894b1253ef8d675e10bea058360c2dedd",
+    "branch": "codex/model-system-prompts",
+    "status": "local_validation_complete",
+    "pull_request": null,
+    "published": false
+  },
+  "baseline": {
+    "passed": 1,
+    "expected_failed": 2,
+    "failure": "enabled before/after marker count 0 and configuration not persisted"
+  },
+  "tests": {
+    "initial_focused": {
+      "passed": 543,
+      "failed": 0,
+      "ignored": 43
+    },
+    "initial_workspace": {
+      "suites": 56,
+      "passed": 921,
+      "failed": 0,
+      "ignored": 43
+    },
+    "approval_isolation": {
+      "baseline_expected_failed": 2,
+      "after_fix_passed": 2
+    },
+    "frontend": {
+      "node_tests": 25,
+      "passed": true,
+      "typescript": true,
+      "build": true
+    },
+    "browser": {
+      "passed": true,
+      "scenarios": 11,
+      "viewport": [
+        820,
+        558
+      ],
+      "locales": [
+        "zh-CN",
+        "en-US"
+      ],
+      "actual_react_ui": true,
+      "synthetic_management_responses": true,
+      "select_escape_regression_reproduced_and_fixed": true
+    },
+    "final_workspace": {
+      "suites": 56,
+      "passed": 924,
+      "failed": 0,
+      "ignored": 43
+    },
+    "clippy": {
+      "passed": true,
+      "scope": "workspace --all-targets -- -D warnings"
+    },
+    "desktop_debug_build": {
+      "passed": true,
+      "mode": "debug --no-bundle",
+      "application_executed": false
+    },
+    "fmt": {
+      "passed": true
+    }
+  },
+  "limits": {
+    "real_cursor": false,
+    "real_provider_accounts": false,
+    "native_tauri_interaction": false,
+    "installer_executed": false,
+    "issue155_twenty_minute_test": false
+  },
+  "artifacts": {
+    "baseline.log": {
+      "path": ".task/pr208-current-audit/baseline.log",
+      "sha256": "cf22869871836e3291d7ca8631cc7efaca7a6713624a850fbcdcc20109e6cd11"
+    },
+    "baseline-evidence.json": {
+      "path": ".task/pr208-current-audit/baseline-evidence.json",
+      "sha256": "bab1ed10d4876ebb435883877176348a6c0f7e6a8fd74fdf46e78177a583c860"
+    },
+    "approval-baseline.log": {
+      "path": ".task/pr208-current-audit/approval-baseline.log",
+      "sha256": "cd335836934776123eb813cd59234cffb90cbdd9b4a6ab9e076f54c37419ab68"
+    },
+    "approval-fixed.log": {
+      "path": ".task/pr208-current-audit/approval-fixed.log",
+      "sha256": "c9332f8adaa07b179e89f5e214b50f1e66ac801ff3000aa6dff9be62f5aa96e8"
+    },
+    "focused.log": {
+      "path": ".task/pr208-current-audit/focused.log",
+      "sha256": "80f29188d2b96df54014bc8edb08dcb088a0898952368b6bc3983c503daf7478"
+    },
+    "summary-prompt.log": {
+      "path": ".task/pr208-current-audit/summary-prompt.log",
+      "sha256": "290ca5934be7970b0e8d7b1f562861ce8aecba021ca66d2289bba0988053f5b5"
+    },
+    "workspace.log": {
+      "path": ".task/pr208-current-audit/workspace.log",
+      "sha256": "15ab030797653fc8c86b595c2839a444f6264327ba1ba6254398af93bb220a2b"
+    },
+    "frontend-check.log": {
+      "path": ".task/pr208-current-audit/frontend-check.log",
+      "sha256": "fb3edfc067d771c05ae6c25b601242752b0823455875de74d69cd94fb9ca5d66"
+    },
+    "browser-check.log": {
+      "path": ".task/pr208-current-audit/browser-check.log",
+      "sha256": "00b8908ed41840980603347f67394fad5398374f107bb430f1c1d8a49d803e49"
+    },
+    "model-system-prompt-en.png": {
+      "path": ".task/pr208-current-audit/browser/screenshots/model-system-prompt-en.png",
+      "sha256": "43f20c895d8f2b55af57e71ccb33c9b23d3fc6c9e153a2cceea30dd5044cdb07"
+    },
+    "model-system-prompt-zh.png": {
+      "path": ".task/pr208-current-audit/browser/screenshots/model-system-prompt-zh.png",
+      "sha256": "5fa012f907da23b867858aefc20ba327fedab4e0ab24fca41eeedda6971079d6"
+    },
+    "workspace-final.log": {
+      "path": ".task/pr208-current-audit/workspace-final.log",
+      "sha256": "45f249774838ca5084e65b148df6f6b0ebec7a4749f7c26c54cffeff5a9ac25c"
+    },
+    "clippy.log": {
+      "path": ".task/pr208-current-audit/clippy.log",
+      "sha256": "32f47e566360ce8a0a4b53cfddf04297c32690d78cd64779e6d743cc8b311367"
+    },
+    "desktop-build.log": {
+      "path": ".task/pr208-current-audit/desktop-build.log",
+      "sha256": "6e75030773106d35ae8659342289ded430169900d5e50af297ba00a249761041"
+    }
+  }
+}

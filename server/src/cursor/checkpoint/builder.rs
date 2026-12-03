@@ -28,6 +28,7 @@ pub struct CheckpointBuilder {
     pub(super) model: String,
     pub(super) max_context_tokens: Option<u64>,
     pub(super) instructions: String,
+    system_prompt: Option<crate::model::SystemPromptConfig>,
     pub(super) tool_definitions: Vec<ToolDefinition>,
     pub(super) allowed_tools: Vec<String>,
     pub(super) dynamic_tools: HashSet<String>,
@@ -59,6 +60,7 @@ impl CheckpointBuilder {
             model: String::new(),
             max_context_tokens: None,
             instructions: String::new(),
+            system_prompt: None,
             tool_definitions: Vec::new(),
             allowed_tools: Vec::new(),
             dynamic_tools: HashSet::new(),
@@ -105,6 +107,17 @@ impl CheckpointBuilder {
         self.tool_definitions = tool_definitions;
         self.dynamic_tools = dynamic_tools;
         self.turn_user = turn_user;
+    }
+
+    pub(crate) fn set_system_prompt(&mut self, config: Option<crate::model::SystemPromptConfig>) {
+        self.system_prompt = config;
+    }
+
+    pub(super) fn effective_instructions(&self) -> std::borrow::Cow<'_, str> {
+        self.system_prompt.as_ref().map_or(
+            std::borrow::Cow::Borrowed(self.instructions.as_str()),
+            |config| config.compose(&self.instructions),
+        )
     }
 
     pub(crate) fn record_context_tokens(&mut self, used_tokens: Option<u64>) {
@@ -217,7 +230,7 @@ impl CheckpointBuilder {
                 details.used_tokens,
                 details.max_tokens,
                 details.breakdown.as_ref(),
-                &self.instructions,
+                &self.effective_instructions(),
                 &self.tool_definitions,
                 &self.dynamic_tools,
                 messages,

@@ -15,7 +15,8 @@ impl CheckpointBuilder {
         &mut self,
         messages: &[CanonicalMessage],
     ) -> Result<Vec<BlobId>> {
-        let wire_messages = messages::stable_messages(&self.instructions, messages, &self.model)?;
+        let wire_messages =
+            messages::stable_messages(&self.effective_instructions(), messages, &self.model)?;
         self.ensure_roots()?;
         let replacement = self
             .roots
@@ -76,7 +77,8 @@ impl CheckpointBuilder {
         &mut self,
         messages: &[CanonicalMessage],
     ) -> Result<Vec<BlobId>> {
-        let wire_messages = messages::stable_messages(&self.instructions, messages, &self.model)?;
+        let wire_messages =
+            messages::stable_messages(&self.effective_instructions(), messages, &self.model)?;
         self.ensure_roots()?;
         let previous_system = self
             .roots

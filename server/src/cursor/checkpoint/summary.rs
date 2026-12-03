@@ -87,7 +87,7 @@ impl CheckpointBuilder {
         self.base.self_summary_count = self.base.self_summary_count.saturating_add(1);
         let projected = project_messages(messages)?;
         let prompt = PromptSpec {
-            instructions: self.instructions.clone(),
+            instructions: self.effective_instructions().into_owned(),
             tools: self.tool_definitions.clone(),
         };
         self.record_context_tokens(Some(estimate_context_tokens(&prompt, &projected)));
@@ -96,7 +96,7 @@ impl CheckpointBuilder {
                 details.used_tokens,
                 details.max_tokens,
                 details.breakdown.as_ref(),
-                &self.instructions,
+                &prompt.instructions,
                 &self.tool_definitions,
                 &self.dynamic_tools,
                 messages,

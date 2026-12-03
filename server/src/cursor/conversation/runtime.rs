@@ -1079,6 +1079,7 @@ fn spawn_run_request(
             }
         }
         checkpoint.set_project_root(context.exec.project_root);
+        checkpoint.set_system_prompt(prepared.model.system_prompt.clone());
         checkpoint.configure(
             prepared.model.model_id.clone(),
             prepared.model.context_window_tokens,

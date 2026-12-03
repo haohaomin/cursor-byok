@@ -95,9 +95,14 @@ async fn malformed_provider_tool_json_is_kept_as_a_tool_validation_error() {
         Ok(ModelEvent::Done(FinishReason::ToolUse)),
     ]));
     let (events, _receiver) = tokio::sync::mpsc::channel(16);
-    let result = consume_model_cycle(stream, &events, &CancellationToken::new())
-        .await
-        .expect("malformed tool JSON must not fail the model cycle");
+    let result = consume_model_cycle(
+        stream,
+        &events,
+        &CancellationToken::new(),
+        &Default::default(),
+    )
+    .await
+    .expect("malformed tool JSON must not fail the model cycle");
 
     assert_eq!(result.calls.len(), 1);
     assert!(result.calls[0]
@@ -949,6 +954,7 @@ async fn one_run_can_auto_compact_again_after_more_tool_output() {
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
             thinking_budget_tokens: None,
+            system_prompt: Default::default(),
         })
         .await
         .unwrap();

@@ -31,6 +31,35 @@ pub(crate) struct ResolvedModelTarget {
 }
 
 impl ModelRunState {
+    /// Before a group selects a source, reserve enough input for every candidate.
+    /// This prompt is for budgeting only; actual dispatch uses the chosen model.
+    pub(crate) fn budget_prompt(
+        &self,
+        prompt: &super::PromptSpec,
+        model: &ModelSpec,
+        estimate: impl Fn(&str) -> u64,
+    ) -> super::PromptSpec {
+        let instructions = if let Some(binding) = self.binding() {
+            binding
+                .model
+                .instructions(&prompt.instructions)
+                .into_owned()
+        } else if let Some(group) = self.group.get() {
+            group
+                .targets
+                .iter()
+                .map(|target| target.model.instructions(&prompt.instructions).into_owned())
+                .max_by_key(|instructions| estimate(instructions))
+                .unwrap_or_else(|| model.instructions(&prompt.instructions).into_owned())
+        } else {
+            model.instructions(&prompt.instructions).into_owned()
+        };
+        super::PromptSpec {
+            instructions,
+            tools: prompt.tools.clone(),
+        }
+    }
+
     /// A silent summary observes the parent's selected source, but cannot
     /// commit a source for a foreground answer that has not started yet.
     pub(crate) fn auxiliary(&self) -> Self {
@@ -66,6 +95,72 @@ impl ModelRunState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn budget_uses_the_largest_candidate_for_its_estimator_until_selection() {
+        let mut ascii = ModelSpec::new("ascii");
+        ascii.system_prompt = Some(super::super::SystemPromptConfig {
+            enabled: true,
+            text: "x".repeat(2000),
+            ..Default::default()
+        });
+        let mut chinese = ModelSpec::new("chinese");
+        chinese.system_prompt = Some(super::super::SystemPromptConfig {
+            enabled: true,
+            text: "中".repeat(1000),
+            ..Default::default()
+        });
+        let model = ModelSpec::new("alias:test");
+        let run = ModelRunState::default();
+        run.group
+            .set(ResolvedModelGroup {
+                model: model.clone(),
+                targets: vec![
+                    ResolvedModelTarget {
+                        target_id: "ascii".into(),
+                        model: ascii.clone(),
+                    },
+                    ResolvedModelTarget {
+                        target_id: "chinese".into(),
+                        model: chinese.clone(),
+                    },
+                ],
+            })
+            .unwrap();
+        let prompt = super::super::PromptSpec {
+            instructions: "builtin".into(),
+            tools: vec![],
+        };
+        assert_eq!(
+            run.budget_prompt(&prompt, &model, super::super::estimate_text_tokens)
+                .instructions,
+            ascii.instructions("builtin")
+        );
+        let conservative = |text: &str| {
+            super::super::estimate_text_tokens(text)
+                + text.bytes().filter(|b| !b.is_ascii()).count() as u64
+        };
+        assert_eq!(
+            run.budget_prompt(&prompt, &model, conservative)
+                .instructions,
+            chinese.instructions("builtin")
+        );
+        run.bind(ModelBinding {
+            alias_id: "alias:test".into(),
+            target_id: "ascii".into(),
+            model: ascii.clone(),
+        })
+        .unwrap();
+        assert_eq!(
+            run.budget_prompt(&prompt, &model, conservative)
+                .instructions,
+            ascii.instructions("builtin")
+        );
+        assert_eq!(
+            run.auxiliary().budget_prompt(&prompt, &model, conservative),
+            run.budget_prompt(&prompt, &model, conservative)
+        );
+    }
 
     fn binding(model: &str) -> ModelBinding {
         ModelBinding {

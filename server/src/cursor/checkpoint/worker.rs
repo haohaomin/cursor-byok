@@ -20,6 +20,7 @@ pub(crate) struct CheckpointJob {
 }
 
 pub(crate) enum CheckpointKind {
+    ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
     Settled(CheckpointId),
     ToolStarted {
         round_id: ToolRoundId,
@@ -63,6 +64,10 @@ impl CheckpointWorker {
                 let presentation = job.presentation;
                 let ready = job.ready;
                 let result = match job.kind {
+                    CheckpointKind::ModelSystemPrompt(config) => {
+                        builder.set_system_prompt(config);
+                        Ok(())
+                    }
                     CheckpointKind::Settled(checkpoint_id)
                     | CheckpointKind::ToolSettled(checkpoint_id) => {
                         publish_settled(

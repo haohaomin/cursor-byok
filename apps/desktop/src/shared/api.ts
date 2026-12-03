@@ -27,6 +27,9 @@ export interface Model {
   anthropic_max_tokens: number | null;
   anthropic_thinking_effort: string | null;
   thinking_budget_tokens: number | null;
+  system_prompt_enabled: boolean;
+  system_prompt: string;
+  system_prompt_position: "before" | "after";
   created_at_ms: number;
   updated_at_ms: number;
 }
@@ -55,6 +58,9 @@ export interface ModelInput {
   anthropic_max_tokens: number | null;
   anthropic_thinking_effort: string | null;
   thinking_budget_tokens: number | null;
+  system_prompt_enabled: boolean;
+  system_prompt: string;
+  system_prompt_position: "before" | "after";
 }
 
 export interface ModelDiscoveryInput {

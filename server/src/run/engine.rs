@@ -245,7 +245,7 @@ impl RunEngine {
                         prepared,
                         &history,
                         context_usage_anchor,
-                        model_run.binding().as_ref().map(|binding| &binding.model),
+                        &model_run,
                         reserve,
                     )
                 })
@@ -335,6 +335,7 @@ impl RunEngine {
                     self.provider.stream(invocation, cycle_cancellation.clone()),
                     &cycle_events,
                     &cycle_cancellation,
+                    &model_run,
                 );
                 tokio::pin!(cycle);
                 let cycle = loop {

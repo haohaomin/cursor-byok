@@ -88,7 +88,7 @@ impl Provider for OpenAiResponsesProvider {
             let input = responses_input(&request.history)?;
             let mut body = json!({
                 "model": request.model.model_id, "input": input, "stream": true,
-                "instructions": request.prompt.instructions,
+                "instructions": request.model.instructions(&request.prompt.instructions),
                 "include": ["reasoning.encrypted_content"]
             });
             if !request.prompt.tools.is_empty() {

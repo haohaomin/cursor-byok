@@ -10,6 +10,7 @@ import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect
 import { Combobox, Select, type ComboboxHandle } from "../../shared/ui/Select";
 import { Switch } from "../../shared/ui/Switch";
 import { claudeIcon, openAiIcon } from "../../shared/ui/icons";
+import { SystemPromptField } from "./SystemPromptField";
 import { CursorPresetChips } from "./CursorPresetChips";
 import styles from "./CursorSettings.module.scss";
 
@@ -47,6 +48,9 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
     anthropic_max_tokens: null,
     anthropic_thinking_effort: "xhigh",
     thinking_budget_tokens: null,
+    system_prompt_enabled: false,
+    system_prompt: "",
+    system_prompt_position: "after",
   },
   openAIExtraParamsText: "{}",
   customHeadersText: defaultCustomHeadersText,
@@ -209,6 +213,8 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
         <FormField label={t("思考强度")}> <Select ariaLabel={t("思考强度")} value={draft.model.anthropic_thinking_effort ?? "xhigh"} options={effortOptions(false)} onChange={(anthropic_thinking_effort) => setModel({ anthropic_thinking_effort })} /></FormField>
         <FormField label={t("思考预算 Token")} hint={t("留空时使用 adaptive thinking。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用 adaptive thinking")} value={draft.model.thinking_budget_tokens ?? ""} onChange={(event) => setModel({ thinking_budget_tokens: numberValue(event.target.value) })} /></FormField>
       </>}
+
+      <SystemPromptField model={draft.model} onChange={setModel} />
 
       <ToggleJsonField
         label={t("自定义 Headers")}

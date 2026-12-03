@@ -228,6 +228,10 @@ fn summary_prefix(summary: &str) -> Vec<ProjectedMessage> {
     history
 }
 
+pub(in crate::run) fn instruction_tokens(text: &str) -> u64 {
+    estimate_text_tokens(text) + non_ascii_bytes(text)
+}
+
 fn prefix_tokens(prompt: &PromptSpec, history: &[ProjectedMessage]) -> u64 {
     estimate_context_tokens(prompt, history)
         + non_ascii_bytes(&prompt.instructions)

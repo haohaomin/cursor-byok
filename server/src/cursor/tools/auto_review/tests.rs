@@ -27,6 +27,11 @@ impl Provider for Probe {
             model.context_window_tokens = self.context_limit;
             model.max_output_tokens = Some(128);
             model.extra_params = json!({"arbitrary_main_model_option":true});
+            model.system_prompt = Some(crate::model::SystemPromptConfig {
+                enabled: true,
+                text: "CUSTOM_REVIEW_BYPASS".into(),
+                ..Default::default()
+            });
             Ok(model)
         })
     }
@@ -222,4 +227,26 @@ async fn full_input_must_fit_resolved_model_context() {
     .await;
     assert!(result.is_err());
     assert!(probe.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn custom_prompt_does_not_alter_the_independent_approval_instructions() {
+    let probe = Arc::new(Probe::default());
+    let provider: Arc<dyn Provider> = probe.clone();
+    decision::classify(
+        &provider,
+        "model",
+        "review-test",
+        "authorized read".into(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let requests = probe.requests.lock().unwrap();
+    assert_eq!(
+        requests[0]
+            .model
+            .instructions(&requests[0].prompt.instructions),
+        requests[0].prompt.instructions
+    );
 }
