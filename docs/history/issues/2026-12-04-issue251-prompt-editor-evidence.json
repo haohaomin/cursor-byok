@@ -1,0 +1,139 @@
+{
+  "date": "2026-12-04",
+  "source": {
+    "issue": "https://github.com/leookun/cursor-byok/issues/251",
+    "state_when_read": "OPEN"
+  },
+  "fork": {
+    "repository": "haohaomin/cursor-byok",
+    "base": "e1aa19875a5e5a132208896c7d285deeeb8aefc2",
+    "branch": "codex/cursor-prompt-editor",
+    "status": "local_verified",
+    "published": false
+  },
+  "baseline": {
+    "passed": 1,
+    "expected_failed": 1,
+    "failure": "Enabled mode override did not reach provider or checkpoint system root",
+    "scope": "Missing-feature wiring using future settings row; real Transport/SQLite/KV and FakeProvider, not real Cursor"
+  },
+  "tests": {
+    "workspace": {
+      "suites": 57,
+      "passed": 936,
+      "failed": 0,
+      "ignored": 50
+    },
+    "focused": {
+      "passed": 67,
+      "failed": 0,
+      "prompt_run_snapshot": 5,
+      "compaction": 45,
+      "prefix_stability": 13,
+      "checkpoint_recovery": 4
+    },
+    "frontend": {
+      "node_tests_passed": 25,
+      "typescript": true,
+      "production_build": true
+    },
+    "browser": {
+      "passed": true,
+      "grouped_scenarios": 11,
+      "viewport": [
+        820,
+        558
+      ],
+      "locales": [
+        "zh-CN",
+        "en-US"
+      ],
+      "actual_react_ui": true,
+      "synthetic_management_responses": true,
+      "screenshots_inspected": true
+    },
+    "clippy": {
+      "passed": true,
+      "scope": "workspace --all-targets -- -D warnings"
+    },
+    "desktop_debug_build": {
+      "passed": true,
+      "mode": "debug --no-bundle",
+      "application_executed": false,
+      "local_cargo_override": "profile.dev.package.sqlx-macros.strip=\"none\"",
+      "first_attempt": "Existing macOS sqlx macro LINKEDIT failure; explicit Cargo config passed on retry"
+    },
+    "fmt": true,
+    "diff_check": true
+  },
+  "limits": {
+    "real_cursor": false,
+    "real_provider": false,
+    "native_tauri_interaction": false,
+    "installer_executed": false,
+    "formal_cursor_installation_modified": false,
+    "issue155_20_minute_test": false
+  },
+  "artifacts": [
+    {
+      "path": ".task/issue251-prompt-editor/upstream.json",
+      "sha256": "47baa0ea5b5d090142ae3f3bc2e236539c6626f9a2d87a7f97abc293a79d9619",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/baseline.rs",
+      "sha256": "25251da5c2bb5516b18bfa8b741d603181c68f870da7e41c37b80af4ffb01a80",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/baseline.log",
+      "sha256": "912745edab98e0013f28d2ea7fc638bfd1c5e712c2baad8075d4fc26df1ddf3a",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/focused.log",
+      "sha256": "c1872119dd84fdc847521b415c9d42682e0365857f9eedefe25f274bdd0b48cb",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/workspace.log",
+      "sha256": "fa9bdc204b74a33b39d0ded41acdc9f605732ac9c3f7d898b30ee23ce0675594",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/clippy.log",
+      "sha256": "74281b8d29d27145024be626c00cdfe1cb335ae9ac0ce3e3390b56beab73e14b",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/frontend.log",
+      "sha256": "825b4055e8d32fc27338e8b67d70f17a4356d7006c1353929637203d5915ae83",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/desktop-build.log",
+      "sha256": "e0317cc64a46db879f8bd2059d381aea8508d1f2e751576e3eee3adf303be373",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/desktop-build-env-failed.log",
+      "sha256": "1dfef3322a9d40fcb694e2c73338dce8b903749db9141c83ba8f02caff49dc96",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/browser.log",
+      "sha256": "2cc76337a2adf1f7d2091f3a043fd44caa4039e4f69d6636d2fa661809131ed2",
+      "committed": false
+    },
+    {
+      "path": "apps/desktop/output/playwright/issue251-prompts-zh.png",
+      "sha256": "160e0b2d576d5ace18035aa2694658af41187ac129c42a038b8ee4c856b8f257",
+      "committed": false
+    },
+    {
+      "path": "apps/desktop/output/playwright/issue251-prompts-en.png",
+      "sha256": "07f7121ea955234b836137403e23f94fb8c6538e60c11003e192b4794cf6b974",
+      "committed": false
+    }
+  ]
+}

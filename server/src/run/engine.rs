@@ -26,6 +26,7 @@ pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
     compaction_prompt_path: Option<PathBuf>,
+    compaction_prompt_override: Option<String>,
 }
 
 /// Provider-visible tail appended when the committed history ends with the
@@ -44,7 +45,13 @@ impl RunEngine {
             store,
             provider,
             compaction_prompt_path,
+            compaction_prompt_override: None,
         }
+    }
+
+    pub fn with_compaction_prompt_override(mut self, prompt: Option<String>) -> Self {
+        self.compaction_prompt_override = prompt;
+        self
     }
 
     #[tracing::instrument(

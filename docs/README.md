@@ -15,6 +15,7 @@
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
 | CodeBuddy CN 与自定义插件安装 | [插件管理](plugins.md) |
 | 按优先级配置备用模型 | [模型组](model-groups.md) |
+| 编辑 Cursor 各模式的完整系统提示词 | [模式提示词编辑](cursor-prompts.md) |
 | 为不同模型添加系统提示词 | [模型系统提示词](model-system-prompts.md) |
 | 自定义手动和自动压缩的摘要要求 | [压缩提示词](compaction-prompts.md) |
 | 复现、失败基线、验收、截图与旧发布 | [历史资料](history/README.md) |
@@ -35,6 +36,7 @@ docs/
 ├── app-api.md             # 本机 Agent 管理接口与验证边界
 ├── plugins.md             # CodeBuddy CN 与自定义插件安装和替换
 ├── model-groups.md        # 模型组、故障切换与统计口径
+├── cursor-prompts.md       # 模式完整覆盖、公共前缀及生效时间
 ├── model-system-prompts.md # 逐模型附加指令与生效时间
 ├── compaction-prompts.md  # 可选压缩提示词文件和读取错误处理
 └── history/               # 按日期保留的证据

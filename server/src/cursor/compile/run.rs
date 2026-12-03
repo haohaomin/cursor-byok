@@ -44,6 +44,7 @@ pub struct CursorRunContext {
     pub exec: ExecContext,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
     pub checkpoint_prompt: PromptSpec,
+    pub compaction_prompt_override: Option<String>,
     pub compacting: bool,
     pub background_completion: bool,
 }
@@ -88,6 +89,12 @@ pub(crate) async fn prepare(
         context_sync,
         local_rules_dir,
     } = dependencies;
+    let prompt_settings = store.cursor_prompt_settings().await?;
+    let compaction_prompt_override = prompt_settings
+        .document(Mode::Compaction)
+        .map(str::to_owned);
+    let compiler = compiler.with_overrides(prompt_settings)?;
+    let compiler = &compiler;
     checkpoint
         .import_prefetched(&request.pre_fetched_blobs)
         .await?;
@@ -478,6 +485,7 @@ pub(crate) async fn prepare(
                 .map(|(name, (wire, _))| (name, wire))
                 .collect(),
             checkpoint_prompt,
+            compaction_prompt_override,
             compacting,
             background_completion,
         },

@@ -3,6 +3,7 @@ mod app_api;
 pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
+mod cursor_prompts;
 pub use compaction::*;
 use std::collections::BTreeSet;
 

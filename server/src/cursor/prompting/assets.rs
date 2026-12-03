@@ -8,7 +8,10 @@ use super::catalog::Catalog;
 static EMBEDDED_PROMPTS: include_dir::Dir<'_> =
     include_dir::include_dir!("$CARGO_MANIFEST_DIR/prompt/cursor");
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
     Agent,
     Ask,
@@ -20,6 +23,16 @@ pub enum Mode {
 }
 
 impl Mode {
+    pub const ALL: [Self; 7] = [
+        Self::Agent,
+        Self::Ask,
+        Self::Plan,
+        Self::Debug,
+        Self::Multitask,
+        Self::Subagent,
+        Self::Compaction,
+    ];
+
     pub fn parse(value: &str) -> Result<Self> {
         match value.to_ascii_lowercase().as_str() {
             "agent" => Ok(Self::Agent),
@@ -100,15 +113,7 @@ impl PromptAssets {
                 .ok_or_else(|| Error::Config("missing Cursor tools.json".into()))?,
         )?;
         let mut modes = Vec::with_capacity(7);
-        for mode in [
-            Mode::Agent,
-            Mode::Ask,
-            Mode::Plan,
-            Mode::Debug,
-            Mode::Multitask,
-            Mode::Subagent,
-            Mode::Compaction,
-        ] {
+        for mode in Mode::ALL {
             let prompt = asset(&format!("{}/prompt.md", mode.name()))?
                 .ok_or_else(|| Error::Config(format!("missing prompt for {mode:?}")))?;
             let runtime = asset(&format!("{}/runtime.md", mode.name()))?

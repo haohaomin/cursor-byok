@@ -80,13 +80,25 @@ impl RunEngine {
         let mut model = prepared.model.clone();
         model.reasoning.enabled = false;
         model.reasoning.effort = None;
-        let prompt =
-            compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
-                .map(|instructions| crate::model::PromptSpec {
-                    instructions: format!("{instructions}\n\n{}", compaction::TRUST_INSTRUCTION),
-                    tools: Vec::new(),
-                })
-                .map_err(RunFailure::from);
+        let instructions = match self.compaction_prompt_override.as_deref() {
+            Some(text) => Ok(text.replace(
+                "{{FAKE_MODEL_NAME}}",
+                prepared
+                    .model
+                    .display_name
+                    .as_deref()
+                    .unwrap_or(&prepared.model.model_id),
+            )),
+            None => {
+                compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
+            }
+        };
+        let prompt = instructions
+            .map(|instructions| crate::model::PromptSpec {
+                instructions: format!("{instructions}\n\n{}", compaction::TRUST_INSTRUCTION),
+                tools: Vec::new(),
+            })
+            .map_err(RunFailure::from);
         let mut pending_insertions = Vec::new();
         let mut summary = String::new();
         let mut compaction_usage = None;

@@ -52,7 +52,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 290,
+          "line": 291,
           "column": 39
         }
       ]
@@ -67,7 +67,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 416,
+          "line": 417,
           "column": 16
         }
       ]
@@ -148,7 +148,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 246,
+          "line": 247,
           "column": 82
         },
         {
@@ -218,6 +218,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 79,
           "column": 54
+        }
+      ]
+    },
+    "0638a5a518ae433b": {
+      "source": "提示词文档",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 47,
+          "column": 30
         }
       ]
     },
@@ -297,7 +309,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 212,
+          "line": 213,
           "column": 15
         }
       ]
@@ -314,6 +326,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 273,
           "column": 27
+        }
+      ]
+    },
+    "08f8ffdd2197232c": {
+      "source": "模式提示词内容",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 50,
+          "column": 59
         }
       ]
     },
@@ -404,12 +428,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 290,
+          "line": 291,
           "column": 93
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 352,
+          "line": 353,
           "column": 72
         }
       ]
@@ -482,7 +506,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 120,
+          "line": 121,
           "column": 38
         }
       ]
@@ -511,7 +535,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 352,
+          "line": 354,
           "column": 26
         }
       ]
@@ -1027,7 +1051,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 356,
+          "line": 358,
           "column": 131
         }
       ]
@@ -1039,7 +1063,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 458,
+          "line": 459,
           "column": 40
         }
       ]
@@ -1077,17 +1101,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 90,
+          "line": 91,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
+          "line": 252,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 278,
+          "line": 279,
           "column": 58
         }
       ]
@@ -1148,7 +1172,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 513,
+          "line": 514,
           "column": 14
         }
       ]
@@ -1305,7 +1329,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 327,
+          "line": 329,
           "column": 43
         }
       ]
@@ -1317,7 +1341,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 487,
+          "line": 488,
           "column": 50
         }
       ]
@@ -1329,7 +1353,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 145,
+          "line": 146,
           "column": 15
         }
       ]
@@ -1375,7 +1399,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 379,
+          "line": 381,
           "column": 24
         }
       ]
@@ -1467,6 +1491,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 421,
           "column": 32
+        }
+      ]
+    },
+    "28c2bb979a0fdf68": {
+      "source": "未覆盖压缩模式时，继续使用压缩提示词文件或默认配置。此处展示内置模板。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 52,
+          "column": 47
         }
       ]
     },
@@ -1594,12 +1630,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 242,
+          "line": 243,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 371,
+          "line": 373,
           "column": 22
         },
         {
@@ -1757,7 +1793,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 169,
+          "line": 170,
           "column": 15
         }
       ]
@@ -1837,12 +1873,12 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 245,
+          "line": 246,
           "column": 21
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 464,
+          "line": 465,
           "column": 68
         }
       ]
@@ -1854,7 +1890,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 535,
+          "line": 536,
           "column": 28
         }
       ]
@@ -1866,7 +1902,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 549,
+          "line": 550,
           "column": 81
         }
       ]
@@ -1907,12 +1943,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 392,
+          "line": 393,
           "column": 32
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 392,
+          "line": 393,
           "column": 56
         }
       ]
@@ -2020,7 +2056,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 308,
           "column": 27
         }
       ]
@@ -2112,7 +2148,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 381,
+          "line": 383,
           "column": 42
         }
       ]
@@ -2177,7 +2213,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 363,
+          "line": 365,
           "column": 14
         }
       ]
@@ -2189,7 +2225,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 331,
+          "line": 332,
           "column": 106
         },
         {
@@ -2206,7 +2242,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 306,
+          "line": 308,
           "column": 39
         }
       ]
@@ -2218,7 +2254,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 199,
+          "line": 200,
           "column": 15
         }
       ]
@@ -2285,12 +2321,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 313,
+          "line": 315,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 325,
+          "line": 327,
           "column": 26
         }
       ]
@@ -2375,7 +2411,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 484,
+          "line": 485,
           "column": 82
         }
       ]
@@ -2399,7 +2435,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 220,
           "column": 66
         }
       ]
@@ -2498,6 +2534,23 @@
         }
       ]
     },
+    "4497516a7e9fe0ae": {
+      "source": "Cursor 模式提示词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 34,
+          "column": 24
+        },
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 40,
+          "column": 41
+        }
+      ]
+    },
     "461d6a57900c2ed7": {
       "source": "连通性测试失败：{error}",
       "kind": "template",
@@ -2509,6 +2562,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 201,
           "column": 27
+        }
+      ]
+    },
+    "46c9543b0330b429": {
+      "source": "编辑公共前缀及各模式的完整系统提示词。保存只影响新任务，正在运行的任务保持原有指令。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 37,
+          "column": 17
         }
       ]
     },
@@ -2557,7 +2622,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 349,
           "column": 34
         }
       ]
@@ -2655,6 +2720,16 @@
           "file": "features/settings/CompactionSettingsCard.tsx",
           "line": 98,
           "column": 103
+        },
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 34,
+          "column": 148
+        },
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 36,
+          "column": 78
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
@@ -2828,12 +2903,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 532,
+          "line": 533,
           "column": 30
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 551,
+          "line": 552,
           "column": 42
         }
       ]
@@ -2956,6 +3031,18 @@
         }
       ]
     },
+    "5257fa0f8cc2558a": {
+      "source": "自定义内容",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 48,
+          "column": 82
+        }
+      ]
+    },
     "52b465a48c4f9646": {
       "source": "远程 settings.json 配置示例",
       "kind": "text",
@@ -2999,7 +3086,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 240,
+          "line": 241,
           "column": 26
         }
       ]
@@ -3110,7 +3197,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 299,
+          "line": 301,
           "column": 78
         }
       ]
@@ -3149,6 +3236,18 @@
         }
       ]
     },
+    "5989e29333cd63b1": {
+      "source": "公共前缀",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 20,
+          "column": 31
+        }
+      ]
+    },
     "5a0d54253c44a9d2": {
       "source": "仅备份内置模型配置；导出文件包含 API Key，请妥善保管",
       "kind": "text",
@@ -3168,7 +3267,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 303,
+          "line": 305,
           "column": 21
         }
       ]
@@ -3197,7 +3296,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 515,
+          "line": 516,
           "column": 21
         }
       ]
@@ -3371,7 +3470,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 296,
+          "line": 297,
           "column": 102
         }
       ]
@@ -3453,6 +3552,18 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 60,
           "column": 75
+        }
+      ]
+    },
+    "61525d78638b3a8b": {
+      "source": "恢复当前文档默认值",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 42,
+          "column": 69
         }
       ]
     },
@@ -3561,7 +3672,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 324,
+          "line": 325,
           "column": 12
         }
       ]
@@ -3573,7 +3684,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 665,
+          "line": 677,
           "column": 43
         }
       ]
@@ -3587,6 +3698,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 151,
           "column": 18
+        }
+      ]
+    },
+    "652e07745ef4856d": {
+      "source": "关闭时保留草稿。模式文档会完整替换原指令；清空内容也会生效。公共前缀用于对话模式，不用于压缩、审批、标题或 Commit。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 45,
+          "column": 17
         }
       ]
     },
@@ -3691,6 +3814,18 @@
         }
       ]
     },
+    "66d0527281778796": {
+      "source": "启用提示词自定义注入",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 44,
+          "column": 24
+        }
+      ]
+    },
     "66f7ceff962da68c": {
       "source": "用于首页价值估算的 Token 单价，单位：美元 / 百万 Token。",
       "kind": "text",
@@ -3727,7 +3862,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 120,
+          "line": 121,
           "column": 55
         }
       ]
@@ -3829,6 +3964,18 @@
         }
       ]
     },
+    "6ad2cb082c6f0a33": {
+      "source": "默认模板",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 48,
+          "column": 95
+        }
+      ]
+    },
     "6ae80538c2b2572d": {
       "source": "最小化窗口",
       "kind": "text",
@@ -3924,7 +4071,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 461,
+          "line": 462,
           "column": 65
         }
       ]
@@ -3950,7 +4097,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 463,
+          "line": 464,
           "column": 120
         }
       ]
@@ -3996,7 +4143,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 230,
+          "line": 231,
           "column": 16
         }
       ]
@@ -4068,7 +4215,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 338,
+          "line": 340,
           "column": 26
         }
       ]
@@ -4114,7 +4261,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 660,
+          "line": 672,
           "column": 43
         }
       ]
@@ -4140,7 +4287,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 457,
+          "line": 458,
           "column": 79
         }
       ]
@@ -4152,7 +4299,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 372,
+          "line": 374,
           "column": 23
         }
       ]
@@ -4219,7 +4366,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 163,
+          "line": 164,
           "column": 83
         }
       ]
@@ -4282,7 +4429,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 446,
+          "line": 447,
           "column": 13
         }
       ]
@@ -4337,7 +4484,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 584,
+          "line": 596,
           "column": 21
         }
       ]
@@ -4521,7 +4668,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 298,
+          "line": 299,
           "column": 33
         }
       ]
@@ -4608,7 +4755,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 417,
+          "line": 418,
           "column": 110
         },
         {
@@ -4668,7 +4815,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 302,
+          "line": 304,
           "column": 22
         }
       ]
@@ -4814,7 +4961,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 222,
+          "line": 223,
           "column": 7
         }
       ]
@@ -4842,7 +4989,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 250,
+          "line": 251,
           "column": 11
         }
       ]
@@ -4914,7 +5061,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 298,
+          "line": 299,
           "column": 20
         }
       ]
@@ -4975,7 +5122,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 534,
+          "line": 535,
           "column": 25
         }
       ]
@@ -5061,7 +5208,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 480,
+          "line": 481,
           "column": 111
         }
       ]
@@ -5136,7 +5283,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 189,
+          "line": 190,
           "column": 15
         }
       ]
@@ -5160,7 +5307,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 194,
+          "line": 195,
           "column": 15
         }
       ]
@@ -5282,7 +5429,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 310,
+          "line": 312,
           "column": 26
         }
       ]
@@ -5318,7 +5465,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 83,
+          "line": 84,
           "column": 34
         }
       ]
@@ -5454,7 +5601,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 243,
+          "line": 244,
           "column": 133
         },
         {
@@ -5624,7 +5771,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 349,
           "column": 72
         }
       ]
@@ -5727,7 +5874,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 459,
+          "line": 460,
           "column": 32
         }
       ]
@@ -5761,7 +5908,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 347,
+          "line": 349,
           "column": 82
         }
       ]
@@ -5785,7 +5932,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 332,
+          "line": 333,
           "column": 107
         },
         {
@@ -5826,7 +5973,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 637,
+          "line": 649,
           "column": 43
         }
       ]
@@ -5896,7 +6043,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 463,
+          "line": 464,
           "column": 133
         },
         {
@@ -5920,7 +6067,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 496,
+          "line": 497,
           "column": 84
         }
       ]
@@ -6116,6 +6263,18 @@
         }
       ]
     },
+    "b52f59e63937b56b": {
+      "source": "编辑提示词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 34,
+          "column": 160
+        }
+      ]
+    },
     "b6725f218ebaef26": {
       "source": "已显示 Dock 栏图标",
       "kind": "text",
@@ -6135,7 +6294,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 219,
+          "line": 220,
           "column": 45
         }
       ]
@@ -6173,7 +6332,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 355,
+          "line": 357,
           "column": 22
         }
       ]
@@ -6284,7 +6443,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 546,
+          "line": 547,
           "column": 81
         }
       ]
@@ -6345,7 +6504,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 356,
+          "line": 358,
           "column": 31
         }
       ]
@@ -6563,7 +6722,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 412,
+          "line": 413,
           "column": 66
         }
       ]
@@ -6640,7 +6799,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 415,
+          "line": 416,
           "column": 102
         },
         {
@@ -6676,7 +6835,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 639,
+          "line": 651,
           "column": 86
         }
       ]
@@ -6698,7 +6857,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 336,
+          "line": 337,
           "column": 37
         }
       ]
@@ -6777,7 +6936,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 244,
+          "line": 245,
           "column": 50
         }
       ]
@@ -6847,12 +7006,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 228,
+          "line": 229,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 234,
+          "line": 235,
           "column": 20
         }
       ]
@@ -6864,7 +7023,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 265,
+          "line": 266,
           "column": 21
         }
       ]
@@ -6929,7 +7088,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 221,
+          "line": 222,
           "column": 7
         }
       ]
@@ -7021,6 +7180,20 @@
         }
       ]
     },
+    "d42a059ec2c7a39c": {
+      "source": "提示词文档不能超过 {limit} UTF-8 字节",
+      "kind": "template",
+      "placeholders": [
+        "limit"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 55,
+          "column": 68
+        }
+      ]
+    },
     "d444578ecc63763f": {
       "source": "要求密钥验证",
       "kind": "text",
@@ -7035,6 +7208,21 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 45,
           "column": 24
+        }
+      ]
+    },
+    "d4515111938cfdfa": {
+      "source": "{bytes} / {limit} UTF-8 字节",
+      "kind": "template",
+      "placeholders": [
+        "bytes",
+        "limit"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 53,
+          "column": 71
         }
       ]
     },
@@ -7069,7 +7257,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 292,
+          "line": 293,
           "column": 32
         }
       ]
@@ -7155,7 +7343,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 346,
+          "line": 347,
           "column": 22
         }
       ]
@@ -7309,7 +7497,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 523,
+          "line": 524,
           "column": 11
         }
       ]
@@ -7386,7 +7574,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 391,
+          "line": 393,
           "column": 30
         },
         {
@@ -7420,7 +7608,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 389,
+          "line": 390,
           "column": 16
         }
       ]
@@ -7694,7 +7882,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 96,
+          "line": 97,
           "column": 17
         }
       ]
@@ -7706,7 +7894,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 292,
+          "line": 293,
           "column": 43
         }
       ]
@@ -7720,6 +7908,20 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 325,
           "column": 25
+        }
+      ]
+    },
+    "e64b5d7cbae8674f": {
+      "source": "可使用 {placeholder} 插入模型显示名称。工具权限与每轮上下文保持原有规则。",
+      "kind": "template",
+      "placeholders": [
+        "placeholder"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 52,
+          "column": 90
         }
       ]
     },
@@ -7822,6 +8024,18 @@
         }
       ]
     },
+    "e977457a87b7ce96": {
+      "source": "使用默认提示词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 36,
+          "column": 63
+        }
+      ]
+    },
     "e99cc5d4dcb0cd98": {
       "source": "复制新密钥",
       "kind": "text",
@@ -7841,7 +8055,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 489,
+          "line": 490,
           "column": 100
         }
       ]
@@ -7853,7 +8067,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
+          "line": 226,
           "column": 26
         }
       ]
@@ -8000,6 +8214,18 @@
         }
       ]
     },
+    "ed7a4522961aad67": {
+      "source": "提示词设置已保存，新任务生效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/useCursorPrompts.ts",
+          "line": 32,
+          "column": 15
+        }
+      ]
+    },
     "edc70de18c6da1a6": {
       "source": "安装本地 CA",
       "kind": "text",
@@ -8031,7 +8257,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 284,
+          "line": 285,
           "column": 16
         }
       ]
@@ -8062,7 +8288,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 495,
+          "line": 496,
           "column": 84
         }
       ]
@@ -8093,7 +8319,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 457,
+          "line": 458,
           "column": 32
         }
       ]
@@ -8155,7 +8381,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 458,
+          "line": 459,
           "column": 52
         }
       ]
@@ -8206,7 +8432,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 336,
+          "line": 337,
           "column": 69
         }
       ]
@@ -8297,7 +8523,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 314,
+          "line": 316,
           "column": 21
         }
       ]
@@ -8429,6 +8655,18 @@
         }
       ]
     },
+    "f9f26b3d3f39f1cd": {
+      "source": "自定义注入已启用",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CursorPromptsCard.tsx",
+          "line": 36,
+          "column": 47
+        }
+      ]
+    },
     "fa5b4b8a751c7d1b": {
       "source": "Cursor 使用的本地代理端口；填写 0 时启动时随机选择。",
       "kind": "text",
@@ -8436,7 +8674,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 252,
+          "line": 253,
           "column": 21
         }
       ]
@@ -8453,7 +8691,7 @@
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 328,
+          "line": 329,
           "column": 18
         }
       ]
@@ -8658,12 +8896,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 386,
+          "line": 387,
           "column": 20
         },
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
-          "line": 387,
+          "line": 388,
           "column": 18
         }
       ]
@@ -8711,7 +8949,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 382,
+          "line": 384,
           "column": 38
         }
       ]
@@ -8753,7 +8991,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 243,
+          "line": 244,
           "column": 121
         },
         {
@@ -8782,17 +9020,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 91,
+          "line": 92,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 264,
+          "line": 265,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 279,
+          "line": 280,
           "column": 58
         }
       ]

@@ -6,6 +6,7 @@ mod harness;
 mod models;
 mod overview;
 mod plugins;
+mod prompts;
 mod service;
 mod settings;
 
@@ -261,6 +262,7 @@ fn management_routes(service: ControlService) -> Router {
             "/settings/tab",
             get(settings::get_tab).put(settings::update_tab),
         )
+        .route("/settings/cursor-prompts", get(prompts::get).put(prompts::update))
         .route(
             "/settings/compaction",
             get(settings::get_compaction).patch(settings::update_compaction),

@@ -1125,7 +1125,8 @@ fn spawn_run_request(
             dependencies.store.clone(),
             dependencies.provider.clone(),
             dependencies.compiler.compaction_prompt_path(),
-        );
+        )
+        .with_compaction_prompt_override(context.compaction_prompt_override.clone());
         let core_run = tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
         let output = ConversationOutput::new(
             handle.clone(),
