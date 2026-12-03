@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-03",
+  "source": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/510",
+    "author": "CharlesYWL",
+    "head": "2d882ea88e8ed6478390b31f8ee912dd07c7f2f7",
+    "base": "31e9f5cbc98a7d28cffcb5efbb9323cd3e143354",
+    "state": "OPEN",
+    "draft": false,
+    "files": 14
+  },
+  "fork_base": "06960609c93db83aa9268a0a1a86ab333b324ecb",
+  "decision": "独立移植 Copilot 插件；不直接应用旧架构压缩补丁",
+  "implementation": {
+    "branch": "codex/copilot-provider",
+    "plugin_api_version": 2,
+    "builtin_files": [
+      "plugin.json",
+      "main.ts",
+      "constants.ts",
+      "provider.ts",
+      "models.ts",
+      "oauth.ts",
+      "resources.ts",
+      "token.ts",
+      "assets/copilot.svg"
+    ],
+    "compaction_change": "recognize model_max_prompt_tokens_exceeded and reuse existing compaction recovery path"
+  },
+  "validation": {
+    "deno": {
+      "check": "passed",
+      "fmt": "passed",
+      "lint": "passed",
+      "tests": {
+        "passed": 24,
+        "failed": 0
+      }
+    },
+    "rust": {
+      "builtin_install": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 1
+      },
+      "source_free_bundle_load": {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0
+      },
+      "compaction": {
+        "passed": 18,
+        "failed": 0,
+        "ignored": 0
+      }
+    },
+    "commands": [
+      "npm exec --yes --package=deno@2.9.6 -- deno check --config deno.json main.ts",
+      "npm exec --yes --package=deno@2.9.6 -- deno test --allow-read --config deno.json .",
+      "cargo test --locked --config profile.dev.package.sqlx-macros.strip=none -p cursor-server --lib plugin::builtin",
+      "cargo test --locked --config profile.dev.package.sqlx-macros.strip=none -p cursor-server --lib run::compaction"
+    ],
+    "workspace": {
+      "command": "cargo test --locked --config profile.dev.package.sqlx-macros.strip=none --workspace",
+      "result": "passed",
+      "failed": 0,
+      "ignored": "existing ignored tests only"
+    }
+  },
+  "limits": [
+    "没有真实 GitHub/Copilot OAuth 账号",
+    "没有真实模型或付费请求",
+    "没有真实 Cursor UI、安装包和 GitHub Enterprise Server 验收",
+    "非官方 VS Code Copilot OAuth Client ID 及请求头存在服务条款和账号风险",
+    "尚未发布版本，等待分支/PR CI 与合入"
+  ]
+}

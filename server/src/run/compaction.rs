@@ -53,6 +53,7 @@ pub(super) fn is_context_overflow(message: &str) -> bool {
     lowered.contains("prompt is too long")
         || lowered.contains("context window exceeded")
         || lowered.contains("model_context_window_exceeded")
+        || lowered.contains("model_max_prompt_tokens_exceeded")
         || lowered.contains("context_length_exceeded")
         || (lowered.contains("maximum context length") && lowered.contains("token"))
 }
@@ -280,6 +281,7 @@ mod tests {
              1017628 tokens > 1000000 maximum\"}}"
         ));
         assert!(is_context_overflow("model_context_window_exceeded"));
+        assert!(is_context_overflow("model_max_prompt_tokens_exceeded"));
         assert!(is_context_overflow("context_length_exceeded"));
         assert!(is_context_overflow(
             "This model's maximum context length is 128000 tokens"
