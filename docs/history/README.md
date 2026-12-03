@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · PR #210：当前重试能力与旧补丁对照](pull-requests/2026-12-04-pr210-current-review.md)
 - [2026-12-03 · PR #343：运行时压缩提示词来源与模型名](pull-requests/2026-12-03-pr343-compaction-runtime.md)
 - [2026-12-03 · PR #353：可配置自动压缩预留空间](pull-requests/2026-12-03-pr353-compaction-reserve.md)
 - [2026-12-03 · v1.2.46：可配置自动压缩预留空间](releases.md#v1246)

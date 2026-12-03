@@ -326,7 +326,7 @@
 | [#227](https://github.com/leookun/cursor-byok/pull/227) | Shell 前台超时和错误报告 | D | 5；+14/-10 | 未见 | 冲突 5 | 2026-11-29 复核：上游已关闭未合并；当前 30 秒为转后台等待，具体错误已保留，56 项现有回归通过。不采用旧 Go 补丁及夹带的 90 秒 HTTP/禁用 HTTP2 改动；真实 UI 未验收。[记录](history/pull-requests/2026-11-29-pr227-shell-timeout.md)。 |
 | [#216](https://github.com/leookun/cursor-byok/pull/216) | 思考链、AOS、代理和 UI 综合增强 | D | 423；+61346/-14030 | 未见 | 冲突 109 | 极高：423 文件；上游作者已要求拆分，含旧构建、后端、前端与证书路径。 **下一步：**拒绝整体合入；按单一功能重做，不导入证书材料。 |
 | [#211](https://github.com/leookun/cursor-byok/pull/211)（草稿） | 保留 grep/ls 结果 | D（Rust 选择性实现） | 原 PR：2；+304/-3 | 原 PR 未见；本地服务端 503 项通过 | 不直接移植旧 Go 路径 | 当前正文与大小限制已有；补齐分页、计数和范围标签，旧 Ls 不移植。最新 head `d280adae51f69`，详见[复现与验证](history/pull-requests/2026-11-06-pr211-grep-result-context.md)。 |
-| [#210](https://github.com/leookun/cursor-byok/pull/210)（草稿） | 临时过载流式重试 | D | 7；+311/-16 | 未见 | 冲突 4 | 草稿，旧 Go provider/actor 路径；重试可能重复输出或执行。 **下一步：**如需功能，在当前 provider 层验证首字节前后重试语义。 |
+| [#210](https://github.com/leookun/cursor-byok/pull/210)（草稿） | 临时过载流式重试 | D（原补丁不采用） | 7；+311/-16 | 上游未见 | 当前 Rust 已有对应能力，策略不同 | 2026-12-04 固定 head `f9792dc1fb88` 复核：同一 Run 内已有有限重试、取消/新输入处理和部分输出检查点保存，现有回归通过；不移植旧 Go 的零输出三次重试层。仅更正文档状态，未新增生产修复或真实供应商/UI 验收。[当前对照](history/pull-requests/2026-12-04-pr210-current-review.md)。 |
 | [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | D | 15；+486/-9 | 未见 | 冲突 13 | 旧 Vue/Go 配置及编译链；与当前提示词和前缀稳定要求需重新对齐。 **下一步：**不直接合并；先定义当前会话内何时允许改变提示词。 |
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
 | [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 未见 | 冲突 15 | 旧 Vue/Go 请求和配置链。 **下一步：**有需求再按现有架构单独实现。 |
