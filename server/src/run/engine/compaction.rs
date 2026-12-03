@@ -79,7 +79,8 @@ impl RunEngine {
         let prompt = crate::model::PromptSpec {
             instructions: format!(
                 "{}\n\n{}",
-                compaction::instructions().map_err(|error| RunOutcome::Failed(error.into()))?,
+                compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
+                    .map_err(|error| RunOutcome::Failed(error.into()))?,
                 compaction::TRUST_INSTRUCTION
             ),
             tools: Vec::new(),

@@ -24,12 +24,15 @@ use crate::model::{
 const CONTEXT_RESERVE_DIVISOR: u64 = 10;
 pub(super) const INSTRUCTIONS: &str = "Summarize the conversation for the next model turn. Preserve goals, constraints, decisions, files, commands, errors, results, and unfinished work. Do not call tools. Return only the concise durable summary.";
 
-pub(super) fn instructions() -> crate::Result<String> {
-    instructions_at(&crate::config::compaction_prompt_path()?)
-}
-
-fn instructions_at(path: &Path) -> crate::Result<String> {
-    Ok(crate::config::compaction_prompt_override_at(path)?.unwrap_or_else(|| INSTRUCTIONS.into()))
+pub(super) fn instructions(
+    path: Option<&Path>,
+    model: &crate::model::ModelSpec,
+) -> crate::Result<String> {
+    crate::config::render_compaction_prompt(
+        path,
+        INSTRUCTIONS,
+        model.display_name.as_deref().unwrap_or(&model.model_id),
+    )
 }
 
 /// Usable prompt budget: the window minus the proportional reserve.
@@ -195,12 +198,19 @@ mod tests {
     fn compaction_instructions_reload_and_fall_back_to_embedded_prompt() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("compaction.md");
+        let model = ModelSpec::new("test-model");
 
-        assert_eq!(instructions_at(&path).unwrap(), INSTRUCTIONS);
+        assert_eq!(instructions(Some(&path), &model).unwrap(), INSTRUCTIONS);
+        assert!(!path.exists());
         std::fs::write(&path, "custom summary").unwrap();
-        assert_eq!(instructions_at(&path).unwrap(), "custom summary");
+        assert_eq!(instructions(Some(&path), &model).unwrap(), "custom summary");
+        std::fs::write(&path, "custom {{FAKE_MODEL_NAME}} summary").unwrap();
+        assert_eq!(
+            instructions(Some(&path), &model).unwrap(),
+            "custom test-model summary"
+        );
         std::fs::write(&path, "\n  ").unwrap();
-        assert_eq!(instructions_at(&path).unwrap(), INSTRUCTIONS);
+        assert_eq!(instructions(Some(&path), &model).unwrap(), INSTRUCTIONS);
     }
 
     #[test]

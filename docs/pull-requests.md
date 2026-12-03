@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-03 上游 PR #343：运行时压缩提示词续修
+
+按维护者最终四文件范围复核，自动创建文件和配置 UI 不属于待办。当前 fork 的可选文件覆盖已由 #17 发布；本轮补修自动压缩未使用编译器文件来源、未替换模型名占位符，保留各路径既有默认提示词。907 项工作区回归、Clippy 与格式检查通过，远端 CI 和交付待完成；真实 Cursor/供应商未验收。[续修与范围更正](history/pull-requests/2026-12-03-pr343-compaction-runtime.md)。
+
 ## 2026-12-03 上游 PR #353：自动压缩预留设置
 
 保留 10% 自动默认值，新增精确固定预留和清空恢复；每个新 Run 固定设置，保留实际输出预算，超限时明确报错并保留历史。独立实现由 [PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 合入，904 项本地工作区回归、浏览器十组、最终 PR/主线 CI 通过；v1.2.46 已发布并完成资产、签名和更新清单核验。真实 Cursor/供应商仍待验收。[实现与证据](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。
@@ -227,7 +231,7 @@
 
 | PR / head | 解决目标与范围 | 采用方式与验证边界 |
 | --- | --- | --- |
-| [#17](https://github.com/haohaomin/cursor-byok/pull/17) / `b0a8e50` | 运行时覆盖手动和自动压缩提示词 | 选择性实现当前 Rust 架构的服务端路径；本地 `cursor-server` 全部测试 255✓、14 个忽略，Clippy/格式检查通过；PR CI 的 Frontend、Linux、Windows、macOS 全部通过。未实现上游正文声称的桌面 Config 页面；详细边界见[验证记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |
+| [#17](https://github.com/haohaomin/cursor-byok/pull/17) / `b0a8e50` | 运行时覆盖手动和自动压缩提示词 | 选择性实现当前 Rust 架构的服务端路径；本地 `cursor-server` 全部测试 255✓、14 个忽略，Clippy/格式检查通过；PR CI 的 Frontend、Linux、Windows、macOS 全部通过。上游最终范围不包含桌面 Config 页面；2026-12-03 另补修自动提示词来源与占位符，详细边界见[验证记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |
 
 ## 2026-11-06 本 fork PR #21
 
@@ -312,7 +316,7 @@
 | [#353](https://github.com/leookun/cursor-byok/pull/353) | 压缩保留空间可配置 | C | 11；+433/-64 | 未见 | 冲突 10 | 2026-12-03 已按当前架构独立实现固定预留、自动值恢复、每 Run 固定预算及窗口错误保护；22 项定向、904 项工作区回归、浏览器 10 组、Clippy、前端与桌面构建通过，[PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 已合入，最终 PR/主线 CI、v1.2.46 发布与全部资产核验通过。默认仍为 10% 加有效输出预算，原补丁不采用；真实 Cursor/供应商待验。[实现与验证](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。 |
 | [#350](https://github.com/leookun/cursor-byok/pull/350) | ✅ 已选择性实现：自定义上下文窗口优先 | C | 7；+69/-38（上游）；本 fork 9 个文件 | 上游未见；本地 255 单元测试及集成测试✓，桌面检查✓；个人 fork PR #16 CI 全✓ | 已提交个人 fork [PR #16](https://github.com/haohaomin/cursor-byok/pull/16) | 已按当前 `cursor/services/model_catalog` 和 `ModelConfig` 路径重实现；配置上下文排在第一项并成为默认变体，真实上下文选择不会覆盖保存值。未导入旧 protobuf 字段和无关刷新改动。详见[验证记录](history/pull-requests/2026-11-06-pr350-context-priority.md)。 |
 | [#345](https://github.com/leookun/cursor-byok/pull/345) | 全局 Cursor 规则持久化和注入 | C（已选择性实现） | 7；+527/-8 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #22 已合入（`af8e1a0f`），v1.2.1 起包含；使用现有 KnowledgeService/请求上下文合并，已补相关规则查询入口。三项协议集成与两项合并单测通过，不重复移植旧存储/提示词实现；真实客户端待验收。[记录](history/pull-requests/2026-11-06-pr345-global-rules-relevance.md)。 |
-| [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布；手动/自动压缩每次读取 `prompts/compaction.md`，四项聚焦回归通过。无需重复移植；默认文件自动创建、桌面编辑页及真实 Cursor/供应商验收未完成。[记录](history/pull-requests/2026-11-06-pr343-runtime-compaction.md)。 |
+| [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-12-03：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布。默认文件创建和配置 UI 已被上游维护者从最终范围移除；自动路径/模型名占位符另行复现并补修，907 项工作区回归与 Clippy 通过，远端 CI 和交付待完成，真实 Cursor/供应商待验收。[续修](history/pull-requests/2026-12-03-pr343-compaction-runtime.md)。 |
 | [#360](https://github.com/leookun/cursor-byok/pull/360) | OAuth、插件及大范围同步（head 已更新） | D（拆分审查，不整包采用） | 462；+40095/-6416 | 当前 head 未见 | 本轮未应用整包 | 新 head `efffe39` 不沿用旧 41 文件结论；通用 OAuth 回调缺少 state 仍消费授权等待的回归已复现，当前 fork 拒绝；另改更新仓库和公钥，明确排除。其余功能按当前 API 2 分别评估，[本轮范围与证据](history/pull-requests/2026-11-30-pr360-scope-audit.md)。 |
 | [#312](https://github.com/leookun/cursor-byok/pull/312) | Windows/macOS 发布签名旧构建 | D | 5；+127/-7 | 未见 | 冲突 5 | 高：Wails/Taskfile 方案与现有 Tauri Actions 发布流程不匹配。 **下一步：**不直接合并；沿用现有独立签名与更新源。 |
 | [#293](https://github.com/leookun/cursor-byok/pull/293) | Shell 审批恢复等待 | D | 固定 Git ref：4；+484/-1 | 新增 6、相关 55 项通过 | 原补丁不采用 | 当前 Rust 无旧前台恢复计时，协议回归未复现；真实审批待验。API head 与 Git ref 不一致，见 [审查](history/pull-requests/2026-12-01-pr293-shell-approval.md)。 |
@@ -353,7 +357,7 @@
 
 #479 旧 review 中的三项意见，当前 head 已分别加入 Responses 路由、稳定 session 派生和阻止付费模型联网的断言，不能继续当作当前未修复缺陷。2026-11-30 追加验证发现占位工具和多轮请求 ID 问题，官方亦明确限制免费层第三方调用；原服务不采用，通用 UI 单独修复，见 [后续审查](history/pull-requests/2026-11-30-pr479-resource-free-plugins.md)。
 
-#343 正文仍描述自动创建配置和配置 UI，但当前 head 实际只有 4 文件的可选 `prompts/compaction.md` 实现；本报告按实际 diff 评价。
+#343 正文仍描述自动创建配置和配置 UI，但维护者后续说明明确移除了这两项，当前 head 只有 4 文件的可选 `prompts/compaction.md` 实现；以最终范围和实际 diff 为准，不将已移除功能列作待办。
 
 #364 上游作者明确指出“某些 provider 校验了 tools 的最长为 64”；#447 作者建议官方 `agent -e` 入口并拒绝维护另一套 launcher；#216/#198 作者要求拆分或表示无法评估副作用。原讨论链接保存在 snapshot 中。这些意见是评估依据，不等于 GitHub 已关闭或正式拒绝 PR。
 

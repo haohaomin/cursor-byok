@@ -2,6 +2,8 @@
 
 更新：2026-12-03；最新公开并完整核验版本为 v1.2.46（20 项资产、7 份签名、3 个更新清单），#97–#100、#103–#107 已交付。#107 自动压缩预留设置的最终 PR/主线 CI 和四平台发布全部通过；真实账号及原生 Cursor 验收仍待完成。历史测试与环境状态保留原日期。逐项见 [Issue 清单](issues.md)、[PR 清单](pull-requests.md)和 [历史资料](history/README.md)。
 
+**2026-12-03 PR #343 续修：**复现并修复手动/自动压缩的文件来源与模型名占位符不一致，新增文件损坏后保留历史并恢复的集成回归。907 项工作区回归、Clippy 与格式检查通过；远端 CI 和交付待完成。按维护者最终说明，默认文件创建和配置 UI 不在范围内；[记录](history/pull-requests/2026-12-03-pr343-compaction-runtime.md)。
+
 **2026-12-03 PR #353：**已独立实现自动压缩预留空间设置：留空使用现有 10%，固定值另扣模型输出预算；新 Run 读取一次，配置超出窗口或摘要仍过大时保留历史并报错。22 项定向、904 项工作区回归、十组合成浏览器流程、Clippy、前端及桌面构建通过；[PR #107](https://github.com/haohaomin/cursor-byok/pull/107) 已合入，最终 PR 与主线 CI 通过，v1.2.46 已发布并完成 20 项资产、7 份签名和三个更新清单核验。[实现与证据](history/pull-requests/2026-12-03-pr353-compaction-reserve.md)。
 
 **2026-12-03 PR #510：**按当前 API 2 独立接入 GitHub Copilot 内置插件，包含设备码授权、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 Copilot 上下文溢出标识。24 项 Deno、内置插件无源码加载和 18 项压缩回归通过，已由本 fork [PR #105](https://github.com/haohaomin/cursor-byok/pull/105) 合入并随 v1.2.44 发布，20 项资产、7 份签名和三个更新清单已核验。真实账号、Cursor UI、付费模型和安装包交互仍待验收。[记录](history/pull-requests/2026-12-03-pr510-copilot.md)。

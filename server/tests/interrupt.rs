@@ -55,7 +55,7 @@ async fn finalizing_rejects_late_messages_for_the_next_run() {
     let (port, mut session, handle) = run::channel(prepared.run_id.clone(), 32);
     let cancellation = handle.cancellation();
     let task = tokio::spawn(async move {
-        RunEngine::new(store, Arc::new(provider))
+        RunEngine::new(store, Arc::new(provider), None)
             .run(prepared, port, cancellation)
             .await
     });
@@ -119,7 +119,7 @@ async fn break_messages_emits_one_cycle_boundary_before_the_runtime_commit() {
     let engine_store = store.clone();
     let engine_provider = provider.clone();
     let engine = tokio::spawn(async move {
-        RunEngine::new(engine_store, Arc::new(engine_provider))
+        RunEngine::new(engine_store, Arc::new(engine_provider), None)
             .run(prepared, port, cancellation)
             .await
     });

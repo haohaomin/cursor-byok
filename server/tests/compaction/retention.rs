@@ -374,7 +374,7 @@ async fn cancellation_during_second_batch_keeps_original_history() {
         let store = store.clone();
         let provider = provider.clone();
         async move {
-            RunEngine::new(store, Arc::new(provider))
+            RunEngine::new(store, Arc::new(provider), None)
                 .run(prepared, port, cancellation)
                 .await
         }

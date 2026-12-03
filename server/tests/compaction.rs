@@ -15,6 +15,8 @@ mod recovery;
 mod reserve;
 #[path = "compaction/retention.rs"]
 mod retention;
+#[path = "compaction/runtime_prompt.rs"]
+mod runtime_prompt;
 #[path = "compaction/usage_anchor.rs"]
 mod usage_anchor;
 

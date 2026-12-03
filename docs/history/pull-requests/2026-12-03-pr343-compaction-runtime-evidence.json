@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-03",
+  "upstream": {
+    "pr": "https://github.com/leookun/cursor-byok/pull/343",
+    "head": "cfc333dde4643d1285a402dfbc42cb6e9ddcd13c",
+    "base": "995a12df446d7b581a2c40ddc4af6b042c7a1ed7",
+    "state": "OPEN",
+    "scope_comment": "https://github.com/leookun/cursor-byok/pull/343#issuecomment-5428693686"
+  },
+  "fork_base": "d7243c93f00d159583cafc6daa444da6e4f699a4",
+  "adoption": "Independent follow-up to fork PR17; optional override only, no UI or default file creation.",
+  "baseline_stages": [
+    {
+      "stage": "baseline",
+      "production": "unchanged",
+      "failure": "Automatic summary ignored the explicit compiler path and read the default global path. Official App assembly originally passes that same global path, so this does not establish every production user was affected."
+    },
+    {
+      "stage": "path-only-baseline",
+      "production": "intermediate path-wiring candidate",
+      "failure": "Automatic summary read the file but sent the literal model-name placeholder; manual summary rendered it."
+    }
+  ],
+  "validation": {
+    "baseline": {
+      "log_sha256": "a91df803012267284df6398aa5c1c657a9db2e1836f3074775a0d6333082b5a1",
+      "suites": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "path-only-baseline": {
+      "log_sha256": "304933c52c98d98a570b5ed7fa082c75cd6e66f7b634ebc100047846a0eb0f27",
+      "suites": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "first-fix": {
+      "log_sha256": "432710abf512b80933c6760706bcb211a5aacc46b0d0af509bc56d4584b29b8d",
+      "suites": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "runtime-prompt": {
+      "log_sha256": "e36f8fece15514c16614f2a99e158f6bc158cab79a8eb786473550935546e1ac",
+      "suites": 1,
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
+    "focused": {
+      "log_sha256": "1951d5172377e4a08aa6dd7a409915fa9fa3c87232c502940cdabe66d1437094",
+      "suites": 7,
+      "passed": 541,
+      "failed": 0,
+      "ignored": 43
+    }
+  },
+  "workspace": {
+    "suites": 55,
+    "passed": 907,
+    "failed": 0,
+    "ignored": 43,
+    "exit_code": 0,
+    "log_sha256": "2a0026ec90fb415daca89fdf6747612a366368ed02f76233e321a8e994f5e3f3"
+  },
+  "clippy": {
+    "scope": "workspace --all-targets -- -D warnings",
+    "exit_code": 0,
+    "log_sha256": "7631265ff7d0faaccc94b42d38c0a68e0ea7548a1e2a50c9f74741d1bc492a4d"
+  },
+  "delivery": "Local validation passed; remote CI, merge and publication pending.",
+  "boundaries": [
+    "Temporary SQLite and FakeProvider through actual Transport/Run/checkpoint paths; no real Cursor UI or supplier acceptance.",
+    "No real account, paid model, installed Cursor modification, or Issue155 20-minute test."
+  ],
+  "verified_at": "2026-12-03T15:45:34.379826+00:00",
+  "format": "cargo fmt --all -- --check and git diff --check passed",
+  "commands": {
+    "cargo_prefix": "CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo --locked (with profile.dev.package.sqlx-macros.strip=\"none\")",
+    "focused": "test -p cursor-server --lib --test compaction --test prefix_stability --test checkpoint_recovery --test alias_run_state --test error_lifecycle --test interrupt",
+    "workspace": "test --workspace",
+    "clippy": "clippy --workspace --all-targets -- -D warnings",
+    "runtime_modes_note": "The old runtime_modes target no longer exists; mode templates are covered by prefix_stability and compiler library tests."
+  }
+}
