@@ -437,9 +437,12 @@ mod tests {
         );
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().canonicalize().unwrap();
-        // The test catalog reads only installed/, just like release builds.
-        let catalog =
-            super::super::catalog::PluginCatalog::for_test_version(root.clone(), "99.0.0");
+        // Read only installed/, like release builds, and use the actual standalone
+        // host version so a desktop-only minimum cannot silently hide a bundle.
+        let catalog = super::super::catalog::PluginCatalog::for_test_version(
+            root.clone(),
+            env!("CARGO_PKG_VERSION"),
+        );
         for upgrade in [false, true] {
             if upgrade {
                 let google = root.join("installed/antigravity-auth");

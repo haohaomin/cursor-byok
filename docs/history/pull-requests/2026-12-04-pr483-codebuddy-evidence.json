@@ -9,9 +9,10 @@
   "base": "f2bc810f4acdb3976f07ac6cd5444441de96b505",
   "branch": "codex/codebuddy-cn",
   "delivery": {
-    "status": "pushed; PR open; awaiting CI and review",
+    "status": "PR111 merged; publication deferred for independently reproduced standalone-host version gate fix",
     "pr": "https://github.com/haohaomin/cursor-byok/pull/111",
-    "feature_commit": "d2d1fc45"
+    "feature_commit": "d2d1fc45",
+    "merge_commit": "c8a50c1734199cbf85782c9df54973bce491fd60"
   },
   "validation": {
     "prompt_baseline": {
@@ -39,7 +40,7 @@
     },
     "clippy": "workspace all-targets -D warnings passed",
     "desktop": "debug no-bundle build passed",
-    "builtin_final": "installed-only module load after install and upgrade passed with final minimum-version metadata",
+    "builtin_final": "Passed installed-only load at the actual standalone host version, on install and upgrade",
     "actionlint": "passed",
     "workflow_scripts": {
       "passed": 24,
@@ -146,6 +147,22 @@
     "ci-47208662406-failure.log": {
       "path": ".task/pr483-api2/ci-47208662406-failure.log",
       "sha256": "6ee41ff9e5f5c825bd63e07564ea0066eb097adf199ce2fe19289c81b2136532"
+    },
+    "standalone-baseline.log": {
+      "path": ".task/pr483-api2/standalone-baseline.log",
+      "sha256": "c711941bdc55231699d88533c9e771cc3de634bc8ebccc67aa816c4282325190"
+    },
+    "standalone-fixed.log": {
+      "path": ".task/pr483-api2/standalone-fixed.log",
+      "sha256": "b5c53444c7b0c0daf015abed56d3c3f2cd07b46e68f67b5cdd289184986c7d93"
+    },
+    "host-version-clippy.log": {
+      "path": ".task/pr483-api2/host-version-clippy.log",
+      "sha256": "f241de2bcda684259cc9d4da1d6add884e5e89d549adc44c3d67cedc05634296"
+    },
+    "host-version-desktop.log": {
+      "path": ".task/pr483-api2/host-version-desktop.log",
+      "sha256": "14c051eeba6770579544de9dade26367870d27bdbd186dc09626a44f91907841"
     }
   },
   "screenshots": {
@@ -171,5 +188,23 @@
       "reason": "Codex reset-card test files did not narrow the new ResourceActionOutcome before accessing success fields (5 TS2339 errors). Rust workspace and CodeBuddy checks passed.",
       "fix": "Assert completed outcome in three existing success cases; rerun all five builtin plugin suites with type checks."
     }
-  ]
+  ],
+  "host_version_followup": {
+    "baseline": {
+      "passed": 0,
+      "failed": 1,
+      "loaded": 4,
+      "expected": 5,
+      "host_version": "0.1.0"
+    },
+    "fixed": {
+      "passed": 1,
+      "failed": 0
+    },
+    "main_ci_cancelled": 47214056338,
+    "release_skipped": 47215342354,
+    "reason": "Prevent publication before correcting the standalone host gate; not a CI assertion failure",
+    "branch": "codex/codebuddy-host-version",
+    "desktop": "debug no-bundle passed"
+  }
 }

@@ -2,7 +2,7 @@
 
 更新：2026-12-04；最新公开并完整核验版本为 v1.2.48（20 项资产、7 份签名、3 个更新清单），#97–#100、#103–#110 已交付。#110 逐模型系统提示词的最终分支/PR/主线 CI 和四平台发布全部通过；真实账号及原生 Cursor 验收仍待完成。历史测试与环境状态保留原日期。逐项见 [Issue 清单](issues.md)、[PR 清单](pull-requests.md)和 [历史资料](history/README.md)。
 
-**2026-12-04 PR #483：**CodeBuddy CN 已按 API 2 适配，补齐先保存轮换凭据、保留系统指令/输出预算、按账号每日签到和批量操作。本地 33 项 Deno、112 项宿主插件、925 项工作区及八组浏览器流程通过，Clippy 和前端检查通过；桌面构建通过，已提交 [PR #111](https://github.com/haohaomin/cursor-byok/pull/111)，CI/审查待完成，尚未合入/发布，真实账号待验收。[记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。
+**2026-12-04 PR #483：**CodeBuddy CN 适配已由 [PR #111](https://github.com/haohaomin/cursor-byok/pull/111) 合入，最终 PR CI 通过，分支 macOS 因运行器容量重跑后通过。180 项内置插件 Deno、112 项宿主和八组浏览器回归通过。发布前另复现独立服务端版本门槛导致插件被过滤，正在独立分支补修；当前发布链已取消且未发布新包，真实账号仍未验收。[实现](history/pull-requests/2026-12-04-pr483-codebuddy.md) · [版本门槛补修](history/pull-requests/2026-12-04-codebuddy-host-version.md)。
 
 **2026-12-04 PR #208：**逐模型系统提示词已复现缺口并独立实现，支持开关、前后位置、32 KiB 校验、备份和模型组来源配置；工具续答与摘要保持同一 Run 快照。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 和桌面构建通过，最终分支/PR/主线 CI 通过，[PR #110](https://github.com/haohaomin/cursor-byok/pull/110) 已合入，v1.2.48 已发布并完成 20 项资产、7 份签名和三个更新清单核验；真实 Cursor/供应商待验收。[记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。
 
