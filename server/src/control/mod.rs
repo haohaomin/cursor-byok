@@ -214,6 +214,10 @@ fn management_routes(service: ControlService) -> Router {
             post(plugins::action),
         )
         .route(
+            "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/actions/{action_id}/automation",
+            put(plugins::set_daily_action_enabled),
+        )
+        .route(
             "/plugins/{plugin_id}/resources/{resource_type}/{resource_id}/enabled",
             put(plugins::set_resource_enabled),
         )

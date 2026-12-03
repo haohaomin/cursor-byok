@@ -36,10 +36,15 @@ pub(crate) struct PluginEntry {
 impl PluginCatalog {
     #[cfg(test)]
     pub(super) fn for_test(root: PathBuf) -> Self {
+        Self::for_test_version(root, "0.1.7")
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test_version(root: PathBuf, app_version: &str) -> Self {
         Self {
             definition_loader: PluginDefinitionLoader::for_test(&root.join("sdk")).unwrap(),
             roots: vec![root.join("installed")],
-            app_version: "0.1.7".into(),
+            app_version: app_version.into(),
         }
     }
     pub fn managed(app_version: String) -> Result<Self> {
@@ -285,6 +290,23 @@ fn validate_definition(plugin_id: &str, definition: &PluginModuleDefinition) -> 
                 "plugin '{plugin_id}' contains duplicate resource type '{}'",
                 resource.resource_type
             )));
+        }
+        let mut action_ids = std::collections::HashSet::new();
+        for action in &resource.actions {
+            validate_id(&action.id, "plugin action id")?;
+            validate_localized_text(&action.display_name, "plugin action displayName")?;
+            if !action_ids.insert(&action.id)
+                || !matches!(action.target.as_str(), "resource" | "card")
+            {
+                return Err(Error::Config(
+                    "plugin action has duplicate ID or invalid target".into(),
+                ));
+            }
+            if action.automation.is_some() && (action.target != "resource" || action.destructive) {
+                return Err(Error::Config(
+                    "daily automation requires a non-destructive resource action".into(),
+                ));
+            }
         }
         for method in &resource.add {
             validate_id(&method.id, "plugin add method id")?;

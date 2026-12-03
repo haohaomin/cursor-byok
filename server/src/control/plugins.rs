@@ -200,6 +200,18 @@ pub struct ResourceEnabledInput {
     enabled: bool,
 }
 
+pub async fn set_daily_action_enabled(
+    State(service): State<ControlService>,
+    Path((plugin, kind, id, action)): Path<(String, String, String, String)>,
+    Json(input): Json<ResourceEnabledInput>,
+) -> Result<Json<serde_json::Value>> {
+    Ok(Json(
+        service
+            .plugin_set_daily_action_enabled(&plugin, &kind, &id, &action, input.enabled)
+            .await?,
+    ))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResourceSelectionInput {

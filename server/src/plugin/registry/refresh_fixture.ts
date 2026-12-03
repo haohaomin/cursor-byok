@@ -6,6 +6,29 @@ import { prepareAccount as prepareGoogle } from "../../../plugins/build-in/antig
 import { presentAccount as presentGoogle, refreshAccount as refreshGoogle } from "../../../plugins/build-in/antigravity-auth/resources.ts";
 import { presentAccount as presentCodex, refreshAccount as refreshCodex } from "../../../plugins/build-in/codex-auth/resources.ts";
 
+import { codeBuddyProvider } from "../../../plugins/build-in/codebuddy-cn-auth/provider.ts";
+import { prepareAccount as prepareCodeBuddy } from "../../../plugins/build-in/codebuddy-cn-auth/credentials.ts";
+import { refreshAccount as refreshCodeBuddy, presentAccount as presentCodeBuddy } from "../../../plugins/build-in/codebuddy-cn-auth/resources.ts";
+import { checkInAction } from "../../../plugins/build-in/codebuddy-cn-auth/checkin.ts";
+const codeBuddy = { providers: [codeBuddyProvider], resources: [{type: "codebuddy-cn-account", displayName: "Synthetic CodeBuddy", prepare: prepareCodeBuddy, refresh: refreshCodeBuddy, present: presentCodeBuddy, actions:[checkInAction]}] };
+import type { ResourceSnapshot } from "cursor-byok:resource";
+const codeBuddyCalls: string[] = [];
+function codeBuddyContext(resource: ResourceSnapshot): PluginContext {
+  const data = resource.privateData as Record<string, unknown>;
+  return { signal: new AbortController().signal, network: {
+    fetch: async url => {
+      const endpoint = url.split("/").at(-1)!;
+      codeBuddyCalls.push(`${endpoint}:${data.accessToken}`);
+      if (endpoint === "refresh") return {status:200,headers:{},body:JSON.stringify({code:0,data:{accessToken:"new-access",refreshToken:"new-refresh",expiresIn:3600}})};
+      return {status:503,headers:{},body:"synthetic downstream unavailable"};
+    },
+    stream: async url => {
+      codeBuddyCalls.push(`chat:${data.accessToken}`);
+      return {status:503,headers:{},lines:(async function*(){yield "synthetic downstream unavailable";})()};
+    },
+  }};
+}
+
 type TestData = { token: string; delayMs?: number; rejectedDelayMs?: number; rejectPrepare?: boolean; rejectRefresh?: boolean; discoveryDelayMs?: number };
 
 // Synthetic worker state is only observed by the host integration tests.
@@ -15,6 +38,8 @@ const invocations: unknown[] = [];
 const grokCalls: string[] = [];
 const googleCalls: string[] = [];
 const codexCalls: string[] = [];
+const actionCalls: string[] = [];
+let actionCancellations = 0;
 const codexContext: PluginContext = {
   signal: new AbortController().signal,
   network: {
@@ -91,6 +116,10 @@ const grokContext: PluginContext = {
 
 export default defineProviderPlugin({
   providers: [{
+    ...codeBuddy.providers[0],
+    models: { list: (input, _context) => codeBuddy.providers[0].models!.list(input, codeBuddyContext(input.resource!)) },
+    invoke: (input, output, _context) => codeBuddy.providers[0].invoke(input, output, codeBuddyContext(input.resource!)),
+  }, {
     id: "fake", displayName: "fake", providerType: "test", resourceType: "account",
     models: { list: async input => {
       discoveries++;
@@ -155,8 +184,26 @@ export default defineProviderPlugin({
     },
   }],
   resources: [{
+    ...codeBuddy.resources![0],
+    prepare: (resource, rejected, _context) => codeBuddy.resources![0].prepare!(resource, rejected, codeBuddyContext(resource)),
+    refresh: (resource, _context) => codeBuddy.resources![0].refresh!(resource, codeBuddyContext(resource)),
+    actions: [{ ...codeBuddy.resources![0].actions![0], run: (resource, input, _context) => codeBuddy.resources![0].actions![0].run(resource, input, codeBuddyContext(resource)) }],
+  }, {
     type: "account", displayName: "account",
-    present: () => ({ displayName: JSON.stringify({ exchanges, discoveries, invocations, grokCalls, googleCalls, codexCalls }) }),
+    present: () => ({ displayName: JSON.stringify({ exchanges, discoveries, invocations, grokCalls, googleCalls, codexCalls, actionCalls, actionCancellations, codeBuddyCalls }) }),
+    actions: [{ id: "check-in", displayName: "Synthetic check-in", automation: { kind: "daily", defaultEnabled: true }, run: async (resource, input, context) => {
+      const token = (resource.privateData as TestData).token;
+      actionCalls.push(token);
+      if (input === "wait-cancel" || resource.key === "stalled") {
+        await new Promise<void>(resolve => context.signal.addEventListener("abort", () => { actionCancellations++; resolve(); }, { once: true }));
+        throw new Error("cancelled action");
+      }
+      if (resource.key === "failed") throw new Error("synthetic failed account");
+      if (resource.key === "slow") await new Promise(resolve => setTimeout(resolve, 200));
+      if (input === "always-reject" || token !== "fresh-2") return { status: "auth-error", message: "synthetic rejected action" };
+      if (input === "fail-after-refresh") throw new Error("synthetic downstream 503");
+      return { title: "Checked in", patch: { privateData: { ...(resource.privateData as TestData), checkedIn: true } } };
+    }}],
     prepare: async (resource, rejected) => {
       const data = resource.privateData as TestData;
       if (data.rejectPrepare || (data.rejectRefresh && rejected)) {

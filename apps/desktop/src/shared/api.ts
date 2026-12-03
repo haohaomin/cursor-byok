@@ -303,6 +303,15 @@ export interface PluginResourceView {
   description: PluginLocalizedText | null;
   metrics: PluginResourceMetric[];
   createdAtMs: number;
+  automations: Record<string, PluginDailyActionState>;
+}
+
+export interface PluginDailyActionState {
+  enabled: boolean | null;
+  lastSuccessDate: string | null;
+  nextAttemptAtMs: number | null;
+  lastRunAtMs: number | null;
+  lastRunSucceeded: boolean | null;
 }
 
 export interface PluginAddMethod {
@@ -326,6 +335,7 @@ export interface PluginResourceAction {
   description: PluginLocalizedText | null;
   target: "resource" | "card";
   destructive: boolean;
+  automation: { kind: "daily"; defaultEnabled: boolean; hidden: boolean } | null;
 }
 
 export interface PluginResourceActionField {
@@ -355,6 +365,7 @@ export interface PluginResourceDescriptor {
   add: PluginAddMethod[];
   import: PluginImportDescriptor | null;
   canRefresh: boolean;
+  canExport: boolean;
   canRemove: boolean;
   selection: { resourceId: string | null; autoSwitch: boolean } | null;
   actions: PluginResourceAction[];
@@ -635,6 +646,7 @@ export const api = {
   selectPluginResource: (pluginId: string, resourceType: string, resourceId: string) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/selection`, { method: "PUT", body: JSON.stringify({ resourceId }) }),
   setPluginResourceAutoSwitch: (pluginId: string, resourceType: string, enabled: boolean) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/auto-switch`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   pluginResourceAction: (pluginId: string, resourceType: string, resourceId: string, actionId: string, input: unknown = {}) => request<PluginResourceActionResult>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}`, { method: "POST", body: JSON.stringify(input) }),
+  setPluginDailyActionEnabled: (pluginId: string, resourceType: string, resourceId: string, actionId: string, enabled: boolean) => request<PluginDailyActionState>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}/actions/${encodeURIComponent(actionId)}/automation`, { method: "PUT", body: JSON.stringify({ enabled }) }),
   deletePluginResource: (pluginId: string, resourceType: string, resourceId: string) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/${encodeURIComponent(resourceId)}`, { method: "DELETE" }),
   syncPluginModels: (pluginId: string, providerId: string) => request<{ models: number }>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/sync`, { method: "POST" }),
   setPluginModelEnabled: (pluginId: string, providerId: string, modelId: string, enabled: boolean) => request<void>(`/plugins/${encodeURIComponent(pluginId)}/providers/${encodeURIComponent(providerId)}/models/enabled`, { method: "PUT", body: JSON.stringify({ modelId, enabled }) }),

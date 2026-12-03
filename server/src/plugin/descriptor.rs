@@ -40,6 +40,8 @@ pub struct ResourceDefinition {
     pub import: Option<ImportDefinition>,
     #[serde(default)]
     pub actions: Vec<ResourceActionDefinition>,
+    #[serde(default = "default_export_enabled")]
+    pub can_export: bool,
     pub can_refresh: bool,
     #[serde(default)]
     pub can_prepare: bool,
@@ -57,6 +59,36 @@ pub struct ResourceActionDefinition {
     pub target: String,
     #[serde(default)]
     pub destructive: bool,
+    #[serde(default)]
+    pub automation: Option<DailyAutomationDefinition>,
+}
+
+fn default_export_enabled() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum DailyAutomationDefinition {
+    Daily {
+        #[serde(default, rename = "defaultEnabled")]
+        default_enabled: bool,
+        #[serde(default)]
+        hidden: bool,
+    },
+}
+
+impl DailyAutomationDefinition {
+    pub fn default_enabled(&self) -> bool {
+        let Self::Daily {
+            default_enabled, ..
+        } = self;
+        *default_enabled
+    }
+    pub fn hidden(&self) -> bool {
+        let Self::Daily { hidden, .. } = self;
+        *hidden
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -150,6 +182,7 @@ pub struct PluginResourceDescriptor {
     pub add: Vec<AddMethodDefinition>,
     pub import: Option<ImportDefinition>,
     pub actions: Vec<ResourceActionDefinition>,
+    pub can_export: bool,
     pub can_refresh: bool,
     pub can_remove: bool,
     pub selection: Option<super::state::ResourceSelection>,
@@ -168,6 +201,7 @@ pub struct PluginResourceView {
     pub description: LocalizedText,
     pub metrics: Vec<ResourceMetric>,
     pub created_at_ms: i64,
+    pub automations: std::collections::BTreeMap<String, super::state::DailyActionState>,
 }
 
 fn serialize_public_resource_state<S: serde::Serializer>(
@@ -266,6 +300,7 @@ impl PluginResourceView {
             description: presentation.description,
             metrics: presentation.metrics,
             created_at_ms: record.created_at_ms,
+            automations: record.automations.clone(),
         }
     }
 }
@@ -330,6 +365,7 @@ mod tests {
             enabled: true,
             created_at_ms: 0,
             updated_at_ms: 0,
+            automations: Default::default(),
         };
         let view = PluginResourceView::from_record(
             &record,

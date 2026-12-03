@@ -46,9 +46,18 @@ pub(super) async fn fixture() -> (
                 "../../../plugins/build-in/codex-auth/resources.ts",
                 "./codex_resources.ts",
             )
-            .replace("../../../plugins/build-in/antigravity-auth/", "./google/"),
+            .replace("../../../plugins/build-in/antigravity-auth/", "./google/")
+            .replace(
+                "../../../plugins/build-in/codebuddy-cn-auth/",
+                "./codebuddy/",
+            ),
     )
     .unwrap();
+    for (name, source) in crate::plugin::builtin::CODEBUDDY_AUTH {
+        let path = directory.join("codebuddy").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
     std::fs::create_dir_all(directory.join("google")).unwrap();
     for (name, source) in [
         (
@@ -148,6 +157,7 @@ pub(super) async fn fixture() -> (
             workers: Default::default(),
             oauth_sessions: Default::default(),
             preparation_locks: Default::default(),
+            action_locks: Default::default(),
             pending_preparations: Default::default(),
         }),
     };
@@ -175,12 +185,31 @@ pub(super) async fn model_stream_with_state(
     call_state: Arc<crate::model::ModelCallState>,
     call_id: &str,
 ) -> ProviderStream {
+    model_stream_on_provider(
+        registry,
+        "fake",
+        scenario,
+        cancellation,
+        call_state,
+        call_id,
+    )
+    .await
+}
+
+pub(super) async fn model_stream_on_provider(
+    registry: &PluginRegistry,
+    provider: &str,
+    scenario: &str,
+    cancellation: CancellationToken,
+    call_state: Arc<crate::model::ModelCallState>,
+    call_id: &str,
+) -> ProviderStream {
     registry
         .inner
         .state
         .replace_models(
             "dev.refresh",
-            "fake",
+            provider,
             &[StoredModel::from_definition(
                 &serde_json::json!({"id":"model","displayName":"test"}),
             )
@@ -226,7 +255,7 @@ pub(super) async fn model_stream_with_state(
                     instructions: scenario.into(),
                     tools: vec![],
                 },
-                model: ModelSpec::new("plugin:dev.refresh/fake/model"),
+                model: ModelSpec::new(format!("plugin:dev.refresh/{provider}/model")),
                 history: vec![],
             },
         },
@@ -520,7 +549,7 @@ async fn concurrent_requests_refresh_once_and_observe_committed_tokens() {
         );
         tasks.push(tokio::spawn(async move {
             registry
-                .prepare_resource(&entry, &executable, "account", record, None)
+                .prepare_resource(&entry, &executable, "account", record, None, false)
                 .await
                 .unwrap()
         }));
@@ -548,7 +577,7 @@ async fn cancelled_model_request_still_commits_rotated_credentials() {
     let key = format!("dev.refresh/account/{}", record.id);
     let copy = registry.clone();
     let task = tokio::spawn(async move {
-        copy.prepare_resource(&entry, &executable, "account", record, None)
+        copy.prepare_resource(&entry, &executable, "account", record, None, false)
             .await
     });
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -600,13 +629,13 @@ async fn failed_disk_write_retries_saved_rotation_without_reusing_old_token() {
     readonly.set_readonly(true);
     std::fs::set_permissions(&path, readonly).unwrap();
     let result = registry
-        .prepare_resource(&entry, &executable, "account", record.clone(), None)
+        .prepare_resource(&entry, &executable, "account", record.clone(), None, false)
         .await;
     std::fs::set_permissions(&path, original).unwrap();
     assert!(result.is_err());
     assert_eq!(registry.inner.pending_preparations.lock().await.len(), 1);
     let prepared = registry
-        .prepare_resource(&entry, &executable, "account", record, None)
+        .prepare_resource(&entry, &executable, "account", record, None, false)
         .await
         .unwrap();
     assert_eq!(prepared.private_data["refreshToken"], "rotated-1");
@@ -636,7 +665,7 @@ async fn newly_authorized_credentials_supersede_an_unsaved_rotation() {
     }]).await.unwrap();
     for _ in 0..2 {
         let prepared = registry
-            .prepare_resource(&entry, &executable, "account", record.clone(), None)
+            .prepare_resource(&entry, &executable, "account", record.clone(), None, false)
             .await
             .unwrap();
         assert_eq!(

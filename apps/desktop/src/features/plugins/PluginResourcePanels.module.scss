@@ -6,6 +6,22 @@
   gap: 12px;
 }
 
+.automation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.batchResults { flex: 1; min-height: 0; height: 100%; }
+.batchResult {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+
 .methodCard {
   display: flex;
   flex-direction: column;
@@ -155,23 +171,29 @@
 .providerRow,
 .resourceRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px;
 
   > div:first-child {
+    flex: 1 1 180px;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 3px;
   }
 
+  > .actions { flex-wrap: wrap; }
+
   span {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
   }
 }
+
+.ready, .cooling, .invalid { white-space: nowrap; }
 
 .actionBody {
   display: flex;

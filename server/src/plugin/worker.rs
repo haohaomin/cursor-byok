@@ -132,6 +132,10 @@ impl PluginWorker {
         params: serde_json::Value,
         cancellation: CancellationToken,
     ) -> Result<serde_json::Value> {
+        // Dropping a timed-out/cancelled unary caller must abort its host network
+        // work and clear the worker's pending request, not leave it alive for reset.
+        let cancellation = cancellation.child_token();
+        let _cancel_on_return = cancellation.clone().drop_guard();
         let mut items = self
             .invoke_streaming(method, params, cancellation, None, None)
             .await?;
@@ -206,19 +210,19 @@ impl PluginWorker {
         let request_id = id.clone();
         tokio::spawn(async move {
             tokio::select! {
-                _ = cancellation.cancelled() => {
-                    request_cancellation.cancel();
-                    if let Some(process) = inner.process.lock().await.as_ref() {
-                        let _ = write_message(&process.stdin, &HostMessage::Cancel { id: &request_id }).await;
-                    }
-                    let _ = sender.send(WorkerStreamItem::Result(Err(Error::Cancelled)));
-                    inner.pending.lock().await.remove(&request_id);
-                    inner.host.invocations.lock().await.remove(&request_id);
-                }
-                _ = sender.closed() => {
-                    inner.host.invocations.lock().await.remove(&request_id);
+                _ = cancellation.cancelled() => {},
+                _ = sender.closed() => {},
+            }
+            request_cancellation.cancel();
+            let was_pending = inner.pending.lock().await.remove(&request_id).is_some();
+            if was_pending {
+                if let Some(process) = inner.process.lock().await.as_ref() {
+                    let _ = write_message(&process.stdin, &HostMessage::Cancel { id: &request_id })
+                        .await;
                 }
             }
+            let _ = sender.send(WorkerStreamItem::Result(Err(Error::Cancelled)));
+            inner.host.invocations.lock().await.remove(&request_id);
         });
         Ok(receiver)
     }

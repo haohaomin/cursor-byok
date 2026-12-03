@@ -1,0 +1,175 @@
+{
+  "date": "2026-12-04",
+  "upstream": {
+    "url": "https://github.com/leookun/cursor-byok/pull/483",
+    "head": "122a4b3071b8c90c82985df46e55433c21b56845",
+    "author": "czpGhost",
+    "adoption": "API 2 adaptation and current-host reimplementation; original patch not merged"
+  },
+  "base": "f2bc810f4acdb3976f07ac6cd5444441de96b505",
+  "branch": "codex/codebuddy-cn",
+  "delivery": {
+    "status": "pushed; PR open; awaiting CI and review",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/111",
+    "feature_commit": "d2d1fc45"
+  },
+  "validation": {
+    "prompt_baseline": {
+      "failed": 3
+    },
+    "deno": {
+      "passed": 33
+    },
+    "workspace": {
+      "suites": 56,
+      "passed": 925,
+      "failed": 0,
+      "ignored": 49,
+      "note": "Before final additional ignored cancellation test; covered in final host group."
+    },
+    "plugin_host_final": {
+      "passed": 112,
+      "failed": 0,
+      "ignored": 0
+    },
+    "frontend": "check passed; 25 tests, types and production build",
+    "browser": {
+      "passed": 8,
+      "kind": "real React UI with synthetic management responses; screenshots inspected"
+    },
+    "clippy": "workspace all-targets -D warnings passed",
+    "desktop": "debug no-bundle build passed",
+    "builtin_final": "installed-only module load after install and upgrade passed with final minimum-version metadata",
+    "actionlint": "passed",
+    "workflow_scripts": {
+      "passed": 24,
+      "failed": 0
+    },
+    "oauth_http_regression": {
+      "baseline_failed": 1,
+      "fixed": "HTTP 401/403/500/503 cannot override failure with pending code 11217"
+    },
+    "all_builtin_deno": {
+      "passed": 180,
+      "failed": 0,
+      "codebuddy": 33,
+      "grok": 23,
+      "codex": 47,
+      "antigravity": 53,
+      "copilot": 24
+    }
+  },
+  "real_acceptance": {
+    "oauth": false,
+    "checkin": false,
+    "supplier_chat": false,
+    "cursor_ui": false,
+    "native_tauri_ui": false
+  },
+  "local_logs": {
+    "prompt-baseline.log": {
+      "path": ".task/pr483-api2/prompt-baseline.log",
+      "sha256": "85e5010cb9113ba03711846da11e801f0cc75b3d199a452c7fbd435d2893d61d"
+    },
+    "deno-tests.log": {
+      "path": ".task/pr483-api2/deno-tests.log",
+      "sha256": "b94f4d33a7c9cd34b536fca226b20ff6f46d8ae21aef71e70845eb78e2607fc4"
+    },
+    "workspace.log": {
+      "path": ".task/pr483-api2/workspace.log",
+      "sha256": "a4e2c54e76c668ecc8cdb0dfa572a6956d412d565a8471aea6303a8a3a8dc2b4"
+    },
+    "plugin-host-final.log": {
+      "path": ".task/pr483-api2/plugin-host-final.log",
+      "sha256": "fb7df0f51dc1ebb375f2b43baacd12d32fbd95adc079439149ac25bf5f39ec20"
+    },
+    "action-final.log": {
+      "path": ".task/pr483-api2/action-final.log",
+      "sha256": "7d6b91ce13a956534f6c642f81a72d09ce92216d9519ecbbfa3693f2e3e44069"
+    },
+    "clippy.log": {
+      "path": ".task/pr483-api2/clippy.log",
+      "sha256": "59c04b57ed871a8442b92b0ca0db5694a5b059ca742f2649a9b21c3b9d1cfb72"
+    },
+    "frontend-final.log": {
+      "path": ".task/pr483-api2/frontend-final.log",
+      "sha256": "878a6e6f698a1ae995c8a90a14d90400bccd36d1f8348fb4b6837cfa18e07415"
+    },
+    "browser-check.log": {
+      "path": ".task/pr483-api2/browser-check.log",
+      "sha256": "df7486b14d46f9c0ca7dbc1c554c6721e2d2d350e3cccf27964d75deb06a6a0e"
+    },
+    "desktop-build.log": {
+      "path": ".task/pr483-api2/desktop-build.log",
+      "sha256": "61191ccfffa7666ffff14b78615f1166b18c1dafb10aa2c7f4f18b54178990e1"
+    },
+    "builtin-final.log": {
+      "path": ".task/pr483-api2/builtin-final.log",
+      "sha256": "b64b0a67c2f48023704111ebf0771158f03dbab1d459c8796e45d36a91e38d29"
+    },
+    "actionlint.log": {
+      "path": ".task/pr483-api2/actionlint.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "workflows-tests.log": {
+      "path": ".task/pr483-api2/workflows-tests.log",
+      "sha256": "88188e44d250156f466ebf84606c2143b7e94e6ed711472ee00cf9df4eda418d"
+    },
+    "deno-check.log": {
+      "path": ".task/pr483-api2/deno-check.log",
+      "sha256": "f196240d1bdfc0d909338f519c2742cb598da1a64fde4a0d8466109c881aa426"
+    },
+    "oauth-http-baseline.log": {
+      "path": ".task/pr483-api2/oauth-http-baseline.log",
+      "sha256": "d9714c468a18b5b974d8bdd9c84b9b6621dd2f27f34e49aad8fcd00e04355bb8"
+    },
+    "grok-auth-full-deno.log": {
+      "path": ".task/pr483-api2/grok-auth-full-deno.log",
+      "sha256": "284b90e95699aa64e1ed4839b24ab4801defe1fa4564d0cb35eab1e06904226d"
+    },
+    "copilot-auth-full-deno.log": {
+      "path": ".task/pr483-api2/copilot-auth-full-deno.log",
+      "sha256": "267a231d0d0549633183c045b4ab4e2663588104ccb6cda7b4d2c88c44ed1224"
+    },
+    "antigravity-auth-full-deno.log": {
+      "path": ".task/pr483-api2/antigravity-auth-full-deno.log",
+      "sha256": "9f50e994f795cebe0766719860c618da81c14ca5c12901a03d6219929e30f299"
+    },
+    "codebuddy-cn-auth-full-deno.log": {
+      "path": ".task/pr483-api2/codebuddy-cn-auth-full-deno.log",
+      "sha256": "4e62c15761aeb2834eb8b8d77a2444987ccbe28e024079a43803a0e19393f774"
+    },
+    "codex-auth-full-deno.log": {
+      "path": ".task/pr483-api2/codex-auth-full-deno.log",
+      "sha256": "b58a4b7aa535c0361cf27f7c0ca034d3cc850bd460789b324d9358497da48e36"
+    },
+    "ci-47208662406-failure.log": {
+      "path": ".task/pr483-api2/ci-47208662406-failure.log",
+      "sha256": "6ee41ff9e5f5c825bd63e07564ea0066eb097adf199ce2fe19289c81b2136532"
+    }
+  },
+  "screenshots": {
+    "codebuddy-batch-zh.png": {
+      "path": "apps/desktop/output/playwright/codebuddy-batch-zh.png",
+      "sha256": "a58c2ffad8cf7c19063ab30ce4691db50d9e6ccb44b780a53dd90cdb89a44250"
+    },
+    "codebuddy-batch-en.png": {
+      "path": "apps/desktop/output/playwright/codebuddy-batch-en.png",
+      "sha256": "014475f8e8f8b26fd0d8c4576238b745ff8a504d11f63d6e24e312f38224c031"
+    },
+    "codebuddy-automation-zh.png": {
+      "path": "apps/desktop/output/playwright/codebuddy-automation-zh.png",
+      "sha256": "48c83e711e387c02ff89e93bb7d64e3d26ca64ac76ff19412a56fe83d8df1d9f"
+    }
+  },
+  "cloud_attempts": [
+    {
+      "branch_ci": 47208653383,
+      "pr_ci": 47208662406,
+      "head": "a91b22c7f5bd7aa5b426ba8e256979d7f39c2d4f",
+      "conclusion": "failure",
+      "reason": "Codex reset-card test files did not narrow the new ResourceActionOutcome before accessing success fields (5 TS2339 errors). Rust workspace and CodeBuddy checks passed.",
+      "fix": "Assert completed outcome in three existing success cases; rerun all five builtin plugin suites with type checks."
+    }
+  ]
+}

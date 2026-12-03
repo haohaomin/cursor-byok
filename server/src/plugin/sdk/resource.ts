@@ -59,12 +59,19 @@ export type ResourceAction = {
   description?: LocalizedText;
   target?: ResourceActionTarget;
   destructive?: boolean;
+  /** Daily actions must query remote state before mutating: a crash can interrupt local bookkeeping. */
+  automation?: { kind: "daily"; defaultEnabled?: boolean; hidden?: boolean };
   run(
     resource: ResourceSnapshot,
     input: JsonValue,
     context: PluginContext,
-  ): Promise<ResourceActionResult>;
+  ): Promise<ResourceActionOutcome>;
 };
+
+/** On auth-error the host prepares and persists credentials, then retries this action once.
+ * Actions must re-query upstream state before repeating a potentially committed mutation.
+ */
+export type ResourceActionOutcome = ResourceActionResult | { status: "auth-error"; message: string };
 
 export type ResourceActionField = {
   id: string;
@@ -190,6 +197,8 @@ export type ResourceSupport = {
   displayName: LocalizedText;
   add?: ResourceAddMethod[];
   import?: ResourceImportSupport;
+  /** Declares whether the host may export this resource's private data as an account array. */
+  export?: { enabled: boolean };
   present(resource: ResourceSnapshot): ResourceView;
   actions?: ResourceAction[];
   /** Runs before use. The host serializes this per account and persists its patch before proceeding.

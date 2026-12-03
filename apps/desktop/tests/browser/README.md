@@ -44,3 +44,7 @@ playwright-cli --session model-groups close
 ## 逐模型系统提示词
 
 同一 Vite 服务器运行 `model-system-prompt.html#/harness/cursor`，随后执行 `model-system-prompt.check.js`。真实 React 模型编辑页与合成管理响应覆盖 UTF-8 计数、前后位置、保存重开、禁用保留、超长拦截、空内容、失败重试、取消、中英文以及 820×558 布局。Esc 在下拉触发器或菜单选项中都只关闭菜单并返回焦点。仅浏览器回归，不访问供应商或正式桌面配置。
+
+## 插件每日动作与批量操作
+
+同一 Vite 开发服务器运行 `plugin-automation.html#/plugins`，执行 `plugin-automation.check.js`。八组流程覆盖隐藏每日开关、开关保存失败重试、服务端快照同步、账号搜索、全部 12 账号批量处理、单账号失败继续、中英文和 820×558 布局。使用真实 React 页面与合成管理响应，不连接 CodeBuddy；截图保存在 `output/playwright/`。

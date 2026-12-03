@@ -43,6 +43,7 @@ impl PluginRegistry {
             self.inner.oauth_sessions.lock().await.clear();
             self.inner.pending_preparations.lock().await.clear();
             self.inner.preparation_locks.lock().await.clear();
+            self.inner.action_locks.lock().await.clear();
             for (_, worker) in self.inner.workers.lock().await.drain() {
                 worker.stop().await;
             }
@@ -117,6 +118,7 @@ mod tests {
                 workers: Mutex::new(HashMap::new()),
                 oauth_sessions: Mutex::new(HashMap::new()),
                 preparation_locks: Mutex::new(HashMap::new()),
+                action_locks: Mutex::new(HashMap::new()),
                 pending_preparations: Mutex::new(HashMap::new()),
             }),
         };
@@ -162,6 +164,7 @@ mod tests {
                     enabled: true,
                     created_at_ms: 1,
                     updated_at_ms: 1,
+                    automations: Default::default(),
                 },
                 serde_json::json!({"privateData": {"refreshToken": "rotated-test-token"}}),
             ),

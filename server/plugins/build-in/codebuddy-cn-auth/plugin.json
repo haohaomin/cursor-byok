@@ -1,0 +1,16 @@
+{
+  "apiVersion": 2,
+  "id": "dev.cursorbyok.plugins.codebuddy-cn-auth",
+  "name": "CodeBuddy",
+  "version": "0.1.0",
+  "author": "@czpGhost",
+  "minAppVersion": "1.2.49",
+  "icon": "assets/codebuddy.svg",
+  "entry": "main.ts",
+  "permissions": {
+    "network": [
+      "copilot.tencent.com",
+      "www.codebuddy.cn"
+    ]
+  }
+}

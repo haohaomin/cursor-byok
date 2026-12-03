@@ -20,6 +20,7 @@ import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
+import { PluginAutomationControl } from "./PluginAutomationControl";
 import { ResourceTime } from "./ResourceTime";
 import { resourceKey, useResourceRefresh } from "./useResourceRefresh";
 import styles from "./PluginResourcePanels.module.scss";
@@ -156,6 +157,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [resourceAction, setResourceAction] = useState<{
     resource: PluginResourceDescriptor;
     item: PluginResourceView;
+    action: PluginResourceAction;
   } | null>(null);
   const [resourceActionResult, setResourceActionResult] = useState<PluginResourceActionResult | null>(null);
   const [resourceActionError, setResourceActionError] = useState<string | null>(null);
@@ -200,7 +202,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   };
 
   const openResourceAction = (resource: PluginResourceDescriptor, item: PluginResourceView, action: PluginResourceAction) => {
-    setResourceAction({ resource, item });
+    setResourceAction({ resource, item, action });
     setResourceActionResult(null);
     setResourceActionError(null);
     void executeResourceAction({ resource, item }, action);
@@ -219,6 +221,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     />)}
     {plugin.resources.map((resource) => <ResourceList
       key={resource.type}
+      pluginId={plugin.id}
       resource={resource}
       busy={busy !== null}
       refreshing={automaticRefresh.pending}
@@ -260,7 +263,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       })}
     />}
     {resourceAction && <ResourceActionModal
-      action={resourceAction.resource.actions.find((item) => item.target === "resource") ?? null}
+      action={resourceAction.action}
       cardAction={resourceAction.resource.actions.find((item) => item.target === "card") ?? null}
       result={resourceActionResult}
       busy={busy !== null}
@@ -352,8 +355,9 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   </Modal>;
 }
 
-function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
+function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
+  pluginId: string;
   busy: boolean;
   refreshing: string | null;
   onAction: (item: PluginResourceView, action: PluginResourceAction) => void;
@@ -391,6 +395,8 @@ function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, o
       <div className={styles.resourceList}>
         {visible.map((item) => <ResourceRow
           key={item.id}
+          pluginId={pluginId}
+          resourceType={resource.type}
           item={item}
           actions={resource.actions.filter((action) => action.target === "resource")}
           canRefresh={resource.canRefresh}
@@ -415,7 +421,9 @@ function ResourceList({ resource, busy, refreshing, onAction, onEnabledChange, o
   </FormField>;
 }
 
-function ResourceRow({ item, actions, canRefresh, selectable, selected, disabled, refreshing, onAction, onEnabledChange, onSelect, onRefresh, onDelete }: {
+function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, selectable, selected, disabled, refreshing, onAction, onEnabledChange, onSelect, onRefresh, onDelete }: {
+  pluginId: string;
+  resourceType: string;
   item: PluginResourceView;
   actions: PluginResourceAction[];
   canRefresh: boolean;
@@ -441,6 +449,8 @@ function ResourceRow({ item, actions, canRefresh, selectable, selected, disabled
         {(metric.unit === "percent" || metric.resetAtMs != null) && <ResourceTime kind="reset" value={metric.resetAtMs} />}
         {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}
+      {actions.map((action) => <PluginAutomationControl key={action.id} pluginId={pluginId} resourceType={resourceType} resourceId={item.id}
+        action={action} state={item.automations[action.id]} disabled={disabled} />)}
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
     <div className={styles.actions}>

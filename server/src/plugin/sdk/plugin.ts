@@ -108,7 +108,13 @@ export function __descriptor(definition: ProviderPluginDefinition) {
         description: action.description ?? null,
         target: action.target ?? "resource",
         destructive: action.destructive ?? false,
+        automation: action.automation ? {
+          kind: action.automation.kind,
+          defaultEnabled: action.automation.defaultEnabled ?? false,
+          hidden: action.automation.hidden ?? false,
+        } : null,
       })),
+      canExport: resource.export?.enabled ?? true,
       canRefresh: resource.refresh !== undefined,
       canPrepare: resource.prepare !== undefined,
       canRemove: resource.remove !== undefined,

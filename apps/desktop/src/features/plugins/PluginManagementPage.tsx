@@ -13,6 +13,7 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import styles from "./PluginManagementPage.module.scss";
+import { PluginBatchAction, type BatchActionTarget } from "./PluginBatchAction";
 import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
@@ -188,7 +189,8 @@ function PluginCard({ plugin, onOpen }: {
     || plugin.providers.some((provider) => provider.hasModels && !provider.resourceType);
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
   const importResource = plugin.resources.find((resource) => resource.import);
-  const exportResource = plugin.resources.find((resource) => resource.resources.length > 0);
+  const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
+  const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
 
   const importFiles = async (files: FileList | null) => {
     if (!files?.length || !importResource) return;
@@ -216,6 +218,10 @@ function PluginCard({ plugin, onOpen }: {
   };
 
   const moreItems: ActionMenuItem[] = [
+    ...plugin.resources.flatMap((resource) => resource.resources.length ? resource.actions
+      .filter((action) => action.target === "resource" && !action.destructive)
+      .map((action) => ({ id: `batch:${resource.type}:${action.id}`, label: t("批量 {action}", { action: pluginText(action.displayName, locale) }),
+        disabled: importing || batchAction !== null, onSelect: () => setBatchAction({ resource, action }) })) : []),
     ...(importResource
       ? [
           {
@@ -249,6 +255,7 @@ function PluginCard({ plugin, onOpen }: {
 
   return (
     <Card className={styles.pluginCard}>
+      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
         <img className={styles.pluginIcon} src={plugin.icon} />
         <div className={styles.pluginIdentity}>

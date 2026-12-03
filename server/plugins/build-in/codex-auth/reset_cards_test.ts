@@ -78,6 +78,7 @@ Deno.test("reset card action lists safe card metadata and optional expiry", asyn
       },
     }),
   );
+  assert("title" in result, "expected a completed reset-card action");
   assertEquals(result.cards, [{
     id: "credit-1",
     title: "One free rate limit reset",
@@ -132,6 +133,7 @@ for (const expiresAt of [undefined, "2100-01-01T00:00:00Z"]) {
       }),
     );
     assertEquals(requests, [creditsUrl, consumeUrl, usageUrl, creditsUrl]);
+    assert("title" in result, "expected a completed reset-card action");
     assertEquals(result.cards, [{
       id: "after-reset",
       title: "Remaining card",

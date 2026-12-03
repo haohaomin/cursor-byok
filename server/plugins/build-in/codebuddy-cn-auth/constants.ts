@@ -1,0 +1,15 @@
+export const RESOURCE_TYPE = "codebuddy-cn-account";
+export const BASE_URL = "https://copilot.tencent.com";
+export const DEFAULT_DOMAIN = "copilot.tencent.com";
+export const CLIENT_VERSION = "2.63.2";
+export const USER_AGENT = `CLI/${CLIENT_VERSION} CodeBuddy/${CLIENT_VERSION}`;
+export const AUTH_STATE_URL = `${BASE_URL}/v2/plugin/auth/state?platform=CLI`;
+export const AUTH_TOKEN_URL = `${BASE_URL}/v2/plugin/auth/token`;
+export const AUTH_REFRESH_URL = `${BASE_URL}/v2/plugin/auth/token/refresh`;
+export const PROFILE_URL = `${BASE_URL}/v2/plugin/login/account`;
+export const BILLING_BASE_URL = "https://www.codebuddy.cn";
+export const QUOTA_PATH = "/v2/billing/meter/get-user-resource";
+export const CHECKIN_STATUS_PATH = "/v2/billing/meter/checkin-activity-status";
+export const CHECKIN_STATUS_FALLBACK_PATH = "/v2/billing/meter/checkin-status";
+export const CHECKIN_PATH = "/v2/billing/meter/daily-checkin";
+export const CONFIG_URL = `${BASE_URL}/v3/config`;
