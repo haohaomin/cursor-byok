@@ -9,10 +9,27 @@
   "base": "f2bc810f4acdb3976f07ac6cd5444441de96b505",
   "branch": "codex/codebuddy-cn",
   "delivery": {
-    "status": "PR111 merged; publication deferred for independently reproduced standalone-host version gate fix",
+    "status": "merged and published; assets verified; real-account acceptance pending",
     "pr": "https://github.com/haohaomin/cursor-byok/pull/111",
     "feature_commit": "d2d1fc45",
-    "merge_commit": "c8a50c1734199cbf85782c9df54973bce491fd60"
+    "merge_commit": "69fb534daa6ca4025ea27a553ed82eaf10373204",
+    "feature_head": "a9348c8f36a90d09a190a2445c7aa4161b13e7c0",
+    "final_head": "a451d0b38b1dd3407cb913805b7e796f15bd598c",
+    "feature_merge_commit": "c8a50c1734199cbf85782c9df54973bce491fd60",
+    "release": "v1.2.49",
+    "release_source": {
+      "tag": "v1.2.49",
+      "tag_object": "c8553457266206e5495ecc8b5a8a741b93069de0",
+      "commit": "51c59a10876d4edfa0aa781e234d1f1b6d862d21",
+      "tested_parent": "69fb534daa6ca4025ea27a553ed82eaf10373204",
+      "changed_files": [
+        "Cargo.lock",
+        "apps/desktop/package-lock.json",
+        "apps/desktop/package.json",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/tauri.conf.json"
+      ]
+    }
   },
   "validation": {
     "prompt_baseline": {
@@ -26,12 +43,13 @@
       "passed": 925,
       "failed": 0,
       "ignored": 49,
-      "note": "Before final additional ignored cancellation test; covered in final host group."
+      "note": "Earlier local workspace snapshot before final cancellation/capability tests; final host suite and final main Linux CI recorded separately."
     },
     "plugin_host_final": {
-      "passed": 112,
+      "passed": 113,
       "failed": 0,
-      "ignored": 0
+      "ignored": 0,
+      "head": "a451d0b38b1dd3407cb913805b7e796f15bd598c"
     },
     "frontend": "check passed; 25 tests, types and production build",
     "browser": {
@@ -58,6 +76,14 @@
       "codex": 47,
       "antigravity": 53,
       "copilot": 24
+    },
+    "main_linux_ci": {
+      "platform": "Linux",
+      "suites": 53,
+      "passed": 924,
+      "failed": 0,
+      "ignored": 50,
+      "head": "69fb534daa6ca4025ea27a553ed82eaf10373204"
     }
   },
   "real_acceptance": {
@@ -171,6 +197,34 @@
     "host-version-final-plugin.log": {
       "path": ".task/pr483-api2/host-version-final-plugin.log",
       "sha256": "16ef2429cb003edfff846a340e9b4534bc2a52af4d3295ea1655dbf1bca5e540"
+    },
+    "main-ci-full.log": {
+      "path": ".task/pr483-api2/main-ci-full.log",
+      "sha256": "e00664154a3ccfb0250fcec61670e4d8a60c970c58bc7592df1fa2b76aeacfbd"
+    },
+    "main-ci-final.json": {
+      "path": ".task/pr483-api2/main-ci-final.json",
+      "sha256": "a9662e2d3d3725c295dba50186243e0b73cd8613145e1f48be991f5e1179a6ae"
+    },
+    "main-test-totals.json": {
+      "path": ".task/pr483-api2/main-test-totals.json",
+      "sha256": "0012985eea59c746ddcb554adc3a44f904774185ba36a80d714e646326b63659"
+    },
+    "release-source.json": {
+      "path": ".task/pr483-api2/release-source.json",
+      "sha256": "4f745af6b124bd113c86aad578c618b11d2a60e8b3625ed69dabd3c7c72a9c31"
+    },
+    "release-verify.log": {
+      "path": ".task/pr483-api2/release-verify.log",
+      "sha256": "7095564849de8d40e10419a0fef30d862beafd5883b1c94579496167fb0bd09b"
+    },
+    "release-final.json": {
+      "path": ".task/pr483-api2/release-final.json",
+      "sha256": "469bc0ef1b60117923bdb0adfe7498e8cb57af8ac73d61b68bc04a2fdd2e5bef"
+    },
+    "release-notes-readback.json": {
+      "path": ".task/pr483-api2/release-notes-readback.json",
+      "sha256": "f12e3f6627cf0574822b961bb25bc2ed59a2543890cee51d048098fa335b1073"
     }
   },
   "screenshots": {
@@ -234,6 +288,93 @@
       "explicit capability requirements reject unsupported hosts",
       "plugin version bump refreshes installed 0.1.0 bundle",
       "independent CodeBuddy manifest ID assertion"
-    ]
+    ],
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/112",
+    "commit": "a451d0b38b1dd3407cb913805b7e796f15bd598c",
+    "merge_commit": "69fb534daa6ca4025ea27a553ed82eaf10373204",
+    "status": "merged and released"
+  },
+  "cloud": {
+    "branch_ci": {
+      "id": 47211389948,
+      "head_sha": "a9348c8f36a90d09a190a2445c7aa4161b13e7c0",
+      "conclusion": "success",
+      "attempt": 2,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47211389948"
+    },
+    "pr_ci": {
+      "id": 47211399302,
+      "head_sha": "a9348c8f36a90d09a190a2445c7aa4161b13e7c0",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47211399302"
+    },
+    "host_version_branch_ci": {
+      "id": 47218105298,
+      "head_sha": "a451d0b38b1dd3407cb913805b7e796f15bd598c",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47218105298"
+    },
+    "host_version_pr_ci": {
+      "id": 47218113537,
+      "head_sha": "a451d0b38b1dd3407cb913805b7e796f15bd598c",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47218113537"
+    },
+    "main_ci": {
+      "id": 47221511967,
+      "head_sha": "69fb534daa6ca4025ea27a553ed82eaf10373204",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47221511967"
+    },
+    "release": {
+      "id": 47223691510,
+      "head_sha": "69fb534daa6ca4025ea27a553ed82eaf10373204",
+      "conclusion": "success",
+      "attempt": 1,
+      "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47223691510",
+      "evidence": "docs/history/releases/2026-12-04-v1.2.49-evidence.json",
+      "notes_readback": {
+        "tag": "v1.2.49",
+        "title": "v1.2.49：CodeBuddy CN 与每日签到",
+        "body_matches": true,
+        "latest": true,
+        "draft": false,
+        "prerelease": false
+      }
+    },
+    "branch_first_attempt": {
+      "run": 47211389948,
+      "attempt": 1,
+      "job": 144629421237,
+      "job_conclusion": "cancelled",
+      "steps": [],
+      "message": "The job was not acquired by Runner of type hosted even after multiple attempts",
+      "action": "rerun only the unacquired macOS job; same final head",
+      "pr_same_head_macos": "success"
+    },
+    "review": {
+      "commit": "d2d1fc4589e959d0920b33a91999a62275491db2",
+      "status": "completed",
+      "findings": false,
+      "final_oauth_change": "separately regression-tested and CI-passed; not claimed as reviewed by the bot",
+      "sourcery": "skipped: 150000 diff character limit"
+    },
+    "host_version_review": {
+      "reviewed_commit": "fd6e2149df1c617242cb11cba91479a280b08d6a",
+      "findings": [
+        4792368881,
+        4792368891,
+        4792368902,
+        4792391634
+      ],
+      "addressed_by": "a451d0b38b1dd3407cb913805b7e796f15bd598c",
+      "resolution": "Explicit capability requirements, version 0.1.1 cache refresh, independent ID assertion; failing upgrade baseline and 113 passing host tests",
+      "automated_re_review_requested": false,
+      "sourcery_final_check": "success"
+    }
   }
 }

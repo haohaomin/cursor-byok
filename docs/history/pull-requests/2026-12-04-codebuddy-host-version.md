@@ -1,6 +1,6 @@
 # CodeBuddy：独立服务端的插件版本门槛与升级
 
-日期：2026-12-04。PR #111 已合入，尚未发布；补修见 [PR #112](https://github.com/haohaomin/cursor-byok/pull/112)。
+日期：2026-12-04。PR #111 与 #112 已合入并随 v1.2.49 发布核验；补修见 [PR #112](https://github.com/haohaomin/cursor-byok/pull/112)。
 
 ## 已复现的问题
 
@@ -21,6 +21,6 @@ CodeBuddy 插件自身版本提升到 0.1.1，沿用既有版本更新机制同�
 - 缓存旧包升级基线：0 passed / 1 failed（upgrade=true）。
 - 最终全部宿主插件组：113 passed / 0 failed，包括安装、升级、已知/未知/重复能力、账号及取消等既有回归。
 - 最终 Clippy 与桌面 debug no-bundle 状态见 [结构化证据](2026-12-04-pr483-codebuddy-evidence.json)。
-- 主线 CI 47214056338 在发布前主动取消，自动发布 47215342354 已跳过；补修完成后重新走 CI 和发布链。这次取消不是代码检查失败。
+- 主线 CI 47214056338 在发布前主动取消，自动发布 47215342354 已跳过；补修已由 PR #112 合入，最终分支/PR CI、[新主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47221511967) 和自动发布通过。这次取消不是代码检查失败。
 
 真实 CodeBuddy 账号及原生 Cursor/Tauri 验收仍未完成。自动审查的缓存更新意见已通过版本提升及失败/修复回归处理；旧宿主意见通过能力声明解决；独立 manifest ID 断言也已补齐，没有发送 GitHub 评论或触发评论。

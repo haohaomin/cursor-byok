@@ -90,6 +90,8 @@ The server address can be a base address or a complete request URL. Use the mode
 
 Each model can optionally use [custom system instructions](docs/model-system-prompts.md) before or after the built-in instructions. This is disabled by default. New runs read the latest configuration; active runs retain their original settings.
 
+[CodeBuddy CN](docs/plugins.md) is included from v1.2.49, with account setup, dynamic model discovery, and daily check-in. Real-account acceptance remains pending; see the usage notes.
+
 After the connection test, verify streaming tool calls too. Cache support, reasoning parameters, and pricing depend on the model service.
 
 <details>

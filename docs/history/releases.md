@@ -1035,3 +1035,17 @@
 - 未安装或运行发布包，未验收真实 Cursor、供应商或原生桌面。#251 的内置提示词文件编辑与完整覆盖仍待处理；#155 不测试 20 分钟任务。
 
 [实现记录](pull-requests/2026-12-04-pr208-model-system-prompts.md) · [发布证据](releases/2026-12-04-v1.2.48-evidence.json)。
+
+<a id="v1249"></a>
+
+## v1.2.49：CodeBuddy CN 与按账号每日签到
+
+日期：2026-12-04。
+
+- [PR #111](https://github.com/haohaomin/cursor-byok/pull/111) 将上游 #483 适配到 API 2，新增 CodeBuddy CN、持久化每日动作和批量 UI；修复轮换凭据丢失、系统指令/输出预算丢失及 OAuth HTTP 错误误等待。
+- 本地 33 项 CodeBuddy Deno（全部五个内置插件共 180 项）、113 项宿主、25 项前端和八组浏览器回归通过，最终主线 Linux 工作区 924 passed / 0 failed / 50 ignored，Clippy、格式及桌面构建通过；最终分支/PR CI 与[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47221511967) 通过。
+- PR #111 合并 `c8a50c1734199cbf85782c9df54973bce491fd60`，PR #112 宿主能力与缓存升级补修合并 `69fb534daa6ca4025ea27a553ed82eaf10373204`，均与对应测试 head 文件树一致。首次主线因发现宿主版本缺口主动取消，发布回调跳过；补修后重新完成主线检查与发布。[自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47223691510) 成功，v1.2.49 为正常 Latest；20 项资产 SHA-256、7 份签名及三个更新清单实际下载核验通过，中文说明已回读。
+- PR #111 的自动代码审查在主要实现 `d2d1fc45` 未报告问题，后续 OAuth 补修另有回归及最终 CI；该 PR 的 Sourcery 因补丁字符上限跳过。PR #112 初稿的能力与缓存意见已修复并通过回归、最终 CI 和 Sourcery 检查，未声称 Codex 重新审查最终补修。
+- 未安装或运行发布包，未完成真实 CodeBuddy 账号登录、签到、供应商交互及原生 Cursor/Tauri 验收；#155 不测试 20 分钟任务。
+
+[实现记录](pull-requests/2026-12-04-pr483-codebuddy.md) · [发布证据](releases/2026-12-04-v1.2.49-evidence.json)。

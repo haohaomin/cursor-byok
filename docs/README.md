@@ -13,7 +13,7 @@
 | CA、证书和无证书使用方式 | [CA 与证书说明](certificates.md) |
 | Remote SSH 如何配置 | [远程连接指南](remote-ssh.md) |
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
-| 如何添加和替换自定义插件 | [插件安装](plugins.md) |
+| CodeBuddy CN 与自定义插件安装 | [插件管理](plugins.md) |
 | 按优先级配置备用模型 | [模型组](model-groups.md) |
 | 为不同模型添加系统提示词 | [模型系统提示词](model-system-prompts.md) |
 | 自定义手动和自动压缩的摘要要求 | [压缩提示词](compaction-prompts.md) |
@@ -33,7 +33,7 @@ docs/
 ├── certificates.md        # Cursor 接管的 CA 要求与外部 API 替代路径
 ├── remote-ssh.md          # 当前使用指南
 ├── app-api.md             # 本机 Agent 管理接口与验证边界
-├── plugins.md             # 自定义插件安装和替换
+├── plugins.md             # CodeBuddy CN 与自定义插件安装和替换
 ├── model-groups.md        # 模型组、故障切换与统计口径
 ├── model-system-prompts.md # 逐模型附加指令与生效时间
 ├── compaction-prompts.md  # 可选压缩提示词文件和读取错误处理
