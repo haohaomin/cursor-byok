@@ -9,7 +9,9 @@
   "base": "f2bc810f4acdb3976f07ac6cd5444441de96b505",
   "branch": "codex/codebuddy-cn",
   "delivery": {
-    "status": "local implementation; not committed or published"
+    "status": "pushed; PR open; awaiting CI and review",
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/111",
+    "feature_commit": "d2d1fc45"
   },
   "validation": {
     "prompt_baseline": {

@@ -6,7 +6,7 @@
 
 ## 2026-12-04 上游 PR #483 CodeBuddy CN
 
-已按当前 API 2 适配插件并独立实现宿主动作认证恢复、每日调度及批量 UI；原补丁新增三项提示词/输出预算失败已修复，四条轮换后故障路径验证新凭据保留。32 项 Deno、112 项宿主插件、925 项工作区和八组浏览器回归通过；尚未提交/合入/发布，桌面构建和真实账号验收状态见 [最新记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。
+已按当前 API 2 适配插件并独立实现宿主动作认证恢复、每日调度及批量 UI；原补丁新增三项提示词/输出预算失败已修复，四条轮换后故障路径验证新凭据保留。32 项 Deno、112 项宿主插件、925 项工作区和八组浏览器回归通过；已提交 [PR #111](https://github.com/haohaomin/cursor-byok/pull/111)，CI/审查待完成，尚未合入/发布，桌面构建和真实账号验收状态见 [最新记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。
 
 ## 2026-12-04 上游 PR #208：逐模型系统提示词
 
@@ -311,7 +311,7 @@
 | [#460](https://github.com/leookun/cursor-byok/pull/460) | 缺失 usage 时估算上下文 | B | 5；+306/-2 | 4✓ | 无文本冲突 | 本 fork 已在 `origin/main` 上选择性重实现并补集成回归；未知模型窗口默认 200k，真实 usage 保留，失败/取消不生成成功用量。实现与边界见[验证记录](history/pull-requests/2026-11-06-pr460-context-usage.md)。 |
 | [#459](https://github.com/leookun/cursor-byok/pull/459) | Grok OAuth 自动续期与思考强度 | B | 17；+1073/-59 | 未见 | 现版冲突已适配并补全 | [现版验证](history/issues/2026-10-27-issue445-check.md) 已复现并修复 #445；排除独立 reasoning 改动，补齐重置、模型取消与手动刷新。Grok 23 项脚本、最新 Linux/macOS 宿主各 37 项与 Windows 38 项通过；四组 CI 全通过，真实账号仍待验收。个人 fork PR #4 已合入 main，已随 v1.1.0 发布。 |
 | [#420](https://github.com/leookun/cursor-byok/pull/420) | MCP schema 整数约束规范化 | B（本地已合入） | 原 PR：1；+182/-31 | 本轮服务端 387 测试及 Clippy 通过 | 已合入并推送 main（`e2f17e0`） | 已补齐原补丁的大整数精度缺陷；合并保留空 schema、properties 和 required 修复，新增组合回归。v1.1.0 已包含该合入，未新增真实 UI 验证；上游仍 OPEN、仓库已归档。见 [合并记录](history/pull-requests/2026-10-19-branch-integration.md)。 |
-| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C → 已适配待交付 | 35；+5072/-211（来源） | 原上游未见 | API 2 适配，本地验证通过 | 2026-12-04：固定 head `122a4b3071b8`，保留作者信息；宿主先保存凭据再调用业务，修复指令与输出预算丢失，新增每日调度及批量操作。32 项 Deno、112 项宿主、925 项工作区和八组浏览器流程通过；尚未提交/发布，真实账号未验收。[记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。 |
+| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C → 已适配待交付 | 35；+5072/-211（来源） | 原上游未见 | API 2 适配，本地验证通过 | 2026-12-04：固定 head `122a4b3071b8`，保留作者信息；宿主先保存凭据再调用业务，修复指令与输出预算丢失，新增每日调度及批量操作。32 项 Deno、112 项宿主、925 项工作区和八组浏览器流程通过；已提交 PR #111，尚未合入/发布，真实账号未验收。[记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。 |
 | [#474](https://github.com/leookun/cursor-byok/pull/474) | 代理缓存刷新，夹带规则黑名单 | C | 6；+242/-1 | 4✓ | 无文本冲突 | 高且有具体问题：与标题无关的规则正文日志、匹配规则删除、返回成功但未保存。 **2026-10-27：**网络部分已独立实现并补验证；规则删除/正文日志仍不采用。见[#508 修复](history/issues/2026-10-27-issue508-fix.md)。 |
 | [#458](https://github.com/leookun/cursor-byok/pull/458) | Windows cmd 转义及 CA 信任范围 | C（已分项采用） | 3；+7/-8 | 未见 | 历史基线无文本冲突 | cmd 参数修复由 fork PR #14 合入；CurrentUser 安装与检测由 #43 合入，均已随 v1.2.1 发布。普通用户有效 CA 的安装、Ready、系统信任 HTTPS 与移除闭环已通过；真实安装包按钮及 Cursor 接管仍待验收，见 [Windows 记录](history/issues/2026-11-23-windows-ca-valid-check.md)。 |
 | [#447](https://github.com/leookun/cursor-byok/pull/447) | Agent 路由、模型别名与 CLI 启动器 | C（部分重实现） | 19；+1120/-2 | 原上游未见 | 不整体合入 | 2026-11-30 已复现首次上传被后续心跳超越时误报 400；选择性加入最多 30 秒的路由等待，五项专项、776 项工作区与 Clippy 通过，本 fork PR #81 已合入，最终 CI/复审及 v1.2.27 发布核验完成。已有 schema/团队元数据不重复导入；模型别名和 CLI 新启动器未采用，真实客户端待验收。[修复记录](history/pull-requests/2026-11-30-pr447-bidi-startup.md)。 |
@@ -430,7 +430,7 @@ server/
 
 | PR | 本次评估 head SHA |
 | --- | --- |
-| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C → 已适配待交付 | 35；+5072/-211（来源） | 原上游未见 | API 2 适配，本地验证通过 | 2026-12-04：固定 head `122a4b3071b8`，保留作者信息；宿主先保存凭据再调用业务，修复指令与输出预算丢失，新增每日调度及批量操作。32 项 Deno、112 项宿主、925 项工作区和八组浏览器流程通过；尚未提交/发布，真实账号未验收。[记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。 |
+| [#483](https://github.com/leookun/cursor-byok/pull/483) | CodeBuddy CN 与后台自动签到 | C → 已适配待交付 | 35；+5072/-211（来源） | 原上游未见 | API 2 适配，本地验证通过 | 2026-12-04：固定 head `122a4b3071b8`，保留作者信息；宿主先保存凭据再调用业务，修复指令与输出预算丢失，新增每日调度及批量操作。32 项 Deno、112 项宿主、925 项工作区和八组浏览器流程通过；已提交 PR #111，尚未合入/发布，真实账号未验收。[记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。 |
 | [#479](https://github.com/leookun/cursor-byok/pull/479) | `fa3fe67a3ddfa4619d7ee6bc6af1f0e78c702153` |
 | [#474](https://github.com/leookun/cursor-byok/pull/474) | `24316e9642a8e6c3e048bb70a255c8200fe4f130` |
 | [#466](https://github.com/leookun/cursor-byok/pull/466) | `1cfcf4a994f357f27426387344efc0c795dcc6dd` |
