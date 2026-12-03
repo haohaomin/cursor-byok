@@ -6,7 +6,7 @@
 
 维护者在[第一条说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5412223796)和[最终范围说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5428693686)中明确收窄为：只读取 `~/.cursor-byok-v3/prompts/compaction.md`，存在且非空则覆盖提示词，缺失/空白则使用默认；不创建文件、不增加配置 UI、不混入全局规则。当前 head 的四文件补丁与此一致。旧正文仍保留更宽范围，不据此追加需求。
 
-基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。首版已提交至本 fork [PR #108](https://github.com/haohaomin/cursor-byok/pull/108)；审查补修已通过 908 项完整回归和 Clippy，最终提交的远端 CI、合入及发布待完成。
+基础功能已由本 fork PR #17 合入并从 v1.2.1 发布。本次以 `d7243c93f00d159583cafc6daa444da6e4f699a4` 为基线补修两条链路的不一致，不重复移植旧补丁。本 fork [PR #108](https://github.com/haohaomin/cursor-byok/pull/108) 已合入，合并提交 `5a5fa27f9f13221104b848fe82c783153f59c550`；审查补修已通过 908 项完整回归、Clippy 和最终分支/PR 跨平台 CI。主线 macOS-latest 连续三次未分配到运行器，另由 [PR #109](https://github.com/haohaomin/cursor-byok/pull/109) 对齐发布使用的 macOS 15 镜像；该 PR 的两组跨平台 CI 通过并已合入。新主线 CI 与自动发布仍在进行，尚未宣称新版本交付。
 
 ## 失败基线与影响
 
@@ -55,7 +55,7 @@ server/tests/compaction/              # 真实 Transport/Run、临时 SQLite、�
 - 首版两项新增集成回归已通过：同一注册器手动/自动请求使用当前文件、显示名替换、文件不被改写；非法 UTF-8 时两条路径报错且不新增模型调用，历史保留，修正后无客户端检查点 Resume 可恢复。
 - 单元回归覆盖缺失、空白、删除、目录代替文件、非法 UTF-8、保留原文空白、重复占位符、无显示名时使用模型 ID，以及未配置路径时不读取用户文件。
 - 首版 541 项定向回归通过；全工作区 55 个 suite 共 907 passed、0 failed、43 ignored（与定向结果重叠）。审查补修后全工作区为 908 passed、0 failed、43 ignored。
-- `cargo clippy --workspace --all-targets -- -D warnings`、格式与 diff 检查通过，文档本地链接检查通过。旧 `runtime_modes` 独立目标已不存在，其模式模板检查在 `prefix_stability` 和编译器单元测试中执行。远端 CI 待完成。
+- `cargo clippy --workspace --all-targets -- -D warnings`、格式与 diff 检查通过，文档本地链接检查通过。旧 `runtime_modes` 独立目标已不存在，其模式模板检查在 `prefix_stability` 和编译器单元测试中执行。[最终分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47146519310) 和 [最终 PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47146531591) 四项全部成功；Sourcery 最终 head 复审通过，原发现已修复并解决。
 
 `FakeProvider` 仅用于检查实际发出的模型请求及恢复顺序，不代表真实供应商响应质量。未使用真实 Cursor UI、付费模型或账号，也未验收安装包交互；不扩大 #155 或其他 Issue 的验收结论。
 

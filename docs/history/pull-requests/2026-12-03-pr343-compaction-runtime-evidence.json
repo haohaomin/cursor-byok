@@ -74,9 +74,33 @@
   "delivery": {
     "pr": "https://github.com/haohaomin/cursor-byok/pull/108",
     "initial_commit": "65258e1613552c2b74b7d7e0116702ac4e850da8",
-    "review_fix": "908 workspace tests, workspace/all-target Clippy and formatting passed; final remote CI pending.",
-    "merged": false,
-    "released": false
+    "review_fix": "908 workspace tests, workspace/all-target Clippy, formatting and final branch/PR CI passed; original Sourcery finding resolved, final-head review succeeded.",
+    "merged": true,
+    "released": false,
+    "final_source_commit": "a1847be4eb82b294f4083e6fab00a3a46e60c318",
+    "merge_commit": "5a5fa27f9f13221104b848fe82c783153f59c550",
+    "merged_at": "2026-12-03T16:18:36Z",
+    "ci": [
+      {
+        "run": 47146519310,
+        "scope": "final branch",
+        "conclusion": "success"
+      },
+      {
+        "run": 47146531591,
+        "scope": "final PR",
+        "conclusion": "success"
+      }
+    ],
+    "ci_followup": {
+      "pr": "https://github.com/haohaomin/cursor-byok/pull/109",
+      "merge_commit": "71fb1a36d4b64296bd112c1e2b7b2dc27ecc07b4",
+      "branch_ci": 47156747957,
+      "pr_ci": 47156825708,
+      "conclusion": "success",
+      "main_ci": 47159566255,
+      "main_status": "in_progress"
+    }
   },
   "boundaries": [
     "Temporary SQLite and FakeProvider through actual Transport/Run/checkpoint paths; no real Cursor UI or supplier acceptance.",
