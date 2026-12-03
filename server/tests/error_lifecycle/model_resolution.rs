@@ -80,7 +80,7 @@ async fn check(fail: bool) {
     let task = tokio::spawn({
         let store = store.clone();
         async move {
-            RunEngine::new(store, provider)
+            RunEngine::new(store, provider, None)
                 .run(prepared, port, cancellation)
                 .await
         }

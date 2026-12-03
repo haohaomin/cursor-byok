@@ -1,0 +1,311 @@
+//! Both compaction paths must read the same configured file at invocation time.
+use super::*;
+
+#[tokio::test]
+async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correction() {
+    let (directory, store) = fixtures::temp_store().await;
+    let path = directory.path().join("compaction.md");
+    std::fs::write(&path, "initial custom summary").unwrap();
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_reserve_tokens: Some(Some(150_000)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let model = store
+        .create_model(&windowed_model("prompt-errors", Some(200_000)))
+        .await
+        .unwrap();
+    let original = "ORIGINAL_HISTORY".repeat(20_000);
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response(&original, 1_000, 1_000));
+    provider.push(text_response("RECOVERED_SUMMARY", 2_000, 20));
+    provider.push(text_response("CONTINUED", 2_000, 20));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::with_compaction_prompt_path(
+            PromptAssets::embedded().unwrap(),
+            path.clone(),
+        ),
+    );
+    let first = run(
+        &registry,
+        "prompt-errors-first",
+        user_request("prompt-errors", "user-1", "start", &model.model_hash, None),
+    )
+    .await;
+    std::fs::write(&path, [0xff]).unwrap();
+    let failed_manual = run(
+        &registry,
+        "prompt-errors-manual",
+        summary_request(
+            "prompt-errors",
+            &model.model_hash,
+            first.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(failed_manual.end_stream, EndStream::Failure { error } if error.message.contains(&path.display().to_string()))
+    );
+    let failed_auto = run(
+        &registry,
+        "prompt-errors-auto",
+        user_request(
+            "prompt-errors",
+            "user-2",
+            "continue",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(failed_auto.end_stream, EndStream::Failure { error } if error.message.contains(&path.display().to_string()))
+    );
+    assert_eq!(failed_auto.summary_completed, 0);
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "invalid file must not silently send the default prompt"
+    );
+    assert!(serde_json::to_string(
+        &store
+            .load_current_messages(&ConversationId::new("prompt-errors"))
+            .await
+            .unwrap()
+    )
+    .unwrap()
+    .contains(&original));
+    std::fs::write(&path, "RECOVERED {{FAKE_MODEL_NAME}} instructions").unwrap();
+    let recovered = run(
+        &registry,
+        "prompt-errors-recover",
+        request(
+            "prompt-errors",
+            &model.model_hash,
+            None,
+            pb::conversation_action::Action::ResumeAction(pb::ResumeAction::default()),
+        ),
+    )
+    .await;
+    assert!(matches!(recovered.end_stream, EndStream::Success {}));
+    assert_eq!(recovered.summary_completed, 1);
+    assert_eq!(provider.requests().len(), 3);
+    assert!(provider.requests()[1]
+        .prompt
+        .instructions
+        .starts_with("RECOVERED prompt-errors instructions\n\n"));
+}
+
+#[tokio::test]
+async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
+    let (directory, store) = fixtures::temp_store().await;
+    let path = directory.path().join("compaction.md");
+    std::fs::write(&path, "FIRST {{FAKE_MODEL_NAME}} summary").unwrap();
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_reserve_tokens: Some(Some(150_000)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut input = windowed_model("actual-model", Some(200_000));
+    input.display_name = "Displayed Model".into();
+    let model = store.create_model(&input).await.unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("manual history", 1_000, 10));
+    provider.push(text_response("MANUAL_SUMMARY", 1_000, 10));
+    provider.push(text_response(&"x".repeat(280_000), 1_000, 1_000));
+    provider.push(text_response("AUTOMATIC_SUMMARY", 2_000, 20));
+    provider.push(text_response("CONTINUED", 2_000, 20));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::with_compaction_prompt_path(
+            PromptAssets::embedded().unwrap(),
+            path.clone(),
+        ),
+    );
+    let first = run(
+        &registry,
+        "prompt-manual-first",
+        user_request("prompt-manual", "user-1", "start", &model.model_hash, None),
+    )
+    .await;
+    let manual = run(
+        &registry,
+        "prompt-manual-summary",
+        summary_request(
+            "prompt-manual",
+            &model.model_hash,
+            first.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert_eq!(manual.summary, "MANUAL_SUMMARY");
+    assert_eq!(
+        provider.requests()[1].prompt.instructions,
+        "FIRST Displayed Model summary"
+    );
+
+    let first = run(
+        &registry,
+        "prompt-auto-first",
+        user_request("prompt-auto", "user-2", "start", &model.model_hash, None),
+    )
+    .await;
+    std::fs::write(&path, "EDITED {{FAKE_MODEL_NAME}} summary").unwrap();
+    let automatic = run(
+        &registry,
+        "prompt-auto-summary",
+        user_request(
+            "prompt-auto",
+            "user-3",
+            "continue",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert_eq!(automatic.summary_started, 1);
+    assert_eq!(automatic.summary_completed, 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    assert!(
+        requests[3]
+            .prompt
+            .instructions
+            .starts_with("EDITED Displayed Model summary\n\n"),
+        "automatic prompt: {}",
+        requests[3].prompt.instructions
+    );
+    assert!(!requests[3]
+        .prompt
+        .instructions
+        .contains("{{FAKE_MODEL_NAME}}"));
+    assert!(requests[3].prompt.tools.is_empty());
+    assert!(serde_json::to_string(&requests[4].history)
+        .unwrap()
+        .contains("AUTOMATIC_SUMMARY"));
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "EDITED {{FAKE_MODEL_NAME}} summary"
+    );
+}
+
+#[tokio::test]
+async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
+    use cursor_server::{
+        model::{CanonicalMessage, ModelSpec, PreparedRun, PromptSpec, RunAction, RunId, RunKind},
+        run::{self, CommandResult, CommitCause, RunEngine, RunEvent, RunOutcome},
+    };
+    let (directory, store) = fixtures::temp_store().await;
+    let path = directory.path().join("compaction.md");
+    std::fs::write(&path, [0xff]).unwrap();
+    let model = store
+        .create_model(&windowed_model("queued-prompt-error", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    let original = "ORIGINAL_HISTORY".repeat(30_000);
+    provider.push(text_response(&original, 1_000, 1_000));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    run(
+        &registry,
+        "queued-prompt-seed",
+        user_request(
+            "queued-prompt-error",
+            "seed",
+            "start",
+            &model.model_hash,
+            None,
+        ),
+    )
+    .await;
+    let conversation_id = ConversationId::new("queued-prompt-error");
+    let mut spec = ModelSpec::new(&model.model_hash);
+    spec.context_window_tokens = Some(100_000);
+    let prepared = PreparedRun {
+        run_id: RunId::new("queued-prompt-failure"),
+        cursor_request_id: None,
+        base_checkpoint_id: store.ensure_conversation(&conversation_id).await.unwrap(),
+        conversation_id: conversation_id.clone(),
+        kind: RunKind::Root,
+        model: spec,
+        prompt: PromptSpec {
+            instructions: "continue".into(),
+            tools: Vec::new(),
+        },
+        initial_messages: Vec::new(),
+        action: RunAction::Start,
+    };
+    let (port, mut session, handle) = run::channel(prepared.run_id.clone(), 32);
+    let mut queued =
+        CanonicalMessage::text("queued", Role::User, Origin::Runtime, "ACCEPTED_MESSAGE");
+    queued.runtime_event_id = Some("queued-event".into());
+    let insertion = handle.insert_messages("queued-event".into(), vec![queued]);
+    tokio::pin!(insertion);
+    assert!(
+        futures_util::poll!(&mut insertion).is_pending(),
+        "command is queued before compaction setup"
+    );
+    let cancellation = handle.cancellation();
+    let engine = tokio::spawn({
+        let store = store.clone();
+        let provider = provider.clone();
+        async move {
+            RunEngine::new(store, Arc::new(provider), Some(path))
+                .run(prepared, port, cancellation)
+                .await
+        }
+    });
+    let late_handle = handle.clone();
+    let events = tokio::spawn(async move {
+        while let Some(event) = session.events.recv().await {
+            match event {
+                RunEvent::MessagesCommitted(committed) => {
+                    if matches!(committed.cause, CommitCause::RuntimeEvent { .. }) {
+                        assert_eq!(
+                            late_handle.insert_messages("late".into(), Vec::new()).await,
+                            CommandResult::RunClosing,
+                            "failure finalization must stop admitting more messages"
+                        );
+                    }
+                    committed.barrier.complete(Ok(()));
+                }
+                RunEvent::Ended(_) => break,
+                _ => {}
+            }
+        }
+    });
+    let outcome = tokio::time::timeout(Duration::from_secs(10), engine)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(outcome, RunOutcome::Failed(_)));
+    assert_eq!(insertion.await, CommandResult::Applied);
+    events.await.unwrap();
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "configuration failure must not call the model"
+    );
+    let messages = store.load_current_messages(&conversation_id).await.unwrap();
+    let retained = serde_json::to_string(&messages).unwrap();
+    assert!(retained.contains(&original));
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| message.message_id == "queued")
+            .count(),
+        1
+    );
+    assert!(!retained.contains("<conversation_summary>"));
+}

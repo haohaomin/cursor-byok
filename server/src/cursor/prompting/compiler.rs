@@ -29,6 +29,10 @@ impl PromptCompiler {
         }
     }
 
+    pub(crate) fn compaction_prompt_path(&self) -> Option<PathBuf> {
+        self.compaction_prompt_path.clone()
+    }
+
     pub fn runtime_message(&self, mode: Mode, values: &BTreeMap<&str, String>) -> Result<String> {
         render(&self.assets.mode(mode).runtime, values)
     }
@@ -58,13 +62,20 @@ impl PromptCompiler {
             .display_name
             .as_deref()
             .unwrap_or(model.model_id.as_str());
-        let prompt = match (mode, &self.compaction_prompt_path) {
-            (Mode::Compaction, Some(path)) => crate::config::compaction_prompt_override_at(path)?
-                .unwrap_or_else(|| self.assets.mode(mode).prompt.clone()),
-            _ => self.assets.mode(mode).prompt.clone(),
+        let instructions = match mode {
+            Mode::Compaction => crate::config::render_compaction_prompt(
+                self.compaction_prompt_path.as_deref(),
+                &self.assets.mode(mode).prompt,
+                fake_model_name,
+            )?,
+            _ => self
+                .assets
+                .mode(mode)
+                .prompt
+                .replace("{{FAKE_MODEL_NAME}}", fake_model_name),
         };
         Ok(PromptSpec {
-            instructions: prompt.replace("{{FAKE_MODEL_NAME}}", fake_model_name),
+            instructions,
             tools,
         })
     }

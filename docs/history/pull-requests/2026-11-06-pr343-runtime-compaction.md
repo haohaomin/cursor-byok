@@ -1,10 +1,12 @@
 # #343 运行时压缩提示词选择性实现
 
-初次记录：2026-11-06；状态复核：2026-11-30。上游参考：[leookun/cursor-byok#343](https://github.com/leookun/cursor-byok/pull/343)；个人 fork：[haohaomin/cursor-byok#17](https://github.com/haohaomin/cursor-byok/pull/17)。
+初次记录：2026-11-06；状态复核：2026-12-03。上游参考：[leookun/cursor-byok#343](https://github.com/leookun/cursor-byok/pull/343)；个人 fork：[haohaomin/cursor-byok#17](https://github.com/haohaomin/cursor-byok/pull/17)。
 
 ## 当前状态
 
-2026-11-30 复核：PR #17 已于 2026-11-06 合入（6b49bad5），该提交包含于 v1.2.1 及当前 main。当前编译器仍在手动压缩时重新读取覆盖文件，自动压缩通过 server/src/run/engine/compaction.rs → compaction::instructions() 读取；缺失/空白使用内置默认，非法 UTF-8 等读取错误保留路径。四项聚焦回归通过。上游所述自动创建默认文件和桌面配置页没有实现，真实 Cursor/供应商尚未增加验收；不重复移植原补丁。
+2026-12-03 复核：PR #17 已于 2026-11-06 合入（6b49bad5），v1.2.1 起发布。上游维护者后续明确将范围缩减为可选文件覆盖：缺失/空白使用默认，不创建文件、不增加配置 UI，见[最终范围说明](https://github.com/leookun/cursor-byok/pull/343#issuecomment-5428693686)。因此此前将自动创建文件和桌面配置页列作“未完成”不准确，它们不属于最终采用范围。
+
+本轮在当前代码复现自动路径忽略编译器显式文件来源、未替换模型名占位符，已独立补修并加入隔离回归；提交、CI 与发布状态见[续修记录](2026-12-03-pr343-compaction-runtime.md)。正式启动原本给两条链路使用同一默认路径，路径用例不代表所有正式用户都受影响。真实 Cursor/供应商仍待验收。
 
 以下保留初次实现时的结构、行数和测试记录。
 

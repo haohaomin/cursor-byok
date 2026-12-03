@@ -1120,7 +1120,11 @@ fn spawn_run_request(
         }
         let cancellation = run_handle.cancellation();
         *generation.prepared.lock() = Some((prepared.clone(), context.clone()));
-        let engine = RunEngine::new(dependencies.store.clone(), dependencies.provider.clone());
+        let engine = RunEngine::new(
+            dependencies.store.clone(),
+            dependencies.provider.clone(),
+            dependencies.compiler.compaction_prompt_path(),
+        );
         let core_run = tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
         let output = ConversationOutput::new(
             handle.clone(),

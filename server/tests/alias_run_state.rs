@@ -111,7 +111,7 @@ async fn tool_rounds_share_binding_but_sequential_runs_do_not() {
         };
         let (port, mut session, handle) = run::channel(prepared.run_id.clone(), 32);
         let provider = Arc::new(InspectProvider(calls.clone()));
-        let engine = RunEngine::new(store.clone(), provider);
+        let engine = RunEngine::new(store.clone(), provider, None);
         let cancellation = handle.cancellation();
         let task = tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
         tokio::time::timeout(std::time::Duration::from_secs(5), async {

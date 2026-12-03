@@ -76,14 +76,13 @@ impl RunEngine {
         let mut model = prepared.model.clone();
         model.reasoning.enabled = false;
         model.reasoning.effort = None;
-        let prompt = crate::model::PromptSpec {
-            instructions: format!(
-                "{}\n\n{}",
-                compaction::instructions().map_err(|error| RunOutcome::Failed(error.into()))?,
-                compaction::TRUST_INSTRUCTION
-            ),
-            tools: Vec::new(),
-        };
+        let prompt =
+            compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
+                .map(|instructions| crate::model::PromptSpec {
+                    instructions: format!("{instructions}\n\n{}", compaction::TRUST_INSTRUCTION),
+                    tools: Vec::new(),
+                })
+                .map_err(RunFailure::from);
         let mut pending_insertions = Vec::new();
         let mut summary = String::new();
         let mut compaction_usage = None;
@@ -97,11 +96,15 @@ impl RunEngine {
             .context_window_tokens
             .unwrap_or(compaction::DEFAULT_CONTEXT_WINDOW);
         let summary_result = loop {
+            let prompt = match &prompt {
+                Ok(prompt) => prompt,
+                Err(failure) => break Err(failure.clone()),
+            };
             if cancellation.is_cancelled() {
                 return Err(RunOutcome::Cancelled);
             }
             let output_tokens =
-                compaction::output_tokens(&summary, &prompt, summary_window, output_cap);
+                compaction::output_tokens(&summary, prompt, summary_window, output_cap);
             if output_tokens == 0 {
                 break Err(RunFailure::Protocol("automatic compaction has no room for summary output; original history has been preserved".into()));
             }
@@ -110,7 +113,7 @@ impl RunEngine {
                 Some(history) => Ok(Some(history)),
                 None => batches.next(
                     &summary,
-                    &prompt,
+                    prompt,
                     compaction::context_budget(summary_window).saturating_sub(output_tokens),
                     transcript_limit,
                 ),
@@ -266,6 +269,8 @@ impl RunEngine {
             Err(failure) => {
                 // Incoming messages belong to the conversation even if summarization
                 // failed. No partial summary has been committed at this point.
+                client.phase.begin_finalizing();
+                pending_insertions.extend(crate::run::messages::drain_accepted(client)?);
                 crate::run::messages::append_batches(
                     &self.store,
                     prepared,

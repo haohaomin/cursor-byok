@@ -1,6 +1,6 @@
 //! Executes one Run across model cycles, Tool rounds, and message commits.
-use std::sync::Arc;
 use std::time::Duration;
+use std::{path::PathBuf, sync::Arc};
 
 mod compaction;
 
@@ -25,6 +25,7 @@ use super::{
 pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
+    compaction_prompt_path: Option<PathBuf>,
 }
 
 /// Provider-visible tail appended when the committed history ends with the
@@ -34,8 +35,16 @@ const CONTINUE_MESSAGE_ID: &str = "runtime:continue";
 const CONTINUE_INSTRUCTION: &str = "Continue from where you left off.";
 
 impl RunEngine {
-    pub fn new(store: Store, provider: Arc<dyn Provider>) -> Self {
-        Self { store, provider }
+    pub fn new(
+        store: Store,
+        provider: Arc<dyn Provider>,
+        compaction_prompt_path: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            store,
+            provider,
+            compaction_prompt_path,
+        }
     }
 
     #[tracing::instrument(
