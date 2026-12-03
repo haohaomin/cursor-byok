@@ -668,3 +668,46 @@ async fn model_options_are_resolved_before_budgeting_and_refresh_in_a_new_run() 
         "a fresh Run should observe updated configuration"
     );
 }
+
+#[tokio::test]
+async fn custom_prompt_can_be_explicitly_disabled_for_group_approval_after_resolution() {
+    let fixture = Fixture::new(vec![Reply::Text("APPROVED")]).await;
+    let configured = fixture
+        .store
+        .models()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.model_id == "primary")
+        .unwrap();
+    let mut input: crate::model::ModelConfigInput =
+        serde_json::from_value(serde_json::to_value(&configured).unwrap()).unwrap();
+    input.system_prompt = crate::model::SystemPromptConfig {
+        enabled: true,
+        text: "CUSTOM_REVIEW_BYPASS".into(),
+        ..Default::default()
+    };
+    fixture
+        .store
+        .update_model(&configured.model_hash, &input)
+        .await
+        .unwrap();
+    let run = Arc::new(ModelRunState::default());
+    let mut invocation = fixture.invocation(run.clone(), 0);
+    invocation.request.model = fixture
+        .router
+        .resolve_model(invocation.request.model, "chat", &run)
+        .await
+        .unwrap();
+    invocation.request.model.system_prompt = Some(Default::default());
+    invocation.call_state = Arc::new(ModelCallState::auxiliary(run));
+    let events = fixture
+        .router
+        .stream(invocation, CancellationToken::new())
+        .collect::<Vec<_>>()
+        .await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert!(!fixture.upstream.requests.lock().unwrap()[0]
+        .to_string()
+        .contains("CUSTOM_REVIEW_BYPASS"));
+}

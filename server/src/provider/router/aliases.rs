@@ -74,6 +74,9 @@ impl ProviderRouter {
                 selected.max_output_tokens = min_option(selected.max_output_tokens, invocation.request.model.max_output_tokens);
                 selected.context_window_tokens = min_option(selected.context_window_tokens, invocation.request.model.context_window_tokens);
                 if invocation.call_state.auxiliary {
+                    if let Some(config) = &invocation.request.model.system_prompt {
+                        selected.system_prompt = Some(config.clone());
+                    }
                     selected.reasoning = invocation.request.model.reasoning.clone();
                     selected.extra_params = invocation.request.model.extra_params.clone();
                     selected.latency = invocation.request.model.latency.clone();

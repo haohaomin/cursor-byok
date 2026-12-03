@@ -114,6 +114,11 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
         .unwrap();
     let mut input = windowed_model("actual-model", Some(200_000));
     input.display_name = "Displayed Model".into();
+    input.system_prompt = cursor_server::model::SystemPromptConfig {
+        enabled: true,
+        text: "MODEL_SUPPLEMENT".into(),
+        ..Default::default()
+    };
     let model = store.create_model(&input).await.unwrap();
     let provider = fake_provider::FakeProvider::default();
     provider.push(text_response("manual history", 1_000, 10));
@@ -122,7 +127,7 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     provider.push(text_response("AUTOMATIC_SUMMARY", 2_000, 20));
     provider.push(text_response("CONTINUED", 2_000, 20));
     let registry = TransportRegistry::new(
-        store,
+        store.clone(),
         Arc::new(provider.clone()),
         PromptCompiler::with_compaction_prompt_path(
             PromptAssets::embedded().unwrap(),
@@ -190,6 +195,38 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     assert!(serde_json::to_string(&requests[4].history)
         .unwrap()
         .contains("AUTOMATIC_SUMMARY"));
+    for request in &requests {
+        let instructions = request.model.instructions(&request.prompt.instructions);
+        assert_eq!(
+            instructions.matches("MODEL_SUPPLEMENT").count(),
+            1,
+            "both summary modes and the next foreground call compose once"
+        );
+        assert!(instructions.ends_with("\n\nMODEL_SUPPLEMENT"));
+    }
+    for output in [&manual, &automatic] {
+        let root = output
+            .checkpoints
+            .last()
+            .unwrap()
+            .root_prompt_messages_json
+            .first()
+            .unwrap();
+        let message: serde_json::Value = serde_json::from_slice(
+            &store
+                .get_blob(&cursor_server::store::BlobId::from_bytes(root).unwrap())
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        let instructions = message["content"][0]["text"].as_str().unwrap();
+        assert_eq!(instructions.matches("MODEL_SUPPLEMENT").count(), 1);
+        assert!(
+            !instructions.contains("Displayed Model summary"),
+            "summary instructions must not replace the normal checkpoint prompt"
+        );
+    }
     assert_eq!(
         std::fs::read_to_string(path).unwrap(),
         "EDITED {{FAKE_MODEL_NAME}} summary"

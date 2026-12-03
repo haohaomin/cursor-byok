@@ -138,6 +138,7 @@ async fn cycle_model(
             provider.stream(invocation, cancel.clone()),
             &sender,
             &cancel,
+            &Default::default(),
         ),
     )
     .await

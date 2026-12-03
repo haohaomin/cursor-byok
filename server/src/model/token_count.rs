@@ -7,7 +7,23 @@ const TOKENS_PER_TOOL_CALL_OVERHEAD: u64 = 6;
 pub(crate) const TOKENS_PER_IMAGE: u64 = 1_024;
 
 pub(crate) fn estimate_context_tokens(prompt: &PromptSpec, messages: &[ProjectedMessage]) -> u64 {
-    let instructions = estimate_text_tokens(&prompt.instructions);
+    estimate_context_with_instructions(prompt, &prompt.instructions, messages)
+}
+
+pub(crate) fn estimate_model_context_tokens(
+    prompt: &PromptSpec,
+    model: &super::ModelSpec,
+    messages: &[ProjectedMessage],
+) -> u64 {
+    estimate_context_with_instructions(prompt, &model.instructions(&prompt.instructions), messages)
+}
+
+fn estimate_context_with_instructions(
+    prompt: &PromptSpec,
+    instructions: &str,
+    messages: &[ProjectedMessage],
+) -> u64 {
+    let instructions = estimate_text_tokens(instructions);
     let tools = prompt.tools.iter().fold(0_u64, |total, tool| {
         total.saturating_add(estimate_json_tokens(tool))
     });

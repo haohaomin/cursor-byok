@@ -56,6 +56,7 @@ async fn build_plan(
         let mut input = requested.clone();
         input.model_id = source.clone();
         input.display_name = None;
+        input.system_prompt = None;
         // Even an explicit summary/approval request must discover the source's
         // capacity. Its inference options remain explicit after that lookup.
         input.inherit_model_options = true;
@@ -68,6 +69,8 @@ async fn build_plan(
             requested.context_window_tokens,
         );
         if !requested.inherit_model_options {
+            // Auxiliary calls with explicit options do not opt into per-model prompts.
+            selected.system_prompt = requested.system_prompt.clone();
             selected.reasoning = requested.reasoning.clone();
             selected.extra_params = requested.extra_params.clone();
             selected.latency = requested.latency.clone();

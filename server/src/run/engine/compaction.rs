@@ -37,12 +37,16 @@ impl RunEngine {
         if compactable.is_empty() {
             let projected = crate::model::project_messages(messages)
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
-            let message = compaction::validate_compacted(prepared, &projected, run.reserve)
-                .err()
-                .unwrap_or_else(|| {
-                    "context overflow after compaction: no conversation history can be compacted"
-                        .into()
-                });
+            let message = compaction::validate_compacted(
+                prepared,
+                &projected,
+                model_run,
+                run.reserve,
+            )
+            .err()
+            .unwrap_or_else(|| {
+                "context overflow after compaction: no conversation history can be compacted".into()
+            });
             return Err(RunOutcome::Failed(RunFailure::Protocol(message)));
         }
 
@@ -103,8 +107,10 @@ impl RunEngine {
             if cancellation.is_cancelled() {
                 return Err(RunOutcome::Cancelled);
             }
+            let budget_prompt =
+                summary_run.budget_prompt(prompt, &model, compaction::instruction_tokens);
             let output_tokens =
-                compaction::output_tokens(&summary, prompt, summary_window, output_cap);
+                compaction::output_tokens(&summary, &budget_prompt, summary_window, output_cap);
             if output_tokens == 0 {
                 break Err(RunFailure::Protocol("automatic compaction has no room for summary output; original history has been preserved".into()));
             }
@@ -113,7 +119,7 @@ impl RunEngine {
                 Some(history) => Ok(Some(history)),
                 None => batches.next(
                     &summary,
-                    prompt,
+                    &budget_prompt,
                     compaction::context_budget(summary_window).saturating_sub(output_tokens),
                     transcript_limit,
                 ),
@@ -154,6 +160,7 @@ impl RunEngine {
                     self.provider.stream(invocation, cycle_cancellation.clone()),
                     &silent_events,
                     &cycle_cancellation,
+                    &summary_run,
                 );
                 tokio::pin!(cycle);
                 let deadline = tokio::time::sleep(compaction_deadline);
@@ -301,7 +308,7 @@ impl RunEngine {
         replacement.extend(prepared.initial_messages.iter().cloned());
         let projected_replacement = crate::model::project_messages(&replacement)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
-        compaction::validate_compacted(prepared, &projected_replacement, run.reserve)
+        compaction::validate_compacted(prepared, &projected_replacement, model_run, run.reserve)
             .map_err(|message| RunOutcome::Failed(RunFailure::Protocol(message)))?;
         let mut checkpoint = self
             .store

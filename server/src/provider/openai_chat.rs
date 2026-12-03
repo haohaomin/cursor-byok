@@ -88,7 +88,7 @@ impl Provider for OpenAiChatProvider {
                 tools_count = request.prompt.tools.len(),
                 "OpenAI Chat provider stream started"
             );
-            let messages = openai_chat_messages(&request.prompt.instructions, &request.history, &request.model.model_id)?;
+            let messages = openai_chat_messages(&request.model.instructions(&request.prompt.instructions), &request.history, &request.model.model_id)?;
             let mut body = json!({
                 "model": request.model.model_id,
                 "messages": messages,

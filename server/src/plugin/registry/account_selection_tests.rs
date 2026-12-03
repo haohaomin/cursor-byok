@@ -251,9 +251,14 @@ async fn exhausted_quota_remains_terminal_for_the_outer_model_cycle() {
     accounts(&registry, serde_json::json!({"token":"fresh-one"})).await;
     let stream = model_stream(&registry, "exhausted-one", CancellationToken::new()).await;
     let (events, _received) = tokio::sync::mpsc::channel(32);
-    let failure = crate::run::consume_model_cycle(stream, &events, &CancellationToken::new())
-        .await
-        .unwrap_err();
+    let failure = crate::run::consume_model_cycle(
+        stream,
+        &events,
+        &CancellationToken::new(),
+        &Default::default(),
+    )
+    .await
+    .unwrap_err();
     stop_workers(&registry).await;
     assert!(
         !failure.retryable,

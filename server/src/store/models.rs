@@ -4,7 +4,10 @@ use std::{collections::HashSet, str::FromStr};
 use sqlx::{Row, Sqlite, Transaction};
 
 use crate::{
-    model::{model_hash, normalize_model_input, ModelConfig, ModelConfigInput, ModelType},
+    model::{
+        model_hash, normalize_model_input, ModelConfig, ModelConfigInput, ModelType,
+        SystemPromptConfig, SystemPromptPosition,
+    },
     Error, Result,
 };
 
@@ -17,7 +20,7 @@ const MODEL_COLUMNS: &str = r#"
     strip_images,
     anthropic_extra_params_enabled, anthropic_extra_params_json, context_window_tokens,
     max_completion_tokens, anthropic_max_tokens, anthropic_thinking_effort,
-    thinking_budget_tokens, created_at_ms, updated_at_ms
+    thinking_budget_tokens, system_prompt_enabled, system_prompt, system_prompt_position, created_at_ms, updated_at_ms
 "#;
 
 impl Store {
@@ -138,7 +141,7 @@ impl Store {
                 strip_images = ?,
                 anthropic_extra_params_enabled = ?, anthropic_extra_params_json = ?,
                 context_window_tokens = ?, max_completion_tokens = ?, anthropic_max_tokens = ?,
-                anthropic_thinking_effort = ?, thinking_budget_tokens = ?, updated_at_ms = ?
+                anthropic_thinking_effort = ?, thinking_budget_tokens = ?, system_prompt_enabled = ?, system_prompt = ?, system_prompt_position = ?, updated_at_ms = ?
             WHERE model_hash = ?"#,
         )
         .bind(&next_hash)
@@ -165,6 +168,9 @@ impl Store {
         .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
         .bind(&input.anthropic_thinking_effort)
         .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
+        .bind(input.system_prompt.enabled)
+        .bind(&input.system_prompt.text)
+        .bind(input.system_prompt.position.as_str())
         .bind(now)
         .bind(current_hash)
         .execute(&mut *transaction)
@@ -259,8 +265,8 @@ async fn insert_model_with_conflict(
             strip_images,
             anthropic_extra_params_enabled, anthropic_extra_params_json, context_window_tokens,
             max_completion_tokens, anthropic_max_tokens, anthropic_thinking_effort,
-            thinking_budget_tokens, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+            thinking_budget_tokens, system_prompt_enabled, system_prompt, system_prompt_position, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     );
     if ignore_existing {
         statement.push_str(" ON CONFLICT(model_hash) DO NOTHING");
@@ -290,6 +296,9 @@ async fn insert_model_with_conflict(
         .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
         .bind(&input.anthropic_thinking_effort)
         .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
+        .bind(input.system_prompt.enabled)
+        .bind(&input.system_prompt.text)
+        .bind(input.system_prompt.position.as_str())
         .bind(now)
         .bind(now)
         .execute(&mut **transaction)
@@ -331,6 +340,11 @@ fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
         anthropic_max_tokens: optional_u64(&row, "anthropic_max_tokens")?,
         anthropic_thinking_effort: row.try_get("anthropic_thinking_effort")?,
         thinking_budget_tokens: optional_u64(&row, "thinking_budget_tokens")?,
+        system_prompt: SystemPromptConfig {
+            enabled: row.try_get("system_prompt_enabled")?,
+            text: row.try_get("system_prompt")?,
+            position: SystemPromptPosition::from_str(row.try_get("system_prompt_position")?)?,
+        },
         created_at_ms: row.try_get("created_at_ms")?,
         updated_at_ms: row.try_get("updated_at_ms")?,
     })
@@ -377,6 +391,7 @@ mod tests {
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
             thinking_budget_tokens: None,
+            system_prompt: Default::default(),
         }
     }
 

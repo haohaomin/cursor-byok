@@ -1,3 +1,4 @@
+import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, configuredPluginModels, type Model, type ModelBackup, type ModelInput } from "../../shared/api";
@@ -493,10 +494,12 @@ function draftInput(draft: CursorModelDraft): ModelInput {
     api_key: draft.model.api_key.trim(),
     tooltip_data: draft.model.tooltip_data.trim(),
     model_id: draft.model.model_id.trim(),
+    system_prompt: trimSystemPrompt(draft.model.system_prompt),
     openai_extra_params: parseObject(draft.openAIExtraParamsText, t("OpenAI 额外参数")),
     custom_headers: parseHeaders(draft.customHeadersText),
     anthropic_extra_params: parseObject(draft.anthropicExtraParamsText, t("Anthropic 额外参数")),
   };
+  if (systemPromptBytes(model.system_prompt) > maxSystemPromptBytes) throw new Error(t("自定义系统提示词不能超过 {limit} UTF-8 字节", { limit: maxSystemPromptBytes }));
   if (!model.display_name || !model.base_url || !model.api_key || !model.tooltip_data || !model.model_id) throw new Error(t("服务器地址或完整请求 URL、API Key、模型名称、显示名称和备注不能为空"));
   for (const [label, value] of [[t("上下文窗口 Token"), model.context_window_tokens], [t("最大输出 Token"), model.type === "openai" ? model.max_completion_tokens : model.anthropic_max_tokens], [t("思考预算 Token"), model.thinking_budget_tokens]] as const) {
     if (value !== null && (!Number.isSafeInteger(value) || value <= 0)) throw new Error(t("{label} 必须是大于 0 的整数", { label }));

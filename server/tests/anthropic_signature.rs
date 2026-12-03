@@ -119,6 +119,7 @@ async fn call(mock: &mut Mock, messages: &[CanonicalMessage]) -> (ModelCycleResu
             mock.provider.stream(invocation, cancellation.clone()),
             &sender,
             &cancellation,
+            &Default::default(),
         ),
     )
     .await

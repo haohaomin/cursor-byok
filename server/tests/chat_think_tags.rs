@@ -79,6 +79,7 @@ async fn cycle(
             provider.stream(invocation, cancel.clone()),
             &sender,
             &cancel,
+            &Default::default(),
         ),
     )
     .await;

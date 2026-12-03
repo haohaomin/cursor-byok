@@ -1,0 +1,42 @@
+@use "../../styles/typography" as type;
+
+.field {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: type.$font-size-base;
+}
+
+.hint, .error {
+  margin: 0;
+  font-size: type.$font-size-xs;
+  color: var(--vscode-descriptionForeground);
+}
+
+.error { color: var(--vscode-errorForeground); }
+
+.textarea {
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 5px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+  font-size: type.$font-size-base;
+  outline: none;
+
+  &:focus { border-color: var(--vscode-focusBorder); }
+  &[aria-invalid="true"] { border-color: var(--vscode-errorForeground); }
+}

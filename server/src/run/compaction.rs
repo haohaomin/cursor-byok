@@ -2,7 +2,8 @@
 
 mod batches;
 pub(super) use batches::{
-    output_tokens, transcript_tokens, Batches, DEFAULT_CONTEXT_WINDOW, TRUST_INSTRUCTION,
+    instruction_tokens, output_tokens, transcript_tokens, Batches, DEFAULT_CONTEXT_WINDOW,
+    TRUST_INSTRUCTION,
 };
 
 use std::{collections::HashSet, path::Path};
@@ -82,7 +83,7 @@ pub(super) fn estimated_tokens(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
-    source: Option<&crate::model::ModelSpec>,
+    run: &crate::model::ModelRunState,
 ) -> u64 {
     anchor
         .filter(|anchor| {
@@ -91,7 +92,10 @@ pub(super) fn estimated_tokens(
                 .is_some_and(|prefix| {
                     context_usage_digest(&prepared.prompt, &prepared.model, prefix)
                         .and_then(|digest| {
-                            crate::model::context_usage_source_digest(digest, source)
+                            crate::model::context_usage_source_digest(
+                                digest,
+                                run.binding().as_ref().map(|binding| &binding.model),
+                            )
                         })
                         .is_ok_and(|digest| digest == anchor.request_digest)
                 })
@@ -103,18 +107,27 @@ pub(super) fn estimated_tokens(
                     &projected_messages[anchor.message_count..],
                 ))
         })
-        .unwrap_or_else(|| estimate_context_tokens(&prepared.prompt, projected_messages))
+        .unwrap_or_else(|| {
+            estimate_context_tokens(
+                &run.budget_prompt(
+                    &prepared.prompt,
+                    &prepared.model,
+                    crate::model::estimate_text_tokens,
+                ),
+                projected_messages,
+            )
+        })
 }
 
 pub(super) fn compaction_estimate(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
-    source: Option<&crate::model::ModelSpec>,
+    run: &crate::model::ModelRunState,
     reserve: Option<u64>,
 ) -> Option<u64> {
     let budget = input_budget(prepared, reserve)?;
-    let estimated = estimated_tokens(prepared, projected_messages, anchor, source);
+    let estimated = estimated_tokens(prepared, projected_messages, anchor, run);
     (estimated > budget).then_some(estimated)
 }
 
@@ -124,15 +137,30 @@ pub(super) fn should_compact(
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
 ) -> bool {
-    compaction_estimate(prepared, projected_messages, anchor, None, None).is_some()
+    compaction_estimate(
+        prepared,
+        projected_messages,
+        anchor,
+        &Default::default(),
+        None,
+    )
+    .is_some()
 }
 
 pub(super) fn validate_compacted(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
+    run: &crate::model::ModelRunState,
     reserve: Option<u64>,
 ) -> std::result::Result<u64, String> {
-    let estimated = estimate_context_tokens(&prepared.prompt, projected_messages);
+    let estimated = estimate_context_tokens(
+        &run.budget_prompt(
+            &prepared.prompt,
+            &prepared.model,
+            crate::model::estimate_text_tokens,
+        ),
+        projected_messages,
+    );
     let Some(budget) = input_budget(prepared, reserve) else {
         return Ok(estimated);
     };
@@ -174,6 +202,40 @@ mod tests {
         project_messages, CheckpointId, ConversationId, ModelSpec, Origin, PromptSpec, Role,
         RunAction, RunId, RunKind,
     };
+
+    #[test]
+    fn custom_instructions_trigger_compaction_and_invalidate_old_usage() {
+        let mut request = prepared(2000);
+        let history = project_messages(&[CanonicalMessage::text(
+            "user",
+            Role::User,
+            Origin::Runtime,
+            "hello",
+        )])
+        .unwrap();
+        let anchor = ContextUsageAnchor {
+            request_digest: context_usage_digest(&request.prompt, &request.model, &history)
+                .unwrap(),
+            message_count: history.len(),
+            context_input_tokens: 100,
+        };
+        assert!(!should_compact(&request, &history, Some(anchor)));
+        request.model.system_prompt = Some(crate::model::SystemPromptConfig {
+            enabled: true,
+            text: "x".repeat(10000),
+            ..Default::default()
+        });
+        assert!(
+            should_compact(&request, &history, Some(anchor)),
+            "old usage must not hide the new prompt"
+        );
+        assert!(
+            validate_compacted(&request, &history, &Default::default(), None).is_err(),
+            "the same prompt must fit after summarization"
+        );
+        request.model.system_prompt.as_mut().unwrap().enabled = false;
+        assert!(!should_compact(&request, &history, None));
+    }
 
     fn prepared(context_window_tokens: u64) -> PreparedRun {
         let mut model = ModelSpec::new("model");
@@ -292,7 +354,7 @@ mod tests {
         assert!(estimated > 30_000 && estimated < 90_000);
         assert_eq!(input_budget(&request, None), Some(30_000));
         assert!(should_compact(&request, &projected, None));
-        assert!(validate_compacted(&request, &projected, None).is_err());
+        assert!(validate_compacted(&request, &projected, &Default::default(), None).is_err());
     }
 
     #[test]
@@ -350,7 +412,12 @@ mod tests {
         let expected = 103_904 + estimate_projected_messages_tokens(&projected[1..]);
 
         assert_eq!(
-            estimated_tokens(&prepared(200_000), &projected, Some(anchor), None),
+            estimated_tokens(
+                &prepared(200_000),
+                &projected,
+                Some(anchor),
+                &Default::default()
+            ),
             expected
         );
         assert!(!should_compact(
@@ -396,7 +463,7 @@ mod tests {
         let prepared = prepared(200_000);
 
         assert_eq!(
-            estimated_tokens(&prepared, &projected, None, None),
+            estimated_tokens(&prepared, &projected, None, &Default::default()),
             estimate_context_tokens(&prepared.prompt, &projected)
         );
     }
@@ -467,7 +534,7 @@ mod tests {
                     context_input_tokens: 1,
                     message_count: 2,
                 }),
-                None,
+                &Default::default(),
             ),
             expected
         );
@@ -495,15 +562,28 @@ mod tests {
             )
             .unwrap(),
         };
+        let bound = |model| {
+            let run = crate::model::ModelRunState::default();
+            run.bind(crate::model::ModelBinding {
+                alias_id: "alias:group".into(),
+                target_id: "target".into(),
+                model,
+            })
+            .unwrap();
+            run
+        };
         assert!(
-            compaction_estimate(&request, &history, Some(anchor), Some(&primary), None).is_some()
+            compaction_estimate(&request, &history, Some(anchor), &bound(primary), None).is_some()
         );
         assert!(
-            compaction_estimate(&request, &history, Some(anchor), Some(&backup), None).is_none()
+            compaction_estimate(&request, &history, Some(anchor), &bound(backup), None).is_none()
         );
         // A new Run has not selected a source. It must not attribute the old
         // provider's measured usage to whichever candidate will answer next.
-        assert!(compaction_estimate(&request, &history, Some(anchor), None, None).is_none());
+        assert!(
+            compaction_estimate(&request, &history, Some(anchor), &Default::default(), None)
+                .is_none()
+        );
     }
 
     #[test]
@@ -521,11 +601,16 @@ mod tests {
         assert!(context_budget(window - 10) < estimated);
 
         assert_eq!(
-            validate_compacted(&prepared(window), &projected, None),
+            validate_compacted(&prepared(window), &projected, &Default::default(), None),
             Ok(estimated)
         );
-        assert!(validate_compacted(&prepared(window - 10), &projected, None)
-            .unwrap_err()
-            .contains("context overflow after compaction"));
+        assert!(validate_compacted(
+            &prepared(window - 10),
+            &projected,
+            &Default::default(),
+            None
+        )
+        .unwrap_err()
+        .contains("context overflow after compaction"));
     }
 }

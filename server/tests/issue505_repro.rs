@@ -25,9 +25,14 @@ async fn duplicate_provider_replay_states_are_kept_in_order() {
         Ok(ModelEvent::Done(FinishReason::Stop)),
     ]));
     let (sender, _receiver) = tokio::sync::mpsc::channel(16);
-    let result = consume_model_cycle(stream, &sender, &CancellationToken::new())
-        .await
-        .expect("duplicate replay states must not fail the model cycle");
+    let result = consume_model_cycle(
+        stream,
+        &sender,
+        &CancellationToken::new(),
+        &Default::default(),
+    )
+    .await
+    .expect("duplicate replay states must not fail the model cycle");
 
     assert_eq!(
         result.replay_state.unwrap().value,

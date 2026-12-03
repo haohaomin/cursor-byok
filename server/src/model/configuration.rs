@@ -122,6 +122,8 @@ pub struct ModelConfigInput {
     #[serde(default)]
     pub anthropic_thinking_effort: Option<String>,
     pub thinking_budget_tokens: Option<u64>,
+    #[serde(flatten)]
+    pub system_prompt: super::SystemPromptConfig,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -151,6 +153,8 @@ pub struct ModelConfig {
     pub anthropic_max_tokens: Option<u64>,
     pub anthropic_thinking_effort: Option<String>,
     pub thinking_budget_tokens: Option<u64>,
+    #[serde(flatten)]
+    pub system_prompt: super::SystemPromptConfig,
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
 }
@@ -197,6 +201,9 @@ impl ModelConfig {
         if !model.inherit_model_options {
             return;
         }
+        model
+            .system_prompt
+            .get_or_insert_with(|| self.system_prompt.clone());
         model.strip_images = self.strip_images;
         // Expose the configured output budget before provider dispatch so the
         // compaction planner can reserve and cap the same amount.
@@ -290,6 +297,7 @@ pub fn normalize_model_input(input: &ModelConfigInput) -> Result<ModelConfigInpu
         anthropic_max_tokens: positive(input.anthropic_max_tokens, "Anthropic max tokens")?,
         anthropic_thinking_effort,
         thinking_budget_tokens: positive(input.thinking_budget_tokens, "thinking budget")?,
+        system_prompt: input.system_prompt.normalized()?,
     };
     resolve_request_url(
         normalized.model_type,
@@ -442,6 +450,7 @@ mod tests {
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
             thinking_budget_tokens: None,
+            system_prompt: Default::default(),
             created_at_ms: 0,
             updated_at_ms: 0,
         };
@@ -483,6 +492,7 @@ mod tests {
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
             thinking_budget_tokens: None,
+            system_prompt: Default::default(),
             created_at_ms: 0,
             updated_at_ms: 0,
         };
@@ -563,6 +573,9 @@ pub enum ModelLatency {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelSpec {
+    /// Immutable for this Run. Some(disabled) is a resolved setting too.
+    #[serde(default)]
+    pub system_prompt: Option<super::SystemPromptConfig>,
     pub model_id: String,
     pub display_name: Option<String>,
     pub reasoning: ReasoningSpec,
@@ -586,6 +599,7 @@ impl ModelSpec {
     pub fn new(model_id: impl Into<String>) -> Self {
         Self {
             model_id: model_id.into(),
+            system_prompt: None,
             display_name: None,
             reasoning: ReasoningSpec::default(),
             inherit_model_options: true,

@@ -66,6 +66,7 @@ async fn cycle(mut events: Vec<Value>, completed: bool) -> ModelCycleResult {
             provider.stream(invocation, cancel.clone()),
             &sender,
             &cancel,
+            &Default::default(),
         ),
     )
     .await;

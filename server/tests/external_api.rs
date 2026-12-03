@@ -52,6 +52,7 @@ fn model_input() -> ModelConfigInput {
         anthropic_max_tokens: None,
         anthropic_thinking_effort: None,
         thinking_budget_tokens: None,
+        system_prompt: Default::default(),
     }
 }
 
@@ -319,6 +320,11 @@ async fn model_backup_import_skips_existing_models_and_is_idempotent() {
     let mut new_model = model_input();
     new_model.display_name = "Imported".into();
     new_model.model_id = "imported-model".into();
+    new_model.system_prompt = cursor_server::model::SystemPromptConfig {
+        enabled: true,
+        text: "Backup prompt".into(),
+        position: cursor_server::model::SystemPromptPosition::Before,
+    };
     let payload = json!({
         "format": "cursor-byok-models",
         "version": 1,
@@ -338,7 +344,18 @@ async fn model_backup_import_skips_existing_models_and_is_idempotent() {
         serde_json::from_str::<Value>(&body).unwrap(),
         json!({"imported": 1, "skipped": 1, "total": 2})
     );
-    assert_eq!(store.models().await.unwrap().len(), 2);
+    let models = store.models().await.unwrap();
+    assert_eq!(models.len(), 2);
+    let imported = models
+        .iter()
+        .find(|model| model.display_name == "Imported")
+        .unwrap();
+    assert_eq!(imported.system_prompt.text, "Backup prompt");
+    assert!(imported.system_prompt.enabled);
+    assert_eq!(
+        imported.system_prompt.position,
+        cursor_server::model::SystemPromptPosition::Before
+    );
 
     let (status, body) = send(
         router,

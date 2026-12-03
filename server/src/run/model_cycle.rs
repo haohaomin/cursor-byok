@@ -42,7 +42,9 @@ pub async fn consume_model_cycle(
     mut stream: ProviderStream,
     client: &mpsc::Sender<RunEvent>,
     cancellation: &CancellationToken,
+    run: &crate::model::ModelRunState,
 ) -> std::result::Result<ModelCycleResult, Box<ModelCycleFailure>> {
+    let mut source_announced = false;
     let mut model_call_id = None;
     let mut text = String::new();
     let mut reasoning = String::new();
@@ -83,6 +85,25 @@ pub async fn consume_model_cycle(
             }
             break;
         };
+        if !source_announced {
+            if let Some(binding) = run.binding() {
+                if send(
+                    client,
+                    RunEvent::ModelSystemPrompt(binding.model.system_prompt),
+                )
+                .await
+                .is_err()
+                {
+                    return Err(failure(
+                        RunFailure::Client("core event channel closed".into()),
+                        text,
+                        reasoning,
+                        usage,
+                    ));
+                }
+                source_announced = true;
+            }
+        }
         let event = match next {
             Ok(event) => event,
             Err(error) => {
@@ -465,9 +486,14 @@ mod tests {
         let stream = Box::pin(tokio_stream::iter(events));
         let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(4);
 
-        let result = consume_model_cycle(stream, &event_tx, &CancellationToken::new())
-            .await
-            .unwrap();
+        let result = consume_model_cycle(
+            stream,
+            &event_tx,
+            &CancellationToken::new(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(result.calls[0].name, "multi_tool_use_parallel");
         assert!(matches!(
@@ -484,7 +510,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let cycle_cancellation = cancellation.clone();
         let cycle = tokio::spawn(async move {
-            consume_model_cycle(stream, &event_tx, &cycle_cancellation).await
+            consume_model_cycle(stream, &event_tx, &cycle_cancellation, &Default::default()).await
         });
         let usage = Usage {
             input_tokens: Some(100),
