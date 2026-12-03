@@ -87,6 +87,14 @@ async page => {
   await commit.scrollIntoViewIfNeeded();
   await commit.getByRole('button',{name:'编辑',exact:true}).click();
   await commit.getByRole('button',{name:'筛选项：生成模型，直连',exact:true}).click();
+  await page.keyboard.press('Tab');
+  check(await page.getByRole('listbox',{name:'生成模型'}).count() === 0, 'single-select Tab trapped focus in the menu');
+  check(await page.locator('section').filter({hasText:'Token 定价'}).last().getByRole('button',{name:'编辑',exact:true}).evaluate(el => el === document.activeElement), 'Tab did not reach the next settings control');
+  await commit.getByRole('button',{name:'筛选项：生成模型，直连',exact:true}).click();
+  await page.keyboard.press('Shift+Tab');
+  check(await page.getByRole('listbox',{name:'生成模型'}).count() === 0, 'single-select Shift+Tab trapped focus');
+  check(await commit.getByRole('button',{name:'保存',exact:true}).evaluate(el => el === document.activeElement), 'Shift+Tab did not reach the previous settings control');
+  await commit.getByRole('button',{name:'筛选项：生成模型，直连',exact:true}).click();
   await page.getByRole('listbox',{name:'生成模型'}).hover();
   await page.mouse.wheel(0,700);
   await page.getByRole('option',{name:'已改名模型组',exact:true}).click();
@@ -100,5 +108,5 @@ async page => {
   await page.getByRole('alertdialog').getByRole('button',{name:'确认',exact:true}).click();
   await page.getByText('还没有模型组',{exact:false}).waitFor();
   check(await page.evaluate(() => window.aliasFixture.aliases.length) === 0, 'delete did not persist');
-  return { passed:true, cases:['create and ordered selection','nested menu Tab/Escape retains draft','rename preserves IDs','820×558 editor and settings','cooldown validation and save','connection test and cancellation','group attempt metrics','failed save preserves draft','target drag priority','group drag, disable and delete','overview grouped filter','Commit selection saves stable group ID','cached page reactivation','delete'], boundary:'real React UI with synthetic fetch responses; no real model or Cursor client' };
+  return { passed:true, cases:['create and ordered selection','nested menu Tab/Escape retains draft','rename preserves IDs','820×558 editor and settings','cooldown validation and save','connection test and cancellation','group attempt metrics','failed save preserves draft','target drag priority','group drag, disable and delete','overview grouped filter','single-select Tab/Shift+Tab leaves menu','Commit selection saves stable group ID','cached page reactivation','delete'], boundary:'real React UI with synthetic fetch responses; no real model or Cursor client' };
 }

@@ -4,7 +4,7 @@
 
 **2026-12-03 PR #510：**按当前 API 2 独立接入 GitHub Copilot 内置插件，包含设备码授权、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 Copilot 上下文溢出标识。24 项 Deno、内置插件无源码加载和 18 项压缩回归通过，已由本 fork [PR #105](https://github.com/haohaomin/cursor-byok/pull/105) 合入并随 v1.2.44 发布，20 项资产、7 份签名和三个更新清单已核验。真实账号、Cursor UI、付费模型和安装包交互仍待验收。[记录](history/pull-requests/2026-12-03-pr510-copilot.md)。
 
-**2026-12-03 PR #496 本地验证完成：**已独立实现模型组存储、输出前故障切换、Run 独占绑定、预算/实际来源用量、管理 UI 和调用统计。完整工作区 893 通过、插件生命周期 104 通过、浏览器 14 组通过；Clippy、前端检查和桌面构建通过，跨平台 CI 待完成，尚未合入发布，v1.2.44 不包含此功能。[审查与实现进度](history/pull-requests/2026-12-03-pr496-alias-audit.md)。
+**2026-12-03 PR #496 本地验证完成：**已独立实现模型组存储、输出前故障切换、Run 独占绑定、预算/实际来源用量、管理 UI 和调用统计。完整工作区 893 通过、插件生命周期 104 通过、浏览器 15 组通过；Clippy、前端检查和桌面构建通过，[PR #106](https://github.com/haohaomin/cursor-byok/pull/106) 首次 CI 已通过，两项审查反馈已复现修正，最新提交待 CI，尚未合入发布，v1.2.44 不包含此功能。[审查与实现进度](history/pull-requests/2026-12-03-pr496-alias-audit.md)。
 
 **2026-12-03 PR #491：**本机 Agent 管理接口已按当前架构独立实现，默认关闭，只在回环监听开放；可选 Bearer/X-Api-Key，保存后不回显密钥，保留原生插件安装审批。9 项新增回归包含在 858 项工作区通过结果中，前端和合成浏览器检查通过，已由 [PR #104](https://github.com/haohaomin/cursor-byok/pull/104) 合入，完整分支和主线 CI 通过；v1.2.43 已发布并完成资产/签名/清单核验。[实现与验证](history/pull-requests/2026-12-03-pr491-app-api.md)。
 

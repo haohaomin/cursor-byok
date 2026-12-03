@@ -89,7 +89,7 @@
     "Current branch is not merged or released; v1.2.44 does not include model groups",
     "Unknown plugin context capacities cannot be inferred; actual supplier behavior still needs acceptance"
   ],
-  "next": "Commit/push, create fork PR, validate exact-head cross-platform CI before authorized merge and automatic release",
+  "next": "Commit and push review fixes to fork PR #106; validate final-head cross-platform CI before authorized merge and automatic release",
   "implementation": {
     "branch": "codex/model-alias-groups",
     "base": "5d69a46a7aff0ead5fd9eafafd99332878478cec",
@@ -99,9 +99,9 @@
     "merged": false,
     "released": false,
     "engine_binding_test_passed": 1,
-    "targeted_tests_passed": 21,
+    "targeted_tests_passed": 24,
     "full_lifecycle_tests_passed": 3,
-    "browser_cases_passed": 14,
+    "browser_cases_passed": 15,
     "frontend_store_tests_passed": 24,
     "builtin_plugin_tests": {
       "grok": 23,
@@ -227,6 +227,38 @@
       "desktop-final.log": {
         "path": ".task/pr496-alias-audit/desktop-final.log",
         "sha256": "d42e68ae253bf9b1f0972983ad67aa9dea45bd94ea71da33a21cfdf1f46c6d72"
+      },
+      "review-a2759a4.json": {
+        "path": ".task/pr496-alias-audit/review-a2759a4.json",
+        "sha256": "6de7cd504ec18cf464c5e12f0c03034151f3ea0636c40247c26c44694b4f50e9"
+      },
+      "concurrent-cooldown-baseline.log": {
+        "path": ".task/pr496-alias-audit/concurrent-cooldown-baseline.log",
+        "sha256": "4f13be097b091c8005077e17406256628ca445850a387a3b8dea4b49ea2369ea"
+      },
+      "single-select-tab-baseline.log": {
+        "path": ".task/pr496-alias-audit/single-select-tab-baseline.log",
+        "sha256": "bd509e77f3163e4d87e8dab89ec5ab843e8231263f6d57a3962b9515c2b4d33c"
+      },
+      "review-routing-final.log": {
+        "path": ".task/pr496-alias-audit/review-routing-final.log",
+        "sha256": "e08f5d2890a21114604c66222ecc4291f4162ff9bfd0b4cbabc4f633faf4dded"
+      },
+      "browser-review-final.log": {
+        "path": ".task/pr496-alias-audit/browser-review-final.log",
+        "sha256": "3096cd5cb5ca65cf53625004cdaa017de01c11101480a04fdb36e2c90678c0ed"
+      },
+      "clippy-review-final.log": {
+        "path": ".task/pr496-alias-audit/clippy-review-final.log",
+        "sha256": "28160219f66d9c920be0f4be1f7dc5fdcb403f3655aba78eb6a3cf0acedf6434"
+      },
+      "frontend-review-final.log": {
+        "path": ".task/pr496-alias-audit/frontend-review-final.log",
+        "sha256": "6bcfae9f6f101a5a77df44859d20f5b58e8d46a77e4c01e8b3b62ad2e0115bc7"
+      },
+      "desktop-review-final.log": {
+        "path": ".task/pr496-alias-audit/desktop-review-final.log",
+        "sha256": "331177a9fe3056a1ae0520965e08eec2ac6fdf61b44f2cd3e1ff85c1fc9267a7"
       }
     },
     "entrypoint_tests_passed": 2,
@@ -237,9 +269,36 @@
       "suites": 55,
       "passed": 893,
       "failed": 0,
-      "ignored": 43
+      "ignored": 43,
+      "verified_commit": "a2759a470878b04fefc968b36d532b21dd4af695"
     },
     "desktop_debug_no_bundle": "passed",
-    "fmt": "passed"
+    "fmt": "passed",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/106",
+    "review_followup": {
+      "status": "local_validation_passed_pending_final_head_ci",
+      "findings": [
+        {
+          "url": "https://github.com/haohaomin/cursor-byok/pull/106#discussion_r4784148150",
+          "fix": "Only completed source attempts supersede older health observations; cancelled concurrent attempts cannot hide an observed 429.",
+          "baseline": "real ProviderRouter/HTTP calls primary,primary,backup,primary",
+          "fixed": "primary,primary,backup,backup"
+        },
+        {
+          "url": "https://github.com/haohaomin/cursor-byok/pull/106#discussion_r4784148161",
+          "fix": "Single-select Tab closes the portal and follows native adjacent-control focus; multiple-select modal focus remains contained.",
+          "baseline": "single-select Tab trapped focus in the menu",
+          "fixed": "Tab reaches next control and Shift+Tab reaches previous control"
+        }
+      ],
+      "desktop_debug_no_bundle": "passed"
+    },
+    "initial_ci": {
+      "commit": "a2759a470878b04fefc968b36d532b21dd4af695",
+      "pull_request_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097465828",
+      "pull_request_conclusion": "success",
+      "push_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097406556",
+      "push_note": "Linux, Windows and frontend passed; macOS cancelled after 15 minutes without acquiring a runner or executing steps. PR run passed all four jobs."
+    }
   }
 }

@@ -180,6 +180,9 @@ export function ModelSelect(props: ModelSelectProps) {
       onKeyDown={(event) => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
         if (event.key === "Tab") {
+          // Return to the trigger synchronously so the browser's normal Tab
+          // order (and an enclosing dialog's trap) reaches the adjacent control.
+          if (mode === "single") { close(); return; }
           // A portaled menu owns focus while open, including its bulk actions.
           // The parent dialog's DOM-based focus trap cannot see this subtree.
           const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), [tabindex="0"]')]

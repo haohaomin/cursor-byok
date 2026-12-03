@@ -30,6 +30,7 @@ use crate::{
 #[derive(Clone, Debug)]
 enum Reply {
     Status(u16),
+    DelayedStatus(u16, Arc<tokio::sync::Notify>),
     Text(&'static str),
     Partial(&'static str),
     Stall,
@@ -49,7 +50,15 @@ async fn respond(State(upstream): State<Upstream>, Json(body): Json<Value>) -> R
         .unwrap()
         .pop_front()
         .expect("unexpected extra HTTP attempt");
+    let reply = match reply {
+        Reply::DelayedStatus(status, gate) => {
+            gate.notified().await;
+            Reply::Status(status)
+        }
+        reply => reply,
+    };
     match reply {
+        Reply::DelayedStatus(..) => unreachable!(),
         Reply::Stall => Response::builder()
             .header("content-type", "text/event-stream")
             .body(axum::body::Body::from_stream(
@@ -538,6 +547,70 @@ async fn cancellation_during_first_response_does_not_switch_or_cool_source() {
         .await;
     assert_eq!(text(&next), "PRIMARY");
     assert_eq!(fixture.called_models(), ["primary", "primary"]);
+}
+
+#[tokio::test]
+async fn newer_cancelled_attempt_does_not_hide_an_older_rate_limit() {
+    let release = Arc::new(tokio::sync::Notify::new());
+    let fixture = Fixture::new(vec![
+        Reply::DelayedStatus(429, release.clone()),
+        Reply::Stall,
+        Reply::Text("OLDER_BACKUP"),
+        Reply::Text("NEXT_BACKUP"),
+    ])
+    .await;
+    let older = tokio::spawn(
+        fixture
+            .router
+            .stream(
+                fixture.invocation(Arc::default(), 0),
+                CancellationToken::new(),
+            )
+            .collect::<Vec<_>>(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while fixture.called_models().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let cancellation = CancellationToken::new();
+    let newer = tokio::spawn(
+        fixture
+            .router
+            .stream(fixture.invocation(Arc::default(), 1), cancellation.clone())
+            .collect::<Vec<_>>(),
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while fixture.called_models().len() < 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    release.notify_one();
+    let events = older.await.unwrap();
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert_eq!(text(&events), "OLDER_BACKUP");
+    cancellation.cancel();
+    assert!(matches!(
+        newer.await.unwrap().last(),
+        Some(Err(Error::Cancelled))
+    ));
+    let next = fixture
+        .router
+        .stream(
+            fixture.invocation(Arc::default(), 2),
+            CancellationToken::new(),
+        )
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(text(&next), "NEXT_BACKUP");
+    assert_eq!(
+        fixture.called_models(),
+        ["primary", "primary", "backup", "backup"]
+    );
 }
 
 #[tokio::test]

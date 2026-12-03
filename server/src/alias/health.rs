@@ -16,6 +16,7 @@ pub(crate) struct AliasHealth(Mutex<HashMap<String, Entry>>);
 #[derive(Default)]
 struct Entry {
     generation: u64,
+    completed_generation: u64,
     until: Option<Instant>,
 }
 
@@ -45,10 +46,13 @@ impl AliasHealth {
         let mut entries = self.0.lock();
         let Some(entry) = entries
             .get_mut(source)
-            .filter(|entry| entry.generation == generation)
+            .filter(|entry| generation > entry.completed_generation)
         else {
             return;
         };
+        // Only a completed result supersedes earlier observations. Starting
+        // an attempt that is later cancelled must not erase an observed 429.
+        entry.completed_generation = generation;
         let seconds = error.and_then(|error| match failover_kind(error)? {
             FailureKind::Authorization => Some(settings.authorization_seconds),
             FailureKind::RateLimit => Some(match error {
