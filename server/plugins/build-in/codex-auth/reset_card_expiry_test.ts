@@ -1,4 +1,4 @@
-import { deepStrictEqual as equal, rejects } from "node:assert/strict";
+import { deepStrictEqual as equal, ok as assert, rejects } from "node:assert/strict";
 import type { JsonValue, NetworkResponse, PluginContext } from "cursor-byok:plugin";
 import type { ResourceSnapshot } from "cursor-byok:resource";
 import { consumeResetCardAction, presentAccount, refreshAccount } from "./resources.ts";
@@ -199,6 +199,7 @@ Deno.test("successful consumption saves refreshed expiry with only one post-cons
       });
     }),
   );
+  assert("title" in result, "expected a completed reset-card action");
   equal(metrics(result.patch!.privateData!).find((metric) => metric.id === "reset-credits"), {
     id: "reset-credits",
     label: { "en-US": "Reset cards", "zh-CN": "重置卡" },

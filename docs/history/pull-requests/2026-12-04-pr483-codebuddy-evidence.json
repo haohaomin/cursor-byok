@@ -48,6 +48,15 @@
     "oauth_http_regression": {
       "baseline_failed": 1,
       "fixed": "HTTP 401/403/500/503 cannot override failure with pending code 11217"
+    },
+    "all_builtin_deno": {
+      "passed": 180,
+      "failed": 0,
+      "codebuddy": 33,
+      "grok": 23,
+      "codex": 47,
+      "antigravity": 53,
+      "copilot": 24
     }
   },
   "real_acceptance": {
@@ -113,6 +122,30 @@
     "oauth-http-baseline.log": {
       "path": ".task/pr483-api2/oauth-http-baseline.log",
       "sha256": "d9714c468a18b5b974d8bdd9c84b9b6621dd2f27f34e49aad8fcd00e04355bb8"
+    },
+    "grok-auth-full-deno.log": {
+      "path": ".task/pr483-api2/grok-auth-full-deno.log",
+      "sha256": "284b90e95699aa64e1ed4839b24ab4801defe1fa4564d0cb35eab1e06904226d"
+    },
+    "copilot-auth-full-deno.log": {
+      "path": ".task/pr483-api2/copilot-auth-full-deno.log",
+      "sha256": "267a231d0d0549633183c045b4ab4e2663588104ccb6cda7b4d2c88c44ed1224"
+    },
+    "antigravity-auth-full-deno.log": {
+      "path": ".task/pr483-api2/antigravity-auth-full-deno.log",
+      "sha256": "9f50e994f795cebe0766719860c618da81c14ca5c12901a03d6219929e30f299"
+    },
+    "codebuddy-cn-auth-full-deno.log": {
+      "path": ".task/pr483-api2/codebuddy-cn-auth-full-deno.log",
+      "sha256": "4e62c15761aeb2834eb8b8d77a2444987ccbe28e024079a43803a0e19393f774"
+    },
+    "codex-auth-full-deno.log": {
+      "path": ".task/pr483-api2/codex-auth-full-deno.log",
+      "sha256": "b58a4b7aa535c0361cf27f7c0ca034d3cc850bd460789b324d9358497da48e36"
+    },
+    "ci-47208662406-failure.log": {
+      "path": ".task/pr483-api2/ci-47208662406-failure.log",
+      "sha256": "6ee41ff9e5f5c825bd63e07564ea0066eb097adf199ce2fe19289c81b2136532"
     }
   },
   "screenshots": {
@@ -128,5 +161,15 @@
       "path": "apps/desktop/output/playwright/codebuddy-automation-zh.png",
       "sha256": "48c83e711e387c02ff89e93bb7d64e3d26ca64ac76ff19412a56fe83d8df1d9f"
     }
-  }
+  },
+  "cloud_attempts": [
+    {
+      "branch_ci": 47208653383,
+      "pr_ci": 47208662406,
+      "head": "a91b22c7f5bd7aa5b426ba8e256979d7f39c2d4f",
+      "conclusion": "failure",
+      "reason": "Codex reset-card test files did not narrow the new ResourceActionOutcome before accessing success fields (5 TS2339 errors). Rust workspace and CodeBuddy checks passed.",
+      "fix": "Assert completed outcome in three existing success cases; rerun all five builtin plugin suites with type checks."
+    }
+  ]
 }
