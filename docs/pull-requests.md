@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-03 上游 PR #510：GitHub Copilot 内置插件
+
+固定 head `2d882ea88e8e` 已按当前 API 2 独立移植 Copilot 设备码 OAuth、模型发现、Responses/Chat 路由、token 续期、重试和额度冷却；补充 `model_max_prompt_tokens_exceeded` 到现有自动压缩识别。原补丁不直接应用，旧压缩上下文已由当前主线覆盖。24 项 Deno、内置插件发布式加载和 18 项压缩回归通过；真实 GitHub/Copilot 账号、Cursor UI、付费模型和安装包尚未验收，尚未发布版本。[实现与证据](history/pull-requests/2026-12-03-pr510-copilot.md) · [结构化证据](history/pull-requests/2026-12-03-pr510-copilot-evidence.json)。
+
 ## 2026-12-03 上游 PR #491：本机 Agent 管理接口
 
 固定 head `c6373fcc30a6` 不原样采用；按当前路由和持久化架构独立实现默认关闭的应用 API，保留回环限制、密钥验证和原生插件安装审批。9 项新增回归、858 项工作区回归及合成浏览器检查通过；已由本 fork [PR #104](https://github.com/haohaomin/cursor-byok/pull/104) 合入，完整分支和主线 CI 通过；v1.2.43 已发布并完成资产/签名/清单核验。[实现与边界](history/pull-requests/2026-12-03-pr491-app-api.md) · [使用说明](app-api.md)。
