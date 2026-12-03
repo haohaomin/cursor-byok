@@ -24,6 +24,89 @@ impl Provider for NoProvider {
     }
 }
 
+#[tokio::test]
+async fn model_groups_round_trip_through_management_routes_and_keep_api_authorization() {
+    let fixture = fixture().await;
+    let prefix = "/__byok-api__/api/aliases";
+    let input = json!({
+        "display_name":"工作模型", "enabled":true, "targets":[
+            {"source":{"type":"plugin","model_id":"plugin:fixture/provider/a"}, "enabled":true},
+            {"source":{"type":"plugin","model_id":"plugin:fixture/provider/b"}, "enabled":false}
+        ]
+    });
+    let (status, created) = send(&fixture.router, "POST", prefix, HeaderMap::new(), input).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["display_name"], "工作模型");
+    assert_eq!(created["sticky"], true);
+    let path = format!("{prefix}/{}", created["id"].as_str().unwrap());
+    let (_, listed) = send(&fixture.router, "GET", prefix, HeaderMap::new(), json!({})).await;
+    assert_eq!(listed, json!([created]));
+    let mut edited = json!({
+        "display_name":"Renamed", "enabled":false, "targets":created["targets"],
+        "sticky":false, "return_mode":"immediate"
+    });
+    edited["targets"].as_array_mut().unwrap().reverse();
+    let (status, updated) = send(&fixture.router, "PUT", &path, HeaderMap::new(), edited).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["id"], created["id"]);
+    assert_eq!(updated["targets"][0]["id"], created["targets"][1]["id"]);
+    let (status, _) = send(
+        &fixture.router,
+        "PUT",
+        &format!("{prefix}/order"),
+        HeaderMap::new(),
+        json!({"ids":[]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(
+        &fixture.router,
+        "GET",
+        "/byok/app/v1/aliases",
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, settings) = send(
+        &fixture.router,
+        "GET",
+        &format!("{prefix}/settings"),
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(settings["authorization_seconds"], 600);
+    let (status, _) = send(
+        &fixture.router,
+        "PUT",
+        &format!("{prefix}/settings"),
+        HeaderMap::new(),
+        json!({"first_token_timeout_seconds":0}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = send(
+        &fixture.router,
+        "DELETE",
+        &path,
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = send(
+        &fixture.router,
+        "DELETE",
+        &path,
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 struct Fixture {
     router: Router,
     store: Store,

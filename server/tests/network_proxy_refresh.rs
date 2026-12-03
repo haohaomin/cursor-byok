@@ -121,9 +121,9 @@ async fn clients(network: &NetworkClients) -> Vec<reqwest::Client> {
     vec![
         network.default_client().await.unwrap(),
         network.cursor_client().await.unwrap(),
-        network.plugin_client().await.unwrap(),
+        network.plugin_client(None).await.unwrap(),
         network
-            .provider_client(Duration::from_secs(3))
+            .provider_client(Duration::from_secs(3), None)
             .await
             .unwrap(),
     ]
@@ -177,7 +177,7 @@ fn system_proxy_changes_refresh_all_client_roles() {
             let mut streams = Vec::new();
             for client in [
                 network.default_client().await.unwrap(),
-                network.plugin_client().await.unwrap(),
+                network.plugin_client(None).await.unwrap(),
             ] {
                 let mut stream = client
                     .get(format!("{}/stream", direct.url))
@@ -243,7 +243,7 @@ fn system_proxy_changes_refresh_all_client_roles() {
             );
             assert_eq!(
                 network
-                    .plugin_client()
+                    .plugin_client(None)
                     .await
                     .unwrap()
                     .get(&redirect)
@@ -266,7 +266,7 @@ fn system_proxy_changes_refresh_all_client_roles() {
                 200
             );
             let error = network
-                .provider_client(Duration::from_millis(50))
+                .provider_client(Duration::from_millis(50), None)
                 .await
                 .unwrap()
                 .get(format!("{}/slow", direct.url))

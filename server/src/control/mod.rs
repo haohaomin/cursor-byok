@@ -1,4 +1,5 @@
 //! Exposes the local control API.
+mod aliases;
 mod app_api;
 mod calls;
 mod harness;
@@ -136,6 +137,17 @@ pub fn api_router(service: ControlService) -> Router {
 fn management_routes(service: ControlService) -> Router {
     Router::new()
         .route("/models", get(models::list).post(models::create))
+        .route("/aliases", get(aliases::list).post(aliases::create))
+        .route("/aliases/metrics", get(aliases::metrics))
+        .route("/aliases/order", put(aliases::reorder))
+        .route(
+            "/aliases/settings",
+            get(aliases::settings).put(aliases::save_settings),
+        )
+        .route(
+            "/aliases/{id}",
+            put(aliases::update).delete(aliases::remove),
+        )
         .route(
             "/models/backup/import",
             post(models::import_backup).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),

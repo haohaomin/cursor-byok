@@ -22,8 +22,9 @@ impl Provider for NormalizedProvider {
         &'a self,
         model: crate::model::ModelSpec,
         conversation_id: &'a str,
+        run: &'a crate::model::ModelRunState,
     ) -> futures_util::future::BoxFuture<'a, crate::Result<crate::model::ModelSpec>> {
-        self.inner.resolve_model(model, conversation_id)
+        self.inner.resolve_model(model, conversation_id, run)
     }
 
     fn stream(

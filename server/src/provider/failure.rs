@@ -1,0 +1,101 @@
+//! Structured upstream failures; response text is never routing policy.
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    Authorization,
+    RateLimit,
+    Transient,
+    Request,
+    Exhausted,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct ProviderFailure {
+    pub kind: FailureKind,
+    pub message: String,
+    pub retry_after_seconds: Option<u64>,
+}
+
+impl ProviderFailure {
+    pub fn account(message: impl Into<String>) -> Self {
+        Self {
+            kind: FailureKind::Authorization,
+            message: message.into(),
+            retry_after_seconds: None,
+        }
+    }
+
+    pub fn http(status: u16, message: String, retry_after_seconds: Option<u64>) -> Self {
+        let kind = match status {
+            401 | 403 => FailureKind::Authorization,
+            429 => FailureKind::RateLimit,
+            408 | 425 | 500..=599 => FailureKind::Transient,
+            _ => FailureKind::Request,
+        };
+        Self {
+            kind,
+            message,
+            retry_after_seconds,
+        }
+    }
+
+    pub fn transient(message: impl Into<String>) -> Self {
+        Self {
+            kind: FailureKind::Transient,
+            message: message.into(),
+            retry_after_seconds: None,
+        }
+    }
+}
+
+/// Retry-After accepts either delta seconds or an HTTP date. Invalid values do
+/// not influence routing; cooldown policy applies its own upper/lower bounds.
+pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse() {
+        return Some(seconds);
+    }
+    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    let now: chrono::DateTime<chrono::Utc> = now.into();
+    Some(date.signed_duration_since(now).num_seconds().max(0) as u64)
+}
+
+pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
+    match error {
+        crate::Error::Upstream(failure)
+            if !matches!(failure.kind, FailureKind::Request | FailureKind::Exhausted) =>
+        {
+            Some(failure.kind)
+        }
+        crate::Error::ProviderAccount(failure) => Some(failure.kind),
+        crate::Error::Http(error)
+            if error.is_timeout() || error.is_connect() || error.is_body() =>
+        {
+            Some(FailureKind::Transient)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retry_after_preserves_delta_and_http_date_without_parsing_error_text() {
+        let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_445_412_420);
+        assert_eq!(retry_after_seconds("120", now), Some(120));
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", now),
+            Some(60)
+        );
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:26:00 GMT", now),
+            Some(0)
+        );
+        assert_eq!(retry_after_seconds("try again in 503 seconds", now), None);
+    }
+}

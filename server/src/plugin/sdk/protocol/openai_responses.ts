@@ -6,7 +6,7 @@ export const REPLAY_KIND = "openai_responses";
 
 /** 上游返回非 2xx 时抛出,携带完整响应体供调用方分类。 */
 export class HttpError extends Error {
-  constructor(readonly status: number, readonly body: string) {
+  constructor(readonly status: number, readonly body: string, readonly retryAfter?: string) {
     super(`HTTP ${status}: ${body}`);
   }
 }
@@ -243,7 +243,8 @@ export async function streamOpenAiResponses(
     body: JSON.stringify(buildResponsesBody(call)),
   });
   if (response.status < 200 || response.status >= 300) {
-    throw new HttpError(response.status, await readBody(response.lines));
+    const body = await readBody(response.lines).catch((error: unknown) => `could not read upstream error body: ${String(error)}`);
+    throw new HttpError(response.status, body, response.headers["retry-after"]);
   }
 
   let textOpen = false;

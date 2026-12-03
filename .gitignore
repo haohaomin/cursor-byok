@@ -16,6 +16,8 @@ node_modules
 *.tsbuildinfo
 cursor-server.tar
 /target/
+/.playwright-cli/
+/output/playwright/
 /server/target/
 /apps/desktop/src-tauri/gen/
 /.tauri/

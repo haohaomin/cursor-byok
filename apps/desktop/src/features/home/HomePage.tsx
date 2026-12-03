@@ -55,7 +55,7 @@ function presetRange(preset: Exclude<OverviewRangePreset, "custom">, now = new D
 }
 
 export function HomePage() {
-  const { overview, busy, models, plugins, pricing, modelPricing } = useAppStore();
+  const { overview, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
   const { locale } = useI18n();
   const [usageMetric, setUsageMetric] = useState<UsageMetric | null>(null);
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
@@ -151,6 +151,7 @@ export function HomePage() {
   };
   const iconFor = (type: string) => type === "anthropic" ? claudeIcon : openAiIcon;
   const modelOptions = [
+    ...aliases.map((alias) => ({ value: alias.id, label: alias.display_name, group: t("模型组") })),
     ...models.map((model) => ({
       value: model.model_hash,
       label: model.display_name,

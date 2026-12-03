@@ -1,4 +1,6 @@
 //! Routes model requests to built-in configurations or stable plugin model IDs.
+mod aliases;
+use aliases::resolve_alias_model;
 use std::{sync::Arc, time::Duration};
 
 use async_stream::try_stream;
@@ -6,6 +8,7 @@ use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    alias::ALIAS_ID_PREFIX,
     config::{ProviderConfig, ProviderKind},
     model::{
         estimate_context_tokens, strip_images, ModelInvocation, ModelLatency, NewLlmCall,
@@ -21,12 +24,14 @@ use super::{
     OpenAiChatProvider, OpenAiResponsesProvider, Provider, ProviderStream,
 };
 
+#[derive(Clone)]
 pub struct ProviderRouter {
     store: Store,
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
     request_timeout: Duration,
     stream_idle_timeout: Duration,
+    alias_health: Arc<crate::alias::AliasHealth>,
 }
 
 impl ProviderRouter {
@@ -43,6 +48,7 @@ impl ProviderRouter {
             clients,
             request_timeout,
             stream_idle_timeout,
+            alias_health: Arc::default(),
         }
     }
 }
@@ -52,13 +58,24 @@ impl Provider for ProviderRouter {
         &'a self,
         model: crate::model::ModelSpec,
         conversation_id: &'a str,
+        run: &'a crate::model::ModelRunState,
     ) -> futures_util::future::BoxFuture<'a, Result<crate::model::ModelSpec>> {
-        Box::pin(resolve_model(
-            &self.store,
-            &self.plugins,
-            model,
-            conversation_id,
-        ))
+        if model.model_id.starts_with(ALIAS_ID_PREFIX) {
+            Box::pin(resolve_alias_model(
+                &self.store,
+                &self.plugins,
+                model,
+                conversation_id,
+                run,
+            ))
+        } else {
+            Box::pin(resolve_model(
+                &self.store,
+                &self.plugins,
+                model,
+                conversation_id,
+            ))
+        }
     }
 
     fn stream(
@@ -66,6 +83,14 @@ impl Provider for ProviderRouter {
         mut invocation: ModelInvocation,
         cancellation: CancellationToken,
     ) -> ProviderStream {
+        if invocation
+            .request
+            .model
+            .model_id
+            .starts_with(ALIAS_ID_PREFIX)
+        {
+            return self.stream_alias(invocation, cancellation);
+        }
         let store = self.store.clone();
         let plugins = self.plugins.clone();
         let clients = self.clients.clone();
@@ -73,7 +98,13 @@ impl Provider for ProviderRouter {
         let stream_idle_timeout = self.stream_idle_timeout;
         Box::pin(try_stream! {
             invocation.request.model = resolve_model(&store, &plugins, invocation.request.model, &invocation.conversation_id).await?;
+            if invocation.request.model.strip_images {
+                strip_images(&mut invocation.request.history);
+            }
             let selected = invocation.request.model.model_id.clone();
+            if invocation.require_explicit_completion && selected.starts_with(ADAPTER_ID_PREFIX) {
+                Err(Error::Config("plugin models do not expose strict completion provenance for approval calls".into()))?;
+            }
             // 两条分支只负责装配 Recorder 与 Provider 流;
             // 事件消费(空闲超时看门狗、记录、错误规范化)对两者完全一致。
             let (recorder, _cancel_on_drop, mut stream): (CallRecorder, CancelOnDrop, ProviderStream) =
@@ -95,9 +126,6 @@ impl Provider for ProviderRouter {
                     let model = store.model(&selected).await?.ok_or_else(|| Error::Provider(format!("unknown model: {selected}")))?;
                     let provider_type = model.provider_type();
                     let request_url = model.request_url()?;
-                    if routed.request.model.strip_images {
-                        strip_images(&mut routed.request.history);
-                    }
                     routed.request.model.model_id = model.model_id.clone();
                     let recorder = start_recorder(&store, &invocation, &model.model_hash, &model.display_name, provider_type, &request_url, &model.model_id).await?;
                     let guard = recorder.cancel_on_drop();
@@ -117,7 +145,7 @@ impl Provider for ProviderRouter {
                         request_timeout,
                         allowed_body_fields: None,
                     };
-                    let client = clients.provider_client(request_timeout).await?;
+                    let client = clients.provider_client(request_timeout, invocation.call_state.connect_timeout).await?;
                     let provider = build_observed(&config, recorder.clone(), client)?;
                     (recorder, guard, provider.stream(routed, cancellation.clone()))
                 };
@@ -270,9 +298,10 @@ async fn start_recorder(
     request_url: &str,
     model_id: &str,
 ) -> Result<CallRecorder> {
-    CallRecorder::start(
+    let recorder = CallRecorder::start(
         store.clone(),
         NewLlmCall {
+            alias: invocation.call_state.alias_attempt.clone(),
             call_id: invocation.call_id.clone(),
             run_id: invocation.run_id.clone(),
             conversation_id: invocation.conversation_id.clone(),
@@ -291,7 +320,8 @@ async fn start_recorder(
             detailed: false,
         },
     )
-    .await
+    .await?;
+    Ok(recorder)
 }
 
 async fn finish_stream(recorder: &CallRecorder, cancellation: &CancellationToken) -> Result<()> {
@@ -342,28 +372,33 @@ async fn next_provider_event(
 }
 
 fn stream_idle_timeout_error(idle_timeout: Duration) -> Error {
-    Error::Provider(format!(
+    super::failure::ProviderFailure::transient(format!(
         "provider stream idle timeout: no events received for {} seconds ({} minutes)",
         idle_timeout.as_secs(),
         idle_timeout.as_secs() / 60
     ))
+    .into()
 }
 
 fn request_timeout_error(request_timeout: Duration) -> Error {
-    Error::Provider(format!(
+    super::failure::ProviderFailure::transient(format!(
         "provider request timed out after {} seconds ({} minutes)",
         request_timeout.as_secs(),
         request_timeout.as_secs() / 60
     ))
+    .into()
 }
 
 fn normalize_provider_stream_error(error: Error, request_timeout: Duration) -> Error {
     match error {
         Error::Http(source) if source.is_timeout() => request_timeout_error(request_timeout),
-        Error::Http(source) if source.is_body() => Error::Provider(format!(
-            "provider stream transport failed while reading the response body: {}",
-            root_error_message(&source)
-        )),
+        Error::Http(source) if source.is_body() => {
+            super::failure::ProviderFailure::transient(format!(
+                "provider stream transport failed while reading the response body: {}",
+                root_error_message(&source)
+            ))
+            .into()
+        }
         error => error,
     }
 }
@@ -691,19 +726,19 @@ mod tests {
 
     #[test]
     fn timeout_errors_state_the_boundary_and_duration() {
-        let Error::Provider(idle) = stream_idle_timeout_error(Duration::from_secs(30 * 60)) else {
+        let Error::Upstream(idle) = stream_idle_timeout_error(Duration::from_secs(30 * 60)) else {
             panic!("idle timeout must be a provider error");
         };
         assert_eq!(
-            idle,
+            idle.message,
             "provider stream idle timeout: no events received for 1800 seconds (30 minutes)"
         );
 
-        let Error::Provider(request) = request_timeout_error(Duration::from_secs(60 * 60)) else {
+        let Error::Upstream(request) = request_timeout_error(Duration::from_secs(60 * 60)) else {
             panic!("request timeout must be a provider error");
         };
         assert_eq!(
-            request,
+            request.message,
             "provider request timed out after 3600 seconds (60 minutes)"
         );
     }

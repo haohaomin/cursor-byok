@@ -63,6 +63,7 @@ async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary
         .resolve_model(
             ModelSpec::new("plugin:dev.budget/fake/model"),
             "conversation",
+            &Default::default(),
         )
         .await
         .unwrap();
@@ -72,7 +73,10 @@ async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary
     for cap in [60_000, 512] {
         let mut request = model.clone();
         request.max_output_tokens = Some(cap);
-        let resolved = router.resolve_model(request, "conversation").await.unwrap();
+        let resolved = router
+            .resolve_model(request, "conversation", &Default::default())
+            .await
+            .unwrap();
         let wire = wire::llm_request(&ModelInvocation {
             require_explicit_completion: false,
             call_state: Default::default(),

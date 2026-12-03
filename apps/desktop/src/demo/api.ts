@@ -1,3 +1,4 @@
+import { aliasResponse } from "./aliases";
 import type {
   AppApiSettings,
   AppApiSettingsInput,
@@ -42,6 +43,7 @@ const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
   const model = models[index % models.length];
   const failed = index === 7 || index === 19;
   return {
+    alias: null,
     call_kind: "provider_llm",
     route: "local_byok",
     call_id: `mock-call-${String(index + 1).padStart(3, "0")}`,
@@ -129,6 +131,8 @@ export function installDemoApi() {
     const path = url.pathname.slice(API_ROOT.length) || "/";
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const body = await readBody(input, init);
+    const alias = aliasResponse(path, method, body);
+    if (alias) return alias;
 
     if (path === "/models" && method === "GET") return json(models);
     if (path === "/models" && method === "POST") return json(models);

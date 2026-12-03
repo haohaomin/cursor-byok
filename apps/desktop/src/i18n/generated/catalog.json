@@ -112,6 +112,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 45,
+          "column": 122
+        },
+        {
           "file": "features/models/CursorModelCards.tsx",
           "line": 171,
           "column": 64
@@ -123,7 +128,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 178,
+          "line": 182,
           "column": 10
         },
         {
@@ -160,7 +165,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 225,
+          "line": 229,
           "column": 23
         }
       ]
@@ -211,7 +216,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
+          "line": 79,
           "column": 54
         }
       ]
@@ -363,6 +368,23 @@
         }
       ]
     },
+    "0b5a2d561a9e4581": {
+      "source": "保留会话成功目标",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 45,
+          "column": 42
+        },
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 45,
+          "column": 78
+        }
+      ]
+    },
     "0bbb2c0ce279d6d5": {
       "source": "尚未同步模型",
       "kind": "text",
@@ -414,12 +436,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 53,
+          "line": 59,
           "column": 72
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 143,
+          "line": 149,
           "column": 51
         }
       ]
@@ -465,7 +487,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 132,
+          "line": 138,
           "column": 15
         }
       ]
@@ -545,6 +567,18 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 237,
           "column": 24
+        }
+      ]
+    },
+    "0f8568797bb9d2a3": {
+      "source": "来源已删除",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 24,
+          "column": 83
         }
       ]
     },
@@ -759,6 +793,18 @@
         }
       ]
     },
+    "16451d6c10b05c11": {
+      "source": "候选尝试序号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 55,
+          "column": 6
+        }
+      ]
+    },
     "168e845a86bc3703": {
       "source": "添加模型",
       "kind": "text",
@@ -867,12 +913,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 175,
+          "line": 179,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 207,
+          "line": 211,
           "column": 16
         }
       ]
@@ -935,6 +981,18 @@
           "file": "shell/WindowControls.tsx",
           "line": 63,
           "column": 14
+        }
+      ]
+    },
+    "1afed6a81a2512d2": {
+      "source": "选择模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 47,
+          "column": 27
         }
       ]
     },
@@ -1031,6 +1089,43 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 74,
           "column": 5
+        }
+      ]
+    },
+    "1cf71c0300f81a35": {
+      "source": "模型组",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 58,
+          "column": 25
+        },
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 51,
+          "column": 6
+        },
+        {
+          "file": "features/calls/CallTable.tsx",
+          "line": 36,
+          "column": 15
+        },
+        {
+          "file": "features/home/HomePage.tsx",
+          "line": 154,
+          "column": 85
+        },
+        {
+          "file": "features/settings/CommitSettingsCard.tsx",
+          "line": 90,
+          "column": 73
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 50,
+          "column": 51
         }
       ]
     },
@@ -1131,7 +1226,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 156,
+          "line": 157,
           "column": 21
         }
       ]
@@ -1150,6 +1245,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 208,
           "column": 50
+        }
+      ]
+    },
+    "204dd4caa17e0ee5": {
+      "source": "按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 38,
+          "column": 9
         }
       ]
     },
@@ -1450,12 +1557,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 167,
+          "line": 171,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 214,
+          "line": 218,
           "column": 21
         },
         {
@@ -1500,7 +1607,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 118,
+          "line": 119,
           "column": 20
         }
       ]
@@ -1569,7 +1676,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 142,
+          "line": 148,
           "column": 15
         }
       ]
@@ -1655,7 +1762,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 117,
+          "line": 118,
           "column": 14
         }
       ]
@@ -1665,6 +1772,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 49,
+          "column": 117
+        },
         {
           "file": "features/models/CursorModelCards.tsx",
           "line": 173,
@@ -1725,6 +1837,23 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 253,
           "column": 45
+        }
+      ]
+    },
+    "301a8e87072cd5e1": {
+      "source": "新一轮优先尝试首选目标",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 46,
+          "column": 42
+        },
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 46,
+          "column": 81
         }
       ]
     },
@@ -1807,6 +1936,18 @@
           "file": "features/settings/CompactionSettingsCard.tsx",
           "line": 46,
           "column": 21
+        }
+      ]
+    },
+    "341d13b44136c85a": {
+      "source": "适用于所有模型组。冷却期间跳过故障来源；正在输出的任务不会更换模型。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 22,
+          "column": 15
         }
       ]
     },
@@ -1940,7 +2081,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 54,
+          "line": 62,
           "column": 32
         }
       ]
@@ -1969,7 +2110,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 63,
+          "line": 71,
           "column": 39
         }
       ]
@@ -1998,7 +2139,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 232,
+          "line": 246,
           "column": 102
         }
       ]
@@ -2099,6 +2240,30 @@
         }
       ]
     },
+    "3d4a67a1deaf675c": {
+      "source": "限流冷却（秒）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 13,
+          "column": 41
+        }
+      ]
+    },
+    "3d96cd3417520dc5": {
+      "source": "新建模型组",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 57,
+          "column": 350
+        }
+      ]
+    },
     "3f6c25aa329163a4": {
       "source": "原接口路径会追加到此服务地址。",
       "kind": "text",
@@ -2184,6 +2349,18 @@
         }
       ]
     },
+    "4262c45dc797bb0c": {
+      "source": "说明",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 43,
+          "column": 25
+        }
+      ]
+    },
     "42655ed8e4108ae2": {
       "source": "输入（非缓存）",
       "kind": "text",
@@ -2232,12 +2409,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 56,
+          "line": 64,
           "column": 39
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 63,
+          "line": 71,
           "column": 68
         }
       ]
@@ -2400,8 +2577,13 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 40,
+          "column": 22
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 164,
+          "line": 168,
           "column": 8
         },
         {
@@ -2475,6 +2657,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 48,
+          "column": 218
+        },
         {
           "file": "features/models/CursorModelCards.tsx",
           "line": 170,
@@ -2569,7 +2756,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 86,
+          "line": 87,
           "column": 67
         }
       ]
@@ -2728,7 +2915,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 106,
+          "line": 107,
           "column": 51
         }
       ]
@@ -2805,7 +2992,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 185,
+          "line": 189,
           "column": 26
         }
       ]
@@ -3005,8 +3192,8 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 120,
-          "column": 34
+          "line": 121,
+          "column": 54
         }
       ]
     },
@@ -3161,6 +3348,18 @@
         }
       ]
     },
+    "6089a6d5f9300843": {
+      "source": "临时故障冷却（秒）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 14,
+          "column": 40
+        }
+      ]
+    },
     "609640f72d422b57": {
       "source": "快捷时间范围",
       "kind": "text",
@@ -3218,7 +3417,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 51,
+          "line": 59,
           "column": 29
         }
       ]
@@ -3314,7 +3513,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 588,
+          "line": 646,
           "column": 43
         }
       ]
@@ -3386,7 +3585,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 137,
+          "line": 143,
           "column": 15
         }
       ]
@@ -3400,6 +3599,21 @@
           "file": "features/settings/useAppApiSettings.ts",
           "line": 31,
           "column": 57
+        }
+      ]
+    },
+    "65be04401852cef0": {
+      "source": "范围：{min}–{max}",
+      "kind": "template",
+      "placeholders": [
+        "min",
+        "max"
+      ],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 26,
+          "column": 17
         }
       ]
     },
@@ -3458,6 +3672,23 @@
         }
       ]
     },
+    "686dfdce9db1eaf0": {
+      "source": "模型组设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 57,
+          "column": 106
+        },
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 20,
+          "column": 29
+        }
+      ]
+    },
     "68ad603fafe4e0d6": {
       "source": "导入旧版配置",
       "kind": "text",
@@ -3477,7 +3708,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 52,
+          "line": 53,
           "column": 47
         }
       ]
@@ -3517,6 +3748,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 48,
+          "column": 230
+        },
+        {
           "file": "features/models/CursorModelCards.tsx",
           "line": 170,
           "column": 98
@@ -3550,6 +3786,23 @@
         }
       ]
     },
+    "6b9df175c46260fa": {
+      "source": "来源不可用",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 24,
+          "column": 102
+        },
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 51,
+          "column": 175
+        }
+      ]
+    },
     "6d1876364ac6457d": {
       "source": "代理方式",
       "kind": "text",
@@ -3569,6 +3822,24 @@
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 69,
           "column": 46
+        }
+      ]
+    },
+    "6d879dc142eb1d99": {
+      "source": "累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成",
+      "kind": "template",
+      "placeholders": [
+        "calls",
+        "attempts",
+        "switches",
+        "succeeded",
+        "failed"
+      ],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 53,
+          "column": 142
         }
       ]
     },
@@ -3648,12 +3919,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 280,
+          "line": 292,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 287,
+          "line": 299,
           "column": 25
         }
       ]
@@ -3667,6 +3938,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 223,
           "column": 16
+        }
+      ]
+    },
+    "74378f78608efef8": {
+      "source": "从上到下依次尝试；拖动或使用箭头调整优先级。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 48,
+          "column": 15
         }
       ]
     },
@@ -3706,6 +3989,28 @@
         }
       ]
     },
+    "7a0b08c92f8f7402": {
+      "source": "启用模型组",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 44,
+          "column": 42
+        },
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 44,
+          "column": 75
+        },
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 44,
+          "column": 22
+        }
+      ]
+    },
     "7a2229f6a6d330a5": {
       "source": "请在桌面应用中打开终端安装 CA",
       "kind": "text",
@@ -3713,7 +4018,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 583,
+          "line": 641,
           "column": 43
         }
       ]
@@ -3806,7 +4111,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 69,
+          "line": 71,
           "column": 21
         }
       ]
@@ -3886,6 +4191,21 @@
         }
       ]
     },
+    "807b325bd6da1d57": {
+      "source": "{name} · 候选 {attempt}",
+      "kind": "template",
+      "placeholders": [
+        "name",
+        "attempt"
+      ],
+      "refs": [
+        {
+          "file": "features/calls/CallTable.tsx",
+          "line": 37,
+          "column": 38
+        }
+      ]
+    },
     "80a57e03f0717f91": {
       "source": "未配置",
       "kind": "text",
@@ -3905,7 +4225,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 516,
+          "line": 566,
           "column": 21
         }
       ]
@@ -4034,6 +4354,18 @@
         }
       ]
     },
+    "84b0b71bc5c62ed9": {
+      "source": "连接超时（秒）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 16,
+          "column": 46
+        }
+      ]
+    },
     "857d282a0213d785": {
       "source": "外部 API",
       "kind": "text",
@@ -4099,12 +4431,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 60,
+          "line": 66,
           "column": 48
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 66,
+          "line": 72,
           "column": 44
         }
       ]
@@ -4118,6 +4450,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 52,
           "column": 17
+        }
+      ]
+    },
+    "88718b4418c5039c": {
+      "source": "首响应超时（秒）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 17,
+          "column": 50
         }
       ]
     },
@@ -4188,7 +4532,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 36,
+          "line": 42,
           "column": 15
         }
       ]
@@ -4229,7 +4573,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 58,
+          "line": 64,
           "column": 15
         }
       ]
@@ -4398,7 +4742,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 106,
+          "line": 107,
           "column": 62
         }
       ]
@@ -4518,8 +4862,8 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 120,
-          "column": 44
+          "line": 121,
+          "column": 64
         }
       ]
     },
@@ -4602,7 +4946,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 123,
+          "line": 124,
           "column": 11
         }
       ]
@@ -4619,6 +4963,18 @@
         }
       ]
     },
+    "9bb63745df8f62cb": {
+      "source": "未选择模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 47,
+          "column": 50
+        }
+      ]
+    },
     "9c41b3a9e12ac994": {
       "source": "思考强度",
       "kind": "text",
@@ -4631,7 +4987,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 47,
+          "line": 53,
           "column": 15
         },
         {
@@ -4643,6 +4999,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 209,
           "column": 58
+        }
+      ]
+    },
+    "9d54a9e5bc74d925": {
+      "source": "模型组名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 42,
+          "column": 56
         }
       ]
     },
@@ -4917,12 +5285,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 169,
+          "line": 173,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 213,
+          "line": 217,
           "column": 22
         },
         {
@@ -5012,7 +5380,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 59,
+          "line": 67,
           "column": 44
         }
       ]
@@ -5043,6 +5411,18 @@
         }
       ]
     },
+    "a55426720def7b3d": {
+      "source": "启用目标",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 52,
+          "column": 26
+        }
+      ]
+    },
     "a5fb6189a8ad011d": {
       "source": "打开教程",
       "kind": "text",
@@ -5050,7 +5430,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 119,
+          "line": 120,
           "column": 21
         }
       ]
@@ -5117,12 +5497,12 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 186,
+          "line": 192,
           "column": 32
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 189,
+          "line": 195,
           "column": 25
         },
         {
@@ -5271,7 +5651,7 @@
         },
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 233,
+          "line": 247,
           "column": 67
         }
       ]
@@ -5307,7 +5687,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 561,
+          "line": 619,
           "column": 43
         }
       ]
@@ -5382,12 +5762,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 129,
+          "line": 130,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 129,
+          "line": 130,
           "column": 125
         }
       ]
@@ -5471,6 +5851,18 @@
           "file": "features/settings/ExternalApiSettingsCard.tsx",
           "line": 57,
           "column": 18
+        }
+      ]
+    },
+    "b22809b8ffb9906f": {
+      "source": "编辑模型组",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 39,
+          "column": 29
         }
       ]
     },
@@ -5575,12 +5967,12 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 53,
+          "line": 59,
           "column": 63
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 143,
+          "line": 149,
           "column": 42
         }
       ]
@@ -5695,7 +6087,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 64,
+          "line": 70,
           "column": 15
         }
       ]
@@ -5724,7 +6116,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 217,
+          "line": 221,
           "column": 14
         },
         {
@@ -5794,12 +6186,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 69,
+          "line": 77,
           "column": 62
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 74,
+          "line": 82,
           "column": 20
         }
       ]
@@ -5947,13 +6339,25 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 58,
+          "line": 66,
           "column": 14
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 58,
+          "line": 66,
           "column": 51
+        }
+      ]
+    },
+    "c475a1ec1aa4586c": {
+      "source": "删除模型组？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 61,
+          "column": 63
         }
       ]
     },
@@ -6089,7 +6493,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 563,
+          "line": 621,
           "column": 86
         }
       ]
@@ -6101,7 +6505,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 41,
+          "line": 47,
           "column": 15
         },
         {
@@ -6188,12 +6592,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 57,
+          "line": 65,
           "column": 14
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 57,
+          "line": 65,
           "column": 51
         }
       ]
@@ -6374,7 +6778,7 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 114,
+          "line": 115,
           "column": 153
         }
       ]
@@ -6525,7 +6929,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 72,
+          "line": 73,
           "column": 54
         }
       ]
@@ -6537,7 +6941,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 149,
+          "line": 153,
           "column": 15
         }
       ]
@@ -6672,6 +7076,18 @@
         }
       ]
     },
+    "de88b435014c141d": {
+      "source": "还没有模型组",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 40,
+          "column": 63
+        }
+      ]
+    },
     "dea7749c4cd77e6d": {
       "source": "总请求 Token 包含提示词和模型输出。",
       "kind": "text",
@@ -6737,7 +7153,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 50,
+          "line": 51,
           "column": 29
         }
       ]
@@ -6749,12 +7165,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 61,
+          "line": 69,
           "column": 33
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 64,
+          "line": 72,
           "column": 32
         }
       ]
@@ -6926,12 +7342,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 189,
+          "line": 193,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 197,
+          "line": 201,
           "column": 24
         }
       ]
@@ -7081,6 +7497,23 @@
         }
       ]
     },
+    "e75e8b4e5c971227": {
+      "source": "下移",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 54,
+          "column": 98
+        },
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 47,
+          "column": 100
+        }
+      ]
+    },
     "e77e3d58b0dcffaa": {
       "source": "耗时",
       "kind": "text",
@@ -7093,7 +7526,7 @@
         },
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 82,
+          "line": 88,
           "column": 15
         }
       ]
@@ -7319,7 +7752,7 @@
       "refs": [
         {
           "file": "features/calls/CallTable.tsx",
-          "line": 183,
+          "line": 189,
           "column": 15
         },
         {
@@ -7427,6 +7860,18 @@
         }
       ]
     },
+    "f0fe6def3aa3165f": {
+      "source": "授权失败冷却（秒）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasSettingsEditor.tsx",
+          "line": 15,
+          "column": 44
+        }
+      ]
+    },
     "f11eabcc7dbc0bfc": {
       "source": "暂无模型级覆盖",
       "kind": "text",
@@ -7436,6 +7881,18 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 257,
           "column": 52
+        }
+      ]
+    },
+    "f1668320157545bc": {
+      "source": "请选择至少一个目标；空组将停用。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 49,
+          "column": 119
         }
       ]
     },
@@ -7588,7 +8045,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 51,
+          "line": 52,
           "column": 46
         }
       ]
@@ -7616,6 +8073,23 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 41,
           "column": 35
+        }
+      ]
+    },
+    "f853a70b120418be": {
+      "source": "上移",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 53,
+          "column": 75
+        },
+        {
+          "file": "features/aliases/AliasesPage.tsx",
+          "line": 46,
+          "column": 77
         }
       ]
     },
@@ -7664,7 +8138,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 168,
+          "line": 169,
           "column": 21
         }
       ]
@@ -7688,7 +8162,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
+          "line": 73,
           "column": 44
         }
       ]
@@ -7910,7 +8384,7 @@
       "refs": [
         {
           "file": "shared/ui/ModelSelect.tsx",
-          "line": 194,
+          "line": 208,
           "column": 49
         }
       ]
@@ -7951,7 +8425,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 215,
+          "line": 216,
           "column": 25
         }
       ]
@@ -7963,7 +8437,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 53,
+          "line": 54,
           "column": 48
         }
       ]
@@ -7992,7 +8466,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 169,
+          "line": 173,
           "column": 24
         },
         {

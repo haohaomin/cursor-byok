@@ -50,8 +50,9 @@ pub(super) async fn classify(
             "Auto-review input exceeds its budget; manual approval is required".into(),
         ));
     }
+    let run = Arc::new(crate::model::ModelRunState::default());
     let mut model = provider
-        .resolve_model(ModelSpec::new(model_id), conversation_id)
+        .resolve_model(ModelSpec::new(model_id), conversation_id, &run)
         .await?;
     model.inherit_model_options = false;
     model.reasoning = Default::default();
@@ -84,7 +85,7 @@ pub(super) async fn classify(
     let call_id = format!("auto-review-{}", uuid::Uuid::new_v4());
     let invocation = ModelInvocation {
         require_explicit_completion: true,
-        call_state: Arc::default(),
+        call_state: Arc::new(crate::model::ModelCallState::auxiliary(run)),
         call_id: call_id.clone(),
         run_id: call_id,
         conversation_id: conversation_id.into(),

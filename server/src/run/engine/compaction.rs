@@ -18,6 +18,7 @@ impl RunEngine {
         messages: &[CanonicalMessage],
         client: &mut RunPort,
         cancellation: &CancellationToken,
+        model_run: &crate::model::ModelRunState,
     ) -> std::result::Result<(crate::model::CheckpointId, Option<Usage>), RunOutcome> {
         let current_ids = prepared
             .initial_messages
@@ -80,7 +81,8 @@ impl RunEngine {
         let mut compaction_usage = None;
         let mut last_call_index = None;
         let mut retry_history = None;
-        let mut call_state = std::sync::Arc::new(crate::model::ModelCallState::default());
+        let summary_run = Arc::new(model_run.auxiliary());
+        let mut call_state = Arc::new(crate::model::ModelCallState::auxiliary(summary_run.clone()));
         let mut batch_retries = 0u32;
         let mut transcript_limit = None;
         let summary_window = model
@@ -219,7 +221,8 @@ impl RunEngine {
                 {
                     summary = cycle.text.trim().to_string();
                     batch_retries = 0;
-                    call_state = Default::default();
+                    call_state =
+                        Arc::new(crate::model::ModelCallState::auxiliary(summary_run.clone()));
                     continue;
                 }
             }

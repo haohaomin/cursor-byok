@@ -62,6 +62,7 @@ pub(super) fn estimated_tokens(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
+    source: Option<&crate::model::ModelSpec>,
 ) -> u64 {
     anchor
         .filter(|anchor| {
@@ -69,6 +70,9 @@ pub(super) fn estimated_tokens(
                 .get(..anchor.message_count)
                 .is_some_and(|prefix| {
                     context_usage_digest(&prepared.prompt, &prepared.model, prefix)
+                        .and_then(|digest| {
+                            crate::model::context_usage_source_digest(digest, source)
+                        })
                         .is_ok_and(|digest| digest == anchor.request_digest)
                 })
         })
@@ -86,9 +90,10 @@ pub(super) fn compaction_estimate(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
+    source: Option<&crate::model::ModelSpec>,
 ) -> Option<u64> {
     let budget = input_budget(prepared)?;
-    let estimated = estimated_tokens(prepared, projected_messages, anchor);
+    let estimated = estimated_tokens(prepared, projected_messages, anchor, source);
     (estimated > budget).then_some(estimated)
 }
 
@@ -98,7 +103,7 @@ pub(super) fn should_compact(
     projected_messages: &[ProjectedMessage],
     anchor: Option<ContextUsageAnchor>,
 ) -> bool {
-    compaction_estimate(prepared, projected_messages, anchor).is_some()
+    compaction_estimate(prepared, projected_messages, anchor, None).is_some()
 }
 
 pub(super) fn validate_compacted(
@@ -316,7 +321,7 @@ mod tests {
         let expected = 103_904 + estimate_projected_messages_tokens(&projected[1..]);
 
         assert_eq!(
-            estimated_tokens(&prepared(200_000), &projected, Some(anchor)),
+            estimated_tokens(&prepared(200_000), &projected, Some(anchor), None),
             expected
         );
         assert!(!should_compact(
@@ -362,7 +367,7 @@ mod tests {
         let prepared = prepared(200_000);
 
         assert_eq!(
-            estimated_tokens(&prepared, &projected, None),
+            estimated_tokens(&prepared, &projected, None, None),
             estimate_context_tokens(&prepared.prompt, &projected)
         );
     }
@@ -432,10 +437,40 @@ mod tests {
                     request_digest: [0; 32],
                     context_input_tokens: 1,
                     message_count: 2,
-                })
+                }),
+                None,
             ),
             expected
         );
+    }
+
+    #[test]
+    fn group_usage_anchor_is_reused_only_for_the_same_serving_model() {
+        let mut request = prepared(200_000);
+        request.model.model_id = "alias:group".into();
+        let history = project_messages(&[CanonicalMessage::text(
+            "user",
+            Role::User,
+            Origin::Runtime,
+            "short input",
+        )])
+        .unwrap();
+        let primary = crate::model::ModelSpec::new("primary");
+        let backup = crate::model::ModelSpec::new("backup");
+        let anchor = ContextUsageAnchor {
+            context_input_tokens: 190_000,
+            message_count: history.len(),
+            request_digest: crate::model::context_usage_source_digest(
+                context_usage_digest(&request.prompt, &request.model, &history).unwrap(),
+                Some(&primary),
+            )
+            .unwrap(),
+        };
+        assert!(compaction_estimate(&request, &history, Some(anchor), Some(&primary)).is_some());
+        assert!(compaction_estimate(&request, &history, Some(anchor), Some(&backup)).is_none());
+        // A new Run has not selected a source. It must not attribute the old
+        // provider's measured usage to whichever candidate will answer next.
+        assert!(compaction_estimate(&request, &history, Some(anchor), None).is_none());
     }
 
     #[test]

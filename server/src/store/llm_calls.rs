@@ -61,6 +61,7 @@ impl Store {
     pub async fn start_llm_call(&self, call: &NewLlmCall) -> Result<()> {
         let _write = self.writes.lock().await;
         let now = now_ms();
+        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             r#"INSERT INTO llm_calls(
                 call_id, run_id, conversation_id, provider_call_index, model_hash,
@@ -87,8 +88,15 @@ impl Store {
         .bind(call.message_count as i64)
         .bind(call.tool_count as i64)
         .bind(call.detailed)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        if let Some(attempt) = &call.alias {
+            sqlx::query("INSERT INTO model_alias_calls(call_id, group_call_id, alias_id, alias_name, target_id, attempt_index) VALUES (?, ?, ?, ?, ?, ?)")
+                .bind(&call.call_id).bind(&attempt.group_call_id).bind(&attempt.alias_id)
+                .bind(&attempt.alias_name).bind(&attempt.target_id).bind(attempt.attempt_index)
+                .execute(&mut *transaction).await?;
+        }
+        transaction.commit().await?;
         Ok(())
     }
 
@@ -391,6 +399,7 @@ mod tests {
         let plugin_model = "plugin:dev.example/codex/gpt-test";
         store
             .start_llm_call(&NewLlmCall {
+                alias: None,
                 call_id: "plugin-call".into(),
                 run_id: "run".into(),
                 conversation_id: "conversation".into(),

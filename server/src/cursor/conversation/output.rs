@@ -1193,7 +1193,9 @@ fn cursor_error(failure: RunFailure) -> Error {
     match failure {
         RunFailure::Protocol(message) => Error::Protocol(message),
         RunFailure::Provider(message) => Error::Provider(message),
-        RunFailure::ProviderAccount(message) => Error::ProviderAccount(message),
+        RunFailure::ProviderAccount(message) => {
+            Error::ProviderAccount(crate::provider::failure::ProviderFailure::account(message))
+        }
         RunFailure::ProviderRefusal(message) => Error::ProviderRefusal(message),
         RunFailure::Store(message) => Error::Store(message),
         RunFailure::Client(message) => Error::Protocol(message),

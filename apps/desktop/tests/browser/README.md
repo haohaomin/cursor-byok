@@ -14,3 +14,15 @@ playwright-cli --session plugin-manager close
 
 成功时结果包含 `passed: true` 和九组场景。测试等待真实的五秒快照周期，总耗时约半分钟。
 测试页面和脚本仅由 Vite 开发服务器访问，不是生产构建入口。
+
+## 模型组管理
+
+在相同的开发服务器上运行：
+
+```sh
+playwright-cli --session model-groups open 'http://127.0.0.1:1426/__byok-api__/tests/browser/aliases.html#/model-groups'
+playwright-cli --session model-groups run-code --filename tests/browser/aliases.check.js
+playwright-cli --session model-groups close
+```
+
+覆盖创建、改名保留身份、嵌套菜单键盘操作、820×558 最小尺寸、冷却设置、连接测试/取消、统计展示、保存失败保留草稿、目标与模型组拖动、启停/删除、概览筛选、Commit 保存稳定模型组 ID 和缓存页面返回，以及单选菜单 Tab/Shift+Tab 离开，共 15 组流程。管理响应通过合成 fetch 返回，连接测试不访问模型；服务端实际路由和记录由 Rust SQLite/localhost HTTP/Deno 回归覆盖。截图输出到执行目录的 `output/playwright/`。

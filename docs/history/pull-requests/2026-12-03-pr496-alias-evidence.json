@@ -13,7 +13,7 @@
     "inline_comments": []
   },
   "fork_base": "a2048f85ea385719185ff93f5f6ccbe4468f2b6c",
-  "decision": "Do not apply original patch; partial audit and isolated regression only",
+  "decision": "Original patch not adopted; independent current-architecture model groups implemented and local validation passed; CI pending",
   "apply_check": {
     "result": "failed",
     "files": 42,
@@ -57,15 +57,248 @@
       "initial_build_error": "macOS SQLx macro dylib LINKEDIT error before tests; resolved by established no-strip build setting",
       "log_sha256": "8c04a01fdedf9e9ea67539a2def1426a14db06333c129b576bb7e53bb14cfcc6"
     },
-    "runtime_boundary": "Same-transport generation replacement awaits previous_finished; cross-transport activate replaces and cancels handle. Full overlapping-run reachability remains unverified."
+    "runtime_boundary": "Same-transport replacement serializes. Cross-transport cancellation without joining allows the late old begin to clear the replacement binding, reproduced with full original server lifecycle under controlled thread scheduling.",
+    "full_lifecycle": {
+      "kind": "Original snapshot, real SQLite, two Cursor Transports, ConversationRuntime, RunEngine and localhost HTTP provider; synthetic Read and checkpoint acknowledgements",
+      "instrumentation": "Blocking thread-preemption gate after real alias_settings await and before original state.begin; routing decisions unchanged",
+      "passed": 2,
+      "failed": 1,
+      "ignored": 0,
+      "failed_test": "cross_transport_old_run_cannot_clear_new_run_output_binding",
+      "observed_calls": [
+        "primary",
+        "primary",
+        "backup"
+      ],
+      "observed_text": "PRIMARY_STARTEDBACKUP_AFTER_OUTPUT",
+      "exec_count": 1,
+      "old_run_status": "cancelled",
+      "new_run_terminal": "success",
+      "retained_task_path": ".task/pr496-alias-audit/lifecycle-repro",
+      "sha256": {
+        "aliases_lifecycle.rs": "c1f5e507dd78dec18a4f68c0b0732054e1c523c0327fb72c29c916977e02be93",
+        "audit_gate.rs": "83ecc52ca219d5bf15cc6143e363c7574b127e5e001b2e23d3f05d68032aa718",
+        "baseline.log": "21d0b7a101f22ad845215e8f2568d392eb2c37413edd8a05079777aa6319d622"
+      }
+    }
   },
   "limits": [
-    "Original 11 aliases.rs integration tests passed; frontend and whole workspace not run",
-    "Concurrency race used substitute Store; no complete RunEngine concurrency acceptance",
-    "Only the consumer select order was mirrored; complete consume_model_cycle was not executed",
-    "No current-fork feature implementation or production change",
-    "No real Cursor, native UI, model, OAuth or account access",
-    "Not included as a feature in v1.2.43"
+    "Controlled server lifecycle tests and synthetic fetch browser tests are not native Cursor/Tauri acceptance",
+    "No real OAuth, accounts, paid-model requests or official Cursor changes",
+    "Original 11 aliases.rs tests passed; original full workspace/frontend not validated",
+    "Current branch is not merged or released; v1.2.44 does not include model groups",
+    "Unknown plugin context capacities cannot be inferred; actual supplier behavior still needs acceptance"
   ],
-  "next": "Establish full lifecycle regression, then design current routing/persistence ownership before implementation"
+  "next": "Commit and push review fixes to fork PR #106; validate final-head cross-platform CI before authorized merge and automatic release",
+  "implementation": {
+    "branch": "codex/model-alias-groups",
+    "base": "5d69a46a7aff0ead5fd9eafafd99332878478cec",
+    "status": "local_validation_passed_pending_ci",
+    "storage_tests_passed": 7,
+    "run_state_unit_tests_passed": 2,
+    "merged": false,
+    "released": false,
+    "engine_binding_test_passed": 1,
+    "targeted_tests_passed": 24,
+    "full_lifecycle_tests_passed": 3,
+    "browser_cases_passed": 15,
+    "frontend_store_tests_passed": 24,
+    "builtin_plugin_tests": {
+      "grok": 23,
+      "codex": 47,
+      "antigravity": 53,
+      "copilot": 24
+    },
+    "native_acceptance": false,
+    "full_lifecycle": {
+      "kind": "real SQLite, Cursor transports, ConversationRuntime/RunEngine, localhost HTTP, synthetic checkpoint and Read replies",
+      "scheduling": "test wrapper delays old dispatch after real resolver; no production scheduling gate",
+      "http_models": [
+        "primary",
+        "primary",
+        "primary"
+      ],
+      "explanation": "Current engine retries transient failure on the bound primary; no backup request after output",
+      "exec_count_per_test": 1,
+      "checks": [
+        "cross-transport replacement",
+        "same-transport serialization",
+        "ordinary tool round",
+        "actual-source usage digest",
+        "active affinity",
+        "unchanged retry request",
+        "append-only request prefix"
+      ]
+    },
+    "regressions": {
+      "plugin_retry_metrics": "failed with 1 attempt instead of 2; fixed by atomic metadata insertion for every recorder attempt",
+      "explicit_aux_capacity": "failed with missing context limit; fixed by source-capacity discovery before explicit option override",
+      "plugin_image_intersection": "image reached image-disabled plugin; fixed by filtering both router branches",
+      "resolved_options": "changed temperature leaked into same Run before dispatch; fixed by Run-owned immutable plan",
+      "connection_pooling": "Alternating ordinary/group calls evicted the single cached client. Isolated loopback test fails with a shared slot and passes with two bounded slots for API and plugin clients. Earlier nonisolated peer-port results were affected by the system proxy.",
+      "disabled_group_cancellation": "Disabling a group during its connectivity test no longer disables the cancel button; browser flow verifies cancellation while disabled.",
+      "plugin_account_terminal": "Full Deno lifecycle initially failed two account-kind assertions. A real plugin stream through consume_model_cycle reproduced quota exhaustion as retryable=true. Preserve the account failure category with structured rate-limit/cooldown metadata; the complete 104-test Deno lifecycle suite now passes."
+    },
+    "artifacts": {
+      "acceptance-current.log": {
+        "path": ".task/pr496-alias-audit/acceptance-current.log",
+        "sha256": "3ce9d942e0b59a653f942d445589cade265503cdd99789648f0b40e0f07f7af9"
+      },
+      "metrics-retry-baseline.log": {
+        "path": ".task/pr496-alias-audit/metrics-retry-baseline.log",
+        "sha256": "2eedc870574b4f81615ea138f8cd0dfe423b6dbc00bdd9fdb84e16f14a98d3f1"
+      },
+      "metrics-aux-baseline.log": {
+        "path": ".task/pr496-alias-audit/metrics-aux-baseline.log",
+        "sha256": "d32c057f8715312e860a93e5c08f8cd40b278a23c2ec8295c41ede613699e3ce"
+      },
+      "image-capability-baseline.log": {
+        "path": ".task/pr496-alias-audit/image-capability-baseline.log",
+        "sha256": "057ae6ee8790ca0b9179e3ebaff8a876713a6385e2c8cc51a2c0862f2cab7931"
+      },
+      "resolution-baseline.log": {
+        "path": ".task/pr496-alias-audit/resolution-baseline.log",
+        "sha256": "f4decfead4fa6f698db25c254a5c5e02a4e18f1ff254a847ce9a22429208d26d"
+      },
+      "browser-current.log": {
+        "path": ".task/pr496-alias-audit/browser-current.log",
+        "sha256": "1f99ba3e9a91f77f63898db85559b04ef6c19d71b3ce88290278c0a34e46312f"
+      },
+      "grok-network.log": {
+        "path": ".task/pr496-alias-audit/grok-network.log",
+        "sha256": "179d92ef3ddebb7f7ad567bf56b0c0f0f6d914636965cd6a04fd92ad143479d7"
+      },
+      "codex-network.log": {
+        "path": ".task/pr496-alias-audit/codex-network.log",
+        "sha256": "fa24409f03f35f3769d17a1c85377cb4b21ed1a931dfe4be846e270c00bd169d"
+      },
+      "antigravity-network.log": {
+        "path": ".task/pr496-alias-audit/antigravity-network.log",
+        "sha256": "e516909df2c301ba166fd7d72609c800d5670a143ebbf3bbf0b51876ba45926b"
+      },
+      "copilot-network.log": {
+        "path": ".task/pr496-alias-audit/copilot-network.log",
+        "sha256": "565ef0f5d64b9af2bf3bc4d99cb9a6e7cf9c0eb57d510faa4a4945bee10966b4"
+      },
+      "pooling-isolated-single-slot.log": {
+        "path": ".task/pr496-alias-audit/pooling-isolated-single-slot.log",
+        "sha256": "6122622e9e0fda07f0e550a5ea6e9ee7022e2c731c3426250f76b9db2491e9e4"
+      },
+      "pooling-isolated.log": {
+        "path": ".task/pr496-alias-audit/pooling-isolated.log",
+        "sha256": "33859a3d461d2b85290f9c0490736371a4927e24b9afa0dad3a4b19b6c4487bd"
+      },
+      "wire-entrypoints.log": {
+        "path": ".task/pr496-alias-audit/wire-entrypoints.log",
+        "sha256": "2e4398cf7fe826db26ad1b7c22f7a01a55866ebdab69025ad50d5c68899a613d"
+      },
+      "browser-final.log": {
+        "path": ".task/pr496-alias-audit/browser-final.log",
+        "sha256": "91f587dfb7a21da52068bbed870648795e628439ecba5b6580ec45cf7cdb69a4"
+      },
+      "clippy-final.log": {
+        "path": ".task/pr496-alias-audit/clippy-final.log",
+        "sha256": "94fd30c5f5a9993c218d83663864a30b5c9f31c2931fc6080e0eb86182a48cf1"
+      },
+      "frontend-final.log": {
+        "path": ".task/pr496-alias-audit/frontend-final.log",
+        "sha256": "0f30f6ca82b25ae6ffe07a8e815bb5336a8fb04c8be0d028ddfc2c12af69da69"
+      },
+      "plugin-account-kind-baseline.log": {
+        "path": ".task/pr496-alias-audit/plugin-account-kind-baseline.log",
+        "sha256": "33714e02b1d64f93c8f1c63967453bab618624ecd9bcaeab3474ed3bbdb9d378"
+      },
+      "quota-outer-retry-baseline.log": {
+        "path": ".task/pr496-alias-audit/quota-outer-retry-baseline.log",
+        "sha256": "1529d5389ab6af2fd5b28c35e604dd3926eae078277549737e71341f93d44971"
+      },
+      "plugin-lifecycle-final.log": {
+        "path": ".task/pr496-alias-audit/plugin-lifecycle-final.log",
+        "sha256": "a0bd89ce33c262a2dc7fd52e2b2a0a3f47b487823fa8025802f206b63ad47630"
+      },
+      "plugin-check-final.log": {
+        "path": ".task/pr496-alias-audit/plugin-check-final.log",
+        "sha256": "41be87ea95d01c627a50eef1e9864a007faceb9e425b89a036bf229e0eaf64b6"
+      },
+      "workspace-final.log": {
+        "path": ".task/pr496-alias-audit/workspace-final.log",
+        "sha256": "73d2c475c7a6b00745448afb2e7816a87b859d0f1307e0e78e22b4add6f8cd3a"
+      },
+      "desktop-final.log": {
+        "path": ".task/pr496-alias-audit/desktop-final.log",
+        "sha256": "d42e68ae253bf9b1f0972983ad67aa9dea45bd94ea71da33a21cfdf1f46c6d72"
+      },
+      "review-a2759a4.json": {
+        "path": ".task/pr496-alias-audit/review-a2759a4.json",
+        "sha256": "6de7cd504ec18cf464c5e12f0c03034151f3ea0636c40247c26c44694b4f50e9"
+      },
+      "concurrent-cooldown-baseline.log": {
+        "path": ".task/pr496-alias-audit/concurrent-cooldown-baseline.log",
+        "sha256": "4f13be097b091c8005077e17406256628ca445850a387a3b8dea4b49ea2369ea"
+      },
+      "single-select-tab-baseline.log": {
+        "path": ".task/pr496-alias-audit/single-select-tab-baseline.log",
+        "sha256": "bd509e77f3163e4d87e8dab89ec5ab843e8231263f6d57a3962b9515c2b4d33c"
+      },
+      "review-routing-final.log": {
+        "path": ".task/pr496-alias-audit/review-routing-final.log",
+        "sha256": "e08f5d2890a21114604c66222ecc4291f4162ff9bfd0b4cbabc4f633faf4dded"
+      },
+      "browser-review-final.log": {
+        "path": ".task/pr496-alias-audit/browser-review-final.log",
+        "sha256": "3096cd5cb5ca65cf53625004cdaa017de01c11101480a04fdb36e2c90678c0ed"
+      },
+      "clippy-review-final.log": {
+        "path": ".task/pr496-alias-audit/clippy-review-final.log",
+        "sha256": "28160219f66d9c920be0f4be1f7dc5fdcb403f3655aba78eb6a3cf0acedf6434"
+      },
+      "frontend-review-final.log": {
+        "path": ".task/pr496-alias-audit/frontend-review-final.log",
+        "sha256": "6bcfae9f6f101a5a77df44859d20f5b58e8d46a77e4c01e8b3b62ad2e0115bc7"
+      },
+      "desktop-review-final.log": {
+        "path": ".task/pr496-alias-audit/desktop-review-final.log",
+        "sha256": "331177a9fe3056a1ae0520965e08eec2ac6fdf61b44f2cd3e1ff85c1fc9267a7"
+      }
+    },
+    "entrypoint_tests_passed": 2,
+    "network_tests_passed": 4,
+    "clippy": "workspace/all-targets -D warnings passed",
+    "plugin_lifecycle_tests_passed": 104,
+    "workspace": {
+      "suites": 55,
+      "passed": 893,
+      "failed": 0,
+      "ignored": 43,
+      "verified_commit": "a2759a470878b04fefc968b36d532b21dd4af695"
+    },
+    "desktop_debug_no_bundle": "passed",
+    "fmt": "passed",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/106",
+    "review_followup": {
+      "status": "local_validation_passed_pending_final_head_ci",
+      "findings": [
+        {
+          "url": "https://github.com/haohaomin/cursor-byok/pull/106#discussion_r4784148150",
+          "fix": "Only completed source attempts supersede older health observations; cancelled concurrent attempts cannot hide an observed 429.",
+          "baseline": "real ProviderRouter/HTTP calls primary,primary,backup,primary",
+          "fixed": "primary,primary,backup,backup"
+        },
+        {
+          "url": "https://github.com/haohaomin/cursor-byok/pull/106#discussion_r4784148161",
+          "fix": "Single-select Tab closes the portal and follows native adjacent-control focus; multiple-select modal focus remains contained.",
+          "baseline": "single-select Tab trapped focus in the menu",
+          "fixed": "Tab reaches next control and Shift+Tab reaches previous control"
+        }
+      ],
+      "desktop_debug_no_bundle": "passed"
+    },
+    "initial_ci": {
+      "commit": "a2759a470878b04fefc968b36d532b21dd4af695",
+      "pull_request_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097465828",
+      "pull_request_conclusion": "success",
+      "push_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47097406556",
+      "push_note": "Linux, Windows and frontend passed; macOS cancelled after 15 minutes without acquiring a runner or executing steps. PR run passed all four jobs."
+    }
+  }
 }

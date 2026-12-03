@@ -1,4 +1,5 @@
 import type { JsonValue, LocalizedText, PluginContext } from "./plugin.ts";
+import { NetworkError } from "./plugin.ts";
 import type { ModelSnapshot, ModelSupport } from "./model.ts";
 import type { ResourcePatch, ResourceSnapshot } from "./resource.ts";
 
@@ -111,7 +112,19 @@ export type ProviderResult =
   | { status: "completed"; patch?: ResourcePatch }
   | { status: "auth-error"; message: string }
   | { status: "resource-error"; message: string; patch: ResourcePatch }
-  | { status: "request-error"; message: string; patch?: ResourcePatch };
+  | {
+    status: "request-error"; message: string; patch?: ResourcePatch;
+    /** Original HTTP status, never inferred from message text. */
+    httpStatus?: number;
+    /** Original Retry-After header (delta seconds or HTTP date). */
+    retryAfter?: string;
+    /** Preserve host transport classification without parsing message text. */
+    networkError?: boolean;
+  };
+
+export function requestError(error: unknown): Extract<ProviderResult, { status: "request-error" }> {
+  return { status: "request-error", message: error instanceof Error ? error.message : String(error), networkError: error instanceof NetworkError };
+}
 
 export type ProviderSupport = {
   id: string;

@@ -19,6 +19,7 @@ pub enum HostMessage<'a> {
     HostError {
         id: &'a str,
         error: &'a str,
+        network_error: bool,
     },
 }
 
@@ -31,6 +32,8 @@ pub enum WorkerMessage {
         result: serde_json::Value,
         #[serde(default)]
         error: Option<String>,
+        #[serde(default)]
+        network_error: bool,
     },
     /// 流式请求(provider.invoke)在最终 Result 之前发出的模型事件。
     Event {

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -11,6 +11,9 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
 
 export type AppSnapshot = {
   models: Model[];
+  aliases: Alias[];
+  aliasMetrics: AliasMetrics[];
+  aliasSettings: AliasSettings | null;
   calls: LlmCall[];
   overview: Overview;
   detailed: boolean;
@@ -37,6 +40,9 @@ const savedTheme = (): ThemeId => {
 
 let snapshot: AppSnapshot = {
   models: [],
+  aliases: [],
+  aliasMetrics: [],
+  aliasSettings: null,
   calls: [],
   overview: {
     metrics: {
@@ -70,6 +76,7 @@ let snapshot: AppSnapshot = {
 let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
+let aliasRevision = 0;
 
 const listeners = new Set<() => void>();
 
@@ -94,12 +101,29 @@ export const appStore = {
   },
   getSnapshot: () => snapshot,
 
+  updateAliases(change: (aliases: Alias[]) => Alias[]) {
+    aliasRevision += 1;
+    update({ aliases: change(snapshot.aliases) });
+  },
+
+  updateAliasSettings(aliasSettings: AliasSettings) {
+    aliasRevision += 1;
+    update({ aliasSettings });
+  },
+
+  async refreshAliases() {
+    const revision = ++aliasRevision;
+    const [aliases, aliasMetrics, aliasSettings] = await Promise.all([api.aliases(), api.aliasMetrics(), api.aliasSettings()]);
+    if (revision === aliasRevision) update({ aliases, aliasMetrics, aliasSettings });
+  },
+
   async refresh() {
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
+    const aliasRevisionAtStart = aliasRevision;
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime] = await Promise.all([
+      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
@@ -116,13 +140,18 @@ export const appStore = {
           }
           return null;
         }),
+        api.aliases(),
+        api.aliasMetrics(),
+        api.aliasSettings(),
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
         update({
-          models, calls, overview, detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
+          models, calls, overview,
+          ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
+          detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
           ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
         });
       }

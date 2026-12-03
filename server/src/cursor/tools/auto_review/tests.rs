@@ -21,6 +21,7 @@ impl Provider for Probe {
         &'a self,
         mut model: ModelSpec,
         _: &'a str,
+        _run: &'a crate::model::ModelRunState,
     ) -> BoxFuture<'a, Result<ModelSpec>> {
         Box::pin(async move {
             model.context_window_tokens = self.context_limit;

@@ -23,3 +23,15 @@ pub(crate) fn context_usage_digest(
         .collect::<Vec<_>>();
     Ok(Sha256::digest(serde_json::to_vec(&(prompt, model, messages))?).into())
 }
+
+/// Group IDs are stable while their serving models change. A provider's token
+/// count is reusable only with the same resolved source and inference options.
+pub(crate) fn context_usage_source_digest(
+    request_digest: [u8; 32],
+    source: Option<&ModelSpec>,
+) -> crate::Result<[u8; 32]> {
+    match source {
+        Some(source) => Ok(Sha256::digest(serde_json::to_vec(&(request_digest, source))?).into()),
+        None => Ok(request_digest),
+    }
+}

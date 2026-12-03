@@ -59,6 +59,13 @@ impl ResourceRecord {
         if self.is_available(now_ms) {
             return Ok(());
         }
+        Err(Error::ProviderAccount(self.unavailable_failure(now_ms)))
+    }
+
+    pub(crate) fn unavailable_failure(
+        &self,
+        now_ms: i64,
+    ) -> crate::provider::failure::ProviderFailure {
         let reason = if !self.enabled {
             "disabled".to_owned()
         } else {
@@ -81,10 +88,19 @@ impl ResourceRecord {
                 ResourceState::Ready => unreachable!(),
             }
         };
-        Err(Error::ProviderAccount(format!(
+        let mut failure = crate::provider::failure::ProviderFailure::account(format!(
             "plugin resource '{}' is {reason}",
             self.id
-        )))
+        ));
+        if self.enabled {
+            if let ResourceState::Cooling { retry_at_ms, .. } = &self.state {
+                failure.kind = crate::provider::failure::FailureKind::RateLimit;
+                failure.retry_after_seconds = retry_at_ms.map(|until| {
+                    until.saturating_sub(now_ms).max(0).saturating_add(999) as u64 / 1000
+                });
+            }
+        }
+        failure
     }
 
     /// 传给插件的快照形状(SDK 的 ResourceSnapshot)。

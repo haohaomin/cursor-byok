@@ -29,7 +29,7 @@ pub(super) async fn fixture() -> (
     let path = root.path().canonicalize().unwrap().join("plugins");
     let directory = path.join("installed/test");
     std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("plugin.json"), r#"{"apiVersion":2,"id":"dev.refresh","name":"Refresh test","version":"0.1.0","minAppVersion":"0.1.0","entry":"main.ts","icon":"icon.svg","permissions":{"network":[]}}"#).unwrap();
+    std::fs::write(directory.join("plugin.json"), r#"{"apiVersion":2,"id":"dev.refresh","name":"Refresh test","version":"0.1.0","minAppVersion":"0.1.0","entry":"main.ts","icon":"icon.svg","permissions":{"network":["127.0.0.1"]}}"#).unwrap();
     std::fs::write(
         directory.join("icon.svg"),
         "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
@@ -191,6 +191,7 @@ pub(super) async fn model_stream_with_state(
     let recorder = CallRecorder::start(
         registry.inner.store.clone(),
         NewLlmCall {
+            alias: None,
             call_id: call_id.into(),
             run_id: "run".into(),
             conversation_id: "conversation".into(),
@@ -392,7 +393,7 @@ async fn model_stream_stops_after_second_auth_failure_or_any_output() {
             .collect::<Vec<_>>()
             .await;
         assert!(
-            matches!(events.last(), Some(Err(Error::ProviderAccount(message))) if message == "synthetic 401")
+            matches!(events.last(), Some(Err(Error::ProviderAccount(failure))) if failure.message == "synthetic 401")
         );
         assert_eq!(
             events

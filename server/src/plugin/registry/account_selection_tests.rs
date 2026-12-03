@@ -246,6 +246,23 @@ async fn preparation_failure_can_switch_only_in_automatic_mode() {
 
 #[tokio::test]
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn exhausted_quota_remains_terminal_for_the_outer_model_cycle() {
+    let (_root, registry, _entry, _executable, _) = fixture().await;
+    accounts(&registry, serde_json::json!({"token":"fresh-one"})).await;
+    let stream = model_stream(&registry, "exhausted-one", CancellationToken::new()).await;
+    let (events, _received) = tokio::sync::mpsc::channel(32);
+    let failure = crate::run::consume_model_cycle(stream, &events, &CancellationToken::new())
+        .await
+        .unwrap_err();
+    stop_workers(&registry).await;
+    assert!(
+        !failure.retryable,
+        "account quota failure would be replayed: {failure:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn account_errors_switch_before_output_only_when_enabled_and_never_loop() {
     for (automatic, scenario, expected_keys, success) in [
         (true, "exhausted-one", vec!["one", "two"], true),

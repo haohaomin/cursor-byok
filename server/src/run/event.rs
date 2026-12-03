@@ -33,7 +33,8 @@ impl From<crate::Error> for RunFailure {
         match error {
             Error::Protocol(message) | Error::Config(message) => Self::Protocol(message),
             Error::Provider(message) => Self::Provider(message),
-            Error::ProviderAccount(message) => Self::ProviderAccount(message),
+            Error::Upstream(failure) => Self::Provider(failure.message),
+            Error::ProviderAccount(failure) => Self::ProviderAccount(failure.message),
             Error::ProviderRefusal(message) => Self::ProviderRefusal(message),
             Error::Store(message) => Self::Store(message),
             Error::Cancelled => Self::Client("run was cancelled".into()),

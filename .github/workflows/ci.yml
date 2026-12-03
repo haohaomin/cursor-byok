@@ -57,6 +57,7 @@ jobs:
           deno test --config server/plugins/build-in/grok-auth/deno.json server/plugins/build-in/grok-auth/
           deno test --config server/plugins/build-in/codex-auth/deno.json server/plugins/build-in/codex-auth/
           deno test --config server/plugins/build-in/antigravity-auth/deno.json server/plugins/build-in/antigravity-auth/
+          deno test --allow-read=server/plugins/build-in/copilot-auth/plugin.json --config server/plugins/build-in/copilot-auth/deno.json server/plugins/build-in/copilot-auth/
 
       - name: Test plugin credential lifecycle
         env:

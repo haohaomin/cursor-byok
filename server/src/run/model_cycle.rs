@@ -86,7 +86,18 @@ pub async fn consume_model_cycle(
         let event = match next {
             Ok(event) => event,
             Err(error) => {
-                return Err(failure(error.into(), text, reasoning, usage));
+                let terminal = matches!(&error, crate::Error::Config(_))
+                    || matches!(
+                        &error, crate::Error::Upstream(failure) if matches!(failure.kind,
+                            crate::provider::failure::FailureKind::Request
+                            | crate::provider::failure::FailureKind::Authorization
+                            | crate::provider::failure::FailureKind::Exhausted)
+                    );
+                return Err(if terminal {
+                    terminal_failure(error.into(), text, reasoning, usage)
+                } else {
+                    failure(error.into(), text, reasoning, usage)
+                });
             }
         };
         if finish.is_some() {

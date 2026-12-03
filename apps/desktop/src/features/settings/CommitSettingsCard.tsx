@@ -18,7 +18,7 @@ function errorText(cause: unknown) {
 }
 
 export function CommitSettingsCard() {
-  const { models, plugins } = useAppStore();
+  const { models, plugins, aliases } = useAppStore();
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
@@ -85,11 +85,15 @@ export function CommitSettingsCard() {
         }
       }
     }
+    for (const alias of aliases.filter((alias) => alias.enabled)) {
+      seen.add(alias.id);
+      options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
+    }
     if (view?.model_id && !seen.has(view.model_id)) {
       options.push({ value: view.model_id, label: view.model_id, group: "Cursor" });
     }
     return options;
-  }, [locale, models, plugins, view]);
+  }, [locale, models, plugins, aliases, view]);
 
   const persist = useCallback(
     async (modelId: string, prompt: string) => {

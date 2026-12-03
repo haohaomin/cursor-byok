@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { pluginText, type Alias, type AliasInput } from "../../shared/api";
+import { useI18n } from "../../i18n/store";
+import { useAppStore } from "../../shared/store/appStore";
+import { modelProviderName } from "../../shared/utils/modelProvider";
+import { PageContent } from "../../shell/layout/PageContent";
+import { PageActions } from "../../shell/PageActions";
+import { Card } from "../../shared/ui/Card";
+import { Button } from "../../shared/ui/Button";
+import { Switch } from "../../shared/ui/Switch";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { AliasEditor, sourceId } from "./AliasEditor";
+import { useAliasTests } from "./useAliasTests";
+import { CursorModelTestResult } from "../models/CursorModelTestResult";
+import { AliasSettingsEditor } from "./AliasSettingsEditor";
+import { aliasInput, useAliases } from "./useAliases";
+import styles from "./Aliases.module.scss";
+
+export function AliasesPage() {
+  const { locale } = useI18n();
+  const { models, plugins } = useAppStore();
+  const state = useAliases();
+  const tests = useAliasTests();
+  const [editing, setEditing] = useState<{ id: string | null; input: AliasInput } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<Alias | null>(null);
+  const options = [
+    ...models.map((model) => ({ value: model.model_hash, label: model.display_name, group: modelProviderName(model) })),
+    ...plugins.flatMap((plugin) => plugin.providers.filter((provider) => provider.configured).flatMap((provider) => provider.models.filter((model) => model.enabled).map((model) => ({ value: model.id, label: model.displayName, group: pluginText(provider.displayName, locale) || plugin.name })))),
+  ];
+  const move = (index: number, delta: number) => {
+    const ids = state.aliases.map((alias) => alias.id); const to = index + delta;
+    const [id] = ids.splice(index, 1); ids.splice(to, 0, id);
+    void state.reorder(ids);
+  };
+  const sections = [{ key: "help", estimatedHeight: 60, content: <div className={styles.help}>
+    <p>{t("按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。")}</p>
+    {state.error && <p role="alert">{state.error}</p>}
+    {state.loading ? t("加载中…") : state.aliases.length === 0 ? t("还没有模型组") : null}
+  </div> }, ...state.aliases.map((alias, index) => ({ key: alias.id, estimatedHeight: 116, content: <Card className={styles.card}><div draggable={!state.busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", alias.id); setDragging(index); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !state.busy) move(dragging, index - dragging); setDragging(null); }}>
+    <div className={styles.row}>
+      <strong className={styles.name}>{alias.display_name}</strong>
+      <Switch label={t("启用模型组")} checked={alias.enabled} disabled={state.busy} onChange={(enabled) => void state.save(alias.id, { ...aliasInput(alias), enabled })} />
+      <Button size="small" disabled={state.busy} onClick={() => setEditing({ id: alias.id, input: aliasInput(alias) })}>{t("编辑")}</Button>
+      <Button size="small" disabled={state.busy || index === 0} aria-label={t("上移")} onClick={() => move(index, -1)}>↑</Button>
+      <Button size="small" disabled={state.busy || index === state.aliases.length - 1} aria-label={t("下移")} onClick={() => move(index, 1)}>↓</Button>
+      <Button size="small" disabled={state.busy || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
+      <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => setDeleting(alias)}>{t("删除")}</Button>
+    </div>
+    <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${options.find((option) => option.value === sourceId(target.source))?.label || t("来源不可用")}`).join(" → ")}</p>
+    {alias.description && <small>{alias.description}</small>}
+    {state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
+    <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.running.has(alias.id)} />
+  </div></Card> }))];
+  return <>
+    <PageActions><Button disabled={state.busy || !state.settings} onClick={() => setSettingsOpen(true)}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } })}>{t("新建模型组")}</Button></PageActions>
+    <PageContent title={t("模型组")} sections={sections} />
+    {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={state.error} onClose={() => setSettingsOpen(false)} onSave={(settings) => { void state.saveSettings(settings).then((saved) => { if (saved) setSettingsOpen(false); }); }} />}
+    {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onSave={(input) => { void state.save(editing.id, input).then((saved) => { if (saved) setEditing(null); }); }} />}
+    <ConfirmDialog open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void state.remove(deleting.id).then((removed) => { if (removed) setDeleting(null); }); }}>{deleting?.display_name}</ConfirmDialog>
+  </>;
+}

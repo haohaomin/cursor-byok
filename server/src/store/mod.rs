@@ -1,4 +1,5 @@
 //! Exposes the local persistence interface.
+mod aliases;
 mod cas;
 mod checkpoints;
 mod context_usage;

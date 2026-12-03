@@ -63,6 +63,7 @@ struct WorkerProcess {
 }
 
 struct InvocationState {
+    connect_timeout: Option<Duration>,
     cancellation: CancellationToken,
     recorder: Option<CallRecorder>,
     recorder_claimed: AtomicBool,
@@ -132,7 +133,7 @@ impl PluginWorker {
         cancellation: CancellationToken,
     ) -> Result<serde_json::Value> {
         let mut items = self
-            .invoke_streaming(method, params, cancellation, None)
+            .invoke_streaming(method, params, cancellation, None, None)
             .await?;
         let result = tokio::time::timeout(INVOCATION_TIMEOUT, async {
             while let Some(item) = items.recv().await {
@@ -163,12 +164,14 @@ impl PluginWorker {
         params: serde_json::Value,
         cancellation: CancellationToken,
         recorder: Option<CallRecorder>,
+        connect_timeout: Option<Duration>,
     ) -> Result<mpsc::UnboundedReceiver<WorkerStreamItem>> {
         let id = uuid::Uuid::new_v4().to_string();
         let request_cancellation = CancellationToken::new();
         self.inner.host.invocations.lock().await.insert(
             id.clone(),
             Arc::new(InvocationState {
+                connect_timeout,
                 cancellation: request_cancellation.clone(),
                 recorder,
                 recorder_claimed: AtomicBool::new(false),
@@ -336,9 +339,20 @@ fn spawn_stdout_reader(
                 }
             };
             match message {
-                WorkerMessage::Result { id, result, error } => {
+                WorkerMessage::Result {
+                    id,
+                    result,
+                    error,
+                    network_error,
+                } => {
                     if let Some(sender) = pending.lock().await.remove(&id) {
                         let value = match error {
+                            Some(error) if network_error => Err(
+                                crate::provider::failure::ProviderFailure::transient(format!(
+                                    "plugin '{plugin_id}': {error}"
+                                ))
+                                .into(),
+                            ),
                             Some(error) => {
                                 Err(Error::Provider(format!("plugin '{plugin_id}': {error}")))
                             }
@@ -380,6 +394,7 @@ fn spawn_stdout_reader(
                                     &HostMessage::HostError {
                                         id: &id,
                                         error: &text,
+                                        network_error: matches!(&error, Error::Http(error) if error.is_connect() || error.is_timeout() || error.is_body() || error.is_request()),
                                     },
                                 )
                                 .await;
@@ -504,7 +519,11 @@ impl HostContext {
             .unwrap_or("GET")
             .parse::<reqwest::Method>()
             .map_err(|error| Error::Config(format!("invalid plugin HTTP method: {error}")))?;
-        let client = self.clients.plugin_client().await?;
+        let invocation = self.invocations.lock().await.get(request_id).cloned();
+        let client = self
+            .clients
+            .plugin_client(invocation.as_ref().and_then(|state| state.connect_timeout))
+            .await?;
         let mut request = client.request(method, url);
         if let Some(headers) = params.get("headers").and_then(serde_json::Value::as_object) {
             for (name, value) in headers {
@@ -517,7 +536,6 @@ impl HostContext {
         if let Some(body) = params.get("body").and_then(serde_json::Value::as_str) {
             request = request.body(body.to_owned());
         }
-        let invocation = self.invocations.lock().await.get(request_id).cloned();
         let cancellation = invocation
             .as_ref()
             .map(|state| state.cancellation.clone())
@@ -740,6 +758,7 @@ mod tests {
         let recorder = CallRecorder::start(
             store.clone(),
             NewLlmCall {
+                alias: None,
                 call_id: call_id.into(),
                 run_id: "run".into(),
                 conversation_id: "conversation".into(),
@@ -783,6 +802,7 @@ mod tests {
         invocations.lock().await.insert(
             "invocation".into(),
             Arc::new(InvocationState {
+                connect_timeout: None,
                 cancellation: CancellationToken::new(),
                 recorder: Some(recorder),
                 recorder_claimed: AtomicBool::new(false),

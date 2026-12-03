@@ -102,6 +102,37 @@ export interface ModelConnectivityResult {
   output: string;
 }
 
+export type AliasSource =
+  | { type: "api"; model_hash: string | null }
+  | { type: "plugin"; model_id: string };
+export interface AliasTarget {
+  id: string;
+  source: AliasSource;
+  enabled: boolean;
+}
+export interface AliasInput {
+  display_name: string;
+  description: string;
+  enabled: boolean;
+  sticky: boolean;
+  return_mode: "new_sessions" | "immediate";
+  targets: Array<Partial<AliasTarget> & { source: AliasSource; enabled: boolean }>;
+}
+export interface Alias extends Omit<AliasInput, "targets"> {
+  id: string;
+  sort_order: number;
+  created_at_ms: number;
+  updated_at_ms: number;
+  targets: AliasTarget[];
+}
+export interface AliasSettings {
+  rate_limit_seconds: number;
+  transient_seconds: number;
+  authorization_seconds: number;
+  connect_timeout_seconds: number;
+  first_token_timeout_seconds: number;
+}
+
 export type CaState = "missing" | "untrusted" | "ready" | "invalid";
 export type IntegrationState = "disabled" | "enabled" | "degraded";
 export interface CursorHarnessStatus {
@@ -431,6 +462,7 @@ export interface Overview {
 }
 
 export interface LlmCall {
+  alias: AliasCall | null;
   call_kind: "provider_llm" | "cursor_official";
   route: "local_byok" | "cursor_official";
   call_id: string;
@@ -465,6 +497,24 @@ export interface LlmCall {
   error_kind: string | null;
   error_message: string | null;
   detailed: boolean;
+}
+
+export interface AliasCall {
+  group_call_id: string;
+  alias_id: string;
+  alias_name: string;
+  target_id: string;
+  attempt_index: number;
+}
+
+export interface AliasMetrics {
+  alias_id: string;
+  calls: number;
+  attempts: number;
+  switches: number;
+  succeeded: number;
+  running: number;
+  failed: number;
 }
 
 export interface CallDetail {
@@ -532,6 +582,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   models: () => request<Model[]>("/models"),
+  aliases: () => request<Alias[]>("/aliases"),
+  aliasMetrics: () => request<AliasMetrics[]>("/aliases/metrics"),
+  createAlias: (input: AliasInput) => request<Alias>("/aliases", { method: "POST", body: JSON.stringify(input) }),
+  updateAlias: (id: string, input: AliasInput) => request<Alias>(`/aliases/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteAlias: (id: string) => request<void>(`/aliases/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  reorderAliases: (ids: string[]) => request<Alias[]>("/aliases/order", { method: "PUT", body: JSON.stringify({ ids }) }),
+  aliasSettings: () => request<AliasSettings>("/aliases/settings"),
+  setAliasSettings: (settings: AliasSettings) => request<AliasSettings>("/aliases/settings", { method: "PUT", body: JSON.stringify(settings) }),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   importModelBackup: (backup: ModelBackup) => request<LegacyModelImportResult>("/models/backup/import", { method: "POST", body: JSON.stringify(backup) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),

@@ -1,4 +1,6 @@
 //! Implements control API routing and shared state.
+mod aliases;
+
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
@@ -163,6 +165,7 @@ pub struct CallDetail {
 pub struct CallSummary {
     #[serde(flatten)]
     pub call: LlmCallSummary,
+    pub alias: Option<crate::model::ModelAliasCall>,
     pub call_kind: &'static str,
     pub route: &'static str,
 }
@@ -451,8 +454,28 @@ impl ControlService {
         const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
         const TEST_PROMPT: &str = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation.";
 
+        let call_state = Arc::new(crate::model::ModelCallState::default());
         let mut model = ModelSpec::new(model_hash);
-        if model_hash.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
+        let mut test_timeout = TEST_TIMEOUT;
+        if model_hash.starts_with(crate::alias::ALIAS_ID_PREFIX) {
+            model = self
+                .provider
+                .resolve_model(model, "model-test", &call_state.run)
+                .await?;
+            let settings = self.store.alias_settings().await?;
+            let candidates = call_state
+                .run
+                .group
+                .get()
+                .map_or(0, |group| group.targets.len());
+            // Allow every candidate's configured first-response deadline, then
+            // the ordinary time budget to finish the successful test response.
+            test_timeout = test_timeout.saturating_add(std::time::Duration::from_secs(
+                settings
+                    .first_token_timeout_seconds
+                    .saturating_mul(candidates as u64),
+            ));
+        } else if model_hash.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
             let descriptor = self.plugins.model_descriptor(model_hash).await?;
             model.display_name = Some(descriptor.display_name);
             model.max_output_tokens = Some(descriptor.max_output_tokens.unwrap_or(65_536));
@@ -468,7 +491,7 @@ impl ControlService {
         let call_id = format!("model-test-{}", uuid::Uuid::new_v4());
         let invocation = ModelInvocation {
             require_explicit_completion: false,
-            call_state: Default::default(),
+            call_state,
             call_id: call_id.clone(),
             run_id: call_id.clone(),
             conversation_id: call_id.clone(),
@@ -494,7 +517,7 @@ impl ControlService {
         let mut output_tokens = None;
         let mut output = String::new();
         let stream = self.provider.stream(invocation, cancellation.clone());
-        let completed = tokio::time::timeout(TEST_TIMEOUT, async {
+        let completed = tokio::time::timeout(test_timeout, async {
             futures_util::pin_mut!(stream);
             let mut finished = false;
             while let Some(event) = stream.next().await {
@@ -532,6 +555,10 @@ impl ControlService {
             Ok(result) => result?,
             Err(_) => {
                 cancellation.cancel();
+                let message = format!(
+                    "model connectivity test timed out after {} seconds",
+                    test_timeout.as_secs()
+                );
                 self.store
                     .finish_llm_call(
                         &call_id,
@@ -539,12 +566,10 @@ impl ControlService {
                         None,
                         started.elapsed().as_millis().min(i64::MAX as u128) as i64,
                         Some("timeout"),
-                        Some("model connectivity test timed out after 45 seconds"),
+                        Some(&message),
                     )
                     .await?;
-                return Err(Error::Provider(
-                    "model connectivity test timed out after 45 seconds".into(),
-                ));
+                return Err(Error::Provider(message));
             }
         }
         let elapsed = started.elapsed();
@@ -634,14 +659,22 @@ impl ControlService {
     }
 
     pub async fn calls(&self, limit: i64) -> Result<Vec<CallSummary>> {
-        let mut calls = self
+        let records = self.store.llm_calls(limit).await?;
+        let mut aliases = self
             .store
-            .llm_calls(limit)
-            .await?
+            .alias_calls(
+                &records
+                    .iter()
+                    .map(|call| call.call_id.as_str())
+                    .collect::<Vec<_>>(),
+            )
+            .await?;
+        let mut calls = records
             .into_iter()
             .map(|call| {
                 let route = call_route(&call.run_id);
                 CallSummary {
+                    alias: aliases.remove(&call.call_id),
                     call,
                     call_kind: "provider_llm",
                     route,
@@ -668,6 +701,7 @@ impl ControlService {
                 request: self.store.llm_call_request(call_id).await?,
                 response_chunks: self.store.llm_call_chunks(call_id).await?,
                 call: CallSummary {
+                    alias: self.store.alias_calls(&[call_id]).await?.remove(call_id),
                     call,
                     call_kind: "provider_llm",
                     route,
@@ -865,6 +899,7 @@ fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
         .map(|value| (value - trace.received_at_ms).max(0));
     let error = trace.error_message.clone();
     CallSummary {
+        alias: None,
         call: LlmCallSummary {
             call_id: format!("cursor:{}", trace.request_id),
             run_id: trace.request_id.clone(),
