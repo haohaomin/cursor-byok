@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-04 上游 PR #194：模型发现边界
+
+已独立复现并修复重复/空游标、无界分页、超大目录/响应及重定向问题；每次网络发现限 30 秒、20 页、5000 模型，每页 4 MiB，异常明确报错。11 项发现模块、23 项管理 API 回归及 982 项工作区、Clippy、格式检查通过，CI、合入与发布待完成。完整渠道身份、空分组、激活组过滤、分组排序、批量推理设置与渠道测速仍未实现；不整体应用旧 Go/Vue 补丁。[实现与范围](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。
+
 ## 2026-12-04 上游 PR #492：辅助请求日志隔离
 
 Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应用提供此类登录及凭据转接。通用宿主缺陷已独立复现并修复：普通辅助请求不再抢占模型记录或保存令牌正文，模型流仍按原契约记录。两项基线失败已转绿，970 项工作区、49 项额外插件生命周期、Clippy 与格式检查通过；CI、合入发布待完成。[采用范围与证据](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。
@@ -346,7 +350,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | C（独立实现，已发布） | 15；+486/-9 | 上游未见 | 旧 Go/Vue 补丁不采用 | 2026-12-04：当前 fork 复现前置/后置配置失效，按当前架构实现存储、协议投影、模型组预算、检查点及 React 编辑入口；同一 Run 固定配置，新 Run 重读。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 与桌面构建通过，最终分支/PR/主线 CI 通过，PR #110 已合入并随 v1.2.48 发布，20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商待验收。[实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。 |
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
 | [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 上游无；本地 12 项隔离函数、2 项选区合成通过 | 15 个旧路径不存在 | 不采用旧 Vue/Go 补丁；Cursor 3.31.15 已将入口重定向到 Agent。独立快改功能未提供，真实快捷键待验，不将 #36 标为完成。[当前对照](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。 |
-| [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 旧 Vue/Go；触及旧 AdModelProvider 和 AGENTS，不能覆盖当前无广告定制及规则。 **下一步：**只比较功能缺口，不整体合入。 |
+| [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 模型发现边界已独立复现并本地修复，11 项专项与 23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy/格式通过；CI、合入与发布待完成。独立渠道、空分组、激活过滤、分组排序、批量推理设置和目录测速仍未完成。旧 Go/Vue、广告和 AGENTS 改动不采用。[记录](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。 |
 | [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 旧 Go/Vue，多个网络与持久化功能捆绑。 **下一步：**拆分需求，分别映射到当前 provider/plugin/store。 |
 
 ## 需要特别注意的证据
