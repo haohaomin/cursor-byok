@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-04；最新 v1.2.51 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.52 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.52 修复多项目工作区仅首个目录进入模型上下文的问题，保留完整根目录与独立客户端工作目录，目录变化通过追加上下文表达。PR #115 已合入，948 项工作区回归、最终跨平台 CI 及 20 项资产、7 份签名和三个更新清单核验通过；原生 Set up workspace UI、真实模型选择和远程文件访问仍待验收。[实现记录](history/issues/2026-12-04-issue104-workspace.md) · [发布记录](history/releases.md#v1252)。
 
 v1.2.51 修复 Debug 日志配置在对话恢复和自动压缩中丢失、相同上下文重复追加及显式清空不明确的问题。PR #114 已合入，943 项最终工作区回归、跨平台 CI 和 20 项资产、7 份签名、三个更新清单核验通过；Windows 原生日志服务十项隔离测试通过，真实 Debug UI 与远程工作区仍待验收。[实现记录](history/issues/2026-12-04-issue123-debug.md) · [发布记录](history/releases.md#v1251)。
 

@@ -128,7 +128,7 @@
 | ◐ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 独立实现已随 v1.2.42 发布，原生验收待完成 | 原补丁不采用；当前分支新增完整动作审查、严格裁决、取消和人工审批重试，15 项 Transport、8 项生命周期/原始 HTTP 流及 849 项工作区回归通过；PR #103 已合入，最终分支/PR/主线 CI 全部成功，v1.2.42 已发布并完成资产/签名/清单核验。[实现与边界](history/issues/2026-12-03-issue389-auto-review.md)。 |
 | ☐ | [#122](https://github.com/leookun/cursor-byok/issues/122) 支持同时生成多张图片 | C | 需求待评估 | 先明确 GenerateImage 的执行能力及多图返回协议，与 #480 归组。 |
 | ☐ | [#121](https://github.com/leookun/cursor-byok/issues/121) 能否支持和cursor本身的模型共存 | C | 需求待评估 | 核对当前官方/自定义模型共存能力，进一步区分 Multi-model review 的 #478。 |
-| ◐ | [#104](https://github.com/leookun/cursor-byok/issues/104) cursor3的Multi Root的Set up workspace能支持吗 | C | 已复现并修复只显示首个目录、目录变化不更新上下文的缺口 | 完整根目录和客户端 cwd 已保留，四项失败基线转绿；948 项工作区、Clippy 与格式通过，CI/发布待完成。现有原生 MCP 路由保留，Set up workspace UI 和实际远程访问仍待验收。[记录](history/issues/2026-12-04-issue104-workspace.md)。 |
+| ◐ | [#104](https://github.com/leookun/cursor-byok/issues/104) cursor3的Multi Root的Set up workspace能支持吗 | C | 已复现并修复只显示首个目录、目录变化不更新上下文的缺口 | 完整根目录和客户端 cwd 已保留，四项失败基线转绿；948 项工作区、Clippy、格式和最终跨平台 CI 通过；PR #115 已合入，v1.2.52 发布及 20 项资产、7 份签名、3 个清单核验完成。现有原生 MCP 路由保留，Set up workspace UI 和实际远程访问仍待验收。[记录](history/issues/2026-12-04-issue104-workspace.md)。 |
 | ☐ | [#45](https://github.com/leookun/cursor-byok/issues/45) Codebase Indexing功能似乎无法使用 | C | 需求待评估 | 评估官方云端索引与本地检索边界，先明确功能需求。 |
 | ☐ | [#36](https://github.com/leookun/cursor-byok/issues/36) 希望能支持cursor原生的 ctrl k 功能 | C | 需求待评估 | 先核对 Ctrl+K 的 RPC 与当前支持范围，再复现终端/编辑器入口。 |
 | ☐ | [#499](https://github.com/leookun/cursor-byok/issues/499) Connection failed. Please try again, orcontact support if the issue persists | D | 待补信息 | 仅通用连接报错及图片；补 Cursor/BYOK 版本、代理日志和复现步骤。 |

@@ -1077,3 +1077,17 @@
 - 未安装或运行发布包；真实模型驱动 Debug UI 和远程工作区未验收。原 #123 截图启动失败在当前原生日志服务未复现，不声称全部解决；未测试 #155 的 20 分钟任务。
 
 [实现记录](issues/2026-12-04-issue123-debug.md) · [发布证据](releases/2026-12-04-v1.2.51-evidence.json)。
+
+<a id="v1252"></a>
+
+## v1.2.52：多项目工作区上下文
+
+日期：2026-12-04。
+
+- [PR #115](https://github.com/haohaomin/cursor-byok/pull/115) 保留 Cursor 提供的所有根目录及独立客户端 cwd；后续根或 cwd 改变时追加上下文，检查点恢复去重，保留 Windows/远程路径原文。
+- 四项失败基线转绿；53 项编译、99 项关联和 948 项完整工作区回归、Clippy 与格式通过。最终分支、PR 和[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47257075300) 全部通过。
+- Codex 审查 `0924c17b` 无发现，最终 CI head `fbd24b7d` 仅多文档同步；Sourcery 最终检查成功且无行内发现。合并 `ec19eeaedfbadec5172534a43c9daea2f5627d3e` 与最终 CI head 文件树一致。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47258884220) 成功，发布提交 `8b583821d3a1039a5e0d82615d23cfcfbf131002` 仅更新五个版本文件。正常 Latest，20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单实际下载核验通过；中文说明已回读。
+- 未安装或运行发布包；原始 Set up workspace UI、真实模型驱动及远程文件访问未验收，#104 保持部分处理。未测试 #155 的 20 分钟任务。
+
+[实现记录](issues/2026-12-04-issue104-workspace.md) · [发布证据](releases/2026-12-04-v1.2.52-evidence.json)。

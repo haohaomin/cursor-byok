@@ -3,7 +3,7 @@
   "upstream_url": "https://github.com/leookun/cursor-byok/issues/104",
   "baseline": "d3866e9b5af4172fc9deb089fc69a64e4555af79",
   "checked_at": "2026-12-04",
-  "status": "local_verified_pending_ci",
+  "status": "released_partial_issue_pending_native_acceptance",
   "native_static": {
     "source": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
     "source_sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713",
@@ -125,13 +125,45 @@
     "branch": "codex/multi-root-context",
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/115",
     "initial_head": "0924c17be80f7c40ba724c8e1816c977b71c1cb4",
-    "merged": false,
-    "released": false,
+    "merged": true,
+    "released": true,
     "code_review": {
       "head": "0924c17be80f7c40ba724c8e1816c977b71c1cb4",
       "findings": false
     },
-    "sourcery": "skipped_weekly_budget",
-    "base_documentation_sync": "36cd634aa937fb47af2c328cc5866ba68e51b432; documentation only"
+    "sourcery": "Initial budget skip; final-head check success with review guide and no inline findings.",
+    "base_documentation_sync": "36cd634aa937fb47af2c328cc5866ba68e51b432; documentation only",
+    "final_head": "fbd24b7dd03750d221e90d96a318694480f5390d",
+    "merge_commit": "ec19eeaedfbadec5172534a43c9daea2f5627d3e",
+    "merge_tree_equals_ci_head": true,
+    "final_head_delta_from_code_review": "Documentation only; server/apps/protocols/.github unchanged.",
+    "ci": [
+      {
+        "run": 47255065065,
+        "kind": "branch",
+        "conclusion": "success"
+      },
+      {
+        "run": 47255071890,
+        "kind": "pull_request",
+        "conclusion": "success"
+      },
+      {
+        "run": 47257075300,
+        "kind": "main",
+        "conclusion": "success"
+      }
+    ],
+    "release": {
+      "tag": "v1.2.52",
+      "commit": "8b583821d3a1039a5e0d82615d23cfcfbf131002",
+      "workflow_run": 47258884220,
+      "conclusion": "success",
+      "latest": true,
+      "assets_verified": 20,
+      "signatures_verified": 7,
+      "manifests_verified": 3,
+      "notes_readback_verified": true
+    }
   }
 }
