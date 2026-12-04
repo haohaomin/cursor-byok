@@ -119,8 +119,13 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
             events.push(json!({"type":"response.output_item.done","output_index":0,"item":item}));
             events.push(json!({"type":"response.completed","response":{"id":id,"output":[item]}}));
         } else if body["model"] != "hold" {
+            let terminal = if body["model"] == "incomplete" {
+                "response.incomplete"
+            } else {
+                "response.completed"
+            };
             events.push(json!({"type":"response.output_text.delta","delta":"one"}));
-            events.push(json!({"type":"response.completed","response":{"id":id,"output":[{"type":"message","id":"message-id","role":"assistant","content":[{"type":"output_text","text":"one"}]}]}}));
+            events.push(json!({"type":terminal,"response":{"id":id,"output":[{"type":"message","id":"message-id","role":"assistant","content":[{"type":"output_text","text":"one"}]}]}}));
         }
         for event in events {
             if socket
@@ -169,10 +174,9 @@ async fn finish(host: &HostContext, request_id: &str, stream: &Value) {
             .call(request_id, "network.stream.read", stream.clone())
             .await
             .unwrap();
-        if chunk["lines"][0]
-            .as_str()
-            .is_some_and(|line| line.contains("response.completed"))
-        {
+        if chunk["lines"][0].as_str().is_some_and(|line| {
+            line.contains("response.completed") || line.contains("response.incomplete")
+        }) {
             break;
         }
     }
@@ -251,6 +255,43 @@ async fn responses_reuses_wss_only_after_ack_and_isolates_account_scope_and_runs
         assert_ne!(connection, first_connection);
         assert!(body.get("previous_response_id").is_none());
     }
+}
+
+#[tokio::test]
+async fn incomplete_responses_reuse_the_socket_but_send_full_history_next() {
+    let (_directory, host, mut peer) = fixture().await;
+    let run = Arc::new(ModelRunState::default());
+    let mut next = body();
+    next["model"] = "incomplete".into();
+    invocation(&host, "first", run.clone(), "account").await;
+    let opened = host
+        .call(
+            "first",
+            "network.stream.open",
+            params(&peer.url, next.clone()),
+        )
+        .await
+        .unwrap();
+    finish(&host, "first", &opened).await;
+    let (first_connection, _) = frame(&mut peer).await;
+    next["input"].as_array_mut().unwrap().extend([
+        json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"one"}]}),
+        json!({"role":"user","content":[{"type":"input_text","text":"continue"}]})
+    ]);
+    invocation(&host, "second", run, "account").await;
+    let opened = host
+        .call(
+            "second",
+            "network.stream.open",
+            params(&peer.url, next.clone()),
+        )
+        .await
+        .unwrap();
+    finish(&host, "second", &opened).await;
+    let (second_connection, second) = frame(&mut peer).await;
+    assert_eq!(first_connection, second_connection);
+    assert!(second.get("previous_response_id").is_none());
+    assert_eq!(second["input"], next["input"]);
 }
 
 #[tokio::test]

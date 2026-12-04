@@ -17,10 +17,15 @@ pub(super) struct Streams(Arc<Mutex<HashMap<Key, ExchangeHandle>>>);
 
 struct Exchange {
     lease: Box<Lease>,
-    terminal: Option<Value>,
+    terminal: Option<Terminal>,
     cancellation: CancellationToken,
     deadline: tokio::time::Instant,
     bytes: u64,
+}
+
+enum Terminal {
+    Completed(Value),
+    Incomplete,
 }
 
 fn key(request_id: &str, params: &Value) -> Result<Key> {
@@ -75,12 +80,13 @@ impl Streams {
                 "plugin Responses stream is larger than allowed".into(),
             ));
         }
-        if matches!(
-            event.event.as_str(),
-            "response.completed" | "response.incomplete"
-        ) {
-            let value: Value = serde_json::from_str(&event.data)?;
-            exchange.terminal = value.get("response").cloned();
+        match event.event.as_str() {
+            "response.completed" => {
+                let value: Value = serde_json::from_str(&event.data)?;
+                exchange.terminal = value.get("response").cloned().map(Terminal::Completed);
+            }
+            "response.incomplete" => exchange.terminal = Some(Terminal::Incomplete),
+            _ => {}
         }
         Ok(json!({"lines": [format!("data: {}", event.data)], "done": false}))
     }
@@ -91,10 +97,13 @@ impl Streams {
         if exchange.cancellation.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let response = exchange.terminal.take().ok_or_else(|| {
+        let terminal = exchange.terminal.take().ok_or_else(|| {
             Error::Protocol("plugin Responses completion requires a terminal response".into())
         })?;
-        exchange.lease.complete(Some(&response));
+        exchange.lease.complete(match &terminal {
+            Terminal::Completed(response) => Some(response),
+            Terminal::Incomplete => None,
+        });
         self.0.lock().await.remove(&key(request_id, params)?);
         Ok(Value::Null)
     }

@@ -18,6 +18,10 @@
     "structured_websocket_401": {
       "passed": 0,
       "failed": 1
+    },
+    "incomplete_response_continuation": {
+      "passed": 0,
+      "failed": 1
     }
   },
   "validation": {
@@ -27,12 +31,12 @@
     "wss_host_tests_before_final_cancellation_guard": 4,
     "real_deno_worker_tls_tool_rounds": true,
     "final_workspace": "pending final-head CI",
-    "clippy": "workspace/all-targets -D warnings passed",
+    "clippy": "workspace/all-targets -D warnings passed after incomplete-terminal fix",
     "ci": "pending",
     "merged": false,
     "released": false,
-    "rust_plugin_tests_final": 119,
-    "wss_host_tests_final": 4,
+    "rust_plugin_tests_final": 120,
+    "wss_host_tests_final": 5,
     "caller_drop_cancels_socket": true,
     "workspace_before_final_guard_and_label": {
       "suites": 62,
@@ -42,7 +46,8 @@
       "scope": "before final cancellation-registration guard and catalog display-label fix"
     },
     "format": "passed",
-    "structured_error_status_and_negative_types": "passed"
+    "structured_error_status_and_negative_types": "passed",
+    "incomplete_response_sends_full_history": "passed; same socket, no previous_response_id, full input"
   },
   "boundaries": [
     "Isolated local TLS/WebSocket peer, not real ChatGPT model traffic",
@@ -51,7 +56,7 @@
     "MCP hub remains unimplemented"
   ],
   "source_sha256": {
-    "server/src/plugin/worker/responses.rs": "083d536f6933e93e53c4199e4ddbd37f1dde44826e1b54637173913609749d92",
+    "server/src/plugin/worker/responses.rs": "870038e476c67bd10a9da6c1168cbdc1d31a26b7a02f0bc8b95b6e566877f598",
     "server/src/provider/openai_responses/websocket.rs": "b22e0d933163900660ef0e1535f646dc337afa20c8759337aac4a5f860109dae",
     "server/src/plugin/sdk/protocol/openai_responses.ts": "702dc068db3a48f23b99578c0d5dc5a33677eb524114c421c97b86616572ac32",
     "server/plugins/build-in/codex-auth/provider.ts": "8e4d39feb762f28bc50d40aa2c31dd0e967e2f806aadb31dc16418a05f034161"
@@ -65,11 +70,20 @@
     "clippy.log": "31184560dd972f0170fc4454de27b5f881aacbe66546c65df00b52922d6625ed",
     "status-baseline.log": "c1ab258fbd60184c1203851f317d74ca47751cd22aeab6d71c05088bc0b5a67d",
     "rust-status-final.log": "c04cfb937ef21b632e62a44653ac0d0ca285ed632c0ec1537ebb174455841fd0",
-    "deno-status-final.log": "1c704233eebc6ad58be57c953b305410a93bd0727c78daffe6b291e753593a3d"
+    "deno-status-final.log": "1c704233eebc6ad58be57c953b305410a93bd0727c78daffe6b291e753593a3d",
+    "incomplete-baseline.log": "36dbb40ce45bae690f72edd1a5429f5c3e27496967692178329670eab94b57a9",
+    "rust-incomplete-final.log": "a75203cfa865c91a6938585b43bbe721a9e9da9fc5b368a4ed11b7da471e8519",
+    "clippy-incomplete-final.log": "be06126cdf58b1a0286b7883d19fc1cc55ebd4cfccc089a7b43330d42c2d92f0"
   },
   "delivery": {
     "pr": "https://github.com/haohaomin/cursor-byok/pull/124",
     "initial_implementation_commit": "75f0116913ab95087cf7f4c7d107f5dcf47bfdd2",
-    "state": "open; final-head CI pending"
+    "state": "open; final-head CI pending",
+    "structured_status_commit": "b38a51a1c9052e9eb2c655d490811bc96d34d3b1"
+  },
+  "review_followup": {
+    "url": "https://github.com/haohaomin/cursor-byok/pull/124#discussion_r4801930472",
+    "reviewed_commit": "75f0116913ab95087cf7f4c7d107f5dcf47bfdd2",
+    "resolution": "reproduced and fixed: response.incomplete clears continuation, preserving acknowledged socket reuse"
   }
 }
