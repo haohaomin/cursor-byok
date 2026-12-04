@@ -1091,3 +1091,17 @@
 - 未安装或运行发布包；原始 Set up workspace UI、真实模型驱动及远程文件访问未验收，#104 保持部分处理。未测试 #155 的 20 分钟任务。
 
 [实现记录](issues/2026-12-04-issue104-workspace.md) · [发布证据](releases/2026-12-04-v1.2.52-evidence.json)。
+
+<a id="v1253"></a>
+
+## v1.2.53：生图不可用时的工具错误隔离
+
+日期：2026-12-04。
+
+- [PR #116](https://github.com/haohaomin/cursor-byok/pull/116) 将不可用生图的批准结果转为原生工具错误，保留同批工具、拒绝原因、取消、去重和续答。没有新增官方生图能力。
+- 四项定向、69 项关联、952 项工作区回归、Clippy 与格式通过；最终分支、PR 和[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47265275886) 全部通过。Codex 审查最终 head 无发现，Sourcery 因额度跳过。
+- 合并 `b84a7eac9a79bc0ecbed056e20dfe3c8283a2b83` 与测试 head 文件树相同。[四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47266928662) 成功，发布提交 `c5d7c5b66bf7db45f8fc724bc6726c59e9282853` 只更新五个版本文件。
+- 正常 Latest，20 项资产 SHA-256、7 份 Minisign 签名及三个更新清单实际下载核验通过，中文发布说明已回读。
+- 未安装或运行发布包；官方执行器候选在 PR #117 中，真实云端、客户端保存及图片卡片未验收，#480/#122 保持部分处理。未测试 #155 的 20 分钟任务。
+
+[实现记录](issues/2026-12-04-issue480-image-executor.md) · [发布证据](releases/2026-12-04-v1.2.53-evidence.json)。

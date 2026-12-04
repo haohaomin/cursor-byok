@@ -37,7 +37,7 @@ server/src/cursor/
 3. 中断后迟到批准不恢复执行。
 4. 两个生图调用与 Read 同批执行，反序及重复响应不会串任务；两个独立图片错误和 Read 成功各完成一次，FakeProvider 收到三项结果并续答，流正常结束并发布 checkpoint。旧历史保持前缀，提示词不变，仍不声明生图能力。
 
-最终四项定向、69 项关联以及 59 个工作区 suite（952 passed、0 failed、50 ignored）通过，Clippy workspace/all-targets `-D warnings` 与格式检查通过；CI/发布尚未完成，结果及交付状态见[结构化证据](2026-12-04-issue480-image-evidence.json)。这些是合成协议测试，未调用 Cursor 官方云端，也未生成或写入真实图片。
+最终四项定向、69 项关联以及 59 个工作区 suite（952 passed、0 failed、50 ignored）通过，Clippy workspace/all-targets `-D warnings` 与格式检查通过；最终分支/PR/主线 CI、四平台发布和 v1.2.53 的 20 项资产、7 份签名、三个更新清单核验通过，结果及交付状态见[结构化证据](2026-12-04-issue480-image-evidence.json)。这些是合成协议测试，未调用 Cursor 官方云端，也未生成或写入真实图片。
 
 ## 原生 Cursor 静态契约
 
@@ -79,3 +79,11 @@ server/src/cursor/
 需要同时覆盖设置读写和 UI、当前请求身份绑定、官方模型选择、云端错误、实际文件权限、并发与取消；不得自动切换账号或把 BYOK 供应商密钥转发给 Cursor。真实账号的权限/计费与云端可用性、客户端保存与图片卡片均待验收。#122 的轮播和批量下载仍属于未完成的客户端界面需求。
 
 本轮没有读取正式账号令牌、调用付费模型、安装发布包或测试 #155 的 20 分钟任务。
+
+## 交付记录
+
+[PR #116](https://github.com/haohaomin/cursor-byok/pull/116) 已合入，最终 head `8b8775810b78d49f13fe2299c1f6363fdd1c4e03`；合并 `b84a7eac9a79bc0ecbed056e20dfe3c8283a2b83` 文件树与其一致。Codex 对该 head 审查无发现，Sourcery 因额度跳过。分支 CI `47261733398`、PR CI `47261741064`、主线 CI `47265275886` 均成功。
+
+自动发布 `47266928662` 成功，版本 `v1.2.53`，发布提交 `c5d7c5b66bf7db45f8fc724bc6726c59e9282853` 只更新五个版本文件。正常 Latest，20 项资产、7 份签名及三个清单全部核验，中文发布说明已回读；[发布证据](../releases/2026-12-04-v1.2.53-evidence.json)。
+
+本报告描述 PR #116 的历史范围。后续默认关闭的官方执行器候选已在 [PR #117](https://github.com/haohaomin/cursor-byok/pull/117) 提交，尚待 CI/审查及真实验收，不属于 v1.2.53。

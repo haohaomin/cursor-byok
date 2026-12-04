@@ -13,7 +13,7 @@
     "official_service_called": false,
     "initial_regression_draft_note": "Two compile attempts used a wrong fixture field name; corrected before behavioral regression execution. Not counted as a product failure."
   },
-  "status": "locally_verified_pending_ci",
+  "status": "released_v1.2.53_assets_verified",
   "fixed_scope": "Unsupported GenerateImage yields a typed tool error, never a fatal provider error. No image executor added.",
   "native_static": {
     "cursor_version": "3.31.15",
@@ -275,8 +275,45 @@
   },
   "delivery": {
     "branch": "codex/image-tool-errors",
-    "merged": false,
-    "released": false
+    "merged": true,
+    "released": true,
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/116",
+    "final_head": "8b8775810b78d49f13fe2299c1f6363fdd1c4e03",
+    "merge_commit": "b84a7eac9a79bc0ecbed056e20dfe3c8283a2b83",
+    "merge_tree_equals_ci_head": true,
+    "code_review": {
+      "head": "8b8775810b78d49f13fe2299c1f6363fdd1c4e03",
+      "findings": false
+    },
+    "sourcery": "skipped_review_budget",
+    "ci": [
+      {
+        "run": 47261733398,
+        "kind": "branch",
+        "conclusion": "success"
+      },
+      {
+        "run": 47261741064,
+        "kind": "pull_request",
+        "conclusion": "success"
+      },
+      {
+        "run": 47265275886,
+        "kind": "main",
+        "conclusion": "success"
+      }
+    ],
+    "release": {
+      "tag": "v1.2.53",
+      "commit": "c5d7c5b66bf7db45f8fc724bc6726c59e9282853",
+      "workflow_run": 47266928662,
+      "conclusion": "success",
+      "latest": true,
+      "assets_verified": 20,
+      "signatures_verified": 7,
+      "manifests_verified": 3,
+      "notes_readback_verified": true
+    }
   },
   "limitations": [
     "Synthetic approval, Read replies and FakeProvider only; no real Cursor/model tool selection or cloud generation.",
