@@ -30,11 +30,26 @@
     "rust_plugin_tests_before_final_cancellation_guard": 119,
     "wss_host_tests_before_final_cancellation_guard": 4,
     "real_deno_worker_tls_tool_rounds": true,
-    "final_workspace": "pending final-head CI",
+    "final_workspace": {
+      "suites": 59,
+      "passed": 1027,
+      "failed": 0,
+      "ignored": 51
+    },
     "clippy": "workspace/all-targets -D warnings passed after incomplete-terminal fix",
-    "ci": "pending",
-    "merged": false,
-    "released": false,
+    "ci": {
+      "runs": {
+        "branch_ci": 47367457437,
+        "pr_ci": 47367470758,
+        "docker_ci": 47367470569,
+        "main_ci": 47371911771,
+        "release": 47374625461
+      },
+      "all_succeeded": true,
+      "branch_attempt": 2
+    },
+    "merged": true,
+    "released": true,
     "rust_plugin_tests_final": 120,
     "wss_host_tests_final": 5,
     "caller_drop_cancels_socket": true,
@@ -47,7 +62,8 @@
     },
     "format": "passed",
     "structured_error_status_and_negative_types": "passed",
-    "incomplete_response_sends_full_history": "passed; same socket, no previous_response_id, full input"
+    "incomplete_response_sends_full_history": "passed; same socket, no previous_response_id, full input",
+    "windows_plugin_tests_final": 119
   },
   "boundaries": [
     "Isolated local TLS/WebSocket peer, not real ChatGPT model traffic",
@@ -73,17 +89,37 @@
     "deno-status-final.log": "1c704233eebc6ad58be57c953b305410a93bd0727c78daffe6b291e753593a3d",
     "incomplete-baseline.log": "36dbb40ce45bae690f72edd1a5429f5c3e27496967692178329670eab94b57a9",
     "rust-incomplete-final.log": "a75203cfa865c91a6938585b43bbe721a9e9da9fc5b368a4ed11b7da471e8519",
-    "clippy-incomplete-final.log": "be06126cdf58b1a0286b7883d19fc1cc55ebd4cfccc089a7b43330d42c2d92f0"
+    "clippy-incomplete-final.log": "be06126cdf58b1a0286b7883d19fc1cc55ebd4cfccc089a7b43330d42c2d92f0",
+    "pr-final-ci.log": "c347a96cf89f2c134f10cff41affa8303b58a9e4c00605321bd95568faee9837",
+    "main-ci.log": "18bbf62cb70b800623c6e3126d0c1b4184e875b0965a0b4a2533ff48d2851f2f",
+    "branch-windows-failure.log": "8512df6a0dde5ad97f2c732c2a736b4ec2392e18183bc338dd5a4ef2a6b6f8ed",
+    "branch-windows-retry.log": "b15c89e933ea81b53e5501133beda0a1fe77242261cd44de8fb06c2658feb78b"
   },
   "delivery": {
     "pr": "https://github.com/haohaomin/cursor-byok/pull/124",
     "initial_implementation_commit": "75f0116913ab95087cf7f4c7d107f5dcf47bfdd2",
-    "state": "open; final-head CI pending",
-    "structured_status_commit": "b38a51a1c9052e9eb2c655d490811bc96d34d3b1"
+    "state": "merged; v1.2.61 published and verified",
+    "structured_status_commit": "b38a51a1c9052e9eb2c655d490811bc96d34d3b1",
+    "final_head": "f2177803ccf487d35f71c889c1cfda94fb2a4683",
+    "merge_commit": "3dfaf9fedc412c30f14fbd182fa184c8a67b0159",
+    "release_commit": "4100069fc39f92f12af72d1a6ec883908eac68d3",
+    "version": "v1.2.61",
+    "release_evidence": "../releases/2026-12-05-v1.2.61-evidence.json"
   },
   "review_followup": {
     "url": "https://github.com/haohaomin/cursor-byok/pull/124#discussion_r4801930472",
     "reviewed_commit": "75f0116913ab95087cf7f4c7d107f5dcf47bfdd2",
-    "resolution": "reproduced and fixed: response.incomplete clears continuation, preserving acknowledged socket reuse"
+    "resolution": "reproduced and fixed: response.incomplete clears continuation, preserving acknowledged socket reuse",
+    "fix_commit": "f2177803ccf487d35f71c889c1cfda94fb2a4683",
+    "thread_resolved": true,
+    "final_head_bot_rereview": false,
+    "sourcery": "budget-limited; summary and successful check do not represent a full review"
+  },
+  "ci_retry": {
+    "run": 47367457437,
+    "failed_attempt": 1,
+    "failure": "10s Deno definition evaluation timeout before the test assertion; same-head PR Windows passed",
+    "retry_attempt": 2,
+    "result": "success; previously failing test passed; no code changed for rerun"
   }
 }

@@ -1201,3 +1201,19 @@
 - Docker 使用者需从本版源码重新构建，未向镜像仓库发布预构建镜像。Docker Desktop、真实供应商/插件账号及宿主机 Cursor 接管未验收；不将整个 #146 标为彻底完成。
 
 [部署说明](../docker.md) · [复现与验证](issues/2026-12-04-issue146-docker.md) · [发布证据](releases/2026-12-04-v1.2.60-evidence.json)。
+
+<a id="v1261"></a>
+
+## v1.2.61：Codex 插件 WebSocket 连接复用
+
+日期：2026-12-05。
+
+- [PR #124](https://github.com/haohaomin/cursor-byok/pull/124) 新增明确可选的 OpenAI Codex (WebSocket)，模型名带传输后缀，共用已有 ChatGPT 账号、刷新和额度处理；同一 Run 内复用连接并续传新增输入。
+- 宿主按插件、Provider、账号、凭据及 Run 隔离连接；SDK 确认终态后才允许复用，取消、解析失败和调用丢弃关闭连接。明确未完整响应清空续传状态，下一次发送完整历史；结构化 401/429 继续进入现有授权和限流处理。
+- 最终分支/PR/主线/Docker CI 全部通过；主线 Linux 工作区 59 个 suite、1027 passed、0 failed、51 ignored，插件专项 Linux/macOS 120 项、Windows 119 项通过。本地 187 项内置插件 Deno、Clippy、格式和链接检查通过。
+- 首轮分支 Windows 遇到插件定义加载超时，相关断言未执行；同一提交的 PR Windows 通过，失败项原样复跑通过。Codex 的未完整响应续传意见已用失败回归补修；最终提交未另触发 bot 审查，Sourcery 额度不足。
+- 合并 `3dfaf9fedc412c30f14fbd182fa184c8a67b0159` 与测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47371911771)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47374625461)成功。发布提交 `4100069fc39f92f12af72d1a6ec883908eac68d3` 仅更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份更新签名和三个更新清单已实际下载核验，中文说明已回读。未安装或运行下载包。
+- 真实 ChatGPT 账号、原生 Cursor 和性能仍待验收；MCP 网关仍未实现，不将整个上游 #193 标为完成。
+
+[使用说明](../responses-websocket.md) · [实现与边界](pull-requests/2026-12-04-pr193-plugin-websocket.md) · [发布证据](releases/2026-12-05-v1.2.61-evidence.json)。

@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-05",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/193",
+  "source_head": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+  "source_author": "drvcode-code",
+  "library": {
+    "name": "github.com/mark3labs/mcp-go",
+    "version": "v0.56.0",
+    "upstream_go_sum_matched": true
+  },
+  "scope": "isolated upstream Hub component and real loopback HTTP peers; logger replaced by no-op; not full old application or Cursor",
+  "baseline": {
+    "passed": 2,
+    "failed": 2,
+    "cases": {
+      "foreign_origin": "expected 403, got 200",
+      "foreign_host": "expected 403, got 200",
+      "pagination_two_pages": "passed; SDK follows nextCursor",
+      "original_aggregate_and_call": "passed"
+    }
+  },
+  "protection_flag_control": {
+    "passed": 3,
+    "failed": 1,
+    "change": "only WithDisableLocalhostProtection(true) -> false in isolated copied source",
+    "foreign_host": "403 passed",
+    "foreign_origin": "still 200; explicit origin validation required",
+    "source_restored": true
+  },
+  "static_findings": [
+    "Cursor config helper rewrites the full mcpServers map after backup; not executed",
+    "Existing Rust dynamic MCP routes execute through the client and do not expose a server-side aggregation endpoint"
+  ],
+  "adoption": "do not transplant old Go hub; independent implementation and current-client protocol acceptance remain pending",
+  "production_changes": false,
+  "real_cursor_or_backend_acceptance": false,
+  "sha256": {
+    "hub.go": "b7983ab877e884b0c1775383badd35066dcb531ca1ee5756e02fba42141c555f",
+    "hub_test.go": "29ed298b3b92ce83c7a5b1e1540bdaae84f93f51b32268d940eeb287354654e1",
+    "mcp.go": "0542123334c0f7dad147b7c01e8a7a55daec775976adb2137bfdb77f51d5bd4e",
+    "McpConfig.vue": "5bfae165a52fa0d177a124ce7978ed02b23f53754aff3e1950e2058845ae86b9",
+    "probe/internal/mcphub/audit_test.go": "1b6bfea06ac385026634cb16b2356e20582fc59164ad4667dee318d2d808b49f",
+    "probe/go.sum": "6996e78f6456adecc843092dfcdc5092f79ce88e6f6dd1019439df8daa10afb7",
+    "live-baseline.log": "4e6fb80871e937ab9060f7ae63fd2ef6f6b10719967fd8b2fff42503f3240906",
+    "live-protection-control.log": "3e3c2d74d796f55444030d82136fb32ecb4e7c6199789f935562d7c1f77c3f68"
+  }
+}

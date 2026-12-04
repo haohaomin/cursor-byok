@@ -2,7 +2,7 @@
 
 日期：2026-12-04。来源 [上游 PR #193](https://github.com/leookun/cursor-byok/pull/193)，固定 head `3e5e035043bb8b04393c10a8f93ad82e687214cf`，作者 drvcode-code，29 文件。查询时 OPEN、非草稿，无评论/review/可见 CI；作者自报的 Go build 不属于本轮验证。
 
-后续更新：下表保留初审时的实现状态。原生 Responses WebSocket 已由本 fork PR #122 独立实现并合入，最新验证和交付见[续修记录](2026-12-04-pr193-responses-websocket.md)；插件 WebSocket 和 MCP hub 仍未完成。
+后续更新：下表保留初审时的实现状态。原生 Responses WebSocket 已由本 fork PR #122 独立实现并合入，最新验证和交付见[续修记录](2026-12-04-pr193-responses-websocket.md)；Codex 插件 WebSocket 已由 PR #124 合入并随 v1.2.61 发布，见[插件续修](2026-12-04-pr193-plugin-websocket.md)。MCP hub 仍未实现，其 Origin/Host 缺口已完成[隔离复核](2026-12-05-pr193-mcp-audit.md)。
 
 本轮原函数隔离探针 1 通过、2 失败：IPv4 对照通过；`[::1]:8080` 被错误识别为非回环；普通 Responses 帧转换删除 `max_output_tokens` 和 metadata。仅运行提取后的纯函数与 Go 标准库，没有网络/账号请求。
 

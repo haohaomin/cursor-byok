@@ -39,9 +39,15 @@ Codex 请求保留现有订阅端点规则、Fast 参数及账号头；WS 握手
 
 ## 验证状态
 
-候选的 Deno 协议/目录/账号语义回归已通过；真实 Deno Worker 与本机 WSS/TLS 测试服务完成工具调用及结果续传，确认连接复用和新增输入。宿主专项覆盖 101、429/Retry-After、主机权限、账号/Run 隔离、取消和提前确认拒绝。测试 CA 只加入该测试客户端，没有写入系统信任。
+Deno 协议/目录/账号语义回归已通过；真实 Deno Worker 与本机 WSS/TLS 测试服务完成工具调用及结果续传，确认连接复用和新增输入。宿主专项覆盖 101、429/Retry-After、主机权限、账号/Run 隔离、取消和提前确认拒绝。测试 CA 只加入该测试客户端，没有写入系统信任。
 
-本地工作区 62 个 suite、1028 passed、0 failed、51 ignored；该轮在最后的目录名称与取消登记补修前启动。补修后 120 项宿主插件测试（含五项 WSS/真实 Deno Worker 测试）、五个内置插件共 187 项 Deno、类型检查、工作区全目标 Clippy 与格式通过。[PR #124](https://github.com/haohaomin/cursor-byok/pull/124) 已创建；最终提交的全量 CI、合入与发布仍待完成。[结构化证据](2026-12-04-pr193-plugin-websocket-evidence.json)。
+初始本地工作区 62 个 suite、1028 passed、0 failed、51 ignored，该轮在最后的目录名称与取消登记补修前启动。最终补修后 120 项宿主插件测试（含五项 WSS/真实 Deno Worker 测试）、五个内置插件共 187 项 Deno、类型检查、工作区全目标 Clippy 与格式通过。
+
+最终分支、PR、主线和 Docker CI 全部成功；主线 Linux 工作区 59 个 suite、1027 passed、0 failed、51 ignored，插件专项 Linux/macOS 为 120 项、Windows 为 119 项通过。分支 CI 第一轮 Windows 在 10 秒插件定义加载时限处失败，尚未进入相关断言；同一提交的 PR Windows 通过，失败项原样复跑后通过。日志与复跑范围保留在证据中；复跑使用同一提交。
+
+Codex 对初始提交指出的未完整响应续传已复现、补修并解决审查线程；最终提交未另触发 bot 审查。Sourcery 达到审查额度，生成摘要或检查成功不作为完整审查证据。
+
+[PR #124](https://github.com/haohaomin/cursor-byok/pull/124) 已合入，合并 `3dfaf9fedc412c30f14fbd182fa184c8a67b0159` 与测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47371911771)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47374625461)成功。2026-12-05 随 v1.2.61 交付，20 项资产、7 份签名、三个更新清单已实际下载核验，中文发布说明已回读。[发布证据](../releases/2026-12-05-v1.2.61-evidence.json) · [结构化实现证据](2026-12-04-pr193-plugin-websocket-evidence.json)。
 
 未使用真实 ChatGPT 账号、未发起付费推理、未安装或修改正式 Cursor；原生 UI、真实供应商限流/续期及性能未验收。独立 MCP 网关仍未实现，不将整个上游 #193 标为完成。
 
