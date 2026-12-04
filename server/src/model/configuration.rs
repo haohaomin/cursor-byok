@@ -362,14 +362,21 @@ pub fn normalize_request_url(value: &str) -> Result<String> {
     let value = value.trim();
     let url = Url::parse(value)
         .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+    if !matches!(url.scheme(), "http" | "https" | "ws" | "wss") || url.host_str().is_none() {
         return Err(Error::Config(
-            "model request URL must be an HTTP(S) URL with a host".into(),
+            "model request URL must be an HTTP(S) or WebSocket URL with a host".into(),
         ));
     }
     if url.fragment().is_some() {
         return Err(Error::Config(
             "model request URL cannot contain a fragment".into(),
+        ));
+    }
+    if matches!(url.scheme(), "ws" | "wss")
+        && (!url.username().is_empty() || url.password().is_some())
+    {
+        return Err(Error::Config(
+            "WebSocket model URL cannot contain credentials".into(),
         ));
     }
     Ok(value.into())
@@ -386,6 +393,13 @@ pub fn resolve_request_url(
         ModelType::OpenAi => normalize_openai_endpoint(openai_endpoint)?,
         ModelType::Anthropic => "/v1/messages".into(),
     };
+    if Url::parse(&base_url).is_ok_and(|url| matches!(url.scheme(), "ws" | "wss"))
+        && (model_type != ModelType::OpenAi || endpoint != OPENAI_RESPONSES_ENDPOINT)
+    {
+        return Err(Error::Config(
+            "WebSocket URLs require the OpenAI Responses protocol".into(),
+        ));
+    }
     if use_full_url {
         return Ok(base_url);
     }

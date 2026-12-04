@@ -5,6 +5,8 @@ mod fixtures;
 
 #[path = "external_api/channels.rs"]
 mod channels;
+#[path = "external_api/websocket.rs"]
+mod websocket;
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 

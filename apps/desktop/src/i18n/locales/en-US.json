@@ -330,6 +330,7 @@
   "8911e4f1407d58cb": "Downloading the plugin runtime",
   "89a101b809be7cfc": "This address is used exactly as entered without changing or appending the request path.",
   "8a75764f25aa0477": "Channels and model settings exported",
+  "8a8481543f90b37c": "Use a wss:// URL to enable WebSocket. The server must support Responses WebSocket. https:// URLs continue to use HTTP.",
   "8a8542f6964852dc": "Next page",
   "8ab9b6dc13ae660b": "{name} is installed. Replace its files and keep saved accounts?",
   "8b6ff498515bcc2f": "Time",
