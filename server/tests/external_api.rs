@@ -88,6 +88,55 @@ async fn setup() -> (
 }
 
 #[tokio::test]
+async fn model_discovery_does_not_redirect_custom_credentials() {
+    use cursor_server::store::{ProxyMode, ProxySettingsInput};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (router, _, store, _directory) = setup().await;
+    store
+        .set_proxy_settings(ProxySettingsInput {
+            mode: ProxyMode::Custom,
+            address: "http://127.0.0.1:9".into(),
+            auth_enabled: false,
+            username: String::new(),
+            password: None,
+        })
+        .await
+        .unwrap();
+    let destination_count = Arc::new(AtomicUsize::new(0));
+    let received = destination_count.clone();
+    let destination = Router::new().fallback(move || {
+        received.fetch_add(1, Ordering::SeqCst);
+        async { Json(json!({"data":[{"id":"redirected-model"}]})) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = format!("http://{}/models", listener.local_addr().unwrap());
+    let destination =
+        tokio::spawn(async move { axum::serve(listener, destination).await.unwrap() });
+    let redirect = Router::new().fallback(move || {
+        let target = target.clone();
+        async move { (StatusCode::FOUND, [("location", target)]) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let source = tokio::spawn(async move { axum::serve(listener, redirect).await.unwrap() });
+    let (status, body) = send(router, "POST", "/__byok-api__/api/models/discover", None, json!({
+        "type":"openai", "base_url":base_url, "api_key":"synthetic-key",
+        "custom_headers_enabled":true, "custom_headers":{"x-provider-key":"synthetic-custom-key"}
+    })).await;
+    source.abort();
+    destination.abort();
+    assert_eq!(
+        destination_count.load(Ordering::SeqCst),
+        0,
+        "model discovery followed a redirect"
+    );
+    assert!(!status.is_success(), "{body}");
+    assert!(body.contains("redirect"), "{body}");
+    assert!(!body.contains("synthetic"), "{body}");
+}
+
+#[tokio::test]
 async fn compaction_reserve_api_updates_preserves_and_resets_the_fixed_value() {
     let (router, _, store, _directory) = setup().await;
     let path = "/__byok-api__/api/settings/compaction";

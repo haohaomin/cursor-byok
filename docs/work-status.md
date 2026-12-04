@@ -1,5 +1,7 @@
 # 工作状态
 
+**2026-12-04 PR #194：**模型发现的循环分页、超大响应及重定向已复现并本地修复，11 项发现模块、23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy 与格式检查通过；CI、合入和发布待完成。完整渠道管理仍未完成，真实供应商/UI 未验收。[范围和证据](history/pull-requests/2026-12-04-pr194-discovery-bounds.md) · [使用说明](model-discovery.md)。
+
 **2026-12-04 PR #492：**已复现并本地修复插件普通辅助请求抢占模型调用日志，详细模式会保存刷新正文；970 项工作区、49 项额外插件生命周期、Clippy 和格式检查通过。Claude 订阅 OAuth 插件不采用；CI、合入与发布待完成。[修复范围](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。
 
 **2026-12-04 PR #196 / Issue #36：**当前 Cursor 3.31.15 的 Ctrl/Cmd+K 已重定向到 Agent，不采用旧 Go/Vue 快改补丁。12 项隔离原生函数和两项选区传输合成测试通过；真实快捷键与模型未验收，独立快改/终端生成仍未实现，#36 保持未完成。本轮仅更新审查记录。[采用决策](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。

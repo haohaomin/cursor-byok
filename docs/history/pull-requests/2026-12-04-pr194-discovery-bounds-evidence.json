@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-04",
+  "base_commit": "fddbdaa399ac33d031ee05ae49b7c172d17d3491",
+  "upstream": {
+    "number": 194,
+    "url": "https://github.com/leookun/cursor-byok/pull/194",
+    "headRefOid": "4dff94b95b7132311119cc0e1b0fe7fd0766e2b3",
+    "state": "OPEN",
+    "isDraft": false,
+    "changedFiles": 34,
+    "additions": 3507,
+    "deletions": 606
+  },
+  "adoption": "independent current-Rust model discovery bounds; full channel management remains incomplete",
+  "pagination_contract": "https://platform.claude.com/docs/en/api/models/list",
+  "limits": {
+    "network_timeout_seconds": 30,
+    "pages": 20,
+    "models": 5000,
+    "response_bytes": 4194304
+  },
+  "baseline": {
+    "module": {
+      "passed": 1,
+      "failed": 5
+    },
+    "public_api_redirect": {
+      "passed": 0,
+      "failed": 1
+    },
+    "initial_repeat_cursor_probe_overlaps_module_test": true
+  },
+  "focused": {
+    "discovery": {
+      "passed": 11,
+      "failed": 0
+    },
+    "external_api": {
+      "passed": 23,
+      "failed": 0
+    }
+  },
+  "scope": {
+    "network": "loopback HTTP only",
+    "credentials": "synthetic only",
+    "real_provider": false,
+    "cursor_ui": false,
+    "production_data_changed": false
+  },
+  "remaining_original_pr_scope": [
+    "persistent independent channel identities and empty groups",
+    "active-channel-only publication and group order",
+    "bulk reasoning settings",
+    "catalog-only channel latency tests",
+    "original IPv6/IPv4 environment acceptance"
+  ],
+  "validation_status": "local_passed_ci_merge_release_pending",
+  "artifacts": {
+    "upstream.json": "6693b977599580f4eb2af351c41b4e802fde5edc5e93f51d720086b7d57bc9ee",
+    "upstream.diff": "d2b26414c39f00ce7a936cc711edd8983895b498ebaeaa412d345d619beb2abc",
+    "pagination-probe.rs": "19cea389d34459538c8cf708e427c8365a77a3c680dc11dc0ba1b7b2f25548ee",
+    "pagination-baseline.log": "5c399da6239f8245dd832605f0eec32b836f1822abed4cb513ddb3edd4dd27c1",
+    "bounds-baseline.log": "ffcade8c9bfa17991a23c27915fd1fca119127313f6fa3ee1b00706619f8d620",
+    "redirect-baseline.log": "9715da69051691df1cb80252436fc5660851d6330788994f0c314122fa45a35e",
+    "bounds-fixed.log": "324ad1ae4f0ace83543c059117c9677ef8babb4f6c759ce3a28f22718e8b368b",
+    "redirect-fixed.log": "3446d5ecb528575cd1c4ebc0cd5e51006ba7d30ed531892b9bcec30befd99f56",
+    "discovery-final.log": "d93f33fab8de631d14f300e2494caf128bd654595d03cc1bdcb0e1a82e5d432f",
+    "external-api.log": "b7871091f1a76b905f35f71c46eb6b91e84cc13dc3008e9d972c62711a0986e6",
+    "workspace.log": "24992da962623d5e7db28ee6dffeafabc3cb61b79ed770922aec1a9c37b54fe3",
+    "clippy.log": "34820f3142407978d1f25f00b3ef0742c5a5b00ec168dedbf0798676d8fa3425",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "workspace": {
+    "suites": 59,
+    "passed": 982,
+    "failed": 0,
+    "ignored": 50
+  },
+  "clippy": "passed_workspace_all_targets_D_warnings",
+  "fmt": "passed",
+  "source_sha256": {
+    "server/src/control/service.rs": "2d0a39d8de4bc5865c4025bbafd63a85037f2da0de91e3716116d7afefaa688f",
+    "server/src/control/service/discovery.rs": "9037e443d1d6ed8fd53a73881a486fe86f9a78eb298a86695777e666d265559d",
+    "server/src/control/service/discovery/tests.rs": "0e8d5cf6a0edcb02c28ac1761bf3e217ed731cc7875956c98ef216391b576cf1",
+    "server/tests/external_api.rs": "7fa192719541c401a2604d182d58b1b3e6ed2d91c4628288b1211855578e0d88"
+  }
+}
