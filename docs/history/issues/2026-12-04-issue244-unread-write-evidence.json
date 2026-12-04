@@ -2,7 +2,7 @@
   "date": "2026-12-04",
   "related_issue": "https://github.com/leookun/cursor-byok/issues/244",
   "baseline_commit": "fb8bcea29ccd3f13e84506b79853dfefcfeb13b0",
-  "status": "local implementation and validation passed; remote CI, merge and release pending",
+  "status": "merged and released in v1.2.58; final CI, assets, signatures and manifests passed; real Cursor acceptance pending",
   "independent_gap": "ExecServerMessage omitted client-owned model-read view tracking and whole-file Write refusal flags",
   "baseline_tests": {
     "passed": 3,
@@ -166,7 +166,9 @@
     "wire-fields.json": "21b4c9e8e893f67d3fab29c1d30cc61b7a30117573be0f32203216d37185da99",
     "write-guard-reviewed.log": "5c9462168bbc6232538e7dd0485bf04851ed7f33bfed63e2450c22b5e0148143",
     "workspace.log": "ae193af1ff1049dcc65433ff1efdec15a7089fb7d3db67ef63ae2fc5f5e8bc88",
-    "clippy.log": "b7bf1438c4f6a7bc8443f78323dc6247d3d6d82d5a8ab13f101bf131465b23f3"
+    "clippy.log": "b7bf1438c4f6a7bc8443f78323dc6247d3d6d82d5a8ab13f101bf131465b23f3",
+    "main-ci.log": "85b7ff93fc5f978ad961693385a487abfcb9542a92d6655262cde432059efcb3",
+    "pr-ci.log": "8133c7024004f31e7adb05a6971763f41f143d5a07bfd19b14092179f3da4407"
   },
   "workspace": {
     "suites": 61,
@@ -186,5 +188,56 @@
     "state": "OPEN",
     "title": "feat(backend): orchestration tools, Projects mode, prompt/proto re-sync with Cursor 3.14.7",
     "url": "https://github.com/leookun/cursor-byok/pull/245"
+  },
+  "delivery": {
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/121",
+    "tested_head": "2837cf50b8c735079678680905377d6646feb642",
+    "merge_commit": "2a709006547a48c3783f8919022c957a8fc7b0d3",
+    "merge_tree_matches_tested_head": true,
+    "codex_review": {
+      "commit": "2837cf50b8c735079678680905377d6646feb642",
+      "status": "completed",
+      "has_any_findings": false,
+      "has_unresolved_findings": false
+    },
+    "review_threads": 0,
+    "sourcery": "completed without inline findings",
+    "ci": {
+      "branch": {
+        "run_id": 47325625701,
+        "conclusion": "success"
+      },
+      "pull_request": {
+        "run_id": 47325672639,
+        "conclusion": "success"
+      },
+      "main": {
+        "run_id": 47327949333,
+        "conclusion": "success",
+        "workspace": {
+          "suites": 58,
+          "passed": 1000,
+          "failed": 0,
+          "ignored": 50
+        }
+      }
+    },
+    "release": {
+      "tag": "v1.2.58",
+      "run_id": 47329944821,
+      "status": "completed",
+      "commit": "1680a1355945c72f7e244e732b0afcfe8214d69a",
+      "changes_since_tested_source": "five version files only",
+      "assets_verified": true,
+      "conclusion": "success",
+      "asset_count": 20,
+      "signature_count": 7,
+      "manifest_count": 3,
+      "draft": false,
+      "prerelease": false,
+      "latest_at_verification": true,
+      "installed": false,
+      "evidence": "../releases/2026-12-04-v1.2.58-evidence.json"
+    }
   }
 }

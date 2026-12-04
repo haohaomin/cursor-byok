@@ -2,7 +2,15 @@
 
 2026-12-04。关联 [Issue #244](https://github.com/leookun/cursor-byok/issues/244) 的并发代理/共享文件调查；不是对旧 #245 补丁的直接采用，也不代表完整 Projects 或 Agent Store 已完成。
 
-当前状态：两项失败基线已复现，协议修复后五项专项通过；Cursor 3.31.15 原生代码的十二项隔离文件实验通过。完整工作区 61 个 suite / 1002 passed / 0 failed / 50 ignored、workspace/all-targets Clippy `-D warnings` 与格式检查通过；远端 CI、合入和发布待完成；真实 Cursor 和 Agent Store 同步待验收。
+当前状态：两项失败基线已复现，协议修复后五项专项通过；Cursor 3.31.15 原生代码的十二项隔离文件实验通过。完整工作区 61 个 suite / 1002 passed / 0 failed / 50 ignored、workspace/all-targets Clippy `-D warnings` 与格式检查通过；最终分支/PR/主线 CI 全部通过，[PR #121](https://github.com/haohaomin/cursor-byok/pull/121) 已合入，v1.2.58 已发布并完成全部资产、签名与更新清单核验；真实 Cursor 和 Agent Store 同步待验收。
+
+## 合入与交付
+
+- 最终测试提交：`2837cf50b8c735079678680905377d6646feb642`；Codex 审查无发现，Sourcery 完成且无行内发现，审查线程为空。
+- [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47325625701)、[PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47325672639) 和[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47327949333) 全部通过。
+- 合并提交 `2a709006547a48c3783f8919022c957a8fc7b0d3` 与最终测试提交文件树相同。v1.2.58 版本提交 `1680a1355945c72f7e244e732b0afcfe8214d69a` 仅更新五个版本文件，标签包含于 main。
+- [四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47329944821)全部成功；[v1.2.58](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.58) 为正常发布，核验时为 Latest。20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单全部实际下载核验通过。中文发布说明已同步；未安装或运行发布包。
+- [发布证据](../releases/2026-12-04-v1.2.58-evidence.json)。
 
 ## 触发与原因
 

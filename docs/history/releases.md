@@ -1158,3 +1158,17 @@
 - 正常发布、核验时为 Latest；20 项资产、7 份更新签名和三个更新清单下载核验通过，中文说明已回读。版本 1 备份停止支持，已存数据库模型升级保留。未运行或安装下载包，真实 Cursor/供应商及原生交互未验收。
 
 [使用说明](../model-channels.md) · [实现记录](pull-requests/2026-12-04-pr194-channel-management.md) · [发布证据](releases/2026-12-04-v1.2.57-evidence.json)。
+
+<a id="v1258"></a>
+
+## v1.2.58：原生已读版本写入保护
+
+日期：2026-12-04。
+
+- [PR #121](https://github.com/haohaomin/cursor-byok/pull/121) 补齐原生 Exec 字段 58/59：模型 Read 委托客户端记录版本，隐藏读取保留模型已读记录，整份 Write 交由客户端拒绝覆盖未读到的变化；局部编辑保留原有竞态检查。
+- 两项失败基线转绿，五项专项、十二项原生代码/临时文件对照、本地 1002 项工作区回归、Clippy 和格式通过；最终分支/PR/主线 CI 全部通过，主线 Linux 工作区 1000 passed / 0 failed / 50 ignored。Codex 最终提交审查无发现，Sourcery 完成且无行内发现。
+- 合并 `2a709006547a48c3783f8919022c957a8fc7b0d3` 与测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47327949333)、[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47329944821)成功。版本提交 `1680a1355945c72f7e244e732b0afcfe8214d69a` 只更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份更新签名和三个更新清单已下载核验通过，中文发布说明已同步。未运行或安装下载包。
+- 真实 Cursor UI、文件审批和 Agent Store 云同步未验收，#244 保持部分完成；未测试 #155 的 20 分钟任务。
+
+[实现与边界](issues/2026-12-04-issue244-unread-write.md) · [发布证据](releases/2026-12-04-v1.2.58-evidence.json)。
