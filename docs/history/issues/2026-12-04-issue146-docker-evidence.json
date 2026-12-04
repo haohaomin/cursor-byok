@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-04",
+  "issue": "https://github.com/leookun/cursor-byok/issues/146",
+  "issue_body_empty": true,
+  "baseline_source": "34480d496b5eb04ed856112ceda15c6ee3e64c97",
+  "equivalent_main_merge": "6fa39569b04c9315dfe3f26746181fc9f2678efb",
+  "candidate_commit": "325be779c6ab31c28605ebf2ba14da704ec726a0",
+  "environment": {
+    "os": "Oracle Linux 9.8",
+    "architecture": "aarch64",
+    "docker": "29.9.2",
+    "image": "sha256:683e90b19d62d6957c53a5c1e02c637aeb7d0f57ace32647cf1b6afaf2200bde",
+    "runtime_uid": 10001,
+    "external_network": "disabled for smoke containers"
+  },
+  "source_hashes": {
+    "Dockerfile": "1835f6c7821b6c3ea7b997f98fcf1e2d23564a9751b533080e8447b5ee8f408e",
+    "support/docker/smoke.py": "eefb7183bfbcc5210d7eda5c94b765ddca6302d0705051efb4c8edd0abb5d54b"
+  },
+  "baselines": [
+    "Original server target fails before compilation: missing Semble workspace manifest",
+    "Full candidate reveals obsolete frontend public COPY",
+    "Removing obsolete COPY reveals frontend icon import absent from web stage",
+    "Reconstructing original /nonexistent runtime home on the built candidate fails with PermissionDenied"
+  ],
+  "validation": {
+    "full_image_build": true,
+    "non_root_startup": true,
+    "writable_managed_data": true,
+    "network_management_routes_403": true,
+    "loopback_console_and_assets_200": true,
+    "settings_write": true,
+    "database_persists_container_replacement": true,
+    "managed_files_persist_container_replacement": true,
+    "docker_healthcheck": true,
+    "graceful_shutdown": true,
+    "workflow_actionlint": true,
+    "release_script_tests": {
+      "passed": 24,
+      "failed": 0
+    },
+    "ci": "pending",
+    "merged": false,
+    "released": false
+  },
+  "not_validated": [
+    "Docker x86_64 image (pending CI)",
+    "Docker Desktop on macOS or Windows",
+    "Real provider, plugin account or Cursor session",
+    "Host desktop/certificate/system-proxy integration"
+  ],
+  "logs": {
+    "server_missing_workspace": {
+      "job": "job-mx911bxg-3154",
+      "bytes": 15432,
+      "sha256": "e075b6bb2c02a2d4129d42f6ac70814beaeceda3181d91706978a1902f9166eb"
+    },
+    "frontend_missing_public": {
+      "job": "job-mx914mhx-4342",
+      "bytes": 4070,
+      "sha256": "3d39d9b0a23207fe52c8ea5c5a899c6f4ca1db3a35dab8b0753f9f68421d3de9"
+    },
+    "frontend_missing_icon": {
+      "job": "job-mx915dln-c80f",
+      "bytes": 47664,
+      "sha256": "153972ef7ebcff16afaa0def830c39b9c8b5e87191091744f55a49ca35f85c76"
+    },
+    "candidate_build": {
+      "job": "job-mx918bt8-2cd7",
+      "bytes": 27076,
+      "sha256": "02c495309d7b0efa3a5f62d0bf1b408a163c881629b1143b6b4522746a414fbd"
+    },
+    "container_smoke": {
+      "job": "job-mx91pj6a-9a19",
+      "bytes": 234,
+      "sha256": "bf8cf03009f6e89839b1f2d2e0951b5ea010afb5c0bcd9d40fba626430ff4302"
+    },
+    "original_home_reconstruction": {
+      "job": "job-mx91qbpy-c5f2",
+      "bytes": 66863,
+      "sha256": "87daf4b9f76af9906461ce9dab20a56bde5650252b3bcd1a222b007aebe9f764",
+      "application_exit_code": 1,
+      "application_stderr": "Error: Io(Os { code: 13, kind: PermissionDenied, message: \"Permission denied\" })"
+    }
+  },
+  "remaining_test_containers": [],
+  "remaining_test_volumes": []
+}

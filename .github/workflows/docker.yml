@@ -1,0 +1,36 @@
+name: Docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - Cargo.toml
+      - Cargo.lock
+      - server/**
+      - crates/semble-core/**
+      - protocols/**
+      - apps/desktop/**
+      - support/benchmarks/semble/**
+      - support/docker/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and exercise Linux image
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the complete image
+        run: docker build --progress=plain --tag cursor-byok:ci .
+      - name: Check startup, isolation and persistence
+        run: python3 support/docker/smoke.py cursor-byok:ci
