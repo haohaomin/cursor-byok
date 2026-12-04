@@ -152,16 +152,21 @@ async fn image_empty_corrupt_oversized_and_missing_responses_are_rejected() {
 #[tokio::test]
 async fn image_rpc_has_a_bounded_deadline() {
     let server = server(StatusCode::OK, Vec::new(), true).await;
-    let error = server
-        .client
-        .rpc::<_, ai::RunGenerateImageResponse>(
+    let error = tokio::time::timeout(
+        Duration::from_secs(5),
+        server.client.rpc::<_, ai::RunGenerateImageResponse>(
             "/aiserver.v1.AiService/RunGenerateImage",
             ai::RunGenerateImageRequest::default(),
             Duration::from_millis(50),
-        )
-        .await
-        .unwrap_err()
-        .to_string();
+        ),
+    )
+    .await
+    .expect("the RPC deadline must finish before the stalled server")
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("timed out"));
-    assert_eq!(server.requests.load(Ordering::Relaxed), 1);
+    // The deadline includes client initialization and connection setup. Under
+    // CI load it can legitimately expire before the server receives a request.
+    // Other tests assert actual delivery; here require timeout without retries.
+    assert!(server.requests.load(Ordering::Relaxed) <= 1);
 }

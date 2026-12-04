@@ -43,7 +43,11 @@
     "official-image-clippy.log": "ddfe5cddd9479d7419f9635b0a6cd69a2fb564e29f94245037b29c484ca77610",
     "official-image-desktop-build.log": "483fbf18f1d8cb3004aa34b3b903ac465f1c011f8c20ee52ba6772a765146a76",
     "official-image-fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "frontend-check.log": "0885beba3b809d724f1d6793d03139e6f9bed41eb9212ab0774e5d6b2a31561a"
+    "frontend-check.log": "0885beba3b809d724f1d6793d03139e6f9bed41eb9212ab0774e5d6b2a31561a",
+    "official-image-deadline-recheck.log": "7845ad72a62678d276a31f70345dc73d431a2064392515b6193d238b0f828fb1",
+    "official-image-clippy-final.log": "c62324c656d9791946d5384457e29703d03434d75cbd60588e1c78aa04899108",
+    "official-image-pr-ci-failure.log": "799ecbc33424e83ae19efb410d29cc37ce10924061d4420f40df5401b43701f0",
+    "official-image-branch-ci-failure.log": "b57605f17f3b1e2d430ecb851dc0b1e49bf470368f98f9ded07d61a620e9afa3"
   },
   "not_verified": [
     "real_Cursor_account_and_cloud",
@@ -53,6 +57,28 @@
   ],
   "paid_model_calls": false,
   "formal_Cursor_modified": false,
-  "PR": null,
-  "released": false
+  "PR": "https://github.com/haohaomin/cursor-byok/pull/117",
+  "released": false,
+  "initial_review": {
+    "head": "d2ba9e3d4d60e8a7b74301f566c63c028658424e",
+    "findings": false,
+    "sourcery": "skipped_budget"
+  },
+  "initial_ci": {
+    "branch_run": 47269209420,
+    "pr_run": 47269275370,
+    "linux": "failed_test_assumption_request_must_arrive_before_50ms_deadline",
+    "windows": "success",
+    "macos": "success",
+    "frontend": "success",
+    "production_timeout_changed": false,
+    "test_correction": "accept 0 or 1 request; forbid retries; outer 5s deadline guards against stalled 60s response"
+  },
+  "test_correction_validation": {
+    "focused_http_tests": 4,
+    "failed": 0,
+    "clippy": "passed",
+    "production_code_unchanged_since_review": "d2ba9e3d4d60e8a7b74301f566c63c028658424e",
+    "workspace": "running"
+  }
 }
