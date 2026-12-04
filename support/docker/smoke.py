@@ -57,7 +57,8 @@ try:
     docker('volume', 'create', volume)
     container = start('-network')
     assert docker('exec', container, 'id', '-u').stdout.strip() == '10001'
-    assert docker('exec', container, 'printenv', 'HOME').stdout.strip() == '/data'
+    account = docker('exec', container, 'getent', 'passwd', 'cursor-byok').stdout.strip()
+    assert account.split(':')[5] == '/data', account
     docker('exec', container, 'test', '-d', '/data/.cursor-byok-v3')
     for path in ['/__byok-api__/', '/__byok-api__/api/models', '/byok/app/v1/models']:
         assert request(container, path)[0] == 403, path
