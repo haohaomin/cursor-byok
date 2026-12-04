@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-05",
+  "source": {
+    "url": "https://github.com/leookun/cursor-byok/pull/193",
+    "head": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+    "author": "drvcode-code"
+  },
+  "base": "acb60619e062905d7869082b0219076c5e97dee7",
+  "branch": "codex/mcp-gateway",
+  "status": "implemented_pending_ci_merge_release",
+  "sdk": "rmcp 3.12.1",
+  "verification": {
+    "gateway_http_tests": {
+      "passed": 8,
+      "failed": 0
+    },
+    "app_api_regression": {
+      "passed": 11,
+      "failed": 0
+    },
+    "workspace": {
+      "suites": 63,
+      "passed": 1036,
+      "failed": 0,
+      "ignored": 51,
+      "scope": "Full workspace before final small corrections and eighth MCP regression. Final focused tests include those changes; remote final-head CI pending."
+    },
+    "clippy": "passed workspace/all-targets",
+    "frontend": "npm run check passed",
+    "desktop": "macOS debug no-bundle passed with existing local sqlx-macros strip override",
+    "browser": {
+      "passed": true,
+      "viewport": [
+        820,
+        558
+      ],
+      "scenarios": 8,
+      "scope": "Real React UI with synthetic management responses; screenshots inspected"
+    }
+  },
+  "limitations": [
+    "Real Cursor not tested",
+    "Real user MCP backends not tested",
+    "Remote port forwarding not tested",
+    "No production Cursor changes; no paid accounts; no issue155 20-minute test"
+  ],
+  "source_sha256": {
+    "server/src/mcp/backend.rs": "dab622f58daab87ad546f255758ce5e13f701b28f82ae6c6aa55a1ad340a4af8",
+    "server/src/mcp/handler.rs": "cbaad6f22918679e53d5a266c6228557fd3f7b4a14292c784865a365a4b1880c",
+    "server/src/mcp/http.rs": "df24bd1b2e30a4d9005633730e5f5a192b8ee1488e75d8474ca37a3f0076baed",
+    "server/src/mcp/mod.rs": "5c2f24ca676c1fdc24db08e8bee4f531d40eab05a24a7660f4a4c4b8c3b610d7",
+    "server/src/control/mcp.rs": "8c9ffb3dfc1627a7a974f0b6983910996c24582bf8ab24df653283f7e3b4230d",
+    "server/src/store/settings/mcp.rs": "7799354de25449bdb55465d05ea57bef973c56c13460e7d346db2a9ae9b54c63",
+    "server/tests/mcp_gateway.rs": "e90958841fcdf16dcc3304e492141e9a0fa6b5bc35e4d34cf92c16330034c85a",
+    "apps/desktop/src/features/mcp/McpGatewayPage.tsx": "a6ec1f69fd328ad2865e40f6d264c9104bab6dd9093b9480c9d6418bc9b173c6",
+    "apps/desktop/src/features/mcp/BackendEditor.tsx": "97f8ff48b4d3c9d40b11a88b20b8f614c87dbe7191101a5726186218e95166b1",
+    "apps/desktop/src/features/mcp/useMcpGateway.ts": "c9011cd84222bba38d788b5c3138a40cd59d184286d40265d973d89ea8a0088c",
+    "apps/desktop/tests/browser/mcp.check.js": "6c9d9d56e1dc7728d9fa6c26489500e175496f0fdab163b3a07f5dcb9cbf963a"
+  },
+  "local_evidence_sha256": {
+    "rust-tests-final.log": "b51150be61ea52377773013eab4ba254b7335cfd10c94bd0619cd26e932b77ac",
+    "app-api-recheck.log": "5e78fa6adcc018f4625827ea9a28e8c215d2bcac6d1376a5ed8d61ef3eeabdab",
+    "workspace-tests.log": "f5e7f7636c505338db7500a6b568d9a1d3d4f56271ce4f847175634075278c9b",
+    "clippy-final.log": "71fffc8b134cf48aacf31b74bd6c3d81c27d60fa840fb1db0b3b9566739fc734",
+    "frontend-check-final.log": "a4e93cf10b78011bd7c7f9b3908d60276162032cb8fb659eab917327ed88af64",
+    "desktop-build-final.log": "93eab01d6d76c1fb9f81b66880b5397c4c89ebc55c84067e59e762cb511552da",
+    "browser-check.log": "ecc8a9812a98e3db4087f4d667d36019b5a92d9779a6ef312be08503b0ad3f5e"
+  }
+}

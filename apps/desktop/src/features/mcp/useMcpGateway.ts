@@ -1,0 +1,51 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
+import { api, type McpBackend, type McpBackendInput, type McpSettings, type McpSettingsInput } from "../../shared/api";
+import { useMessage } from "../../shared/ui/message";
+
+export function backendInput(backend: McpBackend): McpBackendInput {
+  return { id: backend.id, name: backend.name, url: backend.url, enabled: backend.enabled };
+}
+
+export function useMcpGateway() {
+  const { active } = useKeepAliveContext();
+  const message = useMessage();
+  const [settings, setSettings] = useState<McpSettings | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const revision = useRef(0);
+  const pending = useRef(false);
+  const refresh = useCallback(async () => {
+    if (pending.current) return;
+    const current = ++revision.current;
+    try {
+      const next = await api.mcpSettings();
+      if (current === revision.current) { setSettings(next); setError(""); }
+    } catch (cause) { if (current === revision.current) setError(String(cause)); }
+  }, []);
+  useEffect(() => { if (active) void refresh(); return () => { revision.current++; }; }, [active, refresh]);
+
+  const save = async (input: McpSettingsInput) => {
+    if (pending.current) return false;
+    pending.current = true; setBusy(true); revision.current++;
+    try { setSettings(await api.setMcpSettings(input)); setError(""); return true; }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false; }
+    finally { pending.current = false; setBusy(false); }
+  };
+  const snapshot = () => ({ enabled: settings?.enabled ?? false, backends: settings?.backends.map(backendInput) ?? [] });
+  const test = async (backend: McpBackendInput) => {
+    const result = await api.testMcpBackend(backend);
+    if (result.error) throw new Error(result.error);
+    message(t("MCP 连接成功，共 {count} 个工具", { count: result.tools?.length ?? 0 }));
+  };
+  return { settings, error, busy, refresh, test,
+    saveBackend: (input: McpBackendInput) => {
+      const next = snapshot();
+      next.backends = input.id ? next.backends.map((b) => b.id === input.id ? input : b) : [...next.backends, input];
+      return save(next);
+    },
+    remove: (id: string) => { const next = snapshot(); next.backends = next.backends.filter((b) => b.id !== id); return save(next); },
+    enable: (enabled: boolean) => save({ ...snapshot(), enabled }),
+    rotate: () => save({ ...snapshot(), rotate_token: true }),
+  };
+}

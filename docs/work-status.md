@@ -2,7 +2,7 @@
 
 **2026-12-05 PR #193 插件 WebSocket：**已新增明确可选的 Codex WebSocket Provider，共用现有账号，支持同一 Run 的连接复用与增量输入，并补齐结构化错误状态、取消和未完整响应的续传边界。120 项宿主插件、187 项 Deno 与 Clippy 通过；最终分支/PR/主线/Docker CI 通过，PR #124 已合入并随 v1.2.61 发布，四平台及 20 项资产、7 份签名、三个更新清单核验完成。真实账号/Cursor 和性能仍未验收。[实现与交付](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
 
-**2026-12-05 PR #193 MCP 网关审查：**原组件在真实本机 HTTP 探针中，正常调用与分页通过，外部 Origin/Host 均未被拒绝；恢复 SDK 本地保护仅修复 Host。原 Go 网关不直接采用，独立 Rust 网关仍未实现；本轮没有新增生产代码。[采用复核](history/pull-requests/2026-12-05-pr193-mcp-audit.md)。
+**2026-12-05 PR #193 MCP 网关：**已在功能分支独立实现 Rust 网关和桌面管理页，支持多后端目录、精确路由、连接测试与独立密钥；8 项真实回环 HTTP 回归通过；全工作区首次复测 1036 项通过，Clippy、前端检查、八组浏览器流程及桌面构建通过。最终跨平台 CI、合并和发布待完成；真实 Cursor/用户后端未验收，尚未发布。[实现记录](history/pull-requests/2026-12-05-pr193-mcp-gateway.md) · [采用前失败基线](history/pull-requests/2026-12-05-pr193-mcp-audit.md)。
 
 **2026-12-04 Issue #146 Docker：**已修复构建输入缺失和运行用户主目录不可写，PR #123 已合入并随 v1.2.60 发布。Linux ARM64/x86_64 完整镜像、非 root 启动、Web 页面、管理隔离、重建持久化与正常退出通过；最终分支/PR/主线 CI、四平台发布及全部资产、签名、更新清单核验通过。Docker 需从源码构建，未发布预构建镜像；Docker Desktop、真实供应商及宿主机 Cursor 接管未验收。[记录](history/issues/2026-12-04-issue146-docker.md) · [部署说明](docker.md)。
 

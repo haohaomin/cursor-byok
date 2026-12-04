@@ -117,6 +117,11 @@
           "column": 122
         },
         {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 46,
+          "column": 141
+        },
+        {
           "file": "features/models/CursorModelRows.tsx",
           "line": 25,
           "column": 64
@@ -336,6 +341,18 @@
         }
       ]
     },
+    "092561458a52e4df": {
+      "source": "添加 MCP 后端",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 26,
+          "column": 59
+        }
+      ]
+    },
     "092b520558eff5f2": {
       "source": "未测试",
       "kind": "text",
@@ -392,6 +409,30 @@
         }
       ]
     },
+    "0a98a48eaaac4175": {
+      "source": "测试连接",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 27,
+          "column": 118
+        }
+      ]
+    },
+    "0b10f48ef988438e": {
+      "source": "把多个 HTTP MCP 后端接入一个本机网关。客户端只加载两个工具，按后端名称查看目录并调用。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 38,
+          "column": 9
+        }
+      ]
+    },
     "0b5a2d561a9e4581": {
       "source": "保留会话成功目标",
       "kind": "text",
@@ -406,6 +447,18 @@
           "file": "features/aliases/AliasEditor.tsx",
           "line": 45,
           "column": 78
+        }
+      ]
+    },
+    "0ba8c7685f3a6927": {
+      "source": "重置网关密钥",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 61,
+          "column": 256
         }
       ]
     },
@@ -601,6 +654,18 @@
         }
       ]
     },
+    "0ffe5e66fc748e0f": {
+      "source": "后端 Bearer 令牌",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 33,
+          "column": 25
+        }
+      ]
+    },
     "10028fab974d9b9d": {
       "source": "目标渠道",
       "kind": "text",
@@ -635,6 +700,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 27,
+          "column": 106
+        },
         {
           "file": "features/models/CursorModelTestResult.tsx",
           "line": 20,
@@ -805,6 +875,18 @@
         }
       ]
     },
+    "14009eed55f28f47": {
+      "source": "还没有 MCP 后端",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 41,
+          "column": 116
+        }
+      ]
+    },
     "146da2e2a991493e": {
       "source": "获取中…",
       "kind": "text",
@@ -841,6 +923,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 181,
           "column": 124
+        }
+      ]
+    },
+    "157b8bd78c618ec4": {
+      "source": "无需身份验证时留空",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 34,
+          "column": 144
         }
       ]
     },
@@ -1478,6 +1572,30 @@
         }
       ]
     },
+    "24c0387879cde759": {
+      "source": "清除已存后端令牌",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 36,
+          "column": 37
+        }
+      ]
+    },
+    "24cee63c6baa41d7": {
+      "source": "删除 MCP 后端？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 60,
+          "column": 63
+        }
+      ]
+    },
     "2555d6c7fbb7e070": {
       "source": "可以直接输入模型标识，也可以读取接口返回的模型列表。",
       "kind": "text",
@@ -1518,6 +1636,20 @@
           "file": "features/plugins/ResourceTime.tsx",
           "line": 16,
           "column": 27
+        }
+      ]
+    },
+    "27022bed8d19480c": {
+      "source": "MCP 连接成功，共 {count} 个工具",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/mcp/useMcpGateway.ts",
+          "line": 39,
+          "column": 13
         }
       ]
     },
@@ -1718,7 +1850,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 119,
+          "line": 120,
           "column": 20
         }
       ]
@@ -1789,6 +1921,18 @@
           "file": "features/models/SystemPromptField.tsx",
           "line": 21,
           "column": 28
+        }
+      ]
+    },
+    "2dc4fb789a11c8bf": {
+      "source": "连接测试只初始化并列出工具，不执行工具。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 38,
+          "column": 35
         }
       ]
     },
@@ -1892,7 +2036,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 118,
+          "line": 119,
           "column": 14
         }
       ]
@@ -1906,6 +2050,11 @@
           "file": "features/aliases/AliasesPage.tsx",
           "line": 49,
           "column": 117
+        },
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 47,
+          "column": 88
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
@@ -2423,6 +2572,18 @@
         }
       ]
     },
+    "3d5162634d388f73": {
+      "source": "MCP 连接配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 64,
+          "column": 64
+        }
+      ]
+    },
     "3d96cd3417520dc5": {
       "source": "新建模型组",
       "kind": "text",
@@ -2468,6 +2629,11 @@
           "file": "features/home/metrics/ModelUsageDialog.tsx",
           "line": 41,
           "column": 96
+        },
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 61,
+          "column": 160
         },
         {
           "file": "features/models/CursorRemoteGuide.tsx",
@@ -2791,6 +2957,11 @@
           "column": 22
         },
         {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 41,
+          "column": 42
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 168,
           "column": 8
@@ -2987,7 +3158,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 87,
+          "line": 88,
           "column": 67
         }
       ]
@@ -3023,6 +3194,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 267,
           "column": 41
+        }
+      ]
+    },
+    "4e9a9c1b1accfc37": {
+      "source": "仅支持 Streamable HTTP 和可选 Bearer 令牌；不启动本地命令，不代替后端 OAuth 登录。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 39,
+          "column": 33
         }
       ]
     },
@@ -3163,7 +3346,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 107,
+          "line": 108,
           "column": 51
         }
       ]
@@ -3245,6 +3428,18 @@
         }
       ]
     },
+    "55af7a4a1fdc3f73": {
+      "source": "添加后端",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 56,
+          "column": 208
+        }
+      ]
+    },
     "56432ba297009bdc": {
       "source": "请先初始化 CA",
       "kind": "text",
@@ -3300,6 +3495,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 305,
           "column": 78
+        }
+      ]
+    },
+    "57e6a13395b6aadf": {
+      "source": "在 Cursor 的 MCP 设置中，将 cursor-byok-gateway 条目加入 mcpServers，保留其他已有条目。配置含网关密钥，请勿公开。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 63,
+          "column": 13
         }
       ]
     },
@@ -3819,8 +4026,20 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 699,
+          "line": 715,
           "column": 43
+        }
+      ]
+    },
+    "650bc74ffc3a7f8b": {
+      "source": "Streamable HTTP 地址",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 32,
+          "column": 25
         }
       ]
     },
@@ -4043,7 +4262,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 53,
+          "line": 54,
           "column": 47
         }
       ]
@@ -4157,6 +4376,18 @@
         }
       ]
     },
+    "6bf7933df3bb7aab": {
+      "source": "复制配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 61,
+          "column": 137
+        }
+      ]
+    },
     "6d1876364ac6457d": {
       "source": "代理方式",
       "kind": "text",
@@ -4235,6 +4466,18 @@
         }
       ]
     },
+    "6faa42f193734898": {
+      "source": "可选，仅发送给这个后端。留空保留已存令牌；修改地址时需明确替换或清除令牌。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 33,
+          "column": 50
+        }
+      ]
+    },
     "7005693f4f050bce": {
       "source": "缓存读写 {cost}",
       "kind": "template",
@@ -4258,6 +4501,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 464,
           "column": 120
+        }
+      ]
+    },
+    "7239e2bf515bda76": {
+      "source": "编辑 MCP 后端",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 26,
+          "column": 42
         }
       ]
     },
@@ -4350,6 +4605,18 @@
         }
       ]
     },
+    "7851df3f408ef0aa": {
+      "source": "启用 MCP 网关",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 52,
+          "column": 49
+        }
+      ]
+    },
     "788db1cfec2a3db5": {
       "source": "主题",
       "kind": "text",
@@ -4403,7 +4670,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 694,
+          "line": 710,
           "column": 43
         }
       ]
@@ -4496,7 +4763,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 71,
+          "line": 73,
           "column": 21
         }
       ]
@@ -4626,7 +4893,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 607,
+          "line": 619,
           "column": 21
         }
       ]
@@ -5083,6 +5350,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 34,
+          "column": 15
+        },
+        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 137,
           "column": 19
@@ -5256,7 +5528,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 107,
+          "line": 108,
           "column": 62
         }
       ]
@@ -5468,6 +5740,23 @@
         }
       ]
     },
+    "9aced33a057167a7": {
+      "source": "启用后端",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 37,
+          "column": 24
+        },
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 45,
+          "column": 22
+        }
+      ]
+    },
     "9b1b7ed518ee401d": {
       "source": "将在系统浏览器中打开使用教程，是否继续？",
       "kind": "text",
@@ -5475,7 +5764,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 124,
+          "line": 125,
           "column": 11
         }
       ]
@@ -5997,7 +6286,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 120,
+          "line": 121,
           "column": 21
         }
       ]
@@ -6254,7 +6543,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 671,
+          "line": 687,
           "column": 43
         }
       ]
@@ -6335,19 +6624,24 @@
           "column": 89
         },
         {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 54,
+          "column": 75
+        },
+        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 464,
           "column": 133
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 130,
-          "column": 64
+          "line": 131,
+          "column": 96
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 130,
-          "column": 125
+          "line": 131,
+          "column": 157
         }
       ]
     },
@@ -6961,6 +7255,18 @@
         }
       ]
     },
+    "c225b50247ec31f5": {
+      "source": "连接 MCP 网关",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 61,
+          "column": 42
+        }
+      ]
+    },
     "c3760858cdb6d9f4": {
       "source": "请求体",
       "kind": "text",
@@ -6975,6 +7281,18 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 66,
           "column": 51
+        }
+      ]
+    },
+    "c40f876ee7b276ac": {
+      "source": "原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 68,
+          "column": 239
         }
       ]
     },
@@ -7171,7 +7489,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 673,
+          "line": 689,
           "column": 86
         }
       ]
@@ -7710,7 +8028,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 73,
+          "line": 74,
           "column": 54
         }
       ]
@@ -7818,6 +8136,18 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 50,
           "column": 28
+        }
+      ]
+    },
+    "ddbe2e8659e98c3d": {
+      "source": "此地址属于运行 BYOK 的电脑。远程客户端需要自行建立端口转发，并使用转发后的地址。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 65,
+          "column": 37
         }
       ]
     },
@@ -8004,6 +8334,23 @@
         }
       ]
     },
+    "e0d0da5f3bb6e62c": {
+      "source": "MCP 网关",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 58,
+          "column": 25
+        },
+        {
+          "file": "shell/AppLayout.tsx",
+          "line": 53,
+          "column": 42
+        }
+      ]
+    },
     "e0fae77446a389a3": {
       "source": "速度：{speed} tokens/s",
       "kind": "template",
@@ -8147,6 +8494,30 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 254,
           "column": 26
+        }
+      ]
+    },
+    "e354a91b2fcc359e": {
+      "source": "重置网关密钥？",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 68,
+          "column": 61
+        }
+      ]
+    },
+    "e38ab48681dda254": {
+      "source": "连接配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/McpGatewayPage.tsx",
+          "line": 55,
+          "column": 122
         }
       ]
     },
@@ -8643,6 +9014,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 289,
           "column": 16
+        }
+      ]
+    },
+    "ee8a830f182014d6": {
+      "source": "后端名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 29,
+          "column": 25
         }
       ]
     },
@@ -9263,6 +9646,18 @@
         }
       ]
     },
+    "fd0b779b22c49b71": {
+      "source": "已保存，留空保留",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 34,
+          "column": 128
+        }
+      ]
+    },
     "fd2785aa7a2505b1": {
       "source": "应用 API 密钥",
       "kind": "text",
@@ -9364,7 +9759,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 54,
+          "line": 55,
           "column": 48
         }
       ]
@@ -9481,6 +9876,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 284,
           "column": 58
+        }
+      ]
+    },
+    "ffbb00852b07cf62": {
+      "source": "用于精确选择后端；1–64 个英文字母、数字、空格、点、下划线或连字符，名称不能重复。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 29,
+          "column": 42
         }
       ]
     }

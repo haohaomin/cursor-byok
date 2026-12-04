@@ -1,5 +1,17 @@
 # 浏览器回归
 
+## MCP 网关
+
+在 `apps/desktop` 启动 `npm run dev -- --port 1434 --host 127.0.0.1`，然后运行：
+
+```sh
+playwright-cli --session mcp-gateway open 'http://127.0.0.1:1434/__byok-api__/tests/browser/mcp.html#/mcp'
+playwright-cli --session mcp-gateway run-code --filename tests/browser/mcp.check.js
+playwright-cli --session mcp-gateway close
+```
+
+覆盖添加/测试、编辑时省略凭据、保存失败保留草稿、明确清除凭据、配置导出、密钥重置、删除，以及 820×558 中英文布局。真实 React UI 使用合成管理响应；`server/tests/mcp_gateway.rs` 独立测试真实回环 HTTP 与临时 SQLite，不代表真实 Cursor/用户 MCP 后端验收。
+
 ## 自动压缩设置
 
 在下述开发服务器运行 `compaction.html#/settings` 和 `compaction.check.js`：

@@ -14,6 +14,7 @@
 | CA、证书和无证书使用方式 | [CA 与证书说明](certificates.md) |
 | Remote SSH 如何配置 | [远程连接指南](remote-ssh.md) |
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
+| 多个 MCP 后端聚合为一个入口 | [MCP 网关](mcp-gateway.md) |
 | CodeBuddy CN 与自定义插件安装 | [插件管理](plugins.md) |
 | 获取模型目录的地址与错误处理 | [模型发现](model-discovery.md) |
 | 配置原生 Responses WebSocket | [连接配置与边界](responses-websocket.md) |
@@ -39,6 +40,7 @@ docs/
 ├── certificates.md        # Cursor 接管的 CA 要求与外部 API 替代路径
 ├── remote-ssh.md          # 当前使用指南
 ├── app-api.md             # 本机 Agent 管理接口与验证边界
+├── mcp-gateway.md         # 独立 MCP 网关配置与限制
 ├── plugins.md             # CodeBuddy CN 与自定义插件安装和替换
 ├── model-discovery.md     # 模型目录发现、限制及错误处理
 ├── responses-websocket.md # 原生 Responses WebSocket 配置和边界

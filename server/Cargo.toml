@@ -39,6 +39,7 @@ prost = "0.13"
 prost-types = "0.13"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "brotli", "deflate", "gzip", "http2", "json", "native-tls-alpn", "socks", "stream", "system-proxy", "zstd"] }
 reqwest-websocket = "0.5.1"
+mcp-http = { package = "reqwest", version = "0.13.2", default-features = false, features = ["native-tls", "system-proxy", "socks"] }
 regex = "1"
 rcgen = { version = "0.14", features = ["aws_lc_rs", "pem", "x509-parser"] }
 scraper = "0.24"
@@ -65,6 +66,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 x509-parser = "0.18"
 zip = { version = "4", default-features = false, features = ["deflate"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["client", "server", "transport-streamable-http-server", "transport-streamable-http-client-reqwest", "reqwest-native-tls"] }
 [build-dependencies]
 prost-build = "0.13"
 protoc-bin-vendored = "3"

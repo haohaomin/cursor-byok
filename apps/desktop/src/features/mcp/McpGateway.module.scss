@@ -1,0 +1,11 @@
+@use "../../styles/typography" as type;
+
+.form { display: flex; flex-direction: column; gap: 16px; }
+.help p, .form p { margin: 0; }
+.help { display: flex; flex-direction: column; gap: 8px; }
+.card { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.name { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
+.hint, .url { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; overflow-wrap: anywhere; }
+.error { color: var(--vscode-errorForeground); font-size: type.$font-size-xs; overflow-wrap: anywhere; }
+.configuration { width: 100%; box-sizing: border-box; resize: none; font-size: type.$font-size-xs; font-family: monospace; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 6px; padding: 10px; }

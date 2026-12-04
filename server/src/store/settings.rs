@@ -5,8 +5,11 @@ pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
 mod cursor_prompts;
 mod image_generation;
+mod mcp;
 pub use compaction::*;
 pub use image_generation::ImageGenerationSettings;
+pub(crate) use mcp::{resolve_backend, McpBackend};
+pub use mcp::{McpBackendInput, McpBackendView, McpSettings, McpSettingsInput, MAX_MCP_BACKENDS};
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -14,6 +17,12 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::Result;
 
 use super::{now_ms, Store};
+
+fn present_string<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
 
 const PORT_SETTINGS_KEY: &str = "network_ports";
 const PROXY_SETTINGS_KEY: &str = "outbound_proxy";

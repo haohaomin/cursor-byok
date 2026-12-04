@@ -30,14 +30,8 @@ pub struct AppApiSettingsInput {
     pub auth_required: bool,
     pub auth_method: AppApiAuthMethod,
     /// Omitted preserves the current key; empty clears it. Null is invalid.
-    #[serde(default, deserialize_with = "present_string")]
+    #[serde(default, deserialize_with = "super::present_string")]
     pub api_key: Option<String>,
-}
-
-fn present_string<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<Option<String>, D::Error> {
-    String::deserialize(deserializer).map(Some)
 }
 
 #[derive(Default, Deserialize, Serialize)]
