@@ -220,19 +220,18 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
     let mut sections = Vec::new();
     let mut transcripts = None;
     if let Some(env) = &context.env {
-        let workspace = env
+        let workspaces = env
             .workspace_paths
-            .first()
-            .map(String::as_str)
-            .unwrap_or("");
-        let repo = context.git_repos.iter().find(|repo| repo.path == workspace);
+            .iter()
+            .map(|path| format!("- {}", neutralize_prompt_body(path)))
+            .collect::<Vec<_>>()
+            .join("\n");
         sections.push(format!(
-            "<user_info>\nOS Version: {}\n\nShell: {}\n\nWorkspace Path: {}\n\nIs directory a git repo: {}\n\nTerminals folder: {}\n\nToday's date: {}\n\nNote: Prefer using absolute paths over relative paths as tool call args when possible.\n</user_info>",
+            "<user_info>\nOS Version: {}\n\nShell: {}\n\nWorkspace Paths:\n{}\n\nWorking Directory: {}\n\nTerminals folder: {}\n\nToday's date: {}\n\nNote: Prefer using absolute paths over relative paths as tool call args when possible.\n</user_info>",
             neutralize_prompt_body(&env.os_version),
             neutralize_prompt_body(&env.shell),
-            neutralize_prompt_body(workspace),
-            repo.map(|repo| format!("Yes, at {}", neutralize_prompt_body(&repo.path)))
-                .unwrap_or_else(|| "No".into()),
+            if workspaces.is_empty() { "Not provided by Cursor" } else { &workspaces },
+            neutralize_prompt_body(env.process_working_directory.as_deref().unwrap_or("Not provided by Cursor")),
             neutralize_prompt_body(&env.terminals_folder),
             neutralize_prompt_body(today),
         ));

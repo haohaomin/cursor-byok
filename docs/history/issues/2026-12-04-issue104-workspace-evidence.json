@@ -1,0 +1,124 @@
+{
+  "issue": 104,
+  "upstream_url": "https://github.com/leookun/cursor-byok/issues/104",
+  "baseline": "d3866e9b5af4172fc9deb089fc69a64e4555af79",
+  "checked_at": "2026-12-04",
+  "status": "local_verified_pending_ci",
+  "native_static": {
+    "source": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
+    "source_sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713",
+    "ranges": [
+      {
+        "file": "schema.js",
+        "source_char_start": 33296828,
+        "source_char_end_exclusive": 33299959,
+        "source_byte_start": 33296854,
+        "source_byte_end_exclusive": 33299985,
+        "sha256": "9841bae812ada83b9120c449f567aa207551c75f88589656f833045aa72681d9",
+        "wrapper_prefix": "",
+        "wrapper_suffix": ""
+      },
+      {
+        "file": "target.js",
+        "source_char_start": 33320527,
+        "source_char_end_exclusive": 33323588,
+        "source_byte_start": 33320553,
+        "source_byte_end_exclusive": 33323614,
+        "sha256": "0888b93ca6fc7356f6f91826cf525f15f01c0f3c3a9c91a13c474ebdee5230f0",
+        "wrapper_prefix": "class ExtractedWorkspaceMethods {",
+        "wrapper_suffix": "}"
+      }
+    ],
+    "scope": "Derived exact source fragments; method class wrapper is synthetic. Never executed. Dependencies and UI runtime unresolved.",
+    "cursor_version": "3.31.15",
+    "full_file_analysis": {
+      "evidence_id": "ev_7befd3db71ac3943f33b1ee2120b5c323fafc1df9ee7a8e1d412617a60deea2e",
+      "complete": false,
+      "reason": "3072 MiB V8 worker heap exhausted; zero complete source parses"
+    },
+    "derived_slices_analysis": {
+      "evidence_id": "ev_33cdf8b54392a8287862c428d7eb116119539c9098347dc47479df82c8e08921",
+      "parsed_sources": 2,
+      "parse_failures": 0,
+      "semantic_unknowns": 474,
+      "runtime_executed": false
+    }
+  },
+  "baseline_tests": {
+    "passed": 0,
+    "failed": 4,
+    "initial_test_typo": "EnvironmentInfo corrected to existing RequestContextEnv before the behavioral baseline; compile typo was not a product failure."
+  },
+  "validation": {
+    "compile": {
+      "passed": 53,
+      "failed": 0
+    },
+    "related": {
+      "passed": 99,
+      "failed": 0
+    },
+    "workspace": {
+      "suites": 58,
+      "passed": 948,
+      "failed": 0,
+      "ignored": 50,
+      "exit_code": 0
+    },
+    "clippy": {
+      "exit_code": 0,
+      "scope": "workspace/all-targets -D warnings"
+    },
+    "format": {
+      "exit_code": 0
+    }
+  },
+  "limitations": [
+    "Original issue has no reproduction, screenshot or comments. Set up workspace UI entry not established.",
+    "Unit/context/checkpoint and synthetic MCP encoding tests do not prove real model-selected tool use or native UI workspace moves.",
+    "Remote URI and Windows path preservation do not prove remote-host file permissions or execution.",
+    "No installed Cursor files changed; no 20-minute background test."
+  ],
+  "artifacts": {
+    "baseline.log": {
+      "sha256": "b48ef0b3ef330cb3b4667e3137a20580e34be20ac9a2aafcef135e30f72128ec",
+      "bytes": 3036
+    },
+    "focused.log": {
+      "sha256": "0fce47b929f21f1e32673fb9a369f10580092d6bb46ab48675356369978e889f",
+      "bytes": 884
+    },
+    "compile.log": {
+      "sha256": "cf5696187e9cef119f3d0fc48c613ae186da4710f1cf1cac669a9afcde905a9e",
+      "bytes": 6168
+    },
+    "related.log": {
+      "sha256": "b897fde557cd018852ec4bd6b879a4b2c9bed03c97b99e76c097b8c921cfc24a",
+      "bytes": 9152
+    },
+    "native-slices-provenance.json": {
+      "sha256": "0ec834b62854470af2dc364b6b1545442ec24ebe1f2cf69134c7bf8fb241308d",
+      "bytes": 1071
+    },
+    "rea-workbench-evidence.json": {
+      "sha256": "8b2e7cb93991176b0ab5f26af69fd65f7aec6602bf911d70b284e8960a5bcd52",
+      "bytes": 455710
+    },
+    "rea-slices-v2-evidence.json": {
+      "sha256": "4c7b29632d4e2ff8942d7ec0ec2131011c00e32bffd751938f165a0f50d207d0",
+      "bytes": 1361661
+    },
+    "workspace.log": {
+      "sha256": "a285885f5871072296f33ba7c03b3c5beaaeb32f02962a670fd9e97e41cbf7de",
+      "bytes": 103734
+    },
+    "clippy.log": {
+      "sha256": "5e17747fb4b1d614138e0cdb323922a42f3de7a8e3e68f2dfbdbcb44a3f007d9",
+      "bytes": 304
+    },
+    "fmt.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  }
+}
