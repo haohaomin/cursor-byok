@@ -1172,3 +1172,17 @@
 - 真实 Cursor UI、文件审批和 Agent Store 云同步未验收，#244 保持部分完成；未测试 #155 的 20 分钟任务。
 
 [实现与边界](issues/2026-12-04-issue244-unread-write.md) · [发布证据](releases/2026-12-04-v1.2.58-evidence.json)。
+
+<a id="v1259"></a>
+
+## v1.2.59：原生 Responses WebSocket 连接复用
+
+日期：2026-12-04。
+
+- [PR #122](https://github.com/haohaomin/cursor-byok/pull/122) 新增原生 Responses 模型的 ws/wss 地址、Run 内连接复用与增量输入，保留代理/TLS、规范历史和模型参数；补齐外部 HTTP API 对此类模型的路由及状态参数验证。
+- 原始 WS 和外部 API 失败均已复现；最终分支/PR/主线 CI 全通过，主线 Linux 59 个 suite、1023 passed、0 failed、50 ignored，另外 115 项插件检查通过。前端、桌面构建、六组浏览器检查及代理/TLS 回归通过；Codex 对最终功能提交审查无发现，Sourcery 因额度跳过。
+- 合并 `6fa39569b04c9315dfe3f26746181fc9f2678efb` 与测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47345122994)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47347770884)成功。发布提交 `3dd745df1a121d98de132779127f2ccae5742c6a` 仅更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份更新签名及三个更新清单已实际下载核验通过，中文说明已回读。未运行或安装下载包。
+- Codex/ChatGPT 插件 WebSocket、MCP hub、真实供应商/原生 Cursor 验收及性能收益仍未完成；不将整个上游 #193 标为已解决。
+
+[使用说明](../responses-websocket.md) · [实现与边界](pull-requests/2026-12-04-pr193-responses-websocket.md) · [发布证据](releases/2026-12-04-v1.2.59-evidence.json)。

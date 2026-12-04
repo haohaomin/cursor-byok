@@ -6,9 +6,27 @@
   "implementation": "Independent native OpenAI Responses WebSocket transport; old Go patch not adopted",
   "branch": "codex/responses-websocket",
   "delivery": {
-    "pr": null,
-    "merged": false,
-    "released": false
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/122",
+    "feature_commit": "34480d496b5eb04ed856112ceda15c6ee3e64c97",
+    "merged": true,
+    "merge_commit": "6fa39569b04c9315dfe3f26746181fc9f2678efb",
+    "merge_tree_matches_tested_head": true,
+    "branch_ci": 47342397467,
+    "pr_ci": 47342615954,
+    "main_ci": 47345122994,
+    "all_ci_passed": true,
+    "release_run": 47347770884,
+    "version": "1.2.59",
+    "release_commit": "3dd745df1a121d98de132779127f2ccae5742c6a",
+    "released": true,
+    "release_changes_only_five_version_files": true,
+    "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.59",
+    "release_run_passed": true,
+    "verified_assets": 20,
+    "verified_signatures": 7,
+    "verified_manifests": 3,
+    "chinese_notes_readback_verified": true,
+    "release_evidence": "../releases/2026-12-04-v1.2.59-evidence.json"
   },
   "baseline": {
     "log": "baseline.log",
@@ -98,6 +116,22 @@
     "format": {
       "passed": true,
       "command": "cargo fmt --all -- --check"
+    },
+    "final_linux_ci": {
+      "source_commit": "34480d496b5eb04ed856112ceda15c6ee3e64c97",
+      "main_merge": "6fa39569b04c9315dfe3f26746181fc9f2678efb",
+      "suites": 59,
+      "passed": 1023,
+      "failed": 0,
+      "ignored": 50,
+      "additional_plugin_checks": 115,
+      "scope": "cargo test --workspace --all-targets; Linux runner; main results match PR results"
+    },
+    "review": {
+      "codex_commit": "34480d496b5eb04ed856112ceda15c6ee3e64c97",
+      "codex_findings": 0,
+      "unresolved_threads": 0,
+      "sourcery": "skipped due to review budget"
     }
   },
   "not_validated": [

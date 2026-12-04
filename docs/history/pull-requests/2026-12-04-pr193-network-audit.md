@@ -2,6 +2,8 @@
 
 日期：2026-12-04。来源 [上游 PR #193](https://github.com/leookun/cursor-byok/pull/193)，固定 head `3e5e035043bb8b04393c10a8f93ad82e687214cf`，作者 drvcode-code，29 文件。查询时 OPEN、非草稿，无评论/review/可见 CI；作者自报的 Go build 不属于本轮验证。
 
+后续更新：下表保留初审时的实现状态。原生 Responses WebSocket 已由本 fork PR #122 独立实现并合入，最新验证和交付见[续修记录](2026-12-04-pr193-responses-websocket.md)；插件 WebSocket 和 MCP hub 仍未完成。
+
 本轮原函数隔离探针 1 通过、2 失败：IPv4 对照通过；`[::1]:8080` 被错误识别为非回环；普通 Responses 帧转换删除 `max_output_tokens` 和 metadata。仅运行提取后的纯函数与 Go 标准库，没有网络/账号请求。
 
 当前 Rust 生产代理另完成两项隔离网络探针，每项分别覆盖 IPv4 和 IPv6：HTTP 两段响应在完成前即可读取，CONNECT 可双向传递原始字节。使用 macOS 临时端口和内存 CA，没有安装系统证书；CONNECT 探针不是 TLS 证书握手验收，也不是 MCP JSON-RPC 业务验收。临时测试注入运行后，原测试源文件已逐字节还原。

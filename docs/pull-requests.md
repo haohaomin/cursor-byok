@@ -6,7 +6,7 @@
 
 ## 2026-12-04 上游 PR #193：网络组合补丁审查
 
-原函数隔离探针 1 通过、2 失败：带端口的 IPv6 回环地址误判、普通 Responses 输出预算被删除。旧统计 JSON 路径已被当前 SQLite 替代；不原样采用组合补丁。原生 Responses WebSocket 已在独立分支实现，1024 项工作区及外部 API 补修后的 52 项入口回归、前端/桌面和浏览器通过，PR/CI/发布待完成；Codex/ChatGPT 插件的 WebSocket 和 MCP 网关仍未实现，当前客户端动态 MCP 不能代替后者。[原生 WS 实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[逐项采用决定](history/pull-requests/2026-12-04-pr193-network-audit.md)。
+原函数隔离探针 1 通过、2 失败：带端口的 IPv6 回环地址误判、普通 Responses 输出预算被删除。旧统计 JSON 路径已被当前 SQLite 替代；不原样采用组合补丁。原生 Responses WebSocket 已在独立分支实现，1024 项工作区及外部 API 补修后的 52 项入口回归、前端/桌面和浏览器通过，最终分支/PR/主线 CI 全部通过，PR #122 已合入，v1.2.59 已发布并完成 20 项资产、7 份签名和三个更新清单核验；Codex/ChatGPT 插件的 WebSocket 和 MCP 网关仍未实现，当前客户端动态 MCP 不能代替后者。[原生 WS 实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[逐项采用决定](history/pull-requests/2026-12-04-pr193-network-audit.md)。
 
 ## 2026-12-04 上游 PR #194：渠道管理与模型发现
 

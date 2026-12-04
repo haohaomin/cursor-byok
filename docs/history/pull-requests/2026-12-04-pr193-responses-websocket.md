@@ -59,12 +59,14 @@ server/src/
 | 静态检查 | 最终 workspace/all-targets Clippy -D warnings、cargo fmt 和 diff 空白检查通过 |
 | 浏览器 | 中英文及 820×558 共六项通过，截图已检查；合成管理响应，无真实模型 |
 
-全量结果早于外部 API 的小范围补修；该补修已有 52 项专项复测，最终提交仍需跨平台 CI。完整结构化范围见[证据](2026-12-04-pr193-responses-websocket-evidence.json)。
+本地全量结果早于外部 API 的小范围补修；该补修已有 52 项专项复测。最终提交 `34480d496b5eb04ed856112ceda15c6ee3e64c97` 的分支与 PR CI、合并后的主线 CI 均通过：Linux 全量 59 个 suite、1023 passed、0 failed、50 ignored，另外 115 项插件生命周期检查通过；Windows/macOS 平台检查及前端均通过。Codex 审查绑定该提交且无发现；Sourcery 因额度跳过。完整结构化范围见[证据](2026-12-04-pr193-responses-websocket-evidence.json)。
 
 失败基线使用真实本机 WebSocket 服务及生产适配器，三个用例均因不支持 ws URL 失败；不是 FakeProvider。集成时另用真实 ProviderRouter 复现外部 HTTP API 误走直转（502）和上一响应 ID 被静默丢弃（错误地返回 200），补修后分别使用统一模型路由和明确 400 拒绝。后续新增的协议、代理、持久化和 UI 回归各自标注范围。浏览器使用真实 React 组件和合成管理响应，不能算原生桌面、真实 Cursor 或付费模型验收。
 
 ## 发布边界
 
-当前分支：`codex/responses-websocket`。PR、CI、合入和发布状态在完成后分别更新，不以本地测试通过代替已发布。
+[PR #122](https://github.com/haohaomin/cursor-byok/pull/122) 已合入，合并提交 `6fa39569b04c9315dfe3f26746181fc9f2678efb` 与测试 head 文件树一致。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47345122994) 和[四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47347770884)成功。[v1.2.59](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.59) 已正常发布，核验时为 Latest；版本提交 `3dd745df1a121d98de132779127f2ccae5742c6a` 位于 main，较测试源码仅更新五个版本文件。
+
+已实际下载全部 20 项资产并核对大小/SHA-256，使用原更新公钥验证 7 份 Minisign 签名，三个更新清单的版本、平台、URL、签名/校验和全部匹配；中文发布说明已回读。没有安装或执行下载包。[发布证据](../releases/2026-12-04-v1.2.59-evidence.json)。
 
 协议依据：[OpenAI WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)。
