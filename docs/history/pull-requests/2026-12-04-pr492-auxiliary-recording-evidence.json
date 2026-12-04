@@ -41,7 +41,7 @@
     "real_cursor": false,
     "formal_data_inspected_or_changed": false
   },
-  "validation_status": "local_checks_passed_ci_and_delivery_pending",
+  "validation_status": "merged_released_verified_v1.2.55",
   "artifacts": {
     "upstream.json": "d60c6a8ebdf09a1b07a6e9efa67774dc541f1c5def168b1078d6bfc9c9428175",
     "upstream.diff": "814e546da33928ed7c87aa26e02a1200b1c5a3ba49dd634af098e6a1178cbd74",
@@ -52,7 +52,15 @@
     "workspace-final.log": "a5015d5dd68194124d8e52ef124731b550cd945041000a98b43701aeac2df3b3",
     "plugin-lifecycle.log": "fed964d50262e810d2f256f52c18d49b32b625c2bf2866b9f67a357dde506c31",
     "clippy.log": "28bc6b79617ae98034105cbbefcad50092811c32ba52bbf2642202d623bf82eb",
-    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "final-main-ci.json": "b69bb2bdb36315687d70205e4611fa82278364c27437a05d9c5511cf5eafa928",
+    "final-release.json": "ed4cc40e0a49a1c2a0922d55d005f3ffd7f6406b8298692dee0814d3aa151e1a",
+    "final-pr.json": "988b73c03ed8c26dfa99cd7b7dd800724c36cd733c91d2804dd1313d237f9c12",
+    "windows-branch-job.log": "89600621a0d3bdd5efd587923bf5b56cb85f969b4651a8172257e8e3f3a6775e",
+    "windows-pr-job.log": "545ef564e2131a6f06e8c4ee7771166077bdd628de9ec5687719ffcafe19a3b6",
+    "v1.2.55-evidence.json": "22ebf5e175ff31e96d098d1b04682cf825b743ce690260161f7991f223ed0f3c",
+    "v1.2.55-sources.json": "1ca5413b76d70f6591acd2bc8f6533873ec1207a90bf8c34f517dfcda8ec9959",
+    "release-notes-readback.json": "9efe65156a15d4cb38f1e902cf208453002d6b922a5e54ba9d66b956c4b03f39"
   },
   "workspace_final": {
     "suites": 59,
@@ -83,5 +91,27 @@
     "server/src/plugin/worker/network_tests.rs": "6838ef363eb8ed240bf1d1c2e1458b908faa84920dd7abdbf60da60e8ca71106",
     "server/src/plugin/sdk/plugin.ts": "8b9a43fa56bf9bba2bb3112c4a49bfa1c94be40d5cf46f25aa5c3dc4bc06a85f",
     "server/src/cursor/services/image_generation/tests.rs": "11719e59f714895916ac97da77cc12127e7e662af036f0798b589539489e4a86"
+  },
+  "delivery": {
+    "pr": 118,
+    "head": "fddbdaa399ac33d031ee05ae49b7c172d17d3491",
+    "merge": "b11f98ea06a79a57f7adf037c5e4c099fdfcae7c",
+    "branch_ci": 47283354843,
+    "branch_ci_attempt": 2,
+    "pr_ci": 47283442040,
+    "main_ci": 47286319434,
+    "release_run": 47288180642,
+    "version": "1.2.55",
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "feature_branch_removed": true
+  },
+  "windows_initial_ci_failure": {
+    "test": "plugin::registry::account_selection_tests::account_errors_switch_before_output_only_when_enabled_and_never_loop",
+    "reason": "plugin fixture definition evaluation exceeded 10 seconds",
+    "same_head_pr_job": "114 passed",
+    "failed_job_rerun": "passed",
+    "production_logic_changed": false
   }
 }

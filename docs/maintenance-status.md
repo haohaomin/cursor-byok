@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-04；最新 v1.2.54 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.55 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.55 修复插件认证、额度等普通辅助请求抢占模型日志的问题，保留后续模型流记录和请求头省略规则。PR #118 已合入，最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过。未接入 Claude 订阅 OAuth 插件；真实账号、原生 UI 和安装包交互未验收。[实现记录](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md) · [发布记录](history/releases.md#v1255)。
 
 v1.2.54 新增默认关闭的 Cursor 官方生图：在同一 BYOK Agent 对话中，批准后读取参考图、使用官方模型生成并由客户端保存，再返回预览与文件路径。PR #117 已合入，968 项工作区、最终跨平台 CI、四平台发布及全部资产/签名/清单核验通过；真实账号、客户端文件审批和图片卡片尚未验收，多图批量下载及轮播未实现。[使用说明](official-images.md) · [发布记录](history/releases.md#v1254)。
 

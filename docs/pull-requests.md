@@ -4,13 +4,17 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-04 上游 PR #193：网络组合补丁审查
+
+原函数隔离探针 1 通过、2 失败：带端口的 IPv6 回环地址误判、普通 Responses 输出预算被删除。旧统计 JSON 路径已被当前 SQLite 替代；不原样采用组合补丁。独立 WebSocket 传输与 MCP 网关仍未实现，当前客户端动态 MCP 和 HTTP Fast 参数不能代替这些功能。[逐项采用决定](history/pull-requests/2026-12-04-pr193-network-audit.md)。
+
 ## 2026-12-04 上游 PR #194：模型发现边界
 
-已独立复现并修复重复/空游标、无界分页、超大目录/响应及重定向问题；每次网络发现限 30 秒、20 页、5000 模型，每页 4 MiB，异常明确报错。11 项发现模块、23 项管理 API 回归及 982 项工作区、Clippy、格式检查通过，CI、合入与发布待完成。完整渠道身份、空分组、激活组过滤、分组排序、批量推理设置与渠道测速仍未实现；不整体应用旧 Go/Vue 补丁。[实现与范围](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。
+已独立复现并修复重复/空游标、无界分页、超大目录/响应及重定向问题；每次网络发现限 30 秒、20 页、5000 模型，每页 4 MiB，异常明确报错。11 项发现模块、23 项管理 API 回归及 982 项工作区、Clippy、格式检查通过，最终分支/PR CI 和 Codex 审查通过，PR #119 已合入，主线 CI 与发布待完成。完整渠道身份、空分组、激活组过滤、分组排序、批量推理设置与渠道测速仍未实现；不整体应用旧 Go/Vue 补丁。[实现与范围](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。
 
 ## 2026-12-04 上游 PR #492：辅助请求日志隔离
 
-Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应用提供此类登录及凭据转接。通用宿主缺陷已独立复现并修复：普通辅助请求不再抢占模型记录或保存令牌正文，模型流仍按原契约记录。两项基线失败已转绿，970 项工作区、49 项额外插件生命周期、Clippy 与格式检查通过；CI、合入发布待完成。[采用范围与证据](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。
+Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应用提供此类登录及凭据转接。通用宿主缺陷已独立复现并修复：普通辅助请求不再抢占模型记录或保存令牌正文，模型流仍按原契约记录。两项基线失败已转绿，970 项工作区、49 项额外插件生命周期、Clippy 与格式检查通过；最终跨平台 CI 通过，PR #118 已合入，v1.2.55 已发布并完成 20 项资产、7 份签名与三个清单核验。[采用范围与证据](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。
 
 ## 2026-12-04 上游 PR #196 / Issue #36：Ctrl+K 入口
 
@@ -291,7 +295,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | [#495](https://github.com/leookun/cursor-byok/pull/495) ADD CUSTOM PLUGINS: install a plugin from a chosen directory | `0a8cece13535` | 18 | 不采用共享暂存目录的原补丁，已按 API 2 独立实现安装/确认替换、账号保留与生命周期互斥；原生目录选择器签发短期服务端票据，HTTP 请求不能凭空指定路径；68 项插件测试、前端与桌面构建通过；[本 fork PR #79](https://github.com/haohaomin/cursor-byok/pull/79) 已合入并随 v1.2.25 发布，最终 CI/审查和资产核验通过；原生选目录和真实账号未验收。[记录](history/pull-requests/2026-11-29-pr495-custom-plugin-install.md)。 |
 | [#491](https://github.com/leookun/cursor-byok/pull/491) AGENT MANAGEMENT: feat(control): let a local agent manage the app | `c6373fcc30a6` | 16 | **独立实现已合入：**默认关闭、回环监听、所选请求头鉴权、密钥脱敏与原生安装授权回归通过；858 项工作区和合成浏览器检查通过；本 fork PR #104 已合入，完整分支和主线 CI 通过，v1.2.43 已发布并完成资产/签名/清单核验。[记录](history/pull-requests/2026-12-03-pr491-app-api.md)。 |
 | [#494](https://github.com/leookun/cursor-byok/pull/494) LANGUAGE: add Russian (ru-RU) localization | `d44e5fe92451` | 9 | 2026-11-29 复核：已由本 fork PR #18 合入（`b6936e8`），进入 v1.2.0；当前 514 个词条及占位符校验通过，不重复合入。已安装包系统语言验收仍待完成。[记录](history/pull-requests/2026-11-06-pr494-russian-locale.md)。 |
-| [#492](https://github.com/leookun/cursor-byok/pull/492) PLUGIN: Claude OAuth — complete subscription connection | `5fff04775a17` | 17 | 订阅 OAuth 不采用；通用宿主日志隔离已独立复现两项失败并本地修复，970 项工作区、49 项额外插件生命周期及 Clippy 通过；CI、合入发布待完成。[记录](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。 |
+| [#492](https://github.com/leookun/cursor-byok/pull/492) PLUGIN: Claude OAuth — complete subscription connection | `5fff04775a17` | 17 | 订阅 OAuth 不采用；通用宿主日志隔离已独立复现两项失败并本地修复，970 项工作区、49 项额外插件生命周期及 Clippy 通过；PR #118 已合入，最终 CI 与 v1.2.55 发布、资产/签名/清单核验通过。[记录](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md)。 |
 
 ## 已完成与开发中
 
@@ -350,8 +354,8 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | C（独立实现，已发布） | 15；+486/-9 | 上游未见 | 旧 Go/Vue 补丁不采用 | 2026-12-04：当前 fork 复现前置/后置配置失效，按当前架构实现存储、协议投影、模型组预算、检查点及 React 编辑入口；同一 Run 固定配置，新 Run 重读。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 与桌面构建通过，最终分支/PR/主线 CI 通过，PR #110 已合入并随 v1.2.48 发布，20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商待验收。[实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。 |
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
 | [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 上游无；本地 12 项隔离函数、2 项选区合成通过 | 15 个旧路径不存在 | 不采用旧 Vue/Go 补丁；Cursor 3.31.15 已将入口重定向到 Agent。独立快改功能未提供，真实快捷键待验，不将 #36 标为完成。[当前对照](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。 |
-| [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 模型发现边界已独立复现并本地修复，11 项专项与 23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy/格式通过；CI、合入与发布待完成。独立渠道、空分组、激活过滤、分组排序、批量推理设置和目录测速仍未完成。旧 Go/Vue、广告和 AGENTS 改动不采用。[记录](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。 |
-| [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 旧 Go/Vue，多个网络与持久化功能捆绑。 **下一步：**拆分需求，分别映射到当前 provider/plugin/store。 |
+| [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 模型发现边界已独立复现并本地修复，11 项专项与 23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy/格式通过；PR #119 已合入，最终分支/PR CI 和 Codex 审查通过，主线 CI/发布待完成。独立渠道、空分组、激活过滤、分组排序、批量推理设置和目录测速仍未完成。旧 Go/Vue、广告和 AGENTS 改动不采用。[记录](history/pull-requests/2026-12-04-pr194-discovery-bounds.md)。 |
+| [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 固定 head 原函数隔离复现 IPv6 回环识别和普通 Responses 预算删除两项失败，不采用组合补丁；当前 SQLite 无旧 usage.json 写入路径。当前代理 IPv4/IPv6 HTTP 流与 CONNECT 两项探针通过；独立 WS 与 MCP 网关仍待设计/实现，真实 Cursor/MCP 未验收。[记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。 |
 
 ## 需要特别注意的证据
 

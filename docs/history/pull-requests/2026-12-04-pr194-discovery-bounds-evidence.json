@@ -54,7 +54,7 @@
     "catalog-only channel latency tests",
     "original IPv6/IPv4 environment acceptance"
   ],
-  "validation_status": "local_passed_ci_merge_release_pending",
+  "validation_status": "merged_main_ci_and_release_pending",
   "artifacts": {
     "upstream.json": "6693b977599580f4eb2af351c41b4e802fde5edc5e93f51d720086b7d57bc9ee",
     "upstream.diff": "d2b26414c39f00ce7a936cc711edd8983895b498ebaeaa412d345d619beb2abc",
@@ -83,5 +83,14 @@
     "server/src/control/service/discovery.rs": "9037e443d1d6ed8fd53a73881a486fe86f9a78eb298a86695777e666d265559d",
     "server/src/control/service/discovery/tests.rs": "0e8d5cf6a0edcb02c28ac1761bf3e217ed731cc7875956c98ef216391b576cf1",
     "server/tests/external_api.rs": "7fa192719541c401a2604d182d58b1b3e6ed2d91c4628288b1211855578e0d88"
+  },
+  "delivery": {
+    "pr": 119,
+    "head": "b3975c4d018b4e07faa9cc6732ed65ba7c90b141",
+    "merge": "080292b9be82aad8bdbf3ea40a7667ad22ec809a",
+    "branch_ci": 47288800764,
+    "pr_ci": 47288811378,
+    "codex_review": "completed_no_findings",
+    "sourcery": "skipped_budget"
   }
 }

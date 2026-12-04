@@ -2,6 +2,8 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · PR #193：WebSocket/MCP 组合补丁的采用边界](pull-requests/2026-12-04-pr193-network-audit.md)
+- [2026-12-04 · v1.2.55：插件辅助请求日志隔离](releases.md#v1255)
 - [2026-12-04 · PR #194：模型发现边界与剩余渠道需求](pull-requests/2026-12-04-pr194-discovery-bounds.md)
 - [2026-12-04 · PR #492：辅助请求日志隔离](pull-requests/2026-12-04-pr492-auxiliary-recording.md)
 - [2026-12-04 · PR #196 / Issue #36：当前 Ctrl+K 入口与旧补丁边界](pull-requests/2026-12-04-pr196-current-cmdk.md)

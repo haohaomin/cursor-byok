@@ -1,0 +1,72 @@
+{
+  "reviewed_at": "2026-12-04T07:30:20.019895+00:00",
+  "source": {
+    "number": 193,
+    "head": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+    "url": "https://github.com/leookun/cursor-byok/pull/193",
+    "author": "drvcode-code",
+    "state": "OPEN",
+    "files": 29,
+    "comments": 0,
+    "reviews": 0,
+    "checks": 0
+  },
+  "current_head": "b3975c4d018b4e07faa9cc6732ed65ba7c90b141",
+  "isolated_go_probe": {
+    "passed": 1,
+    "failed": 2,
+    "network": false,
+    "dependencies": "standard library only",
+    "extracted_original_functions": [
+      "isLoopbackHost",
+      "openAIWSCreateFrame"
+    ],
+    "failures": [
+      "[::1]:8080 loopback misclassified",
+      "ordinary Responses max_output_tokens and metadata stripped"
+    ],
+    "runtime": "go1.27.2 darwin/arm64"
+  },
+  "current_mapping": {
+    "websocket_provider_transport": "absent; existing HTTP/SSE and latency service_tier are not a WebSocket implementation",
+    "mcp_hub": "absent; current client-executed dynamic MCP/meta-tools are not a standalone aggregator",
+    "proxy": "production Cursor-only interception plus IPv4/IPv6 HTTP-stream and CONNECT probes passed; real Cursor/MCP business acceptance not performed",
+    "usage": "SQLite WAL + synchronous FULL; old usage.json writer absent; no power-loss acceptance"
+  },
+  "decision": "do_not_apply_old_combined_patch; separate optional standards-based WS and MCP gateway remain to design/implement",
+  "sources": [
+    "https://developers.openai.com/api/docs/guides/websocket-mode",
+    "https://developers.openai.com/api/docs/guides/fast-mode"
+  ],
+  "scope": {
+    "real_accounts": false,
+    "installed_apps_modified": false,
+    "production_code_modified": false
+  },
+  "artifacts": {
+    "upstream.json": "574a7badfa64644b7da72035603728f99dde1d9db913001c8609032491bfe8f8",
+    "upstream.diff": "abec7e14245eba9d00d9eebb95a31acdd50ab718ce7d4eebe37b46127c4028df",
+    "baseline.log": "fb688944cc2c35fc073ecbf9e3609313891afc1263bd11e03de1f385e7b5acde",
+    "probe/source.go": "19f48d09ae2e8b01f033566031edda729a3f76c2de01e885d7bee1e24840d7e3",
+    "probe/source_test.go": "6ad5c1ee1437e60b79f3b738063d3afb7b108d8bc1ca8004d47f866b2ba1d2aa",
+    "live-probe.rs": "077d0cfe2b2b38183b226cadceb7b115a31c48de350cb9f87151f5c5a71c85c7",
+    "run-live-probe.py": "b76466d340f8ab9220c593a1e24ae0c78b9f4b76397388529cdb745d3a7eabfd",
+    "live-probe.log": "8cf83ffd1d99f6ba61604cbb64beb4aa623149f7be04d3c2ee80ac12658810a7",
+    "proxy-stream-tests-before.rs": "70ed3ee7cf539987f373d1d109a6b4bbe73708f65fd129a7172af9fed90557b2"
+  },
+  "current_proxy_probe": {
+    "passed": 2,
+    "failed": 0,
+    "ipv4_ipv6_cases": 4,
+    "host": "macOS arm64",
+    "transport": [
+      "HTTP streaming via actual production proxy",
+      "CONNECT raw bidirectional tunnel via actual production proxy"
+    ],
+    "production_source_restored": true,
+    "tls_handshake": false,
+    "real_mcp_json_rpc": false,
+    "real_cursor": false,
+    "system_trust_modified": false
+  }
+}

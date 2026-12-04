@@ -1119,3 +1119,16 @@
 - 未安装或运行发布包；真实官方账号、云端、客户端文件审批和图片卡片未验。多图批量下载、选择目录与轮播仍未实现，#480/#122 保持部分处理。
 
 [实现记录](issues/2026-12-04-issue480-official-images.md) · [发布证据](releases/2026-12-04-v1.2.54-evidence.json)。
+
+<a id="v1255"></a>
+
+## v1.2.55：插件辅助请求日志隔离
+
+日期：2026-12-04。
+
+- [PR #118](https://github.com/haohaomin/cursor-byok/pull/118) 修复普通插件 fetch 抢占模型调用日志和保存辅助正文的问题，模型流记录保持生效；不接入 Claude 订阅 OAuth 插件。
+- 970 项工作区、49 项额外插件生命周期、Clippy 和格式通过。Windows 分支首轮夹具超时，同 head PR 检查及失败 job 重跑通过；最终分支、PR、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47286319434)均成功。
+- 合并 `b11f98ea06a79a57f7adf037c5e4c099fdfcae7c` 与最终 CI head 文件树一致。[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47288180642)成功，版本提交 `4ae5bdab1fd8dab34450a298d1b8126ce88b6367` 只更新五个版本文件。
+- 正常发布，核验时为 Latest；20 项资产、7 份 Minisign 签名、三个更新清单已实际下载核验，中文说明已回读。未运行安装包或检查/清理既有日志，真实账号和 UI 未验收。
+
+[实现记录](pull-requests/2026-12-04-pr492-auxiliary-recording.md) · [发布证据](releases/2026-12-04-v1.2.55-evidence.json)。
