@@ -6,6 +6,7 @@
 - [2026-12-04 · PR #193：原生 Responses WebSocket 独立实现](pull-requests/2026-12-04-pr193-responses-websocket.md)
 - [2026-12-04 · v1.2.58：原生已读版本写入保护](releases.md#v1258)
 - [2026-12-04 · Issue #244 调查：原生已读版本写入保护](issues/2026-12-04-issue244-unread-write.md)
+- [2026-12-04 · Issue #146：Docker 构建与运行目录](issues/2026-12-04-issue146-docker.md)
 - [2026-12-04 · v1.2.57：渠道管理和发布范围](releases.md#v1257)
 - [2026-12-04 · PR #193：WebSocket/MCP 组合补丁的采用边界](pull-requests/2026-12-04-pr193-network-audit.md)
 - [2026-12-04 · v1.2.56：模型发现边界](releases.md#v1256)

@@ -10,6 +10,7 @@
 | 所有 Issue 的进度与下一步 | [Issue 清单](issues.md) |
 | 上游 PR 能否采用、风险是什么 | [PR 审查清单](pull-requests.md) |
 | Linux 安装包依赖和发行版边界 | [Linux 安装指南](linux.md) |
+| Docker 构建、管理入口和持久化 | [Docker 独立服务](docker.md) |
 | CA、证书和无证书使用方式 | [CA 与证书说明](certificates.md) |
 | Remote SSH 如何配置 | [远程连接指南](remote-ssh.md) |
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
@@ -34,6 +35,7 @@ docs/
 ├── issues.md              # Issue 清单
 ├── pull-requests.md       # PR 审查清单
 ├── linux.md               # Linux 安装依赖与兼容边界
+├── docker.md              # 独立服务容器的构建、网络和持久化
 ├── certificates.md        # Cursor 接管的 CA 要求与外部 API 替代路径
 ├── remote-ssh.md          # 当前使用指南
 ├── app-api.md             # 本机 Agent 管理接口与验证边界

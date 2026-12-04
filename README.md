@@ -172,7 +172,7 @@ make dev-desktop
 | `make build-web` | 构建前端。 |
 | `make build-server` | 构建独立 Rust 服务端。 |
 | `make build-desktop` | 使用本地开发签名构建桌面包。 |
-| `make build-docker` | 构建 Docker 镜像，需安装 Docker。 |
+| `make build-docker` | 构建独立服务镜像；[Docker 部署说明](docs/docker.md)。 |
 
 <details>
 <summary>项目结构与请求流转</summary>

@@ -1,0 +1,103 @@
+"""Exercise a built Docker image with disposable data and no external network."""
+import json
+import re
+import subprocess
+import sys
+import time
+import uuid
+
+image = sys.argv[1]
+name = 'cursor-byok-smoke-' + uuid.uuid4().hex[:12]
+volume = name + '-data'
+containers = []
+
+
+def docker(*args, check=True):
+    return subprocess.run(['docker', *args], text=True, capture_output=True, check=check)
+
+
+def request(container, path, method='GET', body=None):
+    args = ['exec', container, 'curl', '--silent', '--show-error', '--max-time', '3',
+            '--write-out', '\n%{http_code}', '--request', method]
+    if body is not None:
+        args += ['--header', 'Content-Type: application/json', '--data', json.dumps(body)]
+    result = docker(*args, 'http://127.0.0.1:3000' + path, check=False)
+    if result.returncode:
+        return 0, result.stderr
+    content, status = result.stdout.rsplit('\n', 1)
+    return int(status), content
+
+
+def start(suffix, loopback=False):
+    container = name + suffix
+    args = ['run', '--detach', '--name', container, '--network', 'none',
+            '--mount', 'type=volume,source=' + volume + ',target=/data']
+    if loopback:
+        args += ['--env', 'CURSOR_LISTEN_ADDR=127.0.0.1:3000']
+    docker(*args, image)
+    containers.append(container)
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if request(container, '/__byok-api__/healthz')[0] == 204:
+            return container
+        state = json.loads(docker('inspect', container).stdout)[0]['State']
+        if not state['Running']:
+            raise AssertionError('Container exited: ' + docker('logs', container).stdout)
+        time.sleep(1)
+    raise AssertionError('Container did not become ready')
+
+
+def stop(container):
+    docker('stop', '--time', '15', container)
+    state = json.loads(docker('inspect', container).stdout)[0]['State']
+    assert state['ExitCode'] == 0, state
+
+
+try:
+    docker('volume', 'create', volume)
+    container = start('-network')
+    assert docker('exec', container, 'id', '-u').stdout.strip() == '10001'
+    account = docker('exec', container, 'getent', 'passwd', 'cursor-byok').stdout.strip()
+    assert account.split(':')[5] == '/data', account
+    docker('exec', container, 'test', '-d', '/data/.cursor-byok-v3')
+    for path in ['/__byok-api__/', '/__byok-api__/api/models', '/byok/app/v1/models']:
+        assert request(container, path)[0] == 403, path
+    print('PASS non-root startup, writable managed data, health, network management isolation', flush=True)
+    stop(container)
+
+    container = start('-console', loopback=True)
+    status, html = request(container, '/__byok-api__/')
+    assert status == 200 and '<html' in html, (status, html)
+    assets = re.findall(r'(?:src|href)="(/__byok-api__/assets/[^\"]+)"', html)
+    assert assets, html
+    for asset in assets:
+        assert request(container, asset)[0] == 200, asset
+    path = '/__byok-api__/api/settings/compaction'
+    status, body = request(container, path, 'PATCH', {'auto_compaction_timeout_secs': 601})
+    assert status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body)
+    docker('exec', container, 'sh', '-c', 'printf durable > /data/.cursor-byok-v3/docker-smoke-marker')
+    print('PASS loopback console, built assets and settings write', flush=True)
+    stop(container)
+
+    container = start('-restart', loopback=True)
+    status, body = request(container, path)
+    assert status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body)
+    assert docker('exec', container, 'cat', '/data/.cursor-byok-v3/docker-smoke-marker').stdout == 'durable'
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        state = json.loads(docker('inspect', container).stdout)[0]['State']
+        if state['Health']['Status'] == 'healthy':
+            break
+        time.sleep(1)
+    else:
+        raise AssertionError('Docker healthcheck did not pass')
+    stop(container)
+    print('PASS database and managed-file persistence across replacement, Docker health, graceful shutdown', flush=True)
+finally:
+    for container in containers:
+        result = docker('rm', '--force', container, check=False)
+        if result.returncode:
+            print(result.stderr, file=sys.stderr)
+    result = docker('volume', 'rm', volume, check=False)
+    if result.returncode:
+        print(result.stderr, file=sys.stderr)
