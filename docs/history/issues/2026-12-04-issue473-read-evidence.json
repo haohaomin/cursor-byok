@@ -1,0 +1,43 @@
+{
+  "issue": 473,
+  "upstream_url": "https://github.com/leookun/cursor-byok/issues/473",
+  "checked_at": "2026-12-04",
+  "source_commit": "1e189d7ac4215ed3521ced64d18588d98463ff7e",
+  "version": "v1.2.51",
+  "status": "not_reproduced_in_synthetic_protocol_original_evidence_missing",
+  "screenshot_url": "https://github.com/user-attachments/assets/479554c8-f6ad-417e-a3ea-ea2749e8403e",
+  "screenshot_observation": "Only model prose claims built-in Read is unavailable; no tool call or error response shown.",
+  "validation": {
+    "transport": {
+      "passed": 1,
+      "failed": 0,
+      "exit_code": 0
+    },
+    "catalog": {
+      "passed": 1,
+      "failed": 0,
+      "exit_code": 0
+    }
+  },
+  "artifacts": {
+    "upstream.json": {
+      "sha256": "aca73c1511a46ff1d36ff89b8cc241f2c68c325fe00dfeac2e806c01e1b66ed1",
+      "bytes": 297
+    },
+    "report.png": {
+      "sha256": "ad4f02fcbce14650280dd66a64684c63a152370ab9ab231d5e1a767f4f1620c1",
+      "bytes": 11302
+    },
+    "transport.log": {
+      "sha256": "fa06860db32d067cae0741340782bb543a4585e91ec0aba6196e827fd4acbc9f",
+      "bytes": 484
+    },
+    "catalog.log": {
+      "sha256": "8d7ecd0d5372a30792a8e0585f331cb889b2677dc8fbfe3b7b13f10187b68e2c",
+      "bytes": 473
+    }
+  },
+  "production_changes": false,
+  "real_cursor_file_read_verified": false,
+  "real_provider_verified": false
+}

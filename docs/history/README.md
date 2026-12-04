@@ -2,6 +2,8 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · Issue #473：Read 工具证据不足，合成协议回归通过](issues/2026-12-04-issue473-read-check.md)
+- [2026-12-04 · v1.2.51：Debug 日志配置恢复与压缩](releases.md#v1251)
 - [2026-12-04 · Issue #123：原生日志服务与 Debug 配置恢复](issues/2026-12-04-issue123-debug.md)
 - [2026-12-04 · v1.2.50：Cursor 模式提示词编辑](releases.md#v1250)
 - [2026-12-04 · Issue #251：模式提示词编辑](issues/2026-12-04-issue251-prompt-editor.md)

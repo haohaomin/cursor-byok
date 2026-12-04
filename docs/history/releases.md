@@ -1063,3 +1063,17 @@
 - 未安装或执行发布包；真实 Cursor、供应商与原生 Tauri 交互仍待验收。未测试 #155 的 20 分钟任务。
 
 [实现记录](issues/2026-12-04-issue251-prompt-editor.md) · [发布证据](releases/2026-12-04-v1.2.50-evidence.json)。
+
+<a id="v1251"></a>
+
+## v1.2.51：Debug 日志配置恢复与压缩
+
+日期：2026-12-04。
+
+- [PR #114](https://github.com/haohaomin/cursor-byok/pull/114) 修复恢复和自动压缩时日志地址、路径与会话 ID 丢失；补齐本地会话 head 去重、缺省快照保留和显式清空的撤销语义。
+- 最终提交 `08a643d6` 的本地工作区 943 passed / 0 failed / 50 ignored；Clippy、格式、54 项定向检查及 Windows Cursor 原生日志服务十项隔离验证通过。最终分支、PR 和[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47248743944) 全部通过，最终 Codex 审查无发现，Sourcery 因额度跳过。
+- 合并 `d3866e9b5af4172fc9deb089fc69a64e4555af79` 与测试 head 文件树一致。[四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47250470285) 成功，发布提交 `1e189d7ac4215ed3521ced64d18588d98463ff7e` 只更新五个版本文件。
+- 正常 Latest，20 项资产 SHA-256、7 份 Minisign 签名及三个更新清单实际下载核验通过；中文说明已回读。
+- 未安装或运行发布包；真实模型驱动 Debug UI 和远程工作区未验收。原 #123 截图启动失败在当前原生日志服务未复现，不声称全部解决；未测试 #155 的 20 分钟任务。
+
+[实现记录](issues/2026-12-04-issue123-debug.md) · [发布证据](releases/2026-12-04-v1.2.51-evidence.json)。
