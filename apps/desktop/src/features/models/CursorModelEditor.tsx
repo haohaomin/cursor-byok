@@ -57,7 +57,7 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
   anthropicExtraParamsText: "{}",
 });
 
-export function CursorModelEditor({ draft, modelOptions, discovering, onChange, onDiscover, onBatchAdd, batchAdding = false }: {
+export function CursorModelEditor({ draft, modelOptions, discovering, onChange, onDiscover, onBatchAdd, batchAdding = false, channelName }: {
   draft: CursorModelDraft;
   modelOptions: string[];
   discovering: boolean;
@@ -65,6 +65,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   onDiscover: () => Promise<boolean>;
   onBatchAdd?: (modelIds: string[]) => Promise<boolean>;
   batchAdding?: boolean;
+  channelName?: string;
 }) {
   const modelCombobox = useRef<ComboboxHandle>(null);
   const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
@@ -167,8 +168,9 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   };
 
   return <div className={styles.editor}>
-    <CursorPresetChips type={draft.model.type} baseUrl={draft.model.base_url} onPick={applyPreset} />
+    {channelName ? <p>{t("连接设置由渠道「{name}」统一管理。", { name: channelName })}</p> : <CursorPresetChips type={draft.model.type} baseUrl={draft.model.base_url} onPick={applyPreset} />}
     <div className={styles.grid}>
+      {!channelName && <>
       <FormField label={t("模型类型")}><Select ariaLabel={t("模型类型")} value={draft.providerId} options={providerOptions} onChange={setProvider} /></FormField>
       {draft.model.type === "openai" && <FormField label={t("请求协议")} hint={t("只决定请求与响应的格式，不会改变请求地址。")}> <Select ariaLabel={t("请求协议")} value={draft.model.openai_endpoint} options={[
         { value: "/v1/responses", label: "Responses API" },
@@ -181,6 +183,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       </div>
       <FormField label="API Key" hint={t("访问模型服务所需的密钥。")}> <SecretTextInput placeholder="sk-xxxxxx" autoComplete="off" value={draft.model.api_key} onChange={(event) => setModel({ api_key: event.target.value })} /></FormField>
 
+      </>}
       <FormField label={t("模型名称")} hint={t("可以直接输入模型标识，也可以读取接口返回的模型列表。")}><Combobox ref={modelCombobox} value={draft.model.model_id} options={combinedOptions} placeholder="gpt-5" append={<Button className={styles.discoverButton} disabled={discovering || !canDiscover} onClick={() => void discoverModels()}>{discovering ? t("获取中…") : t("获取模型")}</Button>} onChange={(model_id) => setModel({ model_id, display_name: draft.model.display_name || model_id })} /></FormField>
       {onBatchAdd && batchOptions.length > 1 && <div className={`${styles.fullWidth} ${styles.batchModels}`}>
         <ModelSelect
@@ -216,13 +219,13 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
 
       <SystemPromptField model={draft.model} onChange={setModel} />
 
-      <ToggleJsonField
+      {!channelName && <ToggleJsonField
         label={t("自定义 Headers")}
         enabled={draft.model.custom_headers_enabled}
         text={draft.customHeadersText}
         onEnabledChange={(custom_headers_enabled) => setModel({ custom_headers_enabled })}
         onTextChange={(customHeadersText) => onChange({ ...draft, customHeadersText })}
-      />
+      />}
       {draft.model.type === "openai" ? <ToggleJsonField
         label={t("OpenAI 额外参数")}
         enabled={draft.model.openai_extra_params_enabled}

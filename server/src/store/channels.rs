@@ -1,4 +1,5 @@
 //! Persists independently named channels and their connection settings.
+mod backup;
 mod models;
 mod selection;
 
@@ -15,21 +16,9 @@ const COLUMNS: &str = "channel_id, name, sort_order, model_type, base_url, use_f
 impl Store {
     pub async fn model_channels(&self) -> Result<ModelChannelCatalog> {
         let mut tx = self.pool.begin().await?;
-        let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT channel_id FROM model_channels ORDER BY sort_order, channel_id",
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        let mut channels = Vec::with_capacity(ids.len());
-        for id in ids {
-            channels.push(load(&mut tx, &id).await?);
-        }
-        let selection = selection::read(&mut tx).await?;
+        let catalog = read_catalog(&mut tx).await?;
         tx.commit().await?;
-        Ok(ModelChannelCatalog {
-            channels,
-            selection,
-        })
+        Ok(catalog)
     }
 
     pub async fn model_channel(&self, id: &str) -> Result<ModelChannel> {
@@ -44,12 +33,11 @@ impl Store {
         let id = format!("channel_{}", uuid::Uuid::new_v4());
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        let now = now_ms();
-        sqlx::query("INSERT INTO model_channels(channel_id, name, sort_order, model_type, base_url, use_full_url, api_key, openai_endpoint, custom_headers_enabled, custom_headers_json, created_at_ms, updated_at_ms) VALUES (?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM model_channels), ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(&id).bind(&input.name).bind(input.model_type.as_str()).bind(&input.base_url)
-            .bind(input.use_full_url).bind(&input.api_key).bind(&input.openai_endpoint)
-            .bind(input.custom_headers_enabled).bind(serde_json::to_string(&input.custom_headers)?)
-            .bind(now).bind(now).execute(&mut *tx).await?;
+        let order: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM model_channels")
+                .fetch_one(&mut *tx)
+                .await?;
+        insert(&mut tx, &id, &input, order).await?;
         let channel = load(&mut tx, &id).await?;
         tx.commit().await?;
         Ok(channel)
@@ -174,4 +162,35 @@ async fn load(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<ModelChannel
         created_at_ms: row.try_get("created_at_ms")?,
         updated_at_ms: row.try_get("updated_at_ms")?,
     })
+}
+
+async fn read_catalog(tx: &mut Transaction<'_, Sqlite>) -> Result<ModelChannelCatalog> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT channel_id FROM model_channels ORDER BY sort_order, channel_id")
+            .fetch_all(&mut **tx)
+            .await?;
+    let mut channels = Vec::with_capacity(ids.len());
+    for id in ids {
+        channels.push(load(tx, &id).await?);
+    }
+    let selection = selection::read(tx).await?;
+    Ok(ModelChannelCatalog {
+        channels,
+        selection,
+    })
+}
+
+async fn insert(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    input: &ModelChannelInput,
+    order: i64,
+) -> Result<()> {
+    let now = now_ms();
+    sqlx::query("INSERT INTO model_channels(channel_id, name, sort_order, model_type, base_url, use_full_url, api_key, openai_endpoint, custom_headers_enabled, custom_headers_json, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id).bind(&input.name).bind(order).bind(input.model_type.as_str()).bind(&input.base_url)
+        .bind(input.use_full_url).bind(&input.api_key).bind(&input.openai_endpoint)
+        .bind(input.custom_headers_enabled).bind(serde_json::to_string(&input.custom_headers)?)
+        .bind(now).bind(now).execute(&mut **tx).await?;
+    Ok(())
 }

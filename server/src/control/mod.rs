@@ -162,6 +162,7 @@ fn management_routes(service: ControlService) -> Router {
             "/models/backup/import",
             post(models::import_backup).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
+        .route("/models/backup", get(models::export_backup))
         .route("/models/discover", post(models::discover))
         .route(
             "/models/import-v0049",

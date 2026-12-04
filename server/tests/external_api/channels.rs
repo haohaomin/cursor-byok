@@ -134,3 +134,145 @@ async fn channel_catalog_measurement_preserves_config_and_never_invokes_a_model(
     );
     assert!(provider.requests().is_empty());
 }
+
+#[tokio::test]
+async fn channel_backup_round_trips_empty_channels_selection_order_and_members() {
+    use cursor_server::model::{ModelChannelInput, ModelChannelSelection};
+    let (router, provider, store, _directory) = setup().await;
+    let input: ModelChannelInput = serde_json::from_value(json!({"name":"Backup channel","type":"openai","base_url":"https://example.test:8443/prefix","api_key":"synthetic"})).unwrap();
+    let populated = store.create_model_channel(&input).await.unwrap();
+    let member = store
+        .create_channel_models(&populated.id, &[input.model_input("backup/member")])
+        .await
+        .unwrap()
+        .remove(0);
+    let empty = store
+        .create_model_channel(&ModelChannelInput {
+            name: "Empty".into(),
+            ..input
+        })
+        .await
+        .unwrap();
+    store
+        .reorder_model_channels(&[empty.id.clone(), populated.id.clone()])
+        .await
+        .unwrap();
+    store
+        .select_model_channel(&ModelChannelSelection::Channel {
+            channel_id: empty.id.clone(),
+        })
+        .await
+        .unwrap();
+    let (status, body) = send(
+        router.clone(),
+        "GET",
+        "/__byok-api__/api/models/backup",
+        None,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let backup: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(backup["version"], 2);
+    assert_eq!(backup["channels"][0]["id"], empty.id);
+    assert_eq!(
+        backup["channels"][1]["model_hashes"],
+        json!([member.model_hash])
+    );
+    store.delete_model_channel(&populated.id).await.unwrap();
+    store.delete_model_channel(&empty.id).await.unwrap();
+    for model in store.models().await.unwrap() {
+        store.delete_model(&model.model_hash).await.unwrap();
+    }
+    for _ in 0..2 {
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/__byok-api__/api/models/backup/import",
+            None,
+            backup.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let catalog = store.model_channels().await.unwrap();
+        assert_eq!(
+            catalog
+                .channels
+                .iter()
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>(),
+            [empty.id.clone(), populated.id.clone()]
+        );
+        assert_eq!(
+            catalog.selection,
+            ModelChannelSelection::Channel {
+                channel_id: empty.id.clone()
+            }
+        );
+        assert!(store.cursor_models().await.unwrap().is_empty());
+        assert_eq!(
+            catalog.channels[1].model_hashes.as_slice(),
+            std::slice::from_ref(&member.model_hash)
+        );
+    }
+    let before = store.model_channels().await.unwrap();
+    let mut invalid = backup.clone();
+    invalid["channels"][1]["model_hashes"] = json!(["missing-model"]);
+    invalid["channels"][0]["name"] = json!("Must not persist");
+    let (status, _) = send(
+        router.clone(),
+        "POST",
+        "/__byok-api__/api/models/backup/import",
+        None,
+        invalid,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        serde_json::to_value(store.model_channels().await.unwrap()).unwrap(),
+        serde_json::to_value(before).unwrap()
+    );
+    let (status, body) = send(
+        router,
+        "POST",
+        "/__byok-api__/api/models/backup/import",
+        None,
+        json!({"format":"cursor-byok-models","version":1,"models":[]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains("unsupported model backup version"));
+    assert!(provider.requests().is_empty());
+}
+
+#[tokio::test]
+async fn incomplete_v2_backup_cannot_reset_publication_selection() {
+    use cursor_server::model::ModelChannelSelection;
+    let (router, _, store, _directory) = setup().await;
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    let backup = serde_json::to_value(store.export_model_backup().await.unwrap()).unwrap();
+    for field in ["selection", "channels"] {
+        let mut incomplete = backup.clone();
+        incomplete.as_object_mut().unwrap().remove(field);
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/__byok-api__/api/models/backup/import",
+            None,
+            incomplete,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "missing {field}: {body}");
+        assert_eq!(
+            store.model_channels().await.unwrap().selection,
+            ModelChannelSelection::None
+        );
+        assert_eq!(
+            serde_json::to_value(store.export_model_backup().await.unwrap()).unwrap(),
+            backup
+        );
+    }
+}

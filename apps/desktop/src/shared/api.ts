@@ -105,10 +105,17 @@ export interface CursorPromptView {
   max_document_bytes: number;
 }
 
+export type ModelChannelInput = Pick<ModelInput, "type" | "base_url" | "use_full_url" | "api_key" | "openai_endpoint" | "custom_headers_enabled" | "custom_headers"> & { name: string };
+export type ModelChannel = ModelChannelInput & { id: string; sort_order: number; model_hashes: string[]; created_at_ms: number; updated_at_ms: number };
+export type ModelChannelSelection = { mode: "all" } | { mode: "none" } | { mode: "channel"; channel_id: string };
+export type ModelChannelCatalog = { channels: ModelChannel[]; selection: ModelChannelSelection };
+export type ChannelDiscovery = { models: string[]; elapsed_ms: number };
 export interface ModelBackup {
   format: "cursor-byok-models";
-  version: 1;
+  version: 2;
   models: ModelInput[];
+  channels: (ModelChannelInput & { id: string; model_hashes: string[] })[];
+  selection: ModelChannelSelection;
 }
 
 export interface ModelConnectivityResult {
@@ -625,6 +632,17 @@ export const api = {
   aliasSettings: () => request<AliasSettings>("/aliases/settings"),
   setAliasSettings: (settings: AliasSettings) => request<AliasSettings>("/aliases/settings", { method: "PUT", body: JSON.stringify(settings) }),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
+  channels: () => request<ModelChannelCatalog>("/channels"),
+  createChannel: (input: ModelChannelInput) => request<ModelChannel>("/channels", { method: "POST", body: JSON.stringify(input) }),
+  updateChannel: (id: string, input: ModelChannelInput) => request<ModelChannel>(`/channels/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
+  deleteChannel: (id: string) => request<void>(`/channels/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  selectChannel: (selection: ModelChannelSelection) => request<ModelChannelCatalog>("/channels/selection", { method: "PUT", body: JSON.stringify(selection) }),
+  reorderChannels: (ids: string[]) => request<ModelChannelCatalog>("/channels/order", { method: "PUT", body: JSON.stringify({ ids }) }),
+  createChannelModels: (id: string, models: ModelInput[]) => request<Model[]>(`/channels/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({ models }) }),
+  moveChannelModels: (channel_id: string | null, model_hashes: string[]) => request<Model[]>("/channels/move-models", { method: "POST", body: JSON.stringify({ channel_id, model_hashes }) }),
+  channelReasoning: (id: string, effort: string | null) => request<ModelChannel>(`/channels/${encodeURIComponent(id)}/reasoning`, { method: "PUT", body: JSON.stringify({ effort }) }),
+  discoverChannel: (id: string) => request<ChannelDiscovery>(`/channels/${encodeURIComponent(id)}/discover`, { method: "POST" }),
+  exportModelBackup: () => request<ModelBackup>("/models/backup"),
   importModelBackup: (backup: ModelBackup) => request<LegacyModelImportResult>("/models/backup/import", { method: "POST", body: JSON.stringify(backup) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
   discoverModels: (input: ModelDiscoveryInput) => request<{ models: string[] }>("/models/discover", { method: "POST", body: JSON.stringify(input) }),

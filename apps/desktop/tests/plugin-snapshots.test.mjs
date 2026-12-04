@@ -35,6 +35,7 @@ after(async () => {
 beforeEach(async () => {
   Object.assign(api, originalApi, {
     models: async () => [],
+    channels: async () => ({ channels: [], selection: { mode: "all" } }),
     aliases: async () => [],
     aliasMetrics: async () => [],
     aliasSettings: async () => ({ rate_limit_seconds: 60, transient_seconds: 30, authorization_seconds: 600, connect_timeout_seconds: 10, first_token_timeout_seconds: 60 }),

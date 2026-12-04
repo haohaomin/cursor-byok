@@ -109,9 +109,9 @@ impl CursorHarness {
     }
 
     pub async fn status(&self) -> Result<CursorHarnessStatus> {
-        let models = self.inner.store.models().await?;
-        let configured_models = models.len();
-        let enabled_models = configured_models;
+        let catalog = self.inner.store.cursor_model_catalog().await?;
+        let configured_models = catalog.all.len();
+        let enabled_models = catalog.published.len();
         let ca = self.inner.ca.state()?;
         if self.inner.store.cursor_takeover_enabled().await?
             && matches!(ca, CaState::Ready)

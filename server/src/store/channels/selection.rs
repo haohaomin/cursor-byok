@@ -21,21 +21,7 @@ impl Store {
     pub async fn select_model_channel(&self, selection: &ModelChannelSelection) -> Result<()> {
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        let (mode, id) = match selection {
-            ModelChannelSelection::All => ("all", None),
-            ModelChannelSelection::None => ("none", None),
-            ModelChannelSelection::Channel { channel_id } => {
-                load(&mut tx, channel_id).await?;
-                ("channel", Some(channel_id.as_str()))
-            }
-        };
-        sqlx::query(
-            "UPDATE model_channel_selection SET mode = ?, channel_id = ? WHERE singleton = 1",
-        )
-        .bind(mode)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+        write(&mut tx, selection).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -72,4 +58,24 @@ impl Store {
         tx.commit().await?;
         Ok(CursorModelCatalog { all, published })
     }
+}
+
+pub(super) async fn write(
+    tx: &mut Transaction<'_, Sqlite>,
+    selection: &ModelChannelSelection,
+) -> Result<()> {
+    let (mode, id) = match selection {
+        ModelChannelSelection::All => ("all", None),
+        ModelChannelSelection::None => ("none", None),
+        ModelChannelSelection::Channel { channel_id } => {
+            load(tx, channel_id).await?;
+            ("channel", Some(channel_id.as_str()))
+        }
+    };
+    sqlx::query("UPDATE model_channel_selection SET mode = ?, channel_id = ? WHERE singleton = 1")
+        .bind(mode)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }

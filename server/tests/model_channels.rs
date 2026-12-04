@@ -355,3 +355,40 @@ async fn previous_schema_upgrade_preserves_models_and_defaults_to_all() {
     .await
     .is_err());
 }
+
+#[tokio::test]
+async fn backup_conflict_after_new_channel_and_model_insert_rolls_back_all_writes() {
+    use cursor_server::model::{
+        model_hash, normalize_model_input, ModelBackup, ModelChannelBackup,
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let existing = store
+        .create_model(&input("Existing", "old-key").model_input("old"))
+        .await
+        .unwrap();
+    let before = serde_json::to_value(store.export_model_backup().await.unwrap()).unwrap();
+    let config = input("Imported", "new-key").normalized().unwrap();
+    let new_model = normalize_model_input(&config.model_input("new")).unwrap();
+    let new_hash = model_hash(&new_model).unwrap();
+    let mut conflict = existing.to_input();
+    conflict.tooltip_data = "same identity but changed settings".into();
+    let backup = ModelBackup {
+        format: "cursor-byok-models".into(),
+        version: 2,
+        models: vec![new_model, conflict],
+        channels: vec![ModelChannelBackup {
+            id: format!("channel_{}", uuid::Uuid::new_v4()),
+            config,
+            model_hashes: vec![new_hash],
+        }],
+        selection: ModelChannelSelection::None,
+    };
+    let error = store.import_model_backup(&backup).await.unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("conflicts with an existing model"));
+    assert_eq!(
+        serde_json::to_value(store.export_model_backup().await.unwrap()).unwrap(),
+        before
+    );
+}

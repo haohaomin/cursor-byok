@@ -139,6 +139,7 @@ export function installDemoApi() {
     const alias = aliasResponse(path, method, body);
     if (alias) return alias;
 
+    if (path === "/channels" && method === "GET") return json({ channels: [], selection: { mode: "all" } });
     if (path === "/models" && method === "GET") return json(models);
     if (path === "/models" && method === "POST") return json(models);
     if (path === "/models/backup/import" && method === "POST") {

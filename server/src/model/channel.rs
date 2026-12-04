@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::{normalize_model_input, ModelConfigInput, ModelType};
 use crate::{Error, Result};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ModelChannelInput {
     pub name: String,
     #[serde(rename = "type")]

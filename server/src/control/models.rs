@@ -7,8 +7,8 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    model::{ModelConfig, ModelConfigInput},
-    Result,
+    model::{ModelBackup, ModelConfig, ModelConfigInput},
+    Error, Result,
 };
 
 use super::{
@@ -18,13 +18,6 @@ use super::{
 
 #[derive(Deserialize)]
 pub struct SaveModels {
-    pub models: Vec<ModelConfigInput>,
-}
-
-#[derive(Deserialize)]
-pub struct ModelBackup {
-    pub format: String,
-    pub version: u32,
     pub models: Vec<ModelConfigInput>,
 }
 
@@ -49,26 +42,20 @@ pub async fn create(
 
 pub async fn import_backup(
     State(service): State<ControlService>,
-    Json(input): Json<ModelBackup>,
+    Json(value): Json<serde_json::Value>,
 ) -> Result<Json<LegacyModelImportResult>> {
-    if input.format != "cursor-byok-models" {
-        return Err(crate::Error::Config(
-            "unsupported model backup format".into(),
+    if value.get("format").and_then(serde_json::Value::as_str) != Some("cursor-byok-models") {
+        return Err(Error::Config("unsupported model backup format".into()));
+    }
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(2) {
+        return Err(Error::Config(
+            "unsupported model backup version; expected 2".into(),
         ));
     }
-    if input.version != 1 {
-        return Err(crate::Error::Config(format!(
-            "unsupported model backup version: {}",
-            input.version
-        )));
-    }
-    if input.models.is_empty() {
-        return Err(crate::Error::Config(
-            "model backup contains no models".into(),
-        ));
-    }
+    let input: ModelBackup = serde_json::from_value(value)
+        .map_err(|error| Error::Config(format!("invalid model backup: {error}")))?;
     let total = input.models.len();
-    let imported = service.import_model_backup(&input.models).await?;
+    let imported = service.import_model_backup(&input).await?;
     Ok(Json(LegacyModelImportResult {
         imported,
         skipped: total - imported,
@@ -131,4 +118,8 @@ pub async fn preview_v0049(
     State(service): State<ControlService>,
 ) -> Result<Json<LegacyModelImportPreview>> {
     Ok(Json(service.preview_v0049_models().await?))
+}
+
+pub async fn export_backup(State(service): State<ControlService>) -> Result<Json<ModelBackup>> {
+    Ok(Json(service.export_model_backup().await?))
 }

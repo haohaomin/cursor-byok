@@ -82,7 +82,7 @@ impl FromStr for ModelType {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ModelConfigInput {
     #[serde(default)]
     pub sort_order: i64,
