@@ -2,6 +2,7 @@
 mod aliases;
 mod app_api;
 mod calls;
+mod channels;
 mod harness;
 mod models;
 mod overview;
@@ -138,6 +139,14 @@ pub fn api_router(service: ControlService) -> Router {
 fn management_routes(service: ControlService) -> Router {
     Router::new()
         .route("/models", get(models::list).post(models::create))
+        .route("/channels", get(channels::list).post(channels::create))
+        .route("/channels/order", put(channels::reorder))
+        .route("/channels/selection", put(channels::select))
+        .route("/channels/move-models", post(channels::move_models))
+        .route("/channels/{id}", put(channels::update).delete(channels::remove))
+        .route("/channels/{id}/models", post(channels::create_models))
+        .route("/channels/{id}/reasoning", put(channels::reasoning))
+        .route("/channels/{id}/discover", post(channels::discover))
         .route("/aliases", get(aliases::list).post(aliases::create))
         .route("/aliases/metrics", get(aliases::metrics))
         .route("/aliases/order", put(aliases::reorder))

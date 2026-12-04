@@ -3,6 +3,9 @@ mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+#[path = "external_api/channels.rs"]
+mod channels;
+
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use axum::{

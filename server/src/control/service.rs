@@ -1,5 +1,7 @@
 //! Implements control API routing and shared state.
 mod aliases;
+mod channels;
+pub use channels::ChannelDiscovery;
 mod discovery;
 
 use std::{

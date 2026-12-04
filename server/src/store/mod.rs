@@ -1,6 +1,7 @@
 //! Exposes the local persistence interface.
 mod aliases;
 mod cas;
+mod channels;
 mod checkpoints;
 mod context_usage;
 mod conversation_metadata;
