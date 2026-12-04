@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use super::*;
 use crate::store::{ProxyMode, ProxySettingsInput, Store};
 
-async fn host() -> (tempfile::TempDir, HostContext) {
+pub(super) async fn host() -> (tempfile::TempDir, HostContext) {
     let directory = tempfile::tempdir().unwrap();
     let store = Store::connect(&format!(
         "sqlite://{}",
@@ -32,6 +32,7 @@ async fn host() -> (tempfile::TempDir, HostContext) {
         clients: NetworkClients::new(store),
         invocations: Arc::new(Mutex::new(HashMap::new())),
         streams: Arc::new(Mutex::new(HashMap::new())),
+        responses: Default::default(),
     };
     (directory, host)
 }
@@ -115,6 +116,8 @@ async fn invocation_cancellation_aborts_a_pending_host_network_request() {
     host.invocations.lock().await.insert(
         "pending".into(),
         Arc::new(InvocationState {
+            run: None,
+            scope: "test".into(),
             connect_timeout: None,
             cancellation: cancellation.clone(),
             recorder: None,

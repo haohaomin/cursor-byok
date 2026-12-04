@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · PR #193：Codex 插件 WebSocket 续修](pull-requests/2026-12-04-pr193-plugin-websocket.md)
 - [2026-12-04 · v1.2.60：修复 Docker 构建与数据持久化](releases.md#v1260)
 - [2026-12-04 · v1.2.59：原生 Responses WebSocket 连接复用](releases.md#v1259)
 - [2026-12-04 · PR #193：原生 Responses WebSocket 独立实现](pull-requests/2026-12-04-pr193-responses-websocket.md)

@@ -48,14 +48,19 @@ function contextFor(requestId: string, signal: AbortSignal): PluginContext {
       fetch: (url, init = {}) => hostCall(requestId, "network.fetch", { url, ...init }) as ReturnType<PluginContext["network"]["fetch"]>,
       stream: async (url, init = {}): Promise<NetworkEventStream> => {
         const opened = await hostCall(requestId, "network.stream.open", { url, ...init }) as {
-          streamId: string;
+          streamId: string | null;
           status: number;
           headers: Record<string, string>;
+          websocket?: boolean;
+          body?: string;
         };
         return {
           status: opened.status,
           headers: opened.headers,
-          lines: streamLines(requestId, opened.streamId),
+          lines: opened.streamId ? streamLines(requestId, opened.streamId) : (async function* () { yield opened.body ?? ""; })(),
+          complete: opened.websocket ? async () => {
+            await hostCall(requestId, "network.stream.complete", { streamId: opened.streamId });
+          } : undefined,
         };
       },
     },

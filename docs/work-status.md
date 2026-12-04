@@ -1,12 +1,14 @@
 # 工作状态
 
+**2026-12-04 PR #193 插件 WebSocket：**两项基线失败已复现；已新增明确可选的 Codex WebSocket Provider，共用现有账号，并复用宿主 Run 连接管理。本机 TLS/WSS 与真实 Deno Worker 工具往返通过，账号隔离、取消及终态确认已有专项；本地 1028 项工作区通过，目录/取消补修后复核结构化 WS 错误状态及未完整响应续传，最新 120 项宿主插件与 187 项 Deno 通过；终态补修后的 Clippy 复跑通过，PR #124 已创建，最终提交 CI、合入与发布待完成。真实账号/Cursor 和 MCP 网关仍未完成。[本轮记录](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
+
 **2026-12-04 Issue #146 Docker：**已修复构建输入缺失和运行用户主目录不可写，PR #123 已合入并随 v1.2.60 发布。Linux ARM64/x86_64 完整镜像、非 root 启动、Web 页面、管理隔离、重建持久化与正常退出通过；最终分支/PR/主线 CI、四平台发布及全部资产、签名、更新清单核验通过。Docker 需从源码构建，未发布预构建镜像；Docker Desktop、真实供应商及宿主机 Cursor 接管未验收。[记录](history/issues/2026-12-04-issue146-docker.md) · [部署说明](docker.md)。
 
 **2026-12-04 Issue #244 调查中的写入保护缺口：**已复现模型读取后文件被外部修改、整份 Write 未启用原生已读版本检查的问题；补齐 Exec 字段 58/59，隐藏读取保留模型已读记录，局部编辑保留原有竞态关联。五项专项、十二项原生代码/临时文件对照、1002 项工作区回归、Clippy 与格式通过；最终分支/PR/主线 CI 全部通过，PR #121 已合入，v1.2.58 已发布，四平台构建及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor/共享存储待验收。[记录](history/issues/2026-12-04-issue244-unread-write.md)。
 
 **2026-12-04 PR #194 渠道续修：**独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份已由 [PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 合入并随 v1.2.57 发布。缓存子代理选择的审查意见已复现并补修；最终分支/PR/主线 CI、四平台发布、20 项资产、7 份签名和三个更新清单核验通过。真实 Cursor/供应商未验收。[实现与状态](history/pull-requests/2026-12-04-pr194-channel-management.md) · [使用说明](model-channels.md)。
 
-**2026-12-04 PR #193：**旧补丁的 IPv6 回环识别、普通 Responses 输出预算丢失已用原函数隔离复现，1 项对照通过、2 项失败；不整体采用。当前代理 IPv4/IPv6 HTTP 流及 CONNECT 两项探针通过，SQLite 替代旧统计文件路径；原生 Responses WebSocket 已独立实现：1024 项工作区回归通过，外部 API 补修后另通过 52 项入口回归，前端/桌面构建和六项浏览器验证通过；最终分支/PR/主线 CI 全部通过，PR #122 已合入，v1.2.59 已发布并完成 20 项资产、7 份签名和三个更新清单核验；插件 WebSocket、MCP 网关及真实服务验收仍待处理。[本轮实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[审查记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。
+**2026-12-04 PR #193：**旧补丁的 IPv6 回环识别、普通 Responses 输出预算丢失已用原函数隔离复现，1 项对照通过、2 项失败；不整体采用。当前代理 IPv4/IPv6 HTTP 流及 CONNECT 两项探针通过，SQLite 替代旧统计文件路径；原生 Responses WebSocket 已独立实现：1024 项工作区回归通过，外部 API 补修后另通过 52 项入口回归，前端/桌面构建和六项浏览器验证通过；最终分支/PR/主线 CI 全部通过，PR #122 已合入，v1.2.59 已发布并完成 20 项资产、7 份签名和三个更新清单核验；插件 WebSocket 续修见上方记录；MCP 网关及真实服务验收仍待处理。[本轮实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[审查记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。
 
 **2026-12-04 PR #194：**模型发现的循环分页、超大响应及重定向已复现并本地修复，11 项发现模块、23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy 与格式检查通过；最终分支/PR CI 和 Codex 审查通过，PR #119 已合入，主线 CI 与 v1.2.56 四平台发布通过，20 项资产、7 份签名和三个更新清单已核验。该版本不包含完整渠道管理；后续实现见上方续修，真实供应商/UI 未验收。[范围和证据](history/pull-requests/2026-12-04-pr194-discovery-bounds.md) · [使用说明](model-discovery.md)。
 

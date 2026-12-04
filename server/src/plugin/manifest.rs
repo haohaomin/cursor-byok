@@ -38,6 +38,7 @@ pub struct PluginManifest {
 pub enum PluginCapability {
     ResourceActionAuthRetry,
     DailyResourceActions,
+    ResponsesWebsocket,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

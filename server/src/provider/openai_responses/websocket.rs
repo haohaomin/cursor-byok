@@ -19,7 +19,7 @@ struct Session {
     opened: tokio::time::Instant,
 }
 
-pub(super) struct Lease {
+pub(crate) struct Lease {
     slot: OwnedMutexGuard<Option<Session>>,
     session: Option<Session>,
     body: Value,
@@ -28,6 +28,45 @@ pub(super) struct Lease {
     ping: tokio::time::Interval,
     response_id: Option<String>,
     may_recover_missing: bool,
+}
+
+/// Keep the real upgrade response available to account-aware plugin adapters.
+pub(crate) enum OpenResult {
+    Connected(Box<Lease>),
+    Rejected {
+        status: u16,
+        headers: reqwest::header::HeaderMap,
+        body: String,
+    },
+}
+
+impl OpenResult {
+    pub fn into_lease(self) -> Result<Box<Lease>> {
+        match self {
+            Self::Connected(lease) => Ok(lease),
+            Self::Rejected {
+                status,
+                headers,
+                body,
+            } => {
+                let retry = headers
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| {
+                        crate::provider::failure::retry_after_seconds(
+                            value,
+                            std::time::SystemTime::now(),
+                        )
+                    });
+                Err(crate::provider::failure::ProviderFailure::http(
+                    status,
+                    format!("Responses WebSocket upgrade {status}: {body}"),
+                    retry,
+                )
+                .into())
+            }
+        }
+    }
 }
 
 fn error(error: reqwest_websocket::Error) -> Error {
@@ -50,7 +89,8 @@ impl Lease {
         run: &ModelRunState,
         body: Value,
         recorder: Option<CallRecorder>,
-    ) -> Result<Self> {
+        scope: &str,
+    ) -> Result<OpenResult> {
         if [
             "previous_response_id",
             "conversation",
@@ -75,7 +115,7 @@ impl Lease {
         // Length-delimited identity includes every credential and configured
         // header, without retaining or printing their plaintext in session keys.
         let mut identity = Sha256::new();
-        for value in [&config.request_url, &config.api_key] {
+        for value in [scope, &config.request_url, &config.api_key] {
             identity.update(value.len().to_le_bytes());
             identity.update(value.as_bytes());
         }
@@ -118,23 +158,13 @@ impl Lease {
                 }
                 if response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
                     let status = response.status().as_u16();
-                    let retry = response
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|v| {
-                            crate::provider::failure::retry_after_seconds(
-                                v,
-                                std::time::SystemTime::now(),
-                            )
-                        });
+                    let headers = response.headers().clone();
                     let body = response.into_inner().text().await?;
-                    return Err(crate::provider::failure::ProviderFailure::http(
+                    return Ok(OpenResult::Rejected {
                         status,
-                        format!("Responses WebSocket upgrade {status}: {body}"),
-                        retry,
-                    )
-                    .into());
+                        headers,
+                        body,
+                    });
                 }
                 Session {
                     identity,
@@ -155,7 +185,7 @@ impl Lease {
             Duration::from_secs(15),
         );
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        Ok(Self {
+        Ok(OpenResult::Connected(Box::new(Self {
             slot,
             session: Some(session),
             body,
@@ -164,7 +194,7 @@ impl Lease {
             ping,
             response_id: None,
             may_recover_missing,
-        })
+        })))
     }
 
     pub async fn next(&mut self) -> Result<Option<eventsource_stream::Event>> {
