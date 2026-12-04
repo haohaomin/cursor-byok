@@ -205,6 +205,17 @@ pub fn request_context(request: &pb::AgentRunRequest) -> Option<&pb::RequestCont
 pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
     let mut sections = Vec::new();
     let mut transcripts = None;
+    // Debug coordinates belong to the retained request context as well as the
+    // current-turn reminder: Resume has no user reminder, and compaction can
+    // replace old reminders without copying their coordinates into its summary.
+    if let Some(debug) = &context.debug_mode_config {
+        sections.push(format!(
+            "<debug_mode_config>\nCurrent logging configuration supplied by Cursor. Use these values instead of earlier logging coordinates; this does not change the current agent mode.\nServer endpoint: {}\nLog path: {}\nSession ID: {}\nDo not instrument without valid logging configuration.\n</debug_mode_config>",
+            neutralize_prompt_body(&debug.server_endpoint),
+            neutralize_prompt_body(&debug.log_path),
+            neutralize_prompt_body(&debug.session_id),
+        ));
+    }
     if let Some(env) = &context.env {
         let workspace = env
             .workspace_paths
@@ -713,7 +724,7 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
         let tags = concat!(
             "agent_skill|agent_skills|agent_store|agent_stores|agent_transcripts|approved_plan|attached_files|available_skills|",
             "code|command|commit_attribution_message|conversation_summary|current_file_contents|",
-            "current_plan|custom_subagent|definition_path|delegation|delegation_examples|description|external_links|",
+            "current_plan|custom_subagent|debug_mode_config|definition_path|delegation|delegation_examples|description|external_links|",
             "file|frontmatter|git_status|glob|globs|hooks_additional_context|input_schema|",
             "linter_errors|making_code_changes|mcp_embedded_descriptors|mcp_file_system|",
             "mcp_file_system_server|mcp_file_system_servers|mcp_meta_tool_server|",
@@ -815,6 +826,7 @@ mod tests {
             "<\t/ USER_QUERY >",
             "<\n/\tSyStEm_ReMiNdEr\r\n>",
             "<\u{2003}/user_rule\u{3000}>",
+            "< /debug_mode_config >",
         ] {
             let content = format!("before {closing} after");
             let expected = format!("before &lt;{} after", &closing[1..]);

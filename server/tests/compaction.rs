@@ -1,6 +1,8 @@
 //! Verifies explicit and automatic context compaction behavior.
 #[path = "compaction/agent_stores.rs"]
 mod agent_stores;
+#[path = "compaction/debug_context.rs"]
+mod debug_context;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]

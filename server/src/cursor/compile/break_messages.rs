@@ -263,18 +263,26 @@ const RESUME_PROMPT: &str = "<resume>\nContinue the unfinished task from the cur
 pub(super) fn compile_resume_messages(
     event_id: &str,
     subagent_context: &str,
-    request_context: &pb::RequestContext,
+    request_context: Option<&pb::RequestContext>,
     history: &[CanonicalMessage],
     has_pending_tool_round: bool,
 ) -> Result<Vec<CanonicalMessage>> {
-    let mut messages = compile_request_context(
-        &format!("resume:{event_id}"),
-        subagent_context,
-        request_context,
-        history,
-    )?
-    .into_iter()
-    .collect::<Vec<_>>();
+    // A retry without a context snapshot must not replace the checkpoint's
+    // latest context with defaults. An explicitly supplied empty snapshot is
+    // still an update and follows the normal projection path.
+    let mut messages = request_context
+        .map(|context| {
+            compile_request_context(
+                &format!("resume:{event_id}"),
+                subagent_context,
+                context,
+                history,
+            )
+        })
+        .transpose()?
+        .flatten()
+        .into_iter()
+        .collect::<Vec<_>>();
     if !has_pending_tool_round {
         messages.push(CanonicalMessage::text(
             format!("resume-prompt:{event_id}"),

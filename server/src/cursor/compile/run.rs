@@ -245,6 +245,9 @@ pub(crate) async fn prepare(
         }
         None => proposed_base_checkpoint_id,
     };
+    // Compare context against the selected input anchor, including when Cursor
+    // omits its checkpoint and the conversation continues from the local head.
+    let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
     let mut local_model_names: std::collections::BTreeMap<String, String> = store
         .models()
         .await?
@@ -278,7 +281,7 @@ pub(crate) async fn prepare(
             "identity",
             &subagent_context,
             &request_context,
-            base_messages.as_deref().unwrap_or_default(),
+            &context_history,
         )?
     } else {
         None
@@ -323,7 +326,7 @@ pub(crate) async fn prepare(
                     event_id,
                     &subagent_context,
                     &request_context,
-                    base_messages.as_deref().unwrap_or_default(),
+                    &context_history,
                 )?,
             }
         }
@@ -349,11 +352,16 @@ pub(crate) async fn prepare(
         None
     };
     let resume_context = if explicit_resume && !compacting && !background_completion {
+        let has_context_snapshot = context::request_context(request).is_some()
+            || request
+                .action
+                .as_ref()
+                .is_some_and(|action| action.request_context_parts.is_some());
         Some(break_messages::compile_resume_messages(
             request_id,
             &subagent_context,
-            &request_context,
-            base_messages.as_deref().unwrap_or_default(),
+            has_context_snapshot.then_some(&request_context),
+            &context_history,
             pending_tool_round.is_some(),
         )?)
     } else {
