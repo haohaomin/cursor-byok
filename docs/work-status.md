@@ -1,6 +1,6 @@
 # 工作状态
 
-**2026-12-04 PR #194 渠道续修：**独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份已实现；996 项最终工作区回归、Clippy、前端、16 组渠道浏览器和 11 组模型编辑回归通过。最终桌面构建通过，待 PR/CI/合入和发布；真实 Cursor/供应商未验收。[实现与状态](history/pull-requests/2026-12-04-pr194-channel-management.md) · [使用说明](model-channels.md)。
+**2026-12-04 PR #194 渠道续修：**独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份已实现；审查前 996 项工作区回归、Clippy、前端、16 组渠道浏览器和 11 组模型编辑回归通过。桌面构建通过，[PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 已提交；子代理缓存选择的审查意见已复现并补修，待最终验证/合入/发布；真实 Cursor/供应商未验收。[实现与状态](history/pull-requests/2026-12-04-pr194-channel-management.md) · [使用说明](model-channels.md)。
 
 **2026-12-04 PR #193：**旧补丁的 IPv6 回环识别、普通 Responses 输出预算丢失已用原函数隔离复现，1 项对照通过、2 项失败；不整体采用。当前代理 IPv4/IPv6 HTTP 流及 CONNECT 两项探针通过，SQLite 替代旧统计文件路径；独立 WebSocket 和 MCP 网关仍待处理，没有生产改动或真实服务验收。[审查记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。
 

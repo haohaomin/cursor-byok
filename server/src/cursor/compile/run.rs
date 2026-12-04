@@ -199,6 +199,18 @@ pub(crate) async fn prepare(
     if starts_turn && !background_completion && request.subagent_type_name.is_none() {
         let catalog = store.cursor_model_catalog().await?;
         let mut selected = vec![model.model_id.as_str()];
+        selected.extend(
+            request
+                .selected_subagent_models
+                .iter()
+                .map(|model| model.model_id.as_str()),
+        );
+        selected.extend(
+            request
+                .selected_subagent_model_details
+                .iter()
+                .map(|model| model.model_id.as_str()),
+        );
         if let Some((_, crate::model::SubagentModelOverride::Explicit(spec))) =
             subagent_model_overrides.first()
         {

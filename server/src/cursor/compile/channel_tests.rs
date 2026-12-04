@@ -132,6 +132,16 @@ async fn channel_selection_preserves_automatic_and_subagent_continuations() {
     let (store, hidden) = configured().await;
     use pb::conversation_action::Action;
     let mut request = user(&hidden);
+    request.selected_subagent_models.push(pb::RequestedModel {
+        model_id: hidden.clone(),
+        ..Default::default()
+    });
+    request
+        .selected_subagent_model_details
+        .push(pb::ModelDetails {
+            model_id: hidden.clone(),
+            ..Default::default()
+        });
     for action in [
         Action::ResumeAction(Default::default()),
         Action::SummarizeAction(Default::default()),
@@ -157,4 +167,56 @@ async fn channel_selection_preserves_automatic_and_subagent_continuations() {
     request = user("alias:independent");
     let result = prepare_request(&store, &request).await;
     assert!(result.is_ok(), "{:?}", result.err());
+}
+
+#[tokio::test]
+async fn channel_selection_rejects_hidden_client_selected_subagent_models() {
+    let (store, hidden) = configured().await;
+    let input: ModelChannelInput = serde_json::from_value(serde_json::json!({"name":"Published", "type":"openai", "base_url":"https://example.test", "api_key":"published-key"})).unwrap();
+    let channel = store.create_model_channel(&input).await.unwrap();
+    let parent = store
+        .create_channel_models(&channel.id, &[input.model_input("parent")])
+        .await
+        .unwrap()
+        .remove(0);
+    let selection = ModelChannelSelection::Channel {
+        channel_id: channel.id,
+    };
+    for details_only in [false, true] {
+        store.select_model_channel(&selection).await.unwrap();
+        let mut request = user(&parent.model_hash);
+        // Check every selected entry, including IDs supplied only in details.
+        request.selected_subagent_models.push(pb::RequestedModel {
+            model_id: parent.model_hash.clone(),
+            ..Default::default()
+        });
+        if details_only {
+            request
+                .selected_subagent_model_details
+                .push(pb::ModelDetails {
+                    model_id: hidden.clone(),
+                    ..Default::default()
+                });
+        } else {
+            request.selected_subagent_models.push(pb::RequestedModel {
+                model_id: hidden.clone(),
+                ..Default::default()
+            });
+        }
+        let result = prepare_request(&store, &request).await;
+        assert!(
+            matches!(result, Err(crate::Error::Config(ref reason)) if reason.contains("not published")),
+            "hidden subagent accepted (details_only={details_only})"
+        );
+        store
+            .select_model_channel(&ModelChannelSelection::All)
+            .await
+            .unwrap();
+        let result = prepare_request(&store, &request).await;
+        assert!(
+            result.is_ok(),
+            "published selection rejected: {:?}",
+            result.err()
+        );
+    }
 }
