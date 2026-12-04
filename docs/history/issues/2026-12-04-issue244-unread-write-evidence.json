@@ -1,0 +1,190 @@
+{
+  "date": "2026-12-04",
+  "related_issue": "https://github.com/leookun/cursor-byok/issues/244",
+  "baseline_commit": "fb8bcea29ccd3f13e84506b79853dfefcfeb13b0",
+  "status": "local implementation and validation passed; remote CI, merge and release pending",
+  "independent_gap": "ExecServerMessage omitted client-owned model-read view tracking and whole-file Write refusal flags",
+  "baseline_tests": {
+    "passed": 3,
+    "failed": 2,
+    "missing_fields": [
+      58,
+      59
+    ]
+  },
+  "focused_tests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "native_probe": {
+    "source_path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/dist/7361.js",
+    "source_sha256": "9d3bd3fa6d03e2c0d344d77845a72fcaa9a522b00f6f404f6b16e974443eefea",
+    "slices": [
+      {
+        "start_char": 571443,
+        "end_char": 574611,
+        "sha256": "9d1695a2bb898ab9eda480e0d25058cf817b71c3dc4c8602f7c2b7e808ec8495"
+      },
+      {
+        "start_char": 578600,
+        "end_char": 586916,
+        "sha256": "3c5b47a34a7526c44a0b8b95dbf55fe4116eca7e3fb36c64424c1a5680612dbb"
+      }
+    ],
+    "passed": 12,
+    "failed": 0,
+    "results": [
+      {
+        "name": "baseline_missing_both_flags_overwrites",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "record_flag_alone_overwrites",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "guard_flag_without_record_overwrites",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "both_flags_preserve_external_change",
+        "result": "error",
+        "external_contents_preserved": true,
+        "passed": true
+      },
+      {
+        "name": "model_reread_allows_deliberate_write",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "hidden_read_must_not_acknowledge_external_change",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "unchanged_content_stays_writable",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "new_file_created_by_other_actor_is_preserved",
+        "result": "error",
+        "external_contents_preserved": true,
+        "passed": true
+      },
+      {
+        "name": "deleted_file_is_not_silently_recreated",
+        "result": "error",
+        "external_contents_preserved": true,
+        "passed": true
+      },
+      {
+        "name": "no_prior_model_read_preserves_native_behavior",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "partial_read_invalidates_previous_full_view",
+        "result": "success",
+        "external_contents_preserved": false,
+        "passed": true
+      },
+      {
+        "name": "per_edit_race_is_already_rejected_without_new_flags",
+        "result": "error",
+        "external_contents_preserved": true,
+        "passed": true
+      }
+    ],
+    "scope": "Exact shipped read/write executor and fingerprint comparison bodies, real temporary filesystem. Stub permission/encoding/cache/tracking services. No real Cursor process, UI, provider, network, approval or Agent Store sync execution."
+  },
+  "native_wire": {
+    "source": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
+    "sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713",
+    "fields": [
+      {
+        "offset": 12037793,
+        "source": "no:58,name:\"record_agent_view\",kind:\"scalar\",T:8,opt:!0},{no:59,name:\"refuse_unr"
+      },
+      {
+        "offset": 12037851,
+        "source": "no:59,name:\"refuse_unread_changes\",kind:\"scalar\",T:8,opt:!0}]),dIe=T.makeMessage"
+      }
+    ]
+  },
+  "rea": {
+    "runtime": {
+      "evidence_id": "ev_b0c77e22fc6fbad7b0e56f76893b6211c63b5d62464e9ec890f25fd619e7a692",
+      "artifact": {
+        "path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-local-agent-runtime",
+        "sha256": "bc4173ee3bb53415bcd01d089c17a570359863af64c29261f2f06c8d3666debe"
+      },
+      "limitations": [
+        "Selected package.json and one JavaScript bundle only; other files and relationships are outside scope",
+        "Static graph/alias/node/unknown retention budgets limit semantic coverage",
+        "Exact source slices and isolated native filesystem probe supplement static analysis; no real application execution"
+      ]
+    },
+    "host": {
+      "evidence_id": "ev_02ad74bdce75ab739cfb0b967c277c9a5a97b895994ad2f941dfe2528feba7ce",
+      "artifact": {
+        "path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host",
+        "sha256": "166e364c0667b32e0fde2fa57fb9628f4c2e209c3464f07b25752493c1f2c249"
+      },
+      "limitations": [
+        "Selected package.json and one JavaScript bundle only; other files and relationships are outside scope",
+        "Static graph/alias/node/unknown retention budgets limit semantic coverage",
+        "Exact source slices and isolated native filesystem probe supplement static analysis; no real application execution"
+      ]
+    }
+  },
+  "boundaries": [
+    "Client retains and compares file versions; no server-side client-path filesystem access",
+    "Full-file Write only; hidden reads do not acknowledge changes to the model",
+    "StrReplace and EditNotebook retain the existing native same-tool-call race check",
+    "Absent prior model view and partial reads preserve native behavior; this is not universal compare-and-swap",
+    "Native probe uses real temporary UTF-8 files and exact shipped executor bodies with infrastructure stubs",
+    "No real Cursor UI, Agent Store sync, cross-agent cloud messaging, permissions dialog or provider acceptance",
+    "Issue 244 remains partially complete; no 20-minute task"
+  ],
+  "logs": {
+    "write-guard-baseline.log": "7804a26d1b17e40ab06b4fa2c9c5b28cf5820e93cadac917b87619d879ddfeca",
+    "write-guard-final.log": "3e0133a3d3694d35381a14259c6396e7f638a67e119f62d9b1f9d4a4d5b273d1",
+    "native-write-probe.mjs": "b64e2fab92345d00cbb82a4ad6529935e33d715c4924764005b3324c7068efa6",
+    "native-write-probe.json": "a094c17929c166f020fcb12a2978c51da4baf6c519d07c128ef557a0137bfd55",
+    "wire-fields.json": "21b4c9e8e893f67d3fab29c1d30cc61b7a30117573be0f32203216d37185da99",
+    "write-guard-reviewed.log": "5c9462168bbc6232538e7dd0485bf04851ed7f33bfed63e2450c22b5e0148143",
+    "workspace.log": "ae193af1ff1049dcc65433ff1efdec15a7089fb7d3db67ef63ae2fc5f5e8bc88",
+    "clippy.log": "b7bf1438c4f6a7bc8443f78323dc6247d3d6d82d5a8ab13f101bf131465b23f3"
+  },
+  "workspace": {
+    "suites": 61,
+    "passed": 1002,
+    "failed": 0,
+    "ignored": 50
+  },
+  "clippy": "passed workspace/all-targets -D warnings",
+  "format": "passed",
+  "native_version": {
+    "version": "3.31.15",
+    "commit": "3eb8c13390837371c7c2f2013dc57fdbc802c750"
+  },
+  "related_upstream_pr": {
+    "headRefOid": "a29f7190b2cdc724515cfe55c3ee481b41cc321c",
+    "mergedAt": null,
+    "state": "OPEN",
+    "title": "feat(backend): orchestration tools, Projects mode, prompt/proto re-sync with Cursor 3.14.7",
+    "url": "https://github.com/leookun/cursor-byok/pull/245"
+  }
+}
