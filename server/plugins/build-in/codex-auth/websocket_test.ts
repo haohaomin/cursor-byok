@@ -204,3 +204,47 @@ Deno.test("Codex WebSocket keeps account authorization, Fast and subscription re
   });
   assert(opened && result.status === "auth-error");
 });
+
+Deno.test("WebSocket structured error statuses reach account refresh and rate-limit handling", async () => {
+  for (const status of [401, 429, "401", 401.5]) {
+    let committed = false;
+    const result = await codexWebSocketProvider.invoke(
+      {
+        model: { id: "gpt-test", displayName: "Test" },
+        resource: {
+          id: "account",
+          type: "chatgpt-account",
+          key: "test",
+          privateData: { accessToken: "isolated-token" },
+          state: { status: "ready" },
+        },
+        request,
+      },
+      {
+        emit: () => {
+          throw new Error("error response must not emit model output");
+        },
+      },
+      responseContext({
+        status: 101,
+        headers: {},
+        lines: (async function* () {
+          yield `data: ${
+            JSON.stringify({ type: "error", status, error: { message: "request rejected" } })
+          }`;
+        })(),
+        complete: () => {
+          committed = true;
+          return Promise.resolve();
+        },
+      }),
+    );
+    assert(!committed);
+    if (status === 401) {
+      assert(result.status === "auth-error", "structured 401 lost authorization classification");
+    } else {
+      assert(result.status === "request-error");
+      assert(result.httpStatus === (status === 429 ? 429 : undefined));
+    }
+  }
+});

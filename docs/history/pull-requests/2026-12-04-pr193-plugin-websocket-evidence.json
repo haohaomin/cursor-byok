@@ -14,10 +14,14 @@
     "display_name_selection": {
       "passed": 0,
       "failed": 1
+    },
+    "structured_websocket_401": {
+      "passed": 0,
+      "failed": 1
     }
   },
   "validation": {
-    "deno_builtin_tests": 186,
+    "deno_builtin_tests": 187,
     "deno_type_checks": "all five built-in entries and worker passed",
     "rust_plugin_tests_before_final_cancellation_guard": 119,
     "wss_host_tests_before_final_cancellation_guard": 4,
@@ -37,7 +41,8 @@
       "ignored": 51,
       "scope": "before final cancellation-registration guard and catalog display-label fix"
     },
-    "format": "passed"
+    "format": "passed",
+    "structured_error_status_and_negative_types": "passed"
   },
   "boundaries": [
     "Isolated local TLS/WebSocket peer, not real ChatGPT model traffic",
@@ -48,7 +53,7 @@
   "source_sha256": {
     "server/src/plugin/worker/responses.rs": "083d536f6933e93e53c4199e4ddbd37f1dde44826e1b54637173913609749d92",
     "server/src/provider/openai_responses/websocket.rs": "b22e0d933163900660ef0e1535f646dc337afa20c8759337aac4a5f860109dae",
-    "server/src/plugin/sdk/protocol/openai_responses.ts": "d119bf22d6ece2ab2f6a232479d4e611e9d2e44ad416e44fb7e045b0a8f119b2",
+    "server/src/plugin/sdk/protocol/openai_responses.ts": "702dc068db3a48f23b99578c0d5dc5a33677eb524114c421c97b86616572ac32",
     "server/plugins/build-in/codex-auth/provider.ts": "8e4d39feb762f28bc50d40aa2c31dd0e967e2f806aadb31dc16418a05f034161"
   },
   "test_logs_sha256": {
@@ -57,6 +62,14 @@
     "rust-plugins-final.log": "3f9dbd26f223aa9d9dbab1b5f9738352eecb5b30f9e06ceb68b8df96bf7d0a93",
     "deno-final-codex.log": "7bdde1f343bde036b499de33bc2f01e921554b81d38a2b151f36c0db4803e6b3",
     "workspace.log": "cdda1e3eba6efdf067b7a79622c9783960c866a4652d1e15ed5011bc362c6ece",
-    "clippy.log": "31184560dd972f0170fc4454de27b5f881aacbe66546c65df00b52922d6625ed"
+    "clippy.log": "31184560dd972f0170fc4454de27b5f881aacbe66546c65df00b52922d6625ed",
+    "status-baseline.log": "c1ab258fbd60184c1203851f317d74ca47751cd22aeab6d71c05088bc0b5a67d",
+    "rust-status-final.log": "c04cfb937ef21b632e62a44653ac0d0ca285ed632c0ec1537ebb174455841fd0",
+    "deno-status-final.log": "1c704233eebc6ad58be57c953b305410a93bd0727c78daffe6b291e753593a3d"
+  },
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/124",
+    "initial_implementation_commit": "75f0116913ab95087cf7f4c7d107f5dcf47bfdd2",
+    "state": "open; final-head CI pending"
   }
 }

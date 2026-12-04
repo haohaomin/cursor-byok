@@ -1,6 +1,6 @@
 # 工作状态
 
-**2026-12-04 PR #193 插件 WebSocket：**两项基线失败已复现；已新增明确可选的 Codex WebSocket Provider，共用现有账号，并复用宿主 Run 连接管理。本机 TLS/WSS 与真实 Deno Worker 工具往返通过，账号隔离、取消及终态确认已有专项；本地 1028 项工作区通过，最后两项补修后 119 项宿主插件、186 项 Deno 及 Clippy 通过；最终提交 CI、合入与发布待完成。真实账号/Cursor 和 MCP 网关仍未完成。[本轮记录](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
+**2026-12-04 PR #193 插件 WebSocket：**两项基线失败已复现；已新增明确可选的 Codex WebSocket Provider，共用现有账号，并复用宿主 Run 连接管理。本机 TLS/WSS 与真实 Deno Worker 工具往返通过，账号隔离、取消及终态确认已有专项；本地 1028 项工作区通过，最后两项补修后 119 项宿主插件、187 项 Deno 及 Clippy 通过；结构化 WS 错误状态已补修并复测，PR #124 已创建，最终提交 CI、合入与发布待完成。真实账号/Cursor 和 MCP 网关仍未完成。[本轮记录](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
 
 **2026-12-04 Issue #146 Docker：**已修复构建输入缺失和运行用户主目录不可写，PR #123 已合入并随 v1.2.60 发布。Linux ARM64/x86_64 完整镜像、非 root 启动、Web 页面、管理隔离、重建持久化与正常退出通过；最终分支/PR/主线 CI、四平台发布及全部资产、签名、更新清单核验通过。Docker 需从源码构建，未发布预构建镜像；Docker Desktop、真实供应商及宿主机 Cursor 接管未验收。[记录](history/issues/2026-12-04-issue146-docker.md) · [部署说明](docker.md)。
 

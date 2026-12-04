@@ -422,6 +422,10 @@ export async function streamOpenAiResponses(
         break;
       }
       case "error":
+        if (typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) {
+          throw new HttpError(value.status, payload);
+        }
+        throw new Error(`OpenAI Responses failed: ${payload}`);
       case "response.failed":
         throw new Error(`OpenAI Responses failed: ${payload}`);
     }
