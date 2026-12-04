@@ -120,5 +120,18 @@
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "bytes": 0
     }
+  },
+  "delivery": {
+    "branch": "codex/multi-root-context",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/115",
+    "initial_head": "0924c17be80f7c40ba724c8e1816c977b71c1cb4",
+    "merged": false,
+    "released": false,
+    "code_review": {
+      "head": "0924c17be80f7c40ba724c8e1816c977b71c1cb4",
+      "findings": false
+    },
+    "sourcery": "skipped_weekly_budget",
+    "base_documentation_sync": "36cd634aa937fb47af2c328cc5866ba68e51b432; documentation only"
   }
 }

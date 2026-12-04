@@ -45,7 +45,7 @@ server/src/cursor/compile/context.rs
 
 另验证两种客户端工作区工具：保留原始联合参数 schema、两条有序路径、provider/tool 名和原生审批；未提供定义时不自行向模型添加工具。该项使用合成协议输入，不执行真实工作区移动。
 
-53 项编译上下文、99 项关联检查及完整工作区 58 个 suite（948 passed、0 failed、50 ignored）通过；Clippy workspace/all-targets `-D warnings` 与格式检查通过。远端 CI 和发布待完成。输入身份、静态分析限制和日志摘要见[结构化证据](2026-12-04-issue104-workspace-evidence.json)。
+53 项编译上下文、99 项关联检查及完整工作区 58 个 suite（948 passed、0 failed、50 ignored）通过；Clippy workspace/all-targets `-D warnings` 与格式检查通过。[PR #115](https://github.com/haohaomin/cursor-byok/pull/115) 已提交；原分支 CI 通过，代码审查无发现，合并最新发布文档后继续核验最终 CI。发布待完成。输入身份、静态分析限制和日志摘要见[结构化证据](2026-12-04-issue104-workspace-evidence.json)。
 
 ## 未完成
 

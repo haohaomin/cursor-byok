@@ -3,7 +3,7 @@
   "upstream_url": "https://github.com/leookun/cursor-byok/issues/123",
   "baseline": "f228b5104da6624906330f37310b65a021a5cdc9",
   "checked_at": "2026-12-04",
-  "status": "review_fix_focused_verified_full_recheck_pending",
+  "status": "merged_released_verified_native_debug_ui_pending",
   "native_extension_test": {
     "startedAt": "2026-12-04T01:09:57.535Z",
     "platform": "win32",
@@ -209,6 +209,42 @@
     "review-fmt.log": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "bytes": 0
+    },
+    "workspace-reviewed-head.log": {
+      "sha256": "58fe3bbb011ce94fe9f1fc9980f528ce6d90b49145c3487bca11c3b872dc69c6",
+      "bytes": 103134
+    },
+    "ci-branch-final.json": {
+      "sha256": "f27e414ad871a710fdeb73d3ab09ac9a61c46a653075bfd7f1313d0d579a979d",
+      "bytes": 13097
+    },
+    "ci-pr-final.json": {
+      "sha256": "d6b48be520b7f13452afedf8c3672137a616c433bef65bfcbc673c3ccab285df",
+      "bytes": 13115
+    },
+    "ci-main-final.json": {
+      "sha256": "be77e4732a34a086a1535502bc6acd29fae2b1449df96e23ac05e60fd6b233fd",
+      "bytes": 12691
+    },
+    "review-comments-final.json": {
+      "sha256": "878dc14e9888e841527c26833b5eb444b54a6dc985b54244ad26398debd0e22e",
+      "bytes": 24163
+    },
+    "review-threads-final.json": {
+      "sha256": "b72ee7fd709ce4040574a934cb6eb33654b4a36066ab036eff7694090a78b547",
+      "bytes": 193
+    },
+    "v1.2.51-sources.json": {
+      "sha256": "d84c01ca18c5b100317f83778659b91e786b234a55089151336d050c656be2f1",
+      "bytes": 688
+    },
+    "v1.2.51-evidence.json": {
+      "sha256": "5542341788fb6c2ddc92f62673a47a0866505cde81d350fbd994747ba247062d",
+      "bytes": 5695
+    },
+    "release-run-final.json": {
+      "sha256": "249f17ee86840ed6d840a55e3a59b61c289c4905c492e4dee8d7b7033ed89656",
+      "bytes": 12674
     }
   },
   "expanded_regression": {
@@ -221,12 +257,13 @@
   },
   "validation": {
     "workspace": {
+      "head": "08a643d6f7e4ff3bfa46b773d9856436c2460842",
       "suites": 58,
       "passed": 943,
       "failed": 0,
       "ignored": 50,
       "exit_code": 0,
-      "note": "Main functional fix tested; final literal-only structural-tag list addition was followed by the ten context tests and final-source Clippy."
+      "sha256": "58fe3bbb011ce94fe9f1fc9980f528ce6d90b49145c3487bca11c3b872dc69c6"
     },
     "focused_initial": {
       "passed": 101,
@@ -253,14 +290,63 @@
     "local_doc_links": {
       "checked_files": 4,
       "broken": 0
+    },
+    "final_ci": {
+      "branch": {
+        "id": 47246657782,
+        "head_sha": "08a643d6f7e4ff3bfa46b773d9856436c2460842",
+        "conclusion": "success",
+        "html_url": "https://github.com/haohaomin/cursor-byok/actions/runs/47246657782"
+      },
+      "pr": {
+        "id": 47246665094,
+        "head_sha": "08a643d6f7e4ff3bfa46b773d9856436c2460842",
+        "conclusion": "success",
+        "html_url": "https://github.com/haohaomin/cursor-byok/actions/runs/47246665094"
+      },
+      "main": {
+        "id": 47248743944,
+        "head_sha": "d3866e9b5af4172fc9deb089fc69a64e4555af79",
+        "conclusion": "success",
+        "html_url": "https://github.com/haohaomin/cursor-byok/actions/runs/47248743944"
+      }
     }
   },
   "delivery": {
     "branch": "codex/debug-session-context",
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/114",
-    "merged": false,
-    "released": false,
-    "initial_commit": "243abddfb626adcef589e97f311f5f737f3db70d"
+    "merged": true,
+    "released": true,
+    "initial_commit": "243abddfb626adcef589e97f311f5f737f3db70d",
+    "final_head": "08a643d6f7e4ff3bfa46b773d9856436c2460842",
+    "merge_commit": "d3866e9b5af4172fc9deb089fc69a64e4555af79",
+    "tag": "v1.2.51",
+    "release_commit": "1e189d7ac4215ed3521ced64d18588d98463ff7e",
+    "release_run": "https://github.com/haohaomin/cursor-byok/actions/runs/47250470285",
+    "release_source_verification": {
+      "tag": "v1.2.51",
+      "release_commit": "1e189d7ac4215ed3521ced64d18588d98463ff7e",
+      "source_commit": "d3866e9b5af4172fc9deb089fc69a64e4555af79",
+      "source_contained_in_release": true,
+      "tag_contained_in_main": true,
+      "changes_since_tested_source": [
+        "Cargo.lock",
+        "apps/desktop/package.json",
+        "apps/desktop/package-lock.json",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/tauri.conf.json"
+      ],
+      "version_files": {
+        "Cargo.lock": "1.2.51",
+        "apps/desktop/package.json": "1.2.51",
+        "apps/desktop/package-lock.json": "1.2.51",
+        "apps/desktop/src-tauri/Cargo.toml": "1.2.51",
+        "apps/desktop/src-tauri/tauri.conf.json": "1.2.51"
+      }
+    },
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3
   },
   "review_fix": {
     "reviewed_head": "243abddfb626adcef589e97f311f5f737f3db70d",
@@ -281,7 +367,13 @@
     },
     "clippy_exit_code": 0,
     "fmt_exit_code": 0,
-    "workspace_recheck": "pending",
-    "final_ci": "pending"
+    "workspace_recheck": "passed_at_final_head",
+    "final_ci": "branch_pr_main_success",
+    "final_codex_review": {
+      "head": "08a643d6f7e4ff3bfa46b773d9856436c2460842",
+      "findings": false,
+      "unresolved_findings": false
+    },
+    "sourcery": "skipped_weekly_budget"
   }
 }
