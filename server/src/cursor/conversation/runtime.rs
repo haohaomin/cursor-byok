@@ -680,7 +680,8 @@ async fn start_generation(
         dependencies.store.clone(),
         dependencies.web_cache.clone(),
     )
-    .with_auto_review(dependencies.provider.clone());
+    .with_auto_review(dependencies.provider.clone())
+    .with_image_generation(handle.official_images(), blob_sync.clone());
     let generation = RunGeneration {
         id: *next_generation,
         request: request.clone(),
@@ -921,6 +922,7 @@ fn spawn_run_request(
                     handle.request_id(),
                     &request,
                     compile::PrepareDependencies {
+                        supports_image_generation: generation.tools.supports_image_generation(),
                         compiler: &dependencies.compiler,
                         store: &dependencies.store,
                         checkpoint: &checkpoint,

@@ -9,7 +9,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{gate, mcp_state, ReadImage, ToolCompletion};
+use super::{gate, mcp_state, ToolCompletion, ToolImage};
 use crate::cursor::tools::{
     edit,
     runtime::{ExecStage, PendingExec},
@@ -103,10 +103,10 @@ pub(crate) fn from_exec(
         },
         tool,
     )
-    .with_read_image(read_image))
+    .with_image(read_image))
 }
 
-fn read_image(message: &pb::exec_client_message::Message) -> Option<ReadImage> {
+fn read_image(message: &pb::exec_client_message::Message) -> Option<ToolImage> {
     use pb::{exec_client_message::Message, read_result::Result, read_success::Output};
     let result = match message {
         Message::ReadResult(result) | Message::RedactedReadResult(result) => result,
@@ -118,7 +118,7 @@ fn read_image(message: &pb::exec_client_message::Message) -> Option<ReadImage> {
     let Output::Data(data) = success.output.as_ref()? else {
         return None;
     };
-    Some(ReadImage {
+    Some(ToolImage {
         mime_type: image_mime_type(data)?.into(),
         data: data.clone(),
         path: success.path.clone(),

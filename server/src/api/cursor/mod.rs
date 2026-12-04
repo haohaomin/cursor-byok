@@ -7,3 +7,6 @@ mod request_body;
 mod run_sse;
 
 pub use handlers::router;
+
+#[cfg(test)]
+pub(crate) use handlers::router_with_proxy;

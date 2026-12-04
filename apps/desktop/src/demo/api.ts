@@ -1,6 +1,7 @@
 import { aliasResponse } from "./aliases";
 import type {
   AppApiSettings,
+  ImageGenerationSettings,
   AppApiSettingsInput,
   CallDetail,
   CompactionSettings,
@@ -101,6 +102,7 @@ let pricing: TokenPricingSettings = {
   cache_read_per_million: 0.5,
   cache_write_per_million: 6.25,
 };
+let imageGenerationSettings: ImageGenerationSettings = { enabled: false };
 let appApiSettings: AppApiSettings = { enabled: false, auth_required: false, auth_method: "bearer", has_api_key: false };
 let externalApiSettings: ExternalApiSettings = { enabled: false, api_key: "" };
 let proxySettings: ProxySettings = {
@@ -186,6 +188,11 @@ export function installDemoApi() {
     if (path === "/settings/pricing") {
       pricing = body as TokenPricingSettings;
       return json(pricing);
+    }
+    if (path === "/settings/image-generation" && method === "GET") return json(imageGenerationSettings);
+    if (path === "/settings/image-generation" && method === "PUT") {
+      imageGenerationSettings = body as ImageGenerationSettings;
+      return json(imageGenerationSettings);
     }
     if (path === "/settings/app-api" && method === "GET") return json(appApiSettings);
     if (path === "/settings/app-api" && method === "PUT") {

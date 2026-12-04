@@ -32,11 +32,11 @@ pub struct ToolCompletion {
     pub(crate) exec_id: Option<u32>,
     result: ToolResult,
     tool_call: pb::ToolCall,
-    read_image: Option<ReadImage>,
+    image: Option<ToolImage>,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ReadImage {
+pub(crate) struct ToolImage {
     pub(crate) data: Vec<u8>,
     pub(crate) mime_type: String,
     pub(crate) path: String,
@@ -51,8 +51,8 @@ impl ToolCompletion {
         &self.tool_call
     }
 
-    pub(super) fn with_read_image(mut self, image: Option<ReadImage>) -> Self {
-        self.read_image = image;
+    pub(super) fn with_image(mut self, image: Option<ToolImage>) -> Self {
+        self.image = image;
         self
     }
 
@@ -82,16 +82,24 @@ impl ToolCompletion {
         self
     }
 
-    pub(crate) fn take_read_image(&mut self) -> Option<ReadImage> {
-        self.read_image.take()
+    pub(crate) fn take_image(&mut self) -> Option<ToolImage> {
+        self.image.take()
     }
 
-    pub(crate) fn persist_read_image(&mut self, blob_id: &BlobId, image: &ReadImage) -> Result<()> {
+    pub(crate) fn persist_image(&mut self, blob_id: &BlobId, image: &ToolImage) -> Result<()> {
         self.result.image = Some(ToolImageReference {
             blob_id: blob_id.to_base64(),
             mime_type: image.mime_type.clone(),
             path: image.path.clone(),
         });
+        if matches!(
+            self.tool_call.tool,
+            Some(pb::tool_call::Tool::GenerateImageToolCall(_))
+        ) {
+            // Its already-bounded live preview remains inline in the native card.
+            // Canonical/provider history uses the content-addressed image instead.
+            return Ok(());
+        }
         let Some(pb::tool_call::Tool::ReadToolCall(call)) = self.tool_call.tool.as_mut() else {
             return Err(Error::Protocol(
                 "Read image completion has no Read tool state".into(),
@@ -132,7 +140,7 @@ impl ToolCompletion {
                 tool: Some(tool),
                 hook_additional_contexts: Vec::new(),
             },
-            read_image: None,
+            image: None,
         }
     }
 

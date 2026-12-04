@@ -863,6 +863,17 @@ impl ControlService {
         self.store.compaction_settings().await
     }
 
+    pub async fn image_generation_settings(&self) -> Result<crate::store::ImageGenerationSettings> {
+        self.store.image_generation_settings().await
+    }
+
+    pub async fn set_image_generation_settings(
+        &self,
+        settings: crate::store::ImageGenerationSettings,
+    ) -> Result<crate::store::ImageGenerationSettings> {
+        self.store.set_image_generation_settings(settings).await
+    }
+
     pub async fn set_compaction_settings(
         &self,
         settings: CompactionSettingsUpdate,

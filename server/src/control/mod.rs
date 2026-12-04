@@ -263,6 +263,7 @@ fn management_routes(service: ControlService) -> Router {
             get(settings::get_tab).put(settings::update_tab),
         )
         .route("/settings/cursor-prompts", get(prompts::get).put(prompts::update))
+        .route("/settings/image-generation", get(settings::get_image_generation).put(settings::update_image_generation))
         .route(
             "/settings/compaction",
             get(settings::get_compaction).patch(settings::update_compaction),

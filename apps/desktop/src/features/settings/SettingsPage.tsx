@@ -8,6 +8,8 @@ import { CommitSettingsCard } from "./CommitSettingsCard";
 import { CompactionSettingsCard, type CompactionDraft } from "./CompactionSettingsCard";
 import { AppApiSettingsCard } from "./AppApiSettingsCard";
 import { useAppApiSettings } from "./useAppApiSettings";
+import { useImageGenerationSettings } from "./useImageGenerationSettings";
+import { ImageGenerationSettingsCard } from "./ImageGenerationSettingsCard";
 import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
 import { PricingSettingsCard } from "./PricingSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
@@ -35,6 +37,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 export function SettingsPage() {
   const { detailed, ports, theme } = useAppStore();
   const appApi = useAppApiSettings();
+  const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
   const message = useMessage();
   const [proxyPort, setProxyPort] = useState(String(ports.proxy_port));
@@ -223,6 +226,7 @@ export function SettingsPage() {
     : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
   const content = (
     <div className={styles.page}>
+      <ImageGenerationSettingsCard {...imageGeneration} />
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
           <div>

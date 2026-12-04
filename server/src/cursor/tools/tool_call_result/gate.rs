@@ -46,7 +46,6 @@ pub(super) fn tool_completion(
         Tool::GetMcpToolsToolCall(tool) => gate_mcp_tools(tool),
         Tool::WebFetchToolCall(tool) => gate_web_fetch(tool),
         Tool::WebSearchToolCall(tool) => gate_web_search(tool),
-        Tool::GenerateImageToolCall(tool) => gate_generate_image(tool),
         _ => {}
     }
     *content = limit_tool_result_text(tool_name, content);
@@ -616,24 +615,6 @@ fn web_search_bytes(references: &[pb::WebSearchReference]) -> usize {
         .iter()
         .map(|reference| reference.title.len() + reference.url.len() + reference.chunk.len())
         .sum()
-}
-
-fn gate_generate_image(tool: &mut pb::GenerateImageToolCall) {
-    let Some(pb::generate_image_result::Result::Success(success)) = tool
-        .result
-        .as_mut()
-        .and_then(|result| result.result.as_mut())
-    else {
-        return;
-    };
-    if !success.image_data.trim().is_empty()
-        && !success
-            .image_data
-            .starts_with("[base64 image data omitted from replay; bytes=")
-    {
-        let original = success.image_data.trim().len();
-        success.image_data = format!("[base64 image data omitted from replay; bytes={original}]");
-    }
 }
 
 pub(super) fn truncate_text(tool_name: &str, content: &str, limit: usize) -> String {

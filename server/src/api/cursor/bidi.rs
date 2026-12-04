@@ -201,12 +201,16 @@ pub async fn append(
     registry: &TransportRegistry,
     request: DecodedAppend,
     parent: Option<TransportParent>,
+    images: Option<crate::cursor::services::image_generation::OfficialImages>,
 ) -> Result<ai::BidiAppendResponse> {
     let replace_closing = request.model_id().is_some();
     let handle = registry
         .get_or_create_for_append(&request.request_id, replace_closing)
         .await?;
     let _admission = handle.admit()?;
+    if replace_closing {
+        handle.bind_official_images(images)?;
+    }
     if let Some(conversation_id) = request.conversation_id() {
         handle.set_conversation_id(conversation_id)?;
     }

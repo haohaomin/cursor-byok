@@ -952,9 +952,9 @@ impl ConversationOutput {
         if interrupted_tool_calls.contains(&completion.result().call_id) {
             return Ok(None);
         }
-        if let Some(image) = completion.take_read_image() {
+        if let Some(image) = completion.take_image() {
             let blob_id = self.store.put_blob(&image.data, &[]).await?;
-            completion.persist_read_image(&blob_id, &image)?;
+            completion.persist_image(&blob_id, &image)?;
         }
         let result = completion.result();
         if result.call_id.is_empty() {
@@ -1099,6 +1099,12 @@ impl ConversationOutput {
     fn refresh_auto_review(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
         if mode != pb::AgentMode::Unspecified as i32 {
             self.auto_review_mode = mode;
+        }
+        if self.tools.supports_image_generation() {
+            self.context.exec.image_directory = crate::cursor::tools::image_generation::workspace(
+                context.and_then(|context| context.env.as_ref()),
+                self.auto_review_mode,
+            );
         }
         // Missing current configuration never inherits a previous auto-approval.
         if let Some(context) = context {

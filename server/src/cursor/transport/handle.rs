@@ -34,6 +34,8 @@ pub struct TransportHandle {
     trace: CursorTraceRecorder,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
+    official_images:
+        Arc<OnceLock<Option<crate::cursor::services::image_generation::OfficialImages>>>,
 }
 
 impl TransportHandle {
@@ -53,7 +55,36 @@ impl TransportHandle {
             trace,
             lifecycle: TransportLifecycle::new(),
             disconnect: CancellationToken::new(),
+            official_images: Arc::new(OnceLock::new()),
         }
+    }
+
+    pub(crate) fn bind_official_images(
+        &self,
+        images: Option<crate::cursor::services::image_generation::OfficialImages>,
+    ) -> Result<()> {
+        let current = self.official_images.get_or_init(|| images.clone());
+        let matches = match (current, &images) {
+            (Some(a), Some(b)) => a.same_identity(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !matches {
+            return Err(Error::Protocol(
+                "Cursor image identity cannot change within a transport".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn official_images(
+        &self,
+    ) -> Option<crate::cursor::services::image_generation::OfficialImages> {
+        self.official_images
+            .get()
+            .cloned()
+            .flatten()
+            .filter(|images| images.enabled())
     }
 
     pub fn request_id(&self) -> &str {

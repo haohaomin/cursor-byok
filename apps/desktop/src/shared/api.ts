@@ -178,6 +178,10 @@ export interface AppApiSettings {
   has_api_key: boolean;
 }
 
+export interface ImageGenerationSettings {
+  enabled: boolean;
+}
+
 export interface AppApiSettingsInput {
   enabled: boolean;
   auth_required: boolean;
@@ -692,6 +696,8 @@ export const api = {
   ports: () => request<PortSettings>("/settings/ports"),
   setPorts: (settings: PortSettings) => request<PortSettings>("/settings/ports", { method: "PUT", body: JSON.stringify(settings) }),
   appApiSettings: () => request<AppApiSettings>("/settings/app-api"),
+  imageGenerationSettings: () => request<ImageGenerationSettings>("/settings/image-generation"),
+  setImageGenerationSettings: (settings: ImageGenerationSettings) => request<ImageGenerationSettings>("/settings/image-generation", { method: "PUT", body: JSON.stringify(settings) }),
   setAppApiSettings: (settings: AppApiSettingsInput) => request<AppApiSettings>("/settings/app-api", { method: "PUT", body: JSON.stringify(settings) }),
   externalApiSettings: () => request<ExternalApiSettings>("/settings/external-api"),
   setExternalApiSettings: (settings: ExternalApiSettings) => request<ExternalApiSettings>("/settings/external-api", { method: "PUT", body: JSON.stringify(settings) }),
