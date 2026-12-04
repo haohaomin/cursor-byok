@@ -1,4 +1,7 @@
 .git
+.task
+.tauri
+.agents
 .DS_Store
 **/.DS_Store
 **/node_modules
@@ -9,5 +12,8 @@ server/*.db-shm
 server/*.db-wal
 docs
 logs
+apps/desktop/output
+apps/desktop/.playwright-cli
+**/__pycache__
 *.tar
 *.zip
