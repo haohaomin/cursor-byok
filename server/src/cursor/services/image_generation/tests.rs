@@ -81,7 +81,10 @@ async fn image_http_failures_do_not_expose_remote_bodies_or_follow_redirects() {
             .err()
             .unwrap()
             .to_string();
-        assert!(error.contains(&status.as_u16().to_string()));
+        assert!(
+            error.contains(&status.as_u16().to_string()),
+            "{status}: {error}"
+        );
         assert!(!error.contains("private-token"));
         assert_eq!(server.requests.load(Ordering::Relaxed), 1);
     }

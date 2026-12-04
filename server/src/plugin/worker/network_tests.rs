@@ -63,7 +63,7 @@ async fn requests_reuse_connections_but_keep_credentials_per_request() {
         if let Some(auth) = auth {
             params["headers"] = json!({"Authorization": auth});
         }
-        let (builder, _, _) = host.request("network-test", &params).await.unwrap();
+        let (builder, _, _) = host.request("network-test", &params, false).await.unwrap();
         let (client, request) = builder.build_split();
         let mut request = request.unwrap();
         // Isolate only the wire destination after the real host URL validation.
@@ -85,7 +85,11 @@ async fn requests_reuse_connections_but_keep_credentials_per_request() {
 async fn cached_client_does_not_bypass_each_requests_host_permissions() {
     let (_directory, host) = host().await;
     let _ = host
-        .request("warm", &json!({"url": "https://plugin-test.invalid/"}))
+        .request(
+            "warm",
+            &json!({"url": "https://plugin-test.invalid/"}),
+            false,
+        )
         .await
         .unwrap();
     for url in [
@@ -95,7 +99,9 @@ async fn cached_client_does_not_bypass_each_requests_host_permissions() {
         "https://plugin-test.invalid.forbidden.invalid/",
     ] {
         assert!(
-            host.request("invalid", &json!({"url": url})).await.is_err(),
+            host.request("invalid", &json!({"url": url}), false)
+                .await
+                .is_err(),
             "{url}"
         );
     }
