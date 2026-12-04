@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-04",
+  "issue": 203,
+  "upstream_state": "open",
+  "source_commit": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+  "status": "insufficient_original_input_pending_real_click_reproduction",
+  "production_changes": false,
+  "tests_added": false,
+  "real_cursor_click_tested": false,
+  "artifacts": {
+    "issue.json": "fb6ebfb654df2beff845df12973f3307d4b320a85252b05425e4ee86fda65bdc",
+    "comments.json": "b1c4f3feccc5a2258a78a2fd1b66c7d9428eeb51adf4ee629ed26d17c398b7a5",
+    "report.png": "f4f615f66e477c96e7333a2e1ff0b901a0f9f4a006948dfe5be7a4ea09c3017a"
+  },
+  "source_checked": [
+    "server/prompt/cursor/agent/prompt.md",
+    "server/prompt/cursor/ask/prompt.md",
+    "server/prompt/cursor/plan/prompt.md",
+    "server/prompt/cursor/debug/prompt.md",
+    "server/prompt/cursor/multitask/prompt.md",
+    "server/prompt/cursor/subagent/prompt.md",
+    "server/src/cursor/conversation/output.rs",
+    "server/src/cursor/conversation/output/narration.rs"
+  ]
+}

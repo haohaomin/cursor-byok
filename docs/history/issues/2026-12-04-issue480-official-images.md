@@ -1,8 +1,8 @@
-# Issue #480 / #122：官方生图执行器候选实现
+# Issue #480 / #122：官方生图执行器实现与交付
 
 日期：2026-12-04。分支：`codex/official-image-executor`；基于 PR #116 的失败隔离修复。
 
-**已实现默认关闭的官方混合生图流程，本地验证完成，已提交 [PR #117](https://github.com/haohaomin/cursor-byok/pull/117)，尚未合入或发布。真实官方账号、客户端文件权限与图片卡片未验收，不能将 #480 标为彻底解决。** PR #116 仅修复无执行器时整轮对话失败，和本功能分别交付。
+**已实现默认关闭的官方混合生图流程，本地验证完成，[PR #117](https://github.com/haohaomin/cursor-byok/pull/117) 已合入并随 v1.2.54 发布、完成资产核验。真实官方账号、客户端文件权限与图片卡片未验收，不能将 #480 标为彻底解决。** PR #116 仅修复无执行器时整轮对话失败，和本功能分别交付。
 
 ## 行为与边界
 
@@ -54,7 +54,7 @@ server/src/
 - 完整 HTTP Bidi → 两次模拟模型调用 → 模拟官方 HTTP → 原生协议写入确认 → 检查点的回归通过；同一 Run 的提示词不变，第一轮历史是第二轮的精确前缀，凭据和官方模型 ID 未进入 BYOK 模型历史。
 - 最终 59 个工作区 suite：968 passed、0 failed、50 ignored；包含原生纯 base64 修正及完整 HTTP 回归。初轮 967 项结果不再作为最终验收依据。
 - 前端 `npm run check`、Clippy workspace/all-targets `-D warnings` 和 `cargo fmt --all -- --check` 通过。浏览器演示环境已检查中英文、默认关闭、开启/关闭、保存提示与排版；1280×720 及桌面最小尺寸 820×558 均可读，无控制台错误。演示环境不连接正式设置或账号。
-- Tauri debug `--no-bundle` 构建通过；没有安装或运行构建产物。PR #117 首轮 Linux CI 因超时测试的错误时序断言失败，Windows/macOS/前端通过；修正后正在复测。Codex 对初始 head `d2ba9e3d` 审查无发现。精简验证证据见[结构化记录](2026-12-04-issue480-official-images-evidence.json)。
+- Tauri debug `--no-bundle` 构建通过；没有安装或运行构建产物。PR #117 首轮 Linux CI 因超时测试的错误时序断言失败，Windows/macOS/前端通过；修正后完整工作区 968 项及最终分支/PR/主线 CI 均通过。Codex 对初始 head `d2ba9e3d` 审查无发现。精简验证证据见[结构化记录](2026-12-04-issue480-official-images-evidence.json)。
 
 这些测试使用隔离 SQLite、本地模拟 HTTP、模拟模型和合成客户端响应，没有调用付费模型、读取正式账号令牌、安装应用或让真实 Cursor 写入图片。#122 的原生轮播、批量下载和用户选择保存目录仍未实现。
 
@@ -63,3 +63,11 @@ server/src/
 分支 `47269209420` 与 PR `47269275370` 均在 `image_rpc_has_a_bounded_deadline` 失败：RPC 已正确返回超时，但服务端请求数为 0，测试错误地要求为 1。50 毫秒总超时覆盖客户端初始化及连接建立，在 Linux CI 下可能在 HTTP 请求到达前结束。
 
 修正测试，允许超时前到达 0 或 1 个请求，仍禁止重试；额外以 5 秒外层等待保证 RPC 不会跟随模拟服务的 60 秒阻塞。没有增加被测 50 毫秒期限、跳过测试或修改生产超时逻辑。其他 HTTP 测试保留真实请求送达一次的断言。
+
+## 交付记录
+
+最终 head `1854100a2c8df948d56a3b7888367a06ec2fffb7`，合并 `4900a768829dcd409c7091505176f3556a03911b` 与该 head 文件树相同。最终分支 `47270473074`、PR `47270478051` 及[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47272448872) 全部通过；Codex 审查的 `d2ba9e3d` 至最终 head 仅修改测试与文档，生产代码相同，差异已复核。Sourcery 因额度跳过。
+
+[自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47276318145) 成功，v1.2.54 的发布提交仅更新五个版本文件；20 项资产、7 份签名和三个更新清单实际下载核验通过，正常 Latest，中文说明已回读。主线 CI 首次 Linux 依赖安装因 Ubuntu 镜像下载过慢，在超过 15 分钟后主动取消；日志显示仍在下载，未发生代码错误。同一提交仅重试 Linux 后通过，其余平台结果保留。没有安装或运行发布包。真实官方账号、云端和客户端文件审批/图片卡片继续待验，#480/#122 不标为彻底完成。
+
+[发布证据](../releases/2026-12-04-v1.2.54-evidence.json) · [使用说明](../../official-images.md)。

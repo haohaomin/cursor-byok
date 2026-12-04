@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-04",
+  "issue": 192,
+  "upstream_state": "open",
+  "source_commit": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+  "status": "insufficient_original_model_and_tool_trace_pending_reproduction",
+  "production_changes": false,
+  "tests_added": false,
+  "real_model_tested": false,
+  "artifacts": {
+    "issue.json": "62dde3ac757cfeb4f95116b0c4f0d1ea5f5328ed9caa38c9626f86a8646dedc5",
+    "report.png": "c9fa0d9f95cb4bd00abc934bfb0f5ce55ccb25f31297026d2164da598754d099"
+  },
+  "source_checked": [
+    "server/prompt/cursor/modes/agent.json",
+    "server/prompt/cursor/tools.json",
+    "server/src/cursor/tools/edit.rs",
+    "server/src/cursor/tools/tool_call_dispatch/edit.rs"
+  ],
+  "previous_workspace_log": {
+    "sha256": "4a8ba8ac8c208da81bd1d6dbaf16d6746ac366f9c9fe49152af3d22ab7685e1b",
+    "reused_checks": [
+      "agent_mode_still_edits_source_without_plan_mode",
+      "edit_read_context_survives_write_and_read_failure"
+    ],
+    "limitation": "Synthetic protocol fixtures do not prove which tool the original model selected."
+  }
+}

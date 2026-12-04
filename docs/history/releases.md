@@ -1105,3 +1105,17 @@
 - 未安装或运行发布包；官方执行器候选在 PR #117 中，真实云端、客户端保存及图片卡片未验收，#480/#122 保持部分处理。未测试 #155 的 20 分钟任务。
 
 [实现记录](issues/2026-12-04-issue480-image-executor.md) · [发布证据](releases/2026-12-04-v1.2.53-evidence.json)。
+
+<a id="v1254"></a>
+
+## v1.2.54：默认关闭的 Cursor 官方生图
+
+日期：2026-12-04。
+
+- [PR #117](https://github.com/haohaomin/cursor-byok/pull/117) 允许 BYOK Agent 经批准调用 Cursor 官方生图，并通过原生客户端读写保存图片；默认关闭，官方账号/模型/计费规则保持独立。
+- 本地 968 项工作区、24 项定向、Clippy、格式、前端/桌面构建及中英文演示 UI 通过；Linux 首轮 CI 的超时测试时序断言已修正，最终分支、PR、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47272448872) 全部通过。
+- 合并 `4900a768829dcd409c7091505176f3556a03911b` 与最终 CI head 文件树一致；Codex 审查无发现，后续仅修改测试与文档，生产代码相同。Sourcery 因额度跳过。
+- [四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47276318145) 成功，发布提交 `020e32351899d5c2b78f8e2b9d7dbc5a8599f067` 仅更新五个版本文件。正常 Latest；20 项资产、7 份 Minisign 签名、三个更新清单全部下载核验通过，中文说明已回读。
+- 未安装或运行发布包；真实官方账号、云端、客户端文件审批和图片卡片未验。多图批量下载、选择目录与轮播仍未实现，#480/#122 保持部分处理。
+
+[实现记录](issues/2026-12-04-issue480-official-images.md) · [发布证据](releases/2026-12-04-v1.2.54-evidence.json)。

@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-04",
+  "source_commit": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+  "merged_source": "4900a768829dcd409c7091505176f3556a03911b",
+  "production_changes": false,
+  "probe": {
+    "passed": 2,
+    "failed": 0,
+    "purpose": "Client-selected official and custom subagent IDs/names coexist in canonical provider context; custom hash resolves only selected local configuration."
+  },
+  "previous_workspace_log": {
+    "path": "issue480-image-executor/official-image-workspace-ci-correction.log",
+    "sha256": "4a8ba8ac8c208da81bd1d6dbaf16d6746ac366f9c9fe49152af3d22ab7685e1b",
+    "reused_tests": [
+      "task_model_priority_is_preserved_in_cursor_execution_messages",
+      "explicit_task_model_cannot_bypass_disabled_subagents",
+      "client_subagent_models_reach_provider_context",
+      "hash_only_client_models_get_local_names_without_exposing_other_config"
+    ]
+  },
+  "artifacts": {
+    "issue478.json": "f7d9c2260098e40e49f91503e6f69d0d77a7e2e17a79e7ddbe0909675db7f790",
+    "issue121.json": "0334af346650617860fa5e8ff1d77e71805963a2766aab84a752acef985446b3",
+    "issue121-comments.json": "30cd3dde3ca8ebe1463789e3bb7e97e4b38f9d790cf89b1f0928a5324d0bfe79",
+    "model-unavailable.png": "8c04b76cb822ccc32d967225be800fee7e05955b2c6d5053f403a7a39e6c0712",
+    "model-picker.png": "9cab6c099214271f99f61eccc7ab2735fcaaa5205dfc27ede8de2a429e3acffc",
+    "probe.rs": "7775ce0d2e9604ae785e9d02e030975a4d344fbe03857d42d6213229e7d5cd6f",
+    "probe.log": "4ebb102ec936bcd3a5041a437841168d138d3500020eba244efdc2d025d08b92"
+  },
+  "limitations": [
+    "Synthetic client selections and FakeProvider, not real model choice.",
+    "No real official/BYOK simultaneous request or review UI acceptance.",
+    "Original screenshot hides the custom name and contains no wire request or server error.",
+    "Separate model picker/routes do not prove shared official/BYOK conversation history."
+  ]
+}

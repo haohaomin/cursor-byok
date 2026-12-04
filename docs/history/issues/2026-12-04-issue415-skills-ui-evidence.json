@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-04",
+  "issue": 415,
+  "upstream_state": "open",
+  "source_commit": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+  "status": "settings_file_open_path_unverified",
+  "production_changes": false,
+  "tests_added": false,
+  "real_remote_ssh_ui_tested": false,
+  "artifacts": {
+    "issue.json": "d46b5b9e4c102e2577d134fd428a70031d8ccd32c9dbd36de0246ccf4923660d",
+    "file.png": "7fb50dfafa42210566afe7f598febc1a334ceb85d566c56a884c9e3c37e94238",
+    "details.png": "856fb05c25c44002431dc9ffd7f815b59a2227d1acf7af18989f8e35e863e29b",
+    "list.png": "b353942921bf734c86b8ceef3834a9e5adac2448c6fe58a038e6724c127f269e"
+  },
+  "source_checked": [
+    "server/src/cursor/compile/context.rs",
+    "server/src/cursor/services/context_sync.rs"
+  ],
+  "limitations": [
+    "Screenshots obscure actual path roots and contain no URI scheme or remote authority.",
+    "The model can read the file according to the report; no failing skill-context request supplied.",
+    "Maintainer comment is a lead, not evidence that local vs remote path mismatch caused the empty editor."
+  ]
+}

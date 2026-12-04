@@ -17,7 +17,7 @@
 | 按优先级配置备用模型 | [模型组](model-groups.md) |
 | 编辑 Cursor 各模式的完整系统提示词 | [模式提示词编辑](cursor-prompts.md) |
 | 为不同模型添加系统提示词 | [模型系统提示词](model-system-prompts.md) |
-| BYOK 对话按需使用 Cursor 官方生图（候选） | [官方生图说明](official-images.md) |
+| BYOK 对话按需使用 Cursor 官方生图 | [官方生图说明](official-images.md) |
 | 自定义手动和自动压缩的摘要要求 | [压缩提示词](compaction-prompts.md) |
 | 复现、失败基线、验收、截图与旧发布 | [历史资料](history/README.md) |
 | 安装、功能和使用说明 | [中文 README](../README.md) / [English README](../README-EN.md) |

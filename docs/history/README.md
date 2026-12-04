@@ -2,7 +2,13 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
-- [2026-12-04 · Issue #480 / #122：默认关闭的官方生图候选](issues/2026-12-04-issue480-official-images.md)
+- [2026-12-04 · v1.2.54：默认关闭的官方生图](releases.md#v1254)
+- [2026-12-04 · Issue #311 / #191：子代理模型与额度显示覆盖范围](issues/2026-12-04-feature-coverage-check.md)
+- [2026-12-04 · Issue #415：Remote SSH 技能空白证据复核](issues/2026-12-04-issue415-skills-ui-check.md)
+- [2026-12-04 · Issue #192：模型绕行补丁脚本的证据复核](issues/2026-12-04-issue192-tool-choice-check.md)
+- [2026-12-04 · Issue #478 / #121：官方与自定义模型共存复核](issues/2026-12-04-issue478-model-review-check.md)
+- [2026-12-04 · Issue #203：代码引用跳转证据复核](issues/2026-12-04-issue203-code-links-check.md)
+- [2026-12-04 · Issue #480 / #122：默认关闭的官方生图实现](issues/2026-12-04-issue480-official-images.md)
 - [2026-12-04 · v1.2.53：生图不可用时的工具错误隔离](releases.md#v1253)
 - [2026-12-04 · Issue #480 / #122：生图错误隔离与官方执行器边界](issues/2026-12-04-issue480-image-executor.md)
 - [2026-12-04 · v1.2.52：多项目工作区上下文](releases.md#v1252)

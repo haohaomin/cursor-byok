@@ -2,7 +2,7 @@
   "date": "2026-12-04",
   "source_base": "8b8775810b78d49f13fe2299c1f6363fdd1c4e03",
   "feature_branch": "codex/official-image-executor",
-  "status": "local_validation_passed",
+  "status": "released_v1.2.54_assets_verified",
   "focused": {
     "passed": 24,
     "failed": 0
@@ -58,7 +58,7 @@
   "paid_model_calls": false,
   "formal_Cursor_modified": false,
   "PR": "https://github.com/haohaomin/cursor-byok/pull/117",
-  "released": false,
+  "released": true,
   "initial_review": {
     "head": "d2ba9e3d4d60e8a7b74301f566c63c028658424e",
     "findings": false,
@@ -79,6 +79,85 @@
     "failed": 0,
     "clippy": "passed",
     "production_code_unchanged_since_review": "d2ba9e3d4d60e8a7b74301f566c63c028658424e",
-    "workspace": "running"
+    "workspace": {
+      "suites": 59,
+      "passed": 968,
+      "failed": 0,
+      "ignored": 50,
+      "sha256": "4a8ba8ac8c208da81bd1d6dbaf16d6746ac366f9c9fe49152af3d22ab7685e1b"
+    }
+  },
+  "delivery": {
+    "final_head": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+    "merge_commit": "4900a768829dcd409c7091505176f3556a03911b",
+    "merge_tree_equals_ci_head": true,
+    "ci": [
+      {
+        "run": 47270473074,
+        "kind": "branch",
+        "conclusion": "success"
+      },
+      {
+        "run": 47270478051,
+        "kind": "pull_request",
+        "conclusion": "success"
+      },
+      {
+        "run": 47272448872,
+        "kind": "main",
+        "conclusion": "success"
+      }
+    ],
+    "release": {
+      "tag": "v1.2.54",
+      "commit": "020e32351899d5c2b78f8e2b9d7dbc5a8599f067",
+      "workflow_run": 47276318145,
+      "conclusion": "success",
+      "assets_verified": 20,
+      "signatures_verified": 7,
+      "manifests_verified": 3,
+      "notes_readback_verified": true
+    },
+    "review_delta": {
+      "reviewed_head": "d2ba9e3d4d60e8a7b74301f566c63c028658424e",
+      "final_head": "1854100a2c8df948d56a3b7888367a06ec2fffb7",
+      "changed_paths": [
+        "docs/README.md",
+        "docs/history/README.md",
+        "docs/history/issues/2026-12-04-issue480-image-evidence.json",
+        "docs/history/issues/2026-12-04-issue480-image-executor.md",
+        "docs/history/issues/2026-12-04-issue480-official-images-evidence.json",
+        "docs/history/issues/2026-12-04-issue480-official-images.md",
+        "docs/history/releases.md",
+        "docs/history/releases/2026-12-04-v1.2.53-evidence.json",
+        "docs/issues.md",
+        "docs/maintenance-status.md",
+        "docs/official-images.md",
+        "docs/work-status.md",
+        "server/src/cursor/services/image_generation/tests.rs"
+      ],
+      "production_code_identical": true,
+      "test_delta": "deadline may expire during client initialization or connection setup; no retry and bounded completion assertions retained",
+      "documentation_delta": "v1.2.53 completion records, candidate usage and CI failure disclosure"
+    }
+  },
+  "main_ci_test_counts": {
+    "run": 47272448872,
+    "attempt": 2,
+    "suites": 56,
+    "passed": 966,
+    "failed": 0,
+    "ignored": 50,
+    "log_sha256": "ba11a41361007af5b6f50eeecdebfb2b7225ff7221a85db69987e6718ad7ac97"
+  },
+  "main_ci_retry": {
+    "run": 47272448872,
+    "attempt": 1,
+    "linux_job": 144838085333,
+    "conclusion": "cancelled_by_agent_after_dependency_install_exceeded_15_minutes",
+    "cause_observed": "Ubuntu azure archive downloads were continuing but very slow: 9.5 MB libjavascriptcore took about 217 seconds, then downloading 27.3 MB libwebkit before cancellation. No Rust/code failure occurred.",
+    "other_jobs": "frontend, Windows and macOS succeeded",
+    "log_sha256": "56b6c5100a47a3ba28e00e4f15f6082066544065fca2331858de9633f11bd53b",
+    "retry": "Linux job only, same merge source"
   }
 }

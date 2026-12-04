@@ -1,6 +1,6 @@
 # Cursor 官方生图
 
-本文对应 [PR #117](https://github.com/haohaomin/cursor-byok/pull/117) 的候选功能，尚未发布。
+自 v1.2.54 提供，见 [PR #117](https://github.com/haohaomin/cursor-byok/pull/117)。真实 Cursor 账号与客户端交互仍待验收。
 
 在 BYOK Agent 对话中使用 Cursor 官方生图，文字与代码仍由所选 BYOK 模型处理。此功能默认关闭，需要当前 Cursor 官方账号具备生图权限，并受该账号的官方默认模型与计费规则限制。
 

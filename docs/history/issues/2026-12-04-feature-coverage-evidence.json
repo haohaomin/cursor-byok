@@ -1,0 +1,28 @@
+{
+  "date": "2026-12-04",
+  "source_commit": "020e32351899d5c2b78f8e2b9d7dbc5a8599f067",
+  "production_changes": false,
+  "new_tests": false,
+  "real_account_or_model_tested": false,
+  "issues": {
+    "311": "configured_subagent_model_supported_no_automatic_price_routing",
+    "191": "plugin_account_metrics_available_real_account_and_requested_provider_unspecified"
+  },
+  "artifacts": {
+    "issue311.json": "bd6e4d9d9fbce2eb640200fdd2cbaca098500224cd3eb2e7ef3f6d6dcd5b25ed",
+    "issue191.json": "c624b90121fa4148d11c2d40cd97d79aae5d508b1f828088e0e7b683d337b6da"
+  },
+  "source_checked": [
+    "server/src/cursor/compile/model.rs",
+    "server/src/cursor/tools/runtime.rs",
+    "server/src/cursor/compile/subagent_models_tests.rs",
+    "apps/desktop/src/features/plugins/PluginResourcePanels.tsx",
+    "apps/desktop/src/features/plugins/ResourceTime.tsx"
+  ],
+  "prior_evidence": [
+    "2026-10-08-issue449-fix.md",
+    "2026-12-02-pr466-quota-buckets.md",
+    "2026-12-02-pr497-quota-times.md",
+    "2026-12-03-pr497-account-choice.md"
+  ]
+}

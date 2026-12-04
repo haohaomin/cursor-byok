@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-04；最新 v1.2.53 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.54 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -8,7 +8,9 @@
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
 
-v1.2.53 修复生图执行器不可用时整轮对话被中断的问题，返回明确的图片工具错误并保留其他工具与模型续答。PR #116 已合入，最终跨平台 CI、四平台发布及 20 项资产、7 份签名和三个更新清单核验通过。本版本没有新增官方生图能力；执行器候选在 PR #117 中，真实云端和客户端图片保存尚未验收。[实现记录](history/issues/2026-12-04-issue480-image-executor.md) · [发布记录](history/releases.md#v1253)。
+v1.2.54 新增默认关闭的 Cursor 官方生图：在同一 BYOK Agent 对话中，批准后读取参考图、使用官方模型生成并由客户端保存，再返回预览与文件路径。PR #117 已合入，968 项工作区、最终跨平台 CI、四平台发布及全部资产/签名/清单核验通过；真实账号、客户端文件审批和图片卡片尚未验收，多图批量下载及轮播未实现。[使用说明](official-images.md) · [发布记录](history/releases.md#v1254)。
+
+v1.2.53 修复生图执行器不可用时整轮对话被中断的问题，返回明确的图片工具错误并保留其他工具与模型续答。PR #116 已合入，最终跨平台 CI、四平台发布及 20 项资产、7 份签名和三个更新清单核验通过。v1.2.53 没有新增官方生图能力；官方执行器由 PR #117 随 v1.2.54 另行发布，真实云端和客户端图片保存尚未验收。[实现记录](history/issues/2026-12-04-issue480-image-executor.md) · [发布记录](history/releases.md#v1253)。
 
 v1.2.52 修复多项目工作区仅首个目录进入模型上下文的问题，保留完整根目录与独立客户端工作目录，目录变化通过追加上下文表达。PR #115 已合入，948 项工作区回归、最终跨平台 CI 及 20 项资产、7 份签名和三个更新清单核验通过；原生 Set up workspace UI、真实模型选择和远程文件访问仍待验收。[实现记录](history/issues/2026-12-04-issue104-workspace.md) · [发布记录](history/releases.md#v1252)。
 
