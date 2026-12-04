@@ -1186,3 +1186,18 @@
 - Codex/ChatGPT 插件 WebSocket、MCP hub、真实供应商/原生 Cursor 验收及性能收益仍未完成；不将整个上游 #193 标为已解决。
 
 [使用说明](../responses-websocket.md) · [实现与边界](pull-requests/2026-12-04-pr193-responses-websocket.md) · [发布证据](releases/2026-12-04-v1.2.59-evidence.json)。
+
+<a id="v1260"></a>
+
+## v1.2.60：修复 Docker 构建与数据持久化
+
+日期：2026-12-04。
+
+- [PR #123](https://github.com/haohaomin/cursor-byok/pull/123) 补齐 Docker 的 Semble 工作区输入与前端图标，删除过时目录复制，将非 root 运行用户的主目录设为持久化的 `/data`；新增完整镜像 CI、容器验收和部署说明。
+- 原构建缺失和运行目录 PermissionDenied 均已复现。Linux ARM64 与 x86_64 完整构建及真实容器验收通过，覆盖健康检查、管理接口隔离、静态页面、配置写入、重建后数据库及文件保留和正常退出；测试容器、数据卷、临时镜像与源码已清理，日志保留。
+- 最终分支/PR/主线 CI 全部通过，主线 Linux 59 个 suite、1023 passed、0 failed、50 ignored。Sourcery 的环境变量依赖意见已修复并复测；Codex 对前一提交无发现，未将其视为最终脚本提交的重新审查。
+- 合并 `cfcb0fbd9c8358193749248a360d111142aa687a` 的生产内容与已测试 head 一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47352786234)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47355431017)成功。发布提交 `a95f1afe6bed87444995e59001c74c06e2a5b9c8` 仅更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份更新签名及三个更新清单已实际下载核验通过，中文说明已回读。未运行或安装下载包。
+- Docker 使用者需从本版源码重新构建，未向镜像仓库发布预构建镜像。Docker Desktop、真实供应商/插件账号及宿主机 Cursor 接管未验收；不将整个 #146 标为彻底完成。
+
+[部署说明](../docker.md) · [复现与验证](issues/2026-12-04-issue146-docker.md) · [发布证据](releases/2026-12-04-v1.2.60-evidence.json)。

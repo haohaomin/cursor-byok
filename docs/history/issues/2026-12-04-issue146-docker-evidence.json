@@ -15,7 +15,7 @@
   },
   "source_hashes": {
     "Dockerfile": "1835f6c7821b6c3ea7b997f98fcf1e2d23564a9751b533080e8447b5ee8f408e",
-    "support/docker/smoke.py": "eefb7183bfbcc5210d7eda5c94b765ddca6302d0705051efb4c8edd0abb5d54b"
+    "support/docker/smoke.py": "f0899ff25af3d1a9b7f62ed723f9dbac948b40eed2098c08e1608cba01e59c26"
   },
   "baselines": [
     "Original server target fails before compilation: missing Semble workspace manifest",
@@ -39,12 +39,29 @@
       "passed": 24,
       "failed": 0
     },
-    "ci": "pending",
-    "merged": false,
-    "released": false
+    "ci": {
+      "branch": 47349924277,
+      "pr": 47349935661,
+      "docker": 47349935583,
+      "all_passed": true,
+      "linux_workspace": {
+        "suites": 59,
+        "passed": 1023,
+        "failed": 0,
+        "ignored": 50
+      }
+    },
+    "merged": true,
+    "released": true,
+    "docker_x86_64_build_and_smoke": true,
+    "main_ci_linux_workspace": {
+      "suites": 59,
+      "passed": 1023,
+      "failed": 0,
+      "ignored": 50
+    }
   },
   "not_validated": [
-    "Docker x86_64 image (pending CI)",
     "Docker Desktop on macOS or Windows",
     "Real provider, plugin account or Cursor session",
     "Host desktop/certificate/system-proxy integration"
@@ -81,8 +98,49 @@
       "sha256": "87daf4b9f76af9906461ce9dab20a56bde5650252b3bcd1a222b007aebe9f764",
       "application_exit_code": 1,
       "application_stderr": "Error: Io(Os { code: 13, kind: PermissionDenied, message: \"Permission denied\" })"
+    },
+    "final_container_smoke": {
+      "job": "job-mx921dt7-a01f",
+      "bytes": 234,
+      "sha256": "bf8cf03009f6e89839b1f2d2e0951b5ea010afb5c0bcd9d40fba626430ff4302",
+      "passed": true
     }
   },
   "remaining_test_containers": [],
-  "remaining_test_volumes": []
+  "remaining_test_volumes": [],
+  "final_feature_commit": "ed25a74bf9410fc973bdbb765477af9b876a3fa1",
+  "initial_smoke_source_sha256": "eefb7183bfbcc5210d7eda5c94b765ddca6302d0705051efb4c8edd0abb5d54b",
+  "review": {
+    "finding": "Do not require HOME environment variable in smoke test",
+    "fix": "Verify passwd home and actual managed directory instead",
+    "fix_commit": "ed25a74bf9410fc973bdbb765477af9b876a3fa1",
+    "sourcery_resolved": true,
+    "codex_reviewed_prior_head": "533dcaf06abd53f40870bb02a1e220b1b2cc0b6b",
+    "codex_prior_head_findings": 0
+  },
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/123",
+    "merge_commit": "cfcb0fbd9c8358193749248a360d111142aa687a",
+    "merged_production_matches_tested_head": true,
+    "main_ci": 47352786234,
+    "main_ci_passed": true,
+    "release_pending": false,
+    "release_version": "1.2.60",
+    "release_run": 47355431017,
+    "release_passed": true,
+    "release_commit": "a95f1afe6bed87444995e59001c74c06e2a5b9c8",
+    "release_published_at": "2026-12-04T14:50:42Z",
+    "release_assets_verified": 20,
+    "release_signatures_verified": 7,
+    "release_manifests_verified": 3,
+    "chinese_notes_readback_verified": true,
+    "release_evidence": "../releases/2026-12-04-v1.2.60-evidence.json",
+    "prebuilt_container_image_published": false
+  },
+  "cleanup": {
+    "test_containers_and_volumes_removed": true,
+    "temporary_image_tags_and_source_removed": true,
+    "job_logs_retained": true,
+    "merged_feature_branch_removed_locally_and_remotely": true
+  }
 }
