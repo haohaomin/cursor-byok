@@ -54,7 +54,7 @@
     "catalog-only channel latency tests",
     "original IPv6/IPv4 environment acceptance"
   ],
-  "validation_status": "merged_main_ci_and_release_pending",
+  "validation_status": "released_v1.2.56_assets_signatures_manifests_verified",
   "artifacts": {
     "upstream.json": "6693b977599580f4eb2af351c41b4e802fde5edc5e93f51d720086b7d57bc9ee",
     "upstream.diff": "d2b26414c39f00ce7a936cc711edd8983895b498ebaeaa412d345d619beb2abc",
@@ -91,6 +91,13 @@
     "branch_ci": 47288800764,
     "pr_ci": 47288811378,
     "codex_review": "completed_no_findings",
-    "sourcery": "skipped_budget"
+    "sourcery": "skipped_budget",
+    "main_ci": 47290942533,
+    "release_run": 47292828527,
+    "version": "v1.2.56",
+    "release_commit": "b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35",
+    "assets": 20,
+    "signatures": 7,
+    "manifests": 3
   }
 }

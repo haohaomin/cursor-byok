@@ -40,7 +40,7 @@ server/tests/external_api.rs        # 从真实管理 API 验证重定向被阻�
 - 修复后发现模块：11 通过，包括正常/循环分页、空游标、20 页边界、跨页 5000 模型边界、已知长度与分块正文、30 秒超时、自定义头、路径和错误内容。
 - 完整管理 API 集成组：23 通过，包含新增重定向回归。
 - 最终全工作区：59 个 suite，982 通过、0 失败、50 忽略；上述专项已包含在计数内。
-- 工作区/all-targets Clippy `-D warnings` 与格式检查通过。最终分支/PR CI 和 Codex 审查通过，PR #119 已合入；主线 CI 和发布待完成。
+- 工作区/all-targets Clippy `-D warnings` 与格式检查通过。最终分支/PR CI 和 Codex 审查通过，PR #119 已合入；主线 CI 和 v1.2.56 发布及全部资产核验通过。
 
 仅使用回环 HTTP、虚构凭据和临时数据库，没有调用真实供应商、正式账号或 Cursor UI。重定向基线证明请求被跟随，没有测量真实凭据泄露。
 
@@ -61,4 +61,4 @@ server/tests/external_api.rs        # 从真实管理 API 验证重定向被阻�
 
 ## 交付
 
-本 fork [PR #119](https://github.com/haohaomin/cursor-byok/pull/119) 已合入，最终 head `b3975c4d018b4e07faa9cc6732ed65ba7c90b141`，合并 `080292b9be82aad8bdbf3ea40a7667ad22ec809a`，两者文件树一致。最终分支 CI `47288800764`、PR CI `47288811378` 均通过，Codex 自动审查完成且无发现；Sourcery 因额度跳过。主线 CI 和自动发布仍在跟进。
+本 fork [PR #119](https://github.com/haohaomin/cursor-byok/pull/119) 已合入，最终 head `b3975c4d018b4e07faa9cc6732ed65ba7c90b141`，合并 `080292b9be82aad8bdbf3ea40a7667ad22ec809a`，两者文件树一致。最终分支 CI `47288800764`、PR CI `47288811378` 均通过，Codex 自动审查完成且无发现；Sourcery 因额度跳过。主线 CI `47290942533`、四平台自动发布 `47292828527` 均成功；v1.2.56 已公开发布并核验 20 项资产、7 份签名和三个更新清单。发布提交 `b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35` 只增加五个版本文件，未运行或安装发布包。

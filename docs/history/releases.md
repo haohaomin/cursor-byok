@@ -1132,3 +1132,16 @@
 - 正常发布，核验时为 Latest；20 项资产、7 份 Minisign 签名、三个更新清单已实际下载核验，中文说明已回读。未运行安装包或检查/清理既有日志，真实账号和 UI 未验收。
 
 [实现记录](pull-requests/2026-12-04-pr492-auxiliary-recording.md) · [发布证据](releases/2026-12-04-v1.2.55-evidence.json)。
+
+<a id="v1256"></a>
+
+## v1.2.56：模型发现边界
+
+日期：2026-12-04。
+
+- [PR #119](https://github.com/haohaomin/cursor-byok/pull/119) 修复目录循环分页、超大响应和重定向；超限返回错误，保留本机/局域网、路径前缀和自定义头。完整渠道管理仍未交付。
+- 982 项工作区回归、Clippy、格式和最终分支/PR/主线 CI 通过；Codex 审查无发现，Sourcery 因额度跳过。
+- 合并 `080292b9be82aad8bdbf3ea40a7667ad22ec809a` 与最终测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47290942533)、[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47292828527)成功。版本提交 `b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35` 只更新五个版本文件。
+- 正常发布，核验时为 Latest；20 项资产哈希、7 份更新签名和三个清单全部下载核验通过，中文发布说明已回读。未运行或安装下载包，真实供应商和 Cursor UI 未验收。
+
+[实现记录](pull-requests/2026-12-04-pr194-discovery-bounds.md) · [发布证据](releases/2026-12-04-v1.2.56-evidence.json)。

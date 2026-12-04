@@ -1,0 +1,191 @@
+{
+  "version": "1.2.56",
+  "repository": "haohaomin/cursor-byok",
+  "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.56",
+  "release_commit": "b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35",
+  "github_target_commitish": "b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35",
+  "published_at": "2026-12-04T08:15:57Z",
+  "verified_at": "2026-12-04T08:19:28.872256+00:00",
+  "draft": false,
+  "prerelease": false,
+  "latest": true,
+  "updater_public_key_sha256": "a4e4479f2f264e2aa24e384b67e9adb0b57efa5225f1f76cad0be0249a28ce15",
+  "updater_public_key_encoding": "SHA-256 of decoded Minisign public-key text",
+  "signature_verifier": "minisign-verify 0.2.5; retained /private/tmp/cursor-byok-release-verifier-20261201/src/main.rs",
+  "assets": [
+    {
+      "name": "cursor-byok-1.2.56-linux-amd64.tar.gz",
+      "size": 33056959,
+      "sha256": "b6b9f0cb6749d8fa0ba70394644a9afa6c90520a2e033ea7cada1fdb30853de9",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.56-macos-amd64.tar.gz",
+      "size": 31595269,
+      "sha256": "ade47186fd58f4bd7a648d9b04e63edf4a7a4466de8bcd5d8e54de6ba48f169c",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.56-macos-arm64.tar.gz",
+      "size": 30368928,
+      "sha256": "e8883949f870b60cb5951534dc77ede09b1a9d9a83799096042d8088748e0bb6",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.56-windows-amd64.zip",
+      "size": 29512398,
+      "sha256": "63ce30390754287e4ddbb371a8483505b003f47deafff5a90348275e0572f427",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "cursor-byok-1.2.56-windows-amd64.zip.sig",
+      "size": 428,
+      "sha256": "b193aa71724fc20288f3c4cd90e3e06450fdade38b1b54856befbd67902bb2a5",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK-1.2.56-1.x86_64.rpm",
+      "size": 33631765,
+      "sha256": "e06b8b704bbbadd918b6020bb9b87054bc5c5610ab670eb5d4816a1ebfdd73b9",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK-1.2.56-1.x86_64.rpm.sig",
+      "size": 424,
+      "sha256": "3f1eea6a793dce41a805140d2ae1093f4f07f61c07b666ec48aa3ae5d6c245f1",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_aarch64.app.tar.gz",
+      "size": 30368928,
+      "sha256": "e8883949f870b60cb5951534dc77ede09b1a9d9a83799096042d8088748e0bb6",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_aarch64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "63313b3985d9d88bb1e2b68332acda159cebd24b1d55d299f78951649697db14",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_amd64.AppImage",
+      "size": 111188472,
+      "sha256": "619afca7921c93cea97a9b121692933236f9faff155a921a2806f8878423c300",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_amd64.AppImage.sig",
+      "size": 424,
+      "sha256": "bc05eafd858a50484f06bc9711d3b087fbc6beb66db2f0d8c29a5ae0ac5d860c",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_amd64.deb",
+      "size": 33633148,
+      "sha256": "4ccafdea7f9ad1e7da7b3ecf96f952bca30b5bf1473ca48c26fa44dfecf4d9ce",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_amd64.deb.sig",
+      "size": 420,
+      "sha256": "89cba682a0193bd9b9aaddaaf55a94158b9ee608c9060a708aa818a14912343b",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_x64-setup.exe",
+      "size": 22166290,
+      "sha256": "c2a5bd592a5f2e838a9164a075b2a661dce2305ba15a273938f1e1712614f8a0",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_x64-setup.exe.sig",
+      "size": 424,
+      "sha256": "5783daf3b9777e97620217b348402d996a33547b25017ae1ef52efb5f37250b0",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_x64.app.tar.gz",
+      "size": 31595269,
+      "sha256": "ade47186fd58f4bd7a648d9b04e63edf4a7a4466de8bcd5d8e54de6ba48f169c",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.56_x64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "e9e4c97f5060e3c8e2379e4ffb011e770a6fa0789005262aa11d86cd2b159109",
+      "github_digest_verified": true
+    },
+    {
+      "name": "latest.json",
+      "size": 6011,
+      "sha256": "da4b684d52aa81f5f5ea64acf07e20ca3b383416a4f2153b6e81e7fb24db220b",
+      "github_digest_verified": true
+    },
+    {
+      "name": "portable-latest.json",
+      "size": 724,
+      "sha256": "058ee8c45f514d381cc56c649417a07dc9f47efd86ebf1dd7231d5265a6b2977",
+      "github_digest_verified": true
+    },
+    {
+      "name": "update.json",
+      "size": 1218,
+      "sha256": "456f50ef2318bae845ae4be355202e7d6e3adad7037d967d027bfd7d1e228020",
+      "github_digest_verified": true
+    }
+  ],
+  "manifests": {
+    "latest.json": {
+      "version": "1.2.56",
+      "platform_count": 10,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "portable-latest.json": {
+      "version": "1.2.56",
+      "platform_count": 1,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "update.json": {
+      "version": "1.2.56",
+      "platform_count": 4,
+      "repository_urls_verified": true,
+      "signatures_verified": false,
+      "checksums_verified": true
+    }
+  },
+  "installed": false,
+  "sources": {
+    "tag": "v1.2.56",
+    "release_commit": "b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35",
+    "source_commit": "080292b9be82aad8bdbf3ea40a7667ad22ec809a",
+    "source_contained_in_release": true,
+    "tag_contained_in_main": true,
+    "changes_since_tested_source": [
+      "Cargo.lock",
+      "apps/desktop/package.json",
+      "apps/desktop/package-lock.json",
+      "apps/desktop/src-tauri/Cargo.toml",
+      "apps/desktop/src-tauri/tauri.conf.json"
+    ],
+    "version_files": {
+      "Cargo.lock": "1.2.56",
+      "apps/desktop/package.json": "1.2.56",
+      "apps/desktop/package-lock.json": "1.2.56",
+      "apps/desktop/src-tauri/Cargo.toml": "1.2.56",
+      "apps/desktop/src-tauri/tauri.conf.json": "1.2.56"
+    }
+  },
+  "main_ci": 47290942533,
+  "release_run": 47292828527
+}
