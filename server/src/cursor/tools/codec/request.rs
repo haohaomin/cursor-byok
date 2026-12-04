@@ -232,6 +232,14 @@ fn server_message(
     message: pb::exec_server_message::Message,
     accept_hook_additional_contexts: Option<bool>,
 ) -> pb::AgentServerMessage {
+    use pb::exec_server_message::Message;
+    let name = normalize(&call.name);
+    // Hidden edit reads only prepare a diff. They must not acknowledge changes
+    // the model has never seen or replace the client's last model-read view.
+    let record_agent_view =
+        (matches!(&message, Message::ReadArgs(_)) && name == "read").then_some(true);
+    let refuse_unread_changes =
+        (matches!(&message, Message::WriteArgs(_)) && name == "write").then_some(true);
     pb::AgentServerMessage {
         ttft_breakdown: None,
         message: Some(pb::agent_server_message::Message::ExecServerMessage(
@@ -240,6 +248,8 @@ fn server_message(
                 exec_id: call.call_id.clone(),
                 span_context: None,
                 accept_hook_additional_contexts,
+                record_agent_view,
+                refuse_unread_changes,
                 message: Some(message),
             },
         )),
@@ -275,6 +285,7 @@ pub fn mcp_request(
                     skip_approval: false,
                     server_identifier: String::new(),
                 })),
+                ..Default::default()
             },
         )),
     })

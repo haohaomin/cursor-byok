@@ -2474,6 +2474,8 @@ message ExecServerMessage {
   string exec_id = 15;
   optional SpanContext span_context = 19;
   optional bool accept_hook_additional_contexts = 55;
+  optional bool record_agent_view = 58;
+  optional bool refuse_unread_changes = 59;
   oneof message {
     ShellArgs shell_args = 2;
     WriteArgs write_args = 3;

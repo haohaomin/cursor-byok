@@ -12,6 +12,8 @@
 
 ## 当前待办
 
+2026-12-04：核对 #244 时另复现整份 Write 漏传原生已读版本保护标志，已补修并通过五项专项、十二项原生隔离文件实验及 1002 项工作区回归、Clippy；远端 CI/合入/发布待完成，真实 Cursor 待验。此项不代表完整项目编排完成。[记录](history/issues/2026-12-04-issue244-unread-write.md)。
+
 | 项目 | 已完成 | 剩余 |
 | --- | --- | --- |
 | [本 fork #54](https://github.com/haohaomin/cursor-byok/issues/54) 二进制 BidiAppend 被拒绝 | 经 PR #59 合入，原 PR #55 已标记合并、Issue 已关闭；560 项回归及跨平台 CI 通过 | v1.2.8 已发布核验，真实 Cursor 复测待完成；见 [验证记录](history/pull-requests/2026-11-26-pr55-binary-append.md) |
