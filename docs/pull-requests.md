@@ -4,6 +4,10 @@
 >
 > 之前投稿的 #487、#500、#501 因用户要求删除源分支而关闭，均未合入上游；修复提交保留在本 fork main。评论尝试被归档只读的 403 拒绝，见 [回复记录](history/pull-requests/2026-10-27-community-replies.md)。
 
+## 2026-12-04 上游 PR #196 / Issue #36：Ctrl+K 入口
+
+固定 head `f5c76d330068d` 不采用：当前 Cursor 3.31.15 已把编辑器/终端 Ctrl/Cmd+K 和旧生成命令重定向到 Agent，补齐旧 Go/Vue RPC 不能单独恢复独立快改界面。两个原生包的 12 项隔离函数探针和两项选区传输合成测试通过；真实快捷键、选区插入和模型处理尚未验收。原独立行内快改、终端生成及专用模型选择器仍未提供，#36 保持未完成；本轮没有生产代码改动。[采用决策与证据](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。
+
 ## 2026-12-04 上游 PR #483 CodeBuddy CN
 
 已按当前 API 2 适配插件并独立实现宿主动作认证恢复、每日调度及批量 UI；原补丁新增三项提示词/输出预算失败已修复，四条轮换后故障路径验证新凭据保留。33 项 CodeBuddy Deno、113 项宿主和八组浏览器回归通过；最终主线 Linux 工作区 924 项通过；[PR #111](https://github.com/haohaomin/cursor-byok/pull/111) 和 [PR #112](https://github.com/haohaomin/cursor-byok/pull/112) 已通过完整 CI 并合入，随 v1.2.49 发布核验，桌面构建和真实账号验收状态见 [最新记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。
@@ -337,7 +341,7 @@
 | [#210](https://github.com/leookun/cursor-byok/pull/210)（草稿） | 临时过载流式重试 | D（原补丁不采用） | 7；+311/-16 | 上游未见 | 当前 Rust 已有对应能力，策略不同 | 2026-12-04 固定 head `f9792dc1fb88` 复核：同一 Run 内已有有限重试、取消/新输入处理和部分输出检查点保存，现有回归通过；不移植旧 Go 的零输出三次重试层。仅更正文档状态，未新增生产修复或真实供应商/UI 验收。[当前对照](history/pull-requests/2026-12-04-pr210-current-review.md)。 |
 | [#208](https://github.com/leookun/cursor-byok/pull/208) | 逐模型系统提示词 | C（独立实现，已发布） | 15；+486/-9 | 上游未见 | 旧 Go/Vue 补丁不采用 | 2026-12-04：当前 fork 复现前置/后置配置失效，按当前架构实现存储、协议投影、模型组预算、检查点及 React 编辑入口；同一 Run 固定配置，新 Run 重读。本地 924 项工作区回归、25 项前端测试、11 组浏览器流程、Clippy 与桌面构建通过，最终分支/PR/主线 CI 通过，PR #110 已合入并随 v1.2.48 发布，20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商待验收。[实现记录](history/pull-requests/2026-12-04-pr208-model-system-prompts.md)。 |
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
-| [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 未见 | 冲突 15 | 旧 Vue/Go 请求和配置链。 **下一步：**有需求再按现有架构单独实现。 |
+| [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 上游无；本地 12 项隔离函数、2 项选区合成通过 | 15 个旧路径不存在 | 不采用旧 Vue/Go 补丁；Cursor 3.31.15 已将入口重定向到 Agent。独立快改功能未提供，真实快捷键待验，不将 #36 标为完成。[当前对照](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。 |
 | [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D | 34；+3507/-606 | 未见 | 冲突 18 | 旧 Vue/Go；触及旧 AdModelProvider 和 AGENTS，不能覆盖当前无广告定制及规则。 **下一步：**只比较功能缺口，不整体合入。 |
 | [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 旧 Go/Vue，多个网络与持久化功能捆绑。 **下一步：**拆分需求，分别映射到当前 provider/plugin/store。 |
 

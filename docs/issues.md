@@ -130,7 +130,7 @@
 | ◐ | [#121](https://github.com/leookun/cursor-byok/issues/121) 能否支持和cursor本身的模型共存 | C | 目录与按请求路由已核对；真实并行待验 | 原作者需求为不同窗口并行运行官方/BYOK 任务；不等同于跨后端共享历史。混合名单两项合成测试通过，未验证真实账号和双窗口执行。[复核](history/issues/2026-12-04-issue478-model-review-check.md)。 |
 | ◐ | [#104](https://github.com/leookun/cursor-byok/issues/104) cursor3的Multi Root的Set up workspace能支持吗 | C | 已复现并修复只显示首个目录、目录变化不更新上下文的缺口 | 完整根目录和客户端 cwd 已保留，四项失败基线转绿；948 项工作区、Clippy、格式和最终跨平台 CI 通过；PR #115 已合入，v1.2.52 发布及 20 项资产、7 份签名、3 个清单核验完成。现有原生 MCP 路由保留，Set up workspace UI 和实际远程访问仍待验收。[记录](history/issues/2026-12-04-issue104-workspace.md)。 |
 | ☐ | [#45](https://github.com/leookun/cursor-byok/issues/45) Codebase Indexing功能似乎无法使用 | C | 需求待评估 | 评估官方云端索引与本地检索边界，先明确功能需求。 |
-| ☐ | [#36](https://github.com/leookun/cursor-byok/issues/36) 希望能支持cursor原生的 ctrl k 功能 | C | 需求待评估 | 先核对 Ctrl+K 的 RPC 与当前支持范围，再复现终端/编辑器入口。 |
+| ☐ | [#36](https://github.com/leookun/cursor-byok/issues/36) 希望能支持cursor原生的 ctrl k 功能 | C | 当前客户端已重定向到 Agent；原独立快改需求未完成 | Cursor 3.31.15 两包 12 项隔离函数、2 项选区传输合成测试通过；不采用旧 PR #196。真实快捷键/选区插入/模型处理未验，独立行内快改、终端生成和专用模型选择器仍未提供。[当前契约](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。 |
 | ☐ | [#499](https://github.com/leookun/cursor-byok/issues/499) Connection failed. Please try again, orcontact support if the issue persists | D | 待补信息 | 仅通用连接报错及图片；补 Cursor/BYOK 版本、代理日志和复现步骤。 |
 | ☐ | [#468](https://github.com/leookun/cursor-byok/issues/468) v1.0.0版本用不了 | D | 待补信息 | 主要证据为图片；先补日志和版本，不能仅凭“用不了”判断根因。 |
 | ☐ | [#464](https://github.com/leookun/cursor-byok/issues/464) revuew之后,修改的文件没发查看 | D | 待补信息 | 先区分文件已改但 diff 不展示，还是编辑事件未到达；需补日志。 |

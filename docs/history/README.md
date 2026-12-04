@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · PR #196 / Issue #36：当前 Ctrl+K 入口与旧补丁边界](pull-requests/2026-12-04-pr196-current-cmdk.md)
 - [2026-12-04 · v1.2.54：默认关闭的官方生图](releases.md#v1254)
 - [2026-12-04 · Issue #311 / #191：子代理模型与额度显示覆盖范围](issues/2026-12-04-feature-coverage-check.md)
 - [2026-12-04 · Issue #415：Remote SSH 技能空白证据复核](issues/2026-12-04-issue415-skills-ui-check.md)

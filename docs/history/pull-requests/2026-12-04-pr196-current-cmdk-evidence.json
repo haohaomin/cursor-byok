@@ -1,0 +1,221 @@
+{
+  "date": "2026-12-04",
+  "source_commit": "69cc223955641919dd53a66350e1eef3a9dfbf32",
+  "upstream": {
+    "number": 196,
+    "head": "f5c76d330068d5907c04eb0b9efc63a587009592",
+    "state": "OPEN",
+    "draft": false,
+    "files": 21,
+    "additions": 1908,
+    "deletions": 52,
+    "reviews": 0,
+    "comments": 0,
+    "checks": 0
+  },
+  "decision": "do_not_adopt_legacy_cmdk_paths_for_current_redirected_client",
+  "production_changes": false,
+  "native": {
+    "version": "3.31.15",
+    "slices": [
+      {
+        "kind": "desktop",
+        "source_path": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
+        "source_sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713",
+        "start_char": 30492610,
+        "end_char": 30493258,
+        "start_byte": 30492636,
+        "end_byte": 30493284,
+        "slice": ".task/pr196-cmdk/native-slices/desktop-redirect.js",
+        "slice_sha256": "80c4944671626dbeb08b7af4801449a9b6e52f4510fe5b00e0912d527e2f3a84",
+        "constants": [
+          {
+            "name": "QSs",
+            "value": "cursorai.action.generateInTerminal",
+            "char_offset": 485789
+          },
+          {
+            "name": "kbc",
+            "value": "aipopup.action.modal.generate",
+            "char_offset": 486038
+          },
+          {
+            "name": "A3n",
+            "value": "cursor.cmdK.redirectToChat",
+            "char_offset": 487177
+          },
+          {
+            "name": "qTi",
+            "value": "aichat.newchataction",
+            "char_offset": 487150
+          }
+        ]
+      },
+      {
+        "kind": "glass",
+        "source_path": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.glass.main.js",
+        "source_sha256": "aebe5781f1ac146bfac62dd3dea306989bc07302b4fd6c7367db4011ca593bed",
+        "start_char": 39742086,
+        "end_char": 39742734,
+        "start_byte": 39742112,
+        "end_byte": 39742760,
+        "slice": ".task/pr196-cmdk/native-slices/glass-redirect.js",
+        "slice_sha256": "390bfac7252fbe46760df4594b3779fd7d324fe5d1bace3c44293227371e61d5",
+        "constants": [
+          {
+            "name": "Pga",
+            "value": "cursorai.action.generateInTerminal",
+            "char_offset": 1340520
+          },
+          {
+            "name": "Ykh",
+            "value": "aipopup.action.modal.generate",
+            "char_offset": 1340769
+          },
+          {
+            "name": "dUr",
+            "value": "cursor.cmdK.redirectToChat",
+            "char_offset": 1341907
+          },
+          {
+            "name": "g0i",
+            "value": "aichat.newchataction",
+            "char_offset": 1341880
+          }
+        ]
+      }
+    ]
+  },
+  "rea": {
+    "evidence_id": "ev_b7be5d00e06833715a439e798602353d2b896a12f791512bcf44ca56f84969ab",
+    "subject_sha256": "d08586062666e1ecc7759443bf3af9710460bae4ba27a67447d0c88ff30d3218",
+    "statistics": {
+      "relevant_files": 2,
+      "nested_asar_containers": 0,
+      "text_bytes_read": 1298,
+      "invalid_utf8_files": 0,
+      "parsed_javascript_files": 2,
+      "skipped_javascript_files": 0,
+      "visited_ast_nodes": 438,
+      "findings": 0,
+      "modules": 0,
+      "parse_failures": 0
+    },
+    "graph_coverage": "complete",
+    "semantic_coverage": "unknown",
+    "limitation": "Only two extracted action slices. External services/globals remain unresolved. Not full-app or runtime UI evidence."
+  },
+  "isolated_original_function_probe": {
+    "passed": 12,
+    "failed": 0,
+    "results": [
+      {
+        "bundle": "desktop",
+        "mac": true,
+        "case": "redirect_action_and_single_notice",
+        "passed": true
+      },
+      {
+        "bundle": "desktop",
+        "mac": true,
+        "case": "cursorai.action.generateInTerminal",
+        "passed": true
+      },
+      {
+        "bundle": "desktop",
+        "mac": true,
+        "case": "aipopup.action.modal.generate",
+        "passed": true
+      },
+      {
+        "bundle": "desktop",
+        "mac": false,
+        "case": "redirect_action_and_single_notice",
+        "passed": true
+      },
+      {
+        "bundle": "desktop",
+        "mac": false,
+        "case": "cursorai.action.generateInTerminal",
+        "passed": true
+      },
+      {
+        "bundle": "desktop",
+        "mac": false,
+        "case": "aipopup.action.modal.generate",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": true,
+        "case": "redirect_action_and_single_notice",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": true,
+        "case": "cursorai.action.generateInTerminal",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": true,
+        "case": "aipopup.action.modal.generate",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": false,
+        "case": "redirect_action_and_single_notice",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": false,
+        "case": "cursorai.action.generateInTerminal",
+        "passed": true
+      },
+      {
+        "bundle": "glass",
+        "mac": false,
+        "case": "aipopup.action.modal.generate",
+        "passed": true
+      }
+    ],
+    "scope": "Extracted original action bodies with stub command/storage/UI services; no real keyboard, window, model, RPC, or paid account execution."
+  },
+  "synthetic_agent_selection_probe": {
+    "passed": 2,
+    "failed": 0,
+    "ignored": 0,
+    "cases": [
+      "code_selection_reaches_provider_as_client_content",
+      "terminal_selection_reaches_provider_as_client_content"
+    ],
+    "scope": "Agent transport and checkpoint ACK with FakeProvider and constructed selected_context; not a real keypress or client request capture."
+  },
+  "artifacts": {
+    "upstream.json": "a81a0c2b104fc633d964e43e13508521dbf41b9781f0a3abe8830c7fd0ca0d9b",
+    "upstream.diff": "7dc554643d9ac46121f77eec6bf79493538d529fdb7f658d65134ab081029260",
+    "issue36.json": "ef25ffee55adc93366bfdf8948650c87be16aee8872c7272dceecd772bd2249b",
+    "apply-check.log": "b1b4c6c20656a6433f01a50b1b7370c99ee540a22a7df1984ee763776768ac42",
+    "native-source.json": "7bcb0e7a614607a6e6e0bbf40ed2e3a84e02f2bb03b480d59ab536abc708775b",
+    "rea-redirect-evidence.json": "34b83a0d199f40038432ac9962315f111fd6ec6ab98e9235e4149743417fb39f",
+    "native-redirect-probe.mjs": "8032f7227b108a51aebc64d5c0f1d0ad85e9e1d774a00c23c37a7e24de42fa34",
+    "native-redirect-probe.json": "024e7a6c6873d1f345f463d1f21214be405e0f1ce1b6661a4ef9221df676fb65",
+    "selection-probe.rs": "99767f0ed904b81709695c5acceb6cb0dc010580056641cf34818f60a857d983",
+    "selection-probe.log": "f91d8fef57f19e11ca09975821e20ba1b73a26698f2ca2773711b764286ab7c0"
+  },
+  "not_verified": [
+    "real Ctrl/Cmd+K keyboard dispatch and UI selection insertion",
+    "real provider request or generated terminal command",
+    "older client original connection error",
+    "Glass keybinding context eligibility",
+    "native Windows/Linux UI"
+  ],
+  "not_implemented": [
+    "standalone local inline quick-edit UI",
+    "standalone terminal Generate-in-Terminal UI",
+    "legacy CmdK/StreamEdit RPC implementation and separate quick-edit model selector"
+  ]
+}
