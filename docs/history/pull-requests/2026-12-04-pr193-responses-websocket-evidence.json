@@ -1,0 +1,148 @@
+{
+  "date": "2026-12-04",
+  "upstream_pr": "https://github.com/leookun/cursor-byok/pull/193",
+  "upstream_head": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+  "fork_base": "d1cd2872e5b5038ae45dee367f8cb783da3d1694",
+  "implementation": "Independent native OpenAI Responses WebSocket transport; old Go patch not adopted",
+  "branch": "codex/responses-websocket",
+  "delivery": {
+    "pr": null,
+    "merged": false,
+    "released": false
+  },
+  "baseline": {
+    "log": "baseline.log",
+    "sha256": "627e722311932058939535361a7954b07192fc4733598315766102c59647dfcd",
+    "suites": 1,
+    "passed": 0,
+    "failed": 3,
+    "ignored": 0
+  },
+  "integration_baselines": [
+    {
+      "log": "external-baseline.log",
+      "sha256": "1a80bba4956fe0ef21d7bbf3f4d05a13aa8640ef0e6d976da7573c094404737b",
+      "suites": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0,
+      "failure": "Matching external Responses HTTP request incorrectly attempted HTTP passthrough to ws URL and returned 502"
+    },
+    {
+      "log": "external-lineage-baseline.log",
+      "sha256": "f432d2f1769cf2c6e3dcaf07b837bb52bc42d2329f6ff7454208743cb32c6020",
+      "suites": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0,
+      "failure": "External previous_response_id was silently ignored and returned 200 instead of rejecting unsupported stateful continuation"
+    }
+  ],
+  "validation": {
+    "workspace_before_external_api_integration_fix": {
+      "log": "workspace.log",
+      "sha256": "59c4d910028e1de2ebf2031afb4d3b500256ff2201e7d827ec9c8834e68516ff",
+      "suites": 62,
+      "passed": 1024,
+      "failed": 0,
+      "ignored": 50
+    },
+    "related_history_and_responses": {
+      "log": "related-tests.log",
+      "sha256": "98d6d23e76f944806128226411838ca0e933183f5dda57a4ec5901eaf56d0c7b",
+      "suites": 6,
+      "passed": 102,
+      "failed": 0,
+      "ignored": 0
+    },
+    "network_and_discovery": {
+      "log": "network-tests-delivery.log",
+      "sha256": "37ef87f993c3a198fa0bc5c5c958aa50153bcb411c969c16ba09e158d33bf15f",
+      "suites": 1,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "final_external_api_websocket_channels": {
+      "log": "entrypoints-verified.log",
+      "sha256": "07d7600812663c969b6f93af3881ef86546de0fc9dbb348b5ce71e51e76b34e6",
+      "suites": 3,
+      "passed": 52,
+      "failed": 0,
+      "ignored": 0
+    },
+    "frontend_check": {
+      "passed": true,
+      "log": "frontend-check-final.log"
+    },
+    "desktop_debug_build": {
+      "passed": true,
+      "log": "desktop.log",
+      "installed_or_launched": false
+    },
+    "browser": {
+      "passed": true,
+      "scenarios": 6,
+      "viewport": "820x558",
+      "languages": [
+        "zh-CN",
+        "en-US"
+      ],
+      "scope": "Real React components with synthetic management responses; no real provider, Cursor or native Tauri UI"
+    },
+    "clippy": {
+      "passed": true,
+      "scope": "workspace --all-targets -D warnings",
+      "log": "clippy-verified.log"
+    },
+    "format": {
+      "passed": true,
+      "command": "cargo fmt --all -- --check"
+    }
+  },
+  "not_validated": [
+    "Real supplier API credentials",
+    "Real Cursor model/tool execution",
+    "Native desktop interaction",
+    "Latency or speed-up claims",
+    "Codex/ChatGPT plugin WebSocket",
+    "MCP hub"
+  ],
+  "official_contract": "https://developers.openai.com/api/docs/guides/websocket-mode",
+  "limitations": [
+    "One sequential connection per Run; no cross-Run socket sharing",
+    "Independent external HTTP requests require full input; no inbound WebSocket or cross-request response lineage",
+    "Explicit missing-response rejection permits one full-input retry; ambiguous disconnect is not replayed",
+    "No silent HTTP fallback"
+  ],
+  "candidate_source_sha256": {
+    "Cargo.lock": "8a36729b5297f7bf6de4e958282263b05b7df0cd349cac8bda290d49aac5e6ce",
+    "apps/desktop/src/features/models/CursorModelEditor.tsx": "586a9a324d7a4230ee80e4a71588e067f5b33178d13de8be991d151a34388da1",
+    "apps/desktop/src/features/models/channels/ChannelEditor.tsx": "cb4e3b608270d91ac7ddfc8aa99644810d69aad0da2fc1b8d3625caa54d4ec33",
+    "apps/desktop/src/i18n/generated/catalog.json": "0ccf43671a82d4a5d69374f8d0f4e632fc0562e813e4220059a54ad2e8e85971",
+    "apps/desktop/src/i18n/locales/en-US.json": "85c64bf2f916733e0348ad34cc3e9e04504a4d92d9712c3d8660f01ba3cdf0af",
+    "apps/desktop/src/i18n/locales/pt-BR.json": "4d03876d78bb0a22da1d4b817df490f4d6201a9f9114ebb52d5baf22a920b295",
+    "apps/desktop/src/i18n/locales/ru-RU.json": "b55f4b98582264903fbd3d7b9af52069538e3f8896d5976716dc0767cde1f3d3",
+    "apps/desktop/src/i18n/locales/zh-CN.json": "55f4b5dddc4d6ec6162cb80a25870f479fe1c1925802ea01fd0dc4f8ec1f2899",
+    "server/Cargo.toml": "27315992524c6dfce9cdf37ec5854e2eae089bf02ddda3b1c19b5c8a8e43d9f8",
+    "server/src/api/byok/mod.rs": "2d77a1910764bd0dfc01b388ebfca0a51c921ba341aa586a3a43146530c633bd",
+    "server/src/control/service/discovery.rs": "fd33b125205b09913368d67ec06e4d8d5d6ce9262ed8df9c0b3d24f68af93b12",
+    "server/src/control/service/discovery/tests.rs": "fd4704370b063f2e23ca69a467940df5cd775b53e6dc22c404bb2550972d9535",
+    "server/src/model/configuration.rs": "a4f3fe8076940194da64a2da1e18ced51db63154ec37a83a48cdbdbe8defe95d",
+    "server/src/model/run_state.rs": "23b0553beec24485546985506d7519cfbcb151323aba0215d83410791812909d",
+    "server/src/network.rs": "0630a288e3b3ff784a0ce13470cef004ce40b5fc9ab96328e52769a0f061bddd",
+    "server/src/network/websocket.rs": "65f2c65a74b84faf59192258eda178f6ac10018beeb022e8c5d12272ff973d83",
+    "server/src/network/websocket/tests.rs": "b475e5995310cfeecf161ec364f7c7640daa1c76794796ef309e4f5f974a410e",
+    "server/src/provider/openai_responses.rs": "6b3f3ebf3099dd8a87aeace2e9759b2bc4ed64e597d5115ebaa052c53bc8b5f1",
+    "server/src/provider/openai_responses/continuation.rs": "d3652e8609fc3f86797167a49d2712e37423011adb1be75b5af45705f26f0060",
+    "server/src/provider/openai_responses/transport.rs": "72b1c366290473bab0301a342dc3cb2da40b5b2c63687a89ca64fee67cbc0b9c",
+    "server/src/provider/openai_responses/websocket.rs": "5d51c261727940f30b05cb93f7f4f7979ac2a292c0f8c56f37fba6ba0e42b3a5",
+    "server/src/provider/router.rs": "2c6ff4126d4bdb8f45b5eda13816a166ba6d5cc8b7312b615fa0279acc7d7896",
+    "server/tests/external_api.rs": "cd20d3dab7a055b08995c2991a1e3002a6782657b3596ce3e4df8932e18fa528",
+    "server/tests/external_api/websocket.rs": "1126f28459aff80342828a5d13fe4a12f3954157faee982398986eebae7424b7",
+    "server/tests/model_channels.rs": "554570d35da831293366a7f3b5cc1015d1b36fc0b0448e6f4c4a4a1cc8f18c5a",
+    "server/tests/responses_websocket.rs": "c4fa56b2db99c73abaa1266082cac44083a32b0981179361a73300849e413524",
+    "server/tests/responses_websocket/history.rs": "565aa5a06d72f66676762c746b976adfb668cbcebb8000df2e8fed172e33b2c7",
+    "server/tests/responses_websocket/recovery.rs": "5fc55aae74b4f0609b3301ca06e2f3d24fd5431aa3f5c90ee5af976859127c5b"
+  }
+}

@@ -317,3 +317,24 @@ async fn stalled_discovery_is_cancelled_by_the_total_deadline() {
     server.abort();
     assert!(matches!(result.unwrap(), Err(error) if error.to_string().contains("timed out")));
 }
+
+#[tokio::test]
+async fn websocket_channels_discover_models_over_the_corresponding_http_endpoint() {
+    let catalog = catalog(vec![json!({"data":[{"id":"local-model"}]})]).await;
+    let models = discover_models_from_endpoint(
+        &client(),
+        ProviderType::OpenAiResponses,
+        &catalog.base_url.replacen("http://", "ws://", 1),
+        "",
+        &json!({}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(models.models, vec!["local-model"]);
+    assert_eq!(catalog.requests.load(Ordering::SeqCst), 1);
+    let urls = model_discovery_urls("wss://api.example.test/prefix/v1/responses?route=a").unwrap();
+    assert_eq!(
+        urls[0].as_str(),
+        "https://api.example.test/prefix/v1/models"
+    );
+}

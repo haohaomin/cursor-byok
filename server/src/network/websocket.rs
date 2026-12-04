@@ -1,0 +1,57 @@
+//! Reuse configured proxy/TLS clients; invalidate socket identities with the pool.
+use crate::Result;
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn is_websocket_url(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| matches!(url.scheme(), "ws" | "wss"))
+}
+
+#[derive(Clone)]
+pub(super) struct CachedClient {
+    timeout: Duration,
+    connect_timeout: Option<Duration>,
+    client: reqwest::Client,
+    generation: u64,
+}
+
+impl super::NetworkClients {
+    pub(crate) async fn websocket_client(
+        &self,
+        timeout: Duration,
+        connect_timeout: Option<Duration>,
+    ) -> Result<(reqwest::Client, u64)> {
+        let slot = usize::from(connect_timeout.is_some());
+        self.refresh_proxy_config().await;
+        let mut cache = self.cache.write().await;
+        if let Some(cached) = &cache.websocket[slot] {
+            if cached.timeout == timeout && cached.connect_timeout == connect_timeout {
+                return Ok((cached.client.clone(), cached.generation));
+            }
+        }
+        // Redirects must not carry custom credential headers to another host.
+        let mut builder = super::client_builder(&self.store)
+            .await?
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout);
+        if let Some(timeout) = connect_timeout {
+            builder = builder.connect_timeout(timeout);
+        }
+        let client = builder.build()?;
+        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        cache.websocket[slot] = Some(CachedClient {
+            timeout,
+            connect_timeout,
+            client: client.clone(),
+            generation,
+        });
+        Ok((client, generation))
+    }
+}
+
+#[cfg(test)]
+mod tests;

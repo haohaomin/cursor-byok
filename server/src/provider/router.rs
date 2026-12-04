@@ -145,8 +145,12 @@ impl Provider for ProviderRouter {
                         request_timeout,
                         allowed_body_fields: None,
                     };
-                    let client = clients.provider_client(request_timeout, invocation.call_state.connect_timeout).await?;
-                    let provider = build_observed(&config, recorder.clone(), client)?;
+                    let (client, generation) = if crate::network::is_websocket_url(&config.request_url) {
+                        clients.websocket_client(request_timeout, invocation.call_state.connect_timeout).await?
+                    } else {
+                        (clients.provider_client(request_timeout, invocation.call_state.connect_timeout).await?,0)
+                    };
+                    let provider = build_observed(&config, recorder.clone(), client, generation)?;
                     (recorder, guard, provider.stream(routed, cancellation.clone()))
                 };
 
@@ -435,36 +439,45 @@ pub(crate) fn custom_headers(
 }
 
 pub fn build(config: &ProviderConfig) -> Result<Arc<dyn Provider>> {
-    build_inner(config, None, None)
+    build_inner(config, None, None, 0)
 }
 
 fn build_observed(
     config: &ProviderConfig,
     recorder: CallRecorder,
     client: reqwest::Client,
+    generation: u64,
 ) -> Result<Arc<dyn Provider>> {
-    build_inner(config, Some(recorder), Some(client))
+    build_inner(config, Some(recorder), Some(client), generation)
 }
 
 fn build_inner(
     config: &ProviderConfig,
     recorder: Option<CallRecorder>,
     client: Option<reqwest::Client>,
+    generation: u64,
 ) -> Result<Arc<dyn Provider>> {
     let client = match client {
         Some(client) => client,
-        None => reqwest::Client::builder()
-            .http1_only()
-            .timeout(config.request_timeout)
-            .build()?,
+        None => {
+            let mut builder = reqwest::Client::builder()
+                .http1_only()
+                .timeout(config.request_timeout);
+            if crate::network::is_websocket_url(&config.request_url) {
+                builder = builder.redirect(reqwest::redirect::Policy::none());
+            }
+            builder.build()?
+        }
     };
     let provider: Arc<dyn Provider> = match config.kind {
         ProviderKind::OpenAiChat => {
             Arc::new(OpenAiChatProvider::new(client, config.clone()).with_recorder(recorder))
         }
-        ProviderKind::OpenAiResponses => {
-            Arc::new(OpenAiResponsesProvider::new(client, config.clone()).with_recorder(recorder))
-        }
+        ProviderKind::OpenAiResponses => Arc::new(
+            OpenAiResponsesProvider::new(client, config.clone())
+                .with_recorder(recorder)
+                .with_network_generation(generation),
+        ),
         ProviderKind::Anthropic => {
             Arc::new(AnthropicProvider::new(client, config.clone()).with_recorder(recorder))
         }

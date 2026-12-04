@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · PR #193：原生 Responses WebSocket 独立实现](pull-requests/2026-12-04-pr193-responses-websocket.md)
 - [2026-12-04 · v1.2.58：原生已读版本写入保护](releases.md#v1258)
 - [2026-12-04 · Issue #244 调查：原生已读版本写入保护](issues/2026-12-04-issue244-unread-write.md)
 - [2026-12-04 · v1.2.57：渠道管理和发布范围](releases.md#v1257)

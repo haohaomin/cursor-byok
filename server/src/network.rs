@@ -16,6 +16,8 @@ const LOCAL_NO_PROXY: &str = "localhost,127.0.0.0/8,::1";
 const PROXY_CHECK_INTERVAL: Duration = Duration::from_secs(2);
 
 mod proxy_fingerprint;
+mod websocket;
+pub(crate) use websocket::is_websocket_url;
 
 #[cfg(test)]
 mod streaming_tests;
@@ -34,6 +36,7 @@ struct ClientCache {
     // global group timeout replaces only its slot; cache size stays bounded.
     plugin: [Option<(Duration, reqwest::Client)>; 2],
     provider: [Option<(Duration, Option<Duration>, reqwest::Client)>; 2],
+    websocket: [Option<websocket::CachedClient>; 2],
     proxy_fingerprint: Option<u64>,
     proxy_checked_at: Option<Instant>,
 }

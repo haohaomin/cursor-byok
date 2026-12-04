@@ -158,6 +158,12 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       ? "https://api.anthropic.com"
       : "https://api.openai.com";
 
+  const urlHint = [
+    draft.model.use_full_url ? t("系统会原样使用此地址，不追加或修改请求路径。") : t("系统会根据请求协议自动追加标准端点路径。"),
+    draft.model.type === "openai" && draft.model.openai_endpoint === "/v1/responses"
+      ? t("使用 wss:// 地址启用 WebSocket；服务端须支持 Responses WebSocket。https:// 地址继续使用 HTTP。") : "",
+  ].filter(Boolean).join(" ");
+
   const providerOptions = [
     { value: "builtin/openai", label: "OpenAI", icon: openAiIcon },
     { value: "builtin/anthropic", label: "Anthropic", icon: claudeIcon },
@@ -178,7 +184,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       ]} onChange={(openai_endpoint) => setModel({ openai_endpoint })} /></FormField>}
 
       <div className={styles.urlField}>
-        <FormField label={draft.model.use_full_url ? t("完整请求 URL") : t("服务器地址")} hint={draft.model.use_full_url ? t("系统会原样使用此地址，不追加或修改请求路径。") : t("系统会根据请求协议自动追加标准端点路径。")}> <TextInput placeholder={requestUrlPlaceholder} value={draft.model.base_url} onChange={(event) => setModel({ base_url: event.target.value })} /></FormField>
+        <FormField label={draft.model.use_full_url ? t("完整请求 URL") : t("服务器地址")} hint={urlHint}> <TextInput placeholder={requestUrlPlaceholder} value={draft.model.base_url} onChange={(event) => setModel({ base_url: event.target.value })} /></FormField>
         <Checkbox checked={draft.model.use_full_url} label={t("使用完整请求地址")} onChange={(use_full_url) => setModel({ use_full_url })} />
       </div>
       <FormField label="API Key" hint={t("访问模型服务所需的密钥。")}> <SecretTextInput placeholder="sk-xxxxxx" autoComplete="off" value={draft.model.api_key} onChange={(event) => setModel({ api_key: event.target.value })} /></FormField>

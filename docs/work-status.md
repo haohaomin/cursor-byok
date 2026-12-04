@@ -4,7 +4,7 @@
 
 **2026-12-04 PR #194 渠道续修：**独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份已由 [PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 合入并随 v1.2.57 发布。缓存子代理选择的审查意见已复现并补修；最终分支/PR/主线 CI、四平台发布、20 项资产、7 份签名和三个更新清单核验通过。真实 Cursor/供应商未验收。[实现与状态](history/pull-requests/2026-12-04-pr194-channel-management.md) · [使用说明](model-channels.md)。
 
-**2026-12-04 PR #193：**旧补丁的 IPv6 回环识别、普通 Responses 输出预算丢失已用原函数隔离复现，1 项对照通过、2 项失败；不整体采用。当前代理 IPv4/IPv6 HTTP 流及 CONNECT 两项探针通过，SQLite 替代旧统计文件路径；独立 WebSocket 和 MCP 网关仍待处理，没有生产改动或真实服务验收。[审查记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。
+**2026-12-04 PR #193：**旧补丁的 IPv6 回环识别、普通 Responses 输出预算丢失已用原函数隔离复现，1 项对照通过、2 项失败；不整体采用。当前代理 IPv4/IPv6 HTTP 流及 CONNECT 两项探针通过，SQLite 替代旧统计文件路径；原生 Responses WebSocket 已独立实现：1024 项工作区回归通过，外部 API 补修后另通过 52 项入口回归，前端/桌面构建和六项浏览器验证通过；PR/CI/发布待完成；插件 WebSocket、MCP 网关及真实服务验收仍待处理。[本轮实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[审查记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。
 
 **2026-12-04 PR #194：**模型发现的循环分页、超大响应及重定向已复现并本地修复，11 项发现模块、23 项管理 API 回归包含在 982 项工作区通过结果中，Clippy 与格式检查通过；最终分支/PR CI 和 Codex 审查通过，PR #119 已合入，主线 CI 与 v1.2.56 四平台发布通过，20 项资产、7 份签名和三个更新清单已核验。该版本不包含完整渠道管理；后续实现见上方续修，真实供应商/UI 未验收。[范围和证据](history/pull-requests/2026-12-04-pr194-discovery-bounds.md) · [使用说明](model-discovery.md)。
 

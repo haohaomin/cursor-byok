@@ -15,6 +15,7 @@
 | 如何让本机 Agent 管理模型、插件和设置 | [应用 API](app-api.md) |
 | CodeBuddy CN 与自定义插件安装 | [插件管理](plugins.md) |
 | 获取模型目录的地址与错误处理 | [模型发现](model-discovery.md) |
+| 配置原生 Responses WebSocket | [连接配置与边界](responses-websocket.md) |
 | 按优先级配置备用模型 | [模型组](model-groups.md) |
 | 编辑 Cursor 各模式的完整系统提示词 | [模式提示词编辑](cursor-prompts.md) |
 | 为不同模型添加系统提示词 | [模型系统提示词](model-system-prompts.md) |
@@ -38,6 +39,7 @@ docs/
 ├── app-api.md             # 本机 Agent 管理接口与验证边界
 ├── plugins.md             # CodeBuddy CN 与自定义插件安装和替换
 ├── model-discovery.md     # 模型目录发现、限制及错误处理
+├── responses-websocket.md # 原生 Responses WebSocket 配置和边界
 ├── model-groups.md        # 模型组、故障切换与统计口径
 ├── cursor-prompts.md       # 模式完整覆盖、公共前缀及生效时间
 ├── model-system-prompts.md # 逐模型附加指令与生效时间

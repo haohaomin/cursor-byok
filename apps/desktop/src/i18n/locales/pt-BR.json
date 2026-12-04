@@ -330,6 +330,7 @@
   "8911e4f1407d58cb": "Baixando o runtime de plugins",
   "89a101b809be7cfc": "Este endereço é usado exatamente como informado, sem alterar nem adicionar caminhos à requisição.",
   "8a75764f25aa0477": "Configurações de canais e modelos exportadas",
+  "8a8481543f90b37c": "Use uma URL wss:// para ativar o WebSocket. O servidor deve oferecer suporte ao Responses WebSocket. URLs https:// continuam usando HTTP.",
   "8a8542f6964852dc": "Próxima página",
   "8ab9b6dc13ae660b": "{name} já está instalado. Substituir seus arquivos e manter as contas salvas?",
   "8b6ff498515bcc2f": "Horário",

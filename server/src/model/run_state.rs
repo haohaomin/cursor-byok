@@ -16,6 +16,8 @@ pub struct ModelBinding {
 pub struct ModelRunState {
     binding: Mutex<Option<ModelBinding>>,
     pub(crate) group: tokio::sync::OnceCell<ResolvedModelGroup>,
+    /// In-memory transport resources belong to this Run, never its checkpoint.
+    pub(crate) transports: Mutex<axum::http::Extensions>,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +67,7 @@ impl ModelRunState {
     pub(crate) fn auxiliary(&self) -> Self {
         Self {
             binding: Mutex::new(self.binding()),
+            transports: Mutex::default(),
             group: match self.group.get() {
                 Some(group) => tokio::sync::OnceCell::new_with(Some(group.clone())),
                 None => tokio::sync::OnceCell::new(),

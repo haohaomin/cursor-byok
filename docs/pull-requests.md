@@ -6,7 +6,7 @@
 
 ## 2026-12-04 上游 PR #193：网络组合补丁审查
 
-原函数隔离探针 1 通过、2 失败：带端口的 IPv6 回环地址误判、普通 Responses 输出预算被删除。旧统计 JSON 路径已被当前 SQLite 替代；不原样采用组合补丁。独立 WebSocket 传输与 MCP 网关仍未实现，当前客户端动态 MCP 和 HTTP Fast 参数不能代替这些功能。[逐项采用决定](history/pull-requests/2026-12-04-pr193-network-audit.md)。
+原函数隔离探针 1 通过、2 失败：带端口的 IPv6 回环地址误判、普通 Responses 输出预算被删除。旧统计 JSON 路径已被当前 SQLite 替代；不原样采用组合补丁。原生 Responses WebSocket 已在独立分支实现，1024 项工作区及外部 API 补修后的 52 项入口回归、前端/桌面和浏览器通过，PR/CI/发布待完成；Codex/ChatGPT 插件的 WebSocket 和 MCP 网关仍未实现，当前客户端动态 MCP 不能代替后者。[原生 WS 实现](history/pull-requests/2026-12-04-pr193-responses-websocket.md)。[逐项采用决定](history/pull-requests/2026-12-04-pr193-network-audit.md)。
 
 ## 2026-12-04 上游 PR #194：渠道管理与模型发现
 
@@ -355,7 +355,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | [#198](https://github.com/leookun/cursor-byok/pull/198) | 工程审计加桌宠 | D | 154；+16830/-4072 | 未见 | 冲突 72 | 极高：154 文件、多功能混合；作者明确无法评估副作用；触及旧广告组件。 **下一步：**拒绝整体合入，按独立问题提取。 |
 | [#196](https://github.com/leookun/cursor-byok/pull/196) | CmdK 和终端生成 | D | 21；+1908/-52 | 上游无；本地 12 项隔离函数、2 项选区合成通过 | 15 个旧路径不存在 | 不采用旧 Vue/Go 补丁；Cursor 3.31.15 已将入口重定向到 Agent。独立快改功能未提供，真实快捷键待验，不将 #36 标为完成。[当前对照](history/pull-requests/2026-12-04-pr196-current-cmdk.md)。 |
 | [#194](https://github.com/leookun/cursor-byok/pull/194) | 渠道分组和模型发现 | D（独立实现，已发布） | 34；+3507/-606 | 未见 | 冲突 18 | 模型发现边界由 PR #119 / v1.2.56 交付；独立渠道、空渠道、发布选择、排序/移动、批量推理、目录测速及版本 2 备份由 PR #120 / v1.2.57 交付。最终 CI、发布和全部资产/签名/清单核验通过；真实 Cursor/供应商未验收。旧 Go/Vue、广告和 AGENTS 改动不采用。[记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。 |
-| [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 固定 head 原函数隔离复现 IPv6 回环识别和普通 Responses 预算删除两项失败，不采用组合补丁；当前 SQLite 无旧 usage.json 写入路径。当前代理 IPv4/IPv6 HTTP 流与 CONNECT 两项探针通过；独立 WS 与 MCP 网关仍待设计/实现，真实 Cursor/MCP 未验收。[记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。 |
+| [#193](https://github.com/leookun/cursor-byok/pull/193) | WebSocket Fast、MCP hub、统计修复 | D | 29；+2008/-11 | 未见 | 冲突 23 | 固定 head 原函数隔离复现 IPv6 回环识别和普通 Responses 预算删除两项失败，不采用组合补丁；当前 SQLite 无旧 usage.json 写入路径。当前代理 IPv4/IPv6 HTTP 流与 CONNECT 两项探针通过；原生 Responses WS 已独立实现，最终交付状态见[本轮记录](history/pull-requests/2026-12-04-pr193-responses-websocket.md)；插件 WS 与 MCP 网关仍未实现，真实 Cursor/供应商/MCP 未验收。[记录](history/pull-requests/2026-12-04-pr193-network-audit.md)。 |
 
 ## 需要特别注意的证据
 

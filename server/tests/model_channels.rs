@@ -392,3 +392,49 @@ async fn backup_conflict_after_new_channel_and_model_insert_rolls_back_all_write
         before
     );
 }
+
+#[tokio::test]
+async fn websocket_channel_round_trips_members_backup_and_protocol_validation() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let mut config = input("WebSocket", "synthetic-key");
+    config.base_url = "wss://provider.example.test/prefix/v1".into();
+    let channel = store.create_model_channel(&config).await.unwrap();
+    let member = store
+        .create_channel_models(&channel.id, &[config.model_input("responses-model")])
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(
+        member.request_url().unwrap(),
+        "wss://provider.example.test/prefix/v1/responses"
+    );
+    let mut invalid = config.clone();
+    invalid.openai_endpoint = "/v1/chat/completions".into();
+    assert!(store
+        .update_model_channel(&channel.id, &invalid)
+        .await
+        .is_err());
+    assert_eq!(
+        store
+            .model(&member.model_hash)
+            .await
+            .unwrap()
+            .unwrap()
+            .request_url()
+            .unwrap(),
+        member.request_url().unwrap()
+    );
+    let backup = store.export_model_backup().await.unwrap();
+    let (_destination, restored) = fixtures::temp_store().await;
+    restored.import_model_backup(&backup).await.unwrap();
+    assert_eq!(
+        restored.models().await.unwrap()[0].request_url().unwrap(),
+        member.request_url().unwrap()
+    );
+    assert_eq!(
+        restored.model_channels().await.unwrap().channels[0]
+            .config
+            .base_url,
+        config.base_url
+    );
+}

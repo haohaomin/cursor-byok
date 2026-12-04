@@ -163,6 +163,25 @@ async fn generate(
     };
     if let Some(native) = &state.native {
         match state.store.model(&model.internal_id).await {
+            Ok(Some(config)) if crate::network::is_websocket_url(&config.base_url) => {
+                // Each external HTTP request owns a new Run. Do not silently
+                // drop stateful fields or send a ws URL to HTTP passthrough.
+                if [
+                    "previous_response_id",
+                    "conversation",
+                    "stream_id",
+                    "generate",
+                ]
+                .iter()
+                .any(|key| body.get(key).is_some_and(|value| !value.is_null()))
+                    || body
+                        .get("background")
+                        .is_some_and(|value| !value.is_null() && value != &Value::Bool(false))
+                {
+                    return api_error(StatusCode::BAD_REQUEST,
+                        "WebSocket models use independent foreground Runs through this HTTP API; send full input and omit previous_response_id/conversation/stream_id/generate/background");
+                }
+            }
             Ok(Some(config)) if protocol.provider_type() == config.provider_type() => {
                 return match native.forward(protocol, &headers, body, &config).await {
                     Ok(response) => response,

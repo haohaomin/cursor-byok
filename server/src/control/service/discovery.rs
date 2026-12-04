@@ -45,8 +45,7 @@ pub(super) async fn discover_models_from_endpoint(
 }
 
 fn model_discovery_url(base_url: &str) -> Result<Url> {
-    let mut url = Url::parse(base_url)
-        .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
+    let mut url = discovery_base_url(base_url)?;
     if url.host_str().is_none() {
         return Err(Error::Config(
             "model request URL must contain a host".into(),
@@ -84,8 +83,7 @@ fn model_discovery_url(base_url: &str) -> Result<Url> {
 }
 
 fn model_discovery_urls(base_url: &str) -> Result<Vec<Url>> {
-    let mut configured = Url::parse(base_url)
-        .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
+    let mut configured = discovery_base_url(base_url)?;
     let path = configured.path().trim_end_matches('/');
     let tail = path.rsplit('/').next().unwrap_or_default();
     if matches!(tail.to_ascii_lowercase().as_str(), "model" | "models") {
@@ -116,6 +114,20 @@ fn model_discovery_urls(base_url: &str) -> Result<Vec<Url>> {
     let mut fallback = primary.clone();
     fallback.set_path(&format!("{prefix}/models"));
     Ok(vec![primary, fallback])
+}
+
+fn discovery_base_url(base_url: &str) -> Result<Url> {
+    let mut url = Url::parse(base_url)
+        .map_err(|error| Error::Config(format!("invalid model request URL: {error}")))?;
+    let scheme = match url.scheme() {
+        "ws" => Some("http"),
+        "wss" => Some("https"),
+        _ => None,
+    };
+    if let Some(scheme) = scheme {
+        url.set_scheme(scheme).expect("special URL scheme");
+    }
+    Ok(url)
 }
 
 async fn openai_models(

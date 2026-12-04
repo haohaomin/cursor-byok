@@ -21,7 +21,11 @@ export function ChannelEditor({ value, onChange }: { value: ChannelDraft; onChan
     <FormField label={t("渠道名称")}><TextInput value={value.config.name} onChange={(e) => patch({ name: e.target.value })} /></FormField>
     <FormField label={t("模型类型")}><Select ariaLabel={t("模型类型")} value={value.config.type} options={[{ value: "openai", label: "OpenAI" }, { value: "anthropic", label: "Anthropic" }]} onChange={(type) => patch({ type: type as ModelChannelInput["type"], openai_endpoint: type === "openai" ? "/v1/responses" : "" })} /></FormField>
     {value.config.type === "openai" && <FormField label={t("请求协议")}><Select ariaLabel={t("请求协议")} value={value.config.openai_endpoint} options={[{ value: "/v1/responses", label: "Responses API" }, { value: "/v1/chat/completions", label: "Chat Completions API" }]} onChange={(openai_endpoint) => patch({ openai_endpoint })} /></FormField>}
-    <FormField label={value.config.use_full_url ? t("完整请求 URL") : t("服务器地址")} hint={t("地址、密钥和请求头由渠道统一管理，保存时同时更新所有成员模型。") }><TextInput value={value.config.base_url} onChange={(e) => patch({ base_url: e.target.value })} /></FormField>
+    <FormField label={value.config.use_full_url ? t("完整请求 URL") : t("服务器地址")} hint={[
+      t("地址、密钥和请求头由渠道统一管理，保存时同时更新所有成员模型。"),
+      value.config.type === "openai" && value.config.openai_endpoint === "/v1/responses"
+        ? t("使用 wss:// 地址启用 WebSocket；服务端须支持 Responses WebSocket。https:// 地址继续使用 HTTP。") : "",
+    ].filter(Boolean).join(" ")}><TextInput value={value.config.base_url} onChange={(e) => patch({ base_url: e.target.value })} /></FormField>
     <Checkbox checked={value.config.use_full_url} label={t("使用完整请求地址")} onChange={(use_full_url) => patch({ use_full_url })} />
     <FormField label="API Key"><SecretTextInput autoComplete="off" value={value.config.api_key} onChange={(e) => patch({ api_key: e.target.value })} /></FormField>
     <Checkbox checked={value.config.custom_headers_enabled} label={t("自定义 Headers")} onChange={(custom_headers_enabled) => patch({ custom_headers_enabled })} />
