@@ -195,12 +195,46 @@ pub(crate) async fn prepare(
         mode_from_proto(mode_number)?
     };
     let mut model = model::requested_model(request)?;
+    let subagent_model_overrides = model::overrides(request)?;
+    if starts_turn && !background_completion && request.subagent_type_name.is_none() {
+        let catalog = store.cursor_model_catalog().await?;
+        let mut selected = vec![model.model_id.as_str()];
+        selected.extend(
+            request
+                .selected_subagent_models
+                .iter()
+                .map(|model| model.model_id.as_str()),
+        );
+        selected.extend(
+            request
+                .selected_subagent_model_details
+                .iter()
+                .map(|model| model.model_id.as_str()),
+        );
+        if let Some((_, crate::model::SubagentModelOverride::Explicit(spec))) =
+            subagent_model_overrides.first()
+        {
+            selected.push(&spec.model_id);
+        }
+        for id in selected {
+            if catalog
+                .all
+                .iter()
+                .any(|configured| configured.model_hash == id)
+                && !catalog
+                    .published
+                    .iter()
+                    .any(|configured| configured.model_hash == id)
+            {
+                return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
+            }
+        }
+    }
     if let Some(configured_model) = store.model(&model.model_id).await? {
         configured_model.configure(&mut model);
     }
     model.supports_image_generation = supports_image_generation;
     let dynamic = context::dynamic_mcp(request, &request_context)?;
-    let subagent_model_overrides = model::overrides(request)?;
     let subagents_disabled = subagent_model_overrides
         .first()
         .is_some_and(|(_, selection)| {

@@ -1,9 +1,10 @@
 import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, configuredPluginModels, type Model, type ModelBackup, type ModelInput } from "../../shared/api";
+import { api, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
-import { CursorModelCards, cursorModelGroups, type CursorModelGroup, type CursorModelGrouping } from "./CursorModelCards";
+import { useChannelControls } from "./channels/useChannelControls";
+import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
@@ -11,8 +12,8 @@ import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { OpenCursorButton } from "./OpenCursorButton";
+import { ActionMenu } from "../../shared/ui/ActionMenu";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormControls";
 import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
@@ -24,7 +25,9 @@ import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 
 export function CursorSettingsPage() {
-  const { models, cursorHarness, cursorBusy, plugins } = useAppStore();
+  const { models, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
+  const channelControls = useChannelControls();
+  const [draftChannel, setDraftChannel] = useState<ModelChannel | undefined>();
   const navigate = useNavigate();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
@@ -41,12 +44,6 @@ export function CursorSettingsPage() {
   const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
-  const [grouping, setGrouping] = useState<CursorModelGrouping>("flat");
-  const [settingsGroup, setSettingsGroup] = useState<CursorModelGroup | null>(null);
-  const [groupNameDraft, setGroupNameDraft] = useState("");
-  const [groupBaseUrlDraft, setGroupBaseUrlDraft] = useState("");
-  const [groupApiKeyDraft, setGroupApiKeyDraft] = useState("");
-  const [groupSettingsBusy, setGroupSettingsBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const activeModelTests = useRef(new Map<string, { testId: string; controller: AbortController; cancelling: boolean }>());
   const addModelButton = useRef<HTMLButtonElement>(null);
@@ -59,17 +56,6 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
-  const providerGroups = cursorModelGroups(models, "provider");
-  const typeGroups = cursorModelGroups(models, "type");
-  const canGroupByProvider = providerGroups.length > 1;
-  const canGroupByType = typeGroups.length > 1;
-
-  useEffect(() => {
-    if ((grouping === "provider" && !canGroupByProvider) || (grouping === "type" && !canGroupByType)) {
-      setGrouping("flat");
-    }
-  }, [canGroupByProvider, canGroupByType, grouping]);
-
   useEffect(() => {
     if (caCommand) void api.copyCursorText(caCommand);
   }, [caCommand]);
@@ -78,14 +64,22 @@ export function CursorSettingsPage() {
     const status = await appStore.initializeCursorCa();
     if (status?.ca === "untrusted" && status.ca_install_command) setCaCommand(status.ca_install_command);
   };
-  const openNew = () => {
+  const openNew = (channel?: ModelChannel) => {
+    setDraftChannel(channel);
     const next = emptyCursorModelDraft();
     next.model.sort_order = models.length + 1;
+    if (channel) {
+      const { id: _id, sort_order: _order, name, model_hashes: _members, created_at_ms: _created, updated_at_ms: _updated, ...connection } = channel;
+      next.model = { ...next.model, ...connection, group_name: name };
+      next.providerId = `builtin/${channel.type}`;
+      next.customHeadersText = JSON.stringify(channel.custom_headers, null, 2);
+    }
     setEditing(null);
     setModelOptions([]);
     setDraft(next);
   };
   const openEdit = (model: Model) => {
+    setDraftChannel(modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash)));
     setEditing(model);
     setModelOptions([model.model_id]);
     setDraft({
@@ -101,7 +95,7 @@ export function CursorSettingsPage() {
     setDiscovering(true);
     try {
       const custom_headers = parseHeaders(draft.customHeadersText);
-      const result = await api.discoverModels({
+      const result = draftChannel ? await api.discoverChannel(draftChannel.id) : await api.discoverModels({
         type: draft.model.type,
         base_url: draft.model.base_url.trim(),
         api_key: draft.model.api_key.trim(),
@@ -121,7 +115,7 @@ export function CursorSettingsPage() {
     if (!draft) return null;
     const input = draftInput(draft);
     if (editing) return appStore.updateCursorModel(editing.model_hash, input);
-    return (await appStore.createModels([input]))?.[0] ?? null;
+    return (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
   };
   const batchAddModels = async (modelIds: string[]): Promise<boolean> => {
     if (!draft || modelIds.length === 0) return false;
@@ -137,7 +131,7 @@ export function CursorSettingsPage() {
           tooltip_data: draft.model.tooltip_data.trim() || model_id,
         },
       }));
-      const created = await appStore.createModels(inputs);
+      const created = await appStore.createModels(inputs, draftChannel?.id);
       if (!created) {
         message(appStore.getSnapshot().error || t("批量添加失败"));
         return false;
@@ -255,41 +249,8 @@ export function CursorSettingsPage() {
       ...modelInput(model),
       sort_order: models.length + 1,
       display_name: displayName,
-    }]);
+    }], modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash))?.id);
     if (created) message(t("模型已复制"));
-  };
-  const openGroupSettings = (group: CursorModelGroup) => {
-    setGroupNameDraft(group.models.find((model) => model.group_name?.trim())?.group_name?.trim() ?? "");
-    setGroupBaseUrlDraft(sharedValue(group.models.map((model) => model.base_url)) ?? "");
-    setGroupApiKeyDraft(sharedValue(group.models.map((model) => model.api_key)) ?? "");
-    setSettingsGroup(group);
-  };
-  const saveGroupSettings = async () => {
-    if (!settingsGroup) return;
-    const group_name = groupNameDraft.trim() || null;
-    const base_url = groupBaseUrlDraft.trim();
-    const api_key = groupApiKeyDraft.trim();
-    setGroupSettingsBusy(true);
-    try {
-      for (const model of settingsGroup.models) {
-        const input: ModelInput = {
-          ...modelInput(model),
-          group_name,
-          ...(base_url ? { base_url } : {}),
-          ...(api_key ? { api_key } : {}),
-        };
-        if (input.group_name === (model.group_name ?? null)
-          && input.base_url === model.base_url
-          && input.api_key === model.api_key) continue;
-        await api.updateModel(model.model_hash, input);
-      }
-      await appStore.refresh();
-      setSettingsGroup(null);
-    } catch (cause) {
-      message(errorText(cause));
-    } finally {
-      setGroupSettingsBusy(false);
-    }
   };
   const reorderModels = useCallback(async (modelHashes: string[]) => {
     if (!await appStore.reorderCursorModels(modelHashes)) {
@@ -297,22 +258,19 @@ export function CursorSettingsPage() {
     }
   }, [message]);
 
-  const exportBackup = () => {
-    const backup: ModelBackup = {
-      format: "cursor-byok-models",
-      version: 1,
-      models: models.map(modelInput),
-    };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `cursor-byok-models-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-    message(t("模型配置已导出"));
+  const exportBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const backup = await api.exportModelBackup();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `cursor-byok-models-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.append(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      message(t("渠道与模型配置已导出"));
+    } catch (cause) { message(errorText(cause)); }
+    finally { setBackupBusy(false); }
   };
 
   const importBackup = async (file: File) => {
@@ -327,9 +285,7 @@ export function CursorSettingsPage() {
       const backup = parseModelBackup(value);
       const result = await api.importModelBackup(backup);
       await appStore.refresh();
-      message(result.imported > 0
-        ? t("导入完成：新增 {imported} 个模型，跳过 {skipped} 个已存在模型", { imported: result.imported, skipped: result.skipped })
-        : t("配置中的 {count} 个模型均已存在，无需重复导入", { count: result.skipped }));
+      message(t("导入完成：新增 {imported} 个模型，保留 {skipped} 个已有模型，并恢复渠道与发布范围。", { imported: result.imported, skipped: result.skipped }));
     } catch (cause) {
       message(errorText(cause), { duration: 5000 });
     } finally {
@@ -337,22 +293,16 @@ export function CursorSettingsPage() {
     }
   };
 
-  const list = <CursorModelCards
-    models={models}
-    pluginModels={pluginModels}
-    grouping={grouping}
-    disabled={cursorBusy || backupBusy}
-    testingModelHashes={testingModelHashes}
-    testResults={modelTestResults}
-    onTest={(model) => void testModel(model)}
-    onEdit={openEdit}
-    onDuplicate={(model) => void duplicateModel(model)}
-    onDelete={setDeleting}
-    onTestPluginModel={(model) => void testModel({ model_hash: model.id, display_name: model.displayName })}
-    onPluginSettings={() => navigate("/plugins")}
-    onReorder={reorderModels}
-    onGroupSettings={openGroupSettings}
-  />;
+  const channelSections = useChannelSections({
+    models, catalog: modelChannels, pluginModels, disabled: cursorBusy || backupBusy,
+    testing: testingModelHashes, results: modelTestResults, measurements: channelControls.measurements,
+    onAdd: openNew, onEditChannel: channelControls.edit, onDeleteChannel: channelControls.remove,
+    onReasoning: channelControls.reasoning, onMeasure: (channel) => void channelControls.measure(channel),
+    onReorderChannels: channelControls.reorder, onReorderModels: (hashes) => void reorderModels(hashes),
+    onEdit: openEdit, onDuplicate: (model) => void duplicateModel(model), onDelete: setDeleting, onMove: channelControls.move,
+    onTest: (model) => void testModel(model), onTestPlugin: (model) => void testModel({ model_hash: model.id, display_name: model.displayName }),
+    onPluginSettings: () => navigate("/plugins"),
+  });
 
   const refreshCa = async () => {
     await appStore.refresh();
@@ -366,18 +316,13 @@ export function CursorSettingsPage() {
   const content = <CursorCaProvider><CursorCaGate busy={cursorBusy || backupBusy} waitingForRefresh={waitingForCaRefresh} onInitialize={() => void initializeCa()} onRefresh={() => void refreshCa()}>
     <div className={styles.page}>
       <LegacyModelImport afterImportFocusRef={addModelButton}>{({ busy: importingLegacyModels, previewing, open }) =>
-        <CursorModelProvider><CursorModelGate busy={cursorBusy || backupBusy || importingLegacyModels} previewingImport={previewing} onAdd={openNew} onImport={open}>{list}</CursorModelGate></CursorModelProvider>
+        <CursorModelProvider><CursorModelGate busy={cursorBusy || backupBusy || importingLegacyModels} previewingImport={previewing} onAdd={() => openNew()} onImport={open}>{null}</CursorModelGate></CursorModelProvider>
       }</LegacyModelImport>
     </div>
   </CursorCaGate></CursorCaProvider>;
 
   const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
-  const activeGroups = grouping === "provider" ? providerGroups : typeGroups;
-  const pluginSectionHeight = pluginModels.length > 0 ? 60 + pluginModels.length * 56 : 0;
-  const estimatedModelHeight = grouping === "flat"
-    ? Math.max(380, Math.ceil(models.length / 3) * 196 + pluginSectionHeight)
-    : Math.max(380, activeGroups.reduce((height, group) => height + 60 + group.models.length * 56, 0) + Math.max(0, activeGroups.length - 1) * 20 + pluginSectionHeight);
 
   return <>
     <PageActions position="left">
@@ -394,15 +339,12 @@ export function CursorSettingsPage() {
             }}
           />
         </TooltipTrigger>
-        {testTargets.length > 0 && <div className={styles.groupActions} role="group" aria-label={t("操作")}>
-          <button type="button" title={t("默认平铺")} aria-pressed={grouping === "flat"} disabled={cursorBusy || backupBusy} onClick={() => setGrouping("flat")}>{t("默认平铺")}</button>
-          {canGroupByProvider && <button type="button" title={t("按供应商")} aria-pressed={grouping === "provider"} disabled={cursorBusy || backupBusy} onClick={() => setGrouping("provider")}>{t("按供应商")}</button>}
-          {canGroupByType && <button type="button" title={t("按类型")} aria-pressed={grouping === "type"} disabled={cursorBusy || backupBusy} onClick={() => setGrouping("type")}>{t("按类型")}</button>}
-          <button type="button" title={batchTesting ? t("取消全部测试") : t("一键测试")} disabled={cursorBusy || backupBusy || (!batchTesting && testingModelHashes.size > 0)} onClick={() => void (batchTesting ? cancelAllModelTests() : testAllModels())}>{batchTesting ? t("取消全部测试") : t("一键测试")}</button>
-        </div>}
+
       </div>
     </PageActions>
     <PageActions>
+      <div className={styles.channelScope}><TooltipTrigger label={t("仅切换 API 模型；插件和模型组独立发布。已运行任务继续使用原模型。")}>{channelControls.publication}</TooltipTrigger></div>
+      <button type="button" className={controls.secondary} disabled={!caReady || cursorBusy || backupBusy} onClick={channelControls.create}>{t("新建渠道")}</button>
       <input
         ref={backupInput}
         type="file"
@@ -414,19 +356,21 @@ export function CursorSettingsPage() {
           if (file) void importBackup(file);
         }}
       />
-      <div className={styles.groupActions} role="group" aria-label={t("模型配置备份")}>
-        <TooltipTrigger label={t("仅备份内置模型配置；导出文件包含 API Key，请妥善保管")}>
-          <button type="button" className={controls.secondary} disabled={backupBusy || cursorBusy || models.length === 0} onClick={exportBackup}>{t("导出配置")}</button>
-        </TooltipTrigger>
-        <TooltipTrigger label={t("仅支持本项目导出的 JSON 文件")}>
-          <button type="button" className={controls.secondary} disabled={backupBusy || cursorBusy} onClick={() => backupInput.current?.click()}>{backupBusy ? t("导入中…") : t("导入配置")}</button>
-        </TooltipTrigger>
-      </div>
+      <ActionMenu label={t("更多")} items={[
+        { id: "measure", label: channelControls.measuringAll ? t("测速中…") : t("全部目录测速"), disabled: cursorBusy || backupBusy || channelControls.measuringAll || modelChannels.channels.length === 0, onSelect: () => void channelControls.measureAll() },
+        { id: "move", label: t("移动模型"), disabled: cursorBusy || backupBusy || models.length === 0, onSelect: () => channelControls.move() },
+        { id: "test", label: batchTesting ? t("取消全部测试") : t("一键测试"), disabled: cursorBusy || backupBusy || testTargets.length === 0 || (!batchTesting && testingModelHashes.size > 0), onSelect: () => void (batchTesting ? cancelAllModelTests() : testAllModels()) },
+        { id: "export", label: t("导出配置"), disabled: backupBusy || cursorBusy || (models.length === 0 && modelChannels.channels.length === 0), onSelect: () => void exportBackup() },
+        { id: "import", label: t("导入配置"), disabled: backupBusy || cursorBusy, onSelect: () => backupInput.current?.click() },
+        { id: "ssh", label: t("Remote SSH 指南"), onSelect: () => setRemoteGuideOpen(true) },
+        { id: "backup-info", type: "text", label: t("备份渠道、内置模型和发布范围；导出文件包含 API Key，请妥善保管") },
+      ]} />
       <OpenCursorButton />
-      <TooltipTrigger label={t("Remote SSH 指南")}><button type="button" className={controls.secondary} aria-label={t("Remote SSH 指南")} onClick={() => setRemoteGuideOpen(true)}>SSH</button></TooltipTrigger>
-      <TooltipTrigger label={caReady ? t("添加模型") : t("请先初始化 CA")}><button ref={addModelButton} className={controls.iconButton} aria-label={t("添加模型")} disabled={!caReady || cursorBusy || backupBusy} onClick={openNew}><Icon icon={addIcon} size="1.1em" /></button></TooltipTrigger>
+
+      <TooltipTrigger label={caReady ? t("添加模型") : t("请先初始化 CA")}><button ref={addModelButton} className={controls.iconButton} aria-label={t("添加模型")} disabled={!caReady || cursorBusy || backupBusy} onClick={() => openNew()}><Icon icon={addIcon} size="1.1em" /></button></TooltipTrigger>
     </PageActions>
-    <PageContent title="Cursor" sections={[{ key: "cursor-settings", estimatedHeight: estimatedModelHeight, content }]} />
+    <PageContent title="Cursor" sections={caReady && (models.length > 0 || pluginModels.length > 0 || modelChannels.channels.length > 0) ? channelSections : [{ key: "cursor-settings", estimatedHeight: 380, content }]} />
+    {channelControls.dialogs}
     <CursorRemoteGuide open={remoteGuideOpen} onClose={() => setRemoteGuideOpen(false)} />
     <ConfirmDialog
       open={confirmDisableTakeover}
@@ -443,25 +387,12 @@ export function CursorSettingsPage() {
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
+        <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
     <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => setCaCommand(null)} onConfirm={openCaTerminal}>
       <div className={styles.editor}><strong>{t("需要授权安装证书")}</strong><span>{t("安装命令已自动复制。点击“打开终端”，将命令粘贴到终端中执行，并按提示输入密码。")}</span><pre className={styles.command}>{caCommand}</pre></div>
     </ConfirmDialog>
-    <Modal open={settingsGroup !== null} title={t("分组设置")} busy={groupSettingsBusy || cursorBusy} onClose={() => setSettingsGroup(null)} onSubmit={() => void saveGroupSettings()} submitLabel={t("保存")}>
-      {settingsGroup && <div className={styles.editor}>
-        <FormField label={t("分组名称")} hint={t("应用于该分组下的全部模型，并作为 Cursor 模型选择器中的徽章标签；清空则恢复显示服务器域名。")}>
-          <TextInput placeholder={settingsGroup.key} value={groupNameDraft} onChange={(event) => setGroupNameDraft(event.target.value)} />
-        </FormField>
-        <FormField label={t("服务器地址")} hint={t("修改后应用于该分组下的全部模型；留空保持各模型现有配置不变。")}>
-          <TextInput placeholder={t("留空保持不变")} value={groupBaseUrlDraft} onChange={(event) => setGroupBaseUrlDraft(event.target.value)} />
-        </FormField>
-        <FormField label="API Key" hint={t("修改后应用于该分组下的全部模型；留空保持各模型现有配置不变。")}>
-          <SecretTextInput placeholder={t("留空保持不变")} autoComplete="off" value={groupApiKeyDraft} onChange={(event) => setGroupApiKeyDraft(event.target.value)} />
-        </FormField>
-      </div>}
-    </Modal>
     <ConfirmDialog open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></ConfirmDialog>
   </>;
 }
@@ -474,16 +405,10 @@ function modelInput(model: Model): ModelInput {
 function parseModelBackup(value: unknown): ModelBackup {
   if (!value || typeof value !== "object") throw new Error(t("配置备份格式无效"));
   const record = value as Record<string, unknown>;
-  if (record.format !== "cursor-byok-models" || record.version !== 1) throw new Error(t("配置备份格式无效"));
-  if (!Array.isArray(record.models) || record.models.length === 0) throw new Error(t("配置备份必须包含至少一个模型"));
-  return { format: "cursor-byok-models", version: 1, models: record.models as ModelInput[] };
-}
-
-/** 组内所有模型取值一致时返回该值,否则返回 null(表单留空表示保持不变)。 */
-function sharedValue(values: string[]): string | null {
-  const [first, ...rest] = values;
-  if (first === undefined) return null;
-  return rest.every((value) => value === first) ? first : null;
+  if (record.format !== "cursor-byok-models" || record.version !== 2) throw new Error(t("仅支持版本 2 的渠道与模型备份"));
+  if (!Array.isArray(record.models) || !Array.isArray(record.channels) || !record.selection) throw new Error(t("配置备份格式无效"));
+  if (!record.models.length && !record.channels.length) throw new Error(t("备份必须包含至少一个模型或渠道"));
+  return value as ModelBackup;
 }
 
 function draftInput(draft: CursorModelDraft): ModelInput {

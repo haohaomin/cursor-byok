@@ -13,7 +13,7 @@ use crate::{
 
 use super::{now_ms, Store};
 
-const MODEL_COLUMNS: &str = r#"
+pub(super) const MODEL_COLUMNS: &str = r#"
     model_hash, sort_order, display_name, group_name, model_type, base_url, use_full_url, api_key, tooltip_data,
     model_id, reasoning_effort, openai_endpoint, openai_extra_params_enabled,
     openai_extra_params_json, custom_headers_enabled, custom_headers_json,
@@ -117,72 +117,18 @@ impl Store {
         current_hash: &str,
         input: &ModelConfigInput,
     ) -> Result<ModelConfig> {
-        let current = self
-            .model(current_hash)
-            .await?
-            .ok_or_else(|| Error::RunNotFound(format!("model {current_hash}")))?;
-        let input = normalize_model_input(input)?;
-        let next_hash = model_hash(&input)?;
-        let now = now_ms();
         let _write = self.writes.lock().await;
         let mut transaction = self.pool.begin().await?;
-        if next_hash != current.model_hash {
-            sqlx::query("UPDATE llm_calls SET model_hash = NULL WHERE model_hash = ?")
-                .bind(&current.model_hash)
-                .execute(&mut *transaction)
-                .await?;
+        let mut input = input.clone();
+        if let Some(channel) =
+            super::channels::channel_for_model(&mut transaction, current_hash).await?
+        {
+            channel.config.apply_to(&mut input);
         }
-        let result = sqlx::query(
-            r#"UPDATE model_configs SET
-                model_hash = ?, sort_order = ?, display_name = ?, group_name = ?, model_type = ?, base_url = ?,
-                use_full_url = ?, api_key = ?, tooltip_data = ?, model_id = ?, reasoning_effort = ?,
-                openai_endpoint = ?, openai_extra_params_enabled = ?, openai_extra_params_json = ?,
-                custom_headers_enabled = ?, custom_headers_json = ?,
-                strip_images = ?,
-                anthropic_extra_params_enabled = ?, anthropic_extra_params_json = ?,
-                context_window_tokens = ?, max_completion_tokens = ?, anthropic_max_tokens = ?,
-                anthropic_thinking_effort = ?, thinking_budget_tokens = ?, system_prompt_enabled = ?, system_prompt = ?, system_prompt_position = ?, updated_at_ms = ?
-            WHERE model_hash = ?"#,
-        )
-        .bind(&next_hash)
-        .bind(input.sort_order)
-        .bind(&input.display_name)
-        .bind(&input.group_name)
-        .bind(input.model_type.as_str())
-        .bind(&input.base_url)
-        .bind(input.use_full_url)
-        .bind(&input.api_key)
-        .bind(&input.tooltip_data)
-        .bind(&input.model_id)
-        .bind(&input.reasoning_effort)
-        .bind(&input.openai_endpoint)
-        .bind(input.openai_extra_params_enabled)
-        .bind(serde_json::to_string(&input.openai_extra_params)?)
-        .bind(input.custom_headers_enabled)
-        .bind(serde_json::to_string(&input.custom_headers)?)
-        .bind(input.strip_images)
-        .bind(input.anthropic_extra_params_enabled)
-        .bind(serde_json::to_string(&input.anthropic_extra_params)?)
-        .bind(input.context_window_tokens.map(to_i64).transpose()?)
-        .bind(input.max_completion_tokens.map(to_i64).transpose()?)
-        .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
-        .bind(&input.anthropic_thinking_effort)
-        .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
-        .bind(input.system_prompt.enabled)
-        .bind(&input.system_prompt.text)
-        .bind(input.system_prompt.position.as_str())
-        .bind(now)
-        .bind(current_hash)
-        .execute(&mut *transaction)
-        .await?;
-        if result.rows_affected() != 1 {
-            return Err(Error::RunNotFound(format!("model {current_hash}")));
-        }
+        let next_hash = update_model_record(&mut transaction, current_hash, &input).await?;
+        let saved = model_in(&mut transaction, &next_hash).await?;
         transaction.commit().await?;
-        Ok(self
-            .model(&next_hash)
-            .await?
-            .expect("updated model must exist"))
+        Ok(saved)
     }
 
     pub async fn delete_model(&self, hash: &str) -> Result<()> {
@@ -240,7 +186,84 @@ impl Store {
     }
 }
 
-async fn insert_model(
+pub(super) async fn update_model_record(
+    transaction: &mut Transaction<'_, Sqlite>,
+    current_hash: &str,
+    input: &ModelConfigInput,
+) -> Result<String> {
+    let input = normalize_model_input(input)?;
+    let next_hash = model_hash(&input)?;
+    let now = now_ms();
+    if next_hash != current_hash {
+        sqlx::query("UPDATE llm_calls SET model_hash = NULL WHERE model_hash = ?")
+            .bind(current_hash)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    let result = sqlx::query(
+        r#"UPDATE model_configs SET
+            model_hash = ?, sort_order = ?, display_name = ?, group_name = ?, model_type = ?, base_url = ?,
+            use_full_url = ?, api_key = ?, tooltip_data = ?, model_id = ?, reasoning_effort = ?,
+            openai_endpoint = ?, openai_extra_params_enabled = ?, openai_extra_params_json = ?,
+            custom_headers_enabled = ?, custom_headers_json = ?,
+            strip_images = ?,
+            anthropic_extra_params_enabled = ?, anthropic_extra_params_json = ?,
+            context_window_tokens = ?, max_completion_tokens = ?, anthropic_max_tokens = ?,
+            anthropic_thinking_effort = ?, thinking_budget_tokens = ?, system_prompt_enabled = ?, system_prompt = ?, system_prompt_position = ?, updated_at_ms = ?
+        WHERE model_hash = ?"#,
+    )
+    .bind(&next_hash)
+    .bind(input.sort_order)
+    .bind(&input.display_name)
+    .bind(&input.group_name)
+    .bind(input.model_type.as_str())
+    .bind(&input.base_url)
+    .bind(input.use_full_url)
+    .bind(&input.api_key)
+    .bind(&input.tooltip_data)
+    .bind(&input.model_id)
+    .bind(&input.reasoning_effort)
+    .bind(&input.openai_endpoint)
+    .bind(input.openai_extra_params_enabled)
+    .bind(serde_json::to_string(&input.openai_extra_params)?)
+    .bind(input.custom_headers_enabled)
+    .bind(serde_json::to_string(&input.custom_headers)?)
+    .bind(input.strip_images)
+    .bind(input.anthropic_extra_params_enabled)
+    .bind(serde_json::to_string(&input.anthropic_extra_params)?)
+    .bind(input.context_window_tokens.map(to_i64).transpose()?)
+    .bind(input.max_completion_tokens.map(to_i64).transpose()?)
+    .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
+    .bind(&input.anthropic_thinking_effort)
+    .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
+    .bind(input.system_prompt.enabled)
+    .bind(&input.system_prompt.text)
+    .bind(input.system_prompt.position.as_str())
+    .bind(now)
+    .bind(current_hash)
+    .execute(&mut **transaction)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err(Error::RunNotFound(format!("model {current_hash}")));
+    }
+    Ok(next_hash)
+}
+
+pub(super) async fn model_in(
+    transaction: &mut Transaction<'_, Sqlite>,
+    hash: &str,
+) -> Result<ModelConfig> {
+    let row = sqlx::query(&format!(
+        "SELECT {MODEL_COLUMNS} FROM model_configs WHERE model_hash = ?"
+    ))
+    .bind(hash)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or_else(|| Error::RunNotFound(format!("model {hash}")))?;
+    model_from_row(row)
+}
+
+pub(super) async fn insert_model(
     transaction: &mut Transaction<'_, Sqlite>,
     hash: &str,
     input: &ModelConfigInput,
@@ -306,7 +329,7 @@ async fn insert_model_with_conflict(
     Ok(result.rows_affected() == 1)
 }
 
-fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
+pub(super) fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
     Ok(ModelConfig {
         model_hash: row.try_get("model_hash")?,
         sort_order: row.try_get("sort_order")?,

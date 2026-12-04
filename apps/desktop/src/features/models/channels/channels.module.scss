@@ -1,0 +1,15 @@
+@use "../../../styles/typography" as type;
+.header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
+.identity, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.identity { flex: 1 1 auto; min-width: 0; }
+.actions button, .toggle, .drag, .order button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: type.$font-size-base; }
+.actions button:disabled, .order button:disabled { opacity: .4; cursor: default; }
+.toggle { font-weight: 600; overflow-wrap: anywhere; text-align: left; }
+.drag { cursor: grab; }
+.status, .measurement, .empty { font-size: type.$font-size-xs; color: var(--vscode-descriptionForeground); }
+.measurement, .error { flex-basis: 100%; }
+.error { font-size: type.$font-size-xs; overflow-wrap: anywhere; }
+.empty { margin: 4px 16px 12px; }
+.row { display: flex; align-items: center; gap: 4px; }
+.row > :last-child { flex: 1; min-width: 0; }
+.order { display: flex; flex-direction: column; align-items: center; }

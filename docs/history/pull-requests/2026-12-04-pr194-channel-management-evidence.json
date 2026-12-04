@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-04",
+  "upstream_pr": "https://github.com/leookun/cursor-byok/pull/194",
+  "upstream_head": "4dff94b95b7132311119cc0e1b0fe7fd0766e2b3",
+  "approach": "independent Rust/React implementation; no original patch merge",
+  "status": "review fix locally verified; final CI/merge/release pending",
+  "workspace": {
+    "passed": 996,
+    "failed": 0,
+    "ignored": 50,
+    "suites": 60,
+    "source_head": "8e3cccdf19f0d4c56d63d5c8c47491e34598b71e"
+  },
+  "focused": {
+    "model_channels": 6,
+    "external_api": 27,
+    "cursor_channels": 3,
+    "running_switch_background": 1,
+    "browser_channels_scenarios": 16,
+    "browser_model_regression_scenarios": 11
+  },
+  "clippy": "passed workspace/all-targets -D warnings",
+  "frontend_check": "passed",
+  "desktop_build": "passed debug/no-bundle with existing sqlx-macros strip=none override",
+  "boundaries": [
+    "temporary SQLite and loopback HTTP",
+    "FakeProvider for continuation, not real inference",
+    "browser uses real React and synthetic management responses",
+    "no real Cursor, provider account, packaged native application or IPv6 gateway acceptance"
+  ],
+  "logs": {
+    "baseline.log": "15f5a96a1c671f42711ccef58060f255ee96593190a491fdf4aa36cf2f5b366c",
+    "cursor-baseline.log": "72ed410f4d40251b1d365bd05880d5cbba66dd808d4393418237a455b4ec9f6d",
+    "backup-baseline.log": "20996e5d59bbd46e50785234261af9a2859555ea66eca2c5e43d66c5c072de33",
+    "workspace.log": "811b760ac9608af52889f97afc38f981ece6398d4cbc3be6aee4684b468508cf",
+    "running-channel.log": "8cee5ca797200e8326e67ed3181b95cf47beefd0656ef47218070a47c809e4c8",
+    "store-final.log": "22d438d085e84cb6117b45c78690ad325ed689e3fc59d7f63698e37af5724cac",
+    "backup.log": "71cb0fb6116ddd081d29e236ffd08cadfbb1b9fa29207b90bcd4d9ff54483151",
+    "cursor.log": "7be7b486eeaa5e1f6bd1690eb530a8a0fb848cd9cf02e46e6c74d46805ef56a2",
+    "cursor-regression.log": "d9d8a61cd40748ccd02fed4adbba0585882495805a43f7b491775dc9225f4664",
+    "clippy-final.log": "4a62490953a122d437f4e2a5b726e27887626ea733aebfc6c22095bbfc536ca0",
+    "frontend-final.log": "33064f6663f104c43bdf7f302120b2572f3c03b80016127b3237a4de3f15fcdd",
+    "browser-check.log": "a86815ed694305b166c693aaa6d8082e5cf9d2c3fa443885cee700fe904d8e3e",
+    "browser-model-regression.log": "7d2576afb48889d0d50d7c172d1db28c67cf2a4bd05b50c1a0451d60f2e0795c",
+    "backup-fields-baseline.log": "47b6c95c232fadf8ece57789fe7837aff5b343d7a091a405e42be9016661ed29",
+    "api-final.log": "ff962cba37165a7658ad21d0e532780478e48f027e57cd59648f20112eb4515e",
+    "workspace-final.log": "544bd5d4f1c53e27172e58c8b239cd759acc8626d81be2bbe847645f6a4294f0",
+    "desktop-final.log": "5fe672f7baf59a31324a3d4791f3fbe189e186629128c12ce204c32a1e53698b",
+    "review-subagent-baseline.log": "529b7a35513e1a88d5f512a3038553bbb26773fef6b1ceef5ec6eef5ceca3928",
+    "review-subagent-final.log": "8bf3f3f5fa1ffd34dc3e0475e3bbaee888d7aed85dad8a8811497bc204c726c4",
+    "review-regression.log": "5352233276cc827d70a2362b63f3699379deead7fbc95bd76dddacea1f791840",
+    "review-clippy.log": "dcf7b12aa54ea59e708be266ed103289bc1906e6bc4be0e8643bf08ac546b86e",
+    "desktop-reviewed.log": "a11c65c71252c6f1f872e5866b1af0dbacf2b0a6d9a5861fb9a4a9095efc321a"
+  },
+  "pr": "https://github.com/haohaomin/cursor-byok/pull/120",
+  "desktop_build_source_head": "8e3cccdf19f0d4c56d63d5c8c47491e34598b71e",
+  "review": {
+    "comment": "https://github.com/haohaomin/cursor-byok/pull/120#discussion_r4798097304",
+    "baseline": "hidden client-selected subagent model accepted with a published parent",
+    "fix": "validate selected_subagent_models and selected_subagent_model_details at new user turn boundary only",
+    "focused_passed": 4,
+    "regression": {
+      "suites": 5,
+      "passed": 100,
+      "failed": 0
+    },
+    "clippy": "passed workspace/all-targets -D warnings",
+    "desktop_build": "passed debug/no-bundle with sqlx-macros strip=none override"
+  },
+  "initial_pr_ci": {
+    "run_id": 47308088658,
+    "conclusion": "success",
+    "source_head": "8e3cccdf19f0d4c56d63d5c8c47491e34598b71e"
+  },
+  "initial_branch_ci": {
+    "run_id": 47308015770,
+    "conclusion": "success",
+    "source_head": "8e3cccdf19f0d4c56d63d5c8c47491e34598b71e"
+  }
+}

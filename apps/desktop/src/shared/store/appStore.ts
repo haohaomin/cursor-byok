@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -11,6 +11,7 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
 
 export type AppSnapshot = {
   models: Model[];
+  modelChannels: ModelChannelCatalog;
   aliases: Alias[];
   aliasMetrics: AliasMetrics[];
   aliasSettings: AliasSettings | null;
@@ -40,6 +41,7 @@ const savedTheme = (): ThemeId => {
 
 let snapshot: AppSnapshot = {
   models: [],
+  modelChannels: { channels: [], selection: { mode: "all" } },
   aliases: [],
   aliasMetrics: [],
   aliasSettings: null,
@@ -123,7 +125,7 @@ export const appStore = {
     const aliasRevisionAtStart = aliasRevision;
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings] = await Promise.all([
+      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
@@ -143,13 +145,14 @@ export const appStore = {
         api.aliases(),
         api.aliasMetrics(),
         api.aliasSettings(),
+        api.channels(),
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
         update({
-          models, calls, overview,
+          models, calls, overview, modelChannels,
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
           detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
           ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
@@ -269,10 +272,21 @@ export const appStore = {
     catch (cause) { update({ error: cause instanceof Error ? cause.message : String(cause) }); }
     finally { update({ cursorBusy: false }); }
   },
-  async createModels(models: ModelInput[]) {
+  async changeChannels(task: () => Promise<unknown>) {
     update({ cursorBusy: true, error: null });
     try {
-      const created = await api.createModels(models);
+      await task();
+      await appStore.refresh();
+      return true;
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      return false;
+    } finally { update({ cursorBusy: false }); }
+  },
+  async createModels(models: ModelInput[], channelId?: string) {
+    update({ cursorBusy: true, error: null });
+    try {
+      const created = await (channelId ? api.createChannelModels(channelId, models) : api.createModels(models));
       await appStore.refresh();
       return created;
     } catch (cause) {

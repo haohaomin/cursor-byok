@@ -3,6 +3,9 @@ mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+#[path = "external_api/channels.rs"]
+mod channels;
+
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
 use axum::{
@@ -376,7 +379,7 @@ async fn model_backup_import_skips_existing_models_and_is_idempotent() {
     };
     let payload = json!({
         "format": "cursor-byok-models",
-        "version": 1,
+        "version": 2, "channels": [], "selection": {"mode":"all"},
         "models": [model_input(), new_model]
     });
 
@@ -429,7 +432,7 @@ async fn model_backup_import_rejects_unknown_format_and_empty_backups() {
         "POST",
         "/__byok-api__/api/models/backup/import",
         None,
-        json!({"format": "other", "version": 1, "models": [model_input()]}),
+        json!({"format": "other", "version": 2, "channels": [], "selection": {"mode":"all"}, "models": [model_input()]}),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -440,7 +443,7 @@ async fn model_backup_import_rejects_unknown_format_and_empty_backups() {
         "POST",
         "/__byok-api__/api/models/backup/import",
         None,
-        json!({"format": "cursor-byok-models", "version": 1, "models": []}),
+        json!({"format": "cursor-byok-models", "version": 2, "channels": [], "selection": {"mode":"all"}, "models": []}),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -464,7 +467,7 @@ async fn model_backup_import_appends_models_in_backup_order() {
         "POST",
         "/__byok-api__/api/models/backup/import",
         None,
-        json!({"format": "cursor-byok-models", "version": 1, "models": [first, second]}),
+        json!({"format": "cursor-byok-models", "version": 2, "channels": [], "selection": {"mode":"all"}, "models": [first, second]}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -489,7 +492,7 @@ async fn model_backup_import_accepts_payloads_larger_than_the_default_json_limit
     imported.model_id = "large-backup".into();
     let payload = json!({
         "format": "cursor-byok-models",
-        "version": 1,
+        "version": 2, "channels": [], "selection": {"mode":"all"},
         "models": [imported],
         "padding": "x".repeat(2 * 1024 * 1024),
     });

@@ -1582,3 +1582,71 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ActiveRunQueueSign
         }
     }
 }
+
+#[tokio::test]
+async fn changing_channel_while_running_preserves_run_and_background_followup() {
+    use cursor_server::model::{ModelChannelInput, ModelChannelSelection};
+    let (_directory, store) = fixtures::temp_store().await;
+    let input: ModelChannelInput = serde_json::from_value(serde_json::json!({"name":"Active", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"})).unwrap();
+    let model = store
+        .create_model(&input.model_input("isolated"))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    let ready = provider.push_gated(stop_response("running", "STARTED"));
+    provider.push(stop_response("completion", "COMPLETED"));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let mut initial = shell_completion_run(Default::default());
+    if let Some(pb::agent_client_message::Message::RunRequest(request)) = initial.message.as_mut() {
+        request.requested_model.as_mut().unwrap().model_id = model.model_hash.clone();
+        request.action = Some(pb::ConversationAction {
+            action: Some(pb::conversation_action::Action::UserMessageAction(
+                pb::UserMessageAction {
+                    user_message: Some(pb::UserMessage {
+                        text: "Run once, then process the completion.".into(),
+                        message_id: "channel-initial".into(),
+                        mode: pb::AgentMode::Agent as i32,
+                        ..Default::default()
+                    }),
+                    request_context: Some(Default::default()),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        });
+    }
+    let handle = registry.get_or_create("channel-initial").await.unwrap();
+    let pending = tokio::spawn(async move { drive_completion(&handle, initial).await });
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while provider.requests().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    assert!(store.cursor_models().await.unwrap().is_empty());
+    ready.notify_one();
+    let (state, _) = pending.await.unwrap();
+    let mut completion = shell_completion_run(state);
+    if let Some(pb::agent_client_message::Message::RunRequest(request)) =
+        completion.message.as_mut()
+    {
+        request.requested_model.as_mut().unwrap().model_id = model.model_hash.clone();
+    }
+    let handle = registry.get_or_create("channel-completion").await.unwrap();
+    drive_completion(&handle, completion).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].model.model_id, model.model_hash);
+    assert_eq!(requests[1].model.model_id, model.model_hash);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+    registry.shutdown().await;
+}

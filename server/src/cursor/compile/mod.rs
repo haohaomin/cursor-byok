@@ -27,3 +27,6 @@ mod agent_store_tests;
 
 #[cfg(test)]
 mod workspace_context_tests;
+
+#[cfg(test)]
+mod channel_tests;

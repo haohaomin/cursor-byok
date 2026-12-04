@@ -269,7 +269,8 @@ pub async fn available_models(
     Extension(proxy): Extension<CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
-    let models = registry.store().models().await?;
+    let catalog = registry.store().cursor_model_catalog().await?;
+    let models = &catalog.published;
     let plugin_models = match registry.plugins() {
         Some(plugins) => plugins.configured_models().await,
         None => Vec::new(),
@@ -281,8 +282,11 @@ pub async fn available_models(
     );
     let mut available_models = models.iter().map(available_model).collect::<Vec<_>>();
     available_models.extend(plugin_models.iter().map(available_plugin_model));
-    let aliases =
-        crate::alias::catalog::catalog(&registry.store().aliases().await?, &models, &plugin_models);
+    let aliases = crate::alias::catalog::catalog(
+        &registry.store().aliases().await?,
+        &catalog.all,
+        &plugin_models,
+    );
     available_models.extend(aliases.iter().map(available_alias));
     let local = AvailableModelsAddition {
         model_names: models
@@ -308,7 +312,8 @@ pub async fn usable_models(
     Extension(proxy): Extension<CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
-    let models = registry.store().models().await?;
+    let catalog = registry.store().cursor_model_catalog().await?;
+    let models = &catalog.published;
     let plugin_models = match registry.plugins() {
         Some(plugins) => plugins.configured_models().await,
         None => Vec::new(),
@@ -326,7 +331,7 @@ pub async fn usable_models(
             .chain(
                 crate::alias::catalog::catalog(
                     &registry.store().aliases().await?,
-                    &models,
+                    &catalog.all,
                     &plugin_models,
                 )
                 .iter()
@@ -347,7 +352,7 @@ pub async fn usable_models(
 pub async fn default_model_for_cli(
     State(registry): State<TransportRegistry>,
 ) -> Result<Response<Body>> {
-    let models = registry.store().models().await?;
+    let models = registry.store().cursor_models().await?;
     let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
         agent::GetDefaultModelForCliResponse {
@@ -358,7 +363,7 @@ pub async fn default_model_for_cli(
 }
 
 pub async fn default_model(State(registry): State<TransportRegistry>) -> Result<Response<Body>> {
-    let models = registry.store().models().await?;
+    let models = registry.store().cursor_models().await?;
     let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
         default_model_response(&models, &plugin_models).encode_to_vec(),
@@ -368,7 +373,7 @@ pub async fn default_model(State(registry): State<TransportRegistry>) -> Result<
 pub async fn default_model_nudge(
     State(registry): State<TransportRegistry>,
 ) -> Result<Response<Body>> {
-    let models = registry.store().models().await?;
+    let models = registry.store().cursor_models().await?;
     let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
         default_model_nudge_response(&models, &plugin_models).encode_to_vec(),
@@ -383,7 +388,7 @@ async fn configured_plugin_models(registry: &TransportRegistry) -> Vec<PluginMod
 }
 
 pub(super) async fn configured_default_model_id(registry: &TransportRegistry) -> Result<String> {
-    let models = registry.store().models().await?;
+    let models = registry.store().cursor_models().await?;
     let plugins = configured_plugin_models(registry).await;
     let id = default_model_id(&models, &plugins);
     if id.is_empty() {
@@ -1054,3 +1059,7 @@ mod tests {
         assert_eq!(available.context_token_limit_for_max_mode, None);
     }
 }
+
+#[cfg(test)]
+#[path = "model_catalog/channel_tests.rs"]
+mod channel_tests;

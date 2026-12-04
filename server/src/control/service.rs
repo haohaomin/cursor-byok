@@ -1,5 +1,7 @@
 //! Implements control API routing and shared state.
 mod aliases;
+mod channels;
+pub use channels::ChannelDiscovery;
 mod discovery;
 
 use std::{
@@ -649,8 +651,12 @@ impl ControlService {
         })
     }
 
-    pub async fn import_model_backup(&self, models: &[ModelConfigInput]) -> Result<usize> {
-        self.store.create_models_if_missing(models).await
+    pub async fn import_model_backup(&self, backup: &crate::model::ModelBackup) -> Result<usize> {
+        self.store.import_model_backup(backup).await
+    }
+
+    pub async fn export_model_backup(&self) -> Result<crate::model::ModelBackup> {
+        self.store.export_model_backup().await
     }
 
     pub async fn preview_v0049_models(&self) -> Result<LegacyModelImportPreview> {

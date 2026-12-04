@@ -52,3 +52,7 @@ playwright-cli --session model-groups close
 ## Cursor 模式提示词
 
 同一 Vite 开发服务器运行 `cursor-prompts.html#/settings`，执行 `cursor-prompts.check.js`。覆盖默认关闭、七模式和公共前缀编辑、UTF-8 字节限制、跨文档校验、关闭保留、显式空覆盖、恢复默认、取消、保存/读取失败重试、下拉 Esc 焦点、缓存页面返回和中英文小窗口。11 组流程使用真实 React 页面及合成管理响应，不调用真实模型或修改正式配置。截图输出到 `output/playwright/issue251-prompts-{zh,en}.png`。
+
+## 渠道管理
+
+同一 Vite 开发服务器运行 `channels.html#/harness/cursor`，执行 `channels.check.js`。真实 React 页面与合成管理 HTTP 覆盖空渠道、保存失败重试、稳定 ID 选择、渠道拖动/键盘排序、目录测速无推理/无写入、测速失败重试、编辑后迟到结果丢弃、勾选添加、连接字段归属、批量推理强度、改名、版本 2 备份导出、成员移动、删除当前渠道及中英文 820×558 布局，共 16 组流程。`model-system-prompt.check.js` 同时用于既有模型编辑回归。真实供应商、Cursor 和原生桌面未连接；导入事务及模型身份变更由 Rust SQLite/HTTP 测试覆盖。截图位于 `output/playwright/pr194-channels-{zh,en}.png`。

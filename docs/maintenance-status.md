@@ -1,5 +1,7 @@
 # 维护状态与上游问题处理
 
+渠道管理续修已完成本地实现：独立渠道与空渠道、发布选择、成员/排序/推理设置、目录测速和版本 2 备份，待最终 CI、合入和发布；真实 Cursor/供应商待验。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
+
 更新：2026-12-04；最新 v1.2.56 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。

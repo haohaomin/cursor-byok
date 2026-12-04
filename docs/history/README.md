@@ -5,6 +5,7 @@
 - [2026-12-04 · PR #193：WebSocket/MCP 组合补丁的采用边界](pull-requests/2026-12-04-pr193-network-audit.md)
 - [2026-12-04 · v1.2.56：模型发现边界](releases.md#v1256)
 - [2026-12-04 · v1.2.55：插件辅助请求日志隔离](releases.md#v1255)
+- [2026-12-04 · PR #194：独立渠道管理、发布选择和备份](pull-requests/2026-12-04-pr194-channel-management.md)
 - [2026-12-04 · PR #194：模型发现边界与剩余渠道需求](pull-requests/2026-12-04-pr194-discovery-bounds.md)
 - [2026-12-04 · PR #492：辅助请求日志隔离](pull-requests/2026-12-04-pr492-auxiliary-recording.md)
 - [2026-12-04 · PR #196 / Issue #36：当前 Ctrl+K 入口与旧补丁边界](pull-requests/2026-12-04-pr196-current-cmdk.md)

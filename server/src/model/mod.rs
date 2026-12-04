@@ -1,6 +1,8 @@
 //! Exposes provider-independent domain data types.
 
+mod backup;
 mod call_state;
+mod channel;
 mod checkpoint;
 mod configuration;
 mod context_usage;
@@ -16,8 +18,10 @@ mod token_count;
 mod tool;
 mod tool_result_replay;
 
+pub use backup::*;
 pub use call_state::ModelCallState;
 pub(crate) use call_state::ResourceBinding;
+pub use channel::*;
 pub use checkpoint::*;
 pub use configuration::*;
 pub(crate) use context_usage::*;

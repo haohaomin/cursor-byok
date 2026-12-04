@@ -1,0 +1,104 @@
+//! Channel configuration on the existing desktop HTTP API.
+use super::{models::SaveModels, service::ChannelDiscovery, ControlService};
+use crate::{
+    model::{
+        ModelChannel, ModelChannelCatalog, ModelChannelInput, ModelChannelSelection, ModelConfig,
+    },
+    Result,
+};
+use axum::{
+    extract::{Path, State},
+    http::StatusCode,
+    Json,
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+pub struct Order {
+    pub ids: Vec<String>,
+}
+#[derive(Deserialize)]
+pub struct Move {
+    pub channel_id: Option<String>,
+    pub model_hashes: Vec<String>,
+}
+#[derive(Deserialize)]
+pub struct Reasoning {
+    pub effort: Option<String>,
+}
+
+pub async fn list(State(service): State<ControlService>) -> Result<Json<ModelChannelCatalog>> {
+    Ok(Json(service.channels().await?))
+}
+pub async fn create(
+    State(service): State<ControlService>,
+    Json(input): Json<ModelChannelInput>,
+) -> Result<(StatusCode, Json<ModelChannel>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(service.create_channel(&input).await?),
+    ))
+}
+pub async fn update(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+    Json(input): Json<ModelChannelInput>,
+) -> Result<Json<ModelChannel>> {
+    Ok(Json(service.update_channel(&id, &input).await?))
+}
+pub async fn remove(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+) -> Result<StatusCode> {
+    service.delete_channel(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+pub async fn reorder(
+    State(service): State<ControlService>,
+    Json(input): Json<Order>,
+) -> Result<Json<ModelChannelCatalog>> {
+    Ok(Json(service.reorder_channels(&input.ids).await?))
+}
+pub async fn select(
+    State(service): State<ControlService>,
+    Json(input): Json<ModelChannelSelection>,
+) -> Result<Json<ModelChannelCatalog>> {
+    Ok(Json(service.select_channel(&input).await?))
+}
+pub async fn create_models(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+    Json(input): Json<SaveModels>,
+) -> Result<(StatusCode, Json<Vec<ModelConfig>>)> {
+    Ok((
+        StatusCode::CREATED,
+        Json(service.create_channel_models(&id, &input.models).await?),
+    ))
+}
+pub async fn move_models(
+    State(service): State<ControlService>,
+    Json(input): Json<Move>,
+) -> Result<Json<Vec<ModelConfig>>> {
+    Ok(Json(
+        service
+            .move_channel_models(input.channel_id.as_deref(), &input.model_hashes)
+            .await?,
+    ))
+}
+pub async fn reasoning(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+    Json(input): Json<Reasoning>,
+) -> Result<Json<ModelChannel>> {
+    Ok(Json(
+        service
+            .channel_reasoning(&id, input.effort.as_deref())
+            .await?,
+    ))
+}
+pub async fn discover(
+    State(service): State<ControlService>,
+    Path(id): Path<String>,
+) -> Result<Json<ChannelDiscovery>> {
+    Ok(Json(service.discover_channel(&id).await?))
+}
