@@ -1,8 +1,8 @@
 # 维护状态与上游问题处理
 
-渠道管理续修已完成本地实现：独立渠道与空渠道、发布选择、成员/排序/推理设置、目录测速和版本 2 备份，待最终 CI、合入和发布；真实 Cursor/供应商待验。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
+v1.2.57 已交付独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份。PR #120、最终跨平台 CI、发布资产与签名核验完成；真实 Cursor/供应商仍待验收。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
 
-更新：2026-12-04；最新 v1.2.56 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.57 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -10,7 +10,7 @@
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
 
-v1.2.56 修复模型发现的循环分页、超大响应和重定向问题，保留本机/局域网、自定义头及路径前缀。PR #119 已合入，982 项工作区、最终跨平台 CI、四平台发布与全部资产核验通过。完整渠道管理仍在开发，真实供应商和 Cursor UI 未验收。[使用说明](model-discovery.md) · [发布记录](history/releases.md#v1256)。
+v1.2.56 修复模型发现的循环分页、超大响应和重定向问题，保留本机/局域网、自定义头及路径前缀。PR #119 已合入，982 项工作区、最终跨平台 CI、四平台发布与全部资产核验通过。完整渠道管理已随 v1.2.57 交付，真实供应商和 Cursor UI 未验收。[使用说明](model-discovery.md) · [发布记录](history/releases.md#v1256)。
 
 v1.2.55 修复插件认证、额度等普通辅助请求抢占模型日志的问题，保留后续模型流记录和请求头省略规则。PR #118 已合入，最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过。未接入 Claude 订阅 OAuth 插件；真实账号、原生 UI 和安装包交互未验收。[实现记录](history/pull-requests/2026-12-04-pr492-auxiliary-recording.md) · [发布记录](history/releases.md#v1255)。
 

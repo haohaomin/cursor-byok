@@ -3,7 +3,7 @@
   "upstream_pr": "https://github.com/leookun/cursor-byok/pull/194",
   "upstream_head": "4dff94b95b7132311119cc0e1b0fe7fd0766e2b3",
   "approach": "independent Rust/React implementation; no original patch merge",
-  "status": "review fix locally verified; final CI/merge/release pending",
+  "status": "merged and released; artifacts verified; real Cursor/provider acceptance pending",
   "workspace": {
     "passed": 996,
     "failed": 0,
@@ -65,7 +65,9 @@
       "failed": 0
     },
     "clippy": "passed workspace/all-targets -D warnings",
-    "desktop_build": "passed debug/no-bundle with sqlx-macros strip=none override"
+    "desktop_build": "passed debug/no-bundle with sqlx-macros strip=none override",
+    "resolved": true,
+    "source_head": "58a3fb8f32fd2910d489590824a05b2390bf9efa"
   },
   "initial_pr_ci": {
     "run_id": 47308088658,
@@ -76,5 +78,32 @@
     "run_id": 47308015770,
     "conclusion": "success",
     "source_head": "8e3cccdf19f0d4c56d63d5c8c47491e34598b71e"
+  },
+  "final_head": "58a3fb8f32fd2910d489590824a05b2390bf9efa",
+  "merge_commit": "aba9c4ff7dd745006c3b0fe15eca9fa30c8ba905",
+  "final_pr_linux": {
+    "run": 47310776340,
+    "source_head": "58a3fb8f32fd2910d489590824a05b2390bf9efa",
+    "step": "Run tests",
+    "suites": 57,
+    "passed": 995,
+    "failed": 0,
+    "ignored": 50
+  },
+  "ci": {
+    "branch": 47310766122,
+    "pr": 47310776340,
+    "main": 47313192887,
+    "main_attempt": 2,
+    "all_success": true
+  },
+  "release": {
+    "tag": "v1.2.57",
+    "run": 47316791963,
+    "commit": "53925a90c06b3e1b4dcc315bcdc4d82e849d6080",
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "installed": false
   }
 }

@@ -1145,3 +1145,16 @@
 - 正常发布，核验时为 Latest；20 项资产哈希、7 份更新签名和三个清单全部下载核验通过，中文发布说明已回读。未运行或安装下载包，真实供应商和 Cursor UI 未验收。
 
 [实现记录](pull-requests/2026-12-04-pr194-discovery-bounds.md) · [发布证据](releases/2026-12-04-v1.2.56-evidence.json)。
+
+<a id="v1257"></a>
+
+## v1.2.57：独立模型渠道与发布选择
+
+日期：2026-12-04。
+
+- [PR #120](https://github.com/haohaomin/cursor-byok/pull/120)补齐独立渠道、空渠道、成员管理与排序、批量推理、目录测速和版本 2 备份；补修缺字段备份意外切为全部模型及缓存子代理选择绕过发布范围校验。
+- 初版本地 996 项工作区、审查补修后四项专项与 100 项关联回归通过；前端/桌面构建、中英文渠道 16 组和模型编辑 11 组浏览器回归通过。最终分支/PR CI、Linux 995 项工作区及主线 CI 全部通过。主线 macOS 首次因 GitHub ARM 容量排队失败，原代码仅重跑该 job 后通过。
+- 合并 `aba9c4ff7dd745006c3b0fe15eca9fa30c8ba905`；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47313192887)、[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47316791963)成功。版本提交 `53925a90c06b3e1b4dcc315bcdc4d82e849d6080` 只更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产、7 份更新签名和三个更新清单下载核验通过，中文说明已回读。版本 1 备份停止支持，已存数据库模型升级保留。未运行或安装下载包，真实 Cursor/供应商及原生交互未验收。
+
+[使用说明](../model-channels.md) · [实现记录](pull-requests/2026-12-04-pr194-channel-management.md) · [发布证据](releases/2026-12-04-v1.2.57-evidence.json)。

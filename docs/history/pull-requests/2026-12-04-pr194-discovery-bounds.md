@@ -62,3 +62,5 @@ server/tests/external_api.rs        # 从真实管理 API 验证重定向被阻�
 ## 交付
 
 本 fork [PR #119](https://github.com/haohaomin/cursor-byok/pull/119) 已合入，最终 head `b3975c4d018b4e07faa9cc6732ed65ba7c90b141`，合并 `080292b9be82aad8bdbf3ea40a7667ad22ec809a`，两者文件树一致。最终分支 CI `47288800764`、PR CI `47288811378` 均通过，Codex 自动审查完成且无发现；Sourcery 因额度跳过。主线 CI `47290942533`、四平台自动发布 `47292828527` 均成功；v1.2.56 已公开发布并核验 20 项资产、7 份签名和三个更新清单。发布提交 `b1d3d1fd2be4a4fa2fd044b5ec9fee071cdcfc35` 只增加五个版本文件，未运行或安装发布包。
+
+后续渠道需求已由 PR #120 / v1.2.57 独立实现并发布核验，见[渠道管理续修](2026-12-04-pr194-channel-management.md)。本记录保留 v1.2.56 当时仅交付发现边界的范围。

@@ -2,7 +2,7 @@
 
 2026-12-04。来源 [上游 PR #194](https://github.com/leookun/cursor-byok/pull/194)，评估 head `4dff94b95b7132311119cc0e1b0fe7fd0766e2b3`。旧 Go/Vue 补丁不直接采用；本次在 Rust/React 架构实现剩余渠道需求，模型发现边界已由 PR #119 / v1.2.56 单独交付。
 
-当前状态：[本 fork PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 已提交，审查补修的本地专项及关联回归通过，待最终跨平台 CI、合入和发布。真实 Cursor、供应商账号及原生安装包交互未验收。
+当前状态：[本 fork PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 已合入，最终分支/PR/主线 CI 全部通过；v1.2.57 四平台发布及全部资产、签名和更新清单核验完成。真实 Cursor、供应商账号及原生安装包交互未验收。
 
 ## 行为
 
@@ -82,4 +82,13 @@ React 表单 → 同源管理 API → 规范化 → SQLite 单次事务 → 刷�
 
 PR #120 的审查发现仅校验父模型和有效显式覆盖，没有检查 `selected_subagent_models`。新增失败基线证明：父模型已发布、第二个子代理模型隐藏时，请求仍被接受。当前上下文还会合并 `selected_subagent_model_details`，因此两类字段都需要校验。
 
-补修在同一新用户轮次边界校验全部已选模型 ID；不改写上下文或历史，也不把此校验加到后台完成、恢复、压缩或子代理续跑。四项专项、100 项关联回归、workspace/all-targets Clippy、格式及补修后的桌面构建通过；初版分支/PR CI 成功，最终提交 CI 待验证，结果见结构化证据；未把旧 head 的通过记录当作补修后的完整 CI。
+补修在同一新用户轮次边界校验全部已选模型 ID；不改写上下文或历史，也不把此校验加到后台完成、恢复、压缩或子代理续跑。四项专项、100 项关联回归、workspace/all-targets Clippy、格式及补修后的桌面构建通过；初版分支/PR CI 成功，最终提交和主线 CI 全部通过，结果见结构化证据；未把旧 head 的通过记录当作补修后的完整 CI。
+
+## 交付核验
+
+- 最终 head `58a3fb8f32fd2910d489590824a05b2390bf9efa`；分支 CI 47310766122、PR CI 47310776340 均通过，Linux 工作区为 57 suite / 995 passed / 0 failed / 50 ignored，平台范围与本地 macOS 记录分别保存。审查线程已按补修结果解决。
+- PR #120 合并 `aba9c4ff7dd745006c3b0fe15eca9fa30c8ba905`；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47313192887) 第二次尝试成功。第一次仅 macOS 因 GitHub ARM 运行器容量不足、始终未分配机器而取消；只重跑该 job，没有改代码。
+- [四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47316791963)成功；v1.2.57 提交 `53925a90c06b3e1b4dcc315bcdc4d82e849d6080` 位于 main，只比已测试的合并提交多五个版本文件。
+- 正常 Release，核验时为 Latest；20 项资产 SHA-256、7 份 Minisign 签名、latest.json / portable-latest.json / update.json 全部实际下载核验。中文发布说明已回读，没有运行或安装下载包。
+
+[发布证据](../releases/2026-12-04-v1.2.57-evidence.json)。

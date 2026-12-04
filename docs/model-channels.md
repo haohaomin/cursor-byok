@@ -22,4 +22,4 @@
 
 “更多 → 导出配置”生成版本 2 备份，包含 API Key、模型、渠道、成员顺序和发布选择，请妥善保管。导入是原子增量操作：保留已有配置，新项按备份顺序追加，恢复备份里的发布选择；相同配置可重复导入，身份冲突则整批拒绝，不覆盖已有内容。版本 1 备份已停止支持；现有数据库中的模型会随 schema 升级保留，此变化不删除已保存配置。插件账号和模型组配置不包含在这份备份中。
 
-本功能本地测试通过，最终 CI、合入及发布状态见[实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。真实 Cursor、供应商及原生桌面交互仍待验收。
+本功能已由 [PR #120](https://github.com/haohaomin/cursor-byok/pull/120) 合入，随 [v1.2.57](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.57) 发布并核验安装包、签名及更新清单；[实现与验证记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。真实 Cursor、供应商及原生桌面交互仍待验收。
