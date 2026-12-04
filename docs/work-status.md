@@ -2,6 +2,8 @@
 
 更新：2026-12-04；最新公开并完整核验版本为 v1.2.50（20 项资产、7 份签名、3 个更新清单），#97–#100、#103–#113 已交付。#113 模式提示词编辑的最终分支/PR/主线 CI 和四平台发布全部通过；真实供应商及原生 Cursor 验收仍待完成。历史测试与环境状态保留原日期。逐项见 [Issue 清单](issues.md)、[PR 清单](pull-requests.md)和 [历史资料](history/README.md)。
 
+**2026-12-04 Issue #104：**已复现并修复多根目录上下文只取首个目录的问题，完整目录列表和客户端 cwd 进入追加式上下文；948 项工作区、53 项编译、99 项关联回归、Clippy 与格式通过。CI 和发布待完成；原生 Set up workspace UI、真实模型与远程访问仍待验收。[记录](history/issues/2026-12-04-issue104-workspace.md)。
+
 **2026-12-04 Issue #123：**Windows Cursor 3.31.15 原生日志服务十项隔离检查通过，原截图的启动失败未复现；另复现并本地修复恢复/自动压缩时调试地址、日志路径和会话 ID 丢失。三项基线失败及本地 head 去重缺口已修复，943 项工作区、Clippy、格式及十项最终 context 检查通过；[PR #114](https://github.com/haohaomin/cursor-byok/pull/114) 审查已补齐显式清空语义，54 项定向及 Clippy 通过，最终全量与 CI 复测中；真实 Debug 对话和远程工作区未验收。[记录](history/issues/2026-12-04-issue123-debug.md)。
 
 **2026-12-04 Issue #251 续修：**模式提示词编辑已由 [PR #113](https://github.com/haohaomin/cursor-byok/pull/113) 合入并随 v1.2.50 发布核验：默认关闭、公共前缀、七模式完整覆盖、恢复默认、UTF-8 校验及按 Run 快照。936 项工作区、67 项定向回归、11 组浏览器流程、Clippy、前端与桌面构建通过；最终 CI 和四平台发布通过，20 项资产、7 份签名和三个更新清单核验完成。真实 Cursor/供应商仍待验收。[记录](history/issues/2026-12-04-issue251-prompt-editor.md)。
