@@ -446,6 +446,8 @@ mod tests {
 
     fn pending_fetch() -> PendingInteraction {
         PendingInteraction {
+            work: None,
+            context: Default::default(),
             call: ToolCall {
                 index: 0,
                 call_id: "fetch-call".into(),

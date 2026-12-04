@@ -1,4 +1,5 @@
 //! Includes generated Cursor protobuf types.
+mod image_rpc;
 pub mod agent {
     #[allow(clippy::large_enum_variant)]
     pub mod v1 {
@@ -8,6 +9,7 @@ pub mod agent {
 
 pub mod aiserver {
     pub mod v1 {
+        pub use super::super::image_rpc::*;
         /// Wire subset of NameTabRequest: credentials and attached source data
         /// are intentionally ignored by the local title generator.
         #[derive(Clone, PartialEq, ::prost::Message)]

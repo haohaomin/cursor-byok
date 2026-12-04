@@ -50,6 +50,7 @@ pub struct CursorRunContext {
 }
 
 pub(crate) struct PrepareDependencies<'a> {
+    pub supports_image_generation: bool,
     pub compiler: &'a PromptCompiler,
     pub store: &'a Store,
     pub checkpoint: &'a CheckpointBuilder,
@@ -82,6 +83,7 @@ pub(crate) async fn prepare(
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
     let PrepareDependencies {
+        supports_image_generation,
         compiler,
         store,
         checkpoint,
@@ -196,6 +198,7 @@ pub(crate) async fn prepare(
     if let Some(configured_model) = store.model(&model.model_id).await? {
         configured_model.configure(&mut model);
     }
+    model.supports_image_generation = supports_image_generation;
     let dynamic = context::dynamic_mcp(request, &request_context)?;
     let subagent_model_overrides = model::overrides(request)?;
     let subagents_disabled = subagent_model_overrides
@@ -469,6 +472,12 @@ pub(crate) async fn prepare(
         &subagent_model_overrides,
     );
     exec.project_root = project_root;
+    if supports_image_generation {
+        exec.image_directory = super::super::tools::image_generation::workspace(
+            request_context.env.as_ref(),
+            mode_number,
+        );
+    }
     exec.auto_review = super::super::tools::auto_review::AutoReviewContext::from_request(
         &request_context,
         &model.model_id,
@@ -823,6 +832,7 @@ fn exec_context(
     ExecContext {
         auto_review: None,
         plan: None,
+        image_directory: None,
         project_root: false,
         conversation_id: conversation_id.to_string(),
         agent_session_id: request.agent_session_id.clone(),

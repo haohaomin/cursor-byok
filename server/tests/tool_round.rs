@@ -47,6 +47,7 @@ fn exec_context() -> ExecContext {
     ExecContext {
         auto_review: None,
         plan: None,
+        image_directory: None,
         project_root: false,
         conversation_id: "conversation".into(),
         root_conversation_id: "conversation".into(),

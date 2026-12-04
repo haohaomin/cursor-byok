@@ -11,6 +11,7 @@ pub(crate) mod await_task;
 pub mod codec;
 pub(crate) mod compat;
 pub(crate) mod edit;
+pub(crate) mod image_generation;
 pub(crate) mod registry;
 pub mod runtime;
 mod schedule;
@@ -42,6 +43,7 @@ pub struct ToolDispatcher {
     store: Option<Store>,
     edit_schedule: Arc<Mutex<EditSchedule>>,
     reviewer: Option<auto_review::AutoReviewer>,
+    images: Option<image_generation::ImageExecutor>,
 }
 
 pub struct DispatchedTool {
@@ -73,6 +75,7 @@ impl ToolDispatcher {
             store: None,
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
             reviewer: None,
+            images: None,
         }
     }
 
@@ -90,12 +93,26 @@ impl ToolDispatcher {
             store: Some(store),
             edit_schedule: Arc::new(Mutex::new(EditSchedule::default())),
             reviewer: None,
+            images: None,
         }
     }
 
     pub(crate) fn with_auto_review(mut self, provider: Arc<dyn crate::provider::Provider>) -> Self {
         self.reviewer = Some(auto_review::AutoReviewer::new(provider));
         self
+    }
+
+    pub(crate) fn with_image_generation(
+        mut self,
+        service: Option<crate::cursor::services::image_generation::OfficialImages>,
+        blobs: crate::cursor::services::blob_sync::BlobSynchronizer,
+    ) -> Self {
+        self.images = service.map(|service| image_generation::ImageExecutor { service, blobs });
+        self
+    }
+
+    pub(crate) fn supports_image_generation(&self) -> bool {
+        self.images.is_some()
     }
 
     pub async fn start_batch(
@@ -312,6 +329,32 @@ impl ToolDispatcher {
                 return Ok(ClientToolEvent::Pending);
             }
         };
+        if let (
+            Some(executor),
+            Some(pb::interaction_response::Result::GenerateImageRequestResponse(
+                pb::GenerateImageRequestResponse {
+                    result: Some(pb::generate_image_request_response::Result::Approved(approved)),
+                },
+            )),
+        ) = (&self.images, response.result.as_ref())
+        {
+            if pending.call.name.eq_ignore_ascii_case("GenerateImage") {
+                executor
+                    .start(
+                        &self.runtime,
+                        &self.results,
+                        pending,
+                        approved.description.clone(),
+                    )
+                    .await;
+                return Ok(ClientToolEvent::Pending);
+            }
+        }
+        if let Some(work) = &pending.work {
+            self.runtime
+                .release_worker(&pending.call.call_id, work)
+                .await;
+        }
         let call = pending.call.clone();
         let continuation = match tool_call_dispatch::resume_interaction(
             &self.results,

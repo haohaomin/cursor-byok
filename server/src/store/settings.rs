@@ -4,7 +4,9 @@ pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
 mod cursor_prompts;
+mod image_generation;
 pub use compaction::*;
+pub use image_generation::ImageGenerationSettings;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};

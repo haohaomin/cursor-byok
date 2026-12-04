@@ -60,6 +60,7 @@ pub(crate) enum ExecStage {
 pub struct ExecContext {
     pub auto_review: Option<super::auto_review::AutoReviewContext>,
     pub plan: Option<PlanEdits>,
+    pub image_directory: Option<String>,
     pub project_root: bool,
     pub conversation_id: String,
     pub root_conversation_id: String,
@@ -140,6 +141,8 @@ impl ExecContext {
 
 pub(crate) struct PendingInteraction {
     pub call: ToolCall,
+    pub context: ExecContext,
+    pub work: Option<Arc<AtomicBool>>,
     pub conversation_id: String,
     pub started_at_ms: u64,
 }
@@ -451,10 +454,20 @@ impl CursorToolRuntime {
 
     pub async fn reserve_interaction(&self, call: &ToolCall, context: &ExecContext) -> Result<u32> {
         let id = self.next_id()?;
+        // Establish image cancellation ownership before publishing the approval.
+        // An interrupt between taking the reply and starting the worker must not
+        // be able to create fresh cloud work after cancellation.
+        let work = if call.name.eq_ignore_ascii_case("GenerateImage") {
+            Some(self.register_worker(&call.call_id).await)
+        } else {
+            None
+        };
         self.interactions.lock().await.insert(
             id,
             PendingInteraction {
+                work,
                 call: call.clone(),
+                context: context.clone(),
                 conversation_id: context.conversation_id.clone(),
                 started_at_ms: now_ms(),
             },

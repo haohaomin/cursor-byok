@@ -16,6 +16,19 @@ use crate::store::{
 
 use super::{ControlService, ObservabilitySettings};
 
+pub async fn get_image_generation(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::ImageGenerationSettings>> {
+    Ok(Json(service.image_generation_settings().await?))
+}
+
+pub async fn update_image_generation(
+    State(service): State<ControlService>,
+    Json(settings): Json<crate::store::ImageGenerationSettings>,
+) -> Result<Json<crate::store::ImageGenerationSettings>> {
+    Ok(Json(service.set_image_generation_settings(settings).await?))
+}
+
 pub async fn get(State(service): State<ControlService>) -> Result<Json<ObservabilitySettings>> {
     Ok(Json(service.observability().await?))
 }

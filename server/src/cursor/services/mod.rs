@@ -8,6 +8,7 @@ pub mod compatibility;
 pub mod context_sync;
 pub mod conversation_title;
 pub(crate) mod entitlement;
+pub mod image_generation;
 pub mod knowledge;
 pub mod model_catalog;
 pub mod observability;

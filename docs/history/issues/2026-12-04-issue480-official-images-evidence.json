@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-04",
+  "source_base": "8b8775810b78d49f13fe2299c1f6363fdd1c4e03",
+  "feature_branch": "codex/official-image-executor",
+  "status": "local_validation_passed",
+  "focused": {
+    "passed": 24,
+    "failed": 0
+  },
+  "workspace": {
+    "suites": 59,
+    "passed": 968,
+    "failed": 0,
+    "ignored": 50
+  },
+  "clippy": "passed_workspace_all_targets_deny_warnings",
+  "fmt": "passed",
+  "frontend_check": "passed",
+  "desktop_build": "passed_debug_no_bundle",
+  "browser_demo": {
+    "local_only": true,
+    "languages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "viewports": [
+      [
+        1280,
+        720
+      ],
+      [
+        820,
+        558
+      ]
+    ],
+    "default_off": true,
+    "enable_disable_save": "passed",
+    "console_errors": 0
+  },
+  "log_sha256": {
+    "official-image-focused.log": "bef16134a2c5e48c1a9953b0ae03d08d98741564dc57e1f7523145e767d913d8",
+    "official-image-workspace-final.log": "946d42615891dda93273fe6ea736bbdb5226d876b8306f4c9ad4f1cc848d0933",
+    "official-image-clippy.log": "ddfe5cddd9479d7419f9635b0a6cd69a2fb564e29f94245037b29c484ca77610",
+    "official-image-desktop-build.log": "483fbf18f1d8cb3004aa34b3b903ac465f1c011f8c20ee52ba6772a765146a76",
+    "official-image-fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "frontend-check.log": "0885beba3b809d724f1d6793d03139e6f9bed41eb9212ab0774e5d6b2a31561a"
+  },
+  "not_verified": [
+    "real_Cursor_account_and_cloud",
+    "real_Cursor_file_permissions_and_writes",
+    "real_native_image_card",
+    "batch_download_and_gallery"
+  ],
+  "paid_model_calls": false,
+  "formal_Cursor_modified": false,
+  "PR": null,
+  "released": false
+}

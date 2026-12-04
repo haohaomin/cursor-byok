@@ -118,6 +118,29 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn local_cursor_identity_cannot_authorize_official_images() {
+        let store = crate::store::Store::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let proxy = crate::api::cursor::proxy::CursorProxy::cursor(
+            crate::network::NetworkClients::new(store),
+        );
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", local_token().unwrap())
+                .parse()
+                .unwrap(),
+        );
+        assert!(
+            crate::cursor::services::image_generation::OfficialImages::from_request(
+                proxy, &headers, true
+            )
+            .is_none()
+        );
+    }
+
+    #[tokio::test]
     async fn reinjection_repairs_local_membership_cache() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state.vscdb");

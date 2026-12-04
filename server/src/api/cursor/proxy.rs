@@ -48,6 +48,18 @@ impl BufferedResponse {
 }
 
 impl CursorProxy {
+    #[cfg(test)]
+    pub(crate) fn test_upstream(
+        clients: crate::network::NetworkClients,
+        address: std::net::SocketAddr,
+    ) -> Self {
+        assert!(address.ip().is_loopback());
+        Self {
+            clients,
+            upstream: format!("http://{address}"),
+        }
+    }
+
     pub fn cursor(clients: crate::network::NetworkClients) -> Self {
         Self {
             clients,

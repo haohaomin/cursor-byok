@@ -50,7 +50,7 @@ pub fn router(
     Ok(router_with_proxy(registry, proxy, knowledge))
 }
 
-fn router_with_proxy(
+pub(crate) fn router_with_proxy(
     registry: TransportRegistry,
     proxy: CursorProxy,
     knowledge_service: knowledge::KnowledgeService,
@@ -365,7 +365,17 @@ async fn bidi_handler(
             return Err(error);
         }
     };
-    match bidi::append(&registry, decoded, parent).await {
+    let images = if first_model.is_some() {
+        let enabled = registry.store().image_generation_settings().await?.enabled;
+        crate::cursor::services::image_generation::OfficialImages::from_request(
+            proxy,
+            &parts.headers,
+            enabled,
+        )
+    } else {
+        None
+    };
+    match bidi::append(&registry, decoded, parent, images).await {
         Ok(_) => trace.request(
             "bidi_request",
             body,
