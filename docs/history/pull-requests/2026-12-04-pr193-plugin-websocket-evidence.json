@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-04",
+  "source_pr": "https://github.com/leookun/cursor-byok/pull/193",
+  "source_head": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+  "source_author": "drvcode-code",
+  "base_commit": "488f066749bc3182d2d5e487e27ad8cf6856069a",
+  "adoption": "independent implementation on current Rust/API 2 architecture",
+  "official_codex_source": "5d16c890efa1cfc915825ad62d1be0e5ad8d889f",
+  "baseline": {
+    "provider_and_status_contract": {
+      "passed": 0,
+      "failed": 2
+    },
+    "display_name_selection": {
+      "passed": 0,
+      "failed": 1
+    }
+  },
+  "validation": {
+    "deno_builtin_tests": 186,
+    "deno_type_checks": "all five built-in entries and worker passed",
+    "rust_plugin_tests_before_final_cancellation_guard": 119,
+    "wss_host_tests_before_final_cancellation_guard": 4,
+    "real_deno_worker_tls_tool_rounds": true,
+    "final_workspace": "pending final-head CI",
+    "clippy": "workspace/all-targets -D warnings passed",
+    "ci": "pending",
+    "merged": false,
+    "released": false,
+    "rust_plugin_tests_final": 119,
+    "wss_host_tests_final": 4,
+    "caller_drop_cancels_socket": true,
+    "workspace_before_final_guard_and_label": {
+      "suites": 62,
+      "passed": 1028,
+      "failed": 0,
+      "ignored": 51,
+      "scope": "before final cancellation-registration guard and catalog display-label fix"
+    },
+    "format": "passed"
+  },
+  "boundaries": [
+    "Isolated local TLS/WebSocket peer, not real ChatGPT model traffic",
+    "No real account, Cursor UI or performance acceptance",
+    "No system CA or production Cursor changes",
+    "MCP hub remains unimplemented"
+  ],
+  "source_sha256": {
+    "server/src/plugin/worker/responses.rs": "083d536f6933e93e53c4199e4ddbd37f1dde44826e1b54637173913609749d92",
+    "server/src/provider/openai_responses/websocket.rs": "b22e0d933163900660ef0e1535f646dc337afa20c8759337aac4a5f860109dae",
+    "server/src/plugin/sdk/protocol/openai_responses.ts": "d119bf22d6ece2ab2f6a232479d4e611e9d2e44ad416e44fb7e045b0a8f119b2",
+    "server/plugins/build-in/codex-auth/provider.ts": "8e4d39feb762f28bc50d40aa2c31dd0e967e2f806aadb31dc16418a05f034161"
+  },
+  "test_logs_sha256": {
+    "baseline-deno.log": "089c0ae7a5f6859db95e5c7f61e8c81fb675b8c10658f23bc6e154a5fb714334",
+    "catalog-baseline.log": "d7981ee133c8383e5ff4aaf9e9919a186464795111bf697b14bba7501604dc1a",
+    "rust-plugins-final.log": "3f9dbd26f223aa9d9dbab1b5f9738352eecb5b30f9e06ceb68b8df96bf7d0a93",
+    "deno-final-codex.log": "7bdde1f343bde036b499de33bc2f01e921554b81d38a2b151f36c0db4803e6b3",
+    "workspace.log": "cdda1e3eba6efdf067b7a79622c9783960c866a4652d1e15ed5011bc362c6ece",
+    "clippy.log": "31184560dd972f0170fc4454de27b5f881aacbe66546c65df00b52922d6625ed"
+  }
+}

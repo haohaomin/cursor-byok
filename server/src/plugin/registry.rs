@@ -388,7 +388,7 @@ impl PluginRegistry {
                     "request": request,
                 });
                 let operation = registry.begin_operation()?;
-                let mut items = worker.invoke_streaming("provider.invoke", params, request_cancellation.clone(), Some(recorder.clone()), invocation.call_state.connect_timeout).await?;
+                let mut items = worker.invoke_streaming("provider.invoke", params, request_cancellation.clone(), Some(recorder.clone()), invocation.call_state.connect_timeout, Some(invocation.call_state.run.clone())).await?;
                 drop(operation);
                 let mut emitted = false;
                 let mut retry = false;

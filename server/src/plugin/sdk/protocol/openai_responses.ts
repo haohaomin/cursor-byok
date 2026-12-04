@@ -233,16 +233,17 @@ export async function streamOpenAiResponses(
   output: ProviderOutput,
   context: PluginContext,
 ): Promise<void> {
+  const websocket = new URL(call.url).protocol === "wss:";
   const response = await context.network.stream(call.url, {
     method: "POST",
     headers: {
-      accept: "text/event-stream",
+      accept: websocket ? "application/json" : "text/event-stream",
       "content-type": "application/json",
       ...call.headers,
     },
     body: JSON.stringify(buildResponsesBody(call)),
   });
-  if (response.status < 200 || response.status >= 300) {
+  if (websocket ? response.status !== 101 : response.status < 200 || response.status >= 300) {
     const body = await readBody(response.lines).catch((error: unknown) => `could not read upstream error body: ${String(error)}`);
     throw new HttpError(response.status, body, response.headers["retry-after"]);
   }
@@ -255,6 +256,12 @@ export async function streamOpenAiResponses(
   let sawTool = false;
   let sawCompletedItem = false;
   let terminal = false;
+  const completeTransport = async () => {
+    if (websocket) {
+      if (!response.complete) throw new Error("Responses WebSocket transport has no completion acknowledgment");
+      await response.complete();
+    }
+  };
 
   const closeThinking = () => {
     if (thinkingOpen) {
@@ -399,6 +406,7 @@ export async function streamOpenAiResponses(
             throw new Error("OpenAI Responses completed with incomplete tool metadata");
           }
         }
+        await completeTransport();
         terminal = true;
         emitReplayState();
         output.emit({ type: "done", reason: sawTool ? "tool-use" : "stop" });
@@ -408,17 +416,19 @@ export async function streamOpenAiResponses(
         closeThinking();
         closeText();
         endStartedTools();
+        await completeTransport();
         terminal = true;
         output.emit({ type: "done", reason: "length" });
         break;
       }
+      case "error":
       case "response.failed":
         throw new Error(`OpenAI Responses failed: ${payload}`);
     }
     if (terminal) break;
   }
 
-  if (!terminal && sawCompletedItem) {
+  if (!websocket && !terminal && sawCompletedItem) {
     closeThinking();
     closeText();
     for (const tool of tools.values()) {

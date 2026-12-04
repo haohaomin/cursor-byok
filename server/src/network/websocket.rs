@@ -20,6 +20,33 @@ pub(super) struct CachedClient {
 }
 
 impl super::NetworkClients {
+    /// Trust an ephemeral test CA in this instance only; retain proxy and TLS verification.
+    #[cfg(test)]
+    pub(crate) async fn trust_websocket_test_root(
+        &self,
+        timeout: Duration,
+        connect_timeout: Option<Duration>,
+        certificate: reqwest::Certificate,
+    ) {
+        self.refresh_proxy_config().await;
+        let mut builder = super::client_builder(&self.store)
+            .await
+            .unwrap()
+            .add_root_certificate(certificate)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout);
+        if let Some(timeout) = connect_timeout {
+            builder = builder.connect_timeout(timeout);
+        }
+        self.cache.write().await.websocket[usize::from(connect_timeout.is_some())] =
+            Some(CachedClient {
+                timeout,
+                connect_timeout,
+                client: builder.build().unwrap(),
+                generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            });
+    }
+
     pub(crate) async fn websocket_client(
         &self,
         timeout: Duration,

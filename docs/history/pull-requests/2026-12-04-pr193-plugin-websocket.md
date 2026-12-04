@@ -1,0 +1,44 @@
+# PR #193：Codex 插件 Responses WebSocket
+
+日期：2026-12-04。来源 [上游 #193](https://github.com/leookun/cursor-byok/pull/193)，固定 head `3e5e035043bb8b04393c10a8f93ad82e687214cf`，作者 drvcode-code；本轮查询仍 OPEN，无评论、review 或可见 CI。继续独立实现插件传输，旧 Go 组合补丁不合入。
+
+## 已复现的缺口
+
+主线 `488f066749bc3182d2d5e487e27ad8cf6856069a` 已有原生 Responses WebSocket，但插件宿主只有 HTTPS/SSE。两项新增基线均失败：Codex 没有可选的 WebSocket Provider，SDK 将成功升级的 HTTP 101 当作失败。实现期间另以一项失败用例确认，两个 Provider 若共用原模型名称，Cursor 模型列表无法直观看出传输方式；现已为 WebSocket 目录增加显示后缀，保持上游 ID 不变。
+
+## 实现结构
+
+```text
+server/
+├── plugins/build-in/codex-auth/
+│   ├── provider.ts                  # 两个显式传输入口，共用账号与失败分类
+│   └── plugin.json                  # 插件版本及 Responses WebSocket 能力要求
+└── src/
+    ├── plugin/registry.rs           # 传递当前 Run 与已选资源
+    ├── plugin/worker.rs             # 调用、取消及宿主网络分派
+    ├── plugin/worker/responses.rs   # WSS 权限、调用归属及解析完成确认
+    ├── plugin/sdk/worker.ts         # Deno 与宿主的流读取和确认通信
+    ├── plugin/sdk/protocol/openai_responses.ts # 共用事件解码及明确终态检查
+    └── provider/openai_responses/websocket.rs # 原生与插件共用的 Run 连接租用
+```
+
+```text
+完整规范历史 → Registry 选择账号/固定 Run → 插件构造 Responses 正文
+  → 宿主检查声明主机、WSS/TLS → 租用当前 Run 的连接 → 供应商事件
+  → 插件验证文本/工具/终态 → 确认归还连接 → 标准模型事件 → 原有历史和检查点保存
+  失败、取消或调用丢弃 → 关闭本次连接；不归还、不自动转 HTTP
+```
+
+同一 Run 的后续调用只在输入前缀与生成参数匹配时使用 `previous_response_id` 及新增输入，持久化历史保持完整。插件、Provider、账号、凭据和网络客户端代次进入连接身份；换 Run 不共享连接。宿主保留升级失败的真实状态码、正文和 Retry-After，插件仍可执行现有授权刷新及额度处理。取消清理与连接登记串行化，避免取消后插入无人清理的连接。
+
+Codex 请求保留现有订阅端点规则、Fast 参数及账号头；WS 握手头参考固定 [OpenAI Codex 源码](https://github.com/openai/codex/blob/5d16c890efa1cfc915825ad62d1be0e5ad8d889f/codex-rs/core/src/client.rs)。原生连接租用遵循 [Responses WebSocket 文档](https://developers.openai.com/api/docs/guides/websocket-mode)。这些来源不等于本轮已完成真实 ChatGPT 服务验收，也不证明特定速度收益。
+
+## 验证状态
+
+候选的 Deno 协议/目录/账号语义回归已通过；真实 Deno Worker 与本机 WSS/TLS 测试服务完成工具调用及结果续传，确认连接复用和新增输入。宿主专项覆盖 101、429/Retry-After、主机权限、账号/Run 隔离、取消和提前确认拒绝。测试 CA 只加入该测试客户端，没有写入系统信任。
+
+本地工作区 62 个 suite、1028 passed、0 failed、51 ignored；该轮在最后的目录名称与取消登记补修前启动。补修后 119 项宿主插件测试（含四项 WSS/真实 Deno Worker 测试）、五个内置插件共 186 项 Deno、类型检查、工作区全目标 Clippy 与格式通过。最终提交的全量 CI、合入与发布仍待完成。[结构化证据](2026-12-04-pr193-plugin-websocket-evidence.json)。
+
+未使用真实 ChatGPT 账号、未发起付费推理、未安装或修改正式 Cursor；原生 UI、真实供应商限流/续期及性能未验收。独立 MCP 网关仍未实现，不将整个上游 #193 标为完成。
+
+[使用说明](../../responses-websocket.md)。

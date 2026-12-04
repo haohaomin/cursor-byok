@@ -53,12 +53,13 @@ function invalidResult(message: string, stateMessage: string): ProviderResult {
   };
 }
 
-function headers(data: AccountData, cacheKey: string | null): Record<string, string> {
+function headers(data: AccountData, cacheKey: string | null, websocket: boolean): Record<string, string> {
   const result: Record<string, string> = {
     authorization: `Bearer ${data.accessToken}`,
     originator: "codex_cli_rs",
   };
   const accountId = chatGptAccountId(data.accessToken);
+  if (websocket) result["OpenAI-Beta"] = "responses_websockets=2026-02-06";
   if (accountId) result["ChatGPT-Account-Id"] = accountId;
   // Codex 后端的缓存亲和契约:session-id / thread-id / prompt_cache_key
   // 三者同源(见 codex-rs client.rs);缺头会导致请求落在随机分片上。
@@ -71,6 +72,7 @@ function headers(data: AccountData, cacheKey: string | null): Record<string, str
 }
 
 async function invoke(
+  url: string,
   input: ProviderInvokeInput,
   output: ProviderOutput,
   context: PluginContext,
@@ -93,7 +95,7 @@ async function invoke(
   try {
     await streamOpenAiResponses(
       {
-        url: RESPONSES_URL,
+        url,
         model: input.model.id,
         // Codex 订阅端点不接受 max_output_tokens;fast 档位经协议库映射为
         // service_tier: "priority" 后透传。
@@ -102,7 +104,7 @@ async function invoke(
           reasoning: { enabled: reasoning.enabled, effort },
           maxOutputTokens: null,
         },
-        headers: headers(data, input.request.cacheKey),
+        headers: headers(data, input.request.cacheKey, url.startsWith("wss:")),
         extraBody: { store: false },
       },
       output,
@@ -141,5 +143,22 @@ export const codexProvider: ProviderSupport = {
   providerType: "openai",
   resourceType: RESOURCE_TYPE,
   models: codexModels,
-  invoke,
+  invoke: (...args) => invoke(RESPONSES_URL, ...args),
+};
+
+export const codexWebSocketProvider: ProviderSupport = {
+  ...codexProvider,
+  id: "codex-websocket",
+  displayName: "OpenAI Codex (WebSocket)",
+  description: {
+    "en-US": "Responses WebSocket with connection reuse within each Agent run.",
+    "zh-CN": "通过 Responses WebSocket 在每次 Agent 运行内复用连接。",
+  },
+  models: {
+    list: async (input, context) => (await codexModels.list(input, context)).map((model) => ({
+      ...model,
+      displayName: `${model.displayName} (WebSocket)`,
+    })),
+  },
+  invoke: (...args) => invoke(RESPONSES_URL.replace("https:", "wss:"), ...args),
 };

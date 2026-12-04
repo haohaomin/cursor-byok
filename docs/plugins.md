@@ -23,3 +23,9 @@
 导出文件包含账号凭据，请按账号密钥保管。真实账号登录、签到和模型服务尚未验收；使用范围和隔离测试证据见 [适配记录](history/pull-requests/2026-12-04-pr483-codebuddy.md)。安装包是否包含功能以其发布说明为准。
 
 插件作者如需动作认证恢复或每日动作，应在清单中分别声明 `requiredCapabilities` 的 `resource-action-auth-retry`、`daily-resource-actions`。宿主拒绝未知或重复能力；不认识此字段的旧宿主会拒绝整个清单。`minAppVersion` 不能代替具体能力声明，因为独立服务端和桌面的版本号独立。修改内置模块或清单时应提升插件自身 `version`，已有模块缓存才会更新。
+
+## Codex WebSocket
+
+Codex 的 WebSocket Provider 与普通 Codex Provider 共用已有 ChatGPT 账号。同步模型后，名称带 `(WebSocket)` 的条目使用 WSS，原条目保持 HTTP/SSE。连接失败会直接报告，不自动改用 HTTP；使用方法和验收范围见 [Responses WebSocket](responses-websocket.md)，合入与版本状态见[实现记录](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
+
+插件作者使用该传输时需声明 `requiredCapabilities: ["responses-websocket"]`，在 `permissions.network` 中列出目标主机，并将 `wss://` 地址交给 SDK 的 `streamOpenAiResponses`。宿主只在模型调用中开放此能力；协议库负责解析终态并调用流的 `complete()`，失败或迭代器退出时关闭流。普通 `network.fetch` 仍只支持 HTTPS，原有 SSE 流不需要完成确认。

@@ -29,9 +29,9 @@ impl Events {
             return tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => Ok(None),
-                result = tokio::time::timeout_at(deadline, Lease::open(client,config,generation,&run,body,recorder)) => {
-                    let lease = result.map_err(|_|Error::Provider("Responses WebSocket request timed out".into()))??;
-                    Ok(Some(Self::WebSocket(Box::new(lease),deadline)))
+                result = tokio::time::timeout_at(deadline, Lease::open(client,config,generation,&run,body,recorder,"native")) => {
+                    let lease = result.map_err(|_|Error::Provider("Responses WebSocket request timed out".into()))??.into_lease()?;
+                    Ok(Some(Self::WebSocket(lease,deadline)))
                 }
             };
         }

@@ -5,7 +5,7 @@ mod event;
 pub mod failure;
 mod normalize;
 mod openai_chat;
-mod openai_responses;
+pub(crate) mod openai_responses;
 mod output_limit;
 mod recorder;
 mod request_template;

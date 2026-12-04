@@ -1,7 +1,7 @@
 import { prepareAccount } from "./credentials.ts";
 import { defineProviderPlugin } from "cursor-byok:plugin";
 import { codexDeviceOAuth } from "./oauth.ts";
-import { codexProvider } from "./provider.ts";
+import { codexProvider, codexWebSocketProvider } from "./provider.ts";
 import {
   consumeResetCardAction,
   credentialImport,
@@ -12,7 +12,7 @@ import {
 } from "./resources.ts";
 
 export default defineProviderPlugin({
-  providers: [codexProvider],
+  providers: [codexProvider, codexWebSocketProvider],
   resources: [{
     type: RESOURCE_TYPE,
     displayName: { "en-US": "ChatGPT accounts", "zh-CN": "ChatGPT 账号" },

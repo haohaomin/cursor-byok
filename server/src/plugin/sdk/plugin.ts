@@ -31,17 +31,19 @@ export type NetworkEventStream = {
   status: number;
   headers: Record<string, string>;
   lines: AsyncIterable<string>;
+  /** Responses WebSocket only: return the connection after parsing a valid terminal event. */
+  complete?(): Promise<void>;
 };
 
 /**
- * 每次能力调用收到的宿主服务。网络请求仅限 plugin.json 声明的 HTTPS 主机;
+ * 每次能力调用收到的宿主服务。网络请求仅限 plugin.json 声明的 HTTPS/WSS 主机;
  * 宿主取消本次调用时通过 `signal` 中止。
  */
 export type PluginContext = {
   network: {
     /** Buffered auxiliary HTTP (auth, models, quotas); excluded from model-call logs. */
     fetch(url: string, init?: NetworkRequestInit): Promise<NetworkResponse>;
-    /** The first stream in a provider invocation owns its model-call recording. */
+    /** HTTPS/SSE or WSS/Responses. The first stream owns model-call recording. */
     stream(url: string, init?: NetworkRequestInit): Promise<NetworkEventStream>;
   };
   signal: AbortSignal;

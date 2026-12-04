@@ -24,6 +24,8 @@ use super::{
 };
 use crate::{network::NetworkClients, provider::CallRecorder, Error, Result};
 
+mod responses;
+
 const INVOCATION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_NETWORK_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_STREAM_BYTES: u64 = 256 * 1024 * 1024;
@@ -63,6 +65,8 @@ struct WorkerProcess {
 }
 
 struct InvocationState {
+    run: Option<Arc<crate::model::ModelRunState>>,
+    scope: String,
     connect_timeout: Option<Duration>,
     cancellation: CancellationToken,
     recorder: Option<CallRecorder>,
@@ -87,6 +91,7 @@ struct HostContext {
     clients: NetworkClients,
     invocations: Arc<Mutex<HashMap<String, Arc<InvocationState>>>>,
     streams: Arc<Mutex<HashMap<String, StreamLines>>>,
+    responses: responses::Streams,
 }
 
 impl PluginWorker {
@@ -113,6 +118,7 @@ impl PluginWorker {
                     clients,
                     invocations: Arc::new(Mutex::new(HashMap::new())),
                     streams: Arc::new(Mutex::new(HashMap::new())),
+                    responses: Default::default(),
                 },
                 plugin_id,
                 executable,
@@ -137,7 +143,7 @@ impl PluginWorker {
         let cancellation = cancellation.child_token();
         let _cancel_on_return = cancellation.clone().drop_guard();
         let mut items = self
-            .invoke_streaming(method, params, cancellation, None, None)
+            .invoke_streaming(method, params, cancellation, None, None, None)
             .await?;
         let result = tokio::time::timeout(INVOCATION_TIMEOUT, async {
             while let Some(item) = items.recv().await {
@@ -169,12 +175,20 @@ impl PluginWorker {
         cancellation: CancellationToken,
         recorder: Option<CallRecorder>,
         connect_timeout: Option<Duration>,
+        run: Option<Arc<crate::model::ModelRunState>>,
     ) -> Result<mpsc::UnboundedReceiver<WorkerStreamItem>> {
         let id = uuid::Uuid::new_v4().to_string();
         let request_cancellation = CancellationToken::new();
         self.inner.host.invocations.lock().await.insert(
             id.clone(),
             Arc::new(InvocationState {
+                run,
+                scope: format!(
+                    "plugin:{}:{}:{}",
+                    self.inner.plugin_id,
+                    params["providerId"].as_str().unwrap_or_default(),
+                    params["resource"]["id"].as_str().unwrap_or_default()
+                ),
                 connect_timeout,
                 cancellation: request_cancellation.clone(),
                 recorder,
@@ -223,6 +237,7 @@ impl PluginWorker {
             }
             let _ = sender.send(WorkerStreamItem::Result(Err(Error::Cancelled)));
             inner.host.invocations.lock().await.remove(&request_id);
+            inner.host.responses.remove_request(&request_id).await;
         });
         Ok(receiver)
     }
@@ -232,6 +247,7 @@ impl PluginWorker {
             invocation.cancellation.cancel();
         }
         self.inner.host.streams.lock().await.clear();
+        self.inner.host.responses.clear().await;
         if let Some(mut process) = self.inner.process.lock().await.take() {
             let _ = process.child.kill().await;
         }
@@ -241,6 +257,7 @@ impl PluginWorker {
     async fn cleanup(&self, id: &str) {
         self.inner.pending.lock().await.remove(id);
         self.inner.host.invocations.lock().await.remove(id);
+        self.inner.host.responses.remove_request(id).await;
     }
 
     async fn stdin(&self) -> Result<Arc<Mutex<ChildStdin>>> {
@@ -476,8 +493,16 @@ impl HostContext {
         match method {
             "network.fetch" => self.fetch(request_id, params).await,
             "network.stream.open" => self.stream_open(request_id, params).await,
-            "network.stream.read" => self.stream_read(params).await,
+            "network.stream.read" => {
+                if self.responses.contains(request_id, &params).await? {
+                    self.responses.read(request_id, &params).await
+                } else {
+                    self.stream_read(params).await
+                }
+            }
+            "network.stream.complete" => self.responses.complete(request_id, &params).await,
             "network.stream.close" => {
+                self.responses.close(request_id, &params).await?;
                 self.streams
                     .lock()
                     .await
@@ -490,23 +515,14 @@ impl HostContext {
         }
     }
 
-    async fn request(
-        &self,
-        request_id: &str,
-        params: &serde_json::Value,
-        record_stream: bool,
-    ) -> Result<(
-        reqwest::RequestBuilder,
-        CancellationToken,
-        Option<CallRecorder>,
-    )> {
+    fn network_url(&self, params: &serde_json::Value, scheme: &str) -> Result<url::Url> {
         let raw_url = required_string(params, "url")?;
         let url = url::Url::parse(raw_url)
             .map_err(|error| Error::Config(format!("invalid plugin network URL: {error}")))?;
-        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-            return Err(Error::Config(
-                "plugin network URL must be HTTPS without credentials".into(),
-            ));
+        if url.scheme() != scheme || !url.username().is_empty() || url.password().is_some() {
+            return Err(Error::Config(format!(
+                "plugin network URL must be {scheme} without credentials"
+            )));
         }
         let host = url
             .host_str()
@@ -518,6 +534,20 @@ impl HostContext {
                 self.plugin_id
             )));
         }
+        Ok(url)
+    }
+
+    async fn request(
+        &self,
+        request_id: &str,
+        params: &serde_json::Value,
+        record_stream: bool,
+    ) -> Result<(
+        reqwest::RequestBuilder,
+        CancellationToken,
+        Option<CallRecorder>,
+    )> {
+        let url = self.network_url(params, "https")?;
         let method = params
             .get("method")
             .and_then(serde_json::Value::as_str)
@@ -598,6 +628,9 @@ impl HostContext {
         request_id: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
+        if crate::network::is_websocket_url(required_string(&params, "url")?) {
+            return self.responses_open(request_id, params).await;
+        }
         let (request, cancellation, recorder) = self.request(request_id, &params, true).await?;
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(Error::Cancelled),
@@ -805,6 +838,8 @@ mod tests {
         invocations.lock().await.insert(
             "invocation".into(),
             Arc::new(InvocationState {
+                run: None,
+                scope: "test".into(),
                 connect_timeout: None,
                 cancellation: CancellationToken::new(),
                 recorder: Some(recorder),
@@ -817,6 +852,7 @@ mod tests {
             clients: NetworkClients::new(store),
             invocations,
             streams: Arc::new(Mutex::new(HashMap::new())),
+            responses: Default::default(),
         }
     }
 

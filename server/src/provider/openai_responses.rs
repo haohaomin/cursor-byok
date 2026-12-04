@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 
 mod continuation;
 mod transport;
-mod websocket;
+pub(crate) mod websocket;
 
 use crate::{
     config::ProviderConfig,
