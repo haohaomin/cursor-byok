@@ -202,20 +202,23 @@ pub fn request_context(request: &pb::AgentRunRequest) -> Option<&pb::RequestCont
         })
 }
 
-pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
-    let mut sections = Vec::new();
-    let mut transcripts = None;
-    // Debug coordinates belong to the retained request context as well as the
-    // current-turn reminder: Resume has no user reminder, and compaction can
-    // replace old reminders without copying their coordinates into its summary.
-    if let Some(debug) = &context.debug_mode_config {
-        sections.push(format!(
+// Kept in request context as well as the turn reminder so Resume and
+// compaction do not depend on a model copying logging coordinates.
+pub(super) fn debug_logging(config: Option<&pb::DebugModeConfig>) -> String {
+    match config {
+        Some(debug) => format!(
             "<debug_mode_config>\nCurrent logging configuration supplied by Cursor. Use these values instead of earlier logging coordinates; this does not change the current agent mode.\nServer endpoint: {}\nLog path: {}\nSession ID: {}\nDo not instrument without valid logging configuration.\n</debug_mode_config>",
             neutralize_prompt_body(&debug.server_endpoint),
             neutralize_prompt_body(&debug.log_path),
             neutralize_prompt_body(&debug.session_id),
-        ));
+        ),
+        None => "<debug_mode_config>\nNo debug logging configuration was supplied for this context. Earlier Debug-mode logging coordinates are cleared; do not reuse them. This does not change the current agent mode.\n</debug_mode_config>".into(),
     }
+}
+
+pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
+    let mut sections = Vec::new();
+    let mut transcripts = None;
     if let Some(env) = &context.env {
         let workspace = env
             .workspace_paths

@@ -409,7 +409,14 @@ async fn absent_resume_context_preserves_snapshot_but_explicit_empty_replaces_it
     contains_config(contexts(&requests[1]).last().unwrap(), &debug("initial"));
     let cleared = contexts(&requests[2]);
     assert_eq!(cleared.len(), 2);
-    assert!(!cleared.last().unwrap().contains("<debug_mode_config>"));
+    assert!(cleared
+        .last()
+        .unwrap()
+        .contains("No debug logging configuration was supplied"));
+    assert!(!cleared
+        .last()
+        .unwrap()
+        .contains(&debug("initial").server_endpoint));
     same_content_prefix(&requests[0], &requests[1]);
     same_content_prefix(&requests[1], &requests[2]);
 }

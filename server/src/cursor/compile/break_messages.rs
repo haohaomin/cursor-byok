@@ -228,7 +228,7 @@ async fn compile_with_timestamp(
 
 pub(super) fn compile_request_context(
     event_id: &str,
-    subagent_context: &str,
+    additional_context: &str,
     request_context: &pb::RequestContext,
     history: &[CanonicalMessage],
 ) -> Result<Option<CanonicalMessage>> {
@@ -240,7 +240,7 @@ pub(super) fn compile_request_context(
     )?;
     let text = [
         context::compile_context(request_context, &time.today),
-        subagent_context.to_string(),
+        additional_context.to_string(),
     ]
     .into_iter()
     .filter(|section| !section.is_empty())
@@ -262,7 +262,7 @@ const RESUME_PROMPT: &str = "<resume>\nContinue the unfinished task from the cur
 
 pub(super) fn compile_resume_messages(
     event_id: &str,
-    subagent_context: &str,
+    additional_context: &str,
     request_context: Option<&pb::RequestContext>,
     history: &[CanonicalMessage],
     has_pending_tool_round: bool,
@@ -274,7 +274,7 @@ pub(super) fn compile_resume_messages(
         .map(|context| {
             compile_request_context(
                 &format!("resume:{event_id}"),
-                subagent_context,
+                additional_context,
                 context,
                 history,
             )

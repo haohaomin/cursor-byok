@@ -3,7 +3,7 @@
   "upstream_url": "https://github.com/leookun/cursor-byok/issues/123",
   "baseline": "f228b5104da6624906330f37310b65a021a5cdc9",
   "checked_at": "2026-12-04",
-  "status": "local_verified_pending_ci",
+  "status": "review_fix_focused_verified_full_recheck_pending",
   "native_extension_test": {
     "startedAt": "2026-12-04T01:09:57.535Z",
     "platform": "win32",
@@ -189,6 +189,26 @@
     "fmt.log": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "bytes": 0
+    },
+    "review-clear-baseline.log": {
+      "sha256": "88e13fb4a9e5fb0b17e5d23b1a673cea1141653b2b3e0182cd35e2c65845eb49",
+      "bytes": 1082
+    },
+    "review-compile-final.log": {
+      "sha256": "15c27110bea05aa01b81515bfebbcd71f418b0fab2a63184bb9f7947569237d9",
+      "bytes": 5568
+    },
+    "review-debug-final.log": {
+      "sha256": "5441bbd9c11153a9631b0c39cb1ac20c602022b744ef91c36595b687636f6c5a",
+      "bytes": 835
+    },
+    "review-clippy.log": {
+      "sha256": "eeae62ed0cfe8cd78f9c02e4496beebcd49d81b93c45ce99a99cd30f050cf004",
+      "bytes": 304
+    },
+    "review-fmt.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
     }
   },
   "expanded_regression": {
@@ -237,8 +257,31 @@
   },
   "delivery": {
     "branch": "codex/debug-session-context",
-    "pull_request": null,
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/114",
     "merged": false,
-    "released": false
+    "released": false,
+    "initial_commit": "243abddfb626adcef589e97f311f5f737f3db70d"
+  },
+  "review_fix": {
+    "reviewed_head": "243abddfb626adcef589e97f311f5f737f3db70d",
+    "finding": "P2 explicit empty Debug context must supersede old logging coordinates",
+    "verification": "Production already appended the default subagent context; the missing explicit invalidation text was confirmed by a strengthened transport regression.",
+    "baseline": {
+      "passed": 0,
+      "failed": 1
+    },
+    "fix": "Publish explicit cleared Debug state only in Debug mode when a supplied snapshot has no config; missing snapshot still preserves the prior context. Valid config is retained whenever supplied.",
+    "compile_tests": {
+      "passed": 48,
+      "failed": 0
+    },
+    "debug_tests": {
+      "passed": 6,
+      "failed": 0
+    },
+    "clippy_exit_code": 0,
+    "fmt_exit_code": 0,
+    "workspace_recheck": "pending",
+    "final_ci": "pending"
   }
 }
