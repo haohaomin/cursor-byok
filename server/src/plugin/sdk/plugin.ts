@@ -39,7 +39,9 @@ export type NetworkEventStream = {
  */
 export type PluginContext = {
   network: {
+    /** Buffered auxiliary HTTP (auth, models, quotas); excluded from model-call logs. */
     fetch(url: string, init?: NetworkRequestInit): Promise<NetworkResponse>;
+    /** The first stream in a provider invocation owns its model-call recording. */
     stream(url: string, init?: NetworkRequestInit): Promise<NetworkEventStream>;
   };
   signal: AbortSignal;

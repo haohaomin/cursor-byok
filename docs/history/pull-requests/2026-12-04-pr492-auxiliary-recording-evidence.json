@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-04",
+  "base_commit": "34d1274eb541b4361ae8b3b31cd526924311b11e",
+  "upstream": {
+    "number": 492,
+    "title": "PLUGIN: Claude OAuth — complete subscription connection",
+    "url": "https://github.com/leookun/cursor-byok/pull/492",
+    "state": "OPEN",
+    "isDraft": false,
+    "headRefOid": "5fff04775a174ba4ba3a1bffe130335fb6883fb0",
+    "baseRefOid": "9a8fde279c701b47dae97b7a18ebe92fa0119013",
+    "changedFiles": 17,
+    "additions": 2551,
+    "deletions": 6
+  },
+  "upstream_author": "sunrisegm",
+  "decision": {
+    "subscription_oauth": "not_adopted",
+    "generic_host_recording": "selectively_adapted_with_current_host_dispatch_regressions"
+  },
+  "policy_source": {
+    "url": "https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use",
+    "checked_at": "2026-12-04T06:34:13.699653+00:00",
+    "summary": "Official rules restrict third-party Claude.ai login and subscription credential intermediation; running unmodified Claude Code is described separately."
+  },
+  "baseline": {
+    "passed": 0,
+    "failed": 2,
+    "detailed": "auxiliary refresh request body persisted before TLS completed",
+    "standard": "auxiliary request claimed model metrics with 43 request bytes"
+  },
+  "worker_tests": {
+    "passed": 9,
+    "failed": 0,
+    "ignored": 0
+  },
+  "scope": {
+    "new_tests": "real HostContext.call dispatch, temporary SQLite, loopback TCP peer closed during TLS; synthetic credentials only",
+    "successful_auxiliary_http_response": false,
+    "real_account": false,
+    "real_cursor": false,
+    "formal_data_inspected_or_changed": false
+  },
+  "validation_status": "local_checks_passed_ci_and_delivery_pending",
+  "artifacts": {
+    "upstream.json": "d60c6a8ebdf09a1b07a6e9efa67774dc541f1c5def168b1078d6bfc9c9428175",
+    "upstream.diff": "814e546da33928ed7c87aa26e02a1200b1c5a3ba49dd634af098e6a1178cbd74",
+    "baseline.log": "4fb461a85942a6e511859118edf1c31b9362f1b17645135615429d3f45c74c02",
+    "worker.log": "bb0bb57bfaf27b27f02bb0b973ffb369cd2c0f96a2f4873bf54d9a23b7b3fcd1",
+    "workspace.log": "2136ed4bb15b426efc84e34fc33625e5dacf99ab9f16e6bebd7e0bf6beea734f",
+    "image-recheck.log": "3c0421999e5e5fd80a87be947eb5fcab62fcac20f52eca053831629f4f7b488c",
+    "workspace-final.log": "a5015d5dd68194124d8e52ef124731b550cd945041000a98b43701aeac2df3b3",
+    "plugin-lifecycle.log": "fed964d50262e810d2f256f52c18d49b32b625c2bf2866b9f67a357dde506c31",
+    "clippy.log": "28bc6b79617ae98034105cbbefcad50092811c32ba52bbf2642202d623bf82eb",
+    "fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "workspace_final": {
+    "suites": 59,
+    "passed": 970,
+    "failed": 0,
+    "ignored": 50
+  },
+  "additional_plugin_lifecycle": {
+    "runtime": "Deno 2.9.6",
+    "passed": 49,
+    "failed": 0,
+    "ignored": 0,
+    "scope": "previously ignored plugin tests, isolated fixtures, no live accounts"
+  },
+  "clippy": "workspace all-targets -D warnings passed",
+  "format": "passed",
+  "first_workspace_failure": {
+    "suite_passed": 480,
+    "suite_failed": 1,
+    "suite_ignored": 50,
+    "test": "cursor::services::image_generation::tests::image_http_failures_do_not_expose_remote_bodies_or_follow_redirects",
+    "focused_recheck": "passed after adding assertion diagnostics only",
+    "root_cause": "not determined",
+    "final_full_recheck": "passed"
+  },
+  "source_sha256": {
+    "server/src/plugin/worker.rs": "a363d3ca2dc03ba7ee5ec4c3c187b4476b948f64c478488c7bb2e42683f62ca8",
+    "server/src/plugin/worker/network_tests.rs": "6838ef363eb8ed240bf1d1c2e1458b908faa84920dd7abdbf60da60e8ca71106",
+    "server/src/plugin/sdk/plugin.ts": "8b9a43fa56bf9bba2bb3112c4a49bfa1c94be40d5cf46f25aa5c3dc4bc06a85f",
+    "server/src/cursor/services/image_generation/tests.rs": "11719e59f714895916ac97da77cc12127e7e662af036f0798b589539489e4a86"
+  }
+}

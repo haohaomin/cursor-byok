@@ -494,6 +494,7 @@ impl HostContext {
         &self,
         request_id: &str,
         params: &serde_json::Value,
+        record_stream: bool,
     ) -> Result<(
         reqwest::RequestBuilder,
         CancellationToken,
@@ -544,7 +545,11 @@ impl HostContext {
             .as_ref()
             .map(|state| state.cancellation.clone())
             .unwrap_or_default();
-        let recorder = invocation.and_then(|state| state.claim_recorder());
+        // Buffered fetches include credential exchanges and quota lookups. Only
+        // the model stream may claim this invocation's call recorder.
+        let recorder = invocation
+            .filter(|_| record_stream)
+            .and_then(|state| state.claim_recorder());
         if let Some(recorder) = &recorder {
             let (headers, body) = recorded_network_request(params)?;
             recorder.request(headers, &body).await?;
@@ -557,16 +562,13 @@ impl HostContext {
         request_id: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        let (request, cancellation, recorder) = self.request(request_id, &params).await?;
+        let (request, cancellation, _) = self.request(request_id, &params, false).await?;
         let request = request.timeout(Duration::from_secs(60));
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(Error::Cancelled),
             response = request.send() => response?,
         };
         let status = response.status().as_u16();
-        if let Some(recorder) = &recorder {
-            recorder.response_headers(status).await?;
-        }
         if response
             .content_length()
             .is_some_and(|size| size > MAX_NETWORK_RESPONSE_BYTES)
@@ -585,9 +587,6 @@ impl HostContext {
                 "plugin network response is larger than allowed".into(),
             ));
         }
-        if let Some(recorder) = &recorder {
-            recorder.response_chunk(&body).await?;
-        }
         Ok(
             serde_json::json!({ "status": status, "headers": headers, "body": String::from_utf8_lossy(&body) }),
         )
@@ -599,7 +598,7 @@ impl HostContext {
         request_id: &str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        let (request, cancellation, recorder) = self.request(request_id, &params).await?;
+        let (request, cancellation, recorder) = self.request(request_id, &params, true).await?;
         let response = tokio::select! {
             _ = cancellation.cancelled() => return Err(Error::Cancelled),
             response = request.send() => response?,
@@ -836,12 +835,112 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn auxiliary_fetch_does_not_record_token_bodies() {
+        assert_auxiliary_fetch_preserves_model_recording(true).await;
+    }
+
+    #[tokio::test]
+    async fn auxiliary_fetch_does_not_claim_standard_call_metrics() {
+        assert_auxiliary_fetch_preserves_model_recording(false).await;
+    }
+
+    async fn assert_auxiliary_fetch_preserves_model_recording(detailed: bool) {
+        use crate::store::{ProxyMode, ProxySettingsInput};
+
+        let (_directory, store, recorder) = recorder(detailed, "auxiliary-fetch").await;
+        store
+            .set_proxy_settings(ProxySettingsInput {
+                mode: ProxyMode::Custom,
+                address: "http://127.0.0.1:9".into(),
+                auth_enabled: false,
+                username: String::new(),
+                password: None,
+            })
+            .await
+            .unwrap();
+        let mut host = host_with_recorder(store.clone(), recorder).await;
+        host.network_hosts = Arc::new(HashSet::from(["127.0.0.1".into()]));
+
+        // Exercise real host dispatch with a loopback peer that closes during TLS.
+        // Request recording happens before TLS, so this reproduces the leak without
+        // a trusted certificate, external service, or real credential.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let peer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            drop(stream);
+            listener
+        });
+        let params = serde_json::json!({
+            "url": format!("https://{address}/oauth/token"),
+            "method": "POST",
+            "headers": {"content-type": "application/json"},
+            "body": "{\"refresh_token\":\"synthetic-refresh-token\"}"
+        });
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call("invocation", "network.fetch", params),
+        )
+        .await
+        .unwrap();
+        assert!(result.is_err());
+        let listener = peer.await.unwrap();
+        assert!(store
+            .llm_call_request("auxiliary-fetch")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(store
+            .llm_call_chunks("auxiliary-fetch")
+            .await
+            .unwrap()
+            .is_empty());
+        let summary = store.llm_call("auxiliary-fetch").await.unwrap().unwrap();
+        assert_eq!(summary.request_bytes, None);
+        assert_eq!(summary.http_status, None);
+        assert_eq!(summary.response_bytes, 0);
+
+        // The following model request in the same invocation must still own the
+        // recorder, even though the auxiliary request failed before producing output.
+        let peer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            drop(stream);
+        });
+        let mut params = network_params();
+        params["url"] = format!("https://{address}/v1/responses").into();
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call("invocation", "network.stream.open", params),
+        )
+        .await
+        .unwrap();
+        assert!(result.is_err());
+        peer.await.unwrap();
+        let request = store.llm_call_request("auxiliary-fetch").await.unwrap();
+        if detailed {
+            let request = request.unwrap();
+            assert_eq!(
+                request.body,
+                serde_json::json!({"model": "test", "stream": true})
+            );
+            assert!(request.headers.get("Authorization").is_none());
+        } else {
+            assert!(request.is_none());
+        }
+        let summary = store.llm_call("auxiliary-fetch").await.unwrap().unwrap();
+        assert_eq!(
+            summary.request_bytes,
+            Some(r#"{"model":"test","stream":true}"#.len() as i64)
+        );
+    }
+
+    #[tokio::test]
     async fn detailed_plugin_network_recording_persists_request_and_raw_response() {
         let (_directory, store, recorder) = recorder(true, "detailed-plugin").await;
         let host = host_with_recorder(store.clone(), recorder.clone()).await;
         let params = network_params();
-        let (_, _, first_recorder) = host.request("invocation", &params).await.unwrap();
-        let (_, _, second_recorder) = host.request("invocation", &params).await.unwrap();
+        let (_, _, first_recorder) = host.request("invocation", &params, true).await.unwrap();
+        let (_, _, second_recorder) = host.request("invocation", &params, true).await.unwrap();
         let (_, body) = recorded_network_request(&params).unwrap();
 
         assert!(first_recorder.is_some());
@@ -889,7 +988,7 @@ mod tests {
         let (_directory, store, recorder) = recorder(true, "auth-retry").await;
         let host = host_with_recorder(store.clone(), recorder.clone()).await;
         let params = network_params();
-        let _ = host.request("invocation", &params).await.unwrap();
+        let _ = host.request("invocation", &params, true).await.unwrap();
         recorder.response_headers(401).await.unwrap();
         recorder.response_chunk(b"unauthorized").await.unwrap();
 
@@ -899,7 +998,10 @@ mod tests {
             .await
             .unwrap();
         let retry_host = host_with_recorder(store.clone(), recorder.clone()).await;
-        let _ = retry_host.request("invocation", &params).await.unwrap();
+        let _ = retry_host
+            .request("invocation", &params, true)
+            .await
+            .unwrap();
         recorder.response_headers(200).await.unwrap();
         recorder.response_chunk(b"success").await.unwrap();
         recorder.completed(FinishReason::Stop).await.unwrap();
@@ -936,7 +1038,7 @@ mod tests {
         let request_bytes = serde_json::to_string(&body).unwrap().len() as i64;
         let response = b"data: [DONE]\n\n";
 
-        let (_, _, observed) = host.request("invocation", &params).await.unwrap();
+        let (_, _, observed) = host.request("invocation", &params, true).await.unwrap();
         assert!(observed.is_some());
         recorder.response_headers(204).await.unwrap();
         recorder.response_chunk(response).await.unwrap();
