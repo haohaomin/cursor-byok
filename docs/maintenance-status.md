@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
-更新：2026-12-04；最新 v1.2.49 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-04；最新 v1.2.50 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
 - 安装：[最新稳定版本](https://github.com/haohaomin/cursor-byok/releases/latest)。
 - 反馈：[本仓库 Issues](https://github.com/haohaomin/cursor-byok/issues)。请附原 Issue/PR 编号、操作系统、Cursor/BYOK 版本、模型协议、复现步骤和脱敏错误。
 - 贡献：[本仓库 Pull Requests](https://github.com/haohaomin/cursor-byok/pulls)。
+
+v1.2.50 新增 Cursor 模式提示词编辑面板，支持公共前缀、七种模式完整覆盖、默认关闭与逐文档恢复；每份文档最多 64 KiB UTF-8，同一 Run 保持配置快照。PR #113 已合入，最终 CI、四平台发布、20 项资产、7 份签名和三个更新清单核验通过；真实 Cursor/供应商与原生桌面仍待验收。[使用说明](cursor-prompts.md) · [发布记录](history/releases.md#v1250)。
 
 v1.2.49 接入 CodeBuddy CN，包含浏览器授权、凭据导入、动态目录、额度、流式聊天和每日签到；先保存轮换凭据再执行请求，保留系统指令与输出预算，提供按账号失败重试和全账号批量操作。PR #111/#112 已合入，最终 CI、四平台发布及 20 项资产、7 份签名和三个更新清单核验通过；真实 CodeBuddy 账号和原生 Cursor/Tauri 仍待验收。[使用说明](plugins.md) · [发布记录](history/releases.md#v1249)。
 

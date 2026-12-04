@@ -1049,3 +1049,17 @@
 - 未安装或运行发布包，未完成真实 CodeBuddy 账号登录、签到、供应商交互及原生 Cursor/Tauri 验收；#155 不测试 20 分钟任务。
 
 [实现记录](pull-requests/2026-12-04-pr483-codebuddy.md) · [发布证据](releases/2026-12-04-v1.2.49-evidence.json)。
+
+<a id="v1250"></a>
+
+## v1.2.50：Cursor 模式提示词编辑
+
+日期：2026-12-04。
+
+- [PR #113](https://github.com/haohaomin/cursor-byok/pull/113) 补齐上游 #251 的模式提示词面板：公共前缀、七种模式完整覆盖、默认关闭、逐文档恢复和每 Run 快照；保留工具、runtime 与审批规则。
+- 本地 936 项工作区、67 项定向、25 项前端状态和 11 组浏览器流程通过，Clippy、格式及桌面 debug 构建通过；最终分支/PR/[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47234688930) 全部通过。
+- 合并 `69aa9082068e57f2cc0585b9a888149d3e0f8793` 与测试 head 文件树一致；Codex 审查无发现，Sourcery 因额度跳过。[自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47236569918) 成功，发布提交 `be2cbb8679d34a3052f3e978f31904c55b2bafee` 只更新五个版本文件。
+- 正常 Latest，20 项资产 SHA-256、7 份签名及三个更新清单已实际下载核验；中文发布说明已回读。
+- 未安装或执行发布包；真实 Cursor、供应商与原生 Tauri 交互仍待验收。未测试 #155 的 20 分钟任务。
+
+[实现记录](issues/2026-12-04-issue251-prompt-editor.md) · [发布证据](releases/2026-12-04-v1.2.50-evidence.json)。

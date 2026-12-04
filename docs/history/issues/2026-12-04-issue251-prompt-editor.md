@@ -2,7 +2,7 @@
 
 日期：2026-12-04。来源：[上游 Issue #251](https://github.com/leookun/cursor-byok/issues/251)，读取时 OPEN。基线 `e1aa19875a5e5a132208896c7d285deeeb8aefc2`；实现分支 `codex/cursor-prompt-editor`。
 
-当前状态：本地实现及最终检查通过，尚未合入或发布。57 个工作区套件共 936 项通过、0 项失败、50 项忽略；67 项定向回归、11 组浏览器流程、Clippy、前端及桌面 debug 构建通过。真实 Cursor、供应商与原生 Tauri 未验收。
+当前状态：[PR #113](https://github.com/haohaomin/cursor-byok/pull/113) 已合入并随 [v1.2.50](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.50) 发布；最终分支/PR/主线 CI 与四平台发布通过，20 项资产、7 份签名、三个更新清单实际下载核验通过。真实 Cursor、供应商与原生 Tauri 未验收。
 
 ## 范围与基线
 
@@ -53,5 +53,13 @@ apps/desktop/src/features/settings/
 - 首次桌面构建的环境变量未传入包级 strip 设置，触发本机已知 SQLx 宏 LINKEDIT 加载错误；改为显式 `-- --locked --config 'profile.dev.package.sqlx-macros.strip="none"'` 后通过，未为此修改产品代码。
 
 尚未完成真实 Cursor/Tauri、真实供应商、安装包交互验收。未修改正式 Cursor 安装；不测试 #155 的 20 分钟任务。
+
+## 交付
+
+- 提交 `f8f4a5c03c0caa3b5800a8d26e762448d8abc64f`，合并 `69aa9082068e57f2cc0585b9a888149d3e0f8793`，文件树与测试和审查的提交一致。
+- [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47232393159)、[PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47232491792) 和 [主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47234688930) 全部通过。
+- Codex 自动审查完成且无发现；Sourcery 因每周额度用完跳过，不计为通过。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47236569918) 成功；发布提交 `be2cbb8679d34a3052f3e978f31904c55b2bafee` 相较已测试主线只更新五个版本文件，均为 `1.2.50`。
+- 20 项资产哈希、7 份签名和三个更新清单核验通过，中文发布说明已回读；未安装或运行发布包。
 
 [使用说明](../../cursor-prompts.md) · [结构化证据](2026-12-04-issue251-prompt-editor-evidence.json)。

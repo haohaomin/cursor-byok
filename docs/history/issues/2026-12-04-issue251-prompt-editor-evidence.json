@@ -8,8 +8,13 @@
     "repository": "haohaomin/cursor-byok",
     "base": "e1aa19875a5e5a132208896c7d285deeeb8aefc2",
     "branch": "codex/cursor-prompt-editor",
-    "status": "local_verified",
-    "published": false
+    "status": "published_verified",
+    "published": true,
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/113",
+    "head": "f8f4a5c03c0caa3b5800a8d26e762448d8abc64f",
+    "merge": "69aa9082068e57f2cc0585b9a888149d3e0f8793",
+    "version": "v1.2.50",
+    "release_commit": "be2cbb8679d34a3052f3e978f31904c55b2bafee"
   },
   "baseline": {
     "passed": 1,
@@ -64,7 +69,19 @@
       "first_attempt": "Existing macOS sqlx macro LINKEDIT failure; explicit Cargo config passed on retry"
     },
     "fmt": true,
-    "diff_check": true
+    "diff_check": true,
+    "main_linux_workspace": {
+      "suites": 54,
+      "passed": 934,
+      "failed": 0,
+      "ignored": 50
+    },
+    "branch_linux_workspace": {
+      "suites": 54,
+      "passed": 934,
+      "failed": 0,
+      "ignored": 50
+    }
   },
   "limits": {
     "real_cursor": false,
@@ -134,6 +151,128 @@
       "path": "apps/desktop/output/playwright/issue251-prompts-en.png",
       "sha256": "07f7121ea955234b836137403e23f94fb8c6538e60c11003e192b4794cf6b974",
       "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/merge-proof.json",
+      "sha256": "caef2cd481f84b44fa384f98c98c85208d218360ec3a9cd2ada7349993815dc5",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-pr-final.json",
+      "sha256": "e73717a3a57aefb0d490607bc738b61bd4addd9d85610c8b0a24833e05da4f4d",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-branch-final.json",
+      "sha256": "3349a5ecda0597436b0ae90c34ab3e75345b0c873589c5a16066ec31c3e70546",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-main-final.json",
+      "sha256": "67815cb777b171c374ac0aba523c31ff0e30f58815214b0618d32bd5f09e0e06",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/release-final.json",
+      "sha256": "4abb842dfe2336a951cd030df09894a833368d30a41b8c7288062525d4f2a66e",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/review-summary.md",
+      "sha256": "a97b66906d39b209e7c36251e75f957476c4517e00b47878b4e6aba966b35528",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/release-verify.log",
+      "sha256": "e0b68a3290bda72504893631415bf03acd6e40d9b43748be428486e3ed770cb8",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-branch-linux.log",
+      "sha256": "ad38fff6852c7bea167cd800ed3eae1aca4b0cc47b7f83cb1c9d2ad708c06ab3",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-branch-linux-totals.json",
+      "sha256": "482a6971d7bf52355e48cc934830dbf2491fce3ee055353fb4f31b72d6993f88",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-main-linux.log",
+      "sha256": "918283cd166bc56fed9746c27f317867d8b1564d70205d5fc0cb78d24f5c89d8",
+      "committed": false
+    },
+    {
+      "path": ".task/issue251-prompt-editor/ci-main-linux-totals.json",
+      "sha256": "482a6971d7bf52355e48cc934830dbf2491fce3ee055353fb4f31b72d6993f88",
+      "committed": false
     }
-  ]
+  ],
+  "delivery": {
+    "ci": {
+      "branch": {
+        "id": 47232393159,
+        "head_sha": "f8f4a5c03c0caa3b5800a8d26e762448d8abc64f",
+        "conclusion": "success",
+        "attempt": 1,
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47232393159"
+      },
+      "pr": {
+        "id": 47232491792,
+        "head_sha": "f8f4a5c03c0caa3b5800a8d26e762448d8abc64f",
+        "conclusion": "success",
+        "attempt": 1,
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47232491792"
+      },
+      "main": {
+        "id": 47234688930,
+        "head_sha": "69aa9082068e57f2cc0585b9a888149d3e0f8793",
+        "conclusion": "success",
+        "attempt": 1,
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47234688930"
+      },
+      "release": {
+        "id": 47236569918,
+        "head_sha": "69aa9082068e57f2cc0585b9a888149d3e0f8793",
+        "conclusion": "success",
+        "attempt": 1,
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47236569918"
+      }
+    },
+    "merge": {
+      "head": "f8f4a5c03c0caa3b5800a8d26e762448d8abc64f",
+      "merge": "69aa9082068e57f2cc0585b9a888149d3e0f8793",
+      "tested_tree": "a09ca2f241b47a727693943b5e7d11a4e584d6ed",
+      "merge_tree_matches_tested_head": true,
+      "head_is_ancestor": true
+    },
+    "release_source": {
+      "tag": "v1.2.50",
+      "release_commit": "be2cbb8679d34a3052f3e978f31904c55b2bafee",
+      "source_commit": "69aa9082068e57f2cc0585b9a888149d3e0f8793",
+      "source_contained_in_release": true,
+      "tag_contained_in_main": true,
+      "changes_since_tested_source": [
+        "Cargo.lock",
+        "apps/desktop/package.json",
+        "apps/desktop/package-lock.json",
+        "apps/desktop/src-tauri/Cargo.toml",
+        "apps/desktop/src-tauri/tauri.conf.json"
+      ],
+      "version_files": {
+        "Cargo.lock": "1.2.50",
+        "apps/desktop/package.json": "1.2.50",
+        "apps/desktop/package-lock.json": "1.2.50",
+        "apps/desktop/src-tauri/Cargo.toml": "1.2.50",
+        "apps/desktop/src-tauri/tauri.conf.json": "1.2.50"
+      }
+    },
+    "release_evidence": "docs/history/releases/2026-12-04-v1.2.50-evidence.json",
+    "review": {
+      "commit": "f8f4a5c03c0caa3b5800a8d26e762448d8abc64f",
+      "status": "completed",
+      "findings": false,
+      "sourcery": "skipped: weekly review character budget exhausted"
+    }
+  }
 }
