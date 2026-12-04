@@ -1,0 +1,287 @@
+{
+  "issues": [
+    480,
+    122
+  ],
+  "date": "2026-12-04",
+  "baseline": {
+    "exit_code": 101,
+    "baseline_commit": "ec19eeaedfbadec5172534a43c9daea2f5627d3e",
+    "probe_sha256": "378727bb6defa5df3316f773556d951fbb3cf7e28ccd395e1530ad33ba77fa58",
+    "expected_behavioral_failure": true,
+    "native_cursor": false,
+    "official_service_called": false,
+    "initial_regression_draft_note": "Two compile attempts used a wrong fixture field name; corrected before behavioral regression execution. Not counted as a product failure."
+  },
+  "status": "locally_verified_pending_ci",
+  "fixed_scope": "Unsupported GenerateImage yields a typed tool error, never a fatal provider error. No image executor added.",
+  "native_static": {
+    "cursor_version": "3.31.15",
+    "sources": [
+      {
+        "path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/dist/3891.js",
+        "size": 266640,
+        "sha256": "328a1fcb75f9c36b40b156192bd0b5aad910fbf8f18a55df306f87daae63a60c"
+      },
+      {
+        "path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-agent-host/dist/2567.js",
+        "size": 3276059,
+        "sha256": "91d91694a3e46833812abdc495b797cabea3a587b4e6f010945879c246c08bbd"
+      }
+    ],
+    "analyses": [
+      {
+        "summary_file": "rea-host-summary.json",
+        "evidence_id": "ev_1ebb7d1ea2d507e6d4e5c169a42484201249bcd8cc4a50de204eb62a5d4d9ec0",
+        "source_selection": {
+          "requested_paths": [
+            "3891.js"
+          ],
+          "unselected_files": 157
+        },
+        "statistics": {
+          "relevant_files": 158,
+          "nested_asar_containers": 0,
+          "text_bytes_read": 266640,
+          "invalid_utf8_files": 0,
+          "parsed_javascript_files": 1,
+          "skipped_javascript_files": 0,
+          "visited_ast_nodes": 70180,
+          "findings": 52,
+          "modules": 0,
+          "parse_failures": 0
+        },
+        "application_coverage": {
+          "status": "partial",
+          "truncated": false,
+          "omitted_count": null,
+          "limits": []
+        },
+        "semantic_status": "partial",
+        "semantic_unknowns": 17611,
+        "limitations": [
+          "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+          "Caller-selected source analysis leaves 157 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+          "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+          "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+          "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+          "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+          "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+          "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+          "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+          "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+          "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+          "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+          "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+          "Semantic node retention reached max_semantic_nodes_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_nodes_per_file on the next analyze_javascript_application call (CLI: --max-semantic-nodes-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_unknowns, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_node_ceiling and semantic_graph_file_node_ceiling.",
+          "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+          "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+          "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+          "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+          "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+        ]
+      },
+      {
+        "summary_file": "rea-tool-summary.json",
+        "evidence_id": "ev_7c1f837fd5f3b4caa8ad760ae39b1d58b8b3e40e2bee1e187f024d7b3f18bf02",
+        "source_selection": {
+          "requested_paths": [
+            "dist/2567.js"
+          ],
+          "unselected_files": 160
+        },
+        "statistics": {
+          "relevant_files": 161,
+          "nested_asar_containers": 0,
+          "text_bytes_read": 3276059,
+          "invalid_utf8_files": 0,
+          "parsed_javascript_files": 1,
+          "skipped_javascript_files": 0,
+          "visited_ast_nodes": 622151,
+          "findings": 180,
+          "modules": 0,
+          "parse_failures": 0
+        },
+        "application_coverage": {
+          "status": "partial",
+          "truncated": false,
+          "omitted_count": null,
+          "limits": [
+            {
+              "name": "javascript_semantic_alias_selections",
+              "value": 512,
+              "unit": "items"
+            }
+          ]
+        },
+        "semantic_status": "partial",
+        "semantic_unknowns": 21776,
+        "limitations": [
+          "Alias selection expansion was conservatively bounded (maximum 512 additional selector states); selected paths remain unknown. Semantic alias-selections budget reached: semantic_precision.alias_selections=512 additional selector states (default 512). Increase semantic_precision.alias_selections on the next analysis call (analyze_javascript_application or analyze_web_bundle), or pass --semantic-precision JSON on the CLI; no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+          "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+          "Caller-selected source analysis leaves 160 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+          "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+          "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+          "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+          "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+          "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+          "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+          "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+          "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+          "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+          "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+          "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+          "Semantic node retention reached max_semantic_nodes_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_nodes_per_file on the next analyze_javascript_application call (CLI: --max-semantic-nodes-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_unknowns, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_node_ceiling and semantic_graph_file_node_ceiling.",
+          "Semantic unknown retention reached max_semantic_unknowns_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_unknowns_per_file on the next analyze_javascript_application call (CLI: --max-semantic-unknowns-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_nodes, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_unknown_ceiling and semantic_graph_file_unknown_ceiling. Omission coverage counts examined emission occurrences by family and reason, including repeats; it does not count unexamined source frontiers or distinct discarded identities.",
+          "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+          "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+          "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+          "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+          "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+        ]
+      }
+    ],
+    "runtime_executed": false,
+    "official_image_request_sent": false,
+    "paid_account_tested": false
+  },
+  "artifacts": {
+    "issue480-image-executor/probe.rs": {
+      "sha256": "378727bb6defa5df3316f773556d951fbb3cf7e28ccd395e1530ad33ba77fa58",
+      "bytes": 3350
+    },
+    "issue480-image-executor/baseline.log": {
+      "sha256": "c010f07a23f936ac532ad67b461be7f1fb88294560e78a1f77312f0ab7a4eaa0",
+      "bytes": 1097
+    },
+    "issue480-image-executor/rea-host-evidence.json": {
+      "sha256": "60bbacc497ca155f49e9d86a5bc22ff1f50a1550acc085981625026461091977",
+      "bytes": 40595281
+    },
+    "issue480-image-executor/rea-tool-evidence.json": {
+      "sha256": "6d8c76218f6e7ea0bb73aa7b9729576c45c21490a1922e1b27e20f5662f2d5b7",
+      "bytes": 46702976
+    },
+    "issue122-images/report.png": {
+      "sha256": "869b358abdd04c8b503e2901199131759bcc35d2a57671ca0d8777ba30ac547f",
+      "bytes": 179310
+    },
+    "issue122-images/comment.png": {
+      "sha256": "a9109e68095887135704285c820a3643a7f7bb96ad0181585c6701018e208865",
+      "bytes": 3291630
+    },
+    "focused.log": {
+      "sha256": "7e6fecd4fb524e143ab904c8ca3a8b44e2d1e03d328047eff9af25bd20d37f59",
+      "bytes": 654
+    },
+    "related.log": {
+      "sha256": "1a2a3bde94396b7eabbe90538ae4c0c1c24f7b43ab235d6a2ca810891082d413",
+      "bytes": 6173
+    },
+    "workspace.log": {
+      "sha256": "2e8e1e80cc1230666abf2550285907283c49207db93c6e9c9c7e43d638d0c6e5",
+      "bytes": 104211
+    },
+    "clippy.log": {
+      "sha256": "4866d6907ba320c740eb0d8e7aed043fcdfe81c250b98f043c3703f17ff95cb0",
+      "bytes": 304
+    },
+    "fmt.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "validation": {
+    "focused": {
+      "exit_code": 0,
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--config",
+        "profile.dev.package.sqlx-macros.strip=\"none\"",
+        "-p",
+        "cursor-server",
+        "--test",
+        "generate_image"
+      ],
+      "suites": 1,
+      "passed": 4,
+      "failed": 0,
+      "ignored": 0
+    },
+    "related": {
+      "exit_code": 0,
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--config",
+        "profile.dev.package.sqlx-macros.strip=\"none\"",
+        "-p",
+        "cursor-server",
+        "--test",
+        "tool_round",
+        "--test",
+        "conversation_delivery",
+        "--test",
+        "prefix_stability"
+      ],
+      "suites": 3,
+      "passed": 69,
+      "failed": 0,
+      "ignored": 0
+    },
+    "workspace": {
+      "exit_code": 0,
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--config",
+        "profile.dev.package.sqlx-macros.strip=\"none\"",
+        "--workspace"
+      ],
+      "suites": 59,
+      "passed": 952,
+      "failed": 0,
+      "ignored": 50
+    },
+    "clippy": {
+      "exit_code": 0,
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--config",
+        "profile.dev.package.sqlx-macros.strip=\"none\"",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ]
+    },
+    "fmt": {
+      "exit_code": 0,
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ]
+    }
+  },
+  "delivery": {
+    "branch": "codex/image-tool-errors",
+    "merged": false,
+    "released": false
+  },
+  "limitations": [
+    "Synthetic approval, Read replies and FakeProvider only; no real Cursor/model tool selection or cloud generation.",
+    "Official image executor, account/model selection, client binary writes and multi-image success are not implemented.",
+    "Carousel and batch download from #122 remain unimplemented client UI requests.",
+    "No Cursor install changes, real tokens, paid calls, or 20-minute background tests."
+  ]
+}

@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-04 · Issue #480 / #122：生图错误隔离与官方执行器边界](issues/2026-12-04-issue480-image-executor.md)
 - [2026-12-04 · v1.2.52：多项目工作区上下文](releases.md#v1252)
 - [2026-12-04 · Issue #104：多根目录与客户端工作目录上下文](issues/2026-12-04-issue104-workspace.md)
 - [2026-12-04 · Issue #473：Read 工具证据不足，合成协议回归通过](issues/2026-12-04-issue473-read-check.md)

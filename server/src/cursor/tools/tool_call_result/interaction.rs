@@ -110,9 +110,15 @@ pub(crate) fn from_interaction(
                 (rejected.reason.clone(), true)
             }
             pb::generate_image_request_response::Result::Approved(_) => {
-                return Err(Error::Provider(
-                    "GenerateImage requires a configured server-side image executor".into(),
-                ));
+                let error = "Image generation is unavailable for BYOK models because no image executor is configured. No image was generated.".to_string();
+                tool.result = Some(pb::GenerateImageResult {
+                    result: Some(pb::generate_image_result::Result::Error(
+                        pb::GenerateImageError {
+                            error: error.clone(),
+                        },
+                    )),
+                });
+                (error, true)
             }
         },
         (Some(Tool::McpAuthToolCall(tool)), Some(Response::McpAuthRequestResponse(value))) => {
