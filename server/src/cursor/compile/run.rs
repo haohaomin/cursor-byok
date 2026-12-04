@@ -245,6 +245,9 @@ pub(crate) async fn prepare(
         }
         None => proposed_base_checkpoint_id,
     };
+    // Compare context against the selected input anchor, including when Cursor
+    // omits its checkpoint and the conversation continues from the local head.
+    let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
     let mut local_model_names: std::collections::BTreeMap<String, String> = store
         .models()
         .await?
@@ -259,7 +262,12 @@ pub(crate) async fn prepare(
             .filter(|alias| alias.config.enabled)
             .map(|alias| (alias.id, alias.config.display_name)),
     );
-    let subagent_context = [
+    let additional_context = [
+        if checkpoint_mode == Mode::Debug || request_context.debug_mode_config.is_some() {
+            context::debug_logging(request_context.debug_mode_config.as_ref())
+        } else {
+            String::new()
+        },
         model::subagent_model_context(request, &local_model_names),
         subagents::instructions(request.subagent_type_name.as_deref(), &request_context),
         if project_root {
@@ -276,9 +284,9 @@ pub(crate) async fn prepare(
     {
         break_messages::compile_request_context(
             "identity",
-            &subagent_context,
+            &additional_context,
             &request_context,
-            base_messages.as_deref().unwrap_or_default(),
+            &context_history,
         )?
     } else {
         None
@@ -321,9 +329,9 @@ pub(crate) async fn prepare(
                 }),
                 None => break_messages::compile_request_context(
                     event_id,
-                    &subagent_context,
+                    &additional_context,
                     &request_context,
-                    base_messages.as_deref().unwrap_or_default(),
+                    &context_history,
                 )?,
             }
         }
@@ -349,11 +357,16 @@ pub(crate) async fn prepare(
         None
     };
     let resume_context = if explicit_resume && !compacting && !background_completion {
+        let has_context_snapshot = context::request_context(request).is_some()
+            || request
+                .action
+                .as_ref()
+                .is_some_and(|action| action.request_context_parts.is_some());
         Some(break_messages::compile_resume_messages(
             request_id,
-            &subagent_context,
-            &request_context,
-            base_messages.as_deref().unwrap_or_default(),
+            &additional_context,
+            has_context_snapshot.then_some(&request_context),
+            &context_history,
             pending_tool_round.is_some(),
         )?)
     } else {

@@ -1,0 +1,287 @@
+{
+  "issue": 123,
+  "upstream_url": "https://github.com/leookun/cursor-byok/issues/123",
+  "baseline": "f228b5104da6624906330f37310b65a021a5cdc9",
+  "checked_at": "2026-12-04",
+  "status": "review_fix_focused_verified_full_recheck_pending",
+  "native_extension_test": {
+    "startedAt": "2026-12-04T01:09:57.535Z",
+    "platform": "win32",
+    "cases": [
+      {
+        "name": "isolated-workspace-and-built-in-identity",
+        "passed": true,
+        "elapsedMs": 630,
+        "detail": {
+          "extensionPath": "r:\\cursor\\resources\\app\\extensions\\cursor-ndjson-ingest",
+          "extensionVersion": "0.0.1",
+          "extensionSha256": "bf72e34fe8f853b5f9ef07ef9edaba3dd5cd8acc4b747b4e3f5060e6d68b907e",
+          "vscode_api_version": "1.128.0",
+          "package_version": "3.31.15"
+        }
+      },
+      {
+        "name": "start-and-lazy-log-creation",
+        "passed": true,
+        "elapsedMs": 130,
+        "detail": {
+          "externalUrl": "http://127.0.0.1:7784/ingest/8c8c5a9f-011b-43fd-b1cd-3f34323f42f5",
+          "logPath": "c:\\Users\\renha\\AppData\\Local\\Temp\\cursor-byok-issue123-20261204\\native-fixture\\workspace\\.cursor\\debug-byok-issue123-a.log"
+        }
+      },
+      {
+        "name": "http-204-and-exact-log-content",
+        "passed": true,
+        "elapsedMs": 30
+      },
+      {
+        "name": "reuse-server-and-isolate-two-session-files",
+        "passed": true,
+        "elapsedMs": 11,
+        "detail": {
+          "externalUrl": "http://127.0.0.1:7784/ingest/8c8c5a9f-011b-43fd-b1cd-3f34323f42f5",
+          "logPath": "c:\\Users\\renha\\AppData\\Local\\Temp\\cursor-byok-issue123-20261204\\native-fixture\\workspace\\.cursor\\debug-byok-issue123-b.log"
+        }
+      },
+      {
+        "name": "reject-missing-invalid-session-and-wrong-route",
+        "passed": true,
+        "elapsedMs": 21
+      },
+      {
+        "name": "concurrent-append-remains-valid-ndjson",
+        "passed": true,
+        "elapsedMs": 42
+      },
+      {
+        "name": "stop-refuses-http",
+        "passed": true,
+        "elapsedMs": 3
+      },
+      {
+        "name": "pinned-occupied-port-is-explicit-error",
+        "passed": true,
+        "elapsedMs": 988,
+        "detail": {
+          "port": 53443,
+          "reply": "Port is already in use"
+        }
+      },
+      {
+        "name": "restore-auto-port-and-write-after-failure",
+        "passed": true,
+        "elapsedMs": 905,
+        "detail": {
+          "externalUrl": "http://127.0.0.1:7784/ingest/8c8c5a9f-011b-43fd-b1cd-3f34323f42f5",
+          "logPath": "c:\\Users\\renha\\AppData\\Local\\Temp\\cursor-byok-issue123-20261204\\native-fixture\\workspace\\.cursor\\debug-byok-issue123-a.log"
+        }
+      },
+      {
+        "name": "reassign-port-and-keep-ingest-path",
+        "passed": true,
+        "elapsedMs": 8,
+        "detail": {
+          "externalUrl": "http://127.0.0.1:7313/ingest/8c8c5a9f-011b-43fd-b1cd-3f34323f42f5",
+          "logPath": "c:\\Users\\renha\\AppData\\Local\\Temp\\cursor-byok-issue123-20261204\\native-fixture\\workspace\\.cursor\\debug-byok-issue123-a.log"
+        }
+      }
+    ],
+    "cursor": {
+      "extensionPath": "r:\\cursor\\resources\\app\\extensions\\cursor-ndjson-ingest",
+      "extensionVersion": "0.0.1",
+      "extensionSha256": "bf72e34fe8f853b5f9ef07ef9edaba3dd5cd8acc4b747b4e3f5060e6d68b907e",
+      "vscode_api_version": "1.128.0",
+      "package_version": "3.31.15"
+    },
+    "passed": true,
+    "stopped": true,
+    "portClosed": true,
+    "finishedAt": "2026-12-04T01:10:00.313Z"
+  },
+  "native_cleanup": {
+    "ownedProcesses": 0,
+    "listeners": [],
+    "packageVersion": "3.31.15",
+    "extensionHash": "BF72E34FE8F853B5F9EF07EF9EDABA3DD5CD8ACC4B747B4E3F5060E6D68B907E"
+  },
+  "static_analysis": {
+    "cursor_version": "3.31.15",
+    "baseline": "f228b5104da6624906330f37310b65a021a5cdc9",
+    "source": "https://github.com/leookun/cursor-byok/issues/123",
+    "rea_evidence_id": "ev_a8a66964fcca86d86ebf7d0b888793797371c9c83ef393b16672135749562097",
+    "workbench_source": {
+      "path": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
+      "sha256": "79a1c7cc4fc3b14df093b18829ab88c1ee955e60ea49bb7984dbaf488f033713",
+      "snippet_character_start": 30629791,
+      "snippet_character_end": 30633267
+    },
+    "extension_source": {
+      "path": "/Applications/Cursor.app/Contents/Resources/app/extensions/cursor-ndjson-ingest/dist/main.js",
+      "sha256": "bf72e34fe8f853b5f9ef07ef9edaba3dd5cd8acc4b747b4e3f5060e6d68b907e"
+    },
+    "screenshot_sha256": "f631469de7ececfe70ec6850a0dd9a57039f53eb18226c9998a71585075c2f62",
+    "scope": "REA static macOS packaged JS only; Windows execution is separate native_extension_test evidence"
+  },
+  "baseline_regressions": {
+    "debug_context": {
+      "passed": 2,
+      "failed": 2,
+      "failure": "new server endpoint omitted from resumed provider history, with local or client checkpoint"
+    },
+    "compaction": {
+      "passed": 0,
+      "failed": 1,
+      "failure": "debug coordinates omitted from retained context after automatic summary"
+    }
+  },
+  "limits": [
+    "Original Windows screenshot cannot establish the root cause; current native service startup failure not reproduced.",
+    "Native service harness invokes real Cursor built-in extension commands, not a model-driven Debug UI flow.",
+    "Server regression tests use FakeProvider and synthetic client protocol; no real provider or native client interaction with patched BYOK.",
+    "Initial launch failed to apply isolation arguments; no acceptance test ran in that process, which had exited before the corrected isolated run. No Cursor installation files were changed.",
+    "No 20-minute background test performed."
+  ],
+  "artifacts": {
+    "baseline-expanded-resume.log": {
+      "sha256": "9c480370c896a53ca0c1a23fc953ff1562a0ab762bba60effd38dfbeefb75bf1",
+      "bytes": 1387
+    },
+    "baseline-expanded.log": {
+      "sha256": "22341c6f20ed3da24d1c91cf508acf8cad34206696074cc0442d605a01c52c3b",
+      "bytes": 1060
+    },
+    "windows-native-fixture-result.json": {
+      "sha256": "c402570dda4b04eb441e925ee6fbcd36739e43040fd5acbd1a2577198eb2f9cc",
+      "bytes": 3007
+    },
+    "windows-cleanup.json": {
+      "sha256": "ba0720e48b8d84cb51e3563f8d13e0786d5aaf8ed1b1a4e6873712765992d697",
+      "bytes": 203
+    },
+    "native-harness/tests/index.js": {
+      "sha256": "d6d38859ada86d8226232704ed4e5115c7187cb546a0d3e428eef636c8636f80",
+      "bytes": 8411
+    },
+    "rea-debug-extension.json": {
+      "sha256": "ef0c20fbe337fe256e51242575c5a59a29d3bcf861bdffa4617e8e1db0f97361",
+      "bytes": 6330647
+    },
+    "workspace-before-dedup-fix.log": {
+      "sha256": "6b97dc52912badea80d4b8f7f5bf96733883fbbed71be5f3ededca810d2399f8",
+      "bytes": 74578
+    },
+    "workspace-final.log": {
+      "sha256": "d141a5aa9eb7ca5018995ae415e54beb38bfb411f3ed903974b1a19a4e8daba3",
+      "bytes": 103134
+    },
+    "debug-final.log": {
+      "sha256": "fe570de6d407a4630677e6dd58c4ae4c3f17cddb6ef75aebfdc717b7b1ceecf8",
+      "bytes": 835
+    },
+    "context-final.log": {
+      "sha256": "a655c28d4dc6424508ddabaa68860b97985b71e3a2567265e1b6b1652d80ebe3",
+      "bytes": 1438
+    },
+    "clippy.log": {
+      "sha256": "04a5bcdc4722dd3bda4150bc36daf8983d4f9c649a91895920f7192dad7af858",
+      "bytes": 2812
+    },
+    "fmt.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "review-clear-baseline.log": {
+      "sha256": "88e13fb4a9e5fb0b17e5d23b1a673cea1141653b2b3e0182cd35e2c65845eb49",
+      "bytes": 1082
+    },
+    "review-compile-final.log": {
+      "sha256": "15c27110bea05aa01b81515bfebbcd71f418b0fab2a63184bb9f7947569237d9",
+      "bytes": 5568
+    },
+    "review-debug-final.log": {
+      "sha256": "5441bbd9c11153a9631b0c39cb1ac20c602022b744ef91c36595b687636f6c5a",
+      "bytes": 835
+    },
+    "review-clippy.log": {
+      "sha256": "eeae62ed0cfe8cd78f9c02e4496beebcd49d81b93c45ce99a99cd30f050cf004",
+      "bytes": 304
+    },
+    "review-fmt.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "expanded_regression": {
+    "stage": "first workspace validation after initial resume/compaction fix",
+    "passed": 5,
+    "failed": 1,
+    "test": "unchanged_debug_context_is_deduplicated_and_reversion_is_an_append",
+    "failure": "second identical context appended when client omitted checkpoint",
+    "fix": "compare against selected durable base_checkpoint_id, including an anchored input retry"
+  },
+  "validation": {
+    "workspace": {
+      "suites": 58,
+      "passed": 943,
+      "failed": 0,
+      "ignored": 50,
+      "exit_code": 0,
+      "note": "Main functional fix tested; final literal-only structural-tag list addition was followed by the ten context tests and final-source Clippy."
+    },
+    "focused_initial": {
+      "passed": 101,
+      "failed": 0
+    },
+    "debug_final": {
+      "passed": 6,
+      "failed": 0
+    },
+    "context_final": {
+      "passed": 10,
+      "failed": 0
+    },
+    "clippy": {
+      "exit_code": 0,
+      "scope": "workspace/all-targets -D warnings"
+    },
+    "format": {
+      "exit_code": 0
+    },
+    "native_probe_syntax": {
+      "exit_code": 0
+    },
+    "local_doc_links": {
+      "checked_files": 4,
+      "broken": 0
+    }
+  },
+  "delivery": {
+    "branch": "codex/debug-session-context",
+    "pull_request": "https://github.com/haohaomin/cursor-byok/pull/114",
+    "merged": false,
+    "released": false,
+    "initial_commit": "243abddfb626adcef589e97f311f5f737f3db70d"
+  },
+  "review_fix": {
+    "reviewed_head": "243abddfb626adcef589e97f311f5f737f3db70d",
+    "finding": "P2 explicit empty Debug context must supersede old logging coordinates",
+    "verification": "Production already appended the default subagent context; the missing explicit invalidation text was confirmed by a strengthened transport regression.",
+    "baseline": {
+      "passed": 0,
+      "failed": 1
+    },
+    "fix": "Publish explicit cleared Debug state only in Debug mode when a supplied snapshot has no config; missing snapshot still preserves the prior context. Valid config is retained whenever supplied.",
+    "compile_tests": {
+      "passed": 48,
+      "failed": 0
+    },
+    "debug_tests": {
+      "passed": 6,
+      "failed": 0
+    },
+    "clippy_exit_code": 0,
+    "fmt_exit_code": 0,
+    "workspace_recheck": "pending",
+    "final_ci": "pending"
+  }
+}
