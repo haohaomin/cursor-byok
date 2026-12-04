@@ -5,6 +5,7 @@ import type {
   CallDetail,
   CompactionSettings,
   CursorHarnessStatus,
+  CursorPromptSettings,
   ExternalApiSettings,
   LlmCall,
   Model,
@@ -110,6 +111,8 @@ let proxySettings: ProxySettings = {
   has_password: false,
 };
 let tabSettings: TabSettings = { mode: "public", address: "" };
+let cursorPrompts: CursorPromptSettings = { enabled: false, common_prefix: "", modes: {} };
+const promptDefaults = Object.fromEntries(["agent", "ask", "plan", "debug", "multitask", "subagent", "compaction"].map(mode => [mode, `Demo ${mode} instructions {{FAKE_MODEL_NAME}}`]));
 let compactionSettings: CompactionSettings = { auto_compaction_timeout_secs: 180, auto_compaction_output_tokens: 16384, auto_compaction_reserve_tokens: null };
 let modelPricing: ModelTokenPricing[] = [{
   model_hash: "mock-gpt",
@@ -213,6 +216,10 @@ export function installDemoApi() {
     if (path === "/settings/tab") {
       tabSettings = body as TabSettings;
       return json(tabSettings);
+    }
+    if (path === "/settings/cursor-prompts") {
+      if (method === "PUT") cursorPrompts = body as CursorPromptSettings;
+      return json({ settings: cursorPrompts, defaults: promptDefaults, max_document_bytes: 65536 });
     }
     if (path === "/settings/compaction" && method === "GET") return json(compactionSettings);
     if (path === "/settings/compaction" && method === "PATCH") {

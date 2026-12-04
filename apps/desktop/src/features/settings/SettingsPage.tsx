@@ -3,6 +3,7 @@ import { api, type CompactionSettings, type ProxySettings, type ProxySettingsInp
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
+import { CursorPromptsCard } from "./CursorPromptsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { CompactionSettingsCard, type CompactionDraft } from "./CompactionSettingsCard";
 import { AppApiSettingsCard } from "./AppApiSettingsCard";
@@ -293,6 +294,7 @@ export function SettingsPage() {
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CursorPromptsCard />
       <CommitSettingsCard />
       <PricingSettingsCard />
       <AppLifecycleSettingsCard />

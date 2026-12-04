@@ -48,3 +48,7 @@ playwright-cli --session model-groups close
 ## 插件每日动作与批量操作
 
 同一 Vite 开发服务器运行 `plugin-automation.html#/plugins`，执行 `plugin-automation.check.js`。八组流程覆盖隐藏每日开关、开关保存失败重试、服务端快照同步、账号搜索、全部 12 账号批量处理、单账号失败继续、中英文和 820×558 布局。使用真实 React 页面与合成管理响应，不连接 CodeBuddy；截图保存在 `output/playwright/`。
+
+## Cursor 模式提示词
+
+同一 Vite 开发服务器运行 `cursor-prompts.html#/settings`，执行 `cursor-prompts.check.js`。覆盖默认关闭、七模式和公共前缀编辑、UTF-8 字节限制、跨文档校验、关闭保留、显式空覆盖、恢复默认、取消、保存/读取失败重试、下拉 Esc 焦点、缓存页面返回和中英文小窗口。11 组流程使用真实 React 页面及合成管理响应，不调用真实模型或修改正式配置。截图输出到 `output/playwright/issue251-prompts-{zh,en}.png`。

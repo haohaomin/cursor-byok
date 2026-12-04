@@ -1100,3 +1100,6 @@ fn kv_ack(id: u32) -> pb::AgentClientMessage {
         )),
     }
 }
+
+#[path = "compaction/prompt_overrides.rs"]
+mod prompt_overrides;

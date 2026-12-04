@@ -563,3 +563,68 @@ async fn concurrent_settings_updates_do_not_restore_a_rotated_key() {
         "new-key"
     );
 }
+
+#[tokio::test]
+async fn cursor_prompt_editor_validates_documents_and_persists_exact_bytes() {
+    let fixture = fixture().await;
+    let path = "/__byok-api__/api/settings/cursor-prompts";
+    let (status, defaults) = send(&fixture.router, "GET", path, HeaderMap::new(), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        defaults["settings"],
+        json!({"enabled":false,"common_prefix":"","modes":{}})
+    );
+    assert_eq!(defaults["defaults"].as_object().unwrap().len(), 7);
+    let saved = json!({"enabled":true,"common_prefix":"\n 前缀 \n","modes":{"agent":"","plan":"\n保留空白\n","compaction":"summary"}});
+    let (status, result) = send(
+        &fixture.router,
+        "PUT",
+        path,
+        HeaderMap::new(),
+        saved.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["settings"], saved);
+    for invalid in [
+        json!({"enabled":true,"common_prefix":"","modes":{"obsolete":"x"}}),
+        json!({"enabled":true,"common_prefix":"中".repeat(21_846),"modes":{}}),
+        json!({"enabled":false,"common_prefix":"","modes":{"agent":"x".repeat(65_537)}}),
+        json!({"enabled":true,"common_prefix":"","modes":{},"runtime":"x"}),
+    ] {
+        let (status, _) = send(&fixture.router, "PUT", path, HeaderMap::new(), invalid).await;
+        assert!(status.is_client_error());
+        let (_, after) = send(&fixture.router, "GET", path, HeaderMap::new(), json!({})).await;
+        assert_eq!(after["settings"], saved);
+    }
+    fixture.store.pool().close().await;
+    let reopened = Store::connect(&format!(
+        "sqlite://{}",
+        fixture._directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(reopened.cursor_prompt_settings().await.unwrap()).unwrap(),
+        saved
+    );
+    let mut disabled = reopened.cursor_prompt_settings().await.unwrap();
+    disabled.enabled = false;
+    reopened
+        .set_cursor_prompt_settings(disabled.clone())
+        .await
+        .unwrap();
+    assert_eq!(reopened.cursor_prompt_settings().await.unwrap(), disabled);
+    let mut invalid = disabled.clone();
+    invalid
+        .modes
+        .insert(crate::cursor::prompting::Mode::Agent, "x".repeat(65_537));
+    assert!(reopened.set_cursor_prompt_settings(invalid).await.is_err());
+    assert_eq!(reopened.cursor_prompt_settings().await.unwrap(), disabled);
+    sqlx::query("CREATE TRIGGER reject_prompts BEFORE UPDATE ON service_settings WHEN NEW.setting_key = 'cursor_prompts' BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END").execute(reopened.pool()).await.unwrap();
+    assert!(reopened
+        .set_cursor_prompt_settings(Default::default())
+        .await
+        .is_err());
+    assert_eq!(reopened.cursor_prompt_settings().await.unwrap(), disabled);
+}

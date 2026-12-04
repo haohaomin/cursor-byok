@@ -6,11 +6,12 @@ use crate::{
     Error, Result,
 };
 
-use super::{assets::runtime_expression, Mode, PromptAssets};
+use super::{assets::runtime_expression, CursorPromptSettings, Mode, PromptAssets};
 
 #[derive(Clone)]
 pub struct PromptCompiler {
     assets: PromptAssets,
+    overrides: CursorPromptSettings,
     compaction_prompt_path: Option<PathBuf>,
 }
 
@@ -18,6 +19,7 @@ impl PromptCompiler {
     pub fn new(assets: PromptAssets) -> Self {
         Self {
             assets,
+            overrides: CursorPromptSettings::default(),
             compaction_prompt_path: None,
         }
     }
@@ -25,8 +27,17 @@ impl PromptCompiler {
     pub fn with_compaction_prompt_path(assets: PromptAssets, path: PathBuf) -> Self {
         Self {
             assets,
+            overrides: CursorPromptSettings::default(),
             compaction_prompt_path: Some(path),
         }
+    }
+
+    pub fn with_overrides(&self, overrides: CursorPromptSettings) -> Result<Self> {
+        overrides.validate()?;
+        Ok(Self {
+            overrides,
+            ..self.clone()
+        })
     }
 
     pub(crate) fn compaction_prompt_path(&self) -> Option<PathBuf> {
@@ -62,17 +73,16 @@ impl PromptCompiler {
             .display_name
             .as_deref()
             .unwrap_or(model.model_id.as_str());
-        let instructions = match mode {
-            Mode::Compaction => crate::config::render_compaction_prompt(
+        // Only read the existing compaction file when this snapshot does not replace it.
+        let instructions = if mode == Mode::Compaction && self.overrides.document(mode).is_none() {
+            crate::config::render_compaction_prompt(
                 self.compaction_prompt_path.as_deref(),
                 &self.assets.mode(mode).prompt,
                 fake_model_name,
-            )?,
-            _ => self
-                .assets
-                .mode(mode)
-                .prompt
-                .replace("{{FAKE_MODEL_NAME}}", fake_model_name),
+            )?
+        } else {
+            self.overrides
+                .instructions(mode, &self.assets.mode(mode).prompt, fake_model_name)
         };
         Ok(PromptSpec {
             instructions,

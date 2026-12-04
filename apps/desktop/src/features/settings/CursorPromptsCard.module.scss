@@ -1,0 +1,15 @@
+@use "../../styles/typography" as type;
+
+.summary { display: flex; flex-direction: column; gap: 8px; margin: 16px; }
+.summary small, .editor small, .toolbar span, .details { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
+.editor { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 10px; }
+.enable, .toolbar, .details { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.details small { flex: 1 1 320px; }
+.textarea {
+  flex: 1; min-height: 100px; width: 100%; box-sizing: border-box; padding: 10px 12px;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-sideBar-border)); border-radius: 6px;
+  font-family: var(--vscode-editor-font-family, monospace); font-size: type.$font-size-xs; line-height: 1.6; resize: none;
+  &:focus { outline: 1px solid var(--vscode-focusBorder); }
+}
+.editor .error { color: var(--vscode-errorForeground); }

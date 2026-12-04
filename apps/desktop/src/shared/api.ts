@@ -93,6 +93,18 @@ export interface LegacyModelImportResult {
   total: number;
 }
 
+export type CursorPromptMode = "agent" | "ask" | "plan" | "debug" | "multitask" | "subagent" | "compaction";
+export interface CursorPromptSettings {
+  enabled: boolean;
+  common_prefix: string;
+  modes: Partial<Record<CursorPromptMode, string>>;
+}
+export interface CursorPromptView {
+  settings: CursorPromptSettings;
+  defaults: Record<CursorPromptMode, string>;
+  max_document_bytes: number;
+}
+
 export interface ModelBackup {
   format: "cursor-byok-models";
   version: 1;
@@ -689,6 +701,8 @@ export const api = {
   setProxySettings: (settings: ProxySettingsInput) => request<ProxySettings>("/settings/proxy", { method: "PUT", body: JSON.stringify(settings) }),
   tabSettings: () => request<TabSettings>("/settings/tab"),
   setTabSettings: (settings: TabSettings) => request<TabSettings>("/settings/tab", { method: "PUT", body: JSON.stringify(settings) }),
+  cursorPrompts: () => request<CursorPromptView>("/settings/cursor-prompts"),
+  setCursorPrompts: (settings: CursorPromptSettings) => request<CursorPromptView>("/settings/cursor-prompts", { method: "PUT", body: JSON.stringify(settings) }),
   compactionSettings: () => request<CompactionSettings>("/settings/compaction"),
   setCompactionSettings: (settings: Partial<CompactionSettings>) => request<CompactionSettings>("/settings/compaction", { method: "PATCH", body: JSON.stringify(settings) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),

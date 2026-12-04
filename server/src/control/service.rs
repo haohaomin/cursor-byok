@@ -846,6 +846,19 @@ impl ControlService {
         self.cursor_harness.set_tab_settings(settings).await
     }
 
+    pub async fn cursor_prompt_settings(
+        &self,
+    ) -> Result<crate::cursor::prompting::CursorPromptSettings> {
+        self.store.cursor_prompt_settings().await
+    }
+
+    pub async fn set_cursor_prompt_settings(
+        &self,
+        settings: crate::cursor::prompting::CursorPromptSettings,
+    ) -> Result<crate::cursor::prompting::CursorPromptSettings> {
+        self.store.set_cursor_prompt_settings(settings).await
+    }
+
     pub async fn compaction_settings(&self) -> Result<CompactionSettings> {
         self.store.compaction_settings().await
     }
