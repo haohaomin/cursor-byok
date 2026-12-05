@@ -1,5 +1,7 @@
 # 核对 Issue #244 时发现的独立缺口：覆盖模型尚未读到的外部修改
 
+后续验收：2026-12-05，真实 Cursor 3.33.23 + 本地脚本 Provider 的正常写入、外部修改后拒绝覆盖、重读恢复三项通过。真实 LLM、文件权限审批、Agent Store 和多代理并发仍待验。[最新实机报告](2026-12-05-issue244-real-write-guard.md)。以下保留修复时记录。
+
 2026-12-04。关联 [Issue #244](https://github.com/leookun/cursor-byok/issues/244) 的并发代理/共享文件调查；不是对旧 #245 补丁的直接采用，也不代表完整 Projects 或 Agent Store 已完成。
 
 当前状态：两项失败基线已复现，协议修复后五项专项通过；Cursor 3.31.15 原生代码的十二项隔离文件实验通过。完整工作区 61 个 suite / 1002 passed / 0 failed / 50 ignored、workspace/all-targets Clippy `-D warnings` 与格式检查通过；最终分支/PR/主线 CI 全部通过，[PR #121](https://github.com/haohaomin/cursor-byok/pull/121) 已合入，v1.2.58 已发布并完成全部资产、签名与更新清单核验；真实 Cursor 和 Agent Store 同步待验收。

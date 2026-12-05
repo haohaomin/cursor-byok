@@ -1,0 +1,379 @@
+{
+  "date": "2026-12-05",
+  "issue": "https://github.com/leookun/cursor-byok/issues/244",
+  "scope": "independent unread whole-file Write guard, not complete Agent Store / Projects orchestration",
+  "source_commit": "465ac64ab219bd5b2ccf19061e1affc2d4b8e63b",
+  "fix": {
+    "pr": 121,
+    "release": "v1.2.58"
+  },
+  "status": "three real Cursor UI/filesystem cases passed",
+  "client": {
+    "version": "3.33.23",
+    "bundle_id": "com.todesktop.230313mzl4w4u92",
+    "ui_display_name": "Grok Build"
+  },
+  "provider": {
+    "kind": "scripted local Provider",
+    "external_llm_calls": false,
+    "model_decision_quality_validated": false,
+    "calls": [
+      {
+        "index": 1,
+        "time_ms": 1796473088770,
+        "run_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0:f7a5f487"
+      },
+      {
+        "index": 2,
+        "time_ms": 1796473088932,
+        "run_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0:f7a5f487",
+        "tool_result": {
+          "call_id": "writeguard-1",
+          "content": "WG_CONTROL_ORIGINAL\n",
+          "is_error": false,
+          "name": "Read"
+        }
+      },
+      {
+        "index": 3,
+        "time_ms": 1796473089136,
+        "run_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0:f7a5f487",
+        "tool_result": {
+          "call_id": "writeguard-2",
+          "content": "write success path=/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt lines=3",
+          "is_error": false,
+          "name": "Write"
+        }
+      },
+      {
+        "index": 4,
+        "time_ms": 1796473111215,
+        "run_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473:d089cb0a"
+      },
+      {
+        "index": 5,
+        "time_ms": 1796473111349,
+        "run_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473:d089cb0a",
+        "tool_result": {
+          "call_id": "writeguard-4",
+          "content": "WG_ORIGINAL\n",
+          "is_error": false,
+          "name": "Read"
+        }
+      },
+      {
+        "index": 6,
+        "time_ms": 1796473111519,
+        "run_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473:d089cb0a",
+        "tool_result": {
+          "call_id": "writeguard-5",
+          "content": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt changed on disk after you last read or wrote it. Nothing was written. Read the file again and retry.",
+          "is_error": true,
+          "name": "Write"
+        }
+      },
+      {
+        "index": 7,
+        "time_ms": 1796473160709,
+        "run_id": "ea5dc2dd-227e-4160-8534-c03286784081:a8c20d8a"
+      },
+      {
+        "index": 8,
+        "time_ms": 1796473160855,
+        "run_id": "ea5dc2dd-227e-4160-8534-c03286784081:a8c20d8a",
+        "tool_result": {
+          "call_id": "writeguard-7",
+          "content": "WG_EXTERNAL_EDIT\n",
+          "is_error": false,
+          "name": "Read"
+        }
+      },
+      {
+        "index": 9,
+        "time_ms": 1796473161006,
+        "run_id": "ea5dc2dd-227e-4160-8534-c03286784081:a8c20d8a",
+        "tool_result": {
+          "call_id": "writeguard-8",
+          "content": "write success path=/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt lines=3",
+          "is_error": false,
+          "name": "Write"
+        }
+      }
+    ]
+  },
+  "runtime": {
+    "production_backend_modules": true,
+    "isolated_database": true,
+    "real_cursor_exec": true,
+    "real_cursor_ui": true,
+    "external_mutation_actor": "isolated runner filesystem writer, outside Cursor Exec",
+    "installed_byok_version": "1.1.0",
+    "installed_byok_replaced": false,
+    "approval_settings_changed": false,
+    "file_permission_prompt_observed": false,
+    "test_backend": "127.0.0.1:61560",
+    "test_proxy": "127.0.0.1:61561"
+  },
+  "conversation_id": "ab098290-d3e0-4f16-a447-69cf9d7aa16a",
+  "server_protocol": [
+    {
+      "request_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796473088594,
+      "finished_at_ms": 1796473091254,
+      "frames": 39,
+      "stream_sha256": "485c81e4ac06ff23cc7debd7ba6ca8245d0afb0292d983c231307ceb55bf5429",
+      "execs": [
+        {
+          "id": 1,
+          "exec_id": "writeguard-1",
+          "record_agent_view": 1,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt",
+          "tool_call_id": "writeguard-1"
+        },
+        {
+          "id": 2,
+          "exec_id": "writeguard-2",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt",
+          "tool_call_id": "writeguard-2"
+        },
+        {
+          "id": 3,
+          "exec_id": "writeguard-2",
+          "record_agent_view": null,
+          "refuse_unread_changes": 1,
+          "kind": "Write",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt",
+          "tool_call_id": "writeguard-2",
+          "plan_mode": false,
+          "content_sha256": "ae24f6fcbbb7057971c664c56b41e98f8fdd6d47d49bbe2af56b8abe06b2f7d2"
+        }
+      ]
+    },
+    {
+      "request_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796473111112,
+      "finished_at_ms": 1796473113628,
+      "frames": 37,
+      "stream_sha256": "0a2003d21f929bf65a7b3a9a2b0158cf77aa2eae961e459318442178bf2858c0",
+      "execs": [
+        {
+          "id": 1,
+          "exec_id": "writeguard-4",
+          "record_agent_view": 1,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-4"
+        },
+        {
+          "id": 2,
+          "exec_id": "writeguard-5",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-5"
+        },
+        {
+          "id": 3,
+          "exec_id": "writeguard-5",
+          "record_agent_view": null,
+          "refuse_unread_changes": 1,
+          "kind": "Write",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-5",
+          "plan_mode": false,
+          "content_sha256": "04b04b3ec34c2185e3a1a9dec11c9f0ce1e5c87fc5273d83b0a825d5b2429372"
+        }
+      ]
+    },
+    {
+      "request_id": "ea5dc2dd-227e-4160-8534-c03286784081",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796473160599,
+      "finished_at_ms": 1796473163125,
+      "frames": 37,
+      "stream_sha256": "bb04364f2c908204e440d5f6131c8e1a9dc126ed401dc5c8c538dbab7be4939c",
+      "execs": [
+        {
+          "id": 1,
+          "exec_id": "writeguard-7",
+          "record_agent_view": 1,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-7"
+        },
+        {
+          "id": 2,
+          "exec_id": "writeguard-8",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-8"
+        },
+        {
+          "id": 3,
+          "exec_id": "writeguard-8",
+          "record_agent_view": null,
+          "refuse_unread_changes": 1,
+          "kind": "Write",
+          "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+          "tool_call_id": "writeguard-8",
+          "plan_mode": false,
+          "content_sha256": "d93c2cb51a70aeedb3ba1983c051692bb49b4f0464823c34df7aca9a677419f5"
+        }
+      ]
+    }
+  ],
+  "client_results": [
+    {
+      "request_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0",
+      "seq": 20,
+      "time_ms": 1796473088807,
+      "id": 1,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt",
+      "content": "WG_CONTROL_ORIGINAL\n"
+    },
+    {
+      "request_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0",
+      "seq": 42,
+      "time_ms": 1796473088958,
+      "id": 2,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt",
+      "content": "WG_CONTROL_ORIGINAL\n"
+    },
+    {
+      "request_id": "e367ac5b-d08a-4746-ad71-3d19da0c15c0",
+      "seq": 53,
+      "time_ms": 1796473088979,
+      "id": 3,
+      "exec_id": "",
+      "kind": "WriteSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/control.txt"
+    },
+    {
+      "request_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473",
+      "seq": 24,
+      "time_ms": 1796473111245,
+      "id": 1,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+      "content": "WG_ORIGINAL\n"
+    },
+    {
+      "request_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473",
+      "seq": 47,
+      "time_ms": 1796473111382,
+      "id": 2,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+      "content": "WG_EXTERNAL_EDIT\n"
+    },
+    {
+      "request_id": "c052ceb1-dbc9-412c-a229-c11c8ed5b473",
+      "seq": 50,
+      "time_ms": 1796473111390,
+      "id": 3,
+      "exec_id": "",
+      "kind": "WriteError",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+      "error": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt changed on disk after you last read or wrote it. Nothing was written. Read the file again and retry."
+    },
+    {
+      "request_id": "ea5dc2dd-227e-4160-8534-c03286784081",
+      "seq": 31,
+      "time_ms": 1796473160749,
+      "id": 1,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+      "content": "WG_EXTERNAL_EDIT\n"
+    },
+    {
+      "request_id": "ea5dc2dd-227e-4160-8534-c03286784081",
+      "seq": 53,
+      "time_ms": 1796473160880,
+      "id": 2,
+      "exec_id": "",
+      "kind": "ReadSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt",
+      "content": "WG_EXTERNAL_EDIT\n"
+    },
+    {
+      "request_id": "ea5dc2dd-227e-4160-8534-c03286784081",
+      "seq": 56,
+      "time_ms": 1796473160891,
+      "id": 3,
+      "exec_id": "",
+      "kind": "WriteSuccess",
+      "path": "/private/tmp/cursor-byok-issue244-write-20261205/workspace/guarded.txt"
+    }
+  ],
+  "external_mutation": {
+    "actor": "isolated runner filesystem writer, outside Cursor Exec",
+    "external_content": "WG_EXTERNAL_EDIT\n",
+    "model_saw": "WG_ORIGINAL\n",
+    "read_tool_call_id": "writeguard-4",
+    "time_ms": 1796473111373
+  },
+  "disk_after_rejection": {
+    "time_ms": 1796473133513,
+    "control": "WG_CONTROL_ORIGINAL\nWG_CONTROL_EDIT\n",
+    "guarded": "WG_EXTERNAL_EDIT\n"
+  },
+  "disk_after_recovery": {
+    "time_ms": 1796473215169,
+    "control": "WG_CONTROL_ORIGINAL\nWG_CONTROL_EDIT\n",
+    "guarded": "WG_EXTERNAL_EDIT\nWG_RECOVERED_EDIT\n"
+  },
+  "ui_observations": {
+    "control": "control.txt +1; WG_CONTROL_PASSED",
+    "conflict": "Read guarded.txt; Edit attempted; WG_STALE_REJECTED",
+    "recovery": "Read guarded.txt; guarded.txt +1; WG_EXTERNAL_EDIT retained and WG_RECOVERED_EDIT added; WG_RECOVERED"
+  },
+  "cleanup": {
+    "time_ms": 1796473215169,
+    "settings_exactly_restored": true,
+    "test_window_closed": true,
+    "ports": {
+      "61560": false,
+      "61561": false,
+      "49588": true,
+      "49642": true
+    }
+  },
+  "artifacts": {
+    "raw_directory": "/private/tmp/cursor-byok-issue244-write-20261205",
+    "runner_sha256": "c66d6cb7fa67ae4d2cf2534198d1599b378651b24831b227922311a5c9b3b23c",
+    "decoder_sha256": "87d5e872fb84654b77d1c3ca28645652ca3eb239ff1d7671819c18252ddb7a37",
+    "provider_log_sha256": "fbbec253a6e0ee080c580a38ed986090d06949b5dea00c36f763d1304276108e",
+    "raw_logs_committed": false,
+    "test_fixtures_preserved": true
+  },
+  "not_covered": [
+    "real LLM automatic recovery after refusal",
+    "Agent Store mount and conflict notifications",
+    "multiple real agents writing concurrently",
+    "file permission approvals, Windows and Remote SSH",
+    "partial Read, StrReplace and edit-read/write race boundary"
+  ],
+  "twenty_minute_test": "excluded by user"
+}

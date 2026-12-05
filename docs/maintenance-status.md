@@ -6,7 +6,7 @@ v1.2.63 修复用户消息及手动摘要入口的 Hook 上下文丢失，摘要
 
 v1.2.62 新增独立 MCP 网关与桌面管理页，支持多后端目录、精确调用、连接测试、凭据和配置导出；补齐配置并发、密钥轮换及取消清理边界。PR #125、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor、用户实际后端与端口转发仍待验收。[使用说明](mcp-gateway.md) · [实现与交付](history/pull-requests/2026-12-05-pr193-mcp-gateway.md)。
 
-v1.2.58 补齐 Cursor 原生已读版本写入保护：模型读取后若文件被他人修改，整份 Write 交由客户端拒绝覆盖；内部读取不会冒充模型已读到新内容。PR #121、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor/审批和 Agent Store 同步仍待验收。[实现与边界](history/issues/2026-12-04-issue244-unread-write.md) · [发布记录](history/releases.md#v1258)。
+v1.2.58 补齐 Cursor 原生已读版本写入保护：模型读取后若文件被他人修改，整份 Write 交由客户端拒绝覆盖；内部读取不会冒充模型已读到新内容。PR #121、最终跨平台 CI、四平台发布及全部资产核验通过；12-05 真实 Cursor + 脚本 Provider 的正常写入、冲突拒绝和重读恢复三项通过。真实模型、权限审批和 Agent Store 同步仍待验收。[实机验收](history/issues/2026-12-05-issue244-real-write-guard.md) · [实现与边界](history/issues/2026-12-04-issue244-unread-write.md) · [发布记录](history/releases.md#v1258)。
 
 v1.2.57 已交付独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份。PR #120、最终跨平台 CI、发布资产与签名核验完成；真实 Cursor/供应商仍待验收。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
 
