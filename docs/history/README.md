@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-05 · v1.2.62：独立 MCP 网关与管理页](releases.md#v1262)
 - [2026-12-05 · v1.2.61：Codex 插件 WebSocket 连接复用](releases.md#v1261)
 - [2026-12-05 · PR #193：独立 MCP 网关实现](pull-requests/2026-12-05-pr193-mcp-gateway.md)
 - [2026-12-05 · PR #193：MCP 网关采用前复核](pull-requests/2026-12-05-pr193-mcp-audit.md)

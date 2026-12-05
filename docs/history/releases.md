@@ -1217,3 +1217,19 @@
 - 真实 ChatGPT 账号、原生 Cursor 和性能仍待验收；MCP 网关仍未实现，不将整个上游 #193 标为完成。
 
 [使用说明](../responses-websocket.md) · [实现与边界](pull-requests/2026-12-04-pr193-plugin-websocket.md) · [发布证据](releases/2026-12-05-v1.2.61-evidence.json)。
+
+<a id="v1262"></a>
+
+## v1.2.62：独立 MCP 网关与管理页
+
+日期：2026-12-05。
+
+- [PR #125](https://github.com/haohaomin/cursor-byok/pull/125) 按当前 Rust/React 架构独立实现上游 #193 的 MCP 聚合目标，支持多后端目录、唯一名称路由、连接测试、独立凭据和配置导出；不会覆盖 Cursor 配置。
+- 网关仅在实际回环监听时挂载，校验来源和密钥；远程后端要求 HTTPS。SQLite revision 防止旧配置覆盖和重复密钥轮换；取消通知先于会话清理，调用方退出也会取消，不自动重跑工具。故障诊断丢弃后端正文、地址和凭据。
+- 15 项 MCP 回归、本地 60 个 suite/1045 项工作区、Clippy、前端/桌面及十组合成浏览器流程通过；最终分支/PR/主线/Docker CI 全通过，Windows/macOS 各 15 项网关回归通过。Linux 工作区 1043 passed、0 failed、51 ignored，插件专项 Linux/macOS 120 项、Windows 119 项通过。
+- 初版 PR Windows 的两项既有插件加载超时没有在最终修订中重现；最终两组跨平台 CI 均直接通过。Sourcery 最终检查成功，13 个讨论已处理，未发布公开评论。
+- 合并 `99e4d7d911acc591791a416bdd56115bd70852c2` 与测试 head 文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47492662051)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47494463102)成功。版本提交 `386da66b712f5e2a62d7844ad41aa5351c9cc5c8` 仅更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份更新签名和三个更新清单实际下载核验通过，中文说明已回读。未安装或运行下载包。
+- 真实 Cursor、用户实际 MCP 后端和远程端口转发未验收；不将整个上游 #193 的全部使用场景标为完成。
+
+[使用说明](../mcp-gateway.md) · [实现与验证](pull-requests/2026-12-05-pr193-mcp-gateway.md) · [发布证据](releases/2026-12-05-v1.2.62-evidence.json)。

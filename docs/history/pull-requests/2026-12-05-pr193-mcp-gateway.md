@@ -77,9 +77,9 @@ apps/desktop/src/features/mcp/
 | 连接测试输入 | fixture 校验完整名称、URL、令牌与启用状态，浏览器也检查实际发送载荷。 |
 | 聚合目录检查 | 同时核对两个后端的名称与两页工具名，补验空工具结果。 |
 
-初版 Windows PR CI 中两项既有插件测试因 `plugin definition evaluation timed out` 失败，同一提交的 push CI 完整通过；最终修订的跨平台 CI 仍需核验，不能用旧成功替代。
+初版 Windows PR CI 中两项既有插件测试因 `plugin definition evaluation timed out` 失败，同一提交的 push CI 完整通过；最终修订 `cde2b39b` 的分支和 PR CI 均在 Linux、Windows、macOS 和前端完整通过，Docker 构建与容器验收通过。Windows/macOS 各 15 项 MCP 回归通过；Linux 工作区 60 个 suite、1043 passed、0 failed、51 ignored，插件专项 Linux/macOS 120 项、Windows 119 项通过。最终 Sourcery 检查成功，13 个讨论均已处理，无公开评论。
 
-最终跨平台 CI、合并和发布仍待完成。
+PR #125 已于 2026-12-05 合入，合并提交 `99e4d7d911acc591791a416bdd56115bd70852c2` 的文件树与已测试 head 一致。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47492662051)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47494463102)全部成功，已随 [v1.2.62](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.62) 发布。版本提交 `386da66b712f5e2a62d7844ad41aa5351c9cc5c8` 仅修改五个版本文件；20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单均已下载核验，正常发布且核验时为 Latest。未安装或执行下载包。[发布证据](../releases/2026-12-05-v1.2.62-evidence.json)。
 
 **真实 Cursor、真实用户后端和端口转发未验收。** 测试服务为本地合成 MCP 后端，浏览器页面的管理响应为 fixture；没有修改正式 Cursor、没有使用付费账号，没有执行 #155 的 20 分钟任务。
 
