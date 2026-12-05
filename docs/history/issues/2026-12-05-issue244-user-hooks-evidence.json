@@ -3,7 +3,7 @@
   "issue": "https://github.com/leookun/cursor-byok/issues/244",
   "baseline_commit": "f38c2cc03b58e1f3d3757cd22b34f8af78a2f7f9",
   "finding": "UserMessage.hook_additional_contexts is discarded by initial, prepended, and live user-message compilation. Tool-result hooks are already supported.",
-  "status": "locally_validated_awaiting_ci",
+  "status": "review_fix_final_validation_in_progress",
   "native": {
     "source_version": "3.33.23",
     "source_sha256": "8c1cea51a2904a06190ca2b58db0d8ca763e4fbb42a6a88680d5289e791fb344",
@@ -105,19 +105,12 @@
     },
     "native_pure_formatter_cases": 66,
     "user_hook_tests": 6,
-    "compaction_tests": 47,
+    "compaction_tests": 48,
     "limitations": [
       "FakeProvider and synthetic protocol inputs; no real Cursor hook, model decision, UI, mounted Agent Store, or remote sync exercised.",
       "Extracted bG/wG pure formatter only; no installed bundle bootstrap executed or modified.",
       "No 20-minute Issue155 test."
     ],
-    "workspace": {
-      "suites": 64,
-      "passed": 1053,
-      "failed": 0,
-      "ignored": 51,
-      "log_sha256": "a623fbf055242fe27972921b332b2e760259dd07bf4f4644e7caabb4bddb1d74"
-    },
     "focused": {
       "suites": 5,
       "passed": 56,
@@ -146,10 +139,39 @@
     "fmt": {
       "exit_code": 0,
       "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "initial_workspace": {
+      "suites": 64,
+      "passed": 1053,
+      "failed": 0,
+      "ignored": 51,
+      "log_sha256": "a623fbf055242fe27972921b332b2e760259dd07bf4f4644e7caabb4bddb1d74"
+    },
+    "post_review_focused": {
+      "suites": 3,
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "5672fbfd99653e9c6409f554f703058ca8e0e2096bbd4571aba897ad81f2055e"
     }
   },
   "delivery": {
-    "pr": null,
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/126",
     "release": null
+  },
+  "review": {
+    "initial_head": "912e7fc55f94423b4607a90637a8170d927e3528",
+    "codex": "no findings on initial head",
+    "sourcery": [
+      {
+        "finding": "Manual summary drops hooks",
+        "resolution": "Reproduced and fixed. Commit hook-only runtime event before manual compaction, preserve it on failure and reuse on retry.",
+        "red_log_sha256": "f94e5f536c0be1d558106b2c88dd859332da585bb5ddbe62d0f544e688831da4"
+      },
+      {
+        "finding": "Background hooks reuse stale events",
+        "resolution": "No hook input exists in BackgroundTaskCompletionAction and synthetic projection has an empty hook list. Removed unreachable background formatting addition, kept existing notification identity."
+      }
+    ]
   }
 }

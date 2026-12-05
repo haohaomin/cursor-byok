@@ -105,3 +105,94 @@ async fn automatic_compaction_keeps_current_hook_outside_the_summary() {
     assert!(current.message_id.starts_with("runtime:"));
     registry.shutdown().await;
 }
+
+#[tokio::test]
+async fn manual_summary_commits_hooks_before_call_and_preserves_them_on_failure_and_retry() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("manual-user-hooks", None))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("original answer", 4_000, 20));
+    provider.push_error(cursor_server::Error::Provider(
+        "OpenAI Responses 401 Unauthorized: synthetic failure".into(),
+    ));
+    provider.push(text_response("durable hook summary", 3_000, 20));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let initial = run(
+        &registry,
+        "manual-hook-first",
+        user_request("manual-user-hooks", "u1", "start", &model.model_hash, None),
+    )
+    .await;
+    let mut summary = with_hook(
+        summary_request(
+            "manual-user-hooks",
+            &model.model_hash,
+            initial.checkpoints.last().unwrap().clone(),
+        ),
+        "MANUAL_HOOK",
+    );
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = summary.message.as_mut()
+    else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        request.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.prepend_user_messages.push(pb::UserMessage {
+        hook_additional_contexts: vec![pb::HookAdditionalContext {
+            hook_event_name: "agentStoreConflict".into(),
+            content: "MANUAL_PREPEND".into(),
+        }],
+        ..Default::default()
+    });
+    let failed = run(&registry, "manual-hook-failed", summary.clone()).await;
+    assert!(matches!(failed.end_stream, EndStream::Failure { .. }));
+    let history = store
+        .load_current_messages(&ConversationId::new("manual-user-hooks"))
+        .await
+        .unwrap();
+    for marker in ["MANUAL_PREPEND", "MANUAL_HOOK"] {
+        assert_eq!(
+            serde_json::to_string(&provider.requests()[1].history)
+                .unwrap()
+                .matches(marker)
+                .count(),
+            1,
+            "summary model never received {marker}"
+        );
+        assert_eq!(
+            serde_json::to_string(&history)
+                .unwrap()
+                .matches(marker)
+                .count(),
+            1,
+            "failed summary lost {marker}"
+        );
+    }
+    // Retry the same input from the client's original pre-summary checkpoint.
+    let retried = run(&registry, "manual-hook-retry", summary).await;
+    assert!(matches!(retried.end_stream, EndStream::Success {}));
+    assert_eq!(retried.summary_completed, 1);
+    assert_eq!(
+        provider.requests()[1],
+        provider.requests()[2],
+        "retry changes no hook or history"
+    );
+    let history = store
+        .load_current_messages(&ConversationId::new("manual-user-hooks"))
+        .await
+        .unwrap();
+    assert!(serde_json::to_string(&history)
+        .unwrap()
+        .contains("durable hook summary"));
+    registry.shutdown().await;
+}

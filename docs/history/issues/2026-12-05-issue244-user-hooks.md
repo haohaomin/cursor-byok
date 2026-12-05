@@ -2,7 +2,7 @@
 
 2026-12-05。核对当前 Cursor 3.33.23 时发现，客户端在 `UserMessage.hook_additional_contexts` 中携带的内容被 BYOK 丢弃。Agent Store 冲突提示可以通过此字段到达用户回合，因此这会让模型继续处理任务时看不到已收到的冲突信息。它是 #244 的一个独立缺口，不代表完整跨代理编排已实现。
 
-当前状态：四项失败基线已复现并修复；六项输入链路专项、66 个原生纯函数对照用例、47 项自动/手动压缩回归通过。工作区全量 64 个 suite / 1053 passed / 0 failed / 51 ignored，workspace/all-targets Clippy `-D warnings` 和格式检查通过；待云端 CI、合入与发布。真实 Cursor Hook 触发尚未验收。
+当前状态：四项失败基线已复现并修复；六项输入链路专项、66 个原生纯函数对照用例通过。首轮工作区全量 64 个 suite / 1053 passed / 0 failed / 51 ignored，Clippy 和格式检查通过；PR #126 审查后另补手动摘要入口并增加失败/重试回归，最终全量检查与交付进行中。真实 Cursor Hook 触发尚未验收。
 
 ## 输入路径与修复
 
@@ -21,8 +21,15 @@ UserMessage（原始 text + Hook 列表）
 - Hook 属于当前用户事件，不进入静态 system prompt 或 request-context。未发生压缩时，后续请求保持之前的完整历史前缀；重复输入复用原消息和时间戳。
 - 新请求、运行中 `UserMessageAction`、`InjectContextAction.UserContext` 均读取该字段。前置消息即使没有正文，也会保留有效 Hook。
 - 每条内容分别裁剪首尾 ECMAScript 空白；空白或超过 10,000 个 UTF-16 单元的内容不投影。合法条目依序包在独立 `system_reminder` 中，内部同名标签按原生规则加下划线，已转义标签保持原状。
+- `/summarize` 携带的普通或前置 Hook 先保存为独立 runtime 事件，再送入摘要输入；供应商失败后通知仍在检查点中，相同输入重试复用该事件。
 - 只修改 Hook 内容时，新的语义事件 ID 会区分修改后的输入；相同输入的重试仍然幂等。自动压缩把旧 Hook 随旧回合送入摘要，新回合 Hook 保留在摘要外。
 - 既有工具结果 Hook 的 32 KiB 字节预算及 Shell 尾部处理不变；用户 Hook 和工具结果 Hook 在原生客户端中是不同契约。
+
+## PR #126 审查补修
+
+Sourcery 指出手动摘要特殊入口跳过正常消息编译。已在首版提交 `912e7fc55f94423b4607a90637a8170d927e3528` 复现：摘要模型收到零条前置 Hook。补修只在请求有有效 Hook 时追加摘要输入，并覆盖首次摘要失败、原检查点重试、精确历史和成功摘要。
+
+另一条意见假定 `BackgroundTaskCompletionAction` 可改变 Hook 内容。现有协议没有此字段，`insert_messages::project` 构造的合成用户消息也没有 Hook；初版在 `compile_background` 中新增的调用不可达，已删除。后台通知继续使用既有事件身份，不增加会重复唤醒任务的重试规则。两条意见均记录在本地文档，未发布评论或触发机器人评论。
 
 ## 证据与验证边界
 

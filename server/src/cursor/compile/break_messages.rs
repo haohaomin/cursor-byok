@@ -326,13 +326,10 @@ pub async fn compile_background(
             .map(|env| env.time_zone.as_str()),
     )?
     .timestamp;
-    let text = hooks::append(
-        format!(
-            "<timestamp>{timestamp}</timestamp>\n{}\n<user_query>{}</user_query>",
-            action_context.trim(),
-            context::neutralize_prompt_body(&user.text)
-        ),
-        &user.hook_additional_contexts,
+    let text = format!(
+        "<timestamp>{timestamp}</timestamp>\n{}\n<user_query>{}</user_query>",
+        action_context.trim(),
+        context::neutralize_prompt_body(&user.text)
     );
     let message = message(event_id, user, text.clone(), blobs).await?;
     Ok((message, text))
