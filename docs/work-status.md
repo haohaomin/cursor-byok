@@ -1,5 +1,7 @@
 # 工作状态
 
+**2026-12-05 Issue #139 实机验收：**真实 Cursor 3.33.23 + 当前后端 + 本地脚本 Provider 下，创建计划、同路径/同 inode 修改正文、Plan 拒绝源码、显式切换 Agent 后写入四项通过；原始协议确认 Plan 标记及拒绝时零 Exec。真实模型自主选择、Build/ExecutePlan、文件权限审批和远程路径仍待验收。环境已恢复，本轮仅补齐文档，原修复已随 v1.2.19 发布。[报告与证据](history/issues/2026-12-05-issue139-real-plan.md)。
+
 **2026-12-05 Issue #155 实机验收：**真实 Cursor 3.33.23 + 当前后端 + 本地脚本 Provider 下，审批等待后批准、Skip 拒绝、输出进度/最终通知、摘要先结束后任务退出四项通过；任务在摘要生成期间退出时，客户端暂存完成通知，摘要成功后超过 132 秒仍无恢复请求。#155 保持部分完成，真实供应商与其他交叉边界未覆盖，不测 20 分钟。正式代理已逐字节恢复，隔离服务已停止；本轮仅更新文档。[报告](history/issues/2026-12-05-issue155-real-approval.md)。
 
 **2026-12-05 Issue #244 用户 Hook：**已修复普通/前置/运行中消息的 Hook 丢失，以及手动摘要入口丢失 Hook 的问题；摘要失败后可恢复且重试不重复。六项输入专项、48 项压缩回归、66 个原生纯函数对照及最终 1054 项本地全量回归、Clippy 通过，最终分支/PR/主线 CI 与 Docker 检查通过。PR #126 已合入，v1.2.63 已发布，四平台及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor Hook/共享存储待验收。[记录](history/issues/2026-12-05-issue244-user-hooks.md)。
@@ -88,7 +90,7 @@
 
 **2026-11-29 PR #378 用量续修：**已在真实 CallRecorder + 临时数据库中复现 Resume 和新用户 Start 误用摘要用量、重复压缩；改为持久化请求前缀指纹后复用，删除从调用统计猜测上下文的旧查询。两项基线失败已转绿；数据库升级、清理、模型切换、746 项工作区测试及 Clippy 通过，最终分支/PR CI 全部通过、Codex 审查无发现；[PR #72](https://github.com/haohaomin/cursor-byok/pull/72) 已合入 main（`7290180`），主线 CI 已通过，v1.2.20 已发布并完成 20 项资产、7 份签名与三个更新清单核验，[记录](history/pull-requests/2026-11-29-pr378-context-usage.md)。
 
-**2026-11-29 PR #70 已合并：**Plan 已有文件编辑及 URI 校验补修通过 740 项工作区测试、Clippy、最终分支与 PR 跨平台 CI，已合入 main（`e49afaf`）；主线 CI 与 v1.2.19 发布核验完成，真实 UI 和文件审批仍未验收，见 [记录](history/issues/2026-11-28-issue139-plan-fix.md)。
+**2026-11-29 PR #70 已合并：**Plan 已有文件编辑及 URI 校验补修通过 740 项工作区测试、Clippy、最终分支与 PR 跨平台 CI，已合入 main（`e49afaf`）；主线 CI 与 v1.2.19 发布核验完成。12-05 补齐四项真实 UI/文件验收，真实模型、Build 和文件审批仍待验，见 [修复](history/issues/2026-11-28-issue139-plan-fix.md) · [最新验收](history/issues/2026-12-05-issue139-real-plan.md)。
 
 **2026-11-29 PR #378 / Issue #373 补修：**已复现自动压缩后的模型立即失败时，摘要检查点尚未发布给 Cursor；修复使发布完成后才解除屏障。基线两项断言失败，修复后恢复组 4 项通过，工作区 719 项、Clippy 和格式检查通过，[PR #71](https://github.com/haohaomin/cursor-byok/pull/71) 已通过最终跨平台 CI 并合入 main（`ec4520f`），v1.2.18 已发布，20 项资产、7 份签名和三个更新清单实际下载核验通过。跨 Run 用量已由 PR #72 修复并随 v1.2.20 发布，真实 UI 和供应商仍待验收，见 [修复记录](history/pull-requests/2026-11-29-pr378-checkpoint-publication.md)。
 

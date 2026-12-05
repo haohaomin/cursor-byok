@@ -112,7 +112,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 
 ## 2026-11-29 个人维护 PR #70
 
-[PR #70](https://github.com/haohaomin/cursor-byok/pull/70) 已合入 main（`e49afaf`）：Plan 模式编辑已有计划，写入模式标记与客户端路径校验，补齐大小写 file URI 的拒绝边界。740 项本地工作区、Clippy、最终分支/PR/主线 CI 通过；v1.2.19 已发布并完成全部资产/签名/清单核验，真实 UI/审批待验收。[记录](history/issues/2026-11-28-issue139-plan-fix.md)。
+[PR #70](https://github.com/haohaomin/cursor-byok/pull/70) 已合入 main（`e49afaf`）：Plan 模式编辑已有计划，写入模式标记与客户端路径校验，补齐大小写 file URI 的拒绝边界。740 项本地工作区、Clippy、最终分支/PR/主线 CI 通过；v1.2.19 已发布核验。12-05 四项真实 Cursor UI/文件场景通过（脚本 Provider），真实模型、Build/ExecutePlan 和文件审批待验。[修复](history/issues/2026-11-28-issue139-plan-fix.md) · [实机验收](history/issues/2026-12-05-issue139-real-plan.md)。
 
 ## 2026-11-29 上游 PR #378 补修
 

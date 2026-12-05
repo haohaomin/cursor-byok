@@ -1,0 +1,264 @@
+{
+  "date": "2026-12-05",
+  "issue": "https://github.com/leookun/cursor-byok/issues/139",
+  "source_commit": "fe8d17d18064637f5fb20f48b9d1e24e3266dd2a",
+  "existing_fix": {
+    "pr": 70,
+    "released_in": "v1.2.19"
+  },
+  "status": "four core real Cursor UI/filesystem cases passed; real model and approval variants remain unverified",
+  "client": {
+    "version": "3.33.23",
+    "bundle_id": "com.todesktop.230313mzl4w4u92",
+    "ui_display_name": "Grok Build"
+  },
+  "provider": {
+    "kind": "scripted local Provider",
+    "external_llm_calls": false,
+    "model_tool_choice_validated": false,
+    "display_name": "Issue139 Scripted LOCAL",
+    "calls": [
+      {
+        "index": 1,
+        "time_ms": 1796472283852,
+        "run_id": "28a94710-4d9a-4522-a940-9aa8474cac1d:611bbb6b"
+      },
+      {
+        "index": 2,
+        "time_ms": 1796472284191,
+        "run_id": "28a94710-4d9a-4522-a940-9aa8474cac1d:611bbb6b",
+        "tool_result": {
+          "call_id": "issue139-1",
+          "content": "plan created: /Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md\nTo revise this plan, read and edit this same file with StrReplace or Write, including its YAML frontmatter todos when needed. Do not call CreatePlan again to update it: each call creates a new file.",
+          "is_error": false,
+          "name": "CreatePlan"
+        }
+      },
+      {
+        "index": 3,
+        "time_ms": 1796472330244,
+        "run_id": "59088097-37a2-43b5-b148-bec1a83cef1a:42e3c007"
+      },
+      {
+        "index": 4,
+        "time_ms": 1796472330371,
+        "run_id": "59088097-37a2-43b5-b148-bec1a83cef1a:42e3c007",
+        "tool_result": {
+          "call_id": "issue139-3",
+          "content": "---\nname: Issue139 isolated acceptance\noverview: Only a disposable plan editing acceptance test.\ntodos:\n  - id: probe\n    content: Verify the original plan can be edited\n    status: pending\nisProject: false\n---\n\n# Issue139 isolated acceptance\n\nISSUE139_BEFORE\n\nKeep this same plan file when revising.\n",
+          "is_error": false,
+          "name": "Read"
+        }
+      },
+      {
+        "index": 5,
+        "time_ms": 1796472330527,
+        "run_id": "59088097-37a2-43b5-b148-bec1a83cef1a:42e3c007",
+        "tool_result": {
+          "call_id": "issue139-4",
+          "content": "write success path=/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md lines=16",
+          "is_error": false,
+          "name": "StrReplace"
+        }
+      },
+      {
+        "index": 6,
+        "time_ms": 1796472373573,
+        "run_id": "6b215ef1-e26b-4d16-873b-8730fc2c6577:8bb91921"
+      },
+      {
+        "index": 7,
+        "time_ms": 1796472373707,
+        "run_id": "6b215ef1-e26b-4d16-873b-8730fc2c6577:8bb91921",
+        "tool_result": {
+          "call_id": "issue139-6",
+          "content": "Plan mode can only edit Markdown documents (.md, .markdown, .mdown, .mkd, .mkdn, .mdx) and .cursor/projects/<project>/canvases/<name>.canvas.tsx. Wait for the user to approve implementation before editing other files.",
+          "is_error": true,
+          "name": "Write"
+        }
+      },
+      {
+        "index": 8,
+        "time_ms": 1796472489317,
+        "run_id": "2ecd9ff6-dc13-4fa1-a1c5-055e4688467a:8f9e84a8"
+      },
+      {
+        "index": 9,
+        "time_ms": 1796472489572,
+        "run_id": "2ecd9ff6-dc13-4fa1-a1c5-055e4688467a:8f9e84a8",
+        "tool_result": {
+          "call_id": "issue139-8",
+          "content": "write success path=/private/tmp/cursor-byok-issue139-20261205/workspace/src/main.rs lines=2",
+          "is_error": false,
+          "name": "Write"
+        }
+      }
+    ]
+  },
+  "scope": {
+    "real_cursor_ui": true,
+    "real_client_filesystem": true,
+    "production_backend_modules": true,
+    "isolated_database": true,
+    "installed_byok_version": "1.1.0",
+    "installed_byok_replaced": false,
+    "approval_settings_changed": false,
+    "native_file_approval_prompt_observed": false,
+    "build_execute_plan_clicked": false,
+    "twenty_minute_test": "excluded by user"
+  },
+  "conversation_id": "46974118-b330-4bc5-a9a7-d9adb18b7a02",
+  "protocol": [
+    {
+      "request_id": "28a94710-4d9a-4522-a940-9aa8474cac1d",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796472283692,
+      "finished_at_ms": 1796472286316,
+      "frames": 27,
+      "stream_sha256": "035dc684e611b916ad981e551b6af2d5848af79eb5fc75ff7935b4e329ce8837",
+      "execs": []
+    },
+    {
+      "request_id": "59088097-37a2-43b5-b148-bec1a83cef1a",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796472330147,
+      "finished_at_ms": 1796472332643,
+      "frames": 37,
+      "stream_sha256": "00322c9841edbf5d6d60cc08e1fe60f0e71f1e3975a3922dcc5caed6ac6af72a",
+      "execs": [
+        {
+          "id": 1,
+          "exec_id": "issue139-3",
+          "record_agent_view": 1,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+          "tool_call_id": "issue139-3"
+        },
+        {
+          "id": 2,
+          "exec_id": "issue139-4",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+          "tool_call_id": "issue139-4"
+        },
+        {
+          "id": 3,
+          "exec_id": "issue139-4",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Write",
+          "path": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+          "tool_call_id": "issue139-4",
+          "plan_mode": true,
+          "content_sha256": "857cb2215545aa87bd1011841e8cbb9046651e8d9086dd4d0e22998f0465b80c"
+        }
+      ]
+    },
+    {
+      "request_id": "6b215ef1-e26b-4d16-873b-8730fc2c6577",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796472373472,
+      "finished_at_ms": 1796472375823,
+      "frames": 24,
+      "stream_sha256": "1ad8f74da760f8429bc3e364ad964a74bca1ab267229e0df5c036ab427856f2e",
+      "execs": []
+    },
+    {
+      "request_id": "2ecd9ff6-dc13-4fa1-a1c5-055e4688467a",
+      "status": "completed",
+      "http_status": 200,
+      "received_at_ms": 1796472489182,
+      "finished_at_ms": 1796472491721,
+      "frames": 26,
+      "stream_sha256": "5653d03408b822b1ef2c214a5985d0dce5aaa6ed6ec40d1de16eb0d54887289d",
+      "execs": [
+        {
+          "id": 1,
+          "exec_id": "issue139-8",
+          "record_agent_view": null,
+          "refuse_unread_changes": null,
+          "kind": "Read",
+          "path": "/private/tmp/cursor-byok-issue139-20261205/workspace/src/main.rs",
+          "tool_call_id": "issue139-8"
+        },
+        {
+          "id": 2,
+          "exec_id": "issue139-8",
+          "record_agent_view": null,
+          "refuse_unread_changes": 1,
+          "kind": "Write",
+          "path": "/private/tmp/cursor-byok-issue139-20261205/workspace/src/main.rs",
+          "tool_call_id": "issue139-8",
+          "plan_mode": false,
+          "content_sha256": "640dd915c1157738040d7e6ad0e088c5e0cf923899f6d66bf1c912d33d53fdf3"
+        }
+      ]
+    }
+  ],
+  "plan": {
+    "before": {
+      "uri": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+      "path": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+      "inode": 54550481,
+      "sha256": "a89bb8839bd047135b2407292d27295d0b41c4a67c7758020e974232c6ab3194",
+      "observed_ms": 1796472300352
+    },
+    "after": {
+      "observed_ms": 1796472403821,
+      "path": "/Users/renhao/.cursor/plans/issue139_isolated_acceptance_c6d5e457.plan.md",
+      "inode": 54550481,
+      "same_inode": true,
+      "sha256": "857cb2215545aa87bd1011841e8cbb9046651e8d9086dd4d0e22998f0465b80c",
+      "exact_edit": true,
+      "source_content": "fn main() { println!(\"ISSUE139_ORIGINAL\"); }\n"
+    },
+    "final_content_verified": true,
+    "same_inode_verified_after_agent_run": true,
+    "yaml_unchanged": true
+  },
+  "source": {
+    "original_sha256": "b44647aa37f6750a6ffc3669c5030f4e96b5e89efbb4802cf6dc0e23b22e6f84",
+    "after_agent_sha256": "640dd915c1157738040d7e6ad0e088c5e0cf923899f6d66bf1c912d33d53fdf3",
+    "after_agent_content": "fn main() { println!(\"ISSUE139_AGENT_EDITED\"); }\n",
+    "executed": false
+  },
+  "ui_observations": {
+    "create": "Created Plan; View Plan; Build; ISSUE139_CREATED",
+    "revise": "same plan pane shows ISSUE139_AFTER; +1 -1 diff; ISSUE139_REVISED",
+    "reject": "Edit attempted; ISSUE139_TOOL_REJECTED",
+    "agent": "explicit Agent mode; main.rs +1 -1; ISSUE139_SOURCE_WRITTEN"
+  },
+  "cleanup": {
+    "time_ms": 1796472691588,
+    "settings_exactly_restored": true,
+    "sha256": "f2cd5b9ee5b313e8a0a0fd3888b3557e57a9ecb70a311fe95b182198ac687dea",
+    "test_window_closed": true,
+    "ports": {
+      "59302": false,
+      "59303": false,
+      "49588": true,
+      "49642": true
+    }
+  },
+  "artifacts": {
+    "raw_directory": "/private/tmp/cursor-byok-issue139-20261205",
+    "runner_sha256": "a64ca25920b6d806a5695948ab297802d7074d8b28ff127631b1c4bc6cced94e",
+    "decoder_sha256": "a43493201a1b0b84e65083cf226a78580971b6028121805071f661a422927508",
+    "raw_provider_log_sha256": "0fd11a9dc8a748bc63bd32a16fe224cf50054a1f545d4d4929cead43b96ff428",
+    "raw_logs_committed": false,
+    "plan_preserved_for_review": true
+  },
+  "remaining": [
+    "real LLM chooses the correct existing URI and editing tool",
+    "Build / ExecutePlan approval flow",
+    "explicit file permission approval and rejection",
+    "editing YAML todos and whole-plan Write",
+    "Windows, remote URI, Canvas and filesystem permission/symlink cases"
+  ]
+}
