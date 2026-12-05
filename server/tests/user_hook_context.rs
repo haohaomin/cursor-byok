@@ -4,6 +4,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "user_hook_context/session.rs"]
+mod session;
 
 use cursor_server::{
     cursor::{

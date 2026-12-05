@@ -325,6 +325,16 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             ));
         }
     }
+    if let Some(hooks) = context
+        .hooks_additional_context
+        .as_deref()
+        .filter(|body| !body.trim().is_empty())
+    {
+        sections.push(format!(
+            "<hooks_additional_context>\n{}\n</hooks_additional_context>",
+            neutralize_prompt_body(hooks)
+        ));
+    }
     sections.join("\n\n")
 }
 

@@ -19,6 +19,8 @@ mod reserve;
 mod retention;
 #[path = "compaction/runtime_prompt.rs"]
 mod runtime_prompt;
+#[path = "compaction/session_hooks.rs"]
+mod session_hooks;
 #[path = "compaction/usage_anchor.rs"]
 mod usage_anchor;
 #[path = "compaction/user_hooks.rs"]
