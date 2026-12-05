@@ -393,12 +393,12 @@ pub(crate) async fn prepare(
     } else {
         None
     };
+    let has_context_snapshot = context::request_context(request).is_some()
+        || request
+            .action
+            .as_ref()
+            .is_some_and(|action| action.request_context_parts.is_some());
     let resume_context = if explicit_resume && !compacting && !background_completion {
-        let has_context_snapshot = context::request_context(request).is_some()
-            || request
-                .action
-                .as_ref()
-                .is_some_and(|action| action.request_context_parts.is_some());
         Some(break_messages::compile_resume_messages(
             request_id,
             &additional_context,
@@ -410,11 +410,32 @@ pub(crate) async fn prepare(
         None
     };
     let mut initial_messages = if compacting {
+        let mut messages = if has_context_snapshot {
+            break_messages::compile_request_context(
+                "summary",
+                &additional_context,
+                &request_context,
+                &context_history,
+            )?
+            .into_iter()
+            .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        for message in &mut messages {
+            // A retry from the same checkpoint must commit the same context
+            // event even when its transport request ID changes.
+            message.message_id = format!(
+                "request-context:summary:{}",
+                BlobId::digest(&serde_json::to_vec(&(&context_history, &message.content))?)
+                    .to_base64()
+            );
+        }
         // A /summarize UserMessage may carry hooks even though its command text
         // is not a normal user turn. Commit those notices before summarizing so
         // the summary sees them and a provider failure cannot discard them.
-        match event_id {
-            Some(event_id) => vec![existing_runtime.unwrap_or_else(|| {
+        if let Some(event_id) = event_id {
+            messages.push(existing_runtime.unwrap_or_else(|| {
                 let mut message = CanonicalMessage::text(
                     format!("runtime:{event_id}"),
                     Role::User,
@@ -423,9 +444,9 @@ pub(crate) async fn prepare(
                 );
                 message.runtime_event_id = Some(event_id);
                 message
-            })],
-            None => Vec::new(),
+            }));
         }
+        messages
     } else if background_completion {
         let Some(pb::conversation_action::Action::BackgroundTaskCompletionAction(action)) = request
             .action
