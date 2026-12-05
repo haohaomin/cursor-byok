@@ -706,7 +706,6 @@ async fn drive_completion(
         let server = pb::AgentServerMessage::decode(payload).unwrap();
         match server.message {
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
-                assert_eq!(exec.id, 0);
                 assert!(matches!(
                     exec.message,
                     Some(pb::exec_server_message::Message::RequestContextArgs(_))
@@ -720,7 +719,7 @@ async fn drive_completion(
                                     pb::ExecClientControlMessage {
                                         message: Some(
                                             pb::exec_client_control_message::Message::StreamClose(
-                                                pb::ExecClientStreamClose { id: 0 },
+                                                pb::ExecClientStreamClose { id: exec.id },
                                             ),
                                         ),
                                     },
@@ -737,7 +736,7 @@ async fn drive_completion(
                         message: Box::new(pb::AgentClientMessage {
                             message: Some(pb::agent_client_message::Message::ExecClientMessage(
                                 pb::ExecClientMessage {
-                                    id: 0,
+                                    id: exec.id,
                                     message: Some(
                                         pb::exec_client_message::Message::RequestContextResult(
                                             pb::RequestContextResult {
@@ -841,7 +840,6 @@ async fn drive_completion_end(
                 turn_ended_count += 1;
             }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
-                assert_eq!(exec.id, 0);
                 handle
                     .command(TransportCommand::Append {
                         seqno: append_seqno,
@@ -851,7 +849,7 @@ async fn drive_completion_end(
                                     pb::ExecClientControlMessage {
                                         message: Some(
                                             pb::exec_client_control_message::Message::StreamClose(
-                                                pb::ExecClientStreamClose { id: 0 },
+                                                pb::ExecClientStreamClose { id: exec.id },
                                             ),
                                         ),
                                     },
@@ -868,7 +866,7 @@ async fn drive_completion_end(
                         message: Box::new(pb::AgentClientMessage {
                             message: Some(pb::agent_client_message::Message::ExecClientMessage(
                                 pb::ExecClientMessage {
-                                    id: 0,
+                                    id: exec.id,
                                     message: Some(
                                         pb::exec_client_message::Message::RequestContextResult(
                                             pb::RequestContextResult {

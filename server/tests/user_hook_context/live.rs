@@ -1,0 +1,277 @@
+//! Active transport updates must append context before their user message.
+use super::*;
+
+#[path = "live/hydration.rs"]
+mod hydration;
+
+fn snapshot(marker: &str) -> pb::RequestContext {
+    pb::RequestContext {
+        hooks_additional_context: (!marker.is_empty()).then(|| marker.into()),
+        non_file_rules: vec![pb::CursorRule {
+            content: "Keep the live workspace rule".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn action(
+    id: &str,
+    context: Option<pb::RequestContext>,
+    inject: bool,
+    dynamic: bool,
+) -> pb::ConversationAction {
+    let user_message = Some(pb::UserMessage {
+        text: format!("steer-{id}"),
+        message_id: id.into(),
+        mode: pb::AgentMode::Agent as i32,
+        ..Default::default()
+    });
+    let inline = (!dynamic).then(|| context.clone()).flatten();
+    pb::ConversationAction {
+        action: Some(if inject {
+            pb::conversation_action::Action::InjectContextAction(pb::InjectContextAction {
+                injection_id: id.into(),
+                expected_run_id: "live-context".into(),
+                payload: Some(pb::inject_context_action::Payload::UserContext(
+                    pb::UserContextInjection {
+                        user_message,
+                        request_context: inline,
+                    },
+                )),
+            })
+        } else {
+            pb::conversation_action::Action::UserMessageAction(pb::UserMessageAction {
+                user_message,
+                request_context: inline,
+                ..Default::default()
+            })
+        }),
+        request_context_parts: dynamic.then(|| pb::RequestContextPartReferences {
+            dynamic_context: context,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn initial(marker: &str) -> pb::AgentRunRequest {
+    let mut req = request(user("initial", "INITIAL_USER_HOOK"));
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.request_context = Some(snapshot(marker));
+    req
+}
+
+fn contexts(request: &ModelRequest) -> Vec<&ProjectedMessage> {
+    request
+        .history
+        .iter()
+        .filter(|m| m.message_id.starts_with("request-context:"))
+        .collect()
+}
+
+#[tokio::test]
+async fn active_actions_project_inline_and_dynamic_context_before_the_user() {
+    for (inject, dynamic) in [(false, false), (true, false), (false, true), (true, true)] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        exchange(
+            store,
+            &provider,
+            initial("SESSION_A"),
+            "live-context",
+            Some(action(
+                "followup",
+                Some(snapshot("SESSION_B")),
+                inject,
+                dynamic,
+            )),
+        )
+        .await;
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 2);
+        let last = &requests[1];
+        assert!(last.history.starts_with(&requests[0].history));
+        assert_eq!(last.prompt, requests[0].prompt);
+        assert_eq!(
+            contexts(last).len(),
+            2,
+            "inject={inject}, dynamic={dynamic}"
+        );
+        let context = contexts(last)[1];
+        assert!(text(context).contains("SESSION_B"));
+        assert!(text(context).contains("Keep the live workspace rule"));
+        assert!(
+            text(context).contains("<custom_subagent active=\"false\">"),
+            "run additions lost"
+        );
+        assert_eq!(last.history[last.history.len() - 2], *context);
+        assert!(runtime(last).contains("steer-followup"));
+        assert!(!runtime(last).contains("SESSION_B"));
+    }
+}
+
+#[tokio::test]
+async fn active_context_changes_dedupe_revert_and_survive_checkpoint_resume() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange_actions(
+        store.clone(),
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        vec![
+            action("same", Some(snapshot("SESSION_A")), false, false),
+            action("changed", Some(snapshot("SESSION_B")), true, true),
+            action("reverted", Some(snapshot("SESSION_A")), false, true),
+            action("omitted", None, true, false),
+        ],
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    for (i, count) in [1, 1, 2, 3, 3].into_iter().enumerate() {
+        assert_eq!(contexts(&requests[i]).len(), count, "request {i}");
+        if i > 0 {
+            assert!(requests[i].history.starts_with(&requests[i - 1].history));
+            assert_eq!(requests[i].prompt, requests[i - 1].prompt);
+        }
+    }
+    let mut resume = initial("");
+    resume.conversation_state = Some(state);
+    resume.action = Some(pb::ConversationAction {
+        action: Some(pb::conversation_action::Action::ResumeAction(
+            Default::default(),
+        )),
+        ..Default::default()
+    });
+    exchange(store, &provider, resume, "live-resume", None).await;
+    let requests = provider.requests();
+    assert_eq!(contexts(&requests[5]), contexts(&requests[4]));
+    assert!(requests[5].history.starts_with(&requests[4].history));
+}
+
+#[tokio::test]
+async fn explicit_empty_session_hook_is_a_new_context_snapshot() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    exchange(
+        store,
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        Some(action("cleared", Some(snapshot("")), true, false)),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(contexts(&requests[1]).len(), 2);
+    assert!(!text(contexts(&requests[1])[1]).contains("SESSION_A"));
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
+#[tokio::test]
+async fn live_context_resolves_cached_rule_parts() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let rules = pb::RequestContextRulesPart {
+        non_file_rules: vec![pb::CursorRule {
+            content: "RULE_FROM_CACHED_PART".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let id = store.put_blob(&rules, &[]).await.unwrap();
+    let mut followup = action("cached", Some(snapshot("SESSION_B")), true, true);
+    let parts = followup.request_context_parts.as_mut().unwrap();
+    parts.rules_blob_id = id.as_bytes().to_vec();
+    parts.rules_byte_length = rules.len() as u32;
+    exchange(
+        store,
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        Some(followup),
+    )
+    .await;
+    let requests = provider.requests();
+    let body = text(contexts(&requests[1]).last().unwrap());
+    assert!(body.contains("SESSION_B"));
+    assert!(body.contains("RULE_FROM_CACHED_PART"));
+    assert!(!body.contains("Keep the live workspace rule"));
+}
+
+#[tokio::test]
+async fn system_injection_does_not_replace_user_context() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let action = pb::ConversationAction {
+        action: Some(pb::conversation_action::Action::InjectContextAction(
+            pb::InjectContextAction {
+                injection_id: "system".into(),
+                expected_run_id: "live-context".into(),
+                payload: Some(pb::inject_context_action::Payload::SystemContext(
+                    pb::SystemContextInjection {
+                        producer: "test".into(),
+                        content: "SYSTEM_UPDATE".into(),
+                    },
+                )),
+            },
+        )),
+        ..Default::default()
+    };
+    exchange(
+        store,
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        Some(action),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(contexts(&requests[0]), contexts(&requests[1]));
+    assert!(runtime(&requests[1]).contains("SYSTEM_UPDATE"));
+}
+
+#[tokio::test]
+async fn manual_summary_retains_the_last_live_context_outside_summary_text() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store.clone(),
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        Some(action("updated", Some(snapshot("SESSION_B")), true, false)),
+    )
+    .await;
+    let mut summary = initial("");
+    summary.conversation_state = Some(state);
+    summary.action = Some(pb::ConversationAction {
+        action: Some(pb::conversation_action::Action::SummarizeAction(
+            Default::default(),
+        )),
+        ..Default::default()
+    });
+    exchange(store.clone(), &provider, summary, "live-summary", None).await;
+    let requests = provider.requests();
+    assert!(text(contexts(requests.last().unwrap()).last().unwrap()).contains("SESSION_B"));
+    let messages = store
+        .load_current_messages(&ConversationId::new("user-hooks"))
+        .await
+        .unwrap();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| m.message_id.starts_with("request-context:"))
+            .count(),
+        1
+    );
+    let serialized = serde_json::to_string(&messages[0].content).unwrap();
+    assert!(serialized.contains("SESSION_B"));
+    assert!(!serialized.contains("SESSION_A"));
+}

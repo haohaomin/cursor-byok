@@ -1,0 +1,105 @@
+{
+  "issue": 244,
+  "date": "2026-12-05",
+  "base_commit": "ac82d1f274897d83410ed7fbb71e5827b0bdfea5",
+  "branch": "codex/live-request-context",
+  "status": "implemented_and_locally_validated",
+  "validation": {
+    "suites": 64,
+    "passed": 1078,
+    "failed": 0,
+    "ignored": 51,
+    "new_tests": 16,
+    "clippy": "workspace/all-targets -D warnings passed",
+    "format": "cargo fmt --all -- --check passed",
+    "diff_whitespace": "git diff --check passed"
+  },
+  "logs": {
+    "red-context.log": {
+      "sha256": "80390a8176b8b04a4278c40c1f62d5cd7633e9f4c32f85b297b8253e84ef5751",
+      "passed": 0,
+      "failed": 3,
+      "ignored": 0
+    },
+    "red-hydration-finish.log": {
+      "sha256": "0950f278b2175b9886c6f91d64829717a62fc3ec7457db62793effe31a24ab97",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "red-replacement.log": {
+      "sha256": "2b01a49f7383db22eb6b27aa9acaeac182ba25bc3783d352e52f85b9f77ff41e",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "red-continuation-policy.log": {
+      "sha256": "e0408b1dfb40db3d2ac959a7b514270c65ad1659801435735214f8960438148c",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "replacement.log": {
+      "sha256": "e536153d7b1875b88c1e7c1f88ffb0c8867da6ce90b67e373ed3954f41c5a7a5",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "continuation-policy.log": {
+      "sha256": "0fc096f11796a008bc514103f8116830b2e07983884526e51ccf5d1241048f8f",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "final-workspace.log": {
+      "sha256": "603c2b12bcd88f8b4260a1be3ced160b520301ff359f230c2ed76a410ac0ac6c",
+      "passed": 1078,
+      "failed": 0,
+      "ignored": 51
+    },
+    "final-clippy.log": {
+      "sha256": "bebecceb4010f18072a579dc831069ef9a56377419e426c1920f0d314538395e",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "tested_source_sha256": {
+    "server/src/cursor/compile/break_messages.rs": "0ffdf1f4516f35eec5ef59b9e13a7bb2e4e40775e498ada82f3c9258843dd955",
+    "server/src/cursor/compile/context.rs": "059ac9ec0391014f9c09c662fd44735802bbc16ecc7b8b8f056ecc6f3d818e45",
+    "server/src/cursor/compile/context_projection.rs": "9a24e79441478c6d664fec761ebd4052703478ec0375bfd19d78c141b342ed31",
+    "server/src/cursor/compile/mod.rs": "1fc7f42e2d3703434b8d7d9f53c0b91a283856bdd6b8580249cebe0dbd2f9d6a",
+    "server/src/cursor/compile/run.rs": "dceea8786bfe491c0443a103c82089769596fdd2bf1100330477935dcb0b487f",
+    "server/src/cursor/conversation/command.rs": "e80845886163345e57c414f0b436a0393f8e9b857d2dcd4fc28ff20dccccdf72",
+    "server/src/cursor/conversation/inputs.rs": "2d47a0422da5a4a7efcd2cf63546454e76626b8c989c2a88d37007b69b1bfa78",
+    "server/src/cursor/conversation/mod.rs": "01618239e9373689d53f421a5e465e16dc35b542b6a42c9188695f7e7741cabd",
+    "server/src/cursor/conversation/output.rs": "65d629848d29d19bc11888b08ee0ed16a03131d49a6adf90e0acc294fe1213b6",
+    "server/src/cursor/conversation/output/injection.rs": "e09eea517e6668280224c8cf4579aa307d9791595e82a2d528b431fe113226ca",
+    "server/src/cursor/conversation/registry.rs": "59c85ab06ea40366c80af198437d25f9d02b7bd1724ea1a735ab234030b50fab",
+    "server/src/cursor/conversation/registry_tests.rs": "69eb5a722b860336cfa3c49c3b99444ea9fc9f809febf5e1c109ab0b31cb4174",
+    "server/src/cursor/conversation/runtime.rs": "ab548c48b6bb404bf3f5c247d33155efd474b2d4b079fcf1fd45f6d7351c0518",
+    "server/src/cursor/protocol/message_ids.rs": "caab2bd6d7599fa91999637d3e00cfbde8d94454479dba6b7a11bade1ab30e37",
+    "server/src/cursor/protocol/mod.rs": "1cecf0d66276772dc551d8577cb2e3e22528a762808f492df0bccbe67412a633",
+    "server/src/cursor/services/context_sync.rs": "e0ffe18db134fe429469c70784d0759b889418da324196b9637e8311393b624d",
+    "server/src/cursor/tools/runtime.rs": "4c0878e06796edd78b4fe6f34bbf9a25eb1f0f67ce5ccaff551a54e041c93abf",
+    "server/src/cursor/transport/handle.rs": "9b4e55114a4d859610a16d44f5626d2906e23dd0dd09bf4c5ff6139800884c7e",
+    "server/src/run/engine.rs": "c9a771fb3fcb4e035458af61a00b5d54298814f604c78f7d8617aa6b360a1eed",
+    "server/src/run/handle.rs": "6da255d3d4ee3d4f43c420d9ec1e99ba2bed3b9c27e5c7af2237d7aaf2c18dae",
+    "server/src/run/messages.rs": "90fb12ac1b51c6b17635516fe42b504caaaca9a369169e131217ee6cd79d24e5",
+    "server/src/run/messages_tests.rs": "5749842ce754e1a6bfb5cd58f328646d6815d45f1ad4a4bc985b2309d48300d7",
+    "server/src/store/checkpoints.rs": "8d53af7994619382976d97c7397bcf47e95f4c44220d550a8eff450c60b8cff9",
+    "server/tests/conversation_delivery.rs": "39024d005add3c9e01a924741d7ba0676295a5263cb4835879828f232e72440d",
+    "server/tests/user_hook_context.rs": "7c5e31e97e8b1d3e9e8efd273d965656326fa2afdbf63e464a1c9ed896e96fdb",
+    "server/tests/user_hook_context/live.rs": "92270f961a56ace54a4e0d9567a1af9236f6fa88ff128a4e3c20ddb92994b767",
+    "server/tests/user_hook_context/live/hydration.rs": "6ace7d6d52aedf5f802944a7781fe141e7f706ff617e3e8e3e052fd34b08c27b"
+  },
+  "boundaries": {
+    "real_cursor_ui": false,
+    "external_llm": false,
+    "shared_agent_store": false,
+    "complete_project_orchestration": false,
+    "twenty_minute_probe": false,
+    "missing_hook_field": "explicit context remains a full snapshot; no inferred carry-forward"
+  },
+  "delivery": null
+}

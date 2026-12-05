@@ -42,6 +42,7 @@ struct RunGeneration {
     tool_runtime: CursorToolRuntime,
     tools: ToolDispatcher,
     tasks: super::task::Tasks,
+    inputs: super::inputs::Inputs,
     prepared:
         Arc<parking_lot::Mutex<Option<(crate::model::PreparedRun, compile::CursorRunContext)>>>,
 }
@@ -77,7 +78,7 @@ impl ConversationRuntime {
                 handle.clone(),
             );
             let mut inbox = OrderedInbox::starting_at(0);
-            let tool_runtime_factory = CursorToolRuntime::default();
+            let tool_runtime_factory = CursorToolRuntime::with_message_ids(handle.message_ids());
             let context_sync =
                 RequestContextSynchronizer::new(handle.clone(), dependencies.store.clone());
             let mut current = None::<RunGeneration>;
@@ -239,6 +240,16 @@ impl ConversationRuntime {
                             continue;
                         };
                         continuation_needed |= generation.tasks.delivered(&event_id, result);
+                    }
+                    TransportCommand::InputDelivered { owner, result } => {
+                        if current.as_ref().is_some_and(|generation| {
+                            generation.tasks.owner == owner && !generation.tasks.is_cancelled()
+                        }) {
+                            continuation_needed |= matches!(
+                                result,
+                                CommandResult::RunClosing | CommandResult::RunEnded
+                            );
+                        }
                     }
                     TransportCommand::RunFinished { generation, finish } => {
                         if current
@@ -514,6 +525,9 @@ impl ConversationRuntime {
                                                         .runtime_actions
                                                         .send(compile::RuntimeAction::UserMessage(
                                                             action.clone(),
+                                                            conversation_action
+                                                                .request_context_parts
+                                                                .clone(),
                                                         ))
                                                         .is_ok()
                                                 });
@@ -576,7 +590,10 @@ impl ConversationRuntime {
                                             };
                                             if generation
                                                 .runtime_actions
-                                                .send(compile::RuntimeAction::Inject(action))
+                                                .send(compile::RuntimeAction::Inject(
+                                                    action,
+                                                    conversation_action.request_context_parts,
+                                                ))
                                                 .is_err()
                                             {
                                                 generation.results.send_error(crate::Error::Protocol(
@@ -649,6 +666,7 @@ async fn start_generation(
                 previous.tool_runtime.clone(),
                 previous.tasks.clone(),
                 previous.prepared.clone(),
+                previous.inputs.clone(),
             ));
         } else {
             previous.tasks.cancel();
@@ -667,11 +685,12 @@ async fn start_generation(
     let (results, result_receiver) = tool_result_channel();
     let (runtime_actions, runtime_action_receiver) =
         mpsc::unbounded_channel::<compile::RuntimeAction>();
-    let (tool_runtime, tasks, prepared) = retained.unwrap_or_else(|| {
+    let (tool_runtime, tasks, prepared, inputs) = retained.unwrap_or_else(|| {
         (
             tool_runtime_factory.next_run(),
             super::task::Tasks::new(*next_generation),
             Arc::default(),
+            super::inputs::Inputs::default(),
         )
     });
     let tools = ToolDispatcher::with_results(
@@ -694,6 +713,7 @@ async fn start_generation(
         tools,
         tasks,
         prepared,
+        inputs,
     };
     *next_generation = next_generation.saturating_add(1);
     *current = Some(generation.clone());
@@ -1144,13 +1164,22 @@ fn spawn_run_request(
                 runtime_actions,
                 compiler: dependencies.compiler.clone(),
                 blob_sync,
+                context_sync,
                 checkpoint,
                 tool_runtime: generation.tool_runtime.clone(),
                 tasks: generation.tasks.clone(),
+                inputs: generation.inputs.clone(),
             },
         );
         let mut finish = match output.run().await {
-            Ok(finish) => finish,
+            Ok((finish, context)) => {
+                // Internal continuations inherit the latest native execution
+                // restrictions, not the snapshot from the original Run start.
+                if let Some((_, saved_context)) = generation.prepared.lock().as_mut() {
+                    *saved_context = context;
+                }
+                finish
+            }
             Err(error) => {
                 if generation.superseded.is_cancelled() {
                     RunFinish::Transport(TransportFinish::Cancelled)

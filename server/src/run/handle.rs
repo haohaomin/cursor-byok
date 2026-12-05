@@ -103,16 +103,6 @@ impl RunHandle {
         self.submit_messages(event_id, messages, true, None).await
     }
 
-    pub async fn break_messages_with_detached_results(
-        &self,
-        event_id: String,
-        messages: Vec<CanonicalMessage>,
-        detached_results: Option<(ToolRoundId, Vec<ToolResult>)>,
-    ) -> CommandResult {
-        self.submit_messages(event_id, messages, true, detached_results)
-            .await
-    }
-
     async fn submit_messages(
         &self,
         event_id: String,
@@ -120,6 +110,21 @@ impl RunHandle {
         should_break: bool,
         detached_results: Option<(ToolRoundId, Vec<ToolResult>)>,
     ) -> CommandResult {
+        match self.queue_messages(event_id, messages, should_break, detached_results) {
+            Ok(delivered) => delivered.await,
+            Err(result) => result,
+        }
+    }
+
+    /// Enqueue synchronously; the caller may await acknowledgement separately.
+    pub(crate) fn queue_messages(
+        &self,
+        event_id: String,
+        messages: Vec<CanonicalMessage>,
+        should_break: bool,
+        detached_results: Option<(ToolRoundId, Vec<ToolResult>)>,
+    ) -> Result<impl std::future::Future<Output = CommandResult> + Send + 'static, CommandResult>
+    {
         let (result, delivered) = oneshot::channel();
         let batch = MessageBatch {
             event_id,
@@ -138,17 +143,20 @@ impl RunHandle {
             RunPhase::Finalizing => CommandResult::RunClosing,
         });
         match sent {
-            CommandResult::RunClosing => return CommandResult::RunClosing,
-            CommandResult::RunEnded => return CommandResult::RunEnded,
+            CommandResult::RunClosing => return Err(CommandResult::RunClosing),
+            CommandResult::RunEnded => return Err(CommandResult::RunEnded),
             CommandResult::Applied => {
                 tracing::debug!(name: "run.messages.queued", run_id = %self.run_id, "runtime messages queued for active Run");
             }
             CommandResult::Duplicate | CommandResult::StaleTarget => unreachable!(),
         }
-        delivered.await.unwrap_or_else(|_| match self.phase() {
-            RunPhase::Running => CommandResult::RunEnded,
-            RunPhase::Finalizing => CommandResult::RunClosing,
-            RunPhase::Ended => CommandResult::RunEnded,
+        let phase = self.phase.clone();
+        Ok(async move {
+            delivered.await.unwrap_or_else(|_| match phase.get() {
+                RunPhase::Running => CommandResult::RunEnded,
+                RunPhase::Finalizing => CommandResult::RunClosing,
+                RunPhase::Ended => CommandResult::RunEnded,
+            })
         })
     }
 

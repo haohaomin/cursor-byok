@@ -4,6 +4,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "user_hook_context/live.rs"]
+mod live;
 #[path = "user_hook_context/session.rs"]
 mod session;
 
@@ -85,10 +87,21 @@ async fn exchange(
     provider: &FakeProvider,
     request: pb::AgentRunRequest,
     id: &str,
-    mut followup: Option<pb::ConversationAction>,
+    followup: Option<pb::ConversationAction>,
+) -> pb::ConversationStateStructure {
+    exchange_actions(store, provider, request, id, followup.into_iter().collect()).await
+}
+
+async fn exchange_actions(
+    store: Store,
+    provider: &FakeProvider,
+    request: pb::AgentRunRequest,
+    id: &str,
+    followups: Vec<pb::ConversationAction>,
 ) -> pb::ConversationStateStructure {
     let before = provider.requests().len();
-    if followup.is_some() {
+    let mut followups = std::collections::VecDeque::from(followups);
+    for _ in 0..followups.len() {
         provider.push_pending();
     }
     provider.push(vec![
@@ -118,14 +131,16 @@ async fn exchange(
         .unwrap();
     let mut state = None;
     let mut seqno = 1;
+    let mut sent = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
         assert!(
             tokio::time::Instant::now() < deadline,
             "transport timed out"
         );
-        if provider.requests().len() > before {
-            if let Some(action) = followup.take() {
+        if provider.requests().len() > before + sent {
+            if let Some(action) = followups.pop_front() {
+                sent += 1;
                 // Retransmission with a new transport sequence must not append twice.
                 for _ in 0..2 {
                     handle

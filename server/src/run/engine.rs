@@ -142,25 +142,20 @@ impl RunEngine {
             "Run claimed conversation ownership"
         );
         if !prepared.initial_messages.is_empty() {
-            let mut changed = false;
-            for message in &prepared.initial_messages {
-                match self
-                    .store
-                    .append_message_once(
-                        &prepared.conversation_id,
-                        &prepared.run_id,
-                        checkpoint,
-                        message,
-                    )
-                    .await
-                {
-                    Ok((next, inserted)) => {
-                        checkpoint = next;
-                        changed |= inserted;
-                    }
-                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
+            let changed = match super::messages::append(
+                &self.store,
+                prepared,
+                checkpoint,
+                &prepared.initial_messages,
+            )
+            .await
+            {
+                Ok((next, additions)) => {
+                    checkpoint = next;
+                    !additions.is_empty()
                 }
-            }
+                Err(error) => return (RunOutcome::Failed(error.into()), usage),
+            };
             if changed {
                 let (barrier, ready) = CommitBarrier::before_continue();
                 if emit(
