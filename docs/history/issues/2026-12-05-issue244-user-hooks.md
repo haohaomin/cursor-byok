@@ -2,7 +2,7 @@
 
 2026-12-05。核对当前 Cursor 3.33.23 时发现，客户端在 `UserMessage.hook_additional_contexts` 中携带的内容被 BYOK 丢弃。Agent Store 冲突提示可以通过此字段到达用户回合，因此这会让模型继续处理任务时看不到已收到的冲突信息。它是 #244 的一个独立缺口，不代表完整跨代理编排已实现。
 
-当前状态：四项失败基线已复现并修复；六项输入链路专项、66 个原生纯函数对照用例通过。首轮工作区全量 64 个 suite / 1053 passed / 0 failed / 51 ignored，Clippy 和格式检查通过；PR #126 审查后另补手动摘要入口并增加失败/重试回归，最终全量检查与交付进行中。真实 Cursor Hook 触发尚未验收。
+当前状态：首次输入链路的四项失败和手动摘要入口的一项失败均已复现并修复。最终代码通过六项输入专项、48 项压缩回归、66 个原生纯函数对照；本地工作区 64 个 suite / 1054 passed / 0 failed / 51 ignored，workspace/all-targets Clippy `-D warnings` 与格式检查通过。最终分支/PR/主线 CI 和 Docker 检查全部通过，[PR #126](https://github.com/haohaomin/cursor-byok/pull/126) 已合入；v1.2.63 已发布，全部资产、签名和更新清单核验通过。真实 Cursor Hook 触发尚未验收。
 
 ## 输入路径与修复
 
@@ -24,6 +24,13 @@ UserMessage（原始 text + Hook 列表）
 - `/summarize` 携带的普通或前置 Hook 先保存为独立 runtime 事件，再送入摘要输入；供应商失败后通知仍在检查点中，相同输入重试复用该事件。
 - 只修改 Hook 内容时，新的语义事件 ID 会区分修改后的输入；相同输入的重试仍然幂等。自动压缩把旧 Hook 随旧回合送入摘要，新回合 Hook 保留在摘要外。
 - 既有工具结果 Hook 的 32 KiB 字节预算及 Shell 尾部处理不变；用户 Hook 和工具结果 Hook 在原生客户端中是不同契约。
+
+## 合入与发布
+
+- 最终测试提交：`1d336234a3cfa7851320dde93601eeb7f0df2730`。首版 Codex 审查无发现；Sourcery 两项意见经补修/核实后已解决，最终提交的 Sourcery 检查通过且无新增行内意见。没有通过评论触发复审。
+- [分支 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47508162225)、[PR CI](https://github.com/haohaomin/cursor-byok/actions/runs/47508166168)、[Docker 检查](https://github.com/haohaomin/cursor-byok/actions/runs/47508165348)、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47509600675) 全部成功。主线 Linux 工作区 1052 passed / 0 failed / 51 ignored；额外插件生命周期检查在 Linux/macOS 为 120 项、Windows 为 119 项，全部通过。
+- 合并提交 `8e34c51bea157afad7d8fe7e5dc507a2dd40713d` 与最终测试提交的文件树完全相同。v1.2.63 版本提交 `e15f5e27be6bc6d3436852d10f47d80feb4579af` 仅更新五个版本文件，标签包含于 main。
+- [四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47510745407)全部成功；[v1.2.63](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.63) 为正常发布，核验时为 Latest。20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单实际下载核验通过，中文发布说明已回读；未安装或运行发布包。[发布证据](../releases/2026-12-05-v1.2.63-evidence.json)。
 
 ## PR #126 审查补修
 

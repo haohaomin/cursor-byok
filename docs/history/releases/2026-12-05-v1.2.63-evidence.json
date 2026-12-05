@@ -1,0 +1,174 @@
+{
+  "version": "1.2.63",
+  "repository": "haohaomin/cursor-byok",
+  "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.63",
+  "release_commit": "e15f5e27be6bc6d3436852d10f47d80feb4579af",
+  "github_target_commitish": "e15f5e27be6bc6d3436852d10f47d80feb4579af",
+  "published_at": "2026-12-05T11:03:59Z",
+  "verified_at": "2026-12-05T11:07:11.713978+00:00",
+  "draft": false,
+  "prerelease": false,
+  "latest": true,
+  "updater_public_key_sha256": "a4e4479f2f264e2aa24e384b67e9adb0b57efa5225f1f76cad0be0249a28ce15",
+  "updater_public_key_encoding": "SHA-256 of decoded Minisign public-key text",
+  "signature_verifier": "minisign-verify 0.2.5; retained /private/tmp/cursor-byok-release-verifier-20261201/src/main.rs",
+  "assets": [
+    {
+      "name": "cursor-byok-1.2.63-linux-amd64.tar.gz",
+      "size": 36130046,
+      "sha256": "fad22d626385c813a711ee93e107b14d49682b306b3cea571d7c8f9deaed10e3",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.63-macos-amd64.tar.gz",
+      "size": 34466885,
+      "sha256": "8804ba18e155743f760c7598ac2eae9c3e3a436ccb8da8d548f195f3af5dda1e",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.63-macos-arm64.tar.gz",
+      "size": 33145756,
+      "sha256": "b6842d5bae431d71ea845ca3ac3a0204a1c58f82e188f2e87a71fbd655aa3882",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.63-windows-amd64.zip",
+      "size": 32448257,
+      "sha256": "92514ae0129186fc0739baeb2eae060269cd32aa0af31ca7add55a6d502850d2",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "cursor-byok-1.2.63-windows-amd64.zip.sig",
+      "size": 428,
+      "sha256": "5312752a1d4f31b517eb998847718fd66d246160a46915099d4a35ddbe4f9619",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK-1.2.63-1.x86_64.rpm",
+      "size": 36773123,
+      "sha256": "d14f579022c68fed19f00d5c53c0ae6140b43b22231bb1cf8d605f1cf6dd2cf9",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK-1.2.63-1.x86_64.rpm.sig",
+      "size": 424,
+      "sha256": "fa54128c48eaf4d1ca8a5c15ee4dca0d45931ea1e1f2882ca965c864b778ee4a",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_aarch64.app.tar.gz",
+      "size": 33145756,
+      "sha256": "b6842d5bae431d71ea845ca3ac3a0204a1c58f82e188f2e87a71fbd655aa3882",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_aarch64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "bae1f039df5724e20bbcc680c0cf92ea2ad13dabd914cbd0aac4d06f48ddd1c4",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_amd64.AppImage",
+      "size": 113871352,
+      "sha256": "673ac386aec9f8373212780a2b94b4a92eebad71e3e0fd3a04d9242facce0f7d",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_amd64.AppImage.sig",
+      "size": 424,
+      "sha256": "5985a74d13aa978bbed92af298edd75c2e4a36d8998e381fde58d383b5d909d8",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_amd64.deb",
+      "size": 36773152,
+      "sha256": "299f1511e1cfd4a0398e99f846a5a2bfc99de03aba196c81085ffca3835cc8e0",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_amd64.deb.sig",
+      "size": 420,
+      "sha256": "4188775ff6f19916f7c4643a4c0b837be18e657886c39b9cb4f5883d0a2464a5",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_x64-setup.exe",
+      "size": 24075333,
+      "sha256": "bbb00038ea63eda450f2beaf0bc525f9af9fcd624e5fb5390c95c8db315f72f6",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_x64-setup.exe.sig",
+      "size": 424,
+      "sha256": "9e80958644996a2d2d431d0190086653e4f9ac6ac0feb22da9d1dd5871fd116f",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_x64.app.tar.gz",
+      "size": 34466885,
+      "sha256": "8804ba18e155743f760c7598ac2eae9c3e3a436ccb8da8d548f195f3af5dda1e",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.63_x64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "f826c05c578541338ee42ffc3ae9e2b37b6f74c847c24c9ee21b5e5e56c87e70",
+      "github_digest_verified": true
+    },
+    {
+      "name": "latest.json",
+      "size": 6011,
+      "sha256": "6b7b67d12dcb9e88560839e6efdf8596e023c8245b6bf94d3cf3ea1b2150db8a",
+      "github_digest_verified": true
+    },
+    {
+      "name": "portable-latest.json",
+      "size": 724,
+      "sha256": "986f44872559e07f8479b695438900313f163fc0dc13bc2e4acacea5b21c288e",
+      "github_digest_verified": true
+    },
+    {
+      "name": "update.json",
+      "size": 1218,
+      "sha256": "d4d08dc15295c6ef2bdb746cdc7a138b247a418b6c728cbd9f29c0a71c77ec95",
+      "github_digest_verified": true
+    }
+  ],
+  "manifests": {
+    "latest.json": {
+      "version": "1.2.63",
+      "platform_count": 10,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "portable-latest.json": {
+      "version": "1.2.63",
+      "platform_count": 1,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "update.json": {
+      "version": "1.2.63",
+      "platform_count": 4,
+      "repository_urls_verified": true,
+      "signatures_verified": false,
+      "checksums_verified": true
+    }
+  },
+  "installed": false,
+  "workflow_url": "https://github.com/haohaomin/cursor-byok/actions/runs/47510745407",
+  "workflow_conclusion": "success",
+  "notes_readback_verified": true,
+  "release_title": "v1.2.63：修复用户 Hook 丢失与手动摘要恢复",
+  "code_tested_head": "1d336234a3cfa7851320dde93601eeb7f0df2730",
+  "main_ci_url": "https://github.com/haohaomin/cursor-byok/actions/runs/47509600675"
+}

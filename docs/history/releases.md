@@ -1233,3 +1233,19 @@
 - 真实 Cursor、用户实际 MCP 后端和远程端口转发未验收；不将整个上游 #193 的全部使用场景标为完成。
 
 [使用说明](../mcp-gateway.md) · [实现与验证](pull-requests/2026-12-05-pr193-mcp-gateway.md) · [发布证据](releases/2026-12-05-v1.2.62-evidence.json)。
+
+<a id="v1263"></a>
+
+## v1.2.63：用户 Hook 与手动摘要恢复
+
+日期：2026-12-05。
+
+- [PR #126](https://github.com/haohaomin/cursor-byok/pull/126) 修复用户消息、前置消息和运行中插入丢失 Hook 上下文的问题，包括 Agent Store 冲突提示；空正文的前置 Hook 也能传到模型。
+- 手动 `/summarize` 请求中的 Hook 先保存再送入摘要，失败后仍可恢复；相同输入重试不重复，内容改变可区分新的语义事件。自动压缩保留当前回合 Hook，旧回合 Hook 随历史进入摘要。
+- 四项输入失败基线、一项手动摘要失败基线已复现并修复。六项输入专项、48 项压缩回归、66 个 Cursor 3.33.23 原生纯函数对照通过；最终本地 64 个 suite / 1054 passed / 0 failed / 51 ignored，Clippy 与格式检查通过。
+- 最终分支/PR/主线 CI 和 Docker 检查全部通过；主线 Linux 工作区 1052 passed / 0 failed / 51 ignored，插件生命周期 Linux/macOS 120 项、Windows 119 项通过。Sourcery 两项意见已处理，最终检查成功且无新增行内意见；未发布公开评论。
+- 合并 `8e34c51bea157afad7d8fe7e5dc507a2dd40713d` 与最终测试提交 `1d336234a3cfa7851320dde93601eeb7f0df2730` 的文件树一致；[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47509600675)和[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/47510745407)成功。版本提交 `e15f5e27be6bc6d3436852d10f47d80feb4579af` 仅更新五个版本文件。
+- 正常发布、核验时为 Latest；20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单已实际下载核验。中文发布说明已回读，未安装或运行下载包。
+- 真实 Cursor Hook 和共享存储待验收，完整跨代理编排尚未完成；上游 #244 保持部分完成，不执行 #155 的二十分钟测试。
+
+[实现与验证](issues/2026-12-05-issue244-user-hooks.md) · [发布证据](releases/2026-12-05-v1.2.63-evidence.json)。

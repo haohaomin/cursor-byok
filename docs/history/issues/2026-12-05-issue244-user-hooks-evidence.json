@@ -3,7 +3,7 @@
   "issue": "https://github.com/leookun/cursor-byok/issues/244",
   "baseline_commit": "f38c2cc03b58e1f3d3757cd22b34f8af78a2f7f9",
   "finding": "UserMessage.hook_additional_contexts is discarded by initial, prepended, and live user-message compilation. Tool-result hooks are already supported.",
-  "status": "review_fix_final_validation_in_progress",
+  "status": "merged_released_assets_verified_real_cursor_pending",
   "native": {
     "source_version": "3.33.23",
     "source_sha256": "8c1cea51a2904a06190ca2b58db0d8ca763e4fbb42a6a88680d5289e791fb344",
@@ -118,13 +118,6 @@
       "ignored": 0,
       "log_sha256": "fb9486fe9860e964795174e6866fcdf254defdb57292336d9c5d84c238da6a17"
     },
-    "compaction": {
-      "suites": 1,
-      "passed": 47,
-      "failed": 0,
-      "ignored": 0,
-      "log_sha256": "a6449e886b3b69bfd09ad4d91d24e4ea9bfd855959c8fb1de4718b67766a541e"
-    },
     "native_contract": {
       "suites": 1,
       "passed": 1,
@@ -134,7 +127,7 @@
     },
     "clippy": {
       "exit_code": 0,
-      "log_sha256": "efbab22422fbe21e0ff0ca714437edb70cbc48c45aae78441d365b57963eb428"
+      "log_sha256": "665a86a3082a176429ef702033c6d30a53ba1e26448f15551c3e98450a9e0242"
     },
     "fmt": {
       "exit_code": 0,
@@ -153,11 +146,79 @@
       "failed": 0,
       "ignored": 0,
       "log_sha256": "5672fbfd99653e9c6409f554f703058ca8e0e2096bbd4571aba897ad81f2055e"
+    },
+    "initial_compaction": {
+      "suites": 1,
+      "passed": 47,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "a6449e886b3b69bfd09ad4d91d24e4ea9bfd855959c8fb1de4718b67766a541e"
+    },
+    "workspace": {
+      "suites": 64,
+      "passed": 1054,
+      "failed": 0,
+      "ignored": 51,
+      "exit_code": 0,
+      "log_sha256": "fbffa139c0ad77f86d0d815bae2aaa23f630c402a92037f7d2dd1c19acaede4a"
+    },
+    "main_ci_results": {
+      "workspace_linux": {
+        "suites": 61,
+        "passed": 1052,
+        "failed": 0,
+        "ignored": 51
+      },
+      "plugin_linux": {
+        "suites": 1,
+        "passed": 120,
+        "failed": 0,
+        "ignored": 0
+      },
+      "plugin_macos": {
+        "suites": 1,
+        "passed": 120,
+        "failed": 0,
+        "ignored": 0
+      },
+      "plugin_windows": {
+        "suites": 1,
+        "passed": 119,
+        "failed": 0,
+        "ignored": 0
+      },
+      "log_sha256": "a47f48d52973907e7a17721a7882bf17b15bcccfcd6ea0ad8b141221e6d83b6b"
     }
   },
   "delivery": {
     "pr": "https://github.com/haohaomin/cursor-byok/pull/126",
-    "release": null
+    "release": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.63",
+    "tested_head": "1d336234a3cfa7851320dde93601eeb7f0df2730",
+    "merge_commit": "8e34c51bea157afad7d8fe7e5dc507a2dd40713d",
+    "merge_tree_matches_tested_head": true,
+    "branch_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/47508162225",
+    "pr_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/47508166168",
+    "docker_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/47508165348",
+    "main_ci": "https://github.com/haohaomin/cursor-byok/actions/runs/47509600675",
+    "release_workflow": "https://github.com/haohaomin/cursor-byok/actions/runs/47510745407",
+    "version_commit": "e15f5e27be6bc6d3436852d10f47d80feb4579af",
+    "version_only_changed_files": [
+      "Cargo.lock",
+      "apps/desktop/package-lock.json",
+      "apps/desktop/package.json",
+      "apps/desktop/src-tauri/Cargo.toml",
+      "apps/desktop/src-tauri/tauri.conf.json"
+    ],
+    "tag_contained_in_main": true,
+    "published": true,
+    "assets_verified": true,
+    "asset_count": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "release_workflow_conclusion": "success",
+    "release_evidence": "../releases/2026-12-05-v1.2.63-evidence.json",
+    "release_verification_log_sha256": "f2b1bd8f41bbd054e8fd5f130e95ef47d09b711103930cc51984dc967bbc9cb9",
+    "chinese_release_notes_readback_verified": true
   },
   "review": {
     "initial_head": "912e7fc55f94423b4607a90637a8170d927e3528",
@@ -172,6 +233,8 @@
         "finding": "Background hooks reuse stale events",
         "resolution": "No hook input exists in BackgroundTaskCompletionAction and synthetic projection has an empty hook list. Removed unreachable background formatting addition, kept existing notification identity."
       }
-    ]
+    ],
+    "final_sourcery": "success; no new inline findings",
+    "threads_resolved": true
   }
 }
