@@ -19,6 +19,8 @@ mod reserve;
 mod retention;
 #[path = "compaction/runtime_prompt.rs"]
 mod runtime_prompt;
+#[path = "compaction/session_hooks.rs"]
+mod session_hooks;
 #[path = "compaction/usage_anchor.rs"]
 mod usage_anchor;
 #[path = "compaction/user_hooks.rs"]
@@ -139,7 +141,7 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
         .all(|pair| pair[0] == pair[1]));
 
     let compacted_state = compacted.checkpoints.last().unwrap();
-    assert_eq!(compacted_state.root_prompt_messages_json.len(), 2);
+    assert_eq!(compacted_state.root_prompt_messages_json.len(), 3);
     assert!(compacted_state.turns.starts_with(&old_turns));
     assert_eq!(compacted_state.turns.len(), old_turns.len() + 1);
     assert_eq!(compacted_state.self_summary_count, 1);
@@ -161,11 +163,12 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
         .load_current_messages(&ConversationId::new("conversation"))
         .await
         .unwrap();
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].origin, Origin::Runtime);
-    assert_eq!(stored[0].role, Role::User);
+    assert_eq!(stored.len(), 2);
+    assert!(stored[0].message_id.starts_with("request-context:"));
+    assert_eq!(stored[1].origin, Origin::Runtime);
+    assert_eq!(stored[1].role, Role::User);
     assert!(matches!(
-        &stored[0].content,
+        &stored[1].content,
         MessageContent::Parts { parts }
             if matches!(parts.as_slice(), [ContentPart::Text { text }]
                 if text == "<conversation_summary>\nDurable summary\n</conversation_summary>")
@@ -205,17 +208,17 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
         "an assistant-terminated history gets the summarize instruction as its user tail"
     );
     assert_eq!(requests[2].history.len(), 3);
-    assert!(requests[2].history[1]
+    assert!(requests[2].history[0]
         .message_id
         .starts_with("request-context:"));
-    let ProjectedContent::Parts(context_parts) = &requests[2].history[1].content else {
+    let ProjectedContent::Parts(context_parts) = &requests[2].history[0].content else {
         panic!("expected request context")
     };
     assert!(
         matches!(context_parts.as_slice(), [ContentPart::Text { text }] if text.contains("<subagent_models>"))
     );
-    let ProjectedContent::Parts(summary_parts) = &requests[2].history[0].content else {
-        panic!("first post-compaction message must be the summary")
+    let ProjectedContent::Parts(summary_parts) = &requests[2].history[1].content else {
+        panic!("summary must follow the retained context")
     };
     assert!(
         matches!(summary_parts.as_slice(), [ContentPart::Text { text }]

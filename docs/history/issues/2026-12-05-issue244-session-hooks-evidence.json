@@ -1,0 +1,896 @@
+{
+  "date": "2026-12-05",
+  "issue": 244,
+  "base_commit": "e03edde5b51d87140a9fc44716fa3adc50d5086a",
+  "production_change": "Project RequestContext.hooks_additional_context into append-only request context",
+  "source_sha256": "a5d17059888b2e3061d049df45e85f1b58cd0a86986ecba9427675fd33689b93",
+  "test_binary_sha256": "6be5f034f0068d1b904d59848c4b25d3b0b0474c1d68c6a1f85d1e009a3f6979",
+  "client": {
+    "version": "3.33.23",
+    "bundle_id": "com.todesktop.230313mzl4w4u92",
+    "ui_name": "Grok Build"
+  },
+  "provider": "local scripted Provider; no external LLM",
+  "initial_fixed_conversation_without_hook": "9c567032-39e6-4697-bdcf-da9012ec2326",
+  "verified_fixed_conversation": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+  "checks": {
+    "baseline_hook_in_raw_request_but_absent_from_provider": true,
+    "fixed_hook_in_context_exactly_once": true,
+    "tool_read_write_and_failure_hooks_delivered": true,
+    "reload_keeps_old_hook_in_history_but_client_omits_hook_from_new_snapshot": true,
+    "prompt_stable": true,
+    "strict_history_prefix_all_calls": false,
+    "history_content_and_roles_prefix": true
+  },
+  "limitations": [
+    "Initial new-window conversation did not execute sessionStart or send field25; cause not established",
+    "Reloaded client omits field25; latest snapshot has no session hook, earlier history retains it",
+    "Baseline and fixed tool checkpoint replay replace some assistant message IDs; independent follow-up required",
+    "No external LLM, Agent Store conflict, remote workspace or cross-platform UI acceptance"
+  ],
+  "baseline": {
+    "root": "/private/tmp/cursor-byok-issue244-hooks-20261205",
+    "traces": [
+      {
+        "request_id": "7f77958f-7723-442c-bf97-2381755d946e",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474170150,
+        "finished_at_ms": 1796474172437
+      },
+      {
+        "request_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474189280,
+        "finished_at_ms": 1796474191763
+      },
+      {
+        "request_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474274882,
+        "finished_at_ms": 1796474277513
+      },
+      {
+        "request_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474301153,
+        "finished_at_ms": 1796474303669
+      }
+    ],
+    "request_contexts": [
+      {
+        "request_id": "7f77958f-7723-442c-bf97-2381755d946e",
+        "seq": 1,
+        "time_ms": 1796474170156,
+        "sha256": "a890788f78849a1593665fdaccacfb84222b67e618372c29122b6a6fb1d4b79d",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": false
+      },
+      {
+        "request_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4",
+        "seq": 0,
+        "time_ms": 1796474189289,
+        "sha256": "0ad064f2181b5628c802852f1afb5453b18a7da6f485decff5f32d491106a8f1",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      },
+      {
+        "request_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "seq": 1,
+        "time_ms": 1796474274888,
+        "sha256": "6e1d2233c85c2dc68d6125c47085f5379146af0605df417e28cd963974afd286",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      },
+      {
+        "request_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d",
+        "seq": 1,
+        "time_ms": 1796474301209,
+        "sha256": "9bab356fa2640978d370bc5dbeb3cc29a43b35084e67504c0439ad6cae6734b1",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      }
+    ],
+    "client_tool_results": [
+      {
+        "request_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4",
+        "seq": 26,
+        "time_ms": 1796474189520,
+        "sha256": "2f54004d955cba4fc48eae888fccb3065157e3861d2d217a4e64c649f602304f",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "seq": 31,
+        "time_ms": 1796474275101,
+        "sha256": "d0c178fed801c2d7ce03841c1c99dc8cbf4c4ed26168a1fd6717024985b5fc34",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "seq": 34,
+        "time_ms": 1796474275169,
+        "sha256": "81df5ddc6e8f0c81ec934ca30d6e8dba484aac64e021c10fa3d8acf4e448c3ee",
+        "exec_id": "",
+        "result_tags": [
+          3,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d",
+        "seq": 34,
+        "time_ms": 1796474301421,
+        "sha256": "68f50cbf8fef8f71defee1c5a39f68e767e959f825dcffc64208b3c40915bc77",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUseFailure",
+        "hook_content": "ACCEPT244_FAILURE_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 1
+        }
+      }
+    ],
+    "hook_events": [
+      {
+        "time_ms": 1796474117143,
+        "event": "sessionStart",
+        "marker": "ACCEPT244_SESSION_9b634b",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "generation_id": "",
+        "session_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707"
+      },
+      {
+        "time_ms": 1796474189500,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "generation_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4",
+        "session_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "tool_use_id": "hooks-2",
+        "tool_name": "Read"
+      },
+      {
+        "time_ms": 1796474275094,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "generation_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "session_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "tool_use_id": "hooks-4",
+        "tool_name": "Read"
+      },
+      {
+        "time_ms": 1796474275155,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "generation_id": "f038220d-e2d7-4b08-b634-d3820728df35",
+        "session_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "tool_use_id": "hooks-4",
+        "tool_name": "Write"
+      },
+      {
+        "time_ms": 1796474301408,
+        "event": "postToolUseFailure",
+        "marker": "ACCEPT244_FAILURE_9b634b",
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "generation_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d",
+        "session_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "tool_use_id": "hooks-6",
+        "tool_name": "Read"
+      }
+    ],
+    "provider_calls": [
+      {
+        "time_ms": 1796474170309,
+        "index": 1,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "7f77958f-7723-442c-bf97-2381755d946e:fcd45883",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474189383,
+        "index": 2,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4:962bcf3f",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474189633,
+        "index": 3,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4:962bcf3f",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474274983,
+        "index": 4,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "f038220d-e2d7-4b08-b634-d3820728df35:3c6088fc",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": false,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [
+          {
+            "index": 4,
+            "before": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4:962bcf3f:round:0:hooks-2:assistant",
+            "after": "cursor-root:WGNMEoN1DZjnEDWo4AKU35u9fyBXVwB5I8i4/HXS9AA=:5"
+          },
+          {
+            "index": 5,
+            "before": "29f8cb02-4b2b-4720-9d26-2c3ea069aed4:962bcf3f:round:0:hooks-2:result",
+            "after": "cursor-root:snZLYAOsXpgQtZzxxBYIIHuix0JH5intzs54bwyqgoo=:6"
+          }
+        ],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474275371,
+        "index": 5,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "f038220d-e2d7-4b08-b634-d3820728df35:3c6088fc",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474301317,
+        "index": 6,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d:8f149e7a",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": false,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [
+          {
+            "index": 8,
+            "before": "f038220d-e2d7-4b08-b634-d3820728df35:3c6088fc:round:0:hooks-4:assistant",
+            "after": "cursor-root:22PT0XeU4Mv2EaqsQoE5TjcrgUTJdAIty2HcJ/DsNz0=:9"
+          },
+          {
+            "index": 9,
+            "before": "f038220d-e2d7-4b08-b634-d3820728df35:3c6088fc:round:0:hooks-4:result",
+            "after": "cursor-root:UOAQTCs3Qzickto2WZloVWGTJLZ76yKrBvtLwt2iqyE=:10"
+          }
+        ],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474301538,
+        "index": 7,
+        "conversation_id": "69df6bc0-c185-4bf2-81ae-f1f2f8577707",
+        "run_id": "306bc399-7899-46ee-8bb8-2d8c2e147e2d:8f149e7a",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 1
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      }
+    ],
+    "fixture_content": "HC_FILE_BASE\nHC_FILE_EDITED\n",
+    "missing_file_exists": false
+  },
+  "fixed": {
+    "root": "/private/tmp/cursor-byok-issue244-hooks-fixed-20261205",
+    "traces": [
+      {
+        "request_id": "20e802c5-3763-4c5b-8c07-34c70a19d4ca",
+        "conversation_id": "9c567032-39e6-4697-bdcf-da9012ec2326",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474911976,
+        "finished_at_ms": 1796474916090
+      },
+      {
+        "request_id": "649bf125-42c2-4499-bac2-9a799df3dc22",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474963843,
+        "finished_at_ms": 1796474966112
+      },
+      {
+        "request_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474976422,
+        "finished_at_ms": 1796474978845
+      },
+      {
+        "request_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474984244,
+        "finished_at_ms": 1796474986786
+      },
+      {
+        "request_id": "585ef727-fa36-447d-9647-da04effc51f1",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796474994640,
+        "finished_at_ms": 1796474997047
+      },
+      {
+        "request_id": "c32f4db5-f4f0-4fe1-971c-6bcb66849861",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "status": "completed",
+        "http_status": 200,
+        "received_at_ms": 1796475041969,
+        "finished_at_ms": 1796475044275
+      }
+    ],
+    "request_contexts": [
+      {
+        "request_id": "20e802c5-3763-4c5b-8c07-34c70a19d4ca",
+        "seq": 1,
+        "time_ms": 1796474912011,
+        "sha256": "f1d2494cc0eb05bc7f1df731cecd1cb9eda84e6fd85a6b7be5c7b60a471a0ac8",
+        "conversation_id": "9c567032-39e6-4697-bdcf-da9012ec2326",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "",
+        "has_client_checkpoint": false
+      },
+      {
+        "request_id": "649bf125-42c2-4499-bac2-9a799df3dc22",
+        "seq": 1,
+        "time_ms": 1796474963848,
+        "sha256": "559a6d72cbf34264974bc986d04ce60d5f2b55eea57d4a0735a2b04747d33cef",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": false
+      },
+      {
+        "request_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18",
+        "seq": 1,
+        "time_ms": 1796474976426,
+        "sha256": "1b719ca6c7ed2d34baed393c56b6ac7b655c33b5860d0657bdf4f3c6f582012e",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      },
+      {
+        "request_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "seq": 0,
+        "time_ms": 1796474984254,
+        "sha256": "2fb1cf96f7311fd75126f5e4e95601fe069922748e6fabbe24aa79b3562435c4",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      },
+      {
+        "request_id": "585ef727-fa36-447d-9647-da04effc51f1",
+        "seq": 0,
+        "time_ms": 1796474994644,
+        "sha256": "ccdc47621ceee89009d4321ba4122cfd4d0b4b19b8c2f3c390ac06baabf78408",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "ACCEPT244_SESSION_9b634b",
+        "has_client_checkpoint": true
+      },
+      {
+        "request_id": "c32f4db5-f4f0-4fe1-971c-6bcb66849861",
+        "seq": 1,
+        "time_ms": 1796475041979,
+        "sha256": "097d19f791fa707aa439b3ad059770ea2c72f762af77e289e97b71009261510b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "source": "user_message_action.request_context",
+        "field": "RequestContext.hooks_additional_context",
+        "field_number": 25,
+        "value": "",
+        "has_client_checkpoint": true
+      }
+    ],
+    "client_tool_results": [
+      {
+        "request_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18",
+        "seq": 26,
+        "time_ms": 1796474976622,
+        "sha256": "8522910c25512342c64d8becc83d9c1c841b59c0fb7aaa53cdb1ccc61b08c26b",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "seq": 31,
+        "time_ms": 1796474984426,
+        "sha256": "22a467a976e03c20b39d848f9c30b3c7bda47e7859c8c8cbfe5d353e1e997b6a",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "seq": 34,
+        "time_ms": 1796474984507,
+        "sha256": "f130353c34a6b97c8145554c3aa201595861679efee8ca16054664a5a038e80c",
+        "exec_id": "",
+        "result_tags": [
+          3,
+          39
+        ],
+        "hook_event": "postToolUse",
+        "hook_content": "ACCEPT244_POST_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        }
+      },
+      {
+        "request_id": "585ef727-fa36-447d-9647-da04effc51f1",
+        "seq": 34,
+        "time_ms": 1796474994828,
+        "sha256": "1b5856fe1c722f899af2721ef1bc9f7ca328be8daf93129b20effb1a5696ace3",
+        "exec_id": "",
+        "result_tags": [
+          7,
+          39
+        ],
+        "hook_event": "postToolUseFailure",
+        "hook_content": "ACCEPT244_FAILURE_9b634b",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 1
+        }
+      }
+    ],
+    "hook_events": [
+      {
+        "time_ms": 1796474942918,
+        "event": "sessionStart",
+        "marker": "ACCEPT244_SESSION_9b634b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "generation_id": "",
+        "session_id": "ef827cb8-7712-44d6-a40c-a78717df0fad"
+      },
+      {
+        "time_ms": 1796474976615,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "generation_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18",
+        "session_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "tool_use_id": "hooks-2",
+        "tool_name": "Read"
+      },
+      {
+        "time_ms": 1796474984419,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "generation_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "session_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "tool_use_id": "hooks-4",
+        "tool_name": "Read"
+      },
+      {
+        "time_ms": 1796474984494,
+        "event": "postToolUse",
+        "marker": "ACCEPT244_POST_9b634b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "generation_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26",
+        "session_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "tool_use_id": "hooks-4",
+        "tool_name": "Write"
+      },
+      {
+        "time_ms": 1796474994821,
+        "event": "postToolUseFailure",
+        "marker": "ACCEPT244_FAILURE_9b634b",
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "generation_id": "585ef727-fa36-447d-9647-da04effc51f1",
+        "session_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "tool_use_id": "hooks-6",
+        "tool_name": "Read"
+      }
+    ],
+    "provider_calls": [
+      {
+        "time_ms": 1796474912896,
+        "index": 1,
+        "conversation_id": "9c567032-39e6-4697-bdcf-da9012ec2326",
+        "run_id": "20e802c5-3763-4c5b-8c07-34c70a19d4ca:6e499397",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 0,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474963998,
+        "index": 1,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "649bf125-42c2-4499-bac2-9a799df3dc22:9aa2f769",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474976514,
+        "index": 2,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18:8ffcf037",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 0,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474976735,
+        "index": 3,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18:8ffcf037",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474984351,
+        "index": 4,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26:f3c83dac",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 1,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": false,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [
+          {
+            "index": 4,
+            "before": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18:8ffcf037:round:0:hooks-2:assistant",
+            "after": "cursor-root:6tDp/Y/aEQBq8GDYSzVc3JBGFox4jqPbAESbbAyVU0o=:5"
+          },
+          {
+            "index": 5,
+            "before": "1e9ee8b5-8f90-4a8b-9144-a49937c4fe18:8ffcf037:round:0:hooks-2:result",
+            "after": "cursor-root:snZLYAOsXpgQtZzxxBYIIHuix0JH5intzs54bwyqgoo=:6"
+          }
+        ],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474984679,
+        "index": 5,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26:f3c83dac",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474994737,
+        "index": 6,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "585ef727-fa36-447d-9647-da04effc51f1:24acb1a5",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 0
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": false,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [
+          {
+            "index": 8,
+            "before": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26:f3c83dac:round:0:hooks-4:assistant",
+            "after": "cursor-root:i9EPsCAnrC1/7Y3Sj6s0SN+xNGHQGThbUGBgXw3Lbx4=:9"
+          },
+          {
+            "index": 9,
+            "before": "0e9dd8c6-290a-42d8-b5b5-a860c51c8f26:f3c83dac:round:0:hooks-4:result",
+            "after": "cursor-root:LkY5rlnFx5XlbYYZ2RVkdi2mxkZ6SkL8cwAY5GHg/Kk=:10"
+          }
+        ],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796474994933,
+        "index": 7,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "585ef727-fa36-447d-9647-da04effc51f1:24acb1a5",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 1
+        },
+        "context_count": 1,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": true,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": true,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [],
+        "stable_prompt": true
+      },
+      {
+        "time_ms": 1796475042140,
+        "index": 8,
+        "conversation_id": "ef827cb8-7712-44d6-a40c-a78717df0fad",
+        "run_id": "c32f4db5-f4f0-4fe1-971c-6bcb66849861:37f22cd5",
+        "marker_counts": {
+          "ACCEPT244_SESSION_9b634b": 1,
+          "ACCEPT244_POST_9b634b": 2,
+          "ACCEPT244_FAILURE_9b634b": 1
+        },
+        "context_count": 2,
+        "hook_context_ids": [
+          "request-context:cursor:user:e2941080-bb6a-456b-a3eb-eb552bbf96f0:qyyAKfl9qJJoqL9VhbHoz+InYSpRzGn5tXJgu/ZqRoI="
+        ],
+        "latest_context_has_session_hook": false,
+        "hook_in_system_prompt": false,
+        "prior_history_is_prefix": false,
+        "prior_history_except_message_ids_is_prefix": true,
+        "message_identity_changes": [
+          {
+            "index": 12,
+            "before": "585ef727-fa36-447d-9647-da04effc51f1:24acb1a5:round:0:hooks-6:assistant",
+            "after": "cursor-root:A7/7XpUutL0H3uet/Opk1bsNXPqySmpH9hT1uaV2uvw=:13"
+          },
+          {
+            "index": 13,
+            "before": "585ef727-fa36-447d-9647-da04effc51f1:24acb1a5:round:0:hooks-6:result",
+            "after": "cursor-root:FAEnuCAbCIyOK4yf6u94QMBb9YpED2987efESLPczo8=:14"
+          }
+        ],
+        "stable_prompt": true
+      }
+    ],
+    "fixture_content": "HC_FILE_BASE\nHC_FILE_EDITED\n",
+    "missing_file_exists": false
+  },
+  "cleanup": {
+    "time_ms": 1796475076350,
+    "settings_exactly_restored": true,
+    "test_window_closed": true,
+    "test_ports_closed": true,
+    "production_ports_running": [
+      49588,
+      49642
+    ]
+  },
+  "automated_validation": {
+    "suites": 64,
+    "passed": 1061,
+    "failed": 0,
+    "ignored": 51,
+    "log_sha256": "67c236d6c119869536f5949b76dc502cd553b1ff8068315bd5d84ccc4d2d2ea3",
+    "clippy": "workspace/all-targets -D warnings passed",
+    "fmt": "passed",
+    "new_tests": 7
+  }
+}

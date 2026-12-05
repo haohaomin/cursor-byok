@@ -715,13 +715,21 @@ impl RunEngine {
                     },
                     runtime_event_id: Some(event_id),
                 };
+                let replacement = messages
+                    .iter()
+                    .rev()
+                    .find(|message| message.message_id.starts_with("request-context:"))
+                    .cloned()
+                    .into_iter()
+                    .chain(std::iter::once(summary_message))
+                    .collect::<Vec<_>>();
                 checkpoint = match self
                     .store
                     .replace_checkpoint(
                         &prepared.conversation_id,
                         &prepared.run_id,
                         checkpoint,
-                        &[summary_message],
+                        &replacement,
                     )
                     .await
                 {
