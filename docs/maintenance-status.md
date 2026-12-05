@@ -1,12 +1,14 @@
 # 维护状态与上游问题处理
 
+v1.2.63 修复用户消息及手动摘要入口的 Hook 上下文丢失，摘要失败可恢复且重试不重复；PR #126、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过。真实 Cursor Hook/共享存储仍待验收。[实现与交付](history/issues/2026-12-05-issue244-user-hooks.md)。
+
 v1.2.62 新增独立 MCP 网关与桌面管理页，支持多后端目录、精确调用、连接测试、凭据和配置导出；补齐配置并发、密钥轮换及取消清理边界。PR #125、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor、用户实际后端与端口转发仍待验收。[使用说明](mcp-gateway.md) · [实现与交付](history/pull-requests/2026-12-05-pr193-mcp-gateway.md)。
 
 v1.2.58 补齐 Cursor 原生已读版本写入保护：模型读取后若文件被他人修改，整份 Write 交由客户端拒绝覆盖；内部读取不会冒充模型已读到新内容。PR #121、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor/审批和 Agent Store 同步仍待验收。[实现与边界](history/issues/2026-12-04-issue244-unread-write.md) · [发布记录](history/releases.md#v1258)。
 
 v1.2.57 已交付独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份。PR #120、最终跨平台 CI、发布资产与签名核验完成；真实 Cursor/供应商仍待验收。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
 
-更新：2026-12-05；最新 v1.2.62 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-05；最新 v1.2.63 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 
@@ -46,7 +48,7 @@ v1.2.42 新增明确开启 Auto-review 时的独立工具审查，严格检查�
 
 源码与安装包分别标记。近期 v1.2.18–v1.2.35 补齐压缩检查点发布、Plan 编辑、恢复时的用量依据、输出预算、插件账号启停、Google 限流重试、自定义插件安装、无账号插件模型管理、首次 Agent 上传乱序处理、结构标签空白变体处理、账号模型目录同步、插件连接复用和 Codex OAuth 轮询边界；具体内容与资产核验见 [发布记录](history/releases.md#v1235)；未复现、部分通过或缺少原环境的条目不会标记为彻底解决。
 
-v1.2.32 补充 Shell 审批与终态回归，生产运行逻辑与 v1.2.31 相同；主线 CI 和全部资产核验通过，真实审批 UI 仍待验收。
+v1.2.32 补充 Shell 审批与终态回归，生产运行逻辑与 v1.2.31 相同；主线 CI 和全部资产核验通过。2026-12-05 已在当前主线后端补齐真实短时审批等待/批准/拒绝，使用本地脚本 Provider；[验收范围](history/issues/2026-12-05-issue155-real-approval.md)。
 
 v1.2.33 修复 Cursor 已报告的 Agent Store 挂载上下文丢失：路径、类别、别名和只读标记进入可持久化 request-context，挂载变化、卸载、重启与自动压缩保持正确；实际挂载权限、冲突通知和云端跨代理仍未实现。[发布记录](history/releases.md#v1233)。
 
@@ -95,7 +97,7 @@ PR #13、#43–#49 已于 2026-11-19 合入 main，并随 v1.2.1 发布。其中
 - [#244](https://github.com/leookun/cursor-byok/issues/244)：现有 Task 已支持新建/恢复后台参数；旧 [PR #245](https://github.com/leookun/cursor-byok/pull/245) 不采用。新类型通知接收、去重与 record-only 不唤醒已通过 PR #66 合入并随 v1.2.14 发布核验；运行状态保存与覆盖保护通过 PR #67 合入并随 v1.2.15 发布核验（688 项回归）；[状态修复](history/issues/2026-11-27-issue244-subagent-state-fix.md)。现代 Await 已由 PR #68 合入并随 v1.2.16 发布核验（707 项回归），[实现与边界](history/issues/2026-11-28-issue244-await-fix.md)。根项目 SendMessage 经 PR #69 合入并随 v1.2.17 发布核验（718 项回归），[实现与边界](history/issues/2026-11-28-issue244-project-messages-check.md)。跨代理协调器及 Agent Store 联动仍待实现，真实 Cursor 项目 UI/路由尚未验收。见 [通知修复与边界](history/issues/2026-11-27-issue244-notifications-fix.md)、[旧补丁审查](history/issues/2026-11-27-issue244-orchestration-check.md)。
 
 - [#504](https://github.com/leookun/cursor-byok/issues/504)：已独立复现并修复活动 Run 中重复用户消息导致工具被中断的缺口，按消息 ID 在排队前去重。六项协议对照覆盖真实新消息、历史恢复和 Write 内容；原作者的全部症状仍缺请求样本，不能整体标为解决。[源码修复与验证边界](history/issues/2026-10-27-issue504-input-redelivery-fix.md)，已随 v1.1.0 发布。
-- [#155](https://github.com/leookun/cursor-byok/issues/155)：保持“完成一半”。普通后台短任务自动续答已通过；真实审批等待、压缩期间完成、最终补丁的输出通知等边界仍待验收。20 分钟测试按维护者本轮范围排除。[验收记录](history/issues/2026-10-19-issue155-acceptance.md)
+- [#155](https://github.com/leookun/cursor-byok/issues/155)：保持“完成一半”。真实 Cursor UI + 本地脚本 Provider 的审批等待/批准/拒绝、输出通知、摘要先结束场景通过；任务在摘要生成期间退出时，客户端暂存通知未自动释放。真实供应商与官方历史转入等另验；20 分钟测试按维护者范围排除。[最新验收](history/issues/2026-12-05-issue155-real-approval.md)
 - [#505](https://github.com/leookun/cursor-byok/issues/505)：多个 reasoning signature。源码已改为按顺序保留 checkpoint 中的多个 signature，并合并模型流中的重复 replay state；465 项服务端全目标测试通过。真实 Cursor、原作者网关和签名样本仍待验收，不能标记为彻底解决。[修复与验证边界](history/issues/2026-11-06-issue505-fix.md)
 - [#469](https://github.com/leookun/cursor-byok/issues/469)：Remote SSH 基础 Agent 已有 [v1.0.17 可用的配置办法](remote-ssh.md)。WebFetch 分页已在源码修复并通过真实 SSH 验证；远程 Semble 的采集/分页/过滤已通过 fork PR #8 合入 main，已随 v1.1.0 发布。后续审批测试自动取消；独立终端卡片修复已通过 #13 合入 main，并随 v1.2.1 发布，真实批准/拒绝待验证。见 [工作状态](work-status.md)与 [审批证据](history/issues/2026-10-30-issue469-approval-evidence.json)。
 - [#511](https://github.com/leookun/cursor-byok/issues/511)：已独立复现并修复“清理统计后文件不缩小”。两种范围、历史/模型保留、读连接占用、调用者断开及失败恢复均有临时库验证；本机 475 项、Linux 473 项、Windows/macOS 各 6 项回归通过，[PR #1](https://github.com/haohaomin/cursor-byok/pull/1)记录源码合入状态，已随 v1.1.0 发布。原作者 19.09 GB 主库的具体组成和增长来源仍待取证，[不能视作全部解决](history/issues/2026-10-27-issue511-storage-fix.md)。

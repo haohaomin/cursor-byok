@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-05 · Issue #155：真实审批通过，摘要重叠通知仍失败](issues/2026-12-05-issue155-real-approval.md)
 - [2026-12-05 · v1.2.63：用户 Hook 与手动摘要恢复](releases.md#v1263)
 - [2026-12-05 · Issue #244：用户消息 Hook 上下文](issues/2026-12-05-issue244-user-hooks.md)
 - [2026-12-05 · v1.2.62：独立 MCP 网关与管理页](releases.md#v1262)

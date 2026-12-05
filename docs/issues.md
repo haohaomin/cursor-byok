@@ -1,6 +1,6 @@
 # Issue 清单
 
-更新：2026-12-04；当前发布版本和资产核验见 [维护状态](maintenance-status.md)，逐项交付与验收边界见 [工作状态](work-status.md)，历史版本见 [发布记录](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
+更新：2026-12-05；当前发布版本和资产核验见 [维护状态](maintenance-status.md)，逐项交付与验收边界见 [工作状态](work-status.md)，历史版本见 [发布记录](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 
 - **先看进度**：[已做好与未完成工作](work-status.md)。
 - **看安装包包含什么**：[维护状态](maintenance-status.md)。
@@ -8,7 +8,7 @@
 - `☑` 只用于已有验证证据的本地完成项；`◐` 表示部分完成；`☐` 包含尚未复现、已写代码待验收和暂跳过，须结合“本地状态”阅读。
 - 优先级 A/B/C/D 分别为优先复测、常规排查、功能需求、信息不足。自动化、真实 Cursor、真实供应商、合入与发布分别记录。
 
-2026-12-01 补充：#155 相关的 Shell 审批等待、拒绝、取消和断流六项协议回归通过；已随 v1.2.32 发布；仅证明服务端合成链路，真实逐次审批及压缩边界仍待验收，状态不变。[PR #293 复核](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
+2026-12-05 补充：#155 真实 Cursor UI + 本地脚本 Provider 的短时审批等待/批准/拒绝、输出通知和摘要先结束场景通过；任务在摘要生成期间结束时，客户端暂存通知未自动释放，保持部分完成。[实机报告](history/issues/2026-12-05-issue155-real-approval.md)。此前 v1.2.32 的六项审批协议回归仍是合成证据，见 [PR #293 复核](history/pull-requests/2026-12-01-pr293-shell-approval.md)。
 
 ## 当前待办
 
@@ -23,7 +23,7 @@
 | Cursor HTTP 大请求上限 | 经 PR #63 合入并随 v1.2.11 发布；压缩前后各限 64 MiB，保留无正文探针和流式传输；645 项回归、跨平台 CI 与发布核验通过 | 真实 Cursor 超限 UI 待验收；[记录](history/issues/2026-11-27-cursor-request-body-limit.md) |
 | #469 远程 Semble | 主机采集/分页等已随 v1.1.0 发布；本地审批候选回归通过 | 审批修复已通过 PR #13 合入并随 v1.2.1 发布；真实批准/拒绝及 Windows Cursor UI 待验收 |
 | #445 / #481 OAuth | 实现与 API 2 已随 v1.1.0 发布，有隔离测试 | 真实账号验收 |
-| #155 后台任务 | v1.0.17 普通短任务自动续答和去重通过 | 仍为完成一半；审批、压缩等边界未完整覆盖，不测 20 分钟 |
+| #155 后台任务 | 普通短任务/去重已有交付；真实 UI + 脚本 Provider 审批、输出通知、摘要先结束场景通过 | 摘要生成期间退出的任务通知未自动释放；真实供应商/官方转入等另验，不测 20 分钟 |
 | #505 多 reasoning signature | 源码修复完成；checkpoint、模型流和 provider 回归通过 | 真实 Cursor/原网关待验收，见 [修复记录](history/issues/2026-11-06-issue505-fix.md) |
 
 ## 2026-10-27 新增问题
@@ -97,7 +97,7 @@
 | ☐ | [#192](https://github.com/leookun/cursor-byok/issues/192) 配置的文件似乎调用工具有问题 | B | 缺原始模型与工具轨迹；待复现 | 截图仅显示补丁脚本，未提供原生编辑错误；当前 Agent 含 Write/StrReplace，已有合成编辑回归通过，但不证明原模型工具选择。未改生产代码。[证据复核](history/issues/2026-12-04-issue192-tool-choice-check.md)。 |
 | ☐（协议未复现） | [#174](https://github.com/leookun/cursor-byok/issues/174) 上游异常导致重试时会重复附加system_reminder块 | B | 2026-10-14 HTTP 重试及恢复共 5 项通过；UI 待验 | 两次 503 后三份请求正文逐字节一致，模式提示保持 2 段；4 项 #172 恢复回归通过。未改生产代码，未标记已解决，见 [复测记录](history/issues/2026-10-14-issue174-check.md)。 |
 | ◐（已合入，UI 待验收） | [#172](https://github.com/leookun/cursor-byok/issues/172) 中途打断对话后，继续对话会丢失模型该轮对话模型已经输出及toolcall获取到的内容 | B | 修复已在 v1.0.13 合入并随后续版本保留；真实 UI 待验收 | 中断文字持久化并发布检查点；保留已完成结果，仅取消未完成工具；连续失败重试保持历史前缀。当前 main 包含 `2e2193a`，Issue #172 仍保留真实 Cursor 边界，见 [修复记录](history/issues/2026-10-08-issue172-fix.md)。 |
-| ◐（完成一半） | [#155](https://github.com/leookun/cursor-byok/issues/155) shell 超时 | B | 普通后台自动续答及去重重放通过；审批、压缩实机边界待覆盖，20 分钟按用户要求跳过 | 2026-10-19 当前补丁普通后台 25 秒实机自动续答通过；请求沙箱权限的第二组也完成，但没有审批弹窗，审批等待未覆盖。两条真实完成通知经单条、合批、倒序、拆批重放，模型调用总数保持 6、历史不变。界面输入故障导致压缩测试未发出；最终补丁 notify_on_output 与官方→BYOK 转入未重测。既有工作区 426 项回归通过。正式代理已恢复，正式库保持版本 10；未替换正式应用；修复已提交 main（2df03e3），v1.0.17 已发布，资产及更新清单核验通过。见 [验收报告](history/issues/2026-10-19-issue155-acceptance.md)、[验收证据](history/issues/2026-10-19-issue155-acceptance-evidence.json)、[补修报告](history/issues/2026-10-18-issue155-audit-fix.md)。 |
+| ◐（完成一半） | [#155](https://github.com/leookun/cursor-byok/issues/155) shell 超时 | B | 真实短时审批等待/批准/拒绝、输出通知、摘要先结束通过；摘要生成期间退出仍未自动续答 | 2026-12-05 Cursor 3.33.23 + 当前 v1.2.63 后端 + 本地脚本 Provider 实测四项通过，一项失败；客户端记录 live_turn 暂存完成通知，摘要成功后超过 132 秒仍未发恢复请求。11 条追踪完成，无服务端协议错误；不能当作真实供应商验收。正式代理已恢复，临时服务已停止，本轮只更新文档。[最新报告](history/issues/2026-12-05-issue155-real-approval.md)、[证据](history/issues/2026-12-05-issue155-real-approval-evidence.json)。2026-10-19 的真实供应商普通后台/去重与 v1.0.17 交付见 [旧验收](history/issues/2026-10-19-issue155-acceptance.md)。官方→BYOK、自动压缩等另验；20 分钟按用户要求排除。 |
 | ☐ | [#102](https://github.com/leookun/cursor-byok/issues/102) 之前的那个issue关闭了，日志输出如下 | B | 现版自动化未复现；原环境待验 | Chat → Responses 与 Responses 自身回放均保留 call_id 配对；SQLite 重开、Cursor 检查点及出站 HTTP 检查通过，相关回归 36 项通过。未改生产代码，见 [复测记录](history/issues/2026-11-24-issue102-check.md)。 |
 | ☐（协议缺口已修复 / UI 未复现） | [#55](https://github.com/leookun/cursor-byok/issues/55) AGENTS.md作用域问题 | B | 2026-10-14 已保留规则来源和范围；原 UI 行为未复现 | 原 2 项失败转通过，新增共 7 项回归；相关 211 项、Clippy 与格式检查通过。此前真实前后端三轮规则正确，修改后未重跑 UI；已合入 main，v1.0.15 发布已触发，未监视结果。见 [修复记录](history/issues/2026-10-14-issue55-fix.md)。 |
 | ◐ | [#327](https://github.com/leookun/cursor-byok/issues/327) 最新版beta5 版本缺少CreateGoal 工具，无法使用目标模式 | C | PR #65 已合入，v1.2.13 已发布核验；真实 UI 待验 | 已补完整目标生命周期、并发保护和工具栏恢复/移除；664 项回归、Clippy 和最终跨平台 CI 通过，真实 Cursor/供应商待验收。[记录](history/issues/2026-11-27-issue327-goal-mode.md)。 |

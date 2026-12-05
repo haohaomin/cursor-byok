@@ -1,0 +1,1846 @@
+{
+  "date": "2026-12-05",
+  "issue": "https://github.com/leookun/cursor-byok/issues/155",
+  "status": "partial; retained failure when process exits during manual summary",
+  "source_commit": "3dd0337dd4dffcb0a8d8c7a23a8be25dccb93a0c",
+  "source_release": "v1.2.63",
+  "client": {
+    "installed_version": "3.33.23",
+    "bundle_id": "com.todesktop.230313mzl4w4u92",
+    "runtime_log": "agent_host / connect, gate-off",
+    "approval_mode": "Allowlist",
+    "approval_mode_changed": false
+  },
+  "provider": {
+    "kind": "scripted local Provider implementation",
+    "external_llm_calls": false,
+    "real_model_behavior_validated": false
+  },
+  "scope": {
+    "real_cursor_ui": true,
+    "real_local_shell": true,
+    "real_client_generated_notifications": true,
+    "production_server_modules": true,
+    "isolated_database": true,
+    "installed_byok_replaced": false,
+    "installed_byok_version": "1.1.0",
+    "twenty_minute_test": "excluded by user"
+  },
+  "cases": {
+    "approval": {
+      "conversation_id": "8c8c8ccf-21ec-4078-8905-d15e1587be9f",
+      "result": "passed",
+      "process_events": [
+        {
+          "event": "start",
+          "pid": 65788,
+          "time": 1796470097.8734798
+        },
+        {
+          "event": "done",
+          "pid": 65788,
+          "time": 1796470122.878141
+        }
+      ],
+      "provider_calls": [
+        {
+          "index": 1,
+          "time_ms": 1796470030507,
+          "run_id": "9d5a0d68-8d39-4907-9159-2eab6065648a:0d9def1f",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "request-context:cursor:user:4a2aa0bf-5ee5-4de6-bcc7-e1058fd54057:vkQVnhDyM5KUmrpgiOzCmKIBT2apG5nFLNWPrCHDAL8=",
+          "last_message_id": "runtime:cursor:user:4a2aa0bf-5ee5-4de6-bcc7-e1058fd54057:vkQVnhDyM5KUmrpgiOzCmKIBT2apG5nFLNWPrCHDAL8="
+        },
+        {
+          "index": 2,
+          "time_ms": 1796470099080,
+          "run_id": "9d5a0d68-8d39-4907-9159-2eab6065648a:0d9def1f",
+          "tool_count": 39,
+          "history_count": 4,
+          "first_message_id": "request-context:cursor:user:4a2aa0bf-5ee5-4de6-bcc7-e1058fd54057:vkQVnhDyM5KUmrpgiOzCmKIBT2apG5nFLNWPrCHDAL8=",
+          "last_message_id": "9d5a0d68-8d39-4907-9159-2eab6065648a:0d9def1f:round:0:issue155-live-shell:result",
+          "tool_result": {
+            "call_id": "issue155-live-shell",
+            "content": "shell running in background shell_id=571591 pid=65776 terminals_folder=/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals\nISSUE155_PROBE_START\n",
+            "is_error": false,
+            "name": "Shell"
+          }
+        },
+        {
+          "index": 3,
+          "time_ms": 1796470123242,
+          "run_id": "54749c7c-110c-4206-b763-cd0f64be871b:384c274a",
+          "tool_count": 39,
+          "history_count": 6,
+          "first_message_id": "request-context:cursor:user:4a2aa0bf-5ee5-4de6-bcc7-e1058fd54057:vkQVnhDyM5KUmrpgiOzCmKIBT2apG5nFLNWPrCHDAL8=",
+          "last_message_id": "runtime:background-completed:[\"BACKGROUND_TASK_KIND_SHELL\",\"571591\",null,\"issue155-live-shell\"]",
+          "notification": {
+            "Parts": [
+              {
+                "text": "<timestamp>Saturday, Dec 5, 2026, 7:28 PM (UTC+8)</timestamp>\n<system_notification>\nThe following task has finished. If you were already aware, ignore this notification and do not restate prior responses.\n\n<task>\nkind: shell\nstatus: success\ntask_id: 571591\ntitle: Run the isolated 25-second approval probe once\ntool_call_id: issue155-live-shell\noutput_path: /Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/571591.txt\n</task>\n</system_notification>\n<user_query>Briefly inform the user about the task result and perform any follow-up actions (if needed). If there's no follow-ups needed, don't explicitly say that.</user_query>",
+                "type": "text"
+              }
+            ]
+          }
+        }
+      ],
+      "traces": [
+        {
+          "request_id": "9d5a0d68-8d39-4907-9159-2eab6065648a",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470030336,
+          "finished_at_ms": 1796470102315,
+          "response_event_count": 41,
+          "error_message": null
+        },
+        {
+          "request_id": "54749c7c-110c-4206-b763-cd0f64be871b",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470123097,
+          "finished_at_ms": 1796470125354,
+          "response_event_count": 14,
+          "error_message": null
+        }
+      ],
+      "server_events": {
+        "9d5a0d68-8d39-4907-9159-2eab6065648a": [
+          {
+            "seq": 3,
+            "time_ms": 1796470030403,
+            "event": "kv"
+          },
+          {
+            "seq": 10,
+            "time_ms": 1796470030453,
+            "event": "kv"
+          },
+          {
+            "seq": 11,
+            "time_ms": 1796470030453,
+            "event": "kv"
+          },
+          {
+            "seq": 12,
+            "time_ms": 1796470030453,
+            "event": "kv"
+          },
+          {
+            "seq": 18,
+            "time_ms": 1796470030532,
+            "event": "kv"
+          },
+          {
+            "seq": 19,
+            "time_ms": 1796470030532,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470030552,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470030553,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470030553,
+            "event": "tool_call_started"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470030553,
+            "event": "exec"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470030554,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470035303,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470040302,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470045353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 39,
+            "time_ms": 1796470050302,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 43,
+            "time_ms": 1796470055352,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 46,
+            "time_ms": 1796470060352,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 50,
+            "time_ms": 1796470065353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 54,
+            "time_ms": 1796470070353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 57,
+            "time_ms": 1796470075355,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 61,
+            "time_ms": 1796470080353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 65,
+            "time_ms": 1796470085353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 68,
+            "time_ms": 1796470090352,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 72,
+            "time_ms": 1796470095353,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 76,
+            "time_ms": 1796470097959,
+            "event": "interaction_15"
+          },
+          {
+            "seq": 79,
+            "time_ms": 1796470098953,
+            "event": "tool_call_completed"
+          },
+          {
+            "seq": 82,
+            "time_ms": 1796470099002,
+            "event": "kv"
+          },
+          {
+            "seq": 83,
+            "time_ms": 1796470099002,
+            "event": "kv"
+          },
+          {
+            "seq": 88,
+            "time_ms": 1796470099053,
+            "event": "kv"
+          },
+          {
+            "seq": 89,
+            "time_ms": 1796470099053,
+            "event": "kv"
+          },
+          {
+            "seq": 93,
+            "time_ms": 1796470099102,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 96,
+            "time_ms": 1796470099152,
+            "event": "text_delta"
+          },
+          {
+            "seq": 97,
+            "time_ms": 1796470099152,
+            "event": "kv"
+          },
+          {
+            "seq": 98,
+            "time_ms": 1796470099152,
+            "event": "kv"
+          },
+          {
+            "seq": 105,
+            "time_ms": 1796470099201,
+            "event": "kv"
+          },
+          {
+            "seq": 106,
+            "time_ms": 1796470099202,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 107,
+            "time_ms": 1796470099202,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 108,
+            "time_ms": 1796470099202,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 109,
+            "time_ms": 1796470099202,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 111,
+            "time_ms": 1796470100352,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 112,
+            "time_ms": 1796470102314,
+            "event": "EOF"
+          }
+        ],
+        "54749c7c-110c-4206-b763-cd0f64be871b": [
+          {
+            "seq": 13,
+            "time_ms": 1796470123152,
+            "event": "exec"
+          },
+          {
+            "seq": 16,
+            "time_ms": 1796470123203,
+            "event": "kv"
+          },
+          {
+            "seq": 17,
+            "time_ms": 1796470123203,
+            "event": "kv"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470123252,
+            "event": "kv"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470123252,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 27,
+            "time_ms": 1796470123302,
+            "event": "text_delta"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470123302,
+            "event": "kv"
+          },
+          {
+            "seq": 29,
+            "time_ms": 1796470123302,
+            "event": "kv"
+          },
+          {
+            "seq": 36,
+            "time_ms": 1796470123351,
+            "event": "kv"
+          },
+          {
+            "seq": 37,
+            "time_ms": 1796470123352,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 38,
+            "time_ms": 1796470123352,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 39,
+            "time_ms": 1796470123352,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796470123352,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 41,
+            "time_ms": 1796470125354,
+            "event": "EOF"
+          }
+        ]
+      },
+      "process_duration_seconds": 25.004661,
+      "before_approval": {
+        "time": 1796470062.4967701,
+        "calls": 1,
+        "first_call_time_ms": 1796470030507,
+        "execution_log_exists": false,
+        "observed_ui": "Pending approval / Waiting for Approval / Run + Skip"
+      },
+      "provider_start_to_process_start_ms": 67366,
+      "decoded_completion_actions": [
+        {
+          "request_id": "54749c7c-110c-4206-b763-cd0f64be871b",
+          "decoded": "54749c7c-110c-4206-b763-cd0f64be871b Some(ConversationAction { triggering_auth_id: None, triggering_user_info: None, request_context_parts: None, action: Some(BackgroundTaskCompletionAction(BackgroundTaskCompletionAction { completions: [BackgroundTaskCompletion { task_id: \"571591\", kind: Shell, status: Success, title: \"Run the isolated 25-second approval probe once\", detail: None, output_path: Some(\"/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/571591.txt\"), thread_id: None, reason: TaskFinished, subagent_id: None, tool_call_id: Some(\"issue155-live-shell\"), notification_context: Unspecified, completed_at_ms: None, record_only: false }] })) })"
+        }
+      ]
+    },
+    "deny": {
+      "conversation_id": "5fe0e8d0-d0a5-4644-bacc-e8340bb37745",
+      "result": "passed",
+      "process_events": [],
+      "provider_calls": [
+        {
+          "index": 1,
+          "time_ms": 1796470516753,
+          "run_id": "2527ece3-2c6d-4f6b-b78d-9fb7b55c20da:3c1c8d12",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "request-context:cursor:user:dd601093-0eb8-4d9e-8922-c592dda91a7c:W8Rx8GavWW2bs3dASDOSDPFM5yX6GkQnvWnXDgkfV4s=",
+          "last_message_id": "runtime:cursor:user:dd601093-0eb8-4d9e-8922-c592dda91a7c:W8Rx8GavWW2bs3dASDOSDPFM5yX6GkQnvWnXDgkfV4s="
+        },
+        {
+          "index": 2,
+          "time_ms": 1796470534067,
+          "run_id": "2527ece3-2c6d-4f6b-b78d-9fb7b55c20da:3c1c8d12",
+          "tool_count": 39,
+          "history_count": 4,
+          "first_message_id": "request-context:cursor:user:dd601093-0eb8-4d9e-8922-c592dda91a7c:W8Rx8GavWW2bs3dASDOSDPFM5yX6GkQnvWnXDgkfV4s=",
+          "last_message_id": "2527ece3-2c6d-4f6b-b78d-9fb7b55c20da:3c1c8d12:round:0:issue155-live-shell:result",
+          "tool_result": {
+            "call_id": "issue155-live-shell",
+            "content": "User chose to skip",
+            "is_error": true,
+            "name": "Shell"
+          }
+        }
+      ],
+      "traces": [
+        {
+          "request_id": "2527ece3-2c6d-4f6b-b78d-9fb7b55c20da",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470516550,
+          "finished_at_ms": 1796470536187,
+          "response_event_count": 29,
+          "error_message": null
+        }
+      ],
+      "server_events": {
+        "2527ece3-2c6d-4f6b-b78d-9fb7b55c20da": [
+          {
+            "seq": 3,
+            "time_ms": 1796470516619,
+            "event": "kv"
+          },
+          {
+            "seq": 8,
+            "time_ms": 1796470516681,
+            "event": "kv"
+          },
+          {
+            "seq": 9,
+            "time_ms": 1796470516681,
+            "event": "kv"
+          },
+          {
+            "seq": 14,
+            "time_ms": 1796470516719,
+            "event": "kv"
+          },
+          {
+            "seq": 18,
+            "time_ms": 1796470516768,
+            "event": "kv"
+          },
+          {
+            "seq": 19,
+            "time_ms": 1796470516769,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470516818,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470516818,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470516818,
+            "event": "tool_call_started"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470516818,
+            "event": "exec"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470516818,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470521569,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470526569,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470531569,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 39,
+            "time_ms": 1796470533969,
+            "event": "tool_call_completed"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796470533969,
+            "event": "kv"
+          },
+          {
+            "seq": 45,
+            "time_ms": 1796470534018,
+            "event": "kv"
+          },
+          {
+            "seq": 46,
+            "time_ms": 1796470534018,
+            "event": "kv"
+          },
+          {
+            "seq": 52,
+            "time_ms": 1796470534069,
+            "event": "kv"
+          },
+          {
+            "seq": 53,
+            "time_ms": 1796470534069,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 54,
+            "time_ms": 1796470534118,
+            "event": "text_delta"
+          },
+          {
+            "seq": 55,
+            "time_ms": 1796470534118,
+            "event": "kv"
+          },
+          {
+            "seq": 60,
+            "time_ms": 1796470534168,
+            "event": "kv"
+          },
+          {
+            "seq": 61,
+            "time_ms": 1796470534168,
+            "event": "kv"
+          },
+          {
+            "seq": 66,
+            "time_ms": 1796470534295,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 67,
+            "time_ms": 1796470534300,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 68,
+            "time_ms": 1796470534303,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 69,
+            "time_ms": 1796470534305,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 70,
+            "time_ms": 1796470536183,
+            "event": "EOF"
+          }
+        ]
+      }
+    },
+    "notify": {
+      "conversation_id": "c306fa64-f836-4b73-85d3-dc09e0f93f9b",
+      "result": "passed",
+      "process_events": [
+        {
+          "event": "start",
+          "scenario": "notify",
+          "pid": 66024,
+          "time": 1796470595.972594
+        },
+        {
+          "event": "match",
+          "scenario": "notify",
+          "pid": 66024,
+          "time": 1796470603.978563
+        },
+        {
+          "event": "done",
+          "scenario": "notify",
+          "pid": 66024,
+          "time": 1796470623.9808671
+        }
+      ],
+      "provider_calls": [
+        {
+          "index": 1,
+          "time_ms": 1796470588935,
+          "run_id": "c3896a89-ceb5-43de-a7e8-485752dd1d32:017889fb",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "request-context:cursor:user:da556d33-28f2-41f3-9aeb-992997ade5d3:zbBZQsX5VO6RmQt6HPswgzOFe8TaL5RYD4WWw2MuQ0A=",
+          "last_message_id": "runtime:cursor:user:da556d33-28f2-41f3-9aeb-992997ade5d3:zbBZQsX5VO6RmQt6HPswgzOFe8TaL5RYD4WWw2MuQ0A="
+        },
+        {
+          "index": 2,
+          "time_ms": 1796470596978,
+          "run_id": "c3896a89-ceb5-43de-a7e8-485752dd1d32:017889fb",
+          "tool_count": 39,
+          "history_count": 4,
+          "first_message_id": "request-context:cursor:user:da556d33-28f2-41f3-9aeb-992997ade5d3:zbBZQsX5VO6RmQt6HPswgzOFe8TaL5RYD4WWw2MuQ0A=",
+          "last_message_id": "c3896a89-ceb5-43de-a7e8-485752dd1d32:017889fb:round:0:issue155-live-shell:result",
+          "tool_result": {
+            "call_id": "issue155-live-shell",
+            "content": "shell running in background shell_id=809496 pid=66012 terminals_folder=/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals\nISSUE155_PROBE_START\n",
+            "is_error": false,
+            "name": "Shell"
+          }
+        },
+        {
+          "index": 3,
+          "time_ms": 1796470624325,
+          "run_id": "066cd5ee-205a-4332-86a6-a42add9a8bd6:d8ed1c29",
+          "tool_count": 39,
+          "history_count": 6,
+          "first_message_id": "request-context:cursor:user:da556d33-28f2-41f3-9aeb-992997ade5d3:zbBZQsX5VO6RmQt6HPswgzOFe8TaL5RYD4WWw2MuQ0A=",
+          "last_message_id": "runtime:background-completed:[\"BACKGROUND_TASK_KIND_SHELL\",\"809496\",null,\"issue155-live-shell\"]",
+          "notification": {
+            "Parts": [
+              {
+                "text": "<timestamp>Saturday, Dec 5, 2026, 7:37 PM (UTC+8)</timestamp>\n<system_notification>\nThe following task has finished. If you were already aware, ignore this notification and do not restate prior responses.\n\n<task>\nkind: shell\nstatus: success\ntask_id: 809496\ntitle: Run isolated notify probe once\ntool_call_id: issue155-live-shell\noutput_path: /Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/809496.txt\n</task>\n</system_notification>\n<user_query>Briefly inform the user about the task result and perform any follow-up actions (if needed). If there's no follow-ups needed, don't explicitly say that.</user_query>",
+                "type": "text"
+              }
+            ]
+          }
+        }
+      ],
+      "traces": [
+        {
+          "request_id": "c3896a89-ceb5-43de-a7e8-485752dd1d32",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470588792,
+          "finished_at_ms": 1796470600789,
+          "response_event_count": 29,
+          "error_message": null
+        },
+        {
+          "request_id": "16c9854c-be65-4fa3-93ed-0b1071e64f82",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470604068,
+          "finished_at_ms": 1796470604072,
+          "response_event_count": 2,
+          "error_message": null
+        },
+        {
+          "request_id": "066cd5ee-205a-4332-86a6-a42add9a8bd6",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470624202,
+          "finished_at_ms": 1796470626443,
+          "response_event_count": 14,
+          "error_message": null
+        }
+      ],
+      "server_events": {
+        "c3896a89-ceb5-43de-a7e8-485752dd1d32": [
+          {
+            "seq": 3,
+            "time_ms": 1796470588818,
+            "event": "kv"
+          },
+          {
+            "seq": 8,
+            "time_ms": 1796470588869,
+            "event": "kv"
+          },
+          {
+            "seq": 9,
+            "time_ms": 1796470588869,
+            "event": "kv"
+          },
+          {
+            "seq": 14,
+            "time_ms": 1796470588919,
+            "event": "kv"
+          },
+          {
+            "seq": 15,
+            "time_ms": 1796470588919,
+            "event": "kv"
+          },
+          {
+            "seq": 20,
+            "time_ms": 1796470588968,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470588968,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470588968,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470588968,
+            "event": "tool_call_started"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470588969,
+            "event": "exec"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470588969,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470593819,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470596073,
+            "event": "interaction_15"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470596869,
+            "event": "tool_call_completed"
+          },
+          {
+            "seq": 36,
+            "time_ms": 1796470596869,
+            "event": "kv"
+          },
+          {
+            "seq": 41,
+            "time_ms": 1796470596919,
+            "event": "kv"
+          },
+          {
+            "seq": 42,
+            "time_ms": 1796470596919,
+            "event": "kv"
+          },
+          {
+            "seq": 48,
+            "time_ms": 1796470596968,
+            "event": "kv"
+          },
+          {
+            "seq": 49,
+            "time_ms": 1796470596968,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 50,
+            "time_ms": 1796470597019,
+            "event": "text_delta"
+          },
+          {
+            "seq": 53,
+            "time_ms": 1796470597069,
+            "event": "kv"
+          },
+          {
+            "seq": 54,
+            "time_ms": 1796470597069,
+            "event": "kv"
+          },
+          {
+            "seq": 61,
+            "time_ms": 1796470597118,
+            "event": "kv"
+          },
+          {
+            "seq": 62,
+            "time_ms": 1796470597118,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 63,
+            "time_ms": 1796470597118,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 64,
+            "time_ms": 1796470597119,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 65,
+            "time_ms": 1796470597119,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 67,
+            "time_ms": 1796470598819,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 68,
+            "time_ms": 1796470600786,
+            "event": "EOF"
+          }
+        ],
+        "16c9854c-be65-4fa3-93ed-0b1071e64f82": [
+          {
+            "seq": 2,
+            "time_ms": 1796470604072,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 3,
+            "time_ms": 1796470604072,
+            "event": "EOF"
+          }
+        ],
+        "066cd5ee-205a-4332-86a6-a42add9a8bd6": [
+          {
+            "seq": 9,
+            "time_ms": 1796470624218,
+            "event": "exec"
+          },
+          {
+            "seq": 14,
+            "time_ms": 1796470624268,
+            "event": "kv"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470624317,
+            "event": "kv"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470624319,
+            "event": "kv"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470624319,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470624368,
+            "event": "text_delta"
+          },
+          {
+            "seq": 26,
+            "time_ms": 1796470624369,
+            "event": "kv"
+          },
+          {
+            "seq": 31,
+            "time_ms": 1796470624418,
+            "event": "kv"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470624418,
+            "event": "kv"
+          },
+          {
+            "seq": 37,
+            "time_ms": 1796470624468,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 38,
+            "time_ms": 1796470624469,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 39,
+            "time_ms": 1796470624469,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796470624469,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 41,
+            "time_ms": 1796470626442,
+            "event": "EOF"
+          }
+        ]
+      },
+      "process_duration_seconds": 28.008273,
+      "decoded_completion_actions": [
+        {
+          "request_id": "16c9854c-be65-4fa3-93ed-0b1071e64f82",
+          "decoded": "16c9854c-be65-4fa3-93ed-0b1071e64f82 Some(ConversationAction { triggering_auth_id: None, triggering_user_info: None, request_context_parts: None, action: Some(BackgroundTaskCompletionAction(BackgroundTaskCompletionAction { completions: [BackgroundTaskCompletion { task_id: \"809496:task_progress:1\", kind: Shell, status: Success, title: \"Explicitly requested output monitoring for acceptance\", detail: Some(\"Shell output has pattern /ISSUE155_MATCH/. This is occurrence number 1. Matched text: ISSUE155_MATCH. The title message is being displayed to the user.\"), output_path: Some(\"/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/809496.txt\"), thread_id: None, reason: TaskProgress, subagent_id: None, tool_call_id: Some(\"issue155-live-shell\"), notification_context: Unspecified, completed_at_ms: None, record_only: false }] })) })"
+        },
+        {
+          "request_id": "066cd5ee-205a-4332-86a6-a42add9a8bd6",
+          "decoded": "066cd5ee-205a-4332-86a6-a42add9a8bd6 Some(ConversationAction { triggering_auth_id: None, triggering_user_info: None, request_context_parts: None, action: Some(BackgroundTaskCompletionAction(BackgroundTaskCompletionAction { completions: [BackgroundTaskCompletion { task_id: \"809496\", kind: Shell, status: Success, title: \"Run isolated notify probe once\", detail: None, output_path: Some(\"/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/809496.txt\"), thread_id: None, reason: TaskFinished, subagent_id: None, tool_call_id: Some(\"issue155-live-shell\"), notification_context: Unspecified, completed_at_ms: None, record_only: false }] })) })"
+        }
+      ],
+      "progress_only_provider_calls": 0,
+      "progress_only_response_events": [
+        "turn_ended",
+        "EOF"
+      ]
+    },
+    "compact_before_exit": {
+      "conversation_id": "8773af9e-2a1a-4e05-ad17-0ef058a8d597",
+      "result": "passed",
+      "process_events": [
+        {
+          "event": "start",
+          "scenario": "compact",
+          "pid": 66082,
+          "time": 1796470674.2606232
+        },
+        {
+          "event": "done",
+          "scenario": "compact",
+          "pid": 66082,
+          "time": 1796470734.266976
+        }
+      ],
+      "provider_calls": [
+        {
+          "index": 1,
+          "time_ms": 1796470667538,
+          "run_id": "64a12051-3dce-40fe-8b13-b0fe44d0b0c1:97322139",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "request-context:cursor:user:0cd08052-6619-458d-9f16-2aca8f83471c:0ORQw02+6aCtc6XcgE6rnk1LNCJ7QwZ3MPw0ZA/oVQE=",
+          "last_message_id": "runtime:cursor:user:0cd08052-6619-458d-9f16-2aca8f83471c:0ORQw02+6aCtc6XcgE6rnk1LNCJ7QwZ3MPw0ZA/oVQE="
+        },
+        {
+          "index": 2,
+          "time_ms": 1796470675423,
+          "run_id": "64a12051-3dce-40fe-8b13-b0fe44d0b0c1:97322139",
+          "tool_count": 39,
+          "history_count": 4,
+          "first_message_id": "request-context:cursor:user:0cd08052-6619-458d-9f16-2aca8f83471c:0ORQw02+6aCtc6XcgE6rnk1LNCJ7QwZ3MPw0ZA/oVQE=",
+          "last_message_id": "64a12051-3dce-40fe-8b13-b0fe44d0b0c1:97322139:round:0:issue155-live-shell:result",
+          "tool_result": {
+            "call_id": "issue155-live-shell",
+            "content": "shell running in background shell_id=666223 pid=66070 terminals_folder=/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals\nISSUE155_PROBE_START\n",
+            "is_error": false,
+            "name": "Shell"
+          }
+        },
+        {
+          "index": 3,
+          "time_ms": 1796470702475,
+          "run_id": "fd257351-e9e0-4884-aaed-fdef453a8f7c:63a49ffe",
+          "tool_count": 0,
+          "history_count": 6,
+          "first_message_id": "request-context:cursor:user:0cd08052-6619-458d-9f16-2aca8f83471c:0ORQw02+6aCtc6XcgE6rnk1LNCJ7QwZ3MPw0ZA/oVQE=",
+          "last_message_id": "compaction:instruction"
+        },
+        {
+          "index": 4,
+          "time_ms": 1796470734626,
+          "run_id": "d85a81e9-670b-4ba1-83fe-f6c11a0e3523:f9e8a6d1",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "runtime:summary:fd257351-e9e0-4884-aaed-fdef453a8f7c:63a49ffe",
+          "last_message_id": "runtime:background-completed:[\"BACKGROUND_TASK_KIND_SHELL\",\"666223\",null,\"issue155-live-shell\"]",
+          "notification": {
+            "Parts": [
+              {
+                "text": "<timestamp>Saturday, Dec 5, 2026, 7:38 PM (UTC+8)</timestamp>\n<system_notification>\nThe following task has finished. If you were already aware, ignore this notification and do not restate prior responses.\n\n<task>\nkind: shell\nstatus: success\ntask_id: 666223\ntitle: Run isolated compact probe once\ntool_call_id: issue155-live-shell\noutput_path: /Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/666223.txt\n</task>\n</system_notification>\n<user_query>Briefly inform the user about the task result and perform any follow-up actions (if needed). If there's no follow-ups needed, don't explicitly say that.</user_query>",
+                "type": "text"
+              }
+            ]
+          }
+        }
+      ],
+      "traces": [
+        {
+          "request_id": "64a12051-3dce-40fe-8b13-b0fe44d0b0c1",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470667377,
+          "finished_at_ms": 1796470679367,
+          "response_event_count": 29,
+          "error_message": null
+        },
+        {
+          "request_id": "fd257351-e9e0-4884-aaed-fdef453a8f7c",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470702454,
+          "finished_at_ms": 1796470704616,
+          "response_event_count": 11,
+          "error_message": null
+        },
+        {
+          "request_id": "d85a81e9-670b-4ba1-83fe-f6c11a0e3523",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470734504,
+          "finished_at_ms": 1796470736730,
+          "response_event_count": 14,
+          "error_message": null
+        }
+      ],
+      "server_events": {
+        "64a12051-3dce-40fe-8b13-b0fe44d0b0c1": [
+          {
+            "seq": 3,
+            "time_ms": 1796470667419,
+            "event": "kv"
+          },
+          {
+            "seq": 8,
+            "time_ms": 1796470667469,
+            "event": "kv"
+          },
+          {
+            "seq": 9,
+            "time_ms": 1796470667469,
+            "event": "kv"
+          },
+          {
+            "seq": 14,
+            "time_ms": 1796470667518,
+            "event": "kv"
+          },
+          {
+            "seq": 15,
+            "time_ms": 1796470667518,
+            "event": "kv"
+          },
+          {
+            "seq": 20,
+            "time_ms": 1796470667568,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470667568,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470667569,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470667569,
+            "event": "tool_call_started"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470667569,
+            "event": "exec"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470667569,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470672368,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470674318,
+            "event": "interaction_15"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470675169,
+            "event": "tool_call_completed"
+          },
+          {
+            "seq": 36,
+            "time_ms": 1796470675169,
+            "event": "kv"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796470675305,
+            "event": "kv"
+          },
+          {
+            "seq": 44,
+            "time_ms": 1796470675371,
+            "event": "kv"
+          },
+          {
+            "seq": 45,
+            "time_ms": 1796470675371,
+            "event": "kv"
+          },
+          {
+            "seq": 49,
+            "time_ms": 1796470675419,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 50,
+            "time_ms": 1796470675468,
+            "event": "text_delta"
+          },
+          {
+            "seq": 51,
+            "time_ms": 1796470675468,
+            "event": "kv"
+          },
+          {
+            "seq": 56,
+            "time_ms": 1796470675518,
+            "event": "kv"
+          },
+          {
+            "seq": 57,
+            "time_ms": 1796470675518,
+            "event": "kv"
+          },
+          {
+            "seq": 62,
+            "time_ms": 1796470675568,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 63,
+            "time_ms": 1796470675569,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 64,
+            "time_ms": 1796470675569,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 65,
+            "time_ms": 1796470675569,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 67,
+            "time_ms": 1796470677368,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 68,
+            "time_ms": 1796470679367,
+            "event": "EOF"
+          }
+        ],
+        "fd257351-e9e0-4884-aaed-fdef453a8f7c": [
+          {
+            "seq": 11,
+            "time_ms": 1796470702521,
+            "event": "summary_started"
+          },
+          {
+            "seq": 14,
+            "time_ms": 1796470702569,
+            "event": "interaction_9"
+          },
+          {
+            "seq": 15,
+            "time_ms": 1796470702569,
+            "event": "kv"
+          },
+          {
+            "seq": 16,
+            "time_ms": 1796470702570,
+            "event": "kv"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470702618,
+            "event": "kv"
+          },
+          {
+            "seq": 26,
+            "time_ms": 1796470702618,
+            "event": "summary_completed"
+          },
+          {
+            "seq": 27,
+            "time_ms": 1796470702618,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470702619,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 29,
+            "time_ms": 1796470702619,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 30,
+            "time_ms": 1796470702619,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 31,
+            "time_ms": 1796470704616,
+            "event": "EOF"
+          }
+        ],
+        "d85a81e9-670b-4ba1-83fe-f6c11a0e3523": [
+          {
+            "seq": 5,
+            "time_ms": 1796470734519,
+            "event": "exec"
+          },
+          {
+            "seq": 12,
+            "time_ms": 1796470734568,
+            "event": "kv"
+          },
+          {
+            "seq": 13,
+            "time_ms": 1796470734568,
+            "event": "kv"
+          },
+          {
+            "seq": 19,
+            "time_ms": 1796470734618,
+            "event": "kv"
+          },
+          {
+            "seq": 20,
+            "time_ms": 1796470734618,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470734669,
+            "event": "text_delta"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470734669,
+            "event": "kv"
+          },
+          {
+            "seq": 27,
+            "time_ms": 1796470734718,
+            "event": "kv"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470734719,
+            "event": "kv"
+          },
+          {
+            "seq": 33,
+            "time_ms": 1796470734768,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 34,
+            "time_ms": 1796470734769,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470734769,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 36,
+            "time_ms": 1796470734769,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 37,
+            "time_ms": 1796470736729,
+            "event": "EOF"
+          }
+        ]
+      },
+      "process_duration_seconds": 60.006353,
+      "decoded_completion_actions": [
+        {
+          "request_id": "d85a81e9-670b-4ba1-83fe-f6c11a0e3523",
+          "decoded": "d85a81e9-670b-4ba1-83fe-f6c11a0e3523 Some(ConversationAction { triggering_auth_id: None, triggering_user_info: None, request_context_parts: None, action: Some(BackgroundTaskCompletionAction(BackgroundTaskCompletionAction { completions: [BackgroundTaskCompletion { task_id: \"666223\", kind: Shell, status: Success, title: \"Run isolated compact probe once\", detail: None, output_path: Some(\"/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals/666223.txt\"), thread_id: None, reason: TaskFinished, subagent_id: None, tool_call_id: Some(\"issue155-live-shell\"), notification_context: Unspecified, completed_at_ms: None, record_only: false }] })) })"
+        }
+      ],
+      "ui_observed": [
+        "ISSUE155_STARTED",
+        "Chat context summarized",
+        "ISSUE155_COMPLETED"
+      ]
+    },
+    "exit_during_summary": {
+      "conversation_id": "5326e972-2c1b-47e7-b03c-8af477211dee",
+      "result": "failed",
+      "process_events": [
+        {
+          "event": "start",
+          "scenario": "overlap",
+          "pid": 67469,
+          "time": 1796470979.014691
+        },
+        {
+          "event": "done",
+          "scenario": "overlap",
+          "pid": 67469,
+          "time": 1796471009.033782
+        }
+      ],
+      "provider_calls": [
+        {
+          "index": 1,
+          "time_ms": 1796470960879,
+          "run_id": "640d9411-ed1c-4673-a08c-6c4ac33133cf:808be63b",
+          "tool_count": 39,
+          "history_count": 2,
+          "first_message_id": "request-context:cursor:user:4ddac8cc-2982-4dd5-837c-661f88077bc2:nssLRAl3oFDr/s8VDg0sRWdS5I5laHiamjbeB5AaEP4=",
+          "last_message_id": "runtime:cursor:user:4ddac8cc-2982-4dd5-837c-661f88077bc2:nssLRAl3oFDr/s8VDg0sRWdS5I5laHiamjbeB5AaEP4="
+        },
+        {
+          "index": 2,
+          "time_ms": 1796470979966,
+          "run_id": "640d9411-ed1c-4673-a08c-6c4ac33133cf:808be63b",
+          "tool_count": 39,
+          "history_count": 4,
+          "first_message_id": "request-context:cursor:user:4ddac8cc-2982-4dd5-837c-661f88077bc2:nssLRAl3oFDr/s8VDg0sRWdS5I5laHiamjbeB5AaEP4=",
+          "last_message_id": "640d9411-ed1c-4673-a08c-6c4ac33133cf:808be63b:round:0:issue155-live-shell:result",
+          "tool_result": {
+            "call_id": "issue155-live-shell",
+            "content": "shell running in background shell_id=412397 pid=67457 terminals_folder=/Users/renhao/.cursor/projects/private-tmp-cursor-byok-issue155-20261205-workspace/terminals\nISSUE155_PROBE_START\n",
+            "is_error": false,
+            "name": "Shell"
+          }
+        },
+        {
+          "index": 3,
+          "time_ms": 1796470994712,
+          "run_id": "563f2724-e93d-4ca4-abbb-8a9464335b1b:9e6bdd1b",
+          "tool_count": 0,
+          "history_count": 6,
+          "first_message_id": "request-context:cursor:user:4ddac8cc-2982-4dd5-837c-661f88077bc2:nssLRAl3oFDr/s8VDg0sRWdS5I5laHiamjbeB5AaEP4=",
+          "last_message_id": "compaction:instruction"
+        }
+      ],
+      "traces": [
+        {
+          "request_id": "640d9411-ed1c-4673-a08c-6c4ac33133cf",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470960707,
+          "finished_at_ms": 1796470982658,
+          "response_event_count": 31,
+          "error_message": null
+        },
+        {
+          "request_id": "563f2724-e93d-4ca4-abbb-8a9464335b1b",
+          "route": "local_byok",
+          "status": "completed",
+          "http_status": 200,
+          "received_at_ms": 1796470994696,
+          "finished_at_ms": 1796471021836,
+          "response_event_count": 16,
+          "error_message": null
+        }
+      ],
+      "server_events": {
+        "640d9411-ed1c-4673-a08c-6c4ac33133cf": [
+          {
+            "seq": 5,
+            "time_ms": 1796470960771,
+            "event": "kv"
+          },
+          {
+            "seq": 6,
+            "time_ms": 1796470960772,
+            "event": "kv"
+          },
+          {
+            "seq": 9,
+            "time_ms": 1796470960819,
+            "event": "kv"
+          },
+          {
+            "seq": 16,
+            "time_ms": 1796470960870,
+            "event": "kv"
+          },
+          {
+            "seq": 17,
+            "time_ms": 1796470960870,
+            "event": "kv"
+          },
+          {
+            "seq": 19,
+            "time_ms": 1796470960923,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796470960970,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 22,
+            "time_ms": 1796470960970,
+            "event": "interaction_7"
+          },
+          {
+            "seq": 23,
+            "time_ms": 1796470960970,
+            "event": "tool_call_started"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796470960970,
+            "event": "exec"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796470960970,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 28,
+            "time_ms": 1796470965670,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796470970670,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 35,
+            "time_ms": 1796470975671,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796470979069,
+            "event": "interaction_15"
+          },
+          {
+            "seq": 43,
+            "time_ms": 1796470979821,
+            "event": "tool_call_completed"
+          },
+          {
+            "seq": 44,
+            "time_ms": 1796470979821,
+            "event": "kv"
+          },
+          {
+            "seq": 49,
+            "time_ms": 1796470979871,
+            "event": "kv"
+          },
+          {
+            "seq": 50,
+            "time_ms": 1796470979871,
+            "event": "kv"
+          },
+          {
+            "seq": 53,
+            "time_ms": 1796470979921,
+            "event": "kv"
+          },
+          {
+            "seq": 57,
+            "time_ms": 1796470979970,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 58,
+            "time_ms": 1796470980019,
+            "event": "text_delta"
+          },
+          {
+            "seq": 59,
+            "time_ms": 1796470980020,
+            "event": "kv"
+          },
+          {
+            "seq": 64,
+            "time_ms": 1796470980070,
+            "event": "kv"
+          },
+          {
+            "seq": 65,
+            "time_ms": 1796470980070,
+            "event": "kv"
+          },
+          {
+            "seq": 70,
+            "time_ms": 1796470980120,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 71,
+            "time_ms": 1796470980123,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 72,
+            "time_ms": 1796470980126,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 73,
+            "time_ms": 1796470980126,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 75,
+            "time_ms": 1796470980672,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 76,
+            "time_ms": 1796470982657,
+            "event": "EOF"
+          }
+        ],
+        "563f2724-e93d-4ca4-abbb-8a9464335b1b": [
+          {
+            "seq": 11,
+            "time_ms": 1796470994720,
+            "event": "summary_started"
+          },
+          {
+            "seq": 13,
+            "time_ms": 1796470999721,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 15,
+            "time_ms": 1796471004720,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 17,
+            "time_ms": 1796471009720,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 19,
+            "time_ms": 1796471014720,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 21,
+            "time_ms": 1796471019720,
+            "event": "heartbeat"
+          },
+          {
+            "seq": 24,
+            "time_ms": 1796471019770,
+            "event": "interaction_9"
+          },
+          {
+            "seq": 25,
+            "time_ms": 1796471019770,
+            "event": "kv"
+          },
+          {
+            "seq": 26,
+            "time_ms": 1796471019771,
+            "event": "kv"
+          },
+          {
+            "seq": 32,
+            "time_ms": 1796471019822,
+            "event": "kv"
+          },
+          {
+            "seq": 36,
+            "time_ms": 1796471019870,
+            "event": "summary_completed"
+          },
+          {
+            "seq": 37,
+            "time_ms": 1796471019870,
+            "event": "turn_ended"
+          },
+          {
+            "seq": 38,
+            "time_ms": 1796471019870,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 39,
+            "time_ms": 1796471019870,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 40,
+            "time_ms": 1796471019871,
+            "event": "checkpoint"
+          },
+          {
+            "seq": 41,
+            "time_ms": 1796471021835,
+            "event": "EOF"
+          }
+        ]
+      },
+      "process_duration_seconds": 30.019091,
+      "summary_delay": {
+        "conversation_id": "5326e972-2c1b-47e7-b03c-8af477211dee",
+        "ready_ms": 1796471019720,
+        "run_id": "563f2724-e93d-4ca4-abbb-8a9464335b1b:9e6bdd1b"
+      },
+      "before_recovery_attempt": {
+        "observation_ms": 1796471154310,
+        "conversation_id": "5326e972-2c1b-47e7-b03c-8af477211dee",
+        "requests": [
+          [
+            "640d9411-ed1c-4673-a08c-6c4ac33133cf",
+            "completed",
+            1796470960707,
+            1796470982658,
+            null
+          ],
+          [
+            "563f2724-e93d-4ca4-abbb-8a9464335b1b",
+            "completed",
+            1796470994696,
+            1796471021836,
+            null
+          ]
+        ]
+      },
+      "no_resume_for_ms_after_summary": 132474,
+      "ui_observed": [
+        "ISSUE155_STARTED",
+        "Chat context summarized; no ISSUE155_COMPLETED"
+      ],
+      "followup_probe": "attempted after observation; UI input failed and no follow-up reached isolated server; recovery not validated",
+      "client_log_excerpt": [
+        {
+          "time_local": "2026-12-05 19:42:40.647",
+          "message": "Selected Agent Host turn runtime",
+          "metadata": {
+            "reason": "gate-off",
+            "actionCase": "userMessageAction",
+            "runtime": "connect",
+            "generationUUID": "640d9411-ed1c-4673-a08c-6c4ac33133cf",
+            "conversationId": "5326e972-2c1b-47e7-b03c-8af477211dee"
+          }
+        },
+        {
+          "time_local": "2026-12-05 19:43:14.665",
+          "message": "Selected Agent Host turn runtime",
+          "metadata": {
+            "reason": "gate-off",
+            "actionCase": "summarizeAction",
+            "runtime": "connect",
+            "generationUUID": "563f2724-e93d-4ca4-abbb-8a9464335b1b",
+            "conversationId": "5326e972-2c1b-47e7-b03c-8af477211dee"
+          }
+        },
+        {
+          "time_local": "2026-12-05 19:43:29.176",
+          "message": "Background task completion held",
+          "metadata": {
+            "composerId": "5326e972-2c1b-47e7-b03c-8af477211dee",
+            "reason": "live_turn"
+          }
+        },
+        {
+          "time_local": "2026-12-05 19:43:29.177",
+          "message": "agent.background_wakeup_enqueue",
+          "metadata": {
+            "conversation_id": "5326e972-2c1b-47e7-b03c-8af477211dee",
+            "wakeup_id": "412397",
+            "source": "shell",
+            "task_id": "412397",
+            "completion_status": "success"
+          }
+        },
+        {
+          "time_local": "2026-12-05 19:43:41.840",
+          "message": "[NAL client stall detector] Stream stall detector disposed",
+          "metadata": {
+            "runtime": "agent_host",
+            "stall.activities": "[disposed] (MOST RECENT)\ndisposed\n[stream]\nended\n[inbound_message]\nconversationCheckpointUpdate (x3)\ninteractionUpdate:turnEnded\ninteractionUpdate:summaryCompleted\n[outbound_write]\nkvClientMessage:setBlobResult\n[inbound_message]\nkvServerMessage\n[outbound_write]\nkvClientMessage:setBlobResult\n[inbound_message]\nkvServerMessage\n[outbound_write]\nkvClientMessage:setBlobResult"
+          }
+        },
+        {
+          "time_local": "2026-12-05 19:43:41.840",
+          "message": "[nal_agent_retries] Request successful",
+          "metadata": {
+            "requestId": "563f2724-e93d-4ca4-abbb-8a9464335b1b",
+            "actionCase": "summarizeAction",
+            "runtime": "agent_host"
+          }
+        }
+      ]
+    }
+  },
+  "static_audit": {
+    "evidence_id": "ev_4722338e1feb423f91cbdc8f21f5ef9f9ed097392ffff9e34e04acb24bac666d",
+    "confidence": "derived",
+    "scope": "four exact method excerpts wrapped in inert classes; not whole-client runtime analysis",
+    "limitations": [
+      "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+      "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+      "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+      "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+      "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+    ],
+    "provenance": {
+      "source": "/Applications/Cursor.app/Contents/Resources/app/out/vs/workbench/workbench.desktop.main.js",
+      "source_sha256": "dbb659961ed947c6bf6e69483c81af4e06d7fdb61d01b450f94deb4683a216f3",
+      "scope": "exact method excerpts wrapped in a nonexecuted class; no full-program or runtime proof",
+      "excerpts": [
+        {
+          "file": "dispatch-status.js",
+          "start_char": 23300780,
+          "end_char": 23301134,
+          "sha256": "57074e289204e00773a66814ac429790ab6d24f67f24b639e68fa0be278e63ce"
+        },
+        {
+          "file": "live-turn.js",
+          "start_char": 23375952,
+          "end_char": 23376128,
+          "sha256": "29c034fba12951a974b6948b90282374e490e941962a66e6b833de6d88730d6a"
+        },
+        {
+          "file": "summary-inner.js",
+          "start_char": 9450482,
+          "end_char": 9452741,
+          "sha256": "798dcc01ffbbdb543922b6de8fbe0776acb8b606243ee5727b1b81f72003b930"
+        },
+        {
+          "file": "summary-outer.js",
+          "start_char": 23410181,
+          "end_char": 23410597,
+          "sha256": "8d7f8ed52a82f12737e0e6eabcbc0bf235d747e8f68db5bf56ee287dc2244cd2"
+        }
+      ]
+    },
+    "inference": "status-only retry can observe a still-present conversationActionManager; summarize finally clears manager without an explicit retry at that call site. Consistent with live_turn hold, not complete causal proof."
+  },
+  "restoration": {
+    "at_ms": 1796471381882,
+    "restore_mode": "exact-original-bytes",
+    "settings_sha256": "f2cd5b9ee5b313e8a0a0fd3888b3557e57a9ecb70a311fe95b182198ac687dea",
+    "matches_original_bytes": true,
+    "restored": {
+      "http.proxy": "http://127.0.0.1:49642",
+      "http.proxyKerberosServicePrincipal": "http://127.0.0.1:49642"
+    },
+    "active_traces": [],
+    "production_port_49588_reachable": true,
+    "production_port_49642_reachable": true,
+    "test_process_ps": "",
+    "test_port_52239_closed": true,
+    "test_port_52240_closed": true,
+    "test_port_55985_closed": true,
+    "cleanup_checked_ms": 1796471412902,
+    "stop": "SIGINT closed backend; SIGTERM closed remaining keepalive proxy after all traces completed"
+  },
+  "production_code_changes": false,
+  "private_artifacts": {
+    "directory": "/private/tmp/cursor-byok-issue155-20261205",
+    "contains_sensitive_raw_context": true,
+    "committed": false,
+    "metadata_log_limitation": "initial requests.jsonl contains interleaved writes; authoritative request evidence uses SQLite trace artifacts, not that file",
+    "files": {
+      "evidence-snapshot.db": {
+        "bytes": 2215936,
+        "sha256": "d190b84bb640e0a120a2716cf0291acb94cf572e6bfe7963e9246a11a2071d4b"
+      },
+      "provider.jsonl": {
+        "bytes": 1270587,
+        "sha256": "ccd8e619aa2487059fa4eb6d31d4ea3eb2cd344d8dcc897185fdcc4fa2cb38d6"
+      },
+      "approval-runner.rs": {
+        "bytes": 4643,
+        "sha256": "a7f136618e8c0a7c07e1e8bf6fdf871a31c23fb74003c059eb8ea49863960b31"
+      },
+      "approval-probe.py": {
+        "bytes": 346,
+        "sha256": "7223b728e2066e8e9d811ee91d2c81c32484762f7ea1e7459572d3704af97f14"
+      },
+      "expanded-runner.rs": {
+        "bytes": 6047,
+        "sha256": "0c67b26cdae27ae8942c057d49a7d66a01dfcfb325db4c0afbccf73f2f3294b7"
+      }
+    }
+  },
+  "remaining": [
+    "completion held during manual summary does not resume automatically in observed client",
+    "real supplier/model behavior for these new approval/summary cases",
+    "official-to-BYOK history transition",
+    "separate auto-compaction and failure/cancel variants"
+  ]
+}
