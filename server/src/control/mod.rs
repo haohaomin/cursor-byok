@@ -4,6 +4,7 @@ mod app_api;
 mod calls;
 mod channels;
 mod harness;
+pub(crate) mod mcp;
 mod models;
 mod overview;
 mod plugins;

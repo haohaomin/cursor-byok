@@ -178,6 +178,18 @@ export interface PortSettings {
 
 export type AppApiAuthMethod = "bearer" | "x_api_key";
 
+export interface McpBackend {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  has_token: boolean;
+}
+export interface McpBackendInput { id?: string; name: string; url: string; enabled: boolean; token?: string }
+export interface McpSettings { revision: string; enabled: boolean; backends: McpBackend[] }
+export interface McpSettingsInput { revision: string; enabled: boolean; rotate_token?: boolean; backends: McpBackendInput[] }
+export interface McpConnectionResult { serverName: string; tools?: { name: string }[]; error?: string }
+
 export interface AppApiSettings {
   enabled: boolean;
   auth_required: boolean;
@@ -622,6 +634,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  mcpSettings: () => request<McpSettings>("/mcp"),
+  setMcpSettings: (settings: McpSettingsInput) => request<McpSettings>("/mcp", { method: "PUT", body: JSON.stringify(settings) }),
+  testMcpBackend: (backend: McpBackendInput) => request<McpConnectionResult>("/mcp/test", { method: "POST", body: JSON.stringify(backend) }),
+  mcpConfiguration: () => request<Record<string, unknown>>("/mcp/config"),
   models: () => request<Model[]>("/models"),
   aliases: () => request<Alias[]>("/aliases"),
   aliasMetrics: () => request<AliasMetrics[]>("/aliases/metrics"),

@@ -29,6 +29,8 @@ async fn management_routes_require_an_actual_loopback_listener() {
             .fallback(|| async { StatusCode::BAD_GATEWAY });
         let mut control = Router::new();
         let management_paths = [
+            "/byok/mcp",
+            "/byok/mcp/child",
             "/__byok-api__",
             "/__byok-api__/",
             "/__byok-api__/api/settings/compaction",

@@ -1,0 +1,71 @@
+import { useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { api, type McpBackend, type McpBackendInput } from "../../shared/api";
+import { PageActions } from "../../shell/PageActions";
+import { PageContent } from "../../shell/layout/PageContent";
+import { Button } from "../../shared/ui/Button";
+import { Card } from "../../shared/ui/Card";
+import { Switch } from "../../shared/ui/Switch";
+import { Modal } from "../../shared/ui/Modal";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { useMessage } from "../../shared/ui/message";
+import { BackendEditor } from "./BackendEditor";
+import { backendInput, useMcpGateway } from "./useMcpGateway";
+import styles from "./McpGateway.module.scss";
+
+export function McpGatewayPage() {
+  const state = useMcpGateway();
+  const message = useMessage();
+  const [editing, setEditing] = useState<{ input: McpBackendInput; hasToken: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<McpBackend | null>(null);
+  const [rotating, setRotating] = useState(false);
+  const [configuration, setConfiguration] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const exportConfiguration = async () => {
+    setConfiguration("");
+    setExporting(true);
+    try { setConfiguration(JSON.stringify(await api.mcpConfiguration(), null, 2)); }
+    catch (cause) { message(String(cause)); }
+    finally { setExporting(false); }
+  };
+  const copy = async () => {
+    try {
+      if (isTauri()) await api.copyCursorText(configuration);
+      else await navigator.clipboard.writeText(configuration);
+      message(t("已复制"));
+    } catch (cause) { message(String(cause)); }
+  };
+  const sections = [{ key: "help", estimatedHeight: 90, content: <div className={styles.help}>
+    <p>{t("把多个 HTTP MCP 后端接入一个本机网关。客户端只加载两个工具，按后端名称查看目录并调用。")}</p>
+    <p className={styles.hint}>{t("仅支持 Streamable HTTP 和可选 Bearer 令牌；不启动本地命令，不代替后端 OAuth 登录。")}</p>
+    {state.error && <p className={styles.error} role="alert">{state.error}</p>}
+    {!state.settings ? <p role="status">{t("加载中…")}</p> : state.settings.backends.length === 0 ? <p role="status">{t("还没有 MCP 后端")}</p> : null}
+  </div> }, ...(state.settings?.backends ?? []).map((backend) => ({ key: backend.id, estimatedHeight: 96, content: <Card className={styles.card}>
+    <div className={styles.row}>
+      <strong className={styles.name}>{backend.name}</strong>
+      <Switch label={t("启用后端")} checked={backend.enabled} disabled={state.busy} onChange={(enabled) => void state.saveBackend({ ...backendInput(backend), enabled })} />
+      <Button size="small" disabled={state.busy} onClick={() => setEditing({ input: backendInput(backend), hasToken: backend.has_token })}>{t("编辑")}</Button>
+      <Button size="small" disabled={state.busy} onClick={() => setDeleting(backend)}>{t("删除")}</Button>
+    </div>
+    <div className={styles.url}>{backend.url}</div>
+  </Card> }))];
+  return <>
+    <PageActions position="left"><Switch label={t("启用 MCP 网关")} checked={state.settings?.enabled ?? false} disabled={!state.settings || state.busy} onChange={(enabled) => void state.enable(enabled)} /></PageActions>
+    <PageActions>
+      <Button disabled={state.busy} onClick={() => void state.refresh()}>{t("刷新")}</Button>
+      <Button disabled={!state.settings?.enabled || state.busy || exporting} onClick={() => void exportConfiguration()}>{t("连接配置")}</Button>
+      <Button variant="primary" disabled={!state.settings || state.busy || state.settings.backends.length >= 32} onClick={() => setEditing({ input: { name: "", url: "", enabled: true }, hasToken: false })}>{t("添加后端")}</Button>
+    </PageActions>
+    <PageContent title={t("MCP 网关")} sections={sections} />
+    {editing && <BackendEditor initial={editing.input} hasToken={editing.hasToken} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onTest={state.test} onSave={(input) => { void state.saveBackend(input).then((saved) => { if (saved) setEditing(null); }); }} />}
+    <ConfirmDialog open={!!deleting} busy={state.busy} title={t("删除 MCP 后端？")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void state.remove(deleting.id).then((saved) => { if (saved) setDeleting(null); }); }}>{deleting?.name}</ConfirmDialog>
+    <Modal open={!!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration("")} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { setConfiguration(""); setRotating(true); }}>{t("重置网关密钥")}</Button>}>
+      <div className={styles.form}>
+        <p>{t("在 Cursor 的 MCP 设置中，将 cursor-byok-gateway 条目加入 mcpServers，保留其他已有条目。配置含网关密钥，请勿公开。")}</p>
+        <textarea className={styles.configuration} aria-label={t("MCP 连接配置")} readOnly value={configuration} rows={12} spellCheck={false} />
+        <p className={styles.hint}>{t("此地址属于运行 BYOK 的电脑。远程客户端需要自行建立端口转发，并使用转发后的地址。")}</p>
+      </div>
+    </Modal>
+    <ConfirmDialog open={rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={() => setRotating(false)} onConfirm={() => { void state.rotate().then((saved) => { if (saved) { setRotating(false); void exportConfiguration(); } }); }}>{t("原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。")}</ConfirmDialog>
+  </>;
+}

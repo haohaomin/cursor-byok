@@ -162,7 +162,12 @@ impl App {
         let registry = self.registry;
         let harness = self.harness;
         let graceful = shutdown.clone();
-        let router = router_for_listener(self.router, self.control_router, address);
+        let control = self.control_router.merge(crate::mcp::router(
+            crate::mcp::Gateway::new(self.store.clone()),
+            address,
+            shutdown.child_token(),
+        ));
+        let router = router_for_listener(self.router, control, address);
         let server = axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 graceful.cancelled().await;
@@ -207,6 +212,8 @@ fn router_for_listener(
         tracing::warn!(%address, "control API and console disabled on a non-loopback listener");
         // Reserve both namespaces so management requests cannot reach the Cursor proxy.
         router
+            .route("/byok/mcp", axum::routing::any(control_unavailable))
+            .route("/byok/mcp/{*path}", axum::routing::any(control_unavailable))
             .route("/byok/app/v1", axum::routing::any(control_unavailable))
             .route("/byok/app/v1/", axum::routing::any(control_unavailable))
             .route(
