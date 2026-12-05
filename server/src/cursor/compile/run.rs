@@ -22,7 +22,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{break_messages, context, insert_messages, model, subagents};
+use super::{break_messages, context, hooks, insert_messages, model, subagents};
 
 struct ActionProjection {
     mode: i32,
@@ -690,9 +690,13 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
             let mut context = action
                 .prepend_user_messages
                 .iter()
-                .map(|message| message.text.trim())
+                .map(|message| {
+                    hooks::append(
+                        message.text.trim().into(),
+                        &message.hook_additional_contexts,
+                    )
+                })
                 .filter(|text| !text.is_empty())
-                .map(str::to_string)
                 .collect::<Vec<_>>();
             context.extend(
                 user.subagent_system_reminder

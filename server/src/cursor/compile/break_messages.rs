@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{context, images};
+use super::{context, hooks, images};
 
 pub(crate) enum RuntimeAction {
     Inject(pb::InjectContextAction),
@@ -45,9 +45,13 @@ pub(crate) async fn compile_user_message_action(
     let mut action_context = action
         .prepend_user_messages
         .iter()
-        .map(|message| message.text.trim())
+        .map(|message| {
+            hooks::append(
+                context::neutralize_prompt_body(message.text.trim()),
+                &message.hook_additional_contexts,
+            )
+        })
         .filter(|text| !text.is_empty())
-        .map(context::neutralize_prompt_body)
         .collect::<Vec<_>>();
     action_context.extend(
         user.subagent_system_reminder
@@ -220,7 +224,10 @@ async fn compile_with_timestamp(
     message(
         event_id,
         user,
-        compiler.runtime_message(mode, &values)?,
+        hooks::append(
+            compiler.runtime_message(mode, &values)?,
+            &user.hook_additional_contexts,
+        ),
         blobs,
     )
     .await
@@ -319,10 +326,13 @@ pub async fn compile_background(
             .map(|env| env.time_zone.as_str()),
     )?
     .timestamp;
-    let text = format!(
-        "<timestamp>{timestamp}</timestamp>\n{}\n<user_query>{}</user_query>",
-        action_context.trim(),
-        context::neutralize_prompt_body(&user.text)
+    let text = hooks::append(
+        format!(
+            "<timestamp>{timestamp}</timestamp>\n{}\n<user_query>{}</user_query>",
+            action_context.trim(),
+            context::neutralize_prompt_body(&user.text)
+        ),
+        &user.hook_additional_contexts,
     );
     let message = message(event_id, user, text.clone(), blobs).await?;
     Ok((message, text))

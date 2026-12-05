@@ -4,6 +4,7 @@ mod action;
 mod agent_stores;
 mod break_messages;
 mod context;
+mod hooks;
 mod images;
 mod insert_messages;
 mod model;

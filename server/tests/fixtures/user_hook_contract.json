@@ -1,0 +1,276 @@
+{
+  "source_version": "3.33.23",
+  "source_sha256": "8c1cea51a2904a06190ca2b58db0d8ca763e4fbb42a6a88680d5289e791fb344",
+  "source_character_range": [
+    1449587,
+    1449827
+  ],
+  "extracted_helper_sha256": "796473d873771263f20c962b3902dccd892fd542b05175c49e3211e0c4890a52",
+  "scope": "Pure user-hook formatter only; no Cursor bootstrap, UI, RPC, or live hook executed.",
+  "cases": [
+    {
+      "content": "",
+      "expected": ""
+    },
+    {
+      "content": " ",
+      "expected": ""
+    },
+    {
+      "content": "ordinary <tag>code</tag>",
+      "expected": "<system_reminder>\nordinary <tag>code</tag>\n</system_reminder>"
+    },
+    {
+      "content": "<system_reminder>text</system_reminder>",
+      "expected": "<system_reminder>\n<system_reminder_>text</system_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "<SYSTEM-REMINDER a=\"b\">x</SYSTEM-REMINDER>",
+      "expected": "<system_reminder>\n<SYSTEM-REMINDER_ a=\"b\">x</SYSTEM-REMINDER_>\n</system_reminder>"
+    },
+    {
+      "content": "<system_reminder_>already</system_reminder_>",
+      "expected": "<system_reminder>\n<system_reminder_>already</system_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "<system_reminder__>",
+      "expected": "<system_reminder>\n<system_reminder__>\n</system_reminder>"
+    },
+    {
+      "content": "<system_reminderXYZ>",
+      "expected": "<system_reminder>\n<system_reminder_XYZ>\n</system_reminder>"
+    },
+    {
+      "content": "< / system_reminder>space",
+      "expected": "<system_reminder>\n< / system_reminder_>space\n</system_reminder>"
+    },
+    {
+      "content": "<system_remindeR>mixed",
+      "expected": "<system_reminder>\n<system_remindeR_>mixed\n</system_reminder>"
+    },
+    {
+      "content": "<ſystem_reminder>unicode non-ascii",
+      "expected": "<system_reminder>\n<ſystem_reminder>unicode non-ascii\n</system_reminder>"
+    },
+    {
+      "content": "xy",
+      "expected": "<system_reminder>\nxy\n</system_reminder>"
+    },
+    {
+      "content": "\ttrim\t",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<\t/\tSYSTEM_reminder>",
+      "expected": "<system_reminder>\n<\t/\tSYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "\ntrim\n",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<\n/\nSYSTEM_reminder>",
+      "expected": "<system_reminder>\n<\n/\nSYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "\u000btrim\u000b",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<\u000b/\u000bSYSTEM_reminder>",
+      "expected": "<system_reminder>\n<\u000b/\u000bSYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "\ftrim\f",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<\f/\fSYSTEM_reminder>",
+      "expected": "<system_reminder>\n<\f/\fSYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "\rtrim\r",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<\r/\rSYSTEM_reminder>",
+      "expected": "<system_reminder>\n<\r/\rSYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": " trim ",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "< / SYSTEM_reminder>",
+      "expected": "<system_reminder>\n< / SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "　trim　",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<　/　SYSTEM_reminder>",
+      "expected": "<system_reminder>\n<　/　SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "﻿trim﻿",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "<﻿/﻿SYSTEM_reminder>",
+      "expected": "<system_reminder>\n<﻿/﻿SYSTEM_reminder_>\n</system_reminder>"
+    },
+    {
+      "content": "trim",
+      "expected": "<system_reminder>\ntrim\n</system_reminder>"
+    },
+    {
+      "content": "</SYSTEM_reminder>",
+      "expected": "<system_reminder>\n</SYSTEM_reminder>\n</system_reminder>"
+    },
+    {
+      "content": "​trim​",
+      "expected": "<system_reminder>\n​trim​\n</system_reminder>"
+    },
+    {
+      "content": "<​/​SYSTEM_reminder>",
+      "expected": "<system_reminder>\n<​/​SYSTEM_reminder>\n</system_reminder>"
+    }
+  ]
+}
