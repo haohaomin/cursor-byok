@@ -1,0 +1,313 @@
+{
+  "version": "1.2.65",
+  "repository": "haohaomin/cursor-byok",
+  "release_url": "https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65",
+  "release_commit": "008e830a133d3388c919283e103fcc06b2738ee6",
+  "github_target_commitish": "008e830a133d3388c919283e103fcc06b2738ee6",
+  "published_at": "2026-12-05T16:13:12Z",
+  "verified_at": "2026-12-05T16:15:32.754843+00:00",
+  "draft": false,
+  "prerelease": false,
+  "latest": true,
+  "updater_public_key_sha256": "a4e4479f2f264e2aa24e384b67e9adb0b57efa5225f1f76cad0be0249a28ce15",
+  "updater_public_key_encoding": "SHA-256 of decoded Minisign public-key text",
+  "signature_verifier": "minisign-verify 0.2.5; retained /private/tmp/cursor-byok-release-verifier-20261201/src/main.rs",
+  "assets": [
+    {
+      "name": "cursor-byok-1.2.65-linux-amd64.tar.gz",
+      "size": 36006486,
+      "sha256": "a398d35758bb5f0513f67cd88e754f4b01cbe244c4f6bff9c1c8da06ce3ef972",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.65-macos-amd64.tar.gz",
+      "size": 34525569,
+      "sha256": "ca2cdfe82fb081586fafac9d465d12bf5fdf33179ecc4424a9cd5517591906f6",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.65-macos-arm64.tar.gz",
+      "size": 33150721,
+      "sha256": "8d182e19ed0070c6776159ee1c864a5b9a0abb26a486180d1888b6d82a920170",
+      "github_digest_verified": true
+    },
+    {
+      "name": "cursor-byok-1.2.65-windows-amd64.zip",
+      "size": 32458523,
+      "sha256": "8042b29a3464e89875e7f0a50db26de2b780724daed497cfd961bd61561307cc",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "cursor-byok-1.2.65-windows-amd64.zip.sig",
+      "size": 428,
+      "sha256": "2071d490ab6b411fa52d2380fbe483674b1316c95969426d3b93248b796b89b0",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK-1.2.65-1.x86_64.rpm",
+      "size": 36649099,
+      "sha256": "ae50e4ac22209524fa906e2fba7709d97cb9e1ec17546b33ec25cc59241322b8",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK-1.2.65-1.x86_64.rpm.sig",
+      "size": 424,
+      "sha256": "b7a5954f20a4b7e07806c6e2796bad6b262aa5934b9480daf46ee8ae0d4dacdb",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_aarch64.app.tar.gz",
+      "size": 33150721,
+      "sha256": "8d182e19ed0070c6776159ee1c864a5b9a0abb26a486180d1888b6d82a920170",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_aarch64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "5f989f19fb8f847d4dee38eff9692d45178d4ef0241dd16a64e04e21441405bb",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_amd64.AppImage",
+      "size": 113818104,
+      "sha256": "fdd034354806f348d8c922bf30954fdbbef93b3012e7c75385088dd46e31b57f",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_amd64.AppImage.sig",
+      "size": 424,
+      "sha256": "de81a09d31f1bf1a05f2908e0951e565ce59b2dfa7613440ee73ba91dfd0c01e",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_amd64.deb",
+      "size": 36651440,
+      "sha256": "a20a798b10259036ffacfc9ce30ee8b537f7693e5921dac1eb228fbab40c4b64",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_amd64.deb.sig",
+      "size": 420,
+      "sha256": "4f11766d8dc6eabe725b3c6516f9471bc0531a7a8182f125de9d79da0ca1726e",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_x64-setup.exe",
+      "size": 24086695,
+      "sha256": "7126c13af1510b39070a60382cd41b263000fcc12f7079448175ec98acf9c937",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_x64-setup.exe.sig",
+      "size": 424,
+      "sha256": "b0a3da33ced8adfaab610e2a69f9141d43e0176f56dfe2605df2e1f9815fd30d",
+      "github_digest_verified": true
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_x64.app.tar.gz",
+      "size": 34525569,
+      "sha256": "ca2cdfe82fb081586fafac9d465d12bf5fdf33179ecc4424a9cd5517591906f6",
+      "github_digest_verified": true,
+      "signature": "valid"
+    },
+    {
+      "name": "Cursor.BYOK_1.2.65_x64.app.tar.gz.sig",
+      "size": 412,
+      "sha256": "e97ec0894da3df971020ddcc5738567da3b28db01fdf2238b8f6619f28913be0",
+      "github_digest_verified": true
+    },
+    {
+      "name": "latest.json",
+      "size": 6011,
+      "sha256": "a62b785ca5ba1c20589a10e4d11e53e7bf491a225754980749dddabe5f372989",
+      "github_digest_verified": true
+    },
+    {
+      "name": "portable-latest.json",
+      "size": 724,
+      "sha256": "cda247aa2a62ba27e977944b96497af417f980a7a7b7af117b763c149f1ae06b",
+      "github_digest_verified": true
+    },
+    {
+      "name": "update.json",
+      "size": 1218,
+      "sha256": "9480ed04a683499ac972aaca4e5526438c117ba13c1ed9912cf06c016f2407e4",
+      "github_digest_verified": true
+    }
+  ],
+  "manifests": {
+    "latest.json": {
+      "version": "1.2.65",
+      "platform_count": 10,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "portable-latest.json": {
+      "version": "1.2.65",
+      "platform_count": 1,
+      "repository_urls_verified": true,
+      "signatures_verified": true,
+      "checksums_verified": false
+    },
+    "update.json": {
+      "version": "1.2.65",
+      "platform_count": 4,
+      "repository_urls_verified": true,
+      "signatures_verified": false,
+      "checksums_verified": true
+    }
+  },
+  "installed": false,
+  "sources": {
+    "tag": "v1.2.65",
+    "release_commit": "008e830a133d3388c919283e103fcc06b2738ee6",
+    "source_commit": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+    "source_contained_in_release": true,
+    "tag_contained_in_main": true,
+    "changes_since_tested_source": [
+      "Cargo.lock",
+      "apps/desktop/package.json",
+      "apps/desktop/package-lock.json",
+      "apps/desktop/src-tauri/Cargo.toml",
+      "apps/desktop/src-tauri/tauri.conf.json"
+    ],
+    "version_files": {
+      "Cargo.lock": "1.2.65",
+      "apps/desktop/package.json": "1.2.65",
+      "apps/desktop/package-lock.json": "1.2.65",
+      "apps/desktop/src-tauri/Cargo.toml": "1.2.65",
+      "apps/desktop/src-tauri/tauri.conf.json": "1.2.65"
+    }
+  },
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/128",
+    "head": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+    "merge_commit": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+    "merge_tree_matches_tested_head": true,
+    "ci": [
+      {
+        "kind": "branch-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536000425",
+        "conclusion": "success"
+      },
+      {
+        "kind": "pr-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536005567",
+        "conclusion": "success"
+      },
+      {
+        "kind": "docker-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536005423",
+        "conclusion": "success"
+      },
+      {
+        "kind": "main-ci",
+        "head_sha": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47537622030",
+        "conclusion": "success"
+      },
+      {
+        "kind": "release-run",
+        "head_sha": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47539089862",
+        "conclusion": "success"
+      }
+    ],
+    "release_tag": "v1.2.65",
+    "release_commit": "008e830a133d3388c919283e103fcc06b2738ee6",
+    "main_run": 47537622030,
+    "release_run": 47539089862,
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "notes_readback_verified": true,
+    "installed": false,
+    "cross_transport_activation_race": "not covered; retained as follow-up investigation"
+  },
+  "ci_test_counts": {
+    "Desktop Rust (macos-15) / Test workspace collection on the native host": {
+      "suites": 1,
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test host-independent source selection and snapshots": {
+      "suites": 2,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test MCP gateway on the native host": {
+      "suites": 1,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test SQLite storage reclamation on the native host": {
+      "suites": 1,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 120,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test workspace collection on the native host": {
+      "suites": 1,
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test host-independent source selection and snapshots": {
+      "suites": 2,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test MCP gateway on the native host": {
+      "suites": 1,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test SQLite storage reclamation on the native host": {
+      "suites": 1,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 119,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Rust (Linux) / Run tests": {
+      "suites": 61,
+      "passed": 1079,
+      "failed": 0,
+      "ignored": 51
+    },
+    "Rust (Linux) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 120,
+      "failed": 0,
+      "ignored": 0
+    }
+  },
+  "notes_sha256": "c8f06017da308d930783ecc849ef745c2c4d57c7dbf16f039ff1107e342373a8",
+  "ci_log_sha256": "1a29f755eed4bbdbf45bd08d1d6133735dff791ceccd588aa8279435dcb4f91d"
+}

@@ -1262,3 +1262,18 @@
 - 真实客户端 Hook 对照使用本地脚本 Provider；手动摘要续修、真实模型、Agent Store 和运行中上下文更新边界按报告保留。未安装或运行发布包，#244 保持部分完成。
 
 [实现与验收](issues/2026-12-05-issue244-session-hooks.md) · [发布证据](releases/2026-12-05-v1.2.64-evidence.json)。
+
+<a id="v1265"></a>
+
+## v1.2.65：实时上下文与 Run 交付修复
+
+日期：2026-12-06。
+
+- [PR #128](https://github.com/haohaomin/cursor-byok/pull/128) 修复运行中普通用户消息及 InjectContextAction 只交付文字、遗漏规则/Hook 上下文的问题。上下文与用户消息原子保存，保持追加式历史与 A→B→A 的变化顺序。
+- 上下文加载跨越原 Run 结束时自动续跑并确认，保留最新执行限制；取消/替换释放旧加载，迟到响应按编号隔离；已保存输入重放直接确认，避免重复调用模型，替代 Run 保留输入回执。
+- 19 项新增回归，本地工作区 1081 项、最终 27 项定向复测及 Clippy 通过。最终分支、PR、Docker、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47537622030) 均通过；Linux 工作区 1079 passed、0 failed、51 ignored，插件生命周期 Linux/macOS 120 项、Windows 119 项通过。
+- 合并 `4ecee0fd3cb410029f3c28e3bd7fad8959399d01` 与已测提交 `c9dc2b6f2d932cd80a75b08f7994aea09a51c819` 文件树一致；[自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47539089862) 四平台完成。发布提交 `008e830a133d3388c919283e103fcc06b2738ee6` 只更新五个版本文件。
+- 正常 Latest，20 项资产 SHA-256、7 份签名和三个更新清单实际下载核验，中文说明已回读；未安装或运行下载包。
+- 本次实时上下文修复的真实 Cursor UI、外部模型、跨传输交接和完整 Agent Store 编排仍未验收，#244 保持部分完成；不测试 #155 的二十分钟任务。
+
+[实现与验证](issues/2026-12-05-issue244-live-context.md) · [发布证据](releases/2026-12-06-v1.2.65-evidence.json)。

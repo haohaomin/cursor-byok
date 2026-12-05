@@ -3,7 +3,7 @@
   "date": "2026-12-05",
   "base_commit": "ac82d1f274897d83410ed7fbb71e5827b0bdfea5",
   "branch": "codex/live-request-context",
-  "status": "implemented_and_locally_validated",
+  "status": "merged_released_automated_validation_passed_real_ui_pending",
   "validation": {
     "suites": 64,
     "passed": 1081,
@@ -13,7 +13,7 @@
     "clippy": "workspace/all-targets -D warnings passed",
     "format": "passed",
     "diff_whitespace": "passed",
-    "final_retransmission_focused_recheck": "27 Hook/delivery tests passed after removing the phase-only rejection; full final CI pending"
+    "final_retransmission_focused_recheck": "27 Hook/delivery tests passed; exact final code also passed branch, PR and main CI"
   },
   "logs": {
     "red-context.log": {
@@ -127,7 +127,54 @@
     "twenty_minute_probe": false,
     "missing_hook_field": "explicit context remains a full snapshot; no inferred carry-forward"
   },
-  "delivery": null,
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/128",
+    "head": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+    "merge_commit": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+    "merge_tree_matches_tested_head": true,
+    "ci": [
+      {
+        "kind": "branch-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536000425",
+        "conclusion": "success"
+      },
+      {
+        "kind": "pr-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536005567",
+        "conclusion": "success"
+      },
+      {
+        "kind": "docker-ci",
+        "head_sha": "c9dc2b6f2d932cd80a75b08f7994aea09a51c819",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47536005423",
+        "conclusion": "success"
+      },
+      {
+        "kind": "main-ci",
+        "head_sha": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47537622030",
+        "conclusion": "success"
+      },
+      {
+        "kind": "release-run",
+        "head_sha": "4ecee0fd3cb410029f3c28e3bd7fad8959399d01",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47539089862",
+        "conclusion": "success"
+      }
+    ],
+    "release_tag": "v1.2.65",
+    "release_commit": "008e830a133d3388c919283e103fcc06b2738ee6",
+    "main_run": 47537622030,
+    "release_run": 47539089862,
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "notes_readback_verified": true,
+    "installed": false,
+    "cross_transport_activation_race": "not covered; retained as follow-up investigation"
+  },
   "initial_validation": {
     "suites": 64,
     "passed": 1078,
@@ -158,5 +205,79 @@
     "cross_transport_activation_race": "not covered by the single-transport live-input verification",
     "public_comments_sent": false,
     "ci_initial_failure": "new Rust deprecates AtomicU32::fetch_update; use shared parking_lot counter without suppressing warnings"
+  },
+  "final_ci_counts": {
+    "Desktop Rust (macos-15) / Test workspace collection on the native host": {
+      "suites": 1,
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test host-independent source selection and snapshots": {
+      "suites": 2,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test MCP gateway on the native host": {
+      "suites": 1,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test SQLite storage reclamation on the native host": {
+      "suites": 1,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (macos-15) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 120,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test workspace collection on the native host": {
+      "suites": 1,
+      "passed": 14,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test host-independent source selection and snapshots": {
+      "suites": 2,
+      "passed": 10,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test MCP gateway on the native host": {
+      "suites": 1,
+      "passed": 15,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test SQLite storage reclamation on the native host": {
+      "suites": 1,
+      "passed": 6,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Desktop Rust (windows-latest) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 119,
+      "failed": 0,
+      "ignored": 0
+    },
+    "Rust (Linux) / Run tests": {
+      "suites": 61,
+      "passed": 1079,
+      "failed": 0,
+      "ignored": 51
+    },
+    "Rust (Linux) / Test plugin credential lifecycle": {
+      "suites": 1,
+      "passed": 120,
+      "failed": 0,
+      "ignored": 0
+    }
   }
 }

@@ -22,7 +22,7 @@ server/src/
 │   ├── compile/context_projection.rs      # 统一新 Run 和实时快照的附加上下文
 │   ├── conversation/runtime.rs            # 转发完整输入；原 Run 结束后启动内部续跑
 │   ├── conversation/output/injection.rs   # 编译上下文/用户批次，先入队再等待回执
-│   ├── conversation/inputs.rs             # 在内部续跑间保留输入身份与待确认状态
+│   ├── conversation/inputs.rs             # 在同一传输的内部续跑及显式替换间保留输入身份与确认状态
 │   ├── services/context_sync.rs           # 加载缺失上下文；取消释放、按编号匹配响应
 │   └── protocol/message_ids.rs            # 上下文与工具共享同一传输内的编号分配
 ├── run/messages.rs                        # 提交时去重并原子保存上下文/用户批次
@@ -74,4 +74,10 @@ ConversationAction（内联或动态上下文 + 用户消息）
 
 ## 交付
 
-代码与本地自动化验证已完成，交付状态以后续记录为准；尚未标记合入或发布。
+[PR #128](https://github.com/haohaomin/cursor-byok/pull/128) 已合入，合并提交 `4ecee0fd3cb410029f3c28e3bd7fad8959399d01` 与最终测试 head `c9dc2b6f2d932cd80a75b08f7994aea09a51c819` 文件树一致。最终分支、PR、Docker 和[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47537622030) 全部成功；最终代码 Linux 工作区 61 个 suite、1079 passed、0 failed、51 ignored，插件生命周期 Linux/macOS 120 项、Windows 119 项通过。本地 macOS 工作区结果为 1081 项，平台覆盖不同，未混为同一统计。
+
+首轮云端 Clippy 的弃用警告已修复；最终分支/PR/主线检查直接通过。审查发现、已修复项和未覆盖的跨传输边界按上表保留，不将检查成功描述为没有审查发现。
+
+[四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47539089862) 完成，v1.2.65 为正常 Latest；发布提交 `008e830a133d3388c919283e103fcc06b2738ee6` 仅更新五个版本文件。20 项资产 SHA-256、7 份 Minisign 签名和三个更新清单已实际下载核验，中文说明已回读。没有安装或运行下载包，本次实时上下文修复的真实 Cursor UI、外部模型和跨传输并发验收仍未完成，#244 保持部分完成。
+
+[发布证据](../releases/2026-12-06-v1.2.65-evidence.json)。
