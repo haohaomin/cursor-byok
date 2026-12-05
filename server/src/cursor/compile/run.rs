@@ -22,7 +22,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{break_messages, context, insert_messages, model, subagents};
+use super::{break_messages, context, hooks, insert_messages, model, subagents};
 
 struct ActionProjection {
     mode: i32,
@@ -410,7 +410,22 @@ pub(crate) async fn prepare(
         None
     };
     let mut initial_messages = if compacting {
-        Vec::new()
+        // A /summarize UserMessage may carry hooks even though its command text
+        // is not a normal user turn. Commit those notices before summarizing so
+        // the summary sees them and a provider failure cannot discard them.
+        match event_id {
+            Some(event_id) => vec![existing_runtime.unwrap_or_else(|| {
+                let mut message = CanonicalMessage::text(
+                    format!("runtime:{event_id}"),
+                    Role::User,
+                    Origin::Runtime,
+                    action_context,
+                );
+                message.runtime_event_id = Some(event_id);
+                message
+            })],
+            None => Vec::new(),
+        }
     } else if background_completion {
         let Some(pb::conversation_action::Action::BackgroundTaskCompletionAction(action)) = request
             .action
@@ -675,11 +690,25 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                 user.message_id = subagent_input_id(request)?;
             }
             if user.text.trim() == "/summarize" {
+                let hook_context = action
+                    .prepend_user_messages
+                    .iter()
+                    .chain(std::iter::once(&user))
+                    .fold(String::new(), |text, message| {
+                        hooks::append(text, &message.hook_additional_contexts)
+                    });
+                let event_id = (!hook_context.is_empty()).then(|| {
+                    format!(
+                        "summary-hooks:{}:{}",
+                        user.message_id,
+                        BlobId::digest(hook_context.as_bytes()).to_base64()
+                    )
+                });
                 return Ok(ActionProjection {
                     mode,
                     turn_user: Some(user.clone()),
-                    action_context: String::new(),
-                    event_id: None,
+                    action_context: hook_context,
+                    event_id,
                     input_id: None,
                     starts_turn: false,
                     compacting: true,
@@ -690,9 +719,13 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
             let mut context = action
                 .prepend_user_messages
                 .iter()
-                .map(|message| message.text.trim())
+                .map(|message| {
+                    hooks::append(
+                        message.text.trim().into(),
+                        &message.hook_additional_contexts,
+                    )
+                })
                 .filter(|text| !text.is_empty())
-                .map(str::to_string)
                 .collect::<Vec<_>>();
             context.extend(
                 user.subagent_system_reminder

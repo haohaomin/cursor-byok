@@ -1,5 +1,7 @@
 # 工作状态
 
+**2026-12-05 Issue #244 用户 Hook：**已复现并修复用户消息、前置消息及运行中注入丢失 Hook 上下文的问题。六项输入专项、66 个 Cursor 3.33.23 原生纯函数对照、首轮 1053 项全量回归、Clippy、格式检查通过；PR #126 审查后另补手动摘要的 Hook 保存与失败重试，最终验证与交付进行中；真实 Cursor Hook/共享存储待验收。[记录](history/issues/2026-12-05-issue244-user-hooks.md)。
+
 **2026-12-05 PR #193 插件 WebSocket：**已新增明确可选的 Codex WebSocket Provider，共用现有账号，支持同一 Run 的连接复用与增量输入，并补齐结构化错误状态、取消和未完整响应的续传边界。120 项宿主插件、187 项 Deno 与 Clippy 通过；最终分支/PR/主线/Docker CI 通过，PR #124 已合入并随 v1.2.61 发布，四平台及 20 项资产、7 份签名、三个更新清单核验完成。真实账号/Cursor 和性能仍未验收。[实现与交付](history/pull-requests/2026-12-04-pr193-plugin-websocket.md)。
 
 **2026-12-05 PR #193 MCP 网关：**已独立实现并交付 Rust 网关和桌面管理页，支持多后端目录、精确路由、连接测试与独立密钥；PR #125 首轮审查已修复配置竞态、重复轮换、取消顺序和网络边界；15 项 MCP 回归、1045 项工作区测试、Clippy、前端检查与十组浏览器流程通过。最终分支/PR/主线/Docker CI 通过，PR #125 已合入并随 v1.2.62 发布，四平台及 20 项资产、7 份签名、三个更新清单核验通过；真实 Cursor/用户后端与端口转发仍未验收。[实现记录](history/pull-requests/2026-12-05-pr193-mcp-gateway.md) · [采用前失败基线](history/pull-requests/2026-12-05-pr193-mcp-audit.md)。

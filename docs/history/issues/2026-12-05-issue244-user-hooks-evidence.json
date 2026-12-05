@@ -1,0 +1,177 @@
+{
+  "date": "2026-12-05",
+  "issue": "https://github.com/leookun/cursor-byok/issues/244",
+  "baseline_commit": "f38c2cc03b58e1f3d3757cd22b34f8af78a2f7f9",
+  "finding": "UserMessage.hook_additional_contexts is discarded by initial, prepended, and live user-message compilation. Tool-result hooks are already supported.",
+  "status": "review_fix_final_validation_in_progress",
+  "native": {
+    "source_version": "3.33.23",
+    "source_sha256": "8c1cea51a2904a06190ca2b58db0d8ca763e4fbb42a6a88680d5289e791fb344",
+    "source_character_range": [
+      1449587,
+      1449827
+    ],
+    "extracted_helper_sha256": "796473d873771263f20c962b3902dccd892fd542b05175c49e3211e0c4890a52",
+    "scope": "Pure user-hook formatter only; no Cursor bootstrap, UI, RPC, or live hook executed.",
+    "source_offset_unit": "Unicode code points (Python str indices), end-exclusive"
+  },
+  "native_hook_dispatch": {
+    "source_character_range": [
+      2800019,
+      2800291
+    ],
+    "slice_sha256": "8b6b352901f93119b4c3802c34744553407038a23646f26be3b0e7bb03ca3453",
+    "observed": "The native renderer consumes user hooks; agentStoreConflict is retained even when enableHookAdditionalContext is disabled.",
+    "source_offset_unit": "Unicode code points (Python str indices), end-exclusive"
+  },
+  "rea": [
+    {
+      "target": "runtime",
+      "summary_evidence_id": "ev_ff6548693cb6574298c5da07bd0242d7a36a36af39abbba4e2c380a697af689b",
+      "parent_evidence_id": "ev_749b4b9e3c5c7ebe4eeabc38c55587bc5aa42522a46e83832956b056d3f8540f",
+      "limitations": [
+        "Alias selection expansion was conservatively bounded (maximum 512 additional selector states); selected paths remain unknown. Semantic alias-selections budget reached: semantic_precision.alias_selections=512 additional selector states (default 512). Increase semantic_precision.alias_selections on the next analysis call (analyze_javascript_application or analyze_web_bundle), or pass --semantic-precision JSON on the CLI; no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+        "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+        "Caller-selected source analysis leaves 62 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+        "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+        "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+        "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+        "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+        "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+        "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+        "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+        "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+        "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+        "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+        "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+        "Semantic node retention reached max_semantic_nodes_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_nodes_per_file on the next analyze_javascript_application call (CLI: --max-semantic-nodes-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_unknowns, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_node_ceiling and semantic_graph_file_node_ceiling.",
+        "Semantic unknown retention reached max_semantic_unknowns_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_unknowns_per_file on the next analyze_javascript_application call (CLI: --max-semantic-unknowns-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_nodes, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_unknown_ceiling and semantic_graph_file_unknown_ceiling. Omission coverage counts examined emission occurrences by family and reason, including repeats; it does not count unexamined source frontiers or distinct discarded identities.",
+        "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+        "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+        "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+        "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+        "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+      ],
+      "coverage": {
+        "status": "complete-within-view",
+        "examined": 673,
+        "total": 673,
+        "next_offset": null,
+        "exhausted": true
+      }
+    },
+    {
+      "target": "exec",
+      "summary_evidence_id": "ev_5728d02b9cae442f40507e9914948a68e4e6e3da102d5325aff70561d6f3c48a",
+      "parent_evidence_id": "ev_420760e30a9127b78f77b7e89c0c832aff8cd5a11733b0f7ac29b20e30c914c4",
+      "limitations": [
+        "Alias selection expansion was conservatively bounded (maximum 512 additional selector states); selected paths remain unknown. Semantic alias-selections budget reached: semantic_precision.alias_selections=512 additional selector states (default 512). Increase semantic_precision.alias_selections on the next analysis call (analyze_javascript_application or analyze_web_bundle), or pass --semantic-precision JSON on the CLI; no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+        "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+        "Caller-selected source analysis leaves 256 inventoried files outside analysis scope. Inventory identity covers the complete artifact; relationships through unselected sources remain unknown.",
+        "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+        "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+        "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+        "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+        "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+        "Getter expansion was conservatively bounded (maximum 512 scheduled states or a growing receiver cycle). Semantic getter-expansion budget reached: semantic_precision.getter_expansions=512 scheduled states (default 512). Increase semantic_precision.getter_expansions on the next analysis call (analyze_javascript_application or analyze_web_bundle), or pass --semantic-precision JSON on the CLI; no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+        "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+        "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+        "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+        "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+        "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+        "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+        "Semantic node retention reached max_semantic_nodes_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_nodes_per_file on the next analyze_javascript_application call (CLI: --max-semantic-nodes-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_unknowns, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_node_ceiling and semantic_graph_file_node_ceiling.",
+        "Semantic unknown retention reached max_semantic_unknowns_per_file is 20000 (default 20000; an integer from 1 to 1000000). Set max_semantic_unknowns_per_file on the next analyze_javascript_application call (CLI: --max-semantic-unknowns-per-file). The change applies to that next analysis and does not restart the worker or the REA server. Raising it does not raise max_semantic_nodes, max_heap_mb, transfer ceilings, or the parent result budget. Coverage reports the same effective values as semantic_graph_unknown_ceiling and semantic_graph_file_unknown_ceiling. Omission coverage counts examined emission occurrences by family and reason, including repeats; it does not count unexamined source frontiers or distinct discarded identities.",
+        "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+        "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+        "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+        "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+        "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+      ],
+      "coverage": {
+        "status": "complete-within-view",
+        "examined": 1215,
+        "total": 1215,
+        "next_offset": null,
+        "exhausted": true
+      }
+    }
+  ],
+  "validation": {
+    "red": {
+      "passed": 0,
+      "failed": 4,
+      "log_sha256": "9116307440af67644a88672b773aaafa74c89f14d8476662e3699b9c34e40bce"
+    },
+    "native_pure_formatter_cases": 66,
+    "user_hook_tests": 6,
+    "compaction_tests": 48,
+    "limitations": [
+      "FakeProvider and synthetic protocol inputs; no real Cursor hook, model decision, UI, mounted Agent Store, or remote sync exercised.",
+      "Extracted bG/wG pure formatter only; no installed bundle bootstrap executed or modified.",
+      "No 20-minute Issue155 test."
+    ],
+    "focused": {
+      "suites": 5,
+      "passed": 56,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "fb9486fe9860e964795174e6866fcdf254defdb57292336d9c5d84c238da6a17"
+    },
+    "compaction": {
+      "suites": 1,
+      "passed": 47,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "a6449e886b3b69bfd09ad4d91d24e4ea9bfd855959c8fb1de4718b67766a541e"
+    },
+    "native_contract": {
+      "suites": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "90c139ceb66b2cdffa35f858044ee877572246760b5be0ed52a4f288e625b1c2"
+    },
+    "clippy": {
+      "exit_code": 0,
+      "log_sha256": "efbab22422fbe21e0ff0ca714437edb70cbc48c45aae78441d365b57963eb428"
+    },
+    "fmt": {
+      "exit_code": 0,
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "initial_workspace": {
+      "suites": 64,
+      "passed": 1053,
+      "failed": 0,
+      "ignored": 51,
+      "log_sha256": "a623fbf055242fe27972921b332b2e760259dd07bf4f4644e7caabb4bddb1d74"
+    },
+    "post_review_focused": {
+      "suites": 3,
+      "passed": 67,
+      "failed": 0,
+      "ignored": 0,
+      "log_sha256": "5672fbfd99653e9c6409f554f703058ca8e0e2096bbd4571aba897ad81f2055e"
+    }
+  },
+  "delivery": {
+    "pr": "https://github.com/haohaomin/cursor-byok/pull/126",
+    "release": null
+  },
+  "review": {
+    "initial_head": "912e7fc55f94423b4607a90637a8170d927e3528",
+    "codex": "no findings on initial head",
+    "sourcery": [
+      {
+        "finding": "Manual summary drops hooks",
+        "resolution": "Reproduced and fixed. Commit hook-only runtime event before manual compaction, preserve it on failure and reuse on retry.",
+        "red_log_sha256": "f94e5f536c0be1d558106b2c88dd859332da585bb5ddbe62d0f544e688831da4"
+      },
+      {
+        "finding": "Background hooks reuse stale events",
+        "resolution": "No hook input exists in BackgroundTaskCompletionAction and synthetic projection has an empty hook list. Removed unreachable background formatting addition, kept existing notification identity."
+      }
+    ]
+  }
+}

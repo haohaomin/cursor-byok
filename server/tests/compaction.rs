@@ -21,6 +21,8 @@ mod retention;
 mod runtime_prompt;
 #[path = "compaction/usage_anchor.rs"]
 mod usage_anchor;
+#[path = "compaction/user_hooks.rs"]
+mod user_hooks;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
