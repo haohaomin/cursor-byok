@@ -1,5 +1,7 @@
 # 维护状态与上游问题处理
 
+v1.2.64：会话 Hook 和手动摘要新上下文遗漏已修复；八项新增回归、1062 项本地工作区、最终跨平台 CI 和 Docker 检查通过，PR #127 已合入并随 v1.2.64 发布，20 项资产、7 份签名和三个更新清单已核验。真实 Cursor + 本地脚本 Provider 的会话/读取/编辑/失败 Hook 对照通过；手动摘要续修仅自动化验收。运行中完整上下文注入、客户端省略 Hook 和消息身份边界继续待处理。[实现与交付](history/issues/2026-12-05-issue244-session-hooks.md)。
+
 2026-12-05 补齐 [#139 Plan 实机验收](history/issues/2026-12-05-issue139-real-plan.md)：真实 Cursor + 本地脚本 Provider 下，创建、同一计划文件修改、Plan 拒绝源码及显式 Agent 写入四项通过。真实模型、Build/ExecutePlan、文件权限审批与远程边界仍待验；原修复已随 v1.2.19 发布，本轮没有新代码或版本。
 
 v1.2.63 修复用户消息及手动摘要入口的 Hook 上下文丢失，摘要失败可恢复且重试不重复；PR #126、最终跨平台 CI、四平台发布及 20 项资产、7 份签名、三个更新清单核验通过。真实 Cursor Hook/共享存储仍待验收。[实现与交付](history/issues/2026-12-05-issue244-user-hooks.md)。
@@ -10,7 +12,7 @@ v1.2.58 补齐 Cursor 原生已读版本写入保护：模型读取后若文件�
 
 v1.2.57 已交付独立渠道、空渠道、发布范围、排序/移动、批量推理、目录测速和版本 2 备份。PR #120、最终跨平台 CI、发布资产与签名核验完成；真实 Cursor/供应商仍待验收。[使用说明](model-channels.md) · [实现记录](history/pull-requests/2026-12-04-pr194-channel-management.md)。
 
-更新：2026-12-05；最新 v1.2.63 发布及资产核验已完成。维护者：haohaomin。
+更新：2026-12-05；最新 v1.2.64 发布及资产核验已完成。维护者：haohaomin。
 
 原仓库 [leookun/cursor-byok](https://github.com/leookun/cursor-byok) 已归档。这个 fork 继续收集原仓库的问题和候选补丁，复现后修复，并保留原作者与贡献者署名。它不是 Cursor 官方项目，也不是原作者指定的继任仓库。
 

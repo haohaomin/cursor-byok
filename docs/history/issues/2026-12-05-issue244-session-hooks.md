@@ -51,11 +51,11 @@
 
 | 场景 | 判定与处理 |
 | --- | --- |
-| 手动摘要首次携带会话 Hook（评论 4811091357） | 已通过失败回归确认。`compile/run.rs` 在 `/summarize` 或带动态上下文的 `SummarizeAction` 进入模型前追加当前快照；身份由基础检查点及编译内容确定。`run/engine.rs` 成功摘要后保留最新 request-context，再追加摘要。新回归覆盖两种入口、失败保存、相同输入重试和检查点 Resume；专项通过。 |
+| 手动摘要首次携带会话 Hook（评论 4811091357） | 已通过失败回归确认。`compile/run.rs` 在 `/summarize` 或带动态上下文的 `SummarizeAction` 进入模型前追加当前快照；身份由基础历史与编译内容的哈希确定，不依赖本地数据库 ID。`run/engine.rs` 成功摘要后保留最新 request-context，再追加摘要。新回归覆盖两种入口、失败保存、相同输入重试和检查点 Resume；专项通过。 |
 | 新快照省略字段 25（评论 4811091351） | 保留当前“客户端快照替换最新上下文”的语义，没有把缺省字段猜成局部更新或强行继承旧 Hook。真实重载确实省略字段，原始历史尚可见；后续压缩只保留最新快照时可能丢失旧标记。其持久化需求/清除语义仍待客户端契约核实，不宣称已解决。 |
 | 运行中注入嵌套 request_context（评论 4811091345） | 已在真实 Transport + 合成注入回归复现。有效入口是正在运行的 `ConversationAction`，由 `conversation/runtime.rs`、`output.rs`、`compile/break_messages.rs` 处理，不经过新 Run 的 `hydrate`；仅在 `request_context()` 增加匹配无法修好。完整运行中上下文更新需独立处理消息批次、提交时去重和静态附加上下文，列为 #244 后续项，不伪称本次已覆盖。 |
 
-手动摘要修复增加一项包含两种入口的回归，总计新增八项；原有摘要测试更新为“最新上下文 + 摘要”的检查点契约。初次运行 49 项通过，唯一旧断言要求只保留摘要；更新该断言后该测试单独通过。最终工作区和 Clippy 正在重新验证。上述手动摘要新增行为尚未真实 Cursor UI 复测，前面的真实 Hook 对照针对初版会话投影修复。失败注入用例和原始日志保留在本机 `.task/issue244-hooks-live-20261205/`，不把该失败混作已通过验收。
+手动摘要修复增加一项包含两种入口的回归，总计新增八项；原有摘要测试更新为“最新上下文 + 摘要”的检查点契约。初次运行 49 项通过，唯一旧断言要求只保留摘要；更新该断言后该测试单独通过。补修后的本地工作区 1062 项通过、0 失败、51 忽略；最终摘要身份调整另行定向复测通过，最终代码 Clippy 和格式检查通过，完整提交已通过云端 CI。上述手动摘要新增行为尚未真实 Cursor UI 复测，前面的真实 Hook 对照针对初版会话投影修复。失败注入用例和原始日志保留在本机 `.task/issue244-hooks-live-20261205/`，不把该失败混作已通过验收。
 
 ## 证据与环境恢复
 
@@ -63,4 +63,14 @@
 
 两次隔离服务均使用 `127.0.0.1:63714/63715`，没有并行占用。验收窗口已关闭，runner 已退出，测试端口已关闭；整个 Cursor `settings.json` 逐字节恢复，正式 BYOK 的 49588/49642 端口仍运行。正式安装仍为 1.1.0，本轮验收当前源码，没有替换安装或改变信任/永久审批设置。
 
-本地原始材料保留于 `/private/tmp/cursor-byok-issue244-hooks-20261205` 和 `/private/tmp/cursor-byok-issue244-hooks-fixed-20261205`；runner、解码脚本和测试日志归档在忽略目录 `.task/issue244-hooks-live-20261205/`。当前修复位于 `codex/session-hook-context`，已创建 [PR #127](https://github.com/haohaomin/cursor-byok/pull/127)，手动摘要续修等待最终检查；交付状态以本报告后续更新为准。
+本地原始材料保留于 `/private/tmp/cursor-byok-issue244-hooks-20261205` 和 `/private/tmp/cursor-byok-issue244-hooks-fixed-20261205`；runner、解码脚本和测试日志归档在忽略目录 `.task/issue244-hooks-live-20261205/`。当前修复位于 `codex/session-hook-context`，已创建 [PR #127](https://github.com/haohaomin/cursor-byok/pull/127)，已合入并随 v1.2.64 发布，资产和签名已核验。
+
+## 交付记录
+
+最终代码 head `a0c3aaf09ddf752535b2b2350d51aa173bd27bea`，合并 `6083cc2031fa718f895a747fba1aefbd688f183c`；最终分支、PR、Docker 与[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47525826853) 通过。Windows PR 检查首次有三项既有插件测试加载/调用超时，同一 head 的分支 Windows 检查通过；仅重跑失败 Windows 任务后通过，没有放宽测试时限或修改插件代码。自动审查确认手动摘要项已处理，注入更新和省略字段两项边界按上表保留，不声称审查无发现。
+
+[四平台自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47527254185) 已完成，v1.2.64 为正常 Latest；发布提交 `adacf54e227fd316ab6aa0aed1922514c7c0a481` 仅更新五个版本文件。20 项资产、7 份签名、三个更新清单已实际下载核验，中文说明已回读；未安装或运行发布包。
+
+[发布证据](../releases/2026-12-05-v1.2.64-evidence.json)。
+
+发布等待期间追加三个 Transport 失败探针，分别覆盖运行中普通消息的内联/动态上下文，以及动态 InjectContextAction；三个场景的追加文字均送达，但会话上下文标记仍丢失。它们是后续修复的失败基线，临时测试入口已移除，不计入本版本通过的测试数。

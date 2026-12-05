@@ -1249,3 +1249,16 @@
 - 真实 Cursor Hook 和共享存储待验收，完整跨代理编排尚未完成；上游 #244 保持部分完成，不执行 #155 的二十分钟测试。
 
 [实现与验证](issues/2026-12-05-issue244-user-hooks.md) · [发布证据](releases/2026-12-05-v1.2.63-evidence.json)。
+
+<a id="v1264"></a>
+
+## v1.2.64：会话 Hook 与手动摘要上下文保留
+
+日期：2026-12-05。
+
+- [PR #127](https://github.com/haohaomin/cursor-byok/pull/127) 修复客户端已发送的 sessionStart 上下文被忽略，并补齐手动摘要前保存、失败重试和成功后保留最新上下文。
+- 八项新增回归、本地工作区 1062 项、最终身份定向复测和 Clippy 通过；最终分支、PR、Docker、[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/47525826853) 通过。Windows PR 首轮插件超时，单独重跑成功；未调整测试时限。
+- [自动发布](https://github.com/haohaomin/cursor-byok/actions/runs/47527254185) 四平台完成，正常 Latest；20 项资产、7 份签名、三个更新清单实际下载核验通过，中文说明已回读。发布提交 `adacf54e227fd316ab6aa0aed1922514c7c0a481` 仅更新五个版本文件。
+- 真实客户端 Hook 对照使用本地脚本 Provider；手动摘要续修、真实模型、Agent Store 和运行中上下文更新边界按报告保留。未安装或运行发布包，#244 保持部分完成。
+
+[实现与验收](issues/2026-12-05-issue244-session-hooks.md) · [发布证据](releases/2026-12-05-v1.2.64-evidence.json)。

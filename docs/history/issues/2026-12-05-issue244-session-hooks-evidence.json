@@ -883,7 +883,7 @@
       49642
     ]
   },
-  "automated_validation": {
+  "initial_automated_validation": {
     "suites": 64,
     "passed": 1061,
     "failed": 0,
@@ -892,5 +892,65 @@
     "clippy": "workspace/all-targets -D warnings passed",
     "fmt": "passed",
     "new_tests": 7
+  },
+  "final_automated_validation": {
+    "suites": 64,
+    "passed": 1062,
+    "failed": 0,
+    "ignored": 51,
+    "full_workspace_log_sha256": "9d519f14d71be5df1925c839a227c6f6c7a15490181c60cc4b2d65f54ca2f210",
+    "final_identity_focused_recheck": "passed after replacing local checkpoint ID with content-based identity",
+    "final_clippy": "workspace/all-targets -D warnings passed",
+    "new_tests": 8
+  },
+  "followup_live_context_baseline": {
+    "source_head": "a0c3aaf09ddf752535b2b2350d51aa173bd27bea",
+    "failed_probes": [
+      "active inline UserMessageAction",
+      "active dynamic UserMessageAction",
+      "active dynamic InjectContextAction"
+    ],
+    "steering_text_delivered": true,
+    "session_context_marker_missing": true,
+    "temporary_test_entry_removed": true,
+    "log_sha256": "bbada56f7eb3d884acd7ba9ea5a142ea3af851662512861674605cfc29b52254",
+    "fixed_in_this_release": false
+  },
+  "delivery": {
+    "head": "a0c3aaf09ddf752535b2b2350d51aa173bd27bea",
+    "merge_commit": "6083cc2031fa718f895a747fba1aefbd688f183c",
+    "ci": [
+      {
+        "kind": "branch-ci",
+        "head_sha": "a0c3aaf09ddf752535b2b2350d51aa173bd27bea",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47523597883",
+        "conclusion": "success"
+      },
+      {
+        "kind": "pr-ci",
+        "head_sha": "a0c3aaf09ddf752535b2b2350d51aa173bd27bea",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47523602728",
+        "conclusion": "success"
+      },
+      {
+        "kind": "main-ci",
+        "head_sha": "6083cc2031fa718f895a747fba1aefbd688f183c",
+        "url": "https://github.com/haohaomin/cursor-byok/actions/runs/47525826853",
+        "conclusion": "success"
+      }
+    ],
+    "release_tag": "v1.2.64",
+    "release_commit": "adacf54e227fd316ab6aa0aed1922514c7c0a481",
+    "main_run": 47525826853,
+    "release_run": 47527254185,
+    "assets_verified": 20,
+    "signatures_verified": 7,
+    "manifests_verified": 3,
+    "notes_readback_verified": true,
+    "installed": false,
+    "review_remaining": [
+      4811091345,
+      4811091351
+    ]
   }
 }
