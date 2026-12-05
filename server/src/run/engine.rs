@@ -142,7 +142,7 @@ impl RunEngine {
             "Run claimed conversation ownership"
         );
         if !prepared.initial_messages.is_empty() {
-            let changed = match super::messages::append(
+            match super::messages::append(
                 &self.store,
                 prepared,
                 checkpoint,
@@ -150,31 +150,27 @@ impl RunEngine {
             )
             .await
             {
-                Ok((next, additions)) => {
-                    checkpoint = next;
-                    !additions.is_empty()
-                }
+                Ok((next, _)) => checkpoint = next,
                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
             };
-            if changed {
-                let (barrier, ready) = CommitBarrier::before_continue();
-                if emit(
-                    client,
-                    RunEvent::MessagesCommitted(MessagesCommitted {
-                        checkpoint_id: checkpoint,
-                        tool_round_version: 0,
-                        cause: CommitCause::InitialMessages,
-                        barrier,
-                    }),
-                )
-                .await
-                .is_err()
-                {
-                    return (client_failure(), usage);
-                }
-                if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
-                    return (outcome, usage);
-                }
+            // A queued retry may already be durable but still need presentation acknowledgement.
+            let (barrier, ready) = CommitBarrier::before_continue();
+            if emit(
+                client,
+                RunEvent::MessagesCommitted(MessagesCommitted {
+                    checkpoint_id: checkpoint,
+                    tool_round_version: 0,
+                    cause: CommitCause::InitialMessages,
+                    barrier,
+                }),
+            )
+            .await
+            .is_err()
+            {
+                return (client_failure(), usage);
+            }
+            if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
+                return (outcome, usage);
             }
         }
 

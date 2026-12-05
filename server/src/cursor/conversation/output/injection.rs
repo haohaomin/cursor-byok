@@ -32,6 +32,12 @@ impl ConversationOutput {
         {
             return Ok(());
         }
+        if self
+            .confirm_persisted_input(&injection_id, &injection_id, Some(user_message.clone()))
+            .await?
+        {
+            return Ok(());
+        }
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())
             .await?;
@@ -79,6 +85,22 @@ impl ConversationOutput {
             self.inputs.reject(action.injection_id);
             return Ok(());
         }
+        let user_message = match action.payload.as_ref() {
+            Some(pb::inject_context_action::Payload::UserContext(context)) => {
+                context.user_message.clone()
+            }
+            _ => None,
+        };
+        if self
+            .confirm_persisted_input(
+                &action.injection_id,
+                &format!("inject-context:{}", action.injection_id),
+                user_message.clone(),
+            )
+            .await?
+        {
+            return Ok(());
+        }
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_mut()
         {
@@ -86,12 +108,6 @@ impl ConversationOutput {
                 .hydrate_live_context(context.request_context.as_ref(), parts.as_ref())
                 .await?;
         }
-        let user_message = match action.payload.as_ref() {
-            Some(pb::inject_context_action::Payload::UserContext(context)) => {
-                context.user_message.clone()
-            }
-            _ => None,
-        };
         let message =
             compile_injection(&action, self.context.mode, &self.compiler, &self.blob_sync).await?;
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
@@ -133,6 +149,47 @@ impl ConversationOutput {
             self.registry.dependencies().local_rules_dir.as_deref(),
         )
         .await
+    }
+
+    async fn confirm_persisted_input(
+        &mut self,
+        id: &str,
+        event_id: &str,
+        user_message: Option<pb::UserMessage>,
+    ) -> Result<bool> {
+        let history = self
+            .store
+            .load_current_messages(&ConversationId::new(&self.context.exec.conversation_id))
+            .await?;
+        if !history
+            .iter()
+            .any(|message| message.runtime_event_id.as_deref() == Some(event_id))
+        {
+            return Ok(false);
+        }
+        // Transport memory can be new while the exact input is already durable.
+        // Reconcile before interrupting tools or the provider, or recompiling a
+        // timestamp. A retry must not start another model invocation.
+        self.inputs.queue(id.to_owned(), user_message);
+        self.confirm_input(id)?;
+        Ok(true)
+    }
+
+    pub(super) fn confirm_input(&self, id: &str) -> Result<()> {
+        if let Some(pending) = self.inputs.take(id) {
+            let delivered_at_ms =
+                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64;
+            self.handle.emit(&events::context_injection_delivered(
+                id.to_owned(),
+                pending.delivery_batch_id,
+                delivered_at_ms,
+            ))?;
+            if let Some(user_message) = pending.user_message {
+                self.handle
+                    .emit(&events::user_message_appended(user_message))?;
+            }
+        }
+        Ok(())
     }
 
     fn refresh_auto_review(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
@@ -177,9 +234,6 @@ impl ConversationOutput {
             .into_iter()
             .collect::<Vec<_>>();
         messages.push(message);
-        self.inputs.queue(injection_id.clone(), user_message);
-        self.handle
-            .emit(&events::context_injection_queued(injection_id.clone()))?;
         let detached_results = state
             .active_round
             .map(|round| (round.clone(), self.tasks.detach(round)));
@@ -213,6 +267,9 @@ impl ConversationOutput {
                 detached_results,
             )
             .await;
+        self.inputs.queue(injection_id.clone(), user_message);
+        self.handle
+            .emit(&events::context_injection_queued(injection_id))?;
         let handle = self.handle.clone();
         let owner = self.tasks.owner;
         tokio::spawn(async move {

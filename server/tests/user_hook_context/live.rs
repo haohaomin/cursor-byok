@@ -1,6 +1,8 @@
 //! Active transport updates must append context before their user message.
 use super::*;
 
+#[path = "live/delivery.rs"]
+mod delivery;
 #[path = "live/hydration.rs"]
 mod hydration;
 
@@ -135,7 +137,20 @@ async fn active_context_changes_dedupe_revert_and_survive_checkpoint_resume() {
     let requests = provider.requests();
     assert_eq!(requests.len(), 5);
     for (i, count) in [1, 1, 2, 3, 3].into_iter().enumerate() {
-        assert_eq!(contexts(&requests[i]).len(), count, "request {i}");
+        let snapshots = contexts(&requests[i]);
+        assert_eq!(snapshots.len(), count, "request {i}");
+        for (snapshot, expected) in snapshots
+            .iter()
+            .zip(["SESSION_A", "SESSION_B", "SESSION_A"])
+        {
+            let body = text(snapshot);
+            assert!(body.contains(expected), "request {i} expected {expected}");
+            assert!(!body.contains(if expected == "SESSION_A" {
+                "SESSION_B"
+            } else {
+                "SESSION_A"
+            }));
+        }
         if i > 0 {
             assert!(requests[i].history.starts_with(&requests[i - 1].history));
             assert_eq!(requests[i].prompt, requests[i - 1].prompt);

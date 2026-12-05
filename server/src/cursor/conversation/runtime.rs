@@ -586,8 +586,19 @@ impl ConversationRuntime {
                                             ),
                                         ) => {
                                             let Some(generation) = current.as_ref() else {
+                                                let _ =
+                                                    handle
+                                                        .emit(&events::context_injection_rejected(
+                                                        action.injection_id,
+                                                        "No active Run can accept this injection"
+                                                            .into(),
+                                                    ));
                                                 continue;
                                             };
+                                            let injection_id = action.injection_id.clone();
+                                            if generation.inputs.contains(&injection_id) {
+                                                continue;
+                                            }
                                             if generation
                                                 .runtime_actions
                                                 .send(compile::RuntimeAction::Inject(
@@ -596,8 +607,11 @@ impl ConversationRuntime {
                                                 ))
                                                 .is_err()
                                             {
-                                                generation.results.send_error(crate::Error::Protocol(
-                                                    "InjectContextAction arrived without an active Run"
+                                                generation.inputs.reject(injection_id.clone());
+                                                let _ = handle
+                                                    .emit(&events::context_injection_rejected(
+                                                    injection_id,
+                                                    "The target Run stopped accepting injections"
                                                         .into(),
                                                 ));
                                             }
@@ -660,13 +674,18 @@ async fn start_generation(
     continuation: bool,
 ) {
     let mut retained = None;
+    // Queued messages belong to this transport's conversation, including when
+    // an explicit replacement consumes the previous Run's pending batches.
+    let inputs = current
+        .as_ref()
+        .map(|previous| previous.inputs.clone())
+        .unwrap_or_default();
     let previous_finished = if let Some(previous) = current.take() {
         if continuation {
             retained = Some((
                 previous.tool_runtime.clone(),
                 previous.tasks.clone(),
                 previous.prepared.clone(),
-                previous.inputs.clone(),
             ));
         } else {
             previous.tasks.cancel();
@@ -685,12 +704,11 @@ async fn start_generation(
     let (results, result_receiver) = tool_result_channel();
     let (runtime_actions, runtime_action_receiver) =
         mpsc::unbounded_channel::<compile::RuntimeAction>();
-    let (tool_runtime, tasks, prepared, inputs) = retained.unwrap_or_else(|| {
+    let (tool_runtime, tasks, prepared) = retained.unwrap_or_else(|| {
         (
             tool_runtime_factory.next_run(),
             super::task::Tasks::new(*next_generation),
             Arc::default(),
-            super::inputs::Inputs::default(),
         )
     });
     let tools = ToolDispatcher::with_results(

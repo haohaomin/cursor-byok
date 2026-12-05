@@ -117,6 +117,29 @@ impl ConversationOutput {
 
     pub async fn run(mut self) -> Result<(RunFinish, CursorRunContext)> {
         let result = self.run_inner().await;
+        // Close admission before draining so an input racing finalization cannot
+        // be accepted into a receiver that will never process it.
+        self.runtime_actions.close();
+        while let Ok(action) = self.runtime_actions.try_recv() {
+            let id = match action {
+                RuntimeAction::Inject(action, _) => action.injection_id,
+                RuntimeAction::UserMessage(action, _) => format!(
+                    "user-message:{}",
+                    action
+                        .user_message
+                        .map(|user| user.message_id)
+                        .unwrap_or_default()
+                ),
+            };
+            if !self.inputs.contains(&id) {
+                self.inputs.reject(id.clone());
+                let _ = self.handle.emit(&events::context_injection_rejected(
+                    id,
+                    "The target Run ended before accepting this input; submit it in a new turn"
+                        .into(),
+                ));
+            }
+        }
         if let Err(error) = &result {
             if !self.superseded.is_cancelled() {
                 self.abort_execs().await;
@@ -552,20 +575,7 @@ impl ConversationOutput {
                             let injection_id = event_id
                                 .strip_prefix("inject-context:")
                                 .unwrap_or(event_id.as_str());
-                            if let Some(pending) = self.inputs.take(injection_id) {
-                                let delivered_at_ms = crate::cursor::tools::runtime::now_ms()
-                                    .min(i64::MAX as u64)
-                                    as i64;
-                                self.handle.emit(&events::context_injection_delivered(
-                                    injection_id.to_owned(),
-                                    pending.delivery_batch_id.clone(),
-                                    delivered_at_ms,
-                                ))?;
-                                if let Some(user_message) = pending.user_message {
-                                    self.handle
-                                        .emit(&events::user_message_appended(user_message))?;
-                                }
-                            }
+                            self.confirm_input(injection_id)?;
                         }
                         if let CommitCause::ToolRoundStarted(round_id) = &state.cause {
                             active_round = Some(round_id.clone());

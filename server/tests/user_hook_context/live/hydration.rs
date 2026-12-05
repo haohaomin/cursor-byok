@@ -6,9 +6,15 @@ enum Reply {
     Context,
     FinishWhileLoading,
     FinishWithShell,
+    ReplaceAfterQueue,
     ReplaceWhileLoading,
     Cancel,
     InvalidLength,
+}
+
+#[tokio::test]
+async fn replacement_acknowledges_the_previous_runs_accepted_batch() {
+    exercise(Reply::ReplaceAfterQueue).await;
 }
 
 #[tokio::test]
@@ -116,6 +122,7 @@ async fn exercise(reply: Reply) {
             .admin_command_denylist = vec!["DENY_AFTER_HANDOFF".into()];
     }
     let replacement_parts = followup.request_context_parts.clone();
+    let retry = followup.clone();
     let mut followup = Some(followup);
     let mut seqno = 0;
     send(
@@ -127,6 +134,7 @@ async fn exercise(reply: Reply) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut context_requests = 0;
     let mut delivered = 0;
+    let mut rejected = 0;
     let mut abandoned_context = None;
     let mut shell_requests = 0;
     let mut cancelled_at = None;
@@ -209,6 +217,7 @@ async fn exercise(reply: Reply) {
                     Reply::Context
                     | Reply::FinishWhileLoading
                     | Reply::FinishWithShell
+                    | Reply::ReplaceAfterQueue
                     | Reply::ReplaceWhileLoading => {
                         if let Some(abandoned) = abandoned_context.take() {
                             assert_ne!(
@@ -238,6 +247,18 @@ async fn exercise(reply: Reply) {
                                 }
                                 tokio::task::yield_now().await;
                             }
+                        }
+                        if matches!(reply, Reply::FinishWhileLoading) {
+                            // A retransmission arriving after finalization must
+                            // share the outcome of its already-loading input.
+                            send(
+                                &handle,
+                                &mut seqno,
+                                pb::agent_client_message::Message::ConversationAction(
+                                    retry.clone(),
+                                ),
+                            )
+                            .await;
                         }
                         let mut fetched = snapshot("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT");
                         fetched.non_file_rules = vec![pb::CursorRule {
@@ -298,8 +319,32 @@ async fn exercise(reply: Reply) {
                 if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
                     update.message
                 {
+                    let state = update.state.and_then(|s| s.state);
                     if matches!(
-                        update.state.and_then(|s| s.state),
+                        &state,
+                        Some(pb::context_injection_state::State::Rejected(_))
+                    ) {
+                        rejected += 1;
+                    }
+                    if matches!(reply, Reply::ReplaceAfterQueue)
+                        && matches!(&state, Some(pb::context_injection_state::State::Queued(_)))
+                    {
+                        let mut replacement = initial("SESSION_C");
+                        replacement.action = Some(action(
+                            "replacement",
+                            Some(snapshot("SESSION_C")),
+                            false,
+                            false,
+                        ));
+                        send(
+                            &handle,
+                            &mut seqno,
+                            pb::agent_client_message::Message::RunRequest(replacement),
+                        )
+                        .await;
+                    }
+                    if matches!(
+                        state,
                         Some(pb::context_injection_state::State::Delivered(_))
                     ) {
                         delivered += 1;
@@ -321,6 +366,10 @@ async fn exercise(reply: Reply) {
     };
     registry.shutdown().await;
     let requests = provider.requests();
+    assert_eq!(
+        rejected, 0,
+        "a retry of accepted input must not be rejected during finalization"
+    );
     match reply {
         Reply::Context | Reply::FinishWhileLoading => {
             assert!(terminal.get("error").is_none(), "{terminal}");
@@ -337,6 +386,17 @@ async fn exercise(reply: Reply) {
             assert_eq!(shell_requests, 1);
             assert_eq!(delivered, 1);
             assert_eq!(requests.len(), 2);
+        }
+        Reply::ReplaceAfterQueue => {
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            assert_eq!(
+                delivered, 1,
+                "replacement must acknowledge the pending input it committed"
+            );
+            assert_eq!(requests.len(), 2);
+            let history = serde_json::to_string(&requests[1].history).unwrap();
+            assert!(history.contains("SESSION_B") && history.contains("steer-hydrate"));
+            assert!(text(contexts(&requests[1]).last().unwrap()).contains("SESSION_C"));
         }
         Reply::ReplaceWhileLoading => {
             assert!(terminal.get("error").is_none(), "{terminal}");
@@ -373,7 +433,7 @@ async fn exercise(reply: Reply) {
     }
 }
 
-async fn send(
+pub(super) async fn send(
     handle: &cursor_server::cursor::transport::TransportHandle,
     seqno: &mut i64,
     message: pb::agent_client_message::Message,
