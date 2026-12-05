@@ -11,19 +11,20 @@
   "sdk": "rmcp 3.12.1",
   "verification": {
     "gateway_http_tests": {
-      "passed": 8,
-      "failed": 0
+      "passed": 15,
+      "failed": 0,
+      "scope": "14 real loopback HTTP tests and one injected-listener router test for default port 80; includes real 30-second listing deadline"
     },
     "app_api_regression": {
       "passed": 11,
       "failed": 0
     },
     "workspace": {
-      "suites": 63,
-      "passed": 1036,
+      "suites": 60,
+      "passed": 1045,
       "failed": 0,
       "ignored": 51,
-      "scope": "Full workspace before final small corrections and eighth MCP regression. Final focused tests include those changes; remote final-head CI pending."
+      "scope": "Final review revision, cargo test --workspace --all-targets; docs-only edits followed"
     },
     "clippy": "passed workspace/all-targets",
     "frontend": "npm run check passed",
@@ -34,9 +35,15 @@
         820,
         558
       ],
-      "scenarios": 8,
+      "scenarios": 10,
       "scope": "Real React UI with synthetic management responses; screenshots inspected"
-    }
+    },
+    "release_script_tests": {
+      "passed": 24,
+      "failed": 0
+    },
+    "actionlint": "passed",
+    "native_mcp_ci": "Added to both Windows and macOS jobs; final head execution pending"
   },
   "limitations": [
     "Real Cursor not tested",
@@ -45,17 +52,20 @@
     "No production Cursor changes; no paid accounts; no issue155 20-minute test"
   ],
   "source_sha256": {
-    "server/src/mcp/backend.rs": "dab622f58daab87ad546f255758ce5e13f701b28f82ae6c6aa55a1ad340a4af8",
+    "server/src/mcp/backend.rs": "2cf05634c4d58f7b6548ab751bf497c4e6a997ce2ae4858bdf0ff740ac4528a2",
     "server/src/mcp/handler.rs": "cbaad6f22918679e53d5a266c6228557fd3f7b4a14292c784865a365a4b1880c",
-    "server/src/mcp/http.rs": "df24bd1b2e30a4d9005633730e5f5a192b8ee1488e75d8474ca37a3f0076baed",
-    "server/src/mcp/mod.rs": "5c2f24ca676c1fdc24db08e8bee4f531d40eab05a24a7660f4a4c4b8c3b610d7",
-    "server/src/control/mcp.rs": "8c9ffb3dfc1627a7a974f0b6983910996c24582bf8ab24df653283f7e3b4230d",
-    "server/src/store/settings/mcp.rs": "7799354de25449bdb55465d05ea57bef973c56c13460e7d346db2a9ae9b54c63",
-    "server/tests/mcp_gateway.rs": "e90958841fcdf16dcc3304e492141e9a0fa6b5bc35e4d34cf92c16330034c85a",
-    "apps/desktop/src/features/mcp/McpGatewayPage.tsx": "a6ec1f69fd328ad2865e40f6d264c9104bab6dd9093b9480c9d6418bc9b173c6",
-    "apps/desktop/src/features/mcp/BackendEditor.tsx": "97f8ff48b4d3c9d40b11a88b20b8f614c87dbe7191101a5726186218e95166b1",
-    "apps/desktop/src/features/mcp/useMcpGateway.ts": "c9011cd84222bba38d788b5c3138a40cd59d184286d40265d973d89ea8a0088c",
-    "apps/desktop/tests/browser/mcp.check.js": "6c9d9d56e1dc7728d9fa6c26489500e175496f0fdab163b3a07f5dcb9cbf963a"
+    "server/src/mcp/http.rs": "af29095071ed8573ab3b9bbae0bad3786c2185787dc03fc027b5833daa3cb2c5",
+    "server/src/mcp/mod.rs": "0e3fc345bf09ea9bef10eec53290c3bde243e0f629ec1948e5fca9972b5b4dc9",
+    "server/src/control/mcp.rs": "50af291ce4d3ef86d12949a9ad4f2e6b3ce4e01e50aef846dfa0f3b0a0f94bfb",
+    "server/src/store/settings/mcp.rs": "6a886c873c248eff465ba710cc1079003ad42c92cd26ceee15406cb572481ec5",
+    "server/tests/mcp_gateway.rs": "8b4eaa238c996a9637e8ddb6e1bb6455dabbfc2174fedd37f538015aa1ae4ca9",
+    "apps/desktop/src/features/mcp/McpGatewayPage.tsx": "2dd2cb863a071f7822cbab8e60174a052df597d027037cd3b8ced57619aa15f8",
+    "apps/desktop/src/features/mcp/BackendEditor.tsx": "5bbe5bff86771ef3a87835b004b0bd864fef0e688f61f08a029ce0bc113e3075",
+    "apps/desktop/src/features/mcp/useMcpGateway.ts": "7858e8419b8e9fc2bb0a5d6f451b8fbb7d83ba592036060770ed33f795dbac86",
+    "apps/desktop/tests/browser/mcp.check.js": "a2f9d07fc5ce33cd4d97997be554900e99fb1d737361395a1e5acc3de097a515",
+    "server/src/mcp/diagnostics.rs": "99556f4fc17b279e7aaa4c70afae473cdbd43f794a8dbd7a992ebe2edbda522d",
+    "apps/desktop/tests/browser/mcp-fixture.ts": "0866af71a2dc22c8e848c0238d9ed56fbe5c3b4b5f36b1ab3e1c623efd8d83ec",
+    ".github/workflows/ci.yml": "f43f7c2b4063ee32ba0058fec24739258dffa0b37f2b5ce16cf9d28c10816a98"
   },
   "local_evidence_sha256": {
     "rust-tests-final.log": "b51150be61ea52377773013eab4ba254b7335cfd10c94bd0619cd26e932b77ac",
@@ -64,6 +74,41 @@
     "clippy-final.log": "71fffc8b134cf48aacf31b74bd6c3d81c27d60fa840fb1db0b3b9566739fc734",
     "frontend-check-final.log": "a4e93cf10b78011bd7c7f9b3908d60276162032cb8fb659eab917327ed88af64",
     "desktop-build-final.log": "93eab01d6d76c1fb9f81b66880b5397c4c89ebc55c84067e59e762cb511552da",
-    "browser-check.log": "ecc8a9812a98e3db4087f4d667d36019b5a92d9779a6ef312be08503b0ad3f5e"
+    "browser-check.log": "ecc8a9812a98e3db4087f4d667d36019b5a92d9779a6ef312be08503b0ad3f5e",
+    "review-baseline.log": "56277f2a4bae36e0beafb6b106c59b6033f03d918fc521a44c0d5efdabc30bea",
+    "cancel-debug.log": "c69579b90565688ae5ca5f0e70ce84b71171e177644c19d3f826fb1413071cc1",
+    "review-tests.log": "0ebd8fe4b7ae94482c5db77ed23dd489a2af9f3486299a5999f3da50c0dd2f94",
+    "review-workspace.log": "5d3bfc4230bb4d68a9ec2c58751dc8a5f25c5c9e800836517bf7e2e0e938cd6d",
+    "review-clippy.log": "55991d1f4ea69ff2628e42a76d0cd27a5b5cd1e1f3ce415f95c525926776af1b",
+    "review-frontend.log": "28d16ca085f3d4ea2618327734f07f2c461e4514713057ef7b27ad4e77796054",
+    "review-desktop.log": "10b11a617d8e1a670358276528f61ed1f8872e387e2cb2680ac4cca6ddc5c3e5",
+    "review-browser-result.json": "4ab21f6be0fd2269745e90ed27e41043c9814d626661d3ba9e5eff10f8c15d97",
+    "review-release-tests.log": "b1f79a56463d82897f66ffbe8bc35d71c8f3151beb1087e6aac831ee553743e1",
+    "review-actionlint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "fork_pr": "https://github.com/haohaomin/cursor-byok/pull/125",
+  "review": {
+    "reviewed_head": "86f6843c142f09116abf1f7ecfb21d9254c4fb75",
+    "comments": 13,
+    "not_applicable": [
+      4804484129
+    ],
+    "already_guarded_and_strengthened": [
+      4804484158
+    ],
+    "fixed_or_strengthened": [
+      4804484097,
+      4804484110,
+      4804484115,
+      4804484135,
+      4804484146,
+      4804484170,
+      4804484180,
+      4804484193,
+      4804484211,
+      4804484227,
+      4804484246
+    ],
+    "initial_windows_failure": "Two existing plugin definition evaluation timeouts; same-head push CI passed; new-head CI pending"
   }
 }

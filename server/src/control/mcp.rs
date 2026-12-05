@@ -40,11 +40,7 @@ async fn save(
     Json(input): Json<McpSettingsInput>,
 ) -> Result<Json<McpSettings>> {
     for backend in &input.backends {
-        if backend.url.trim() == state.endpoint {
-            return Err(Error::Config(
-                "The MCP gateway cannot use itself as a backend".into(),
-            ));
-        }
+        state.gateway.validate_backend_target(&backend.url).await?;
     }
     Ok(Json(state.gateway.store.set_mcp_settings(input).await?))
 }
@@ -53,11 +49,7 @@ async fn test(
     State(state): State<Management>,
     Json(input): Json<McpBackendInput>,
 ) -> Result<Json<Value>> {
-    if input.url.trim() == state.endpoint {
-        return Err(Error::Config(
-            "The MCP gateway cannot use itself as a backend".into(),
-        ));
-    }
+    state.gateway.validate_backend_target(&input.url).await?;
     Ok(Json(serde_json::to_value(
         state.gateway.test_backend(input).await?,
     )?))

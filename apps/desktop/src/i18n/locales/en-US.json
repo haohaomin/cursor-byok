@@ -139,6 +139,7 @@
   "3069bdd08fa50a1a": "The key must contain visible ASCII characters without spaces.",
   "32896fdaaaa4c106": "Account saved and the model catalog is synced.",
   "32cc3d89013df557": "Alternatively, merge the setting below into this host’s remote settings.json, preserving its other settings.",
+  "33381bbddb73c52e": "Remote backends require HTTPS; HTTP is allowed only for loopback addresses.",
   "337419beb6e1e202": "Maximum wait for each summary call during automatic context compaction. Increase it when the upstream provider is slow and compaction keeps timing out.",
   "341d13b44136c85a": "Applies to all model groups. Unavailable sources are skipped during cooldown; a response already in progress keeps its model.",
   "3422260239f3af2f": "Cache write cost: {cost}",

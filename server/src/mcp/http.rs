@@ -23,7 +23,6 @@ pub const GATEWAY_PATH: &str = "/byok/mcp";
 
 #[derive(Clone)]
 struct Boundary {
-    authorities: Vec<String>,
     origins: Vec<String>,
 }
 
@@ -42,16 +41,18 @@ pub fn router(mut gateway: Gateway, address: SocketAddr, shutdown: CancellationT
         "[::1]".into(),
         bound_host,
     ];
-    let authorities: Vec<_> = hosts
+    let mut authorities: Vec<_> = hosts
         .iter()
         .map(|host| format!("{host}:{}", address.port()))
         .collect();
     let origins: Vec<_> = authorities
         .iter()
-        .map(|host| format!("http://{host}"))
+        .filter_map(|host| canonical_origin(&format!("http://{host}")))
         .collect();
+    if address.port() == 80 {
+        authorities.extend(hosts);
+    }
     let boundary = Boundary {
-        authorities: authorities.clone(),
         origins: origins.clone(),
     };
     let config = StreamableHttpServerConfig::default()
@@ -96,6 +97,19 @@ fn single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     values.next().is_none().then_some(value)
 }
 
+fn canonical_origin(value: &str) -> Option<String> {
+    let url = url::Url::parse(value).ok()?;
+    (value.trim() == value
+        && url.scheme() == "http"
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then(|| url.origin().ascii_serialization())
+}
+
 async fn validate_local_request(
     State(boundary): State<Boundary>,
     request: Request,
@@ -106,17 +120,17 @@ async fn validate_local_request(
             .then(|| request.uri().authority().map(|a| a.as_str()))
             .flatten()
     });
-    if !host.is_some_and(|host| {
-        boundary
-            .authorities
-            .iter()
-            .any(|allowed| allowed.eq_ignore_ascii_case(host))
-    }) {
+    let host_origin = host.and_then(|host| {
+        host.parse::<axum::http::uri::Authority>().ok()?;
+        canonical_origin(&format!("http://{host}"))
+    });
+    if !host_origin.is_some_and(|origin| boundary.origins.contains(&origin)) {
         return StatusCode::FORBIDDEN.into_response();
     }
     if request.headers().contains_key(header::ORIGIN)
         && !single_header(request.headers(), "origin")
-            .is_some_and(|origin| boundary.origins.iter().any(|allowed| allowed == origin))
+            .and_then(canonical_origin)
+            .is_some_and(|origin| boundary.origins.contains(&origin))
     {
         return StatusCode::FORBIDDEN.into_response();
     }

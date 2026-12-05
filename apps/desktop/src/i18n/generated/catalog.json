@@ -118,7 +118,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 46,
+          "line": 47,
           "column": 141
         },
         {
@@ -428,7 +428,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 38,
+          "line": 39,
           "column": 9
         }
       ]
@@ -457,7 +457,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 61,
+          "line": 62,
           "column": 256
         }
       ]
@@ -882,7 +882,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 41,
+          "line": 42,
           "column": 116
         }
       ]
@@ -1591,7 +1591,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 60,
+          "line": 61,
           "column": 63
         }
       ]
@@ -2053,7 +2053,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 47,
+          "line": 48,
           "column": 88
         },
         {
@@ -2186,6 +2186,18 @@
           "file": "features/models/CursorRemoteGuide.tsx",
           "line": 30,
           "column": 14
+        }
+      ]
+    },
+    "33381bbddb73c52e": {
+      "source": "远程后端必须使用 HTTPS；仅回环地址允许 HTTP。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/BackendEditor.tsx",
+          "line": 32,
+          "column": 56
         }
       ]
     },
@@ -2579,7 +2591,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 64,
+          "line": 65,
           "column": 64
         }
       ]
@@ -2632,7 +2644,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 61,
+          "line": 62,
           "column": 160
         },
         {
@@ -2958,7 +2970,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 41,
+          "line": 42,
           "column": 42
         },
         {
@@ -3204,7 +3216,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 39,
+          "line": 40,
           "column": 33
         }
       ]
@@ -3435,7 +3447,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 56,
+          "line": 57,
           "column": 208
         }
       ]
@@ -3505,7 +3517,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 63,
+          "line": 64,
           "column": 13
         }
       ]
@@ -4383,7 +4395,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 61,
+          "line": 62,
           "column": 137
         }
       ]
@@ -4612,7 +4624,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 52,
+          "line": 53,
           "column": 49
         }
       ]
@@ -5351,7 +5363,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 34,
+          "line": 35,
           "column": 15
         },
         {
@@ -5752,7 +5764,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 45,
+          "line": 46,
           "column": 22
         }
       ]
@@ -6625,7 +6637,7 @@
         },
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 54,
+          "line": 55,
           "column": 75
         },
         {
@@ -7262,7 +7274,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 61,
+          "line": 62,
           "column": 42
         }
       ]
@@ -7291,7 +7303,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 68,
+          "line": 69,
           "column": 239
         }
       ]
@@ -8146,7 +8158,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 65,
+          "line": 66,
           "column": 37
         }
       ]
@@ -8341,7 +8353,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 58,
+          "line": 59,
           "column": 25
         },
         {
@@ -8504,7 +8516,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 68,
+          "line": 69,
           "column": 61
         }
       ]
@@ -8516,7 +8528,7 @@
       "refs": [
         {
           "file": "features/mcp/McpGatewayPage.tsx",
-          "line": 55,
+          "line": 56,
           "column": 122
         }
       ]

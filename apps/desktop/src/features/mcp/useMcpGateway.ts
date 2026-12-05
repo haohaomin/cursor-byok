@@ -32,7 +32,7 @@ export function useMcpGateway() {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false; }
     finally { pending.current = false; setBusy(false); }
   };
-  const snapshot = () => ({ enabled: settings?.enabled ?? false, backends: settings?.backends.map(backendInput) ?? [] });
+  const snapshot = () => ({ revision: settings?.revision ?? "", enabled: settings?.enabled ?? false, backends: settings?.backends.map(backendInput) ?? [] });
   const test = async (backend: McpBackendInput) => {
     const result = await api.testMcpBackend(backend);
     if (result.error) throw new Error(result.error);

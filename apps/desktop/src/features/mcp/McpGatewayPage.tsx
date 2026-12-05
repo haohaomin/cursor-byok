@@ -22,6 +22,7 @@ export function McpGatewayPage() {
   const [configuration, setConfiguration] = useState("");
   const [exporting, setExporting] = useState(false);
   const exportConfiguration = async () => {
+    setConfiguration("");
     setExporting(true);
     try { setConfiguration(JSON.stringify(await api.mcpConfiguration(), null, 2)); }
     catch (cause) { message(String(cause)); }

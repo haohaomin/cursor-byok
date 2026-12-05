@@ -13,6 +13,10 @@ async page => {
   await page.screenshot({path:'output/playwright/mcp-editor-zh.png'});
   await add.getByRole('button', { name: '保存', exact: true }).click(); await add.waitFor({state:'hidden'});
   check(await page.evaluate(() => window.mcpFixture.tests.length === 1 && window.mcpFixture.settings.backends[0].has_token), 'test/save did not retain credential');
+  check(await page.evaluate(() => {
+    const input = window.mcpFixture.tests[0];
+    return input.name === 'alpha' && input.url === 'http://127.0.0.1:8000/mcp' && input.token === 'fixture-secret' && input.enabled === true;
+  }), 'connection test did not use the complete editor draft');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   const edit = page.getByRole('dialog', { name: '编辑 MCP 后端', exact: true });
   check(await edit.getByRole('textbox', { name: '后端 Bearer 令牌 显示敏感内容', exact: true }).inputValue() === '', 'saved secret exposed in editor');
@@ -24,13 +28,23 @@ async page => {
   await edit.getByRole('button',{name:'保存',exact:true}).click(); await edit.waitFor({state:'hidden'});
   check(await page.evaluate(() => !Object.hasOwn(window.mcpFixture.writes.at(-1).backends[0], 'token') && window.mcpFixture.settings.backends[0].has_token), 'edit replaced saved token');
   await page.getByRole('button',{name:'编辑',exact:true}).click();
+  await edit.getByRole('textbox',{name:'后端名称',exact:true}).fill('stale-draft');
+  await page.evaluate(() => { window.mcpFixture.settings.revision = 'external-change'; window.mcpFixture.settings.backends[0].name = 'external'; });
+  await edit.getByRole('button',{name:'保存',exact:true}).click();
+  await edit.getByRole('alert').filter({hasText:'settings changed'}).waitFor();
+  check(await page.evaluate(() => window.mcpFixture.settings.backends[0].name === 'external'), 'stale save overwrote external settings');
+  check(await edit.getByRole('textbox',{name:'后端名称',exact:true}).inputValue() === 'stale-draft', 'conflict lost editor draft');
+  await edit.getByRole('button',{name:'取消',exact:true}).click();
+  await page.getByRole('button',{name:'刷新',exact:true}).click();
+  await page.getByText('external',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'编辑',exact:true}).click();
   await edit.getByText('清除已存后端令牌',{exact:true}).click();
   await edit.getByRole('button',{name:'保存',exact:true}).click(); await edit.waitFor({state:'hidden'});
   check(await page.evaluate(() => window.mcpFixture.writes.at(-1).backends[0].token === ''), 'explicit clear was omitted');
   await page.getByRole('button',{name:'连接配置',exact:true}).click();
   const config=page.getByRole('dialog',{name:'连接 MCP 网关',exact:true});
   await config.waitFor();
-  check((await config.getByRole('textbox',{name:'MCP 连接配置',exact:true}).inputValue()).includes('cursor-byok-gateway'), 'configuration missing gateway');
+  check((await config.getByRole('textbox',{name:'MCP 连接配置',exact:true}).inputValue()).includes('Bearer fixture-only-key-0'), 'configuration missing current gateway key');
   const bounds=await config.boundingBox(); const copy=await config.getByRole('button',{name:'复制配置',exact:true}).boundingBox();
   check(bounds.y >= 0 && bounds.y+bounds.height <= 558 && copy.y+copy.height <= 558, 'config dialog exceeds minimum window');
   await page.screenshot({path:'output/playwright/mcp-config-zh.png'});
@@ -38,6 +52,14 @@ async page => {
   const reset=page.getByRole('alertdialog',{name:'重置网关密钥？',exact:true});
   await reset.getByRole('button',{name:'确认',exact:true}).click(); await reset.waitFor({state:'hidden'}); await config.waitFor();
   check(await page.evaluate(() => window.mcpFixture.writes.at(-1).rotate_token === true), 'rotation not submitted');
+  check((await config.getByRole('textbox',{name:'MCP 连接配置',exact:true}).inputValue()).includes('Bearer fixture-only-key-1'), 'rotation did not refresh exported key');
+  await config.getByRole('button',{name:'重置网关密钥',exact:true}).click();
+  await page.evaluate(() => { window.mcpFixture.failExport = true; });
+  await reset.getByRole('button',{name:'确认',exact:true}).click(); await reset.waitFor({state:'hidden'});
+  await page.getByText('Error: Fixture export failed',{exact:true}).waitFor();
+  check(await config.count() === 0 && await page.getByRole('button',{name:'复制配置',exact:true}).count() === 0, 'revoked configuration remains copyable after failed export');
+  await page.getByRole('button',{name:'连接配置',exact:true}).click(); await config.waitFor();
+  check((await config.getByRole('textbox',{name:'MCP 连接配置',exact:true}).inputValue()).includes('Bearer fixture-only-key-2'), 'retry export did not fetch current key');
   await config.getByRole('button',{name:'关闭',exact:true}).click();
   await page.getByRole('button',{name:'删除',exact:true}).click();
   await page.getByRole('alertdialog',{name:'删除 MCP 后端？',exact:true}).getByRole('button',{name:'确认',exact:true}).click();
@@ -49,5 +71,5 @@ async page => {
   check(enBounds.y >= 0 && enBounds.y+enBounds.height <= 558 && save.y+save.height <= 558, 'English dialog exceeds minimum window');
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'horizontal page overflow');
   await page.screenshot({path:'output/playwright/mcp-editor-en.png'});
-  return { passed:true, scenarios:['create/test','secret omission','failed save retains draft','explicit credential clear','export','key rotation','delete','Chinese/English minimum window'], scope:'real React UI with synthetic management responses; independent Rust tests cover real HTTP peers' };
+  return { passed:true, scenarios:['create/test payload','secret omission','failed save retains draft','stale save conflict and reload','explicit credential clear','export','key rotation refresh','failed rotation export cannot copy old key','delete','Chinese/English minimum window'], scope:'real React UI with synthetic management responses; independent Rust tests cover real HTTP peers' };
 }

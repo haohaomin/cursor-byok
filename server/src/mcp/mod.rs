@@ -1,5 +1,6 @@
 //! Local MCP gateway. Each backend operation owns its connection and credentials.
 mod backend;
+mod diagnostics;
 mod handler;
 mod http;
 

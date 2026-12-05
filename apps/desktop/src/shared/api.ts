@@ -186,8 +186,8 @@ export interface McpBackend {
   has_token: boolean;
 }
 export interface McpBackendInput { id?: string; name: string; url: string; enabled: boolean; token?: string }
-export interface McpSettings { enabled: boolean; backends: McpBackend[] }
-export interface McpSettingsInput { enabled: boolean; rotate_token?: boolean; backends: McpBackendInput[] }
+export interface McpSettings { revision: string; enabled: boolean; backends: McpBackend[] }
+export interface McpSettingsInput { revision: string; enabled: boolean; rotate_token?: boolean; backends: McpBackendInput[] }
 export interface McpConnectionResult { serverName: string; tools?: { name: string }[]; error?: string }
 
 export interface AppApiSettings {

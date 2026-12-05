@@ -8,7 +8,7 @@ mod image_generation;
 mod mcp;
 pub use compaction::*;
 pub use image_generation::ImageGenerationSettings;
-pub(crate) use mcp::{resolve_backend, McpBackend};
+pub(crate) use mcp::{mcp_loopback_url, resolve_backend, McpBackend};
 pub use mcp::{McpBackendInput, McpBackendView, McpSettings, McpSettingsInput, MAX_MCP_BACKENDS};
 use std::collections::BTreeSet;
 

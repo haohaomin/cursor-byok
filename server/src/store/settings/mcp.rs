@@ -12,6 +12,7 @@ pub const MAX_MCP_BACKENDS: usize = 32;
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct McpConfig {
+    pub revision: String,
     pub enabled: bool,
     pub token: String,
     pub backends: Vec<McpBackend>,
@@ -29,6 +30,7 @@ pub(crate) struct McpBackend {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct McpSettings {
+    pub revision: String,
     pub enabled: bool,
     pub backends: Vec<McpBackendView>,
 }
@@ -45,6 +47,7 @@ pub struct McpBackendView {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpSettingsInput {
+    pub revision: String,
     pub enabled: bool,
     #[serde(default)]
     pub rotate_token: bool,
@@ -66,6 +69,7 @@ pub struct McpBackendInput {
 impl McpConfig {
     fn view(&self) -> McpSettings {
         McpSettings {
+            revision: self.revision.clone(),
             enabled: self.enabled,
             backends: self
                 .backends
@@ -84,6 +88,17 @@ impl McpConfig {
 
 fn invalid(message: &str) -> Error {
     Error::Config(message.into())
+}
+
+pub(crate) fn mcp_loopback_url(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(name)) => {
+            name.trim_end_matches('.').eq_ignore_ascii_case("localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.to_canonical().is_loopback(),
+        None => false,
+    }
 }
 
 pub(crate) fn resolve_backend(input: McpBackendInput, saved: &[McpBackend]) -> Result<McpBackend> {
@@ -108,6 +123,11 @@ pub(crate) fn resolve_backend(input: McpBackendInput, saved: &[McpBackend]) -> R
     {
         return Err(invalid(
             "MCP backend requires an HTTP(S) URL without user credentials or a fragment",
+        ));
+    }
+    if url.scheme() == "http" && !mcp_loopback_url(&url) {
+        return Err(invalid(
+            "Remote MCP backends require HTTPS; HTTP is allowed only for loopback addresses",
         ));
     }
     let previous = match input.id.as_ref() {
@@ -172,8 +192,13 @@ impl Store {
             return Err(invalid("At most 32 MCP backends may be configured"));
         }
         let _write = self.writes.lock().await;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let old = read(&mut *tx).await?;
+        if input.revision != old.revision {
+            return Err(invalid(
+                "MCP settings changed; reload settings before saving again",
+            ));
+        }
         let mut names = BTreeSet::new();
         let mut ids = BTreeSet::new();
         let mut backends = Vec::with_capacity(input.backends.len());
@@ -194,6 +219,7 @@ impl Store {
             old.token
         };
         let config = McpConfig {
+            revision: uuid::Uuid::new_v4().to_string(),
             enabled: input.enabled,
             token,
             backends,

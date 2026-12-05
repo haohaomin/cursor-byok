@@ -10,7 +10,7 @@ playwright-cli --session mcp-gateway run-code --filename tests/browser/mcp.check
 playwright-cli --session mcp-gateway close
 ```
 
-覆盖添加/测试、编辑时省略凭据、保存失败保留草稿、明确清除凭据、配置导出、密钥重置、删除，以及 820×558 中英文布局。真实 React UI 使用合成管理响应；`server/tests/mcp_gateway.rs` 独立测试真实回环 HTTP 与临时 SQLite，不代表真实 Cursor/用户 MCP 后端验收。
+十组流程覆盖添加/测试完整载荷、编辑时省略凭据、保存失败保留草稿、过时快照冲突与刷新、明确清除凭据、配置导出、密钥轮换刷新、轮换后导出失败不能复制旧密钥、删除，以及 820×558 中英文布局。真实 React UI 使用合成管理响应；`server/tests/mcp_gateway.rs` 独立测试真实回环 HTTP 与临时 SQLite，端口 80 使用注入地址的路由测试，不代表真实 Cursor/用户 MCP 后端验收。
 
 ## 自动压缩设置
 

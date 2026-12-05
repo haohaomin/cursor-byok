@@ -29,7 +29,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
       <FormField label={t("后端名称")} hint={t("用于精确选择后端；1–64 个英文字母、数字、空格、点、下划线或连字符，名称不能重复。") }>
         <TextInput autoFocus value={draft.name} maxLength={64} disabled={busy || testing} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </FormField>
-      <FormField label={t("Streamable HTTP 地址")}><TextInput type="url" value={draft.url} placeholder="http://127.0.0.1:8000/mcp" disabled={busy || testing} onChange={(e) => setDraft({ ...draft, url: e.target.value })} /></FormField>
+      <FormField label={t("Streamable HTTP 地址")} hint={t("远程后端必须使用 HTTPS；仅回环地址允许 HTTP。") }><TextInput type="url" value={draft.url} placeholder="http://127.0.0.1:8000/mcp" disabled={busy || testing} onChange={(e) => setDraft({ ...draft, url: e.target.value })} /></FormField>
       <FormField label={t("后端 Bearer 令牌")} hint={t("可选，仅发送给这个后端。留空保留已存令牌；修改地址时需明确替换或清除令牌。") }>
         <SecretTextInput value={token} autoComplete="new-password" disabled={busy || testing || clear} placeholder={hasToken ? t("已保存，留空保留") : t("无需身份验证时留空")} onChange={(e) => setToken(e.target.value)} />
       </FormField>

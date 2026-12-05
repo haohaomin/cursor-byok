@@ -139,6 +139,7 @@
   "3069bdd08fa50a1a": "A chave deve conter caracteres ASCII visíveis, sem espaços.",
   "32896fdaaaa4c106": "Conta salva e catálogo de modelos sincronizado.",
   "32cc3d89013df557": "Como alternativa, adicione a configuração abaixo ao settings.json remoto deste host, preservando as demais configurações.",
+  "33381bbddb73c52e": "Backends remotos exigem HTTPS; HTTP só é permitido para endereços de loopback.",
   "337419beb6e1e202": "Espera máxima por chamada de resumo durante a compactação automática de contexto. Aumente quando o provedor upstream for lento e a compactação continuar expirando.",
   "341d13b44136c85a": "Aplica-se a todos os grupos. Origens indisponíveis são ignoradas durante a espera; respostas já iniciadas mantêm o modelo.",
   "3422260239f3af2f": "Custo de gravação em cache: {cost}",

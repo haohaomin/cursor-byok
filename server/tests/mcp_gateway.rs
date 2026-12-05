@@ -51,7 +51,8 @@ impl Fixture {
         .unwrap();
         store
             .set_mcp_settings(
-                serde_json::from_value(json!({"enabled":true,"backends":backends})).unwrap(),
+                serde_json::from_value(json!({"revision":"","enabled":true,"backends":backends}))
+                    .unwrap(),
             )
             .await
             .unwrap();
@@ -134,8 +135,13 @@ impl ServerHandler for Peer {
     async fn list_tools(
         &self,
         request: Option<PaginatedRequestParams>,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        if self.name == "wait-list" {
+            let _dropped = DroppedCall(self.cancelled.clone());
+            self.started.notify_one();
+            context.ct.cancelled().await;
+        }
         let cursor = request.and_then(|r| r.cursor);
         let name = if cursor.is_none() { "echo" } else { "second" };
         let mut result = ListToolsResult::with_all_items(vec![Tool::new(
@@ -165,6 +171,9 @@ impl ServerHandler for Peer {
             )])
             .into());
         }
+        if request.name == "empty" {
+            return Ok(CallToolResult::default().into());
+        }
         let mut result = CallToolResult::success(vec![ContentBlock::text(self.name)]);
         result.structured_content = Some(json!({"server":self.name,"arguments":request.arguments}));
         result.is_error = Some(request.name == "fail");
@@ -175,6 +184,7 @@ impl ServerHandler for Peer {
 struct Backend {
     url: String,
     peer: Peer,
+    deleted: Arc<AtomicUsize>,
     stop: CancellationToken,
 }
 impl Drop for Backend {
@@ -184,6 +194,9 @@ impl Drop for Backend {
 }
 impl Backend {
     async fn new(name: &'static str, looping: bool) -> Self {
+        Self::with_legacy(name, looping, false).await
+    }
+    async fn with_legacy(name: &'static str, looping: bool, legacy: bool) -> Self {
         let peer = Peer {
             name,
             looping,
@@ -201,18 +214,47 @@ impl Backend {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
         let shutdown = stop.clone();
+        let deleted = Arc::new(AtomicUsize::new(0));
+        let observed = deleted.clone();
+        let initializing = peer.started.clone();
+        let initialize_stop = stop.clone();
         let auth = axum::middleware::from_fn(
-            |request: axum::extract::Request, next: axum::middleware::Next| async move {
-                use axum::response::IntoResponse;
-                if request
-                    .headers()
-                    .get("authorization")
-                    .and_then(|v| v.to_str().ok())
-                    != Some("Bearer backend-only")
-                {
-                    return axum::http::StatusCode::UNAUTHORIZED.into_response();
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let observed = observed.clone();
+                let initializing = initializing.clone();
+                let initialize_stop = initialize_stop.clone();
+                async move {
+                    use axum::response::IntoResponse;
+                    if request
+                        .headers()
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        != Some("Bearer backend-only")
+                    {
+                        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+                    }
+                    let deleting = request.method() == axum::http::Method::DELETE;
+                    let request = if legacy && request.method() == axum::http::Method::POST {
+                        let (parts, body) = request.into_parts();
+                        let body = axum::body::to_bytes(body, 1024 * 1024).await.unwrap();
+                        let value: Value = serde_json::from_slice(&body).unwrap();
+                        if value["method"] == "server/discover" {
+                            return axum::Json(json!({"jsonrpc":"2.0","id":value["id"],"error":{"code":-32601,"message":"legacy fixture"}})).into_response();
+                        }
+                        if name == "wait-init" && value["method"] == "notifications/initialized" {
+                            initializing.notify_one();
+                            initialize_stop.cancelled().await;
+                        }
+                        axum::extract::Request::from_parts(parts, axum::body::Body::from(body))
+                    } else {
+                        request
+                    };
+                    let response = next.run(request).await;
+                    if deleting && response.status().is_success() {
+                        observed.fetch_add(1, Ordering::SeqCst);
+                    }
+                    response
                 }
-                next.run(request).await
             },
         );
         tokio::spawn(async move {
@@ -224,7 +266,12 @@ impl Backend {
             .await
             .unwrap();
         });
-        Self { url, peer, stop }
+        Self {
+            url,
+            peer,
+            deleted,
+            stop,
+        }
     }
 }
 
@@ -250,7 +297,7 @@ async fn gateway_requires_its_key_and_rejects_foreign_host_origin_and_duplicate_
     let response = http()
         .get(&endpoint)
         .bearer_auth(&f.token)
-        .header("authorization", "Bearer second")
+        .header("authorization", format!("Bearer {}", f.token))
         .send()
         .await
         .unwrap();
@@ -287,8 +334,19 @@ async fn aggregates_all_pages_and_routes_same_tool_names_without_losing_result_s
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(catalog[0]["serverName"], "alpha");
-    assert_eq!(catalog[1]["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(catalog.as_array().unwrap().len(), 2);
+    for (entry, name) in catalog.as_array().unwrap().iter().zip(["alpha", "beta"]) {
+        assert_eq!(entry["serverName"], name);
+        assert_eq!(
+            entry["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["echo", "second"]
+        );
+    }
     let result = client
         .call_tool(
             CallToolRequestParams::new("call-tool").with_arguments(
@@ -320,7 +378,247 @@ async fn aggregates_all_pages_and_routes_same_tool_names_without_losing_result_s
         .unwrap();
     assert_eq!(result.is_error, Some(true));
     assert_eq!(b.peer.calls.load(Ordering::SeqCst), 1);
+    let empty = client
+        .call_tool(
+            CallToolRequestParams::new("call-tool").with_arguments(
+                json!({"serverName":"alpha","toolName":"empty"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+        )
+        .await
+        .unwrap();
+    assert!(empty.content.is_empty());
+    assert_ne!(empty.is_error, Some(true));
+    assert_eq!(a.peer.calls.load(Ordering::SeqCst), 1);
     client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn remote_http_is_rejected_before_any_credential_or_backend_dispatch() {
+    let f = Fixture::new(json!([])).await;
+    for url in [
+        "http://remote.example/mcp",
+        "http://192.168.1.2/mcp",
+        "http://[2001:db8::1]/mcp",
+    ] {
+        let response = http()
+            .post(format!("{}/__byok-api__/api/mcp/test", f.url))
+            .json(&backend("insecure", url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 400, "{url}");
+        assert!(response.text().await.unwrap().contains("HTTPS"));
+    }
+}
+
+#[tokio::test]
+async fn default_http_port_and_same_origin_management_are_accepted() {
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let f = Fixture::new(json!([])).await;
+    let router = mcp::router(
+        Gateway::new(f.store.clone()),
+        "127.0.0.1:80".parse().unwrap(),
+        f.stop.clone(),
+    );
+    for host in ["127.0.0.1", "127.0.0.1:80", "LOCALHOST", "[::1]"] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/__byok-api__/api/mcp")
+                    .header("host", host)
+                    .header("origin", format!("http://{host}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{host}");
+        let response = router.clone().oneshot(Request::builder().method("POST").uri("/byok/mcp")
+            .header("host", host).header("origin", format!("http://{host}"))
+            .header("authorization", format!("Bearer {}", f.token))
+            .header("content-type", "application/json").header("accept", "application/json, text/event-stream")
+            .body(Body::from(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}).to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), 200, "SDK rejected {host}");
+    }
+    let response = http()
+        .get(format!("{}/__byok-api__/api/mcp/config", f.url))
+        .header("origin", &f.url)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let response = http()
+        .get(format!("{}/__byok-api__/api/mcp/config", f.url))
+        .header("origin", "http://127.0.0.1:1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        403,
+        "unrelated local origins cannot read gateway credentials"
+    );
+}
+
+fn settings_request(settings: cursor_server::store::McpSettings) -> Value {
+    let mut value = serde_json::to_value(settings).unwrap();
+    for backend in value["backends"].as_array_mut().unwrap() {
+        backend.as_object_mut().unwrap().remove("has_token");
+    }
+    value
+}
+
+#[tokio::test]
+async fn stale_and_concurrent_settings_cannot_erase_backends_or_repeat_rotation() {
+    let f = Fixture::new(json!([backend("alpha", "http://127.0.0.1:9/mcp")])).await;
+    let old = settings_request(f.store.mcp_settings().await.unwrap());
+    let mut first = old.clone();
+    first["backends"]
+        .as_array_mut()
+        .unwrap()
+        .push(backend("beta", "https://beta.example/mcp"));
+    let mut second = old.clone();
+    second["backends"][0]["name"] = json!("changed");
+    let other_store = Store::connect(&format!(
+        "sqlite://{}",
+        f._dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let (a, b) = tokio::join!(
+        f.store.set_mcp_settings(input(first)),
+        other_store.set_mcp_settings(input(second))
+    );
+    assert_ne!(
+        a.is_ok(),
+        b.is_ok(),
+        "only one writer may replace the shared revision"
+    );
+    let before = serde_json::to_value(f.store.mcp_settings().await.unwrap()).unwrap();
+    let endpoint = format!("{}/__byok-api__/api/mcp", f.url);
+    let stale = http().put(&endpoint).json(&old).send().await.unwrap();
+    assert_eq!(stale.status(), 400);
+    assert!(stale.text().await.unwrap().contains("settings changed"));
+    assert_eq!(
+        serde_json::to_value(f.store.mcp_settings().await.unwrap()).unwrap(),
+        before
+    );
+    assert!(f.store.mcp_settings().await.unwrap().backends[0].has_token);
+
+    let mut rotation = settings_request(f.store.mcp_settings().await.unwrap());
+    rotation["rotate_token"] = json!(true);
+    assert_eq!(
+        http()
+            .put(&endpoint)
+            .json(&rotation)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let export_url = format!("{endpoint}/config");
+    let exported: Value = http()
+        .get(&export_url)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        http()
+            .put(&endpoint)
+            .json(&rotation)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        http()
+            .get(export_url)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        exported
+    );
+    let authorization = exported["mcpServers"]["cursor-byok-gateway"]["headers"]["Authorization"]
+        .as_str()
+        .unwrap();
+    let response = http().post(format!("{}/byok/mcp", f.url))
+        .header("authorization", authorization).header("accept", "application/json, text/event-stream")
+        .json(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}))
+        .send().await.unwrap();
+    assert!(
+        response.status().is_success(),
+        "duplicate rotation must not revoke the exported key"
+    );
+}
+
+#[tokio::test]
+async fn listener_aliases_are_rejected_at_save_and_test_without_changing_settings() {
+    let f = Fixture::new(json!([])).await;
+    let endpoint = format!("{}/__byok-api__/api/mcp", f.url);
+    let before = settings_request(f.store.mcp_settings().await.unwrap());
+    let port = url::Url::parse(&f.url).unwrap().port().unwrap();
+    for host in [
+        "127.0.0.1",
+        "127.1",
+        "LOCALHOST.",
+        "[::1]",
+        "[::ffff:127.0.0.1]",
+    ] {
+        let entry = backend("self", &format!("http://{host}:{port}/anything"));
+        let mut request = before.clone();
+        request["backends"] = json!([entry.clone()]);
+        let saved = http().put(&endpoint).json(&request).send().await.unwrap();
+        assert_eq!(saved.status(), 400, "{host}");
+        assert!(saved.text().await.unwrap().contains("own listener"));
+        let tested = http()
+            .post(format!("{endpoint}/test"))
+            .json(&entry)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(tested.status(), 400, "{host}");
+    }
+    assert_eq!(
+        settings_request(f.store.mcp_settings().await.unwrap()),
+        before
+    );
+}
+
+#[tokio::test]
+async fn backend_diagnostics_explain_authentication_without_echoing_credentials() {
+    let b = Backend::new("protected", false).await;
+    let f = Fixture::new(json!([])).await;
+    let mut entry = backend("protected", &b.url);
+    entry["token"] = json!("never-echo-this-secret");
+    let response: Value = http()
+        .post(format!("{}/__byok-api__/api/mcp/test", f.url))
+        .json(&entry)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let error = response["error"].as_str().unwrap();
+    assert!(error.contains("HTTP 401"), "{error}");
+    assert!(error.contains("protected initialization"), "{error}");
+    assert!(!error.contains("never-echo-this-secret"));
+    assert!(!error.contains(&b.url));
+    assert_eq!(b.peer.calls.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -360,14 +658,16 @@ async fn settings_are_atomic_write_only_and_revoke_old_gateway_key() {
     let backend = json!({"id":id,"name":"renamed","url":"http://127.0.0.1:9/mcp","enabled":false});
     let saved = f
         .store
-        .set_mcp_settings(input(json!({"enabled":true,"backends":[backend.clone()]})))
+        .set_mcp_settings(input(
+            json!({"revision":saved.revision,"enabled":true,"backends":[backend.clone()]}),
+        ))
         .await
         .unwrap();
     assert!(saved.backends[0].has_token);
     assert!(f
         .store
         .set_mcp_settings(input(
-            json!({"enabled":false,"backends":[backend.clone(),backend.clone()]})
+            json!({"revision":saved.revision,"enabled":false,"backends":[backend.clone(),backend.clone()]})
         ))
         .await
         .is_err());
@@ -377,7 +677,7 @@ async fn settings_are_atomic_write_only_and_revoke_old_gateway_key() {
     assert!(f
         .store
         .set_mcp_settings(input(
-            json!({"enabled":true,"backends":[changed_url.clone()]})
+            json!({"revision":saved.revision,"enabled":true,"backends":[changed_url.clone()]})
         ))
         .await
         .is_err());
@@ -385,7 +685,7 @@ async fn settings_are_atomic_write_only_and_revoke_old_gateway_key() {
     let cleared = f
         .store
         .set_mcp_settings(input(
-            json!({"enabled":true,"rotate_token":true,"backends":[changed_url]}),
+            json!({"revision":saved.revision,"enabled":true,"rotate_token":true,"backends":[changed_url]}),
         ))
         .await
         .unwrap();
@@ -404,7 +704,7 @@ async fn settings_are_atomic_write_only_and_revoke_old_gateway_key() {
 
 #[tokio::test]
 async fn cancelling_one_call_releases_backend_and_does_not_repeat_it() {
-    let b = Backend::new("waiting", false).await;
+    let b = Backend::with_legacy("waiting", false, true).await;
     let f = Fixture::new(json!([backend("waiting", &b.url)])).await;
     let client = f.client().await;
     let peer = client.peer().clone();
@@ -425,12 +725,19 @@ async fn cancelling_one_call_releases_backend_and_does_not_repeat_it() {
     call.abort();
     let _ = call.await;
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while b.peer.cancelled.load(Ordering::SeqCst) == 0 {
+        while b.peer.cancelled.load(Ordering::SeqCst) == 0 || b.deleted.load(Ordering::SeqCst) == 0
+        {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     })
     .await
-    .expect("backend call must stop after caller cancellation");
+    .unwrap_or_else(|error| {
+        panic!(
+            "backend cancellation cleanup failed: {error}; cancelled={}, deleted={}",
+            b.peer.cancelled.load(Ordering::SeqCst),
+            b.deleted.load(Ordering::SeqCst)
+        )
+    });
     assert_eq!(b.peer.calls.load(Ordering::SeqCst), 1);
     let result = client
         .call_tool(
@@ -444,6 +751,56 @@ async fn cancelling_one_call_releases_backend_and_does_not_repeat_it() {
         .await
         .unwrap();
     assert_ne!(result.is_error, Some(true));
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancellation_during_initialization_and_listing_deletes_allocated_sessions() {
+    for name in ["wait-init", "wait-list"] {
+        let b = Backend::with_legacy(name, false, true).await;
+        let f = Fixture::new(json!([backend(name, &b.url)])).await;
+        let client = f.client().await;
+        let peer = client.peer().clone();
+        let request = tokio::spawn(async move {
+            peer.call_tool(CallToolRequestParams::new("list-all-tools"))
+                .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(3), b.peer.started.notified())
+            .await
+            .unwrap();
+        request.abort();
+        let _ = request.await;
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while b.deleted.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("cancellation must delete the backend session even during initialization");
+        assert_eq!(b.peer.calls.load(Ordering::SeqCst), 0);
+        client.cancel().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn listing_deadline_cancels_work_before_deleting_its_session() {
+    let b = Backend::with_legacy("wait-list", false, true).await;
+    let f = Fixture::new(json!([backend("waiting", &b.url)])).await;
+    let client = f.client().await;
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(38),
+        client.call_tool(CallToolRequestParams::new("list-all-tools")),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let value = serde_json::to_value(result).unwrap();
+    let catalog: Value =
+        serde_json::from_str(value["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(catalog[0]["error"].as_str().unwrap().contains("timed out"));
+    assert_eq!(b.deleted.load(Ordering::SeqCst), 1);
+    assert_eq!(b.peer.cancelled.load(Ordering::SeqCst), 1);
+    assert_eq!(b.peer.calls.load(Ordering::SeqCst), 0);
     client.cancel().await.unwrap();
 }
 
@@ -512,7 +869,7 @@ async fn modern_discovery_works_and_gateway_does_not_recurse_into_its_listener()
         .json()
         .await
         .unwrap();
-    assert!(result["error"].as_str().unwrap().contains("own listener"));
+    assert!(result["message"].as_str().unwrap().contains("own listener"));
     client.cancel().await.unwrap();
 }
 
@@ -534,7 +891,7 @@ async fn inbound_body_limit_and_disable_apply_before_dispatch_and_settings_survi
     let saved = f
         .store
         .set_mcp_settings(input(
-            json!({"enabled":false,"backends":[backend("one", "http://127.0.0.1:9/mcp")]}),
+            json!({"revision":f.store.mcp_settings().await.unwrap().revision,"enabled":false,"backends":[backend("one", "http://127.0.0.1:9/mcp")]}),
         ))
         .await
         .unwrap();
@@ -546,7 +903,7 @@ async fn inbound_body_limit_and_disable_apply_before_dispatch_and_settings_survi
     .unwrap();
     assert_eq!(
         serde_json::to_value(reopened.mcp_settings().await.unwrap()).unwrap(),
-        serde_json::to_value(saved).unwrap()
+        serde_json::to_value(&saved).unwrap()
     );
     assert_eq!(
         http()
@@ -559,7 +916,7 @@ async fn inbound_body_limit_and_disable_apply_before_dispatch_and_settings_survi
         404
     );
     let duplicate = input(
-        json!({"enabled":true,"backends":[backend("same", "https://a.example/mcp"), backend("SAME", "https://b.example/mcp")]}),
+        json!({"revision":saved.revision,"enabled":true,"backends":[backend("same", "https://a.example/mcp"), backend("SAME", "https://b.example/mcp")]}),
     );
     assert!(f.store.set_mcp_settings(duplicate).await.is_err());
     assert!(!f.store.mcp_settings().await.unwrap().enabled);
