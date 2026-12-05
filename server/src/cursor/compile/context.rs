@@ -26,25 +26,52 @@ pub async fn hydrate(
     request: &pb::AgentRunRequest,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<pb::RequestContext> {
-    let mut context = request_context(request).cloned().unwrap_or_default();
-    let Some(parts) = request
+    let context = request_context(request).cloned().unwrap_or_default();
+    let parts = request
         .action
         .as_ref()
-        .and_then(|action| action.request_context_parts.as_ref())
-    else {
-        if is_background_completion(request) {
-            return context_sync
-                .load(request.conversation_id.as_deref().unwrap_or_default())
-                .await;
-        }
+        .and_then(|action| action.request_context_parts.as_ref());
+    let conversation_id = request.conversation_id.as_deref().unwrap_or_default();
+    if parts.is_none() && is_background_completion(request) {
+        return context_sync.load(conversation_id).await;
+    }
+    hydrate_parts(context, parts, conversation_id, context_sync).await
+}
+
+pub(crate) async fn hydrate_runtime(
+    inline: Option<&pb::RequestContext>,
+    parts: Option<&pb::RequestContextPartReferences>,
+    conversation_id: &str,
+    context_sync: &RequestContextSynchronizer,
+    local_rules_dir: Option<&Path>,
+) -> Result<Option<pb::RequestContext>> {
+    if inline.is_none() && parts.is_none() {
+        return Ok(None);
+    }
+    let context = parts
+        .and_then(|parts| parts.dynamic_context.as_ref())
+        .or(inline)
+        .cloned()
+        .unwrap_or_default();
+    let mut context = hydrate_parts(context, parts, conversation_id, context_sync).await?;
+    if let Some(path) = local_rules_dir {
+        merge_local_rules(&mut context, path);
+    }
+    Ok(Some(context))
+}
+
+async fn hydrate_parts(
+    mut context: pb::RequestContext,
+    parts: Option<&pb::RequestContextPartReferences>,
+    conversation_id: &str,
+    context_sync: &RequestContextSynchronizer,
+) -> Result<pb::RequestContext> {
+    let Some(parts) = parts else {
         return Ok(context);
     };
 
     if let Some(current) = context_sync
-        .refresh_if_missing(
-            parts,
-            request.conversation_id.as_deref().unwrap_or_default(),
-        )
+        .refresh_if_missing(parts, conversation_id)
         .await?
     {
         context.rules = current.rules;

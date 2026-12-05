@@ -22,7 +22,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{break_messages, context, hooks, insert_messages, model, subagents};
+use super::{break_messages, context, hooks, insert_messages, model};
 
 struct ActionProjection {
     mode: i32,
@@ -47,6 +47,7 @@ pub struct CursorRunContext {
     pub compaction_prompt_override: Option<String>,
     pub compacting: bool,
     pub background_completion: bool,
+    pub(crate) context_projection: super::ContextProjection,
 }
 
 pub(crate) struct PrepareDependencies<'a> {
@@ -299,24 +300,13 @@ pub(crate) async fn prepare(
             .filter(|alias| alias.config.enabled)
             .map(|alias| (alias.id, alias.config.display_name)),
     );
-    let additional_context = [
-        if checkpoint_mode == Mode::Debug || request_context.debug_mode_config.is_some() {
-            context::debug_logging(request_context.debug_mode_config.as_ref())
-        } else {
-            String::new()
-        },
-        model::subagent_model_context(request, &local_model_names),
-        subagents::instructions(request.subagent_type_name.as_deref(), &request_context),
-        if project_root {
-            crate::cursor::projects::MESSAGE_INSTRUCTIONS.into()
-        } else {
-            String::new()
-        },
-    ]
-    .into_iter()
-    .filter(|section| !section.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n");
+    let context_projection = super::ContextProjection {
+        debug_mode: checkpoint_mode == Mode::Debug,
+        subagent_models: model::subagent_model_context(request, &local_model_names),
+        subagent_type: request.subagent_type_name.clone(),
+        project_root,
+    };
+    let additional_context = context_projection.additional(&request_context);
     let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
     {
         break_messages::compile_request_context(
@@ -580,6 +570,7 @@ pub(crate) async fn prepare(
             compaction_prompt_override,
             compacting,
             background_completion,
+            context_projection,
         },
     ))
 }

@@ -1,4 +1,5 @@
 //! Projects Run events to live Cursor output and checkpoint steps.
+mod injection;
 mod narration;
 
 use narration::{Narration, NarrationBuffer};
@@ -16,13 +17,12 @@ use crate::{
             worker::{CheckpointJob, CheckpointKind, CheckpointWorker, FinalCheckpoints},
             CheckpointBuilder,
         },
-        compile::{
-            compile_injection, compile_user_message_action, CursorRunContext, RuntimeAction,
-        },
+        compile::{CursorRunContext, RuntimeAction},
         prompting::PromptCompiler,
         protocol::events,
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
+        services::context_sync::RequestContextSynchronizer,
         tools::{
             codec, compat,
             runtime::CursorToolRuntime,
@@ -56,14 +56,9 @@ pub struct ConversationOutput {
     runtime_actions: mpsc::UnboundedReceiver<RuntimeAction>,
     compiler: PromptCompiler,
     blob_sync: BlobSynchronizer,
-    injection_ids: HashSet<String>,
-    pending_injections: HashMap<String, PendingInjection>,
+    context_sync: RequestContextSynchronizer,
+    inputs: super::inputs::Inputs,
     superseded: CancellationToken,
-}
-
-struct PendingInjection {
-    user_message: Option<pb::UserMessage>,
-    delivery_batch_id: String,
 }
 
 struct InjectionState<'a> {
@@ -84,6 +79,8 @@ pub(crate) struct ConversationOutputDependencies {
     pub runtime_actions: mpsc::UnboundedReceiver<RuntimeAction>,
     pub compiler: PromptCompiler,
     pub blob_sync: BlobSynchronizer,
+    pub context_sync: RequestContextSynchronizer,
+    pub inputs: super::inputs::Inputs,
 }
 
 impl ConversationOutput {
@@ -112,14 +109,37 @@ impl ConversationOutput {
             runtime_actions: runtime.runtime_actions,
             compiler: runtime.compiler,
             blob_sync: runtime.blob_sync,
-            injection_ids: HashSet::new(),
-            pending_injections: HashMap::new(),
+            context_sync: runtime.context_sync,
+            inputs: runtime.inputs,
             superseded: runtime.superseded,
         }
     }
 
-    pub async fn run(mut self) -> Result<RunFinish> {
+    pub async fn run(mut self) -> Result<(RunFinish, CursorRunContext)> {
         let result = self.run_inner().await;
+        // Close admission before draining so an input racing finalization cannot
+        // be accepted into a receiver that will never process it.
+        self.runtime_actions.close();
+        while let Ok(action) = self.runtime_actions.try_recv() {
+            let id = match action {
+                RuntimeAction::Inject(action, _) => action.injection_id,
+                RuntimeAction::UserMessage(action, _) => format!(
+                    "user-message:{}",
+                    action
+                        .user_message
+                        .map(|user| user.message_id)
+                        .unwrap_or_default()
+                ),
+            };
+            if !self.inputs.contains(&id) {
+                self.inputs.reject(id.clone());
+                let _ = self.handle.emit(&events::context_injection_rejected(
+                    id,
+                    "The target Run ended before accepting this input; submit it in a new turn"
+                        .into(),
+                ));
+            }
+        }
         if let Err(error) = &result {
             if !self.superseded.is_cancelled() {
                 self.abort_execs().await;
@@ -148,7 +168,7 @@ impl ConversationOutput {
                 self.run.cancel();
             }
         }
-        result
+        result.map(|finish| (finish, self.context))
     }
 
     async fn run_inner(&mut self) -> Result<RunFinish> {
@@ -235,30 +255,30 @@ impl ConversationOutput {
                 Input::CompletionResult(None) => {
                     return Err(Error::Protocol("tool result channel closed".into()));
                 }
-                Input::RuntimeAction(Some(action)) => match *action {
-                    RuntimeAction::Inject(action) => {
-                        self.forward_injection(
-                            action,
-                            active_round.as_ref(),
-                            &active_tool_calls,
-                            &completions,
-                            &mut interrupted_rounds,
-                            &mut interrupted_tool_calls,
-                        )
-                        .await?;
+                Input::RuntimeAction(Some(action)) => {
+                    let state = InjectionState {
+                        active_round: active_round.as_ref(),
+                        active_tool_calls: &active_tool_calls,
+                        completions: &completions,
+                        interrupted_rounds: &mut interrupted_rounds,
+                        interrupted_tool_calls: &mut interrupted_tool_calls,
+                    };
+                    let cancelled = self.run.cancellation();
+                    let superseded = self.superseded.clone();
+                    // Context hydration can request missing blobs from Cursor.
+                    // Cancellation must keep processing the Run's final events.
+                    tokio::select! {
+                        biased;
+                        _ = cancelled.cancelled() => continue,
+                        _ = superseded.cancelled() => continue,
+                        result = async {
+                            match *action {
+                                RuntimeAction::Inject(action, parts) => self.forward_injection(action, parts, state).await,
+                                RuntimeAction::UserMessage(action, parts) => self.forward_user_message(action, parts, state).await,
+                            }
+                        } => result?,
                     }
-                    RuntimeAction::UserMessage(action) => {
-                        self.forward_user_message(
-                            action,
-                            active_round.as_ref(),
-                            &active_tool_calls,
-                            &completions,
-                            &mut interrupted_rounds,
-                            &mut interrupted_tool_calls,
-                        )
-                        .await?;
-                    }
-                },
+                }
                 Input::RuntimeAction(None) => {
                     return Err(Error::Protocol("runtime action channel closed".into()));
                 }
@@ -473,9 +493,7 @@ impl ConversationOutput {
                         // ToolRoundStarted event reaches this session. In that case the
                         // accepted injection is still pending delivery and this round must be
                         // detached without starting any root tools.
-                        if interrupted_rounds.contains(&round_id)
-                            || !self.pending_injections.is_empty()
-                        {
+                        if interrupted_rounds.contains(&round_id) || self.inputs.has_pending() {
                             interrupted_rounds.insert(round_id.clone());
                             interrupted_tool_calls.extend(active_tool_calls.iter().cloned());
                             continue;
@@ -530,9 +548,8 @@ impl ConversationOutput {
                                 .collect(),
                             _ => Vec::new(),
                         };
-                        for event_id in completion_ids {
-                            if let Some((call, completion)) =
-                                self.tasks.take_presentation(&event_id)
+                        for event_id in &completion_ids {
+                            if let Some((call, completion)) = self.tasks.take_presentation(event_id)
                             {
                                 self.handle
                                     .emit(&codec::tool_completed(&call, &completion))?;
@@ -546,8 +563,9 @@ impl ConversationOutput {
                             calls.clear();
                             streams.clear();
                         }
-                        if let CommitCause::RuntimeEvent { event_id } = &state.cause {
-                            // Injections key `pending_injections` by their raw
+                        for event_id in &completion_ids {
+                            // Inputs retain injection identities across internal Runs.
+                            // Injections use their raw
                             // injection id and commit under `inject-context:{id}`,
                             // while runtime user messages key it by (and commit
                             // under) the full `user-message:{id}` event id. Strip
@@ -557,20 +575,7 @@ impl ConversationOutput {
                             let injection_id = event_id
                                 .strip_prefix("inject-context:")
                                 .unwrap_or(event_id.as_str());
-                            if let Some(pending) = self.pending_injections.remove(injection_id) {
-                                let delivered_at_ms = crate::cursor::tools::runtime::now_ms()
-                                    .min(i64::MAX as u64)
-                                    as i64;
-                                self.handle.emit(&events::context_injection_delivered(
-                                    injection_id.to_owned(),
-                                    pending.delivery_batch_id.clone(),
-                                    delivered_at_ms,
-                                ))?;
-                                if let Some(user_message) = pending.user_message {
-                                    self.handle
-                                        .emit(&events::user_message_appended(user_message))?;
-                                }
-                            }
+                            self.confirm_input(injection_id)?;
                         }
                         if let CommitCause::ToolRoundStarted(round_id) = &state.cause {
                             active_round = Some(round_id.clone());
@@ -982,201 +987,6 @@ impl ConversationOutput {
             self.handle.emit(&message)?;
         }
         Ok(dispatched.completion)
-    }
-
-    async fn forward_user_message(
-        &mut self,
-        action: pb::UserMessageAction,
-        active_round: Option<&ToolRoundId>,
-        active_tool_calls: &HashSet<String>,
-        completions: &HashMap<String, ToolCompletion>,
-        interrupted_rounds: &mut HashSet<ToolRoundId>,
-        interrupted_tool_calls: &mut HashSet<String>,
-    ) -> Result<()> {
-        let user_message = action.user_message.clone().ok_or_else(|| {
-            Error::Protocol("Cursor user message action has no UserMessage".into())
-        })?;
-        let injection_id = format!("user-message:{}", user_message.message_id);
-        // A new transport sequence number can redeliver an already accepted
-        // input. Persistence deduplication is too late: queue_injection aborts
-        // active tools before the runtime message reaches the Store.
-        if !user_message.message_id.is_empty()
-            && (self.injection_ids.contains(&injection_id)
-                || self
-                    .context
-                    .turn_user
-                    .as_ref()
-                    .is_some_and(|initial| initial.message_id == user_message.message_id))
-        {
-            return Ok(());
-        }
-        let message = compile_user_message_action(
-            &action,
-            self.context.mode,
-            &self.compiler,
-            &self.blob_sync,
-        )
-        .await?;
-        self.refresh_auto_review(action.request_context.as_ref(), user_message.mode);
-        self.queue_injection(
-            injection_id,
-            Some(user_message),
-            message,
-            InjectionState {
-                active_round,
-                active_tool_calls,
-                completions,
-                interrupted_rounds,
-                interrupted_tool_calls,
-            },
-        )
-        .await
-    }
-
-    async fn forward_injection(
-        &mut self,
-        action: pb::InjectContextAction,
-        active_round: Option<&ToolRoundId>,
-        active_tool_calls: &HashSet<String>,
-        completions: &HashMap<String, ToolCompletion>,
-        interrupted_rounds: &mut HashSet<ToolRoundId>,
-        interrupted_tool_calls: &mut HashSet<String>,
-    ) -> Result<()> {
-        if action.injection_id.is_empty() {
-            return Err(Error::Protocol(
-                "InjectContextAction has no injection_id".into(),
-            ));
-        }
-        if self.injection_ids.contains(&action.injection_id) {
-            return Ok(());
-        }
-        if action.expected_run_id != self.context.request_id {
-            let reason = format!(
-                "InjectContextAction expected run {}, active run is {}",
-                action.expected_run_id, self.context.request_id
-            );
-            self.handle.emit(&events::context_injection_rejected(
-                action.injection_id.clone(),
-                reason,
-            ))?;
-            self.injection_ids.insert(action.injection_id);
-            return Ok(());
-        }
-        let user_message = match action.payload.as_ref() {
-            Some(pb::inject_context_action::Payload::UserContext(context)) => {
-                context.user_message.clone()
-            }
-            _ => None,
-        };
-        let message =
-            compile_injection(&action, self.context.mode, &self.compiler, &self.blob_sync).await?;
-        if let Some(pb::inject_context_action::Payload::UserContext(context)) =
-            action.payload.as_ref()
-        {
-            self.refresh_auto_review(
-                context.request_context.as_ref(),
-                context
-                    .user_message
-                    .as_ref()
-                    .map_or(self.context.mode, |user| user.mode),
-            );
-        }
-        self.queue_injection(
-            action.injection_id,
-            user_message,
-            message,
-            InjectionState {
-                active_round,
-                active_tool_calls,
-                completions,
-                interrupted_rounds,
-                interrupted_tool_calls,
-            },
-        )
-        .await
-    }
-
-    fn refresh_auto_review(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
-        if mode != pb::AgentMode::Unspecified as i32 {
-            self.auto_review_mode = mode;
-        }
-        if self.tools.supports_image_generation() {
-            self.context.exec.image_directory = crate::cursor::tools::image_generation::workspace(
-                context.and_then(|context| context.env.as_ref()),
-                self.auto_review_mode,
-            );
-        }
-        // Missing current configuration never inherits a previous auto-approval.
-        if let Some(context) = context {
-            self.context.exec.admin_command_denylist = context.admin_command_denylist.clone();
-        }
-        self.context.exec.auto_review = context.and_then(|context| {
-            crate::cursor::tools::auto_review::AutoReviewContext::from_request(
-                context,
-                &self.context.exec.default_subagent_model,
-                self.auto_review_mode,
-            )
-        });
-    }
-
-    async fn queue_injection(
-        &mut self,
-        injection_id: String,
-        user_message: Option<pb::UserMessage>,
-        message: crate::model::CanonicalMessage,
-        state: InjectionState<'_>,
-    ) -> Result<()> {
-        let delivery_batch_id = injection_id.clone();
-        self.injection_ids.insert(injection_id.clone());
-        self.pending_injections.insert(
-            injection_id.clone(),
-            PendingInjection {
-                user_message,
-                delivery_batch_id,
-            },
-        );
-        self.handle
-            .emit(&events::context_injection_queued(injection_id.clone()))?;
-        let detached_results = state
-            .active_round
-            .map(|round| (round.clone(), self.tasks.detach(round)));
-        // Results decoded before detach are still owned here. Transfer them before
-        // the foreground run can finish and drop its receiver.
-        while let Some(result) = self.results.try_recv() {
-            self.tasks.accept_foreground(&result?, &self.handle);
-        }
-        state.interrupted_tool_calls.extend(
-            state
-                .active_tool_calls
-                .iter()
-                .filter(|call_id| !state.completions.contains_key(*call_id))
-                .cloned(),
-        );
-        if let Some(round_id) = state.active_round {
-            state.interrupted_rounds.insert(round_id.clone());
-        }
-        self.interrupt_execs().await;
-        let event_id = message
-            .runtime_event_id
-            .clone()
-            .ok_or_else(|| Error::Protocol("runtime message has no event identity".into()))?;
-        let registry = self.registry.clone();
-        let conversation_id = ConversationId::new(&self.context.exec.conversation_id);
-        tokio::spawn(async move {
-            let _ = registry
-                .deliver_with_detached_results(
-                    &conversation_id,
-                    CompiledMessages {
-                        event_id,
-                        target_run_id: None,
-                        messages: vec![message],
-                        delivery: MessageDelivery::BreakMessages,
-                    },
-                    detached_results,
-                )
-                .await;
-        });
-        Ok(())
     }
 
     async fn interrupt_execs(&self) {

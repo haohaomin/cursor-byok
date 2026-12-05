@@ -142,44 +142,35 @@ impl RunEngine {
             "Run claimed conversation ownership"
         );
         if !prepared.initial_messages.is_empty() {
-            let mut changed = false;
-            for message in &prepared.initial_messages {
-                match self
-                    .store
-                    .append_message_once(
-                        &prepared.conversation_id,
-                        &prepared.run_id,
-                        checkpoint,
-                        message,
-                    )
-                    .await
-                {
-                    Ok((next, inserted)) => {
-                        checkpoint = next;
-                        changed |= inserted;
-                    }
-                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
-                }
+            match super::messages::append(
+                &self.store,
+                prepared,
+                checkpoint,
+                &prepared.initial_messages,
+            )
+            .await
+            {
+                Ok((next, _)) => checkpoint = next,
+                Err(error) => return (RunOutcome::Failed(error.into()), usage),
+            };
+            // A queued retry may already be durable but still need presentation acknowledgement.
+            let (barrier, ready) = CommitBarrier::before_continue();
+            if emit(
+                client,
+                RunEvent::MessagesCommitted(MessagesCommitted {
+                    checkpoint_id: checkpoint,
+                    tool_round_version: 0,
+                    cause: CommitCause::InitialMessages,
+                    barrier,
+                }),
+            )
+            .await
+            .is_err()
+            {
+                return (client_failure(), usage);
             }
-            if changed {
-                let (barrier, ready) = CommitBarrier::before_continue();
-                if emit(
-                    client,
-                    RunEvent::MessagesCommitted(MessagesCommitted {
-                        checkpoint_id: checkpoint,
-                        tool_round_version: 0,
-                        cause: CommitCause::InitialMessages,
-                        barrier,
-                    }),
-                )
-                .await
-                .is_err()
-                {
-                    return (client_failure(), usage);
-                }
-                if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
-                    return (outcome, usage);
-                }
+            if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
+                return (outcome, usage);
             }
         }
 

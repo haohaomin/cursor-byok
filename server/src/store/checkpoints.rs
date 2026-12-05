@@ -71,6 +71,7 @@ impl Store {
     ) -> Result<(CheckpointId, usize)> {
         let mut checkpoint = base_checkpoint_id;
         let mut messages = self.load_checkpoint_messages(checkpoint).await?;
+        let mut matched = 0;
         for (index, addition) in additions.iter().enumerate() {
             messages.push(addition.clone());
             let digest = message_digest(&messages)?;
@@ -85,14 +86,16 @@ impl Store {
             .await?
             .map(CheckpointId);
             let Some(child) = child else {
-                return Ok((checkpoint, index));
+                // One checkpoint may atomically contain a context/user batch.
+                continue;
             };
             if self.load_checkpoint_messages(child).await? != messages {
-                return Ok((checkpoint, index));
+                return Ok((checkpoint, matched));
             }
             checkpoint = child;
+            matched = index + 1;
         }
-        Ok((checkpoint, additions.len()))
+        Ok((checkpoint, matched))
     }
 
     pub async fn import_checkpoint(

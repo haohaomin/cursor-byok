@@ -4,6 +4,7 @@ mod action;
 mod agent_stores;
 mod break_messages;
 mod context;
+mod context_projection;
 mod hooks;
 mod images;
 mod insert_messages;
@@ -13,6 +14,8 @@ mod subagents;
 
 pub use action::*;
 pub(crate) use break_messages::{compile_injection, compile_user_message_action, RuntimeAction};
+pub(crate) use context::hydrate_runtime;
+pub(crate) use context_projection::ContextProjection;
 pub use run::*;
 
 pub(crate) use insert_messages::task_completion;

@@ -3,6 +3,7 @@
 mod background;
 mod command;
 mod delivery;
+mod inputs;
 mod output;
 mod pending;
 mod registry;

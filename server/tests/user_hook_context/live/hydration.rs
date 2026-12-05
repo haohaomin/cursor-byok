@@ -1,0 +1,478 @@
+//! Missing context is resolved through the transport actor, including cancellation.
+use super::*;
+
+#[derive(Clone, Copy)]
+enum Reply {
+    Context,
+    FinishWhileLoading,
+    FinishWithShell,
+    ReplaceAfterQueue,
+    ReplaceWhileLoading,
+    Cancel,
+    InvalidLength,
+}
+
+#[tokio::test]
+async fn replacement_acknowledges_the_previous_runs_accepted_batch() {
+    exercise(Reply::ReplaceAfterQueue).await;
+}
+
+#[tokio::test]
+async fn continuation_retains_the_latest_native_execution_context() {
+    exercise(Reply::FinishWithShell).await;
+}
+
+#[tokio::test]
+async fn replacement_during_context_hydration_ignores_the_old_response() {
+    exercise(Reply::ReplaceWhileLoading).await;
+}
+
+#[tokio::test]
+async fn a_run_finishing_during_context_hydration_continues_with_the_accepted_input() {
+    exercise(Reply::FinishWhileLoading).await;
+}
+
+#[tokio::test]
+async fn missing_live_parts_request_current_static_context_without_losing_dynamic_fields() {
+    exercise(Reply::Context).await;
+}
+
+#[tokio::test]
+async fn cancelling_while_live_context_loads_does_not_wait_for_the_context_timeout() {
+    exercise(Reply::Cancel).await;
+}
+
+#[tokio::test]
+async fn malformed_live_part_rejects_the_update_without_saving_partial_context() {
+    exercise(Reply::InvalidLength).await;
+}
+
+async fn exercise(reply: Reply) {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let finish = if matches!(reply, Reply::FinishWhileLoading | Reply::FinishWithShell) {
+        Some(provider.push_gated(vec![
+            ModelEvent::Start {
+                model_call_id: "first-finished".into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("finished while context loads".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]))
+    } else {
+        provider.push_pending();
+        None
+    };
+    if matches!(reply, Reply::FinishWithShell) {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "native-context".into(),
+            },
+            ModelEvent::ToolCallStart {
+                index: 0,
+                call_id: "shell-after-handoff".into(),
+                name: "Shell".into(),
+            },
+            ModelEvent::ToolCallArgumentsDelta {
+                index: 0,
+                delta: r#"{"command":"echo context-probe"}"#.into(),
+            },
+            ModelEvent::ToolCallEnd { index: 0 },
+            ModelEvent::Done(FinishReason::ToolUse),
+        ]);
+    }
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "continued".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("done".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("live-context").await.unwrap();
+    let mut output = handle.subscribe();
+    let rules = pb::RequestContextRulesPart {
+        non_file_rules: vec![pb::CursorRule {
+            content: "HYDRATED_STATIC_RULE".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let id = BlobId::digest(&rules);
+    if matches!(reply, Reply::InvalidLength) {
+        store.put_blob(&rules, &[]).await.unwrap();
+    }
+    let mut followup = action("hydrate", Some(snapshot("SESSION_B")), true, true);
+    let parts = followup.request_context_parts.as_mut().unwrap();
+    parts.rules_blob_id = id.as_bytes().to_vec();
+    parts.rules_byte_length = rules.len() as u32 + u32::from(matches!(reply, Reply::InvalidLength));
+    if matches!(reply, Reply::FinishWithShell) {
+        parts
+            .dynamic_context
+            .as_mut()
+            .unwrap()
+            .admin_command_denylist = vec!["DENY_AFTER_HANDOFF".into()];
+    }
+    let replacement_parts = followup.request_context_parts.clone();
+    let retry = followup.clone();
+    let mut followup = Some(followup);
+    let mut seqno = 0;
+    send(
+        &handle,
+        &mut seqno,
+        pb::agent_client_message::Message::RunRequest(initial("SESSION_A")),
+    )
+    .await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut context_requests = 0;
+    let mut delivered = 0;
+    let mut rejected = 0;
+    let mut abandoned_context = None;
+    let mut shell_requests = 0;
+    let mut cancelled_at = None;
+    let terminal = loop {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "live hydration stalled"
+        );
+        if !provider.requests().is_empty() {
+            if let Some(action) = followup.take() {
+                send(
+                    &handle,
+                    &mut seqno,
+                    pb::agent_client_message::Message::ConversationAction(action),
+                )
+                .await;
+            }
+        }
+        let Ok(frame) = tokio::time::timeout(Duration::from_millis(20), output.recv()).await else {
+            continue;
+        };
+        let frame = frame.expect("transport closed without terminal result");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        match server.message {
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                if let Some(pb::exec_server_message::Message::ShellStreamArgs(args)) = &exec.message
+                {
+                    assert!(matches!(reply, Reply::FinishWithShell));
+                    assert_eq!(
+                        args.admin_command_denylist,
+                        ["DENY_AFTER_HANDOFF"],
+                        "continuation must retain the latest client execution policy"
+                    );
+                    shell_requests += 1;
+                    send(
+                        &handle,
+                        &mut seqno,
+                        pb::agent_client_message::Message::ConversationAction(
+                            pb::ConversationAction {
+                                action: Some(pb::conversation_action::Action::CancelAction(
+                                    Default::default(),
+                                )),
+                                ..Default::default()
+                            },
+                        ),
+                    )
+                    .await;
+                    continue;
+                }
+                assert!(matches!(
+                    exec.message,
+                    Some(pb::exec_server_message::Message::RequestContextArgs(_))
+                ));
+                context_requests += 1;
+                if matches!(reply, Reply::ReplaceWhileLoading) && context_requests == 1 {
+                    abandoned_context = Some(exec.id);
+                    let mut replacement = initial("SESSION_C");
+                    let mut action =
+                        action("replacement", Some(snapshot("SESSION_C")), false, true);
+                    action.request_context_parts = replacement_parts.clone();
+                    action
+                        .request_context_parts
+                        .as_mut()
+                        .unwrap()
+                        .dynamic_context = Some(snapshot("SESSION_C"));
+                    replacement.action = Some(action);
+                    send(
+                        &handle,
+                        &mut seqno,
+                        pb::agent_client_message::Message::RunRequest(replacement),
+                    )
+                    .await;
+                    continue;
+                }
+                match reply {
+                    Reply::Context
+                    | Reply::FinishWhileLoading
+                    | Reply::FinishWithShell
+                    | Reply::ReplaceAfterQueue
+                    | Reply::ReplaceWhileLoading => {
+                        if let Some(abandoned) = abandoned_context.take() {
+                            assert_ne!(
+                                exec.id, abandoned,
+                                "a new load must not accept an old response"
+                            );
+                            let mut stale = snapshot("STALE_CONTEXT");
+                            stale.non_file_rules[0].content = "STALE_STATIC_RULE".into();
+                            send_context(&handle, &mut seqno, abandoned, stale).await;
+                        }
+                        if let Some(finish) = &finish {
+                            finish.notify_one();
+                            loop {
+                                assert!(
+                                    tokio::time::Instant::now() < deadline,
+                                    "first Run did not finish its answer"
+                                );
+                                let messages = store
+                                    .load_current_messages(&ConversationId::new("user-hooks"))
+                                    .await
+                                    .unwrap();
+                                if serde_json::to_string(&messages)
+                                    .unwrap()
+                                    .contains("finished while context loads")
+                                {
+                                    break;
+                                }
+                                tokio::task::yield_now().await;
+                            }
+                        }
+                        if matches!(reply, Reply::FinishWhileLoading) {
+                            // A retransmission arriving after finalization must
+                            // share the outcome of its already-loading input.
+                            send(
+                                &handle,
+                                &mut seqno,
+                                pb::agent_client_message::Message::ConversationAction(
+                                    retry.clone(),
+                                ),
+                            )
+                            .await;
+                        }
+                        let mut fetched = snapshot("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT");
+                        fetched.non_file_rules = vec![pb::CursorRule {
+                            content: "HYDRATED_STATIC_RULE".into(),
+                            ..Default::default()
+                        }];
+                        send_context(&handle, &mut seqno, exec.id, fetched).await;
+                    }
+                    Reply::Cancel => {
+                        cancelled_at = Some(tokio::time::Instant::now());
+                        send(
+                            &handle,
+                            &mut seqno,
+                            pb::agent_client_message::Message::ConversationAction(
+                                pb::ConversationAction {
+                                    action: Some(pb::conversation_action::Action::CancelAction(
+                                        Default::default(),
+                                    )),
+                                    ..Default::default()
+                                },
+                            ),
+                        )
+                        .await;
+                    }
+                    Reply::InvalidLength => {
+                        panic!("cached malformed part must not ask the client for a replacement")
+                    }
+                }
+            }
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                let message = match kv.message.unwrap() {
+                    pb::kv_server_message::Message::SetBlobArgs(_) => {
+                        pb::kv_client_message::Message::SetBlobResult(pb::SetBlobResult {
+                            error: None,
+                        })
+                    }
+                    pb::kv_server_message::Message::GetBlobArgs(args) => {
+                        pb::kv_client_message::Message::GetBlobResult(pb::GetBlobResult {
+                            blob_data: store
+                                .get_blob(&BlobId::from_bytes(&args.blob_id).unwrap())
+                                .await
+                                .unwrap(),
+                            error: None,
+                        })
+                    }
+                };
+                send(
+                    &handle,
+                    &mut seqno,
+                    pb::agent_client_message::Message::KvClientMessage(pb::KvClientMessage {
+                        id: kv.id,
+                        message: Some(message),
+                    }),
+                )
+                .await;
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
+                    update.message
+                {
+                    let state = update.state.and_then(|s| s.state);
+                    if matches!(
+                        &state,
+                        Some(pb::context_injection_state::State::Rejected(_))
+                    ) {
+                        rejected += 1;
+                    }
+                    if matches!(reply, Reply::ReplaceAfterQueue)
+                        && matches!(&state, Some(pb::context_injection_state::State::Queued(_)))
+                    {
+                        let mut replacement = initial("SESSION_C");
+                        replacement.action = Some(action(
+                            "replacement",
+                            Some(snapshot("SESSION_C")),
+                            false,
+                            false,
+                        ));
+                        send(
+                            &handle,
+                            &mut seqno,
+                            pb::agent_client_message::Message::RunRequest(replacement),
+                        )
+                        .await;
+                    }
+                    if matches!(
+                        state,
+                        Some(pb::context_injection_state::State::Delivered(_))
+                    ) {
+                        delivered += 1;
+                        let history = store
+                            .load_current_messages(&ConversationId::new("user-hooks"))
+                            .await
+                            .unwrap();
+                        assert!(history
+                            .iter()
+                            .any(|m| m.message_id == "request-context:inject-context:hydrate"));
+                        assert!(history.iter().any(
+                            |m| m.runtime_event_id.as_deref() == Some("inject-context:hydrate")
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    };
+    registry.shutdown().await;
+    let requests = provider.requests();
+    assert_eq!(
+        rejected, 0,
+        "a retry of accepted input must not be rejected during finalization"
+    );
+    match reply {
+        Reply::Context | Reply::FinishWhileLoading => {
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            assert_eq!(context_requests, 1);
+            assert_eq!(delivered, 1);
+            assert_eq!(requests.len(), 2);
+            let body = text(contexts(&requests[1]).last().unwrap());
+            assert!(body.contains("SESSION_B") && body.contains("HYDRATED_STATIC_RULE"));
+            assert!(!body.contains("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT"));
+        }
+        Reply::FinishWithShell => {
+            assert_eq!(terminal["error"]["code"], "canceled");
+            assert_eq!(context_requests, 1);
+            assert_eq!(shell_requests, 1);
+            assert_eq!(delivered, 1);
+            assert_eq!(requests.len(), 2);
+        }
+        Reply::ReplaceAfterQueue => {
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            assert_eq!(
+                delivered, 1,
+                "replacement must acknowledge the pending input it committed"
+            );
+            assert_eq!(requests.len(), 2);
+            let history = serde_json::to_string(&requests[1].history).unwrap();
+            assert!(history.contains("SESSION_B") && history.contains("steer-hydrate"));
+            assert!(text(contexts(&requests[1]).last().unwrap()).contains("SESSION_C"));
+        }
+        Reply::ReplaceWhileLoading => {
+            assert!(terminal.get("error").is_none(), "{terminal}");
+            assert_eq!(context_requests, 2);
+            assert_eq!(delivered, 0);
+            assert_eq!(requests.len(), 2);
+            let body = text(contexts(&requests[1]).last().unwrap());
+            assert!(body.contains("SESSION_C") && body.contains("HYDRATED_STATIC_RULE"));
+            assert!(!body.contains("STALE_STATIC_RULE") && !body.contains("SESSION_B"));
+        }
+        Reply::Cancel | Reply::InvalidLength => {
+            assert_eq!(requests.len(), 1);
+            assert_eq!(delivered, 0);
+            if let Some(cancelled_at) = cancelled_at {
+                assert!(cancelled_at.elapsed() < Duration::from_secs(3));
+                assert_eq!(terminal["error"]["code"], "canceled");
+            } else {
+                assert!(
+                    terminal["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("length mismatch"),
+                    "{terminal}"
+                );
+            }
+            let history = store
+                .load_current_messages(&ConversationId::new("user-hooks"))
+                .await
+                .unwrap();
+            assert!(!serde_json::to_string(&history)
+                .unwrap()
+                .contains("SESSION_B"));
+        }
+    }
+}
+
+pub(super) async fn send(
+    handle: &cursor_server::cursor::transport::TransportHandle,
+    seqno: &mut i64,
+    message: pb::agent_client_message::Message,
+) {
+    handle
+        .command(TransportCommand::Append {
+            seqno: *seqno,
+            message: Box::new(pb::AgentClientMessage {
+                message: Some(message),
+            }),
+        })
+        .await
+        .unwrap();
+    *seqno += 1;
+}
+
+async fn send_context(
+    handle: &cursor_server::cursor::TransportHandle,
+    seqno: &mut i64,
+    id: u32,
+    context: pb::RequestContext,
+) {
+    send(
+        handle,
+        seqno,
+        pb::agent_client_message::Message::ExecClientMessage(pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::RequestContextResult(
+                pb::RequestContextResult {
+                    result: Some(pb::request_context_result::Result::Success(
+                        pb::RequestContextSuccess {
+                            request_context: Some(context),
+                            ..Default::default()
+                        },
+                    )),
+                },
+            )),
+            ..Default::default()
+        }),
+    )
+    .await;
+}

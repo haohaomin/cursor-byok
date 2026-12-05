@@ -1,0 +1,162 @@
+{
+  "issue": 244,
+  "date": "2026-12-05",
+  "base_commit": "ac82d1f274897d83410ed7fbb71e5827b0bdfea5",
+  "branch": "codex/live-request-context",
+  "status": "implemented_and_locally_validated",
+  "validation": {
+    "suites": 64,
+    "passed": 1081,
+    "failed": 0,
+    "ignored": 51,
+    "new_tests": 19,
+    "clippy": "workspace/all-targets -D warnings passed",
+    "format": "passed",
+    "diff_whitespace": "passed",
+    "final_retransmission_focused_recheck": "27 Hook/delivery tests passed after removing the phase-only rejection; full final CI pending"
+  },
+  "logs": {
+    "red-context.log": {
+      "sha256": "80390a8176b8b04a4278c40c1f62d5cd7633e9f4c32f85b297b8253e84ef5751",
+      "passed": 0,
+      "failed": 3,
+      "ignored": 0
+    },
+    "red-hydration-finish.log": {
+      "sha256": "0950f278b2175b9886c6f91d64829717a62fc3ec7457db62793effe31a24ab97",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "red-replacement.log": {
+      "sha256": "2b01a49f7383db22eb6b27aa9acaeac182ba25bc3783d352e52f85b9f77ff41e",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "red-continuation-policy.log": {
+      "sha256": "e0408b1dfb40db3d2ac959a7b514270c65ad1659801435735214f8960438148c",
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    "replacement.log": {
+      "sha256": "e536153d7b1875b88c1e7c1f88ffb0c8867da6ce90b67e373ed3954f41c5a7a5",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "continuation-policy.log": {
+      "sha256": "0fc096f11796a008bc514103f8116830b2e07983884526e51ccf5d1241048f8f",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    "final-workspace.log": {
+      "sha256": "603c2b12bcd88f8b4260a1be3ced160b520301ff359f230c2ed76a410ac0ac6c",
+      "passed": 1078,
+      "failed": 0,
+      "ignored": 51
+    },
+    "final-clippy.log": {
+      "sha256": "bebecceb4010f18072a579dc831069ef9a56377419e426c1920f0d314538395e",
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    "failed-pr-ci.log": {
+      "sha256": "58c79daa007a22fb0b689d41586d8aa2fe636c793fe154d0b77c4b242b05a0c9"
+    },
+    "red-delivery-review-fixed-fixture.log": {
+      "sha256": "13beb2a7be159aa5c9b91142f67be1c97679d52250722f5518f7648f66c74538"
+    },
+    "red-replacement-delivery.log": {
+      "sha256": "266872886669cea771bc110b482af92cc4343c3b162a243fff31c1e41f262574"
+    },
+    "review-hook-tests.log": {
+      "sha256": "6ed1c4679bf3618faef058bedc1444dd1f218cdb40bf41563977a56f809d5fc2"
+    },
+    "review-workspace.log": {
+      "sha256": "9efbdd8f54b139240b87b1091038564c81d8186199afdd9a8dae35c6da945ea2"
+    },
+    "review-clippy.log": {
+      "sha256": "56a973e60a991ef62b655fcea6e974f7181b06804946bcf316340b9bf40e05bd"
+    },
+    "red-finalizing-retry.log": {
+      "sha256": "9b303049c5a9048413fda98fef1e1c49a60a2b18ccb472f17aad68b9f8ef5860"
+    },
+    "final-review-hooks.log": {
+      "sha256": "dbf0c169731cc834e8a337d3fd482bf47d36777319ed29a725e9a794d338f87f"
+    }
+  },
+  "tested_source_sha256": {
+    "server/src/cursor/compile/break_messages.rs": "0ffdf1f4516f35eec5ef59b9e13a7bb2e4e40775e498ada82f3c9258843dd955",
+    "server/src/cursor/compile/context.rs": "059ac9ec0391014f9c09c662fd44735802bbc16ecc7b8b8f056ecc6f3d818e45",
+    "server/src/cursor/compile/context_projection.rs": "9a24e79441478c6d664fec761ebd4052703478ec0375bfd19d78c141b342ed31",
+    "server/src/cursor/compile/mod.rs": "1fc7f42e2d3703434b8d7d9f53c0b91a283856bdd6b8580249cebe0dbd2f9d6a",
+    "server/src/cursor/compile/run.rs": "dceea8786bfe491c0443a103c82089769596fdd2bf1100330477935dcb0b487f",
+    "server/src/cursor/conversation/command.rs": "e80845886163345e57c414f0b436a0393f8e9b857d2dcd4fc28ff20dccccdf72",
+    "server/src/cursor/conversation/inputs.rs": "2d47a0422da5a4a7efcd2cf63546454e76626b8c989c2a88d37007b69b1bfa78",
+    "server/src/cursor/conversation/mod.rs": "01618239e9373689d53f421a5e465e16dc35b542b6a42c9188695f7e7741cabd",
+    "server/src/cursor/conversation/output.rs": "9a5392ab144b36d289cc07e7779e5ef3859ecb7dccb65af963d2f136baf2e614",
+    "server/src/cursor/conversation/output/injection.rs": "4c3d74a53d23f0dc7ad77f9e96f989bae03ab7eff9f4e9610030b366fa70b743",
+    "server/src/cursor/conversation/registry.rs": "59c85ab06ea40366c80af198437d25f9d02b7bd1724ea1a735ab234030b50fab",
+    "server/src/cursor/conversation/registry_tests.rs": "69eb5a722b860336cfa3c49c3b99444ea9fc9f809febf5e1c109ab0b31cb4174",
+    "server/src/cursor/conversation/runtime.rs": "b3943c080db7a36f75b0db4ca2d4a3fb763868b95307a39e1abbcfe07c6a527a",
+    "server/src/cursor/protocol/message_ids.rs": "a2f2c2ee0bb60f70a2aadd53b6cef31086377c768a7a1c3e00dfde1825371248",
+    "server/src/cursor/protocol/mod.rs": "1cecf0d66276772dc551d8577cb2e3e22528a762808f492df0bccbe67412a633",
+    "server/src/cursor/services/context_sync.rs": "e0ffe18db134fe429469c70784d0759b889418da324196b9637e8311393b624d",
+    "server/src/cursor/tools/runtime.rs": "4c0878e06796edd78b4fe6f34bbf9a25eb1f0f67ce5ccaff551a54e041c93abf",
+    "server/src/cursor/transport/handle.rs": "9b4e55114a4d859610a16d44f5626d2906e23dd0dd09bf4c5ff6139800884c7e",
+    "server/src/run/engine.rs": "d2779efec7d6d4d8312d10ae9cca52c23bfa2f2ce6e2f4a2adc9f33ce2e38005",
+    "server/src/run/handle.rs": "6da255d3d4ee3d4f43c420d9ec1e99ba2bed3b9c27e5c7af2237d7aaf2c18dae",
+    "server/src/run/messages.rs": "90fb12ac1b51c6b17635516fe42b504caaaca9a369169e131217ee6cd79d24e5",
+    "server/src/run/messages_tests.rs": "5749842ce754e1a6bfb5cd58f328646d6815d45f1ad4a4bc985b2309d48300d7",
+    "server/src/store/checkpoints.rs": "8d53af7994619382976d97c7397bcf47e95f4c44220d550a8eff450c60b8cff9",
+    "server/tests/conversation_delivery.rs": "39024d005add3c9e01a924741d7ba0676295a5263cb4835879828f232e72440d",
+    "server/tests/user_hook_context.rs": "7c5e31e97e8b1d3e9e8efd273d965656326fa2afdbf63e464a1c9ed896e96fdb",
+    "server/tests/user_hook_context/live.rs": "731224cef2ac0860f44c98227d6a23e551dcf64a96cd0fada226e87f2a91bfc7",
+    "server/tests/user_hook_context/live/delivery.rs": "8fcf4a001b6f5dc0f403ae12200953cf0b8ba753ecc40e8335e27cc4f2b7b4e4",
+    "server/tests/user_hook_context/live/hydration.rs": "827b0d95cf5a571ea5055c03809d36440e3e7d052a088026ab3472dbc9d18299"
+  },
+  "boundaries": {
+    "real_cursor_ui": false,
+    "external_llm": false,
+    "shared_agent_store": false,
+    "complete_project_orchestration": false,
+    "twenty_minute_probe": false,
+    "missing_hook_field": "explicit context remains a full snapshot; no inferred carry-forward"
+  },
+  "delivery": null,
+  "initial_validation": {
+    "suites": 64,
+    "passed": 1078,
+    "failed": 0,
+    "ignored": 51,
+    "new_tests": 16,
+    "clippy": "workspace/all-targets -D warnings passed",
+    "format": "cargo fmt --all -- --check passed",
+    "diff_whitespace": "git diff --check passed"
+  },
+  "initial_head": "f931a97371559a56bddc40810c2eca0cb81f4889",
+  "review": {
+    "pr": 128,
+    "head": "f931a97371559a56bddc40810c2eca0cb81f4889",
+    "fixed": [
+      4811568828,
+      4811568837,
+      4811568840
+    ],
+    "test_strengthened": [
+      4811568844
+    ],
+    "not_reproduced_in_current_path": [
+      4811568833,
+      4811568835,
+      4811568841
+    ],
+    "cross_transport_activation_race": "not covered by the single-transport live-input verification",
+    "public_comments_sent": false,
+    "ci_initial_failure": "new Rust deprecates AtomicU32::fetch_update; use shared parking_lot counter without suppressing warnings"
+  }
+}

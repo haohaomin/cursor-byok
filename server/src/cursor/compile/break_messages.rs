@@ -18,8 +18,14 @@ use crate::{
 use super::{context, hooks, images};
 
 pub(crate) enum RuntimeAction {
-    Inject(pb::InjectContextAction),
-    UserMessage(pb::UserMessageAction),
+    Inject(
+        pb::InjectContextAction,
+        Option<pb::RequestContextPartReferences>,
+    ),
+    UserMessage(
+        pb::UserMessageAction,
+        Option<pb::RequestContextPartReferences>,
+    ),
 }
 
 pub(crate) async fn compile_user_message_action(

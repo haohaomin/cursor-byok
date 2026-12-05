@@ -17,6 +17,70 @@ impl Provider for NoProvider {
 }
 
 #[tokio::test]
+async fn live_delivery_is_queued_before_receipts_are_awaited() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let registry = ConversationRegistry::new(
+        store,
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("ordered");
+    let run_id = RunId::new("active");
+    let (mut port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+    assert!(
+        registry
+            .activate(conversation.clone(), run_id, handle, true)
+            .await
+    );
+    let compiled = |id: &str| CompiledMessages {
+        event_id: id.into(),
+        target_run_id: None,
+        messages: Vec::new(),
+        delivery: MessageDelivery::BreakMessages,
+    };
+    let first = registry
+        .queue_delivery(&conversation, compiled("first"), None)
+        .await;
+    let second = registry
+        .queue_delivery(&conversation, compiled("second"), None)
+        .await;
+    let crate::run::RunCommand::BreakMessages(first_batch) = port.commands.try_recv().unwrap()
+    else {
+        panic!("expected first batch")
+    };
+    let crate::run::RunCommand::BreakMessages(second_batch) = port.commands.try_recv().unwrap()
+    else {
+        panic!("expected second batch")
+    };
+    assert_eq!(first_batch.event_id, "first");
+    assert_eq!(second_batch.event_id, "second");
+    second_batch.complete(CommandResult::Applied);
+    first_batch.complete(CommandResult::Applied);
+    assert_eq!(second.await, CommandResult::Applied);
+    assert_eq!(first.await, CommandResult::Applied);
+    // Closing-run deliveries also enter the pending queue before observation.
+    port.phase.begin_finalizing();
+    let third = registry
+        .queue_delivery(&conversation, compiled("third"), None)
+        .await;
+    let fourth = registry
+        .queue_delivery(&conversation, compiled("fourth"), None)
+        .await;
+    let pending = registry.take_pending(&conversation).await;
+    assert_eq!(
+        pending
+            .iter()
+            .map(|batch| batch.event_id.as_str())
+            .collect::<Vec<_>>(),
+        ["third", "fourth"]
+    );
+    assert_eq!(fourth.await, CommandResult::RunClosing);
+    assert_eq!(third.await, CommandResult::RunClosing);
+}
+
+#[tokio::test]
 async fn notification_after_final_payload_is_flushed_before_releasing_the_run() {
     late_notification(None).await;
 }

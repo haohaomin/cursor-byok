@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     cursor::{
         conversation::TransportCommand,
-        protocol::{connect, proto::agent::v1 as pb},
+        protocol::{connect, message_ids::MessageIds, proto::agent::v1 as pb},
         services::observability::CursorTraceRecorder,
     },
     Error, Result,
@@ -26,6 +26,7 @@ pub struct TransportParent {
 #[derive(Clone)]
 pub struct TransportHandle {
     request_id: String,
+    message_ids: MessageIds,
     commands: mpsc::Sender<TransportCommand>,
     output: Arc<OutputHub>,
     conversation_id: Arc<OnceLock<String>>,
@@ -47,6 +48,7 @@ impl TransportHandle {
     ) -> Self {
         Self {
             request_id,
+            message_ids: MessageIds::default(),
             commands,
             output,
             conversation_id: Arc::new(OnceLock::new()),
@@ -89,6 +91,10 @@ impl TransportHandle {
 
     pub fn request_id(&self) -> &str {
         &self.request_id
+    }
+
+    pub(crate) fn message_ids(&self) -> MessageIds {
+        self.message_ids.clone()
     }
 
     pub fn set_conversation_id(&self, conversation_id: &str) -> Result<()> {

@@ -194,9 +194,19 @@ impl ConversationRegistry {
         compiled: CompiledMessages,
         detached_results: Option<(crate::model::ToolRoundId, Vec<crate::model::ToolResult>)>,
     ) -> CommandResult {
-        if compiled.delivery == MessageDelivery::Ignore {
-            return CommandResult::Applied;
-        }
+        self.queue_delivery(conversation_id, compiled, detached_results)
+            .await
+            .await
+    }
+
+    /// Reserve delivery order before returning the acknowledgement future.
+    /// The output loop must keep running to publish the Run's commit barrier.
+    pub(crate) async fn queue_delivery(
+        &self,
+        conversation_id: &ConversationId,
+        compiled: CompiledMessages,
+        detached_results: Option<(crate::model::ToolRoundId, Vec<crate::model::ToolResult>)>,
+    ) -> impl std::future::Future<Output = CommandResult> + Send + 'static {
         let active = self
             .inner
             .current
@@ -204,53 +214,56 @@ impl ConversationRegistry {
             .await
             .get(conversation_id)
             .cloned();
-        let Some(active) = active else {
+        let queued = match active {
+            _ if compiled.delivery == MessageDelivery::Ignore => Err(CommandResult::Applied),
+            None => Err(CommandResult::RunEnded),
+            Some(active)
+                if compiled
+                    .target_run_id
+                    .as_ref()
+                    .is_some_and(|target| target != &active.run_id) =>
+            {
+                Err(CommandResult::StaleTarget)
+            }
+            Some(active) => active.handle.queue_messages(
+                compiled.event_id.clone(),
+                compiled.messages.clone(),
+                compiled.delivery == MessageDelivery::BreakMessages,
+                detached_results,
+            ),
+        };
+        if matches!(
+            queued,
+            Err(CommandResult::RunClosing | CommandResult::RunEnded)
+        ) {
             self.inner
                 .pending
                 .lock()
                 .await
                 .entry(conversation_id.clone())
                 .or_default()
-                .push(compiled);
-            return CommandResult::RunEnded;
-        };
-        if compiled
-            .target_run_id
-            .as_ref()
-            .is_some_and(|target| target != &active.run_id)
-        {
-            return CommandResult::StaleTarget;
+                .push(compiled.clone());
         }
-        let pending = compiled.clone();
-        let result = match compiled.delivery {
-            MessageDelivery::Ignore => CommandResult::Applied,
-            MessageDelivery::InsertMessages => {
-                active
-                    .handle
-                    .insert_messages(compiled.event_id, compiled.messages)
+        let registry = self.clone();
+        let conversation_id = conversation_id.clone();
+        async move {
+            let receipt = match queued {
+                Ok(receipt) => receipt,
+                Err(result) => return result,
+            };
+            let result = receipt.await;
+            if matches!(result, CommandResult::RunClosing | CommandResult::RunEnded) {
+                registry
+                    .inner
+                    .pending
+                    .lock()
                     .await
+                    .entry(conversation_id)
+                    .or_default()
+                    .push(compiled);
             }
-            MessageDelivery::BreakMessages => {
-                active
-                    .handle
-                    .break_messages_with_detached_results(
-                        compiled.event_id,
-                        compiled.messages,
-                        detached_results,
-                    )
-                    .await
-            }
-        };
-        if matches!(result, CommandResult::RunClosing | CommandResult::RunEnded) {
-            self.inner
-                .pending
-                .lock()
-                .await
-                .entry(conversation_id.clone())
-                .or_default()
-                .push(pending);
+            result
         }
-        result
     }
 
     pub(crate) async fn release(

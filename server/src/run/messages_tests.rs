@@ -1,0 +1,127 @@
+//! Real SQLite boundaries for ordered context/user delivery and replay.
+use super::*;
+use crate::model::{ConversationId, ModelSpec, PromptSpec, RunAction, RunId, RunKind};
+
+fn batch(id: &str, context: &str) -> Vec<CanonicalMessage> {
+    let mut user = CanonicalMessage::text(format!("runtime:{id}"), Role::User, Origin::Runtime, id);
+    user.runtime_event_id = Some(id.into());
+    vec![
+        CanonicalMessage::text(
+            format!("request-context:{id}"),
+            Role::User,
+            Origin::Prompt,
+            context,
+        ),
+        user,
+    ]
+}
+
+async fn setup() -> (Store, PreparedRun) {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let conversation_id = ConversationId::new("live-context");
+    let base_checkpoint_id = store.ensure_conversation(&conversation_id).await.unwrap();
+    let prepared = PreparedRun {
+        run_id: RunId::new("active"),
+        cursor_request_id: None,
+        conversation_id,
+        kind: RunKind::Root,
+        model: ModelSpec::new("test"),
+        prompt: PromptSpec {
+            instructions: String::new(),
+            tools: Vec::new(),
+        },
+        initial_messages: Vec::new(),
+        action: RunAction::Start,
+        base_checkpoint_id,
+    };
+    store.claim_run(&prepared).await.unwrap();
+    (store, prepared)
+}
+
+#[tokio::test]
+async fn queued_context_batches_dedupe_at_commit_and_delayed_replay_cannot_revert() {
+    let (store, prepared) = setup().await;
+    let mut checkpoint = prepared.base_checkpoint_id;
+    // All candidates are compiled before any delivery is committed.
+    let first = batch("first", "A");
+    let same = batch("same", "A");
+    let changed = batch("changed", "B");
+    let reverted = batch("reverted", "A");
+    for (messages, expected) in [
+        (&first, 2),
+        (&same, 1),
+        (&changed, 2),
+        (&same, 0),
+        (&reverted, 2),
+    ] {
+        let (next, added) = append(&store, &prepared, checkpoint, messages)
+            .await
+            .unwrap();
+        assert_eq!(added.len(), expected);
+        checkpoint = next;
+    }
+    let messages = store.load_checkpoint_messages(checkpoint).await.unwrap();
+    let expected = first
+        .into_iter()
+        .chain([same[1].clone()])
+        .chain(changed)
+        .chain(reverted)
+        .collect::<Vec<_>>();
+    assert_eq!(messages, expected);
+    let matched = store
+        .match_checkpoint_prefix(
+            &prepared.conversation_id,
+            prepared.base_checkpoint_id,
+            &messages,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        matched,
+        (checkpoint, messages.len()),
+        "batched checkpoints must remain recoverable"
+    );
+}
+
+#[tokio::test]
+async fn failing_user_write_rolls_back_its_context_in_the_same_transaction() {
+    let (store, prepared) = setup().await;
+    sqlx::query("CREATE TRIGGER reject_user BEFORE INSERT ON messages WHEN NEW.message_id = 'runtime:broken' BEGIN SELECT RAISE(ABORT, 'fixture user write failed'); END")
+        .execute(store.pool()).await.unwrap();
+    let error = append(
+        &store,
+        &prepared,
+        prepared.base_checkpoint_id,
+        &batch("broken", "B"),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("fixture user write failed"));
+    assert!(store
+        .load_current_messages(&prepared.conversation_id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(store
+        .message(&prepared.conversation_id, "request-context:broken")
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store
+            .conversation(&prepared.conversation_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .current_checkpoint_id,
+        prepared.base_checkpoint_id
+    );
+}
+
+#[test]
+fn conflicting_runtime_identity_does_not_accept_a_new_context() {
+    let history = batch("same", "A");
+    let mut conflicting = batch("new", "B");
+    conflicting[1].runtime_event_id = Some("same".into());
+    assert!(additions(history, &conflicting).is_err());
+}

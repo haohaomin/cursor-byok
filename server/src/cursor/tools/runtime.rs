@@ -2,20 +2,21 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc,
     },
 };
 
 use tokio::sync::{oneshot, Mutex, Notify};
 
+use crate::cursor::protocol::message_ids::MessageIds;
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
 use super::edit::EditWrite;
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
-    next_id: Arc<AtomicU32>,
+    next_id: MessageIds,
     execs: Arc<Mutex<HashMap<u32, PendingExec>>>,
     interactions: Arc<Mutex<HashMap<u32, PendingInteraction>>>,
     completed: Arc<Mutex<HashMap<u32, String>>>,
@@ -661,11 +662,15 @@ impl CursorToolRuntime {
             .collect()
     }
 
+    pub(crate) fn with_message_ids(next_id: MessageIds) -> Self {
+        Self {
+            next_id,
+            ..Self::default()
+        }
+    }
+
     fn next_id(&self) -> Result<u32> {
-        self.next_id
-            .fetch_add(1, Ordering::Relaxed)
-            .checked_add(1)
-            .ok_or_else(|| Error::Protocol("Cursor message id space exhausted".into()))
+        self.next_id.next()
     }
 }
 

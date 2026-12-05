@@ -37,5 +37,10 @@ pub enum TransportCommand {
         event_id: String,
         result: crate::run::CommandResult,
     },
+    /// A live user input may need a new Run after the previous one finalized.
+    InputDelivered {
+        owner: u64,
+        result: crate::run::CommandResult,
+    },
     Disconnect,
 }
