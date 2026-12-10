@@ -31,7 +31,14 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
     let (mut port, _core, handle) = crate::run::channel(run_id.clone(), 4);
     assert!(
         registry
-            .activate(conversation.clone(), run_id, handle, true)
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true
+            )
             .await
     );
     let compiled = |id: &str| CompiledMessages {
@@ -68,6 +75,7 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
     let fourth = registry
         .queue_delivery(&conversation, compiled("fourth"), None)
         .await;
+    registry.forget(&conversation, &run_id).await;
     let pending = registry.take_pending(&conversation).await;
     assert_eq!(
         pending
@@ -78,6 +86,281 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
     );
     assert_eq!(fourth.await, CommandResult::RunClosing);
     assert_eq!(third.await, CommandResult::RunClosing);
+}
+
+#[tokio::test]
+async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
+    let registry = ConversationRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("handoff");
+    let run_id = RunId::new("old");
+    let (mut port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+    assert!(
+        registry
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true,
+            )
+            .await
+    );
+    let mut receipts = Vec::new();
+    for id in ["first", "second"] {
+        receipts.push(
+            registry
+                .queue_delivery(
+                    &conversation,
+                    CompiledMessages {
+                        event_id: id.into(),
+                        target_run_id: None,
+                        messages: Vec::new(),
+                        delivery: MessageDelivery::InsertMessages,
+                    },
+                    None,
+                )
+                .await,
+        );
+        let crate::run::RunCommand::InsertMessages(batch) = port.commands.try_recv().unwrap()
+        else {
+            panic!("expected input batch")
+        };
+        batch.complete(CommandResult::RunEnded);
+    }
+    assert!(
+        registry.take_pending(&conversation).await.is_empty(),
+        "active Run inputs stay with their owner until handoff"
+    );
+    let stale = registry
+        .queue_delivery(
+            &conversation,
+            CompiledMessages {
+                event_id: "stale".into(),
+                target_run_id: Some(RunId::new("replaced")),
+                messages: Vec::new(),
+                delivery: MessageDelivery::BreakMessages,
+            },
+            None,
+        )
+        .await;
+    assert_eq!(stale.await, CommandResult::StaleTarget);
+    assert!(port.commands.try_recv().is_err());
+    // The new generation can drain after the old core stops, before a caller
+    // polls either receipt. Both accepted inputs must already be transferable.
+    registry.forget(&conversation, &run_id).await;
+    let pending = registry.take_pending(&conversation).await;
+    assert_eq!(
+        pending
+            .iter()
+            .map(|batch| batch.event_id.as_str())
+            .collect::<Vec<_>>(),
+        ["first", "second"]
+    );
+    for receipt in receipts.into_iter().rev() {
+        assert_eq!(receipt.await, CommandResult::RunEnded);
+    }
+    assert!(
+        registry.take_pending(&conversation).await.is_empty(),
+        "late receipts cannot requeue consumed inputs"
+    );
+}
+
+#[tokio::test]
+async fn successful_unpolled_receipt_is_not_transferred_again() {
+    let registry = ConversationRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("success");
+    let run_id = RunId::new("finished");
+    let (mut port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+    assert!(
+        registry
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true
+            )
+            .await
+    );
+    let receipt = registry
+        .queue_delivery(
+            &conversation,
+            CompiledMessages {
+                event_id: "already-delivered".into(),
+                target_run_id: None,
+                messages: Vec::new(),
+                delivery: MessageDelivery::InsertMessages,
+            },
+            None,
+        )
+        .await;
+    let crate::run::RunCommand::InsertMessages(batch) = port.commands.try_recv().unwrap() else {
+        panic!("expected input")
+    };
+    batch.complete(CommandResult::Applied);
+    registry.forget(&conversation, &run_id).await;
+    assert!(
+        registry.take_pending(&conversation).await.is_empty(),
+        "successful input must not force pending recovery or another turn"
+    );
+    assert_eq!(receipt.await, CommandResult::Applied);
+}
+
+#[tokio::test]
+async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() {
+    let registry = ConversationRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("abandoned-preparation");
+    assert_eq!(
+        registry
+            .deliver(
+                &conversation,
+                CompiledMessages {
+                    event_id: "accepted-before-handoff".into(),
+                    target_run_id: None,
+                    messages: Vec::new(),
+                    delivery: MessageDelivery::InsertMessages,
+                },
+            )
+            .await,
+        CommandResult::RunEnded
+    );
+    let run_id = RunId::new("preparing");
+    let (port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+    let cancelled = handle.cancellation();
+    assert!(
+        registry
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true,
+            )
+            .await
+    );
+    assert!(registry.has_pending(&conversation).await);
+    // Preparation can still fail or be superseded while resolving the final
+    // checkpoint. No engine has taken responsibility for these messages yet.
+    cancelled.cancel();
+    drop(port);
+    registry.forget(&conversation, &run_id).await;
+    let next = registry.take_pending(&conversation).await;
+    assert_eq!(
+        next.iter()
+            .map(|batch| batch.event_id.as_str())
+            .collect::<Vec<_>>(),
+        ["accepted-before-handoff"],
+        "abandoning preparation cannot consume a predecessor's accepted input"
+    );
+    assert!(registry.take_pending(&conversation).await.is_empty());
+}
+
+#[tokio::test]
+async fn three_generations_wait_for_the_entire_predecessor_chain() {
+    let registry = ConversationRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("chain");
+    let a = RunId::new("a");
+    let (_port_a, _core_a, handle_a) = crate::run::channel(a.clone(), 4);
+    let a_finished = CancellationToken::new();
+    let a_cancelled = handle_a.cancellation();
+    assert!(
+        registry
+            .activate(
+                conversation.clone(),
+                a,
+                handle_a,
+                a_finished.clone(),
+                CancellationToken::new(),
+                true
+            )
+            .await
+    );
+    let b = RunId::new("b");
+    let (_port_b, _core_b, handle_b) = crate::run::channel(b.clone(), 4);
+    let b_cancelled = handle_b.cancellation();
+    let b_finished = CancellationToken::new();
+    let second = {
+        let registry = registry.clone();
+        let conversation = conversation.clone();
+        tokio::spawn(async move {
+            let active = registry
+                .activate(
+                    conversation,
+                    b,
+                    handle_b,
+                    b_finished.clone(),
+                    CancellationToken::new(),
+                    true,
+                )
+                .await;
+            b_finished.cancel();
+            active
+        })
+    };
+    a_cancelled.cancelled().await;
+    let c = RunId::new("c");
+    let (_port_c, _core_c, handle_c) = crate::run::channel(c.clone(), 4);
+    let third = {
+        let registry = registry.clone();
+        tokio::spawn(async move {
+            registry
+                .activate(
+                    conversation,
+                    c,
+                    handle_c,
+                    CancellationToken::new(),
+                    CancellationToken::new(),
+                    true,
+                )
+                .await
+        })
+    };
+    b_cancelled.cancelled().await;
+    assert!(!second.is_finished());
+    assert!(
+        !third.is_finished(),
+        "third generation cannot overtake the first writer"
+    );
+    a_finished.cancel();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), second)
+            .await
+            .unwrap()
+            .unwrap()
+    );
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), third)
+            .await
+            .unwrap()
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -117,7 +400,14 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
     let (_port, _core, run_handle) = crate::run::channel(run_id.clone(), 4);
     assert!(
         registry
-            .activate(conversation.clone(), run_id.clone(), run_handle, true)
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                run_handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true
+            )
             .await
     );
     // The final checkpoint is already built; no further worker writes remain.

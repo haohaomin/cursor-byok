@@ -3,6 +3,8 @@ use super::*;
 
 #[path = "live/delivery.rs"]
 mod delivery;
+#[path = "live/handoff.rs"]
+mod handoff;
 #[path = "live/hydration.rs"]
 mod hydration;
 

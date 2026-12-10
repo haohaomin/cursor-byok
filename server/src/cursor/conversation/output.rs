@@ -116,7 +116,17 @@ impl ConversationOutput {
     }
 
     pub async fn run(mut self) -> Result<(RunFinish, CursorRunContext)> {
-        let result = self.run_inner().await;
+        let superseded = self.superseded.clone();
+        let result = tokio::select! {
+            biased;
+            _ = superseded.cancelled() => {
+                // A replacement owns the next checkpoint. It must not wait for
+                // the old connection to acknowledge blobs or tool callbacks.
+                self.abort_execs().await;
+                Ok(RunFinish::Transport(TransportFinish::Cancelled))
+            }
+            result = self.run_inner() => result,
+        };
         // Close admission before draining so an input racing finalization cannot
         // be accepted into a receiver that will never process it.
         self.runtime_actions.close();

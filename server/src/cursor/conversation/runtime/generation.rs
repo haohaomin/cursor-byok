@@ -1,0 +1,532 @@
+//! Reserves conversation ownership, prepares one generation, and joins its Run.
+use super::*;
+use crate::{
+    cursor::{
+        checkpoint::CheckpointBuilder,
+        conversation::{
+            background, CompiledMessages, ConversationOutput, ConversationOutputDependencies,
+            MessageDelivery,
+        },
+    },
+    run::RunEngine,
+};
+
+struct FinishGeneration(CancellationToken);
+
+impl Drop for FinishGeneration {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spawn_run_request(
+    registry: ConversationRegistry,
+    handle: TransportHandle,
+    request: pb::AgentRunRequest,
+    dependencies: ConversationDependencies,
+    blob_sync: BlobSynchronizer,
+    context_sync: RequestContextSynchronizer,
+    generation: RunGeneration,
+    previous_finished: Option<CancellationToken>,
+    results: ToolResultReceiver,
+    runtime_actions: mpsc::UnboundedReceiver<compile::RuntimeAction>,
+) {
+    tokio::spawn(async move {
+        let _finished = FinishGeneration(generation.finished.clone());
+        let reserved_run_id = compile::execution_run_id(handle.request_id());
+        let reserved_conversation_id = crate::model::ConversationId::new(
+            request
+                .conversation_id
+                .clone()
+                .unwrap_or_else(|| handle.request_id().into()),
+        );
+        let (port, core, run_handle) = crate::run::channel(reserved_run_id.clone(), 256);
+        let run_cancellation = run_handle.cancellation();
+        let superseded = generation.superseded.child_token();
+        async {
+            if let Some(previous_finished) = previous_finished {
+                tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = previous_finished.cancelled() => {}
+                }
+            }
+            if generation.superseded.is_cancelled() {
+                return;
+            }
+
+            // Reject repeated completion actions before importing their potentially
+            // stale checkpoint or preparing a fresh model invocation.
+            let mut request = request;
+            let continuation = generation.prepared.lock().clone();
+            let automatic_goal = continuation.is_none()
+                && matches!(
+                    request
+                        .action
+                        .as_ref()
+                        .and_then(|action| action.action.as_ref()),
+                    Some(pb::conversation_action::Action::GoalContinuationAction(_))
+                );
+            let _goal_guard = if automatic_goal {
+                let guard = registry
+                    .claim_goal(
+                        request
+                            .conversation_id
+                            .as_deref()
+                            .unwrap_or(handle.request_id()),
+                    )
+                    .await;
+                if guard.is_none() {
+                    let _ = handle
+                        .command(TransportCommand::RunFinished {
+                            generation: generation.id,
+                            finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                        })
+                        .await;
+                    return;
+                }
+                guard
+            } else {
+                None
+            };
+            let _completion_guard = if continuation.is_none() {
+                match registry
+                    .admit_background(handle.request_id(), &mut request)
+                    .await
+                {
+                    Ok(background::Admission::New(guard)) => Some(guard),
+                    Ok(background::Admission::Ordinary) => None,
+                    result => {
+                        let finish = match result {
+                            Ok(
+                                background::Admission::Ignored | background::Admission::Duplicate,
+                            ) => {
+                                if crate::cursor::checkpoint::subagents::has_updates(&request) {
+                                    match registry
+                                        .publish_idle_checkpoint(
+                                            &handle,
+                                            request
+                                                .conversation_id
+                                                .as_deref()
+                                                .unwrap_or(handle.request_id()),
+                                        )
+                                        .await
+                                    {
+                                        Ok(()) => TransportFinish::Acknowledged,
+                                        Err(error) => TransportFinish::Failed(error),
+                                    }
+                                } else {
+                                    TransportFinish::Acknowledged
+                                }
+                            }
+                            Err(error) => TransportFinish::Failed(error),
+                            _ => unreachable!(),
+                        };
+                        let _ = handle
+                            .command(TransportCommand::RunFinished {
+                                generation: generation.id,
+                                finish: RunFinish::Transport(finish),
+                            })
+                            .await;
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+            let background_request = _completion_guard.is_some();
+            if continuation.is_none() {
+                match crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await
+                {
+                    Ok(None) => {}
+                    result => {
+                        let finish = match result {
+                            Ok(Some(state)) => {
+                                let _ = handle.emit(&pb::AgentServerMessage {
+                                message: Some(
+                                    pb::agent_server_message::Message::ConversationCheckpointUpdate(
+                                        state,
+                                    ),
+                                ),
+                                ..Default::default()
+                            });
+                                TransportFinish::Acknowledged
+                            }
+                            Err(error) => TransportFinish::Failed(error),
+                            Ok(None) => unreachable!(),
+                        };
+                        let _ = handle
+                            .command(TransportCommand::RunFinished {
+                                generation: generation.id,
+                                finish: RunFinish::Transport(finish),
+                            })
+                            .await;
+                        return;
+                    }
+                }
+            }
+            if !background_request {
+                *generation.run.lock() = Some(run_handle.clone());
+                if !registry
+                    .activate(
+                        reserved_conversation_id.clone(),
+                        reserved_run_id.clone(),
+                        run_handle.clone(),
+                        generation.finished.clone(),
+                        superseded.clone(),
+                        !automatic_goal && continuation.is_none(),
+                    )
+                    .await
+                {
+                    let _ = handle
+                        .command(TransportCommand::RunFinished {
+                            generation: generation.id,
+                            finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                        })
+                        .await;
+                    return;
+                }
+            }
+            let mut checkpoint = CheckpointBuilder::new(
+                dependencies.store.clone(),
+                blob_sync.clone(),
+                handle.parent().and_then(|parent| parent.tool_call_id),
+                request.conversation_state.clone(),
+            );
+            let prepared = if let Some((mut prepared, mut context)) = continuation {
+                // An internal continuation has no new client mode/permission
+                // snapshot. Keep native approval instead of reusing an old allow
+                // configuration. Client Resume/background requests are compiled
+                // separately from their current RequestContext.
+                context.exec.auto_review = None;
+                prepared.run_id = reserved_run_id.clone();
+                prepared.initial_messages = generation.tasks.take_ready();
+                prepared.action = crate::model::RunAction::Resume {
+                    pending_tool_round: None,
+                };
+                context.turn_user = None;
+                context.background_completion = false;
+                context.compacting = false;
+                dependencies
+                    .store
+                    .ensure_conversation(&prepared.conversation_id)
+                    .await
+                    .map(|checkpoint| {
+                        prepared.base_checkpoint_id = checkpoint;
+                        (prepared, context)
+                    })
+            } else {
+                tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                    prepared = compile::prepare(
+                        handle.request_id(),
+                        &request,
+                        compile::PrepareDependencies {
+                            supports_image_generation: generation.tools.supports_image_generation(),
+                            compiler: &dependencies.compiler,
+                            store: &dependencies.store,
+                            checkpoint: &checkpoint,
+                            blob_sync: &blob_sync,
+                            context_sync: &context_sync,
+                            local_rules_dir: dependencies.local_rules_dir.as_deref(),
+                        },
+                    ) => prepared,
+                }
+            };
+            // Recover before spawning the checkpoint worker so omitted client state
+            // cannot erase compacted todos or the project's sent-message turns.
+            let prepared = match prepared {
+                Ok(prepared) if request.conversation_state.is_none() => checkpoint
+                    .restore_local_presentation(prepared.0.base_checkpoint_id)
+                    .await
+                    .map(|()| prepared),
+                result => result,
+            };
+            let (mut prepared, context) = match prepared {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    if generation.superseded.is_cancelled() {
+                        return;
+                    }
+                    tracing::error!(
+                        request_id = handle.request_id(),
+                        %error,
+                        "failed to prepare Cursor Run"
+                    );
+                    let _ = handle
+                        .command(TransportCommand::RunFinished {
+                            generation: generation.id,
+                            finish: RunFinish::Transport(
+                                if matches!(error, crate::Error::Cancelled) {
+                                    TransportFinish::Cancelled
+                                } else {
+                                    TransportFinish::Failed(error)
+                                },
+                            ),
+                        })
+                        .await;
+                    return;
+                }
+            };
+            prepared.run_id = reserved_run_id.clone();
+            if context.background_completion {
+                if prepared.initial_messages.is_empty() {
+                    if !generation.superseded.is_cancelled() {
+                        let _ = handle
+                            .command(TransportCommand::RunFinished {
+                                generation: generation.id,
+                                finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                            })
+                            .await;
+                    }
+                    return;
+                }
+                let event_id = prepared
+                    .initial_messages
+                    .first()
+                    .and_then(|message| message.runtime_event_id.clone())
+                    .unwrap_or_else(|| format!("background:{}", prepared.run_id));
+                match registry
+                    .deliver(
+                        &prepared.conversation_id,
+                        CompiledMessages {
+                            event_id,
+                            target_run_id: None,
+                            messages: prepared.initial_messages.clone(),
+                            delivery: MessageDelivery::InsertMessages,
+                        },
+                    )
+                    .await
+                {
+                    CommandResult::Applied | CommandResult::Duplicate => {
+                        if !generation.superseded.is_cancelled() {
+                            let _ = handle
+                                .command(TransportCommand::RunFinished {
+                                    generation: generation.id,
+                                    finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                                })
+                                .await;
+                        }
+                        return;
+                    }
+                    CommandResult::RunClosing => {
+                        prepared.initial_messages.clear();
+                        tokio::select! {
+                            biased;
+                            _ = generation.superseded.cancelled() => return,
+                            _ = registry.wait_until_idle(&prepared.conversation_id) => {}
+                        }
+                    }
+                    CommandResult::RunEnded => {
+                        prepared.initial_messages.clear();
+                    }
+                    CommandResult::StaleTarget => {
+                        if !generation.superseded.is_cancelled() {
+                            let _ = handle
+                                .command(TransportCommand::RunFinished {
+                                    generation: generation.id,
+                                    finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                                })
+                                .await;
+                        }
+                        return;
+                    }
+                }
+                *generation.run.lock() = Some(run_handle.clone());
+                if !registry
+                    .activate(
+                        reserved_conversation_id.clone(),
+                        reserved_run_id.clone(),
+                        run_handle.clone(),
+                        generation.finished.clone(),
+                        superseded.clone(),
+                        false,
+                    )
+                    .await
+                {
+                    let _ = handle
+                        .command(TransportCommand::RunFinished {
+                            generation: generation.id,
+                            finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                        })
+                        .await;
+                    return;
+                }
+            }
+            if registry.has_pending(&prepared.conversation_id).await {
+                let (base, state) = match background::pending_base_checkpoint(
+                    &dependencies.store,
+                    &prepared.conversation_id,
+                    prepared.base_checkpoint_id,
+                    request.conversation_state.as_ref(),
+                )
+                .await
+                {
+                    Ok(base) => base,
+                    Err(error) => {
+                        let _ = handle
+                            .command(TransportCommand::RunFinished {
+                                generation: generation.id,
+                                finish: RunFinish::Transport(TransportFinish::Failed(error)),
+                            })
+                            .await;
+                        return;
+                    }
+                };
+                prepared.base_checkpoint_id = base;
+                if let Some(state) = state {
+                    checkpoint = CheckpointBuilder::new(
+                        dependencies.store.clone(),
+                        blob_sync.clone(),
+                        handle.parent().and_then(|parent| parent.tool_call_id),
+                        Some(state),
+                    );
+                }
+            }
+            match dependencies
+                .store
+                .load_checkpoint_messages(prepared.base_checkpoint_id)
+                .await
+            {
+                Ok(messages) => checkpoint.seed_goals(&messages),
+                Err(error) => {
+                    let _ = handle
+                        .command(TransportCommand::RunFinished {
+                            generation: generation.id,
+                            finish: RunFinish::Transport(TransportFinish::Failed(error)),
+                        })
+                        .await;
+                    return;
+                }
+            }
+            checkpoint.set_project_root(context.exec.project_root);
+            checkpoint.set_system_prompt(prepared.model.system_prompt.clone());
+            checkpoint.configure(
+                prepared.model.model_id.clone(),
+                prepared.model.context_window_tokens,
+                context.checkpoint_prompt.instructions.clone(),
+                context.checkpoint_prompt.tools.clone(),
+                context.dynamic_tools.keys().cloned().collect(),
+                context.turn_user.clone(),
+            );
+            if generation.superseded.is_cancelled() {
+                return;
+            }
+
+            let run_id = prepared.run_id.clone();
+            let conversation_id = prepared.conversation_id.clone();
+            if run_cancellation.is_cancelled() {
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish: RunFinish::Transport(TransportFinish::Cancelled),
+                    })
+                    .await;
+                return;
+            }
+            // Preparation can still fail or be replaced above. Consume the
+            // inherited input only when the engine is ready to own it. There
+            // must be no fallible preparation or cancellation return between
+            // this drain and spawning the core: even a cancelled core commits
+            // initial messages before it acknowledges cancellation.
+            let pending = registry.take_pending(&conversation_id).await;
+            let mut messages = pending
+                .into_iter()
+                .flat_map(|pending| pending.messages)
+                .collect::<Vec<_>>();
+            messages.extend(prepared.initial_messages);
+            prepared.initial_messages = messages;
+            let cancellation = run_handle.cancellation();
+            *generation.prepared.lock() = Some((prepared.clone(), context.clone()));
+            let engine = RunEngine::new(
+                dependencies.store.clone(),
+                dependencies.provider.clone(),
+                dependencies.compiler.compaction_prompt_path(),
+            )
+            .with_compaction_prompt_override(context.compaction_prompt_override.clone());
+            let core_run =
+                tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
+            let output = ConversationOutput::new(
+                handle.clone(),
+                dependencies.store.clone(),
+                context,
+                core,
+                run_handle,
+                registry.clone(),
+                ConversationOutputDependencies {
+                    superseded,
+                    tools: generation.tools.clone(),
+                    results,
+                    runtime_actions,
+                    compiler: dependencies.compiler.clone(),
+                    blob_sync,
+                    context_sync,
+                    checkpoint,
+                    tool_runtime: generation.tool_runtime.clone(),
+                    tasks: generation.tasks.clone(),
+                    inputs: generation.inputs.clone(),
+                },
+            );
+            let mut finish = match output.run().await {
+                Ok((finish, context)) => {
+                    // Internal continuations inherit the latest native execution
+                    // restrictions, not the snapshot from the original Run start.
+                    if let Some((_, saved_context)) = generation.prepared.lock().as_mut() {
+                        *saved_context = context;
+                    }
+                    finish
+                }
+                Err(error) => {
+                    if generation.superseded.is_cancelled() {
+                        RunFinish::Transport(TransportFinish::Cancelled)
+                    } else {
+                        tracing::error!(
+                            request_id = handle.request_id(),
+                            %error,
+                            "Cursor session failed"
+                        );
+                        RunFinish::Transport(TransportFinish::Failed(error))
+                    }
+                }
+            };
+            let _ = core_run.await;
+            if let Err(error) = registry
+                .release(&conversation_id, &run_id, &handle, &mut finish)
+                .await
+            {
+                finish = RunFinish::Transport(TransportFinish::Failed(error));
+            }
+            if generation
+                .run
+                .lock()
+                .as_ref()
+                .is_some_and(|run| run.run_id() == &run_id)
+            {
+                *generation.run.lock() = None;
+            }
+            if !generation.superseded.is_cancelled() {
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish,
+                    })
+                    .await;
+            }
+        }
+        .await;
+        registry
+            .forget(&reserved_conversation_id, &reserved_run_id)
+            .await;
+        if generation
+            .run
+            .lock()
+            .as_ref()
+            .is_some_and(|run| run.run_id() == &reserved_run_id)
+        {
+            *generation.run.lock() = None;
+        }
+    });
+}

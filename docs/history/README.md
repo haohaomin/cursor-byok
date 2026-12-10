@@ -2,6 +2,7 @@
 
 这里保存当时的版本、输入、测试、失败与验收边界。它们不表示当前仍待执行，也不表示所有问题已经解决。当前状态以 [工作状态](../work-status.md)、[Issue 清单](../issues.md)和 [PR 清单](../pull-requests.md)为准。
 
+- [2026-12-06 · Issue #244：跨连接接管、待处理输入与准备期取消](issues/2026-12-06-issue244-transport-handoff.md)
 - [2026-12-06 · v1.2.65：实时上下文与 Run 交付修复](releases.md#v1265)
 - [2026-12-05 · Issue #244：运行中上下文、原子交付与 Run 切换](issues/2026-12-05-issue244-live-context.md)
 - [2026-12-05 · v1.2.64：会话 Hook 与手动摘要上下文保留](releases.md#v1264)

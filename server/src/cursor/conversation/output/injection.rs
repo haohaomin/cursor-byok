@@ -260,7 +260,7 @@ impl ConversationOutput {
                 &conversation_id,
                 CompiledMessages {
                     event_id,
-                    target_run_id: None,
+                    target_run_id: Some(self.run.run_id().clone()),
                     messages,
                     delivery: MessageDelivery::BreakMessages,
                 },
