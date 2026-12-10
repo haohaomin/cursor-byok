@@ -6,7 +6,7 @@
   "repository": "haohaomin/cursor-byok",
   "base_commit": "08b5030cd5e06bfac0b1c625b7e714654239de48",
   "branch": "codex/cross-transport-inputs",
-  "status": "implemented; local validation passed; PR #130 open; GitHub Actions has not created runs",
+  "status": "implemented; local validation passed; PR #130 merged to fork main; main CI and release intentionally skipped",
   "baseline": {
     "same_handoff_fixture": true,
     "fixture_sha256": "9c31d27ae2c389e9fb392b8a10d139316fa7ca122e3db26c634e9fcdda492ee8",
@@ -109,8 +109,8 @@
   "delivery": {
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/130",
     "implementation_commit": "a3a229dc4242eb8000771eda027d26fbe403cf2f",
-    "ci": "No workflow runs or check runs returned after push, PR creation and reopen; workflow and repository Actions enabled. Cause undetermined.",
-    "merged": "pending or completed without CI, depending on final PR state",
+    "ci": "PR CI run 48524082160 passed on Linux, macOS, Windows and Frontend; Docker run 48524082238 passed. A duplicate older CI run had one superseded Windows failure; no main-branch run was triggered.",
+    "merged": "b13b58f0b03d3d2b0121b52f0420db22df307ebe",
     "published": false
   }
 }

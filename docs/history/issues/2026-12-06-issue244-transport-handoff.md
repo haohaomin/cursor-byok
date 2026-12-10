@@ -56,4 +56,4 @@ Queued 仍表示内存中已接受；只有 SQLite 提交后才具备持久化�
 
 ## 交付状态（2026-12-10）
 
-修复提交 `a3a229dc` 已推送并建立 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)，随后按低频交付策略处理。源码哈希与最终测试一致。GitHub 在分支推送、PR 创建及重新打开后仍未返回本次提交的 CI/check run；仓库 Actions 与工作流均启用，原因未明。不重复触发云端检查或自动发包；本地验证证据作为合入依据，发布另行处理。当前 Latest 仍为 v1.2.65；真实 Cursor 验收边界不变。
+修复提交 `a3a229dc` 已推送并经 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 合入 fork main，合并提交为 `b13b58f`。源码哈希与最终测试一致；PR 最新 Linux/macOS/Windows/Frontend/Docker 检查通过。按低频交付策略未触发主线 CI 或自动发包，当前 Latest 仍为 v1.2.65；真实 Cursor 验收边界不变。
