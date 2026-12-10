@@ -11,12 +11,22 @@ pub struct PendingMessages {
 }
 
 impl PendingMessages {
+    pub fn is_empty(&self) -> bool {
+        self.queued.is_empty()
+    }
+
     pub fn push(&mut self, messages: CompiledMessages) -> bool {
         if !self.event_ids.insert(messages.event_id.clone()) {
             return false;
         }
         self.queued.push_back(messages);
         true
+    }
+
+    pub fn remove(&mut self, event_id: &str) {
+        if self.event_ids.remove(event_id) {
+            self.queued.retain(|batch| batch.event_id != event_id);
+        }
     }
 
     pub fn drain(&mut self) -> impl Iterator<Item = CompiledMessages> + '_ {

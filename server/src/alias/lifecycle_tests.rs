@@ -445,7 +445,7 @@ async fn ordinary_tool_round_does_not_switch_after_output() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cross_transport_old_run_cannot_clear_new_run_output_binding() {
+async fn cross_transport_replacement_serializes_output_binding() {
     let f = Fixture::new(true).await;
     let gate = &f.gate;
     let mut old = f.client("old-transport").await;
@@ -455,11 +455,20 @@ async fn cross_transport_old_run_cannot_clear_new_run_output_binding() {
     let mut new = f.client("new-transport").await;
     new.begin("new-transport", "shared-conversation", &f.alias_id)
         .await;
-    let exec = new.read_exec().await;
-    assert!(new.text.contains("PRIMARY_STARTED"));
     tokio::time::timeout(Duration::from_secs(3), gate.cancelled())
         .await
         .unwrap();
+    assert!(
+        f.fake.calls.lock().unwrap().is_empty(),
+        "replacement must wait for the old Run's final writes and output cleanup"
+    );
+    let active: Option<String> = sqlx::query_scalar(
+        "SELECT active_run_id FROM conversations WHERE conversation_id='shared-conversation'",
+    )
+    .fetch_one(f.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(active.as_deref(), Some(old_run.as_str()));
     gate.release();
     let cancelled = old.terminal().await;
     assert_eq!(cancelled["error"]["code"], "canceled");
@@ -469,6 +478,8 @@ async fn cross_transport_old_run_cannot_clear_new_run_output_binding() {
         .await
         .unwrap();
     assert_eq!(old_status, "cancelled");
+    let exec = new.read_exec().await;
+    assert!(new.text.contains("PRIMARY_STARTED"));
     let result = new.finish_read(exec).await;
     assert_no_switch(&f, &new, result).await;
 }

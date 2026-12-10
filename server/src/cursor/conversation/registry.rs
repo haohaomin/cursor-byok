@@ -2,7 +2,8 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::{mpsc, oneshot, Mutex, Notify};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
     cursor::{prompting::PromptCompiler, transport::TransportHandle},
@@ -47,6 +48,10 @@ struct RegistryInner {
 struct ActiveRun {
     run_id: RunId,
     handle: RunHandle,
+    finished: CancellationToken,
+    superseded: CancellationToken,
+    pending: Arc<parking_lot::Mutex<PendingMessages>>,
+    deliveries: TaskTracker,
 }
 
 impl ConversationRegistry {
@@ -159,6 +164,8 @@ impl ConversationRegistry {
         conversation_id: ConversationId,
         run_id: RunId,
         handle: RunHandle,
+        finished: CancellationToken,
+        superseded: CancellationToken,
         replace_existing: bool,
     ) -> bool {
         let mut current = self.inner.current.lock().await;
@@ -166,17 +173,54 @@ impl ConversationRegistry {
             return false;
         }
         let previous = current.insert(
-            conversation_id,
+            conversation_id.clone(),
             ActiveRun {
                 run_id: run_id.clone(),
                 handle,
+                finished,
+                superseded,
+                pending: Arc::default(),
+                deliveries: TaskTracker::new(),
             },
         );
         drop(current);
         if let Some(previous) = previous.filter(|previous| previous.run_id != run_id) {
             previous.handle.cancel();
+            previous.superseded.cancel();
+            // A replacement must compile from the final durable head. Keep
+            // ownership reserved while the predecessor flushes accepted input.
+            // Even a superseded preparation waits for its predecessor, so a
+            // third connection cannot overtake that unfinished write.
+            previous.finished.cancelled().await;
+            self.retain_pending(&conversation_id, &previous).await;
         }
         true
+    }
+
+    pub(crate) async fn forget(&self, conversation_id: &ConversationId, run_id: &RunId) {
+        let mut current = self.inner.current.lock().await;
+        if current
+            .get(conversation_id)
+            .is_some_and(|run| &run.run_id == run_id)
+        {
+            let active = current.remove(conversation_id).expect("matched active Run");
+            self.retain_pending(conversation_id, &active).await;
+            self.inner.changed.notify_waiters();
+        }
+    }
+
+    async fn retain_pending(&self, conversation_id: &ConversationId, active: &ActiveRun) {
+        // The core has stopped; all receipts can now settle independently of
+        // their callers. Only unsuccessful batches cross the ownership boundary.
+        active.deliveries.close();
+        active.deliveries.wait().await;
+        let mut pending = self.inner.pending.lock().await;
+        for batch in active.pending.lock().drain() {
+            pending
+                .entry(conversation_id.clone())
+                .or_default()
+                .push(batch);
+        }
     }
 
     pub async fn deliver(
@@ -207,14 +251,9 @@ impl ConversationRegistry {
         compiled: CompiledMessages,
         detached_results: Option<(crate::model::ToolRoundId, Vec<crate::model::ToolResult>)>,
     ) -> impl std::future::Future<Output = CommandResult> + Send + 'static {
-        let active = self
-            .inner
-            .current
-            .lock()
-            .await
-            .get(conversation_id)
-            .cloned();
-        let queued = match active {
+        let current = self.inner.current.lock().await;
+        let active = current.get(conversation_id).cloned();
+        let queued = match active.as_ref() {
             _ if compiled.delivery == MessageDelivery::Ignore => Err(CommandResult::Applied),
             None => Err(CommandResult::RunEnded),
             Some(active)
@@ -232,37 +271,47 @@ impl ConversationRegistry {
                 detached_results,
             ),
         };
+        // Keep unconfirmed input with its owning generation before returning
+        // the receipt. Handoff transfers that generation's remaining batches;
+        // it never consumes input already queued to the replacement itself.
+        let pending = active.as_ref().map(|active| active.pending.clone());
         if matches!(
             queued,
-            Err(CommandResult::RunClosing | CommandResult::RunEnded)
+            Ok(_) | Err(CommandResult::RunClosing | CommandResult::RunEnded)
         ) {
-            self.inner
-                .pending
-                .lock()
-                .await
-                .entry(conversation_id.clone())
-                .or_default()
-                .push(compiled.clone());
-        }
-        let registry = self.clone();
-        let conversation_id = conversation_id.clone();
-        async move {
-            let receipt = match queued {
-                Ok(receipt) => receipt,
-                Err(result) => return result,
-            };
-            let result = receipt.await;
-            if matches!(result, CommandResult::RunClosing | CommandResult::RunEnded) {
-                registry
-                    .inner
+            if let Some(pending) = &pending {
+                pending.lock().push(compiled.clone());
+            } else {
+                self.inner
                     .pending
                     .lock()
                     .await
-                    .entry(conversation_id)
+                    .entry(conversation_id.clone())
                     .or_default()
-                    .push(compiled);
+                    .push(compiled.clone());
             }
-            result
+        }
+        let delivered = match queued {
+            Ok(receipt) => {
+                let active = active.expect("only an active Run accepts a queued batch");
+                let (sender, delivered) = oneshot::channel();
+                active.deliveries.spawn(async move {
+                    let result = receipt.await;
+                    if matches!(result, CommandResult::Applied | CommandResult::Duplicate) {
+                        active.pending.lock().remove(&compiled.event_id);
+                    }
+                    let _ = sender.send(result);
+                });
+                Ok(delivered)
+            }
+            Err(result) => Err(result),
+        };
+        drop(current);
+        async move {
+            match delivered {
+                Ok(receipt) => receipt.await.unwrap_or(CommandResult::RunEnded),
+                Err(result) => result,
+            }
         }
     }
 
@@ -313,7 +362,8 @@ impl ConversationRegistry {
                 Ok(())
             }
             .await;
-            current.remove(conversation_id);
+            let active = current.remove(conversation_id).expect("matched active Run");
+            self.retain_pending(conversation_id, &active).await;
             self.inner.changed.notify_waiters();
             return refreshed;
         }
@@ -336,6 +386,15 @@ impl ConversationRegistry {
             }
             changed.await;
         }
+    }
+
+    pub(crate) async fn has_pending(&self, conversation_id: &ConversationId) -> bool {
+        self.inner
+            .pending
+            .lock()
+            .await
+            .get(conversation_id)
+            .is_some_and(|pending| !pending.is_empty())
     }
 
     pub(crate) async fn take_pending(

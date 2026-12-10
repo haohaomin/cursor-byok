@@ -1,0 +1,109 @@
+{
+  "issue": 244,
+  "scope": "Independent transport ownership and accepted input handoff",
+  "date": "2026-12-06",
+  "validation_date": "2026-12-10",
+  "repository": "haohaomin/cursor-byok",
+  "base_commit": "08b5030cd5e06bfac0b1c625b7e714654239de48",
+  "branch": "codex/cross-transport-inputs",
+  "status": "implemented; local automated validation passed; PR/CI pending",
+  "baseline": {
+    "same_handoff_fixture": true,
+    "fixture_sha256": "9c31d27ae2c389e9fb392b8a10d139316fa7ca122e3db26c634e9fcdda492ee8",
+    "results": {
+      "suites": 1,
+      "passed": 2,
+      "failed": 2,
+      "ignored": 0
+    },
+    "failed": [
+      "a_new_transport_retains_an_input_already_queued_by_the_old_transport",
+      "replacement_cancels_initial_context_preparation"
+    ],
+    "passing_controls": [
+      "delayed_context_from_replaced_transport_does_not_interrupt_the_new_run",
+      "failed_preparation_releases_conversation_ownership"
+    ],
+    "queued_input_observation": {
+      "model_calls": 2,
+      "queued": 1,
+      "delivered": 1,
+      "persisted_current_input_events": 0
+    }
+  },
+  "additional_regressions": {
+    "unpolled_failed_receipts": {
+      "initial_result": "failed: no transferable batches; expected first, second",
+      "log": "red-late-receipts.log"
+    },
+    "unpolled_successful_receipt": {
+      "initial_result": "failed in initial candidate: successful batch transferred again",
+      "log": "red-successful-receipt.log"
+    },
+    "registry_final": {
+      "suites": 1,
+      "passed": 8,
+      "failed": 0,
+      "ignored": 0
+    },
+    "abandoned_preparation": {
+      "initial_result": "failed: inherited input consumed before preparation completed",
+      "log": "red-abandoned-preparation.log"
+    },
+    "three_generations": "new owner waits for the entire predecessor chain",
+    "existing_alias_test": "updated to assert serialized cross-transport cleanup and preserved output binding"
+  },
+  "validation": {
+    "workspace": {
+      "suites": 64,
+      "passed": 1089,
+      "failed": 0,
+      "ignored": 51
+    },
+    "clippy": "workspace/all-targets -D warnings passed",
+    "fmt": "passed",
+    "diff_check": "passed",
+    "new_tests": 8,
+    "source_sha256": {
+      "Cargo.lock": "5f166557aa8d7c23f99de753bd8686726ba31ea3708f3043d9ddc76ab9b60381",
+      "server/Cargo.toml": "2bfde2b8c89414b4e8d94ab10e145310dd47d84721b960ea0c4e2f485ad85b06",
+      "server/src/alias/lifecycle_tests.rs": "b06be2448abef342dd64e006bcbb5e7befa1d83f0cf66459bdf4bc52440fc3e9",
+      "server/src/cursor/checkpoint/worker.rs": "5d5bf3dc69cac4858a767b26fbb1bc5e14a0f126573ad7e70708262e1b003b97",
+      "server/src/cursor/conversation/output.rs": "5023ba7e62d512d5e9cd21f7a7d7502426f70da893d63d90b167ddb35747b40a",
+      "server/src/cursor/conversation/output/injection.rs": "abac32476a1dfb72671e37170c0778b7bbdca20d1d032c0fd5ee9431806a326a",
+      "server/src/cursor/conversation/pending.rs": "5f9f20788ca6fbbbf67fdb9c0fee00d7bf4c1857acb25dcc7a2f4c6b374f4414",
+      "server/src/cursor/conversation/registry.rs": "3dc08c49d3138c1323a9c9b4bb1d2005780100e986e557eb2ea7790f69ae6546",
+      "server/src/cursor/conversation/registry_tests.rs": "c14792841783c0acb083db67fe4b319b4429ac231dc9ee17bbf950217adcc597",
+      "server/src/cursor/conversation/runtime.rs": "a43e8708dd55f103aa5589e39d762655d1d9f6fb08d3f0c6e5ffad895e7473eb",
+      "server/src/cursor/conversation/runtime/generation.rs": "04db064ef2a277647607f405c6e04a8bf20693cefc9ccb0ab6b238136c1acdcd",
+      "server/tests/user_hook_context/live.rs": "ae62d94e7baa5847a6d3bc76f5482f8a90a8afd7cd88c458f8c15c2bcb3b0503",
+      "server/tests/user_hook_context/live/handoff.rs": "9c31d27ae2c389e9fb392b8a10d139316fa7ca122e3db26c634e9fcdda492ee8"
+    }
+  },
+  "fixture_corrections": [
+    "Early RunNotFound on an old closed transport is a valid result, not production failure.",
+    "Prompt KV acknowledgements did not distinguish the baseline. Final probe deliberately defers old acknowledgements.",
+    "Preparation failure uses an explicit RequestContextError; a live fallback context response does not preserve the initially assumed blob-length failure."
+  ],
+  "evidence_directory": ".task/issue244-cross-transport-20261206",
+  "private_logs": [
+    "final-baseline-handoff.log",
+    "red-late-receipts.log",
+    "red-successful-receipt.log",
+    "red-abandoned-preparation.log",
+    "final-registry.log",
+    "final-workspace.log",
+    "final-clippy.log"
+  ],
+  "limits": {
+    "synthetic_protocol": true,
+    "real_transport_actors": true,
+    "real_sqlite": true,
+    "local_scripted_provider": true,
+    "real_cursor_ui": false,
+    "external_llm": false,
+    "remote_workspace": false,
+    "issue155_20min_test": false,
+    "issue244_complete": false
+  }
+}
