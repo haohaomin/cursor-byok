@@ -53,3 +53,7 @@ Queued 仍表示内存中已接受；只有 SQLite 提交后才具备持久化�
 ## 验证状态
 
 本地最终工作区 64 个 suite、1089 项通过、0 失败、51 忽略；八项新增回归覆盖初始准备、接管、迟到上下文、失败/成功回执及连续三次接管。Clippy（workspace/all-targets，`-D warnings`）、格式和差异空白检查通过。见[结构化证据](2026-12-06-issue244-transport-handoff-evidence.json)。测试使用合成协议、真实传输循环、真实 SQLite 和本地 Provider；没有调用外部模型或操作正式 Cursor。真实 Cursor UI、远程工作区、跨代理协调器及实际 Agent Store 挂载/冲突仍待验收。#155 的 20 分钟任务未测试。
+
+## 交付状态（2026-12-10）
+
+修复提交 `a3a229dc` 已推送并建立 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)。源码哈希与最终测试一致。GitHub 在分支推送、PR 创建及重新打开后仍未返回本次提交的 CI/check run；仓库 Actions 与工作流均启用，原因未明。保留 PR 草稿，等待云端检查完成后再合入并由现有自动发布流程交付。当前 Latest 仍为 v1.2.65；真实 Cursor 验收边界不变。
