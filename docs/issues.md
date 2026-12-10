@@ -1,6 +1,6 @@
 # Issue 清单
 
-2026-12-06：跨连接接管时已接受输入丢失、旧请求准备完成后反向取消新连接的两个失败场景已补修；八项新增回归、1089 项本地工作区、Clippy 和格式检查通过。已提交 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)，GitHub 尚未创建 CI 运行；尚未合入或发布，本轮真实 Cursor UI/外部模型未验收，#244 保持部分完成。[跨连接交接记录](history/issues/2026-12-06-issue244-transport-handoff.md)。
+2026-12-06：跨连接接管时已接受输入丢失、旧请求准备完成后反向取消新连接的两个失败场景已补修；八项新增回归、1089 项本地工作区、Clippy 和格式检查通过。已建立 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)，GitHub 未创建本次 CI 运行；本地验证完成，尚未发布，本轮真实 Cursor UI/外部模型未验收，#244 保持部分完成。[跨连接交接记录](history/issues/2026-12-06-issue244-transport-handoff.md)。
 
 更新：2026-12-05；当前发布版本和资产核验见 [维护状态](maintenance-status.md)，逐项交付与验收边界见 [工作状态](work-status.md)，历史版本见 [发布记录](history/releases.md)。上游元数据以 [2026-10-27 快照](history/issues/2026-10-27.snapshot.json) 为准，当时开放 104 项；保留首次收集的 100 项和后续 6 项，关闭或无法访问不等于本地已解决。
 

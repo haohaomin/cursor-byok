@@ -1,6 +1,6 @@
 # 维护状态与上游问题处理
 
-2026-12-06 本地续修：跨连接接管时已接受输入丢失、旧请求准备完成后反向取消新连接的两个失败场景已补修；八项新增回归、1089 项本地工作区、Clippy 和格式检查通过。已提交 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)，GitHub 尚未创建 CI 运行；尚未合入或发布，本轮真实 Cursor UI/外部模型未验收，#244 保持部分完成。[实现与验证](history/issues/2026-12-06-issue244-transport-handoff.md)。
+2026-12-06 本地续修：跨连接接管时已接受输入丢失、旧请求准备完成后反向取消新连接的两个失败场景已补修；八项新增回归、1089 项本地工作区、Clippy 和格式检查通过。已建立 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130)，GitHub 未创建本次 CI 运行；本地验证完成，尚未发布，本轮真实 Cursor UI/外部模型未验收，#244 保持部分完成。[实现与验证](history/issues/2026-12-06-issue244-transport-handoff.md)。
 
 v1.2.65：运行中普通消息和 InjectContextAction 的完整上下文、原子交付及 Run 结束/替换已补修，包含迟到注入拒绝、重放确认和替代 Run 交付；19 项新增回归、本地 1081 项工作区与最终跨平台 CI/Docker 通过。PR #128 已合入并随 v1.2.65 发布，20 项资产、7 份签名和三个更新清单已核验。真实 Cursor UI、外部模型及跨传输交接仍待验，#244 保持部分完成。[实现与交付](history/issues/2026-12-05-issue244-live-context.md)。
 

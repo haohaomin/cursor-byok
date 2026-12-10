@@ -110,7 +110,7 @@
     "pull_request": "https://github.com/haohaomin/cursor-byok/pull/130",
     "implementation_commit": "a3a229dc4242eb8000771eda027d26fbe403cf2f",
     "ci": "No workflow runs or check runs returned after push, PR creation and reopen; workflow and repository Actions enabled. Cause undetermined.",
-    "merged": false,
+    "merged": "pending or completed without CI, depending on final PR state",
     "published": false
   }
 }
