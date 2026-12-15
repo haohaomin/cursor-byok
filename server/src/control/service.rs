@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    local_app::CursorHarness,
+    local_app::{
+        lookup_cursor_history, CursorHarness, CursorHistoryCache, CursorHistoryLookup,
+        CursorHistoryTarget,
+    },
     model::{
         ContentPart, CursorRunTraceArtifact, CursorRunTraceSummary, LlmCallRequest,
         LlmCallResponseChunk, LlmCallSummary, ModelConfig, ModelConfigInput, ModelInvocation,
@@ -44,6 +47,8 @@ pub struct ControlService {
     clients: crate::network::NetworkClients,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
     plugin_install_authorizer: PluginInstallAuthorizer,
+    cursor_state_db: Option<PathBuf>,
+    cursor_history_cache: Arc<Mutex<CursorHistoryCache>>,
 }
 
 /// One short-lived capability is issued by the native folder picker and is
@@ -211,7 +216,21 @@ impl ControlService {
             clients,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
             plugin_install_authorizer: PluginInstallAuthorizer::default(),
+            cursor_state_db: None,
+            cursor_history_cache: Arc::new(Mutex::new(CursorHistoryCache::default())),
         })
+    }
+
+    pub fn with_cursor_state_db(mut self, path: PathBuf) -> Self {
+        self.cursor_state_db = Some(path);
+        self
+    }
+
+    fn cursor_state_db_path(&self) -> Result<PathBuf> {
+        match &self.cursor_state_db {
+            Some(path) => Ok(path.clone()),
+            None => crate::local_app::cursor_state_db_path(),
+        }
     }
 
     pub fn cursor_harness(&self) -> &CursorHarness {
@@ -747,6 +766,63 @@ impl ControlService {
             response_chunks: Vec::new(),
             cursor_trace: Some(self.cursor_trace_detail_from(trace).await?),
         })
+    }
+
+    pub(crate) async fn cursor_history(&self, call_id: &str) -> Result<CursorHistoryLookup> {
+        let call = self
+            .store
+            .llm_call(call_id)
+            .await?
+            .ok_or_else(|| Error::RunNotFound(format!("call {call_id}")))?;
+        let (has_request, has_response) = self.store.llm_call_detail_presence(call_id).await?;
+        let request_missing = !has_request;
+        let response_missing = !has_response;
+        if !request_missing && !response_missing {
+            return Ok(CursorHistoryLookup::byok_available());
+        }
+
+        let cached = self
+            .cursor_history_cache
+            .lock()
+            .ok()
+            .and_then(|mut cache| cache.get(call_id));
+        let mut lookup = match cached {
+            Some(value) => value,
+            None => {
+                let cursor_request_id = self.store.run_cursor_request_id(&call.run_id).await?;
+                let sibling_call_starts_ms = self
+                    .store
+                    .llm_run_calls(&call.run_id)
+                    .await?
+                    .into_iter()
+                    .map(|call| call.created_at_ms)
+                    .collect();
+                let target = CursorHistoryTarget {
+                    conversation_id: call.conversation_id.clone(),
+                    cursor_request_id,
+                    provider_call_index: call.provider_call_index,
+                    call_created_at_ms: call.created_at_ms,
+                    sibling_call_starts_ms,
+                };
+                let value = match self.cursor_state_db_path() {
+                    Ok(path) => lookup_cursor_history(&path, target).await,
+                    Err(_) => CursorHistoryLookup::unavailable(
+                        crate::local_app::CursorHistoryReason::DatabaseMissing,
+                    ),
+                };
+                if let Ok(mut cache) = self.cursor_history_cache.lock() {
+                    cache.insert(call_id.to_owned(), value.clone());
+                }
+                value
+            }
+        };
+        if !request_missing {
+            lookup.request = None;
+        }
+        if !response_missing {
+            lookup.response = None;
+        }
+        Ok(lookup)
     }
 
     async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {

@@ -162,6 +162,9 @@ export function installDemoApi() {
     }
     if (path === "/overview") return json(createOverview(url.searchParams));
     if (path === "/llm-calls") return json(calls);
+    if (/^\/llm-calls\/[^/]+\/cursor-history$/.test(path)) {
+      return json({ status: "not_found", reason: "request_id_missing", match_kind: null, request: null, response: null });
+    }
     if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
     if (path === "/harness/cursor/status") return json(harnessStatus);
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);

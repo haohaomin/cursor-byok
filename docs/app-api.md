@@ -31,11 +31,14 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/models/{model_hash}` | PUT / DELETE | 更新 / 删除模型；更新可能返回新的 hash，后续操作使用返回值 |
 | `/models/discover` | POST | 查询供应商模型目录 |
 | `/llm-calls?limit=20` | GET | 查询调用记录 |
+| `/llm-calls/{call_id}/cursor-history` | GET | 按请求 ID 从 Cursor 本地历史只读近似还原缺失的请求与响应 |
 | `/plugins` | GET | 查询插件 |
 | `/plugins/{id}/resources/...` | 对应管理方法 | 资源管理；可能触发供应商请求 |
 | `/settings/app-api` | GET / PUT | 查询 / 修改本接口设置 |
 | `/settings/compaction` | GET / PATCH | 查询 / 修改压缩配置 |
 | `/harness/cursor/status` | GET | 查询 Cursor 接入状态 |
+
+`cursor-history` 仅在 BYOK 未保存对应一侧的请求或响应时用于补全，已保存的内容始终优先；匹配依赖精确的 `requestId`，数据库缺失、繁忙、格式不兼容或映射不唯一时返回空内容而不影响调用详情。还原结果不包含原始请求头、模型参数或原始 SSE 分块，也不保证恢复已被历史摘要截断的上下文。
 
 完整路由见 [管理接口实现](../server/src/control/mod.rs)。该入口不包含桌面专用 IPC 或窗口操作。自定义插件安装仍须通过原生目录选择取得安装授权，应用 API 密钥不能替代该授权。
 

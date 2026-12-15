@@ -181,6 +181,7 @@ fn management_routes(service: ControlService) -> Router {
         )
         .route("/llm-calls", get(calls::list))
         .route("/llm-calls/{call_id}", get(calls::detail))
+        .route("/llm-calls/{call_id}/cursor-history", get(calls::cursor_history))
         .route("/plugins", get(plugins::list).delete(plugins::reset))
         .route("/plugins/install", post(plugins::install))
         .route(
