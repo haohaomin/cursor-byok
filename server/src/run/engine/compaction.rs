@@ -9,6 +9,10 @@ use crate::run::compaction;
 /// at most this many times before the whole compaction gives up and preserves
 /// the original history.
 const MAX_COMPACTION_BATCH_RETRIES: u32 = 3;
+/// A successful batch restores the per-batch retry budget, but one automatic
+/// compaction still shares a bounded total number of truncation retries so a
+/// saturated summary cannot keep halving and retrying for tens of minutes.
+const MAX_COMPACTION_TOTAL_RETRIES: u32 = 6;
 
 /// The resolved model and reserve are fixed for one Run, including its retries.
 pub(super) struct CompactionRun<'a> {
@@ -80,6 +84,14 @@ impl RunEngine {
         let mut model = prepared.model.clone();
         model.reasoning.enabled = false;
         model.reasoning.effort = None;
+        let summary_window = model
+            .context_window_tokens
+            .unwrap_or(compaction::DEFAULT_CONTEXT_WINDOW);
+        let summary_limit = compaction::summary_length_budget(summary_window, output_cap);
+        let length_instruction = format!(
+            "Summary length budget: keep the complete updated summary under {summary_limit} tokens (roughly {} English characters; fewer for CJK text). If the instructions above specify a smaller limit, follow that. Merge or omit stale low-value details, never paste raw code blocks, logs, or long tool outputs, and stay well below the model output limit.",
+            summary_limit.saturating_mul(4)
+        );
         let instructions = match self.compaction_prompt_override.as_deref() {
             Some(text) => Ok(text.replace(
                 "{{FAKE_MODEL_NAME}}",
@@ -89,13 +101,18 @@ impl RunEngine {
                     .as_deref()
                     .unwrap_or(&prepared.model.model_id),
             )),
-            None => {
-                compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
-            }
+            None => compaction::instructions(
+                &compaction_settings.auto_compaction_prompt_file,
+                self.compaction_prompts_dir.as_deref(),
+                &prepared.model,
+            ),
         };
         let prompt = instructions
             .map(|instructions| crate::model::PromptSpec {
-                instructions: format!("{instructions}\n\n{}", compaction::TRUST_INSTRUCTION),
+                instructions: format!(
+                    "{instructions}\n\n{}\n\n{length_instruction}",
+                    compaction::TRUST_INSTRUCTION
+                ),
                 tools: Vec::new(),
             })
             .map_err(RunFailure::from);
@@ -107,10 +124,8 @@ impl RunEngine {
         let summary_run = Arc::new(model_run.auxiliary());
         let mut call_state = Arc::new(crate::model::ModelCallState::auxiliary(summary_run.clone()));
         let mut batch_retries = 0u32;
+        let mut total_retries = 0u32;
         let mut transcript_limit = None;
-        let summary_window = model
-            .context_window_tokens
-            .unwrap_or(compaction::DEFAULT_CONTEXT_WINDOW);
         let summary_result = loop {
             let prompt = match &prompt {
                 Ok(prompt) => prompt,
@@ -265,14 +280,17 @@ impl RunEngine {
             };
             if (compaction::is_context_overflow(&format!("{failure:?}")) || truncated)
                 && batch_retries < MAX_COMPACTION_BATCH_RETRIES
+                && total_retries < MAX_COMPACTION_TOTAL_RETRIES
             {
                 batch_retries += 1;
+                total_retries += 1;
                 transcript_limit = Some(compaction::transcript_tokens(&history) / 2);
                 batches.rewind(history);
                 tracing::warn!(
                     transcript_limit,
                     truncated,
                     retry = batch_retries,
+                    total_retries,
                     "compaction batch exceeded provider context or its output cap; retrying smaller batch"
                 );
                 continue;

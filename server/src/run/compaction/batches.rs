@@ -201,6 +201,13 @@ pub(in crate::run) fn output_tokens(
     cap.min(available / 2)
 }
 
+/// Keep durable summaries comfortably below the output cap so the next batch
+/// can still update them without immediately hitting the provider length limit.
+pub(in crate::run) fn summary_length_budget(window: u64, output_cap: u64) -> u64 {
+    let effective_cap = output_cap.min(super::context_budget(window) / 2);
+    (effective_cap * 2 / 3).clamp(256, 8_192)
+}
+
 pub(in crate::run) fn transcript_tokens(history: &[ProjectedMessage]) -> u64 {
     history
         .iter()
@@ -292,6 +299,15 @@ mod tests {
 
     /// Small output cap so the tiny test windows still leave room for input.
     const TEST_OUTPUT_TOKENS: u64 = 1_024;
+
+    #[test]
+    fn summary_length_budget_stays_well_below_the_output_cap() {
+        assert_eq!(summary_length_budget(200_000, 12_000), 8_000);
+        assert_eq!(summary_length_budget(200_000, 16_384), 8_192);
+        assert_eq!(summary_length_budget(200_000, 1_024), 682);
+        let small_window = summary_length_budget(8_192, 12_000);
+        assert_eq!(small_window, 2_457);
+    }
 
     #[test]
     fn output_reserve_keeps_prompt_summary_and_transcript_within_the_window() {

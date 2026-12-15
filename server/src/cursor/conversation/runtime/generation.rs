@@ -444,7 +444,7 @@ pub(super) fn spawn_run_request(
             let engine = RunEngine::new(
                 dependencies.store.clone(),
                 dependencies.provider.clone(),
-                dependencies.compiler.compaction_prompt_path(),
+                dependencies.compiler.compaction_prompts_dir(),
             )
             .with_compaction_prompt_override(context.compaction_prompt_override.clone());
             let core_run =

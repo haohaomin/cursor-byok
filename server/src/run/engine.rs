@@ -25,7 +25,7 @@ use super::{
 pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
-    compaction_prompt_path: Option<PathBuf>,
+    compaction_prompts_dir: Option<PathBuf>,
     compaction_prompt_override: Option<String>,
 }
 
@@ -39,12 +39,12 @@ impl RunEngine {
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
-        compaction_prompt_path: Option<PathBuf>,
+        compaction_prompts_dir: Option<PathBuf>,
     ) -> Self {
         Self {
             store,
             provider,
-            compaction_prompt_path,
+            compaction_prompts_dir,
             compaction_prompt_override: None,
         }
     }

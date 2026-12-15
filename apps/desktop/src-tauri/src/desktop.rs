@@ -142,11 +142,50 @@ async fn open_external_url_handler(
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
 }
 
+fn open_compaction_prompt_folder(app: &AppHandle) -> std::result::Result<(), String> {
+    let root =
+        cursor_server::config::compaction_prompts_dir().map_err(|error| error.to_string())?;
+    cursor_server::compaction_presets::ensure_prompt_folder(&root)
+        .map_err(|error| error.to_string())?;
+    app.opener()
+        .open_path(root.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|error| format!("failed to open compaction prompts folder: {error}"))
+}
+
+async fn open_compaction_prompt_handler(
+    Extension(app): Extension<AppHandle>,
+) -> std::result::Result<StatusCode, (StatusCode, String)> {
+    open_compaction_prompt_folder(&app)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|error| (StatusCode::BAD_REQUEST, error))
+}
+
+fn prepare_compaction_prompt_folder() {
+    let Ok(root) = cursor_server::config::compaction_prompts_dir() else {
+        return;
+    };
+    match cursor_server::compaction_presets::ensure_prompt_folder(&root) {
+        Ok(()) => tracing::info!(
+            directory = %root.display(),
+            "compaction prompts folder ready"
+        ),
+        Err(error) => tracing::warn!(
+            %error,
+            directory = %root.display(),
+            "failed to prepare compaction prompts folder"
+        ),
+    }
+}
+
 fn desktop_api_router(app: AppHandle) -> Router {
     Router::new()
         .route(
             "/__byok-api__/api/desktop/open-external-url",
             post(open_external_url_handler),
+        )
+        .route(
+            "/__byok-api__/api/desktop/compaction-prompts/open",
+            post(open_compaction_prompt_handler),
         )
         .layer(Extension(app))
 }
@@ -264,6 +303,7 @@ pub fn run() -> ExitCode {
                 ));
                 config
             };
+            prepare_compaction_prompt_folder();
             let server = tauri::async_runtime::block_on(App::new(config))?
                 .merge_control_router(desktop_api_router(app.handle().clone()));
             app.manage(server.plugin_install_authorizer());

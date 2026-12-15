@@ -2,8 +2,8 @@
 
 mod batches;
 pub(super) use batches::{
-    instruction_tokens, output_tokens, transcript_tokens, Batches, DEFAULT_CONTEXT_WINDOW,
-    TRUST_INSTRUCTION,
+    instruction_tokens, output_tokens, summary_length_budget, transcript_tokens, Batches,
+    DEFAULT_CONTEXT_WINDOW, TRUST_INSTRUCTION,
 };
 
 use std::{collections::HashSet, path::Path};
@@ -26,12 +26,13 @@ const CONTEXT_RESERVE_DIVISOR: u64 = 10;
 pub(super) const INSTRUCTIONS: &str = "Summarize the conversation for the next model turn. Preserve goals, constraints, decisions, files, commands, errors, results, and unfinished work. Do not call tools. Return only the concise durable summary.";
 
 pub(super) fn instructions(
-    path: Option<&Path>,
+    prompt_file: &str,
+    prompts_root: Option<&Path>,
     model: &crate::model::ModelSpec,
 ) -> crate::Result<String> {
-    crate::config::render_compaction_prompt(
-        path,
-        INSTRUCTIONS,
+    crate::compaction_presets::render_prompt(
+        prompt_file,
+        prompts_root,
         model.display_name.as_deref().unwrap_or(&model.model_id),
     )
 }
@@ -257,22 +258,38 @@ mod tests {
     }
 
     #[test]
-    fn compaction_instructions_reload_and_fall_back_to_embedded_prompt() {
+    fn compaction_instructions_reload_and_fall_back_to_cursor_prompt() {
+        use crate::compaction_presets::{CURSOR_PROMPT, DEFAULT_PROMPT_FILE};
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("compaction.md");
+        let root = directory.path();
+        let path = root.join("custom.md");
         let model = ModelSpec::new("test-model");
+        let embedded = CURSOR_PROMPT;
 
-        assert_eq!(instructions(Some(&path), &model).unwrap(), INSTRUCTIONS);
+        assert_eq!(
+            instructions(DEFAULT_PROMPT_FILE, Some(root), &model).unwrap(),
+            embedded
+        );
+        assert_eq!(
+            instructions("custom.md", Some(root), &model).unwrap(),
+            embedded
+        );
         assert!(!path.exists());
         std::fs::write(&path, "custom summary").unwrap();
-        assert_eq!(instructions(Some(&path), &model).unwrap(), "custom summary");
+        assert_eq!(
+            instructions("custom.md", Some(root), &model).unwrap(),
+            "custom summary"
+        );
         std::fs::write(&path, "custom {{FAKE_MODEL_NAME}} summary").unwrap();
         assert_eq!(
-            instructions(Some(&path), &model).unwrap(),
+            instructions("custom.md", Some(root), &model).unwrap(),
             "custom test-model summary"
         );
         std::fs::write(&path, "\n  ").unwrap();
-        assert_eq!(instructions(Some(&path), &model).unwrap(), INSTRUCTIONS);
+        assert_eq!(
+            instructions("custom.md", Some(root), &model).unwrap(),
+            embedded
+        );
     }
 
     #[test]

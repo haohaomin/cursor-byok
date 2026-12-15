@@ -96,7 +96,10 @@ pub(crate) async fn prepare(
     let compaction_prompt_override = prompt_settings
         .document(Mode::Compaction)
         .map(str::to_owned);
-    let compiler = compiler.with_overrides(prompt_settings)?;
+    let compaction_settings = store.compaction_settings().await?;
+    let compiler = compiler
+        .with_overrides(prompt_settings)?
+        .with_compaction_prompt_file(compaction_settings.auto_compaction_prompt_file);
     let compiler = &compiler;
     checkpoint
         .import_prefetched(&request.pre_fetched_blobs)

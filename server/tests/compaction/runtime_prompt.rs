@@ -1,14 +1,23 @@
-//! Both compaction paths must read the same configured file at invocation time.
+//! Both compaction paths must read the same configured preset file at invocation time.
 use super::*;
+use cursor_server::compaction_presets::CURSOR_PROMPT;
+
+fn custom_prompt(directory: &tempfile::TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = directory.path().join("prompts");
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join("custom.md");
+    (root, path)
+}
 
 #[tokio::test]
 async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correction() {
     let (directory, store) = fixtures::temp_store().await;
-    let path = directory.path().join("compaction.md");
+    let (root, path) = custom_prompt(&directory);
     std::fs::write(&path, "initial custom summary").unwrap();
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
             auto_compaction_reserve_tokens: Some(Some(150_000)),
+            auto_compaction_prompt_file: Some("custom.md".into()),
             ..Default::default()
         })
         .await
@@ -25,9 +34,9 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
-        PromptCompiler::with_compaction_prompt_path(
+        PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
+            root.clone(),
         ),
     );
     let first = run(
@@ -103,11 +112,12 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
 #[tokio::test]
 async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     let (directory, store) = fixtures::temp_store().await;
-    let path = directory.path().join("compaction.md");
+    let (root, path) = custom_prompt(&directory);
     std::fs::write(&path, "FIRST {{FAKE_MODEL_NAME}} summary").unwrap();
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
             auto_compaction_reserve_tokens: Some(Some(150_000)),
+            auto_compaction_prompt_file: Some("custom.md".into()),
             ..Default::default()
         })
         .await
@@ -129,9 +139,9 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
-        PromptCompiler::with_compaction_prompt_path(
+        PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
+            root.clone(),
         ),
     );
     let first = run(
@@ -234,14 +244,114 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
 }
 
 #[tokio::test]
+async fn selected_prompt_file_applies_to_manual_and_automatic_compaction_after_switch() {
+    let (directory, store) = fixtures::temp_store().await;
+    let root = directory.path().join("prompts");
+    std::fs::create_dir_all(&root).unwrap();
+    let opencode_path = root.join("opencode.md");
+    std::fs::write(&opencode_path, "OPENCODE_PRESET {{FAKE_MODEL_NAME}}").unwrap();
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_reserve_tokens: Some(Some(150_000)),
+            auto_compaction_prompt_file: Some("opencode.md".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let model = store
+        .create_model(&windowed_model("preset-model", Some(200_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("manual history", 1_000, 10));
+    provider.push(text_response("MANUAL_SUMMARY", 1_000, 10));
+    provider.push(text_response(&"x".repeat(280_000), 1_000, 1_000));
+    provider.push(text_response("CURSOR_SUMMARY", 2_000, 20));
+    provider.push(text_response("CONTINUED", 2_000, 20));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::with_compaction_prompts_dir(
+            PromptAssets::embedded().unwrap(),
+            root.clone(),
+        ),
+    );
+    let first = run(
+        &registry,
+        "preset-manual-first",
+        user_request("preset-manual", "user-1", "start", &model.model_hash, None),
+    )
+    .await;
+    let manual = run(
+        &registry,
+        "preset-manual-summary",
+        summary_request(
+            "preset-manual",
+            &model.model_hash,
+            first.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert_eq!(manual.summary, "MANUAL_SUMMARY");
+    assert_eq!(
+        provider.requests()[1].prompt.instructions,
+        "OPENCODE_PRESET preset-model"
+    );
+
+    let first = run(
+        &registry,
+        "preset-auto-first",
+        user_request("preset-auto", "user-2", "start", &model.model_hash, None),
+    )
+    .await;
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some(String::new()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let automatic = run(
+        &registry,
+        "preset-auto-summary",
+        user_request(
+            "preset-auto",
+            "user-3",
+            "continue",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert_eq!(automatic.summary_completed, 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    let cursor_prompt = CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "preset-model");
+    assert!(
+        requests[3].prompt.instructions.starts_with(&cursor_prompt),
+        "automatic prompt should use the built-in Cursor prompt: {}",
+        requests[3].prompt.instructions
+    );
+    assert!(!requests[3].prompt.instructions.contains("OPENCODE_PRESET"));
+    assert!(requests[3].prompt.tools.is_empty());
+}
+
+#[tokio::test]
 async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
     use cursor_server::{
         model::{CanonicalMessage, ModelSpec, PreparedRun, PromptSpec, RunAction, RunId, RunKind},
         run::{self, CommandResult, CommitCause, RunEngine, RunEvent, RunOutcome},
     };
     let (directory, store) = fixtures::temp_store().await;
-    let path = directory.path().join("compaction.md");
+    let (root, path) = custom_prompt(&directory);
     std::fs::write(&path, [0xff]).unwrap();
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some("custom.md".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     let model = store
         .create_model(&windowed_model("queued-prompt-error", Some(100_000)))
         .await
@@ -298,7 +408,7 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         let store = store.clone();
         let provider = provider.clone();
         async move {
-            RunEngine::new(store, Arc::new(provider), Some(path))
+            RunEngine::new(store, Arc::new(provider), Some(root))
                 .run(prepared, port, cancellation)
                 .await
         }

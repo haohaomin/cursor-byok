@@ -280,6 +280,10 @@ fn management_routes(service: ControlService) -> Router {
             get(settings::get_compaction).patch(settings::update_compaction),
         )
         .route(
+            "/settings/compaction/prompt-files",
+            get(settings::get_compaction_prompt_files),
+        )
+        .route(
             "/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),
         )

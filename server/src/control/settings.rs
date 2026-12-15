@@ -134,6 +134,21 @@ pub async fn update_compaction(
     Ok(Json(service.set_compaction_settings(settings).await?))
 }
 
+#[derive(Serialize)]
+pub struct CompactionPromptFilesView {
+    pub directory: String,
+    pub files: Vec<String>,
+}
+
+pub async fn get_compaction_prompt_files() -> Result<Json<CompactionPromptFilesView>> {
+    let directory = crate::config::compaction_prompts_dir()?;
+    let files = crate::compaction_presets::list_prompt_files(&directory)?;
+    Ok(Json(CompactionPromptFilesView {
+        directory: directory.display().to_string(),
+        files,
+    }))
+}
+
 pub async fn get_desktop(State(service): State<ControlService>) -> Result<Json<DesktopSettings>> {
     Ok(Json(service.desktop_settings().await?))
 }

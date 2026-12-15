@@ -40,9 +40,9 @@ impl App {
                 .set_port(store.port_settings().await?.service_port);
         }
         let assets = PromptAssets::embedded()?;
-        let compiler = PromptCompiler::with_compaction_prompt_path(
+        let compiler = PromptCompiler::with_compaction_prompts_dir(
             assets,
-            crate::config::compaction_prompt_path()?,
+            crate::config::compaction_prompts_dir()?,
         );
         let plugin_runtime = PluginRuntime::managed()?;
         let clients = crate::network::NetworkClients::new(store.clone());

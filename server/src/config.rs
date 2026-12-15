@@ -11,6 +11,7 @@ const DATABASE_FILE_NAME: &str = "cursor-byok.db";
 const V0049_DATA_DIR_NAME: &str = ".cursor-local-assistant-v2";
 const V0049_CONFIG_FILE_NAME: &str = "config.yaml";
 const COMPACTION_PROMPT_PATH: &str = "prompts/compaction.md";
+const COMPACTION_PROMPTS_DIR: &str = "prompts";
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
@@ -32,11 +33,18 @@ pub fn v0049_config_path() -> Result<PathBuf> {
         .join(V0049_CONFIG_FILE_NAME))
 }
 
+/// Legacy single-file prompt kept as a migration source and still visible in
+/// the scanned prompt folder.
 pub fn compaction_prompt_path() -> Result<PathBuf> {
     Ok(managed_data_dir()?.join(COMPACTION_PROMPT_PATH))
 }
 
-/// Both compaction paths share optional-file and model-placeholder semantics.
+/// Folder scanned for selectable compaction prompt files.
+pub fn compaction_prompts_dir() -> Result<PathBuf> {
+    Ok(managed_data_dir()?.join(COMPACTION_PROMPTS_DIR))
+}
+
+/// Prompt files share optional-file and model-placeholder semantics.
 pub(crate) fn render_compaction_prompt(
     path: Option<&std::path::Path>,
     default: &str,
