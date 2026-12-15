@@ -10,10 +10,10 @@ fn custom_prompt(directory: &tempfile::TempDir) -> (std::path::PathBuf, std::pat
 }
 
 #[tokio::test]
-async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correction() {
+async fn unusable_runtime_prompt_falls_back_to_cursor_and_reloads_after_correction() {
     let (directory, store) = fixtures::temp_store().await;
     let (root, path) = custom_prompt(&directory);
-    std::fs::write(&path, "initial custom summary").unwrap();
+    std::fs::write(&path, [0xff]).unwrap();
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
             auto_compaction_reserve_tokens: Some(Some(150_000)),
@@ -23,14 +23,21 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
         .await
         .unwrap();
     let model = store
-        .create_model(&windowed_model("prompt-errors", Some(200_000)))
+        .create_model(&windowed_model("prompt-fallback", Some(200_000)))
         .await
         .unwrap();
     let original = "ORIGINAL_HISTORY".repeat(20_000);
     let provider = fake_provider::FakeProvider::default();
+    // Manual compaction seed and fallback summary.
     provider.push(text_response(&original, 1_000, 1_000));
-    provider.push(text_response("RECOVERED_SUMMARY", 2_000, 20));
+    provider.push(text_response("FALLBACK_MANUAL_SUMMARY", 1_000, 20));
+    // Automatic compaction seed, fallback summary, and continued turn.
+    provider.push(text_response(&original, 1_000, 1_000));
+    provider.push(text_response("FALLBACK_AUTO_SUMMARY", 1_000, 20));
     provider.push(text_response("CONTINUED", 2_000, 20));
+    // Manual compaction after the file is corrected.
+    provider.push(text_response(&original, 1_000, 1_000));
+    provider.push(text_response("RECOVERED_SUMMARY", 1_000, 20));
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
@@ -39,74 +46,133 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
             root.clone(),
         ),
     );
-    let first = run(
+    let manual_seed = run(
         &registry,
-        "prompt-errors-first",
-        user_request("prompt-errors", "user-1", "start", &model.model_hash, None),
-    )
-    .await;
-    std::fs::write(&path, [0xff]).unwrap();
-    let failed_manual = run(
-        &registry,
-        "prompt-errors-manual",
-        summary_request(
-            "prompt-errors",
-            &model.model_hash,
-            first.checkpoints.last().unwrap().clone(),
-        ),
-    )
-    .await;
-    assert!(
-        matches!(failed_manual.end_stream, EndStream::Failure { error } if error.message.contains(&path.display().to_string()))
-    );
-    let failed_auto = run(
-        &registry,
-        "prompt-errors-auto",
+        "prompt-fallback-manual-seed",
         user_request(
-            "prompt-errors",
-            "user-2",
-            "continue",
-            &model.model_hash,
-            first.checkpoints.last().cloned(),
-        ),
-    )
-    .await;
-    assert!(
-        matches!(failed_auto.end_stream, EndStream::Failure { error } if error.message.contains(&path.display().to_string()))
-    );
-    assert_eq!(failed_auto.summary_completed, 0);
-    assert_eq!(
-        provider.requests().len(),
-        1,
-        "invalid file must not silently send the default prompt"
-    );
-    assert!(serde_json::to_string(
-        &store
-            .load_current_messages(&ConversationId::new("prompt-errors"))
-            .await
-            .unwrap()
-    )
-    .unwrap()
-    .contains(&original));
-    std::fs::write(&path, "RECOVERED {{FAKE_MODEL_NAME}} instructions").unwrap();
-    let recovered = run(
-        &registry,
-        "prompt-errors-recover",
-        request(
-            "prompt-errors",
+            "prompt-fallback-manual",
+            "user-1",
+            "start",
             &model.model_hash,
             None,
-            pb::conversation_action::Action::ResumeAction(pb::ResumeAction::default()),
         ),
     )
     .await;
-    assert!(matches!(recovered.end_stream, EndStream::Success {}));
-    assert_eq!(recovered.summary_completed, 1);
-    assert_eq!(provider.requests().len(), 3);
-    assert!(provider.requests()[1]
+    let manual = run(
+        &registry,
+        "prompt-fallback-manual-summary",
+        summary_request(
+            "prompt-fallback-manual",
+            &model.model_hash,
+            manual_seed.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(manual.end_stream, EndStream::Success {}),
+        "{:?}",
+        manual.end_stream
+    );
+    assert_eq!(manual.summary, "FALLBACK_MANUAL_SUMMARY");
+    assert_eq!(provider.requests()[1].prompt.instructions, CURSOR_PROMPT);
+    assert!(provider.requests()[1].prompt.tools.is_empty());
+
+    let auto_seed = run(
+        &registry,
+        "prompt-fallback-auto-seed",
+        user_request(
+            "prompt-fallback-auto",
+            "user-2",
+            "start",
+            &model.model_hash,
+            None,
+        ),
+    )
+    .await;
+    let automatic = run(
+        &registry,
+        "prompt-fallback-auto-continue",
+        user_request(
+            "prompt-fallback-auto",
+            "user-3",
+            "continue",
+            &model.model_hash,
+            auto_seed.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(automatic.end_stream, EndStream::Success {}),
+        "{:?}",
+        automatic.end_stream
+    );
+    assert_eq!(automatic.summary_started, 1);
+    assert_eq!(automatic.summary_completed, 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    let cursor_prompt = CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "prompt-fallback");
+    assert!(
+        requests[3].prompt.instructions.starts_with(&cursor_prompt),
+        "automatic fallback prompt: {}",
+        requests[3].prompt.instructions
+    );
+    assert!(requests[3]
         .prompt
         .instructions
-        .starts_with("RECOVERED prompt-errors instructions\n\n"));
+        .contains("Summary length budget:"));
+    assert!(!requests[3]
+        .prompt
+        .instructions
+        .contains("FALLBACK_AUTO_SUMMARY"));
+    assert!(requests[3].prompt.tools.is_empty());
+    assert!(serde_json::to_string(&requests[4].history)
+        .unwrap()
+        .contains("FALLBACK_AUTO_SUMMARY"));
+    let stored = serde_json::to_string(
+        &store
+            .load_current_messages(&ConversationId::new("prompt-fallback-auto"))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(stored.contains("FALLBACK_AUTO_SUMMARY"));
+    assert!(!stored.contains(&original));
+
+    std::fs::write(&path, "RECOVERED {{FAKE_MODEL_NAME}} instructions").unwrap();
+    let recovered_seed = run(
+        &registry,
+        "prompt-fallback-recovered-seed",
+        user_request(
+            "prompt-fallback-recovered",
+            "user-4",
+            "start",
+            &model.model_hash,
+            None,
+        ),
+    )
+    .await;
+    let recovered = run(
+        &registry,
+        "prompt-fallback-recovered-summary",
+        summary_request(
+            "prompt-fallback-recovered",
+            &model.model_hash,
+            recovered_seed.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(recovered.end_stream, EndStream::Success {}),
+        "{:?}",
+        recovered.end_stream
+    );
+    assert_eq!(recovered.summary, "RECOVERED_SUMMARY");
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 7);
+    assert_eq!(
+        requests[6].prompt.instructions,
+        "RECOVERED prompt-fallback instructions"
+    );
 }
 
 #[tokio::test]
@@ -337,10 +403,10 @@ async fn selected_prompt_file_applies_to_manual_and_automatic_compaction_after_s
 }
 
 #[tokio::test]
-async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
+async fn unusable_prompt_falls_back_and_commits_queued_messages() {
     use cursor_server::{
         model::{CanonicalMessage, ModelSpec, PreparedRun, PromptSpec, RunAction, RunId, RunKind},
-        run::{self, CommandResult, CommitCause, RunEngine, RunEvent, RunOutcome},
+        run::{self, CommandResult, RunEngine, RunEvent, RunOutcome},
     };
     let (directory, store) = fixtures::temp_store().await;
     let (root, path) = custom_prompt(&directory);
@@ -353,12 +419,17 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         .await
         .unwrap();
     let model = store
-        .create_model(&windowed_model("queued-prompt-error", Some(100_000)))
+        .create_model(&windowed_model("queued-prompt-fallback", Some(100_000)))
         .await
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
     let original = "ORIGINAL_HISTORY".repeat(30_000);
     provider.push(text_response(&original, 1_000, 1_000));
+    // The oversized history is summarized in two bounded batches before the
+    // queued turn continues.
+    provider.push(text_response("FALLBACK_SUMMARY_BATCH_1", 1_000, 20));
+    provider.push(text_response("FALLBACK_SUMMARY_BATCH_2", 1_000, 20));
+    provider.push(text_response("CONTINUED", 2_000, 20));
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
@@ -368,7 +439,7 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         &registry,
         "queued-prompt-seed",
         user_request(
-            "queued-prompt-error",
+            "queued-prompt-fallback",
             "seed",
             "start",
             &model.model_hash,
@@ -376,11 +447,11 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         ),
     )
     .await;
-    let conversation_id = ConversationId::new("queued-prompt-error");
+    let conversation_id = ConversationId::new("queued-prompt-fallback");
     let mut spec = ModelSpec::new(&model.model_hash);
     spec.context_window_tokens = Some(100_000);
     let prepared = PreparedRun {
-        run_id: RunId::new("queued-prompt-failure"),
+        run_id: RunId::new("queued-prompt-fallback-run"),
         cursor_request_id: None,
         base_checkpoint_id: store.ensure_conversation(&conversation_id).await.unwrap(),
         conversation_id: conversation_id.clone(),
@@ -413,20 +484,10 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
                 .await
         }
     });
-    let late_handle = handle.clone();
     let events = tokio::spawn(async move {
         while let Some(event) = session.events.recv().await {
             match event {
-                RunEvent::MessagesCommitted(committed) => {
-                    if matches!(committed.cause, CommitCause::RuntimeEvent { .. }) {
-                        assert_eq!(
-                            late_handle.insert_messages("late".into(), Vec::new()).await,
-                            CommandResult::RunClosing,
-                            "failure finalization must stop admitting more messages"
-                        );
-                    }
-                    committed.barrier.complete(Ok(()));
-                }
+                RunEvent::MessagesCommitted(committed) => committed.barrier.complete(Ok(())),
                 RunEvent::Ended(_) => break,
                 _ => {}
             }
@@ -436,17 +497,21 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         .await
         .unwrap()
         .unwrap();
-    assert!(matches!(outcome, RunOutcome::Failed(_)));
+    assert_eq!(outcome, RunOutcome::Completed);
     assert_eq!(insertion.await, CommandResult::Applied);
     events.await.unwrap();
-    assert_eq!(
-        provider.requests().len(),
-        1,
-        "configuration failure must not call the model"
-    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    for request in &requests[1..3] {
+        assert!(request.prompt.tools.is_empty());
+        assert!(request.prompt.instructions.starts_with(CURSOR_PROMPT));
+    }
+    assert_eq!(requests[3].prompt.instructions, "continue");
     let messages = store.load_current_messages(&conversation_id).await.unwrap();
     let retained = serde_json::to_string(&messages).unwrap();
-    assert!(retained.contains(&original));
+    assert!(retained.contains("FALLBACK_SUMMARY_BATCH_2"));
+    assert!(!retained.contains("FALLBACK_SUMMARY_BATCH_1"));
+    assert!(retained.contains("ACCEPTED_MESSAGE"));
     assert_eq!(
         messages
             .iter()
@@ -454,5 +519,5 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
             .count(),
         1
     );
-    assert!(!retained.contains("<conversation_summary>"));
+    assert!(!retained.contains(&original));
 }

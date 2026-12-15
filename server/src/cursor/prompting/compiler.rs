@@ -86,7 +86,7 @@ impl PromptCompiler {
                 &self.compaction_prompt_file,
                 self.compaction_prompts_dir.as_deref(),
                 fake_model_name,
-            )?
+            )
         } else {
             self.overrides
                 .instructions(mode, &self.assets.mode(mode).prompt, fake_model_name)
@@ -178,6 +178,14 @@ mod tests {
         );
 
         std::fs::write(&path, " \n").unwrap();
+        assert_eq!(
+            compiler
+                .prompt_spec(Mode::Compaction, &model, &[], false)
+                .unwrap()
+                .instructions,
+            default_compaction.instructions
+        );
+        std::fs::write(&path, [0xff]).unwrap();
         assert_eq!(
             compiler
                 .prompt_spec(Mode::Compaction, &model, &[], false)

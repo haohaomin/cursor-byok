@@ -44,6 +44,7 @@ pub struct ControlService {
     clients: crate::network::NetworkClients,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
     plugin_install_authorizer: PluginInstallAuthorizer,
+    compaction_prompts_dir: Option<PathBuf>,
 }
 
 /// One short-lived capability is issued by the native folder picker and is
@@ -211,7 +212,20 @@ impl ControlService {
             clients,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
             plugin_install_authorizer: PluginInstallAuthorizer::default(),
+            compaction_prompts_dir: None,
         })
+    }
+
+    pub fn with_compaction_prompts_dir(mut self, directory: PathBuf) -> Self {
+        self.compaction_prompts_dir = Some(directory);
+        self
+    }
+
+    pub(crate) fn compaction_prompts_dir(&self) -> Result<PathBuf> {
+        match &self.compaction_prompts_dir {
+            Some(directory) => Ok(directory.clone()),
+            None => crate::config::compaction_prompts_dir(),
+        }
     }
 
     pub fn cursor_harness(&self) -> &CursorHarness {

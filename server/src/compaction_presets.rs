@@ -5,12 +5,14 @@
 //! that folder and is read at compaction time. Because BYOK injects the selected
 //! text into Cursor's compaction prompt slot, no fixed output filename is needed.
 
-use std::path::{Path, PathBuf};
+use std::{fs, io::Write, path::Path};
 
 use crate::{Error, Result};
 
 /// An empty selection means the built-in Cursor original prompt.
 pub const DEFAULT_PROMPT_FILE: &str = "";
+/// Upper bound on the number of prompt file names returned to the UI.
+pub const MAX_PROMPT_FILES: usize = 256;
 pub const CURSOR_PROMPT: &str = include_str!("../prompt/cursor/compaction/prompt.md");
 
 struct BuiltinPrompt {
@@ -130,8 +132,9 @@ fn is_valid_prompt_file_name(name: &str) -> bool {
 
 /// Scan the prompt folder for selectable regular files. Missing folders yield
 /// an empty list; unreadable folders return an error with the folder path.
+/// Symbolic links and other non-regular entries are never offered.
 pub fn list_prompt_files(root: &Path) -> Result<Vec<String>> {
-    let entries = match std::fs::read_dir(root) {
+    let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
@@ -155,8 +158,8 @@ pub fn list_prompt_files(root: &Path) -> Result<Vec<String>> {
         if !is_valid_prompt_file_name(&name) {
             continue;
         }
-        match entry.metadata() {
-            Ok(metadata) if metadata.is_file() => files.push(name),
+        match entry.file_type() {
+            Ok(file_type) if file_type.is_file() => files.push(name),
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
@@ -168,25 +171,91 @@ pub fn list_prompt_files(root: &Path) -> Result<Vec<String>> {
         }
     }
     files.sort_by_key(|name| name.to_lowercase());
+    if files.len() > MAX_PROMPT_FILES {
+        tracing::warn!(
+            directory = %root.display(),
+            limit = MAX_PROMPT_FILES,
+            "compaction prompts folder has more files than the listed limit"
+        );
+        files.truncate(MAX_PROMPT_FILES);
+    }
     Ok(files)
 }
 
-/// Resolve the selected prompt file. Built-in Cursor is used when the selection
-/// is empty, the folder is unavailable, or the selected file is missing/blank.
-/// An unreadable file returns an error carrying its path.
-pub fn render_prompt(
-    file_name: &str,
-    prompts_root: Option<&Path>,
-    model_name: &str,
-) -> Result<String> {
-    if file_name.is_empty() || !is_valid_prompt_file_name(file_name) {
-        return Ok(CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", model_name));
+/// Resolve the selected prompt file. Any unusable selection (empty, invalid,
+/// missing, blank, unreadable, invalid UTF-8, symlink, or resolving outside the
+/// prompt folder) falls back to the built-in Cursor original prompt.
+pub fn render_prompt(file_name: &str, prompts_root: Option<&Path>, model_name: &str) -> String {
+    let selected = selected_prompt_text(file_name, prompts_root);
+    selected
+        .unwrap_or_else(|| CURSOR_PROMPT.to_string())
+        .replace("{{FAKE_MODEL_NAME}}", model_name)
+}
+
+fn selected_prompt_text(file_name: &str, prompts_root: Option<&Path>) -> Option<String> {
+    if file_name.is_empty() {
+        return None;
+    }
+    if !is_valid_prompt_file_name(file_name) {
+        tracing::warn!(
+            file_name,
+            "invalid compaction prompt file name; falling back to built-in Cursor prompt"
+        );
+        return None;
     }
     let Some(root) = prompts_root else {
-        return Ok(CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", model_name));
+        tracing::warn!(
+            file_name,
+            "compaction prompts folder is unavailable; falling back to built-in Cursor prompt"
+        );
+        return None;
     };
     let path = root.join(file_name);
-    crate::config::render_compaction_prompt(Some(&path), CURSOR_PROMPT, model_name)
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!(path = %path.display(), "selected compaction prompt file is missing; falling back to built-in Cursor prompt");
+            return None;
+        }
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "cannot inspect selected compaction prompt file; falling back to built-in Cursor prompt");
+            return None;
+        }
+    };
+    if metadata.file_type().is_symlink() {
+        tracing::warn!(path = %path.display(), "selected compaction prompt file is a symbolic link; falling back to built-in Cursor prompt");
+        return None;
+    }
+    if !metadata.is_file() {
+        tracing::warn!(path = %path.display(), "selected compaction prompt is not a regular file; falling back to built-in Cursor prompt");
+        return None;
+    }
+    let canonical_root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => {
+            tracing::warn!(path = %root.display(), %error, "cannot resolve compaction prompts folder; falling back to built-in Cursor prompt");
+            return None;
+        }
+    };
+    let canonical_path = match path.canonicalize() {
+        Ok(path) => path,
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "cannot resolve selected compaction prompt file; falling back to built-in Cursor prompt");
+            return None;
+        }
+    };
+    if !canonical_path.starts_with(&canonical_root) {
+        tracing::warn!(path = %path.display(), resolved = %canonical_path.display(), "selected compaction prompt resolves outside the prompts folder; falling back to built-in Cursor prompt");
+        return None;
+    }
+    match fs::read_to_string(&canonical_path) {
+        Ok(prompt) if prompt.trim().is_empty() => None,
+        Ok(prompt) => Some(prompt),
+        Err(error) => {
+            tracing::warn!(path = %path.display(), %error, "cannot read selected compaction prompt file; falling back to built-in Cursor prompt");
+            None
+        }
+    }
 }
 
 /// Create the prompt folder and seed missing built-in preset files. Existing
@@ -224,14 +293,7 @@ pub fn ensure_prompt_folder(root: &Path) -> Result<()> {
     }
     for builtin in BUILTIN_PROMPTS {
         let path = root.join(builtin.file);
-        if !path.exists() {
-            std::fs::write(&path, builtin.prompt).map_err(|error| {
-                Error::Config(format!(
-                    "cannot write compaction prompt at {}: {error}",
-                    path.display()
-                ))
-            })?;
-        }
+        write_new_file(&path, builtin.prompt)?;
     }
     Ok(())
 }
@@ -239,7 +301,10 @@ pub fn ensure_prompt_folder(root: &Path) -> Result<()> {
 /// Copy a non-empty legacy prompt to the target path when the target does not
 /// exist. Returns whether a file was copied. The source is retained.
 pub fn migrate_legacy_prompt(legacy: &Path, target: &Path) -> Result<bool> {
-    let prompt = match std::fs::read_to_string(legacy) {
+    if target.exists() {
+        return Ok(false);
+    }
+    let prompt = match fs::read_to_string(legacy) {
         Ok(prompt) if prompt.trim().is_empty() => return Ok(false),
         Ok(prompt) => prompt,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
@@ -250,29 +315,48 @@ pub fn migrate_legacy_prompt(legacy: &Path, target: &Path) -> Result<bool> {
             )))
         }
     };
-    if target.exists() {
-        return Ok(false);
-    }
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
+    write_new_file(target, &prompt)
+}
+
+/// Atomically create `target` only when it does not already exist. The content
+/// is written to a hidden temporary file in the same folder and linked into
+/// place, so concurrent preparation cannot overwrite a file and an interrupted
+/// write never leaves a partial prompt behind. Returns whether it was created.
+fn write_new_file(target: &Path, content: &str) -> Result<bool> {
+    let parent = target.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|error| {
+        Error::Config(format!(
+            "cannot create compaction prompts folder at {}: {error}",
+            parent.display()
+        ))
+    })?;
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".compaction-prompt-")
+        .tempfile_in(parent)
+        .map_err(|error| {
             Error::Config(format!(
-                "cannot create compaction prompts folder at {}: {error}",
+                "cannot create temporary compaction prompt in {}: {error}",
                 parent.display()
             ))
         })?;
+    temporary
+        .write_all(content.as_bytes())
+        .and_then(|()| temporary.as_file().sync_all())
+        .map_err(|error| {
+            Error::Config(format!(
+                "cannot write compaction prompt at {}: {error}",
+                target.display()
+            ))
+        })?;
+    match temporary.persist_noclobber(target) {
+        Ok(_) => Ok(true),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(Error::Config(format!(
+            "cannot write compaction prompt at {}: {}",
+            target.display(),
+            error.error
+        ))),
     }
-    std::fs::write(target, prompt).map_err(|error| {
-        Error::Config(format!(
-            "cannot write migrated compaction prompt at {}: {error}",
-            target.display()
-        ))
-    })?;
-    Ok(true)
-}
-
-/// Path helper for callers that want to open a specific prompt file.
-pub fn prompt_path(root: &Path, file_name: &str) -> PathBuf {
-    root.join(file_name)
 }
 
 #[cfg(test)]
@@ -318,39 +402,56 @@ mod tests {
         let root = directory.path();
         let model = "literal {{FAKE_MODEL_NAME}}";
         assert_eq!(
-            render_prompt(DEFAULT_PROMPT_FILE, Some(root), model).unwrap(),
+            render_prompt(DEFAULT_PROMPT_FILE, Some(root), model),
             CURSOR_PROMPT
         );
         std::fs::write(root.join("custom.md"), "CUSTOM {{FAKE_MODEL_NAME}}").unwrap();
-        let prompt = render_prompt("custom.md", Some(root), model).unwrap();
+        let prompt = render_prompt("custom.md", Some(root), model);
         assert_eq!(prompt, format!("CUSTOM {model}"));
         assert_eq!(prompt.matches("{{FAKE_MODEL_NAME}}").count(), 1);
-        let prompt = render_prompt("opencode.md", None, "Display Model").unwrap();
+        let prompt = render_prompt("opencode.md", None, "Display Model");
         assert_eq!(prompt, CURSOR_PROMPT);
     }
 
     #[test]
-    fn selected_user_file_loads_and_blank_or_missing_falls_back_to_cursor() {
+    fn selected_user_file_loads_and_unusable_files_fall_back_to_cursor() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         let path = root.join("my-prompt.md");
-        assert_eq!(
-            render_prompt("my-prompt.md", Some(root), "Model").unwrap(),
-            CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model")
-        );
+        let cursor = CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model");
+        assert_eq!(render_prompt("my-prompt.md", Some(root), "Model"), cursor);
         std::fs::write(&path, "CUSTOM {{FAKE_MODEL_NAME}}").unwrap();
         assert_eq!(
-            render_prompt("my-prompt.md", Some(root), "Model").unwrap(),
+            render_prompt("my-prompt.md", Some(root), "Model"),
             "CUSTOM Model"
         );
         std::fs::write(&path, " \n\t").unwrap();
-        assert_eq!(
-            render_prompt("my-prompt.md", Some(root), "Model").unwrap(),
-            CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model")
-        );
+        assert_eq!(render_prompt("my-prompt.md", Some(root), "Model"), cursor);
         std::fs::write(&path, [0xff]).unwrap();
-        let error = render_prompt("my-prompt.md", Some(root), "Model").unwrap_err();
-        assert!(error.to_string().contains(&path.display().to_string()));
+        assert_eq!(render_prompt("my-prompt.md", Some(root), "Model"), cursor);
+        std::fs::write(&path, "CUSTOM {{FAKE_MODEL_NAME}}").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(render_prompt("my-prompt.md", Some(root), "Model"), cursor);
+        assert_eq!(render_prompt("../escape.md", Some(root), "Model"), cursor);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_neither_listed_nor_rendered() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("prompts");
+        let outside = directory.path().join("outside.md");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(&outside, "OUTSIDE_SECRET").unwrap();
+        std::fs::write(root.join("inside.md"), "INSIDE").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("escape.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("inside.md"), root.join("alias.md")).unwrap();
+        assert_eq!(list_prompt_files(&root).unwrap(), vec!["inside.md"]);
+        let cursor = CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model");
+        assert_eq!(render_prompt("escape.md", Some(&root), "Model"), cursor);
+        assert_eq!(render_prompt("alias.md", Some(&root), "Model"), cursor);
+        assert_eq!(render_prompt("inside.md", Some(&root), "Model"), "INSIDE");
     }
 
     #[test]
@@ -359,11 +460,11 @@ mod tests {
         let root = directory.path();
         std::fs::write(root.join("compaction.md"), "LEGACY_OPENCODE_PROMPT").unwrap();
         assert_eq!(
-            render_prompt(DEFAULT_PROMPT_FILE, Some(root), "Model").unwrap(),
+            render_prompt(DEFAULT_PROMPT_FILE, Some(root), "Model"),
             CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model")
         );
         assert_eq!(
-            render_prompt("compaction.md", Some(root), "Model").unwrap(),
+            render_prompt("compaction.md", Some(root), "Model"),
             "LEGACY_OPENCODE_PROMPT"
         );
     }
@@ -382,6 +483,18 @@ mod tests {
             list_prompt_files(root).unwrap(),
             vec!["A.md", "a.txt", "b.md"]
         );
+    }
+
+    #[test]
+    fn list_bounds_the_number_of_returned_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        for index in 0..(MAX_PROMPT_FILES + 3) {
+            std::fs::write(root.join(format!("prompt-{index:04}.md")), "x").unwrap();
+        }
+        let files = list_prompt_files(root).unwrap();
+        assert_eq!(files.len(), MAX_PROMPT_FILES);
+        assert_eq!(files[0], "prompt-0000.md");
     }
 
     #[test]
@@ -437,6 +550,21 @@ mod tests {
         assert!(!migrate_legacy_prompt(&legacy, &target).unwrap());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "LEGACY_PROMPT");
         assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "CHANGED");
+    }
+
+    #[test]
+    fn write_new_file_is_atomic_and_never_replaces_existing_target() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let target = root.join("existing.md");
+        assert!(write_new_file(&target, "FIRST").unwrap());
+        assert!(!write_new_file(&target, "SECOND").unwrap());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "FIRST");
+        let entries = std::fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(entries, vec!["existing.md"]);
     }
 
     #[test]

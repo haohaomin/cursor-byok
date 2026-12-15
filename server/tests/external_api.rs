@@ -86,7 +86,8 @@ async fn setup() -> (
         plugins.clone(),
         NetworkClients::new(store.clone()),
     )
-    .unwrap();
+    .unwrap()
+    .with_compaction_prompts_dir(directory.path().join("prompts"));
     let router = byok::router(store.clone(), plugins, shared_provider, None)
         .merge(control::api_router(control));
     (router, provider, store, directory)
@@ -356,7 +357,17 @@ async fn compaction_prompt_file_round_trips_and_rejects_invalid_values_without_p
 
 #[tokio::test]
 async fn compaction_prompt_files_endpoint_scans_the_prompt_folder() {
-    let (router, _, _store, _directory) = setup().await;
+    let (router, _, _store, directory) = setup().await;
+    let root = directory.path().join("prompts");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("known-prompt.md"), "KNOWN_PROMPT").unwrap();
+    std::fs::write(root.join(".hidden.md"), "HIDDEN").unwrap();
+    #[cfg(unix)]
+    {
+        let outside = directory.path().join("outside.md");
+        std::fs::write(&outside, "OUTSIDE").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("linked.md")).unwrap();
+    }
     let (status, body) = send(
         router,
         "GET",
@@ -367,10 +378,8 @@ async fn compaction_prompt_files_endpoint_scans_the_prompt_folder() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let value: Value = serde_json::from_str(&body).unwrap();
-    assert!(value["directory"]
-        .as_str()
-        .is_some_and(|path| path.ends_with("prompts")));
-    assert!(value["files"].is_array());
+    assert_eq!(value["directory"], json!(root.display().to_string()));
+    assert_eq!(value["files"], json!(["known-prompt.md"]));
 }
 
 #[tokio::test]

@@ -277,16 +277,30 @@ async fn repeated_truncation_across_successful_batches_shares_a_total_retry_budg
         .await
         .unwrap();
     let provider = fake_provider::FakeProvider::default();
-    let original = format!("COMPLETED_TASK {}", "0123456789".repeat(40_000));
+    let original = format!("COMPLETED_TASK {}", "0123456789".repeat(20_000));
     provider.push(text_response(&original, 150_000, 100_000));
     let mut truncated = text_response("UNCOMMITTED_TRUNCATION", 100, 16_384);
     *truncated.last_mut().unwrap() = ModelEvent::Done(FinishReason::Length);
+    // First batch spends three retries before succeeding; its success resets only
+    // the per-batch counter. The next three batches each spend one more retry,
+    // consuming the shared total budget of six.
     for _ in 0..3 {
         provider.push(truncated.clone());
     }
     provider.push(text_response("FIRST_CONFIRMED_SUMMARY", 100, 20));
-    for _ in 0..4 {
+    for summary in [
+        "SECOND_CONFIRMED_SUMMARY",
+        "THIRD_CONFIRMED_SUMMARY",
+        "FOURTH_CONFIRMED_SUMMARY",
+    ] {
         provider.push(truncated.clone());
+        provider.push(text_response(summary, 100, 20));
+    }
+    // This truncation must be rejected by the shared total budget even though
+    // the per-batch retry counter was reset by the previous success.
+    provider.push(truncated.clone());
+    for _ in 0..256 {
+        provider.push(text_response("SHOULD_NOT_COMPLETE", 100, 20));
     }
     let assets =
         PromptAssets::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompt/cursor"))
@@ -331,7 +345,7 @@ async fn repeated_truncation_across_successful_batches_shares_a_total_retry_budg
         .into_iter()
         .filter(|request| request.prompt.tools.is_empty())
         .collect::<Vec<_>>();
-    assert_eq!(summaries.len(), 8);
+    assert_eq!(summaries.len(), 11);
     assert!(summaries.iter().all(|request| request
         .prompt
         .instructions
@@ -345,5 +359,6 @@ async fn repeated_truncation_across_successful_batches_shares_a_total_retry_budg
     .unwrap();
     assert!(retained.contains("COMPLETED_TASK"));
     assert!(!retained.contains("FIRST_CONFIRMED_SUMMARY"));
+    assert!(!retained.contains("FOURTH_CONFIRMED_SUMMARY"));
     assert!(!retained.contains("UNCOMMITTED_TRUNCATION"));
 }

@@ -29,7 +29,7 @@ pub(super) fn instructions(
     prompt_file: &str,
     prompts_root: Option<&Path>,
     model: &crate::model::ModelSpec,
-) -> crate::Result<String> {
+) -> String {
     crate::compaction_presets::render_prompt(
         prompt_file,
         prompts_root,
@@ -267,29 +267,25 @@ mod tests {
         let embedded = CURSOR_PROMPT;
 
         assert_eq!(
-            instructions(DEFAULT_PROMPT_FILE, Some(root), &model).unwrap(),
+            instructions(DEFAULT_PROMPT_FILE, Some(root), &model),
             embedded
         );
-        assert_eq!(
-            instructions("custom.md", Some(root), &model).unwrap(),
-            embedded
-        );
+        assert_eq!(instructions("custom.md", Some(root), &model), embedded);
         assert!(!path.exists());
         std::fs::write(&path, "custom summary").unwrap();
         assert_eq!(
-            instructions("custom.md", Some(root), &model).unwrap(),
+            instructions("custom.md", Some(root), &model),
             "custom summary"
         );
         std::fs::write(&path, "custom {{FAKE_MODEL_NAME}} summary").unwrap();
         assert_eq!(
-            instructions("custom.md", Some(root), &model).unwrap(),
+            instructions("custom.md", Some(root), &model),
             "custom test-model summary"
         );
         std::fs::write(&path, "\n  ").unwrap();
-        assert_eq!(
-            instructions("custom.md", Some(root), &model).unwrap(),
-            embedded
-        );
+        assert_eq!(instructions("custom.md", Some(root), &model), embedded);
+        std::fs::write(&path, [0xff]).unwrap();
+        assert_eq!(instructions("custom.md", Some(root), &model), embedded);
     }
 
     #[test]

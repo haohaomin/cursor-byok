@@ -184,8 +184,12 @@ mod tests {
                 .instructions,
             "CUSTOM literal {{FAKE_MODEL_NAME}}"
         );
-        assert!(base
-            .prompt_spec(Mode::Compaction, &model, &[], false)
-            .is_err());
+        assert_eq!(
+            base.prompt_spec(Mode::Compaction, &model, &[], false)
+                .unwrap()
+                .instructions,
+            crate::compaction_presets::CURSOR_PROMPT
+                .replace("{{FAKE_MODEL_NAME}}", "literal {{FAKE_MODEL_NAME}}")
+        );
     }
 }

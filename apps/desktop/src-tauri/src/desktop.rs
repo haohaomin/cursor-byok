@@ -160,23 +160,6 @@ async fn open_compaction_prompt_handler(
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
 }
 
-fn prepare_compaction_prompt_folder() {
-    let Ok(root) = cursor_server::config::compaction_prompts_dir() else {
-        return;
-    };
-    match cursor_server::compaction_presets::ensure_prompt_folder(&root) {
-        Ok(()) => tracing::info!(
-            directory = %root.display(),
-            "compaction prompts folder ready"
-        ),
-        Err(error) => tracing::warn!(
-            %error,
-            directory = %root.display(),
-            "failed to prepare compaction prompts folder"
-        ),
-    }
-}
-
 fn desktop_api_router(app: AppHandle) -> Router {
     Router::new()
         .route(
@@ -303,7 +286,6 @@ pub fn run() -> ExitCode {
                 ));
                 config
             };
-            prepare_compaction_prompt_folder();
             let server = tauri::async_runtime::block_on(App::new(config))?
                 .merge_control_router(desktop_api_router(app.handle().clone()));
             app.manage(server.plugin_install_authorizer());

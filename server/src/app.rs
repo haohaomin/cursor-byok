@@ -40,10 +40,19 @@ impl App {
                 .set_port(store.port_settings().await?.service_port);
         }
         let assets = PromptAssets::embedded()?;
-        let compiler = PromptCompiler::with_compaction_prompts_dir(
-            assets,
-            crate::config::compaction_prompts_dir()?,
-        );
+        let prompts_dir = crate::config::compaction_prompts_dir()?;
+        match crate::compaction_presets::ensure_prompt_folder(&prompts_dir) {
+            Ok(()) => tracing::info!(
+                directory = %prompts_dir.display(),
+                "compaction prompts folder ready"
+            ),
+            Err(error) => tracing::warn!(
+                %error,
+                directory = %prompts_dir.display(),
+                "failed to prepare compaction prompts folder"
+            ),
+        }
+        let compiler = PromptCompiler::with_compaction_prompts_dir(assets, prompts_dir.clone());
         let plugin_runtime = PluginRuntime::managed()?;
         let clients = crate::network::NetworkClients::new(store.clone());
         let plugins = PluginRegistry::managed(
@@ -84,7 +93,8 @@ impl App {
             plugin_runtime,
             plugins.clone(),
             clients.clone(),
-        )?;
+        )?
+        .with_compaction_prompts_dir(prompts_dir);
         let harness = control.cursor_harness().clone();
         let plugin_install_authorizer = control.plugin_install_authorizer();
         let router = api::router(registry.clone(), clients)?.merge(byok);

@@ -19,6 +19,7 @@ pub(super) struct CompactionRun<'a> {
     pub prepared: &'a PreparedRun,
     pub model_run: &'a crate::model::ModelRunState,
     pub reserve: Option<u64>,
+    pub settings: &'a crate::store::CompactionSettings,
 }
 
 impl RunEngine {
@@ -66,16 +67,7 @@ impl RunEngine {
         }
         let mut batches = compaction::Batches::new(history, prepared.model.strip_images)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
-        let compaction_settings = match self.store.compaction_settings().await {
-            Ok(settings) => settings,
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    "failed to load compaction settings; using defaults"
-                );
-                crate::store::CompactionSettings::default()
-            }
-        };
+        let compaction_settings = run.settings;
         let compaction_deadline =
             Duration::from_secs(compaction_settings.auto_compaction_timeout_secs);
         let output_cap = compaction_settings
@@ -93,29 +85,27 @@ impl RunEngine {
             summary_limit.saturating_mul(4)
         );
         let instructions = match self.compaction_prompt_override.as_deref() {
-            Some(text) => Ok(text.replace(
+            Some(text) => text.replace(
                 "{{FAKE_MODEL_NAME}}",
                 prepared
                     .model
                     .display_name
                     .as_deref()
                     .unwrap_or(&prepared.model.model_id),
-            )),
+            ),
             None => compaction::instructions(
                 &compaction_settings.auto_compaction_prompt_file,
                 self.compaction_prompts_dir.as_deref(),
                 &prepared.model,
             ),
         };
-        let prompt = instructions
-            .map(|instructions| crate::model::PromptSpec {
-                instructions: format!(
-                    "{instructions}\n\n{}\n\n{length_instruction}",
-                    compaction::TRUST_INSTRUCTION
-                ),
-                tools: Vec::new(),
-            })
-            .map_err(RunFailure::from);
+        let prompt = crate::model::PromptSpec {
+            instructions: format!(
+                "{instructions}\n\n{}\n\n{length_instruction}",
+                compaction::TRUST_INSTRUCTION
+            ),
+            tools: Vec::new(),
+        };
         let mut pending_insertions = Vec::new();
         let mut summary = String::new();
         let mut compaction_usage = None;
@@ -127,15 +117,11 @@ impl RunEngine {
         let mut total_retries = 0u32;
         let mut transcript_limit = None;
         let summary_result = loop {
-            let prompt = match &prompt {
-                Ok(prompt) => prompt,
-                Err(failure) => break Err(failure.clone()),
-            };
             if cancellation.is_cancelled() {
                 return Err(RunOutcome::Cancelled);
             }
             let budget_prompt =
-                summary_run.budget_prompt(prompt, &model, compaction::instruction_tokens);
+                summary_run.budget_prompt(&prompt, &model, compaction::instruction_tokens);
             let output_tokens =
                 compaction::output_tokens(&summary, &budget_prompt, summary_window, output_cap);
             if output_tokens == 0 {

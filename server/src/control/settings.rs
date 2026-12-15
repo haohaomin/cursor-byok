@@ -140,9 +140,20 @@ pub struct CompactionPromptFilesView {
     pub files: Vec<String>,
 }
 
-pub async fn get_compaction_prompt_files() -> Result<Json<CompactionPromptFilesView>> {
-    let directory = crate::config::compaction_prompts_dir()?;
-    let files = crate::compaction_presets::list_prompt_files(&directory)?;
+pub async fn get_compaction_prompt_files(
+    State(service): State<ControlService>,
+) -> Result<Json<CompactionPromptFilesView>> {
+    let (directory, files) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let directory = service.compaction_prompts_dir()?;
+        let files = crate::compaction_presets::list_prompt_files(&directory)?;
+        Ok((directory, files))
+    })
+    .await
+    .map_err(|error| {
+        crate::Error::Io(std::io::Error::other(format!(
+            "compaction prompt scan failed: {error}"
+        )))
+    })??;
     Ok(Json(CompactionPromptFilesView {
         directory: directory.display().to_string(),
         files,
