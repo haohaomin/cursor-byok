@@ -2,15 +2,18 @@
 //! local conversation history when BYOK detailed logging is unavailable.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{hash_map::Entry, HashMap, VecDeque},
     path::Path,
     time::{Duration, Instant},
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use prost::Message;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::{Connection, SqliteConnection};
+
+use crate::cursor::protocol::proto::agent::v1 as pb;
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct CursorHistoryLookup {
@@ -139,18 +142,16 @@ pub(crate) struct CursorHistoryTarget {
     pub sibling_call_starts_ms: Vec<i64>,
 }
 
+#[derive(Default)]
 pub(crate) struct CursorHistoryCache {
-    entries: HashMap<String, (Instant, CursorHistoryLookup)>,
+    entries: HashMap<String, CachedCursorHistory>,
     order: VecDeque<String>,
 }
 
-impl Default for CursorHistoryCache {
-    fn default() -> Self {
-        Self {
-            entries: HashMap::new(),
-            order: VecDeque::new(),
-        }
-    }
+struct CachedCursorHistory {
+    started_at: Instant,
+    stored_at: Instant,
+    value: CursorHistoryLookup,
 }
 
 impl CursorHistoryCache {
@@ -158,18 +159,32 @@ impl CursorHistoryCache {
     const CAPACITY: usize = 64;
 
     pub(crate) fn get(&mut self, call_id: &str) -> Option<CursorHistoryLookup> {
-        let (created, value) = self.entries.get(call_id)?;
-        if created.elapsed() <= Self::TTL {
-            return Some(value.clone());
+        let entry = self.entries.get(call_id)?;
+        if entry.stored_at.elapsed() <= Self::TTL {
+            return Some(entry.value.clone());
         }
         self.entries.remove(call_id);
         self.order.retain(|key| key != call_id);
         None
     }
 
-    pub(crate) fn insert(&mut self, call_id: String, value: CursorHistoryLookup) {
-        if self.entries.contains_key(&call_id) {
-            self.entries.insert(call_id, (Instant::now(), value));
+    pub(crate) fn insert(
+        &mut self,
+        call_id: String,
+        started_at: Instant,
+        value: CursorHistoryLookup,
+    ) {
+        if !cacheable(&value) {
+            return;
+        }
+        if let Entry::Occupied(mut entry) = self.entries.entry(call_id.clone()) {
+            if entry.get().started_at <= started_at {
+                entry.insert(CachedCursorHistory {
+                    started_at,
+                    stored_at: Instant::now(),
+                    value,
+                });
+            }
             return;
         }
         while self.entries.len() >= Self::CAPACITY {
@@ -179,8 +194,26 @@ impl CursorHistoryCache {
             self.entries.remove(&oldest);
         }
         self.order.push_back(call_id.clone());
-        self.entries.insert(call_id, (Instant::now(), value));
+        self.entries.insert(
+            call_id,
+            CachedCursorHistory {
+                started_at,
+                stored_at: Instant::now(),
+                value,
+            },
+        );
     }
+}
+
+fn cacheable(value: &CursorHistoryLookup) -> bool {
+    value.status == CursorHistoryStatus::Matched
+        && value.request.as_ref().is_some_and(|request| {
+            request.reconstructed_from == CursorHistorySource::ConversationState
+        })
+        && value.response.as_ref().is_some_and(|response| {
+            response.reconstructed_from == CursorHistorySource::ConversationState
+                && !response.truncated
+        })
 }
 
 const LOOKUP_TIMEOUT: Duration = Duration::from_millis(800);
@@ -284,12 +317,24 @@ async fn lookup_in_db(
         }
         header_created_ms(header)
     });
-    let next_call_start = target
+    let same_ms_sibling = target
         .sibling_call_starts_ms
         .iter()
-        .copied()
-        .filter(|start| *start > target.call_created_at_ms)
-        .min();
+        .filter(|start| **start == target.call_created_at_ms)
+        .count()
+        > 1;
+    let next_call_start = if same_ms_sibling {
+        // Calls that start in the same millisecond cannot be separated by time.
+        // Treat the bucket as empty rather than attaching another attempt's response.
+        Some(target.call_created_at_ms)
+    } else {
+        target
+            .sibling_call_starts_ms
+            .iter()
+            .copied()
+            .filter(|start| *start > target.call_created_at_ms)
+            .min()
+    };
     let bucket_end_ms = match (next_call_start, turn_end_ms) {
         (Some(call), Some(turn)) => Some(call.min(turn)),
         (Some(call), None) => Some(call),
@@ -353,27 +398,33 @@ async fn lookup_in_db(
         content: Value::String(user_text),
     };
 
-    let state_messages = load_state_messages(&mut connection, &composer).await?;
-    let (request, response) = match state_messages.as_ref() {
-        Some(messages) => {
-            let Some(index) = match_assistant_message(messages, &bubbles) else {
-                // The exact request ID matched, but the provider call cannot be
-                // mapped to a single assistant message in the conversation state.
-                // Do not guess and fill possibly unrelated content.
-                return Ok(CursorHistoryLookup::not_found(
-                    CursorHistoryReason::CallMappingAmbiguous,
-                ));
-            };
+    let state = load_state_messages(&mut connection, &composer).await?;
+    let state_match = state
+        .as_ref()
+        .map(|state| match_assistant_message(&state.messages, &bubbles, state.truncated));
+    if matches!(state_match, Some(AssistantMatch::Ambiguous)) {
+        // The exact request ID matched, but multiple or conflicting assistant
+        // messages could belong to this call. Do not guess.
+        return Ok(CursorHistoryLookup::not_found(
+            CursorHistoryReason::CallMappingAmbiguous,
+        ));
+    }
+    let state_index = match state_match {
+        Some(AssistantMatch::Unique(index)) => Some(index),
+        _ => None,
+    };
+    let (request, response) = match state.as_ref().zip(state_index) {
+        Some((state, index)) => {
             let request = CursorHistoryRequest {
                 request_id: request_id.to_owned(),
                 model_name: model_name.clone(),
                 reconstructed_from: CursorHistorySource::ConversationState,
-                messages: messages[..index]
+                messages: state.messages[..index]
                     .iter()
                     .map(|message| message.message.clone())
                     .collect(),
             };
-            let parts = messages[index].response_parts.clone();
+            let parts = state.messages[index].response_parts.clone();
             let response = if parts.is_empty() {
                 None
             } else {
@@ -386,9 +437,11 @@ async fn lookup_in_db(
             };
             (request, response)
         }
-        None => {
-            // The conversation state blobs are unavailable; degrade to the
-            // current turn's user and assistant bubbles.
+        _ => {
+            // The conversation state blobs are unavailable, truncated before the
+            // target message, or have no assistant clues yet (for example, a
+            // failed or cancelled call). Reconstruct what is available from the
+            // exact request-ID turn's bubbles.
             let request = CursorHistoryRequest {
                 request_id: request_id.to_owned(),
                 model_name,
@@ -412,9 +465,7 @@ async fn lookup_in_db(
 
     Ok(CursorHistoryLookup {
         status: CursorHistoryStatus::Matched,
-        reason: response
-            .is_none()
-            .then_some(CursorHistoryReason::CallMappingAmbiguous),
+        reason: None,
         match_kind: Some(CursorHistoryMatchKind::RequestId),
         request: Some(request),
         response,
@@ -448,10 +499,15 @@ struct ParsedAgentMessage {
     matched_texts: Vec<String>,
 }
 
+struct LoadedState {
+    messages: Vec<ParsedAgentMessage>,
+    truncated: bool,
+}
+
 async fn load_state_messages(
     connection: &mut SqliteConnection,
     composer: &Value,
-) -> std::result::Result<Option<Vec<ParsedAgentMessage>>, sqlx::Error> {
+) -> std::result::Result<Option<LoadedState>, sqlx::Error> {
     let Some(encoded) = composer.get("conversationState").and_then(Value::as_str) else {
         return Ok(None);
     };
@@ -467,6 +523,7 @@ async fn load_state_messages(
     if hashes.is_empty() {
         return Ok(None);
     }
+    let truncated = hashes.len() > MAX_STATE_MESSAGES;
     let mut messages = Vec::with_capacity(hashes.len().min(MAX_STATE_MESSAGES));
     for hash in hashes.into_iter().take(MAX_STATE_MESSAGES) {
         let key = format!("agentKv:blob:{hash}");
@@ -481,70 +538,23 @@ async fn load_state_messages(
         };
         messages.push(message);
     }
-    Ok(Some(messages))
+    Ok(Some(LoadedState {
+        messages,
+        truncated,
+    }))
 }
 
 /// Cursor stores the message blob hash list as protobuf field 1.
 fn parse_state_hashes(raw: &[u8]) -> Vec<String> {
-    let mut hashes = Vec::new();
-    let mut index = 0;
-    while index < raw.len() {
-        let Some(tag) = read_varint(raw, &mut index) else {
-            break;
-        };
-        let field = tag >> 3;
-        let wire = tag & 7;
-        match wire {
-            0 => {
-                if read_varint(raw, &mut index).is_none() {
-                    break;
-                }
-            }
-            1 => {
-                if index + 8 > raw.len() {
-                    break;
-                }
-                index += 8;
-            }
-            2 => {
-                let Some(length) = read_varint(raw, &mut index) else {
-                    break;
-                };
-                let Ok(length) = usize::try_from(length) else {
-                    break;
-                };
-                if index + length > raw.len() {
-                    break;
-                }
-                let value = &raw[index..index + length];
-                index += length;
-                if field == 1 && value.len() == 32 {
-                    hashes.push(hex::encode(value));
-                }
-            }
-            5 => {
-                if index + 4 > raw.len() {
-                    break;
-                }
-                index += 4;
-            }
-            _ => break,
-        }
-    }
-    hashes
-}
-
-fn read_varint(bytes: &[u8], index: &mut usize) -> Option<u64> {
-    let mut value = 0_u64;
-    for shift in (0..64).step_by(7) {
-        let byte = *bytes.get(*index)?;
-        *index += 1;
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
+    let Ok(state) = pb::ConversationStateStructure::decode(raw) else {
+        return Vec::new();
+    };
+    state
+        .root_prompt_messages_json
+        .into_iter()
+        .filter(|value| value.len() == 32)
+        .map(hex::encode)
+        .collect()
 }
 
 fn parse_agent_message(value: &Value) -> Option<ParsedAgentMessage> {
@@ -560,6 +570,7 @@ fn parse_agent_message(value: &Value) -> Option<ParsedAgentMessage> {
     let content = value.get("content")?;
     match content {
         Value::String(text) => {
+            normalized_parts.push(json!({"type": "text", "text": text}));
             if role == "assistant" && !text.is_empty() {
                 response_parts.push(CursorHistoryPart::Text { text: text.clone() });
                 matched_texts.push(text.trim().to_owned());
@@ -774,10 +785,18 @@ fn parse_arguments(value: &Value) -> Value {
     }
 }
 
+#[derive(Clone, Copy)]
+enum AssistantMatch {
+    Unique(usize),
+    Ambiguous,
+    Missing,
+}
+
 fn match_assistant_message(
     messages: &[ParsedAgentMessage],
     bubbles: &[BubbleContent],
-) -> Option<usize> {
+    state_truncated: bool,
+) -> AssistantMatch {
     let assistant_indexes = messages
         .iter()
         .enumerate()
@@ -785,46 +804,12 @@ fn match_assistant_message(
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
     if assistant_indexes.is_empty() {
-        return None;
+        return AssistantMatch::Missing;
     }
-    let bubble_ids = bubbles
+    let tool_ids = bubbles
         .iter()
         .filter_map(|bubble| bubble.tool_id.clone())
         .collect::<Vec<_>>();
-    if !bubble_ids.is_empty() {
-        let exact = assistant_indexes
-            .iter()
-            .copied()
-            .filter(|index| {
-                let message = &messages[*index];
-                bubble_ids.iter().all(|id| {
-                    message
-                        .tool_call_ids
-                        .iter()
-                        .any(|candidate| candidate == id)
-                })
-            })
-            .collect::<Vec<_>>();
-        if exact.len() == 1 {
-            return exact.first().copied();
-        }
-        let partial = assistant_indexes
-            .iter()
-            .copied()
-            .filter(|index| {
-                let message = &messages[*index];
-                bubble_ids.iter().any(|id| {
-                    message
-                        .tool_call_ids
-                        .iter()
-                        .any(|candidate| candidate == id)
-                })
-            })
-            .collect::<Vec<_>>();
-        if partial.len() == 1 {
-            return partial.first().copied();
-        }
-    }
     let bubble_texts = bubbles
         .iter()
         .flat_map(|bubble| {
@@ -834,17 +819,23 @@ fn match_assistant_message(
                 .chain(bubble.text.iter())
                 .map(|text| text.trim())
                 .filter(|text| !text.is_empty())
+                .map(ToOwned::to_owned)
         })
         .collect::<Vec<_>>();
-    if bubble_texts.is_empty() {
-        return None;
+    if tool_ids.is_empty() && bubble_texts.is_empty() {
+        return AssistantMatch::Missing;
     }
     let matches = assistant_indexes
         .iter()
         .copied()
         .filter(|index| {
             let message = &messages[*index];
-            bubble_texts.iter().all(|text| {
+            tool_ids.iter().all(|id| {
+                message
+                    .tool_call_ids
+                    .iter()
+                    .any(|candidate| candidate == id)
+            }) && bubble_texts.iter().all(|text| {
                 message
                     .matched_texts
                     .iter()
@@ -852,23 +843,11 @@ fn match_assistant_message(
             })
         })
         .collect::<Vec<_>>();
-    if matches.len() == 1 {
-        return matches.first().copied();
+    match matches.as_slice() {
+        [index] => AssistantMatch::Unique(*index),
+        [] if state_truncated => AssistantMatch::Missing,
+        _ => AssistantMatch::Ambiguous,
     }
-    let partial = assistant_indexes
-        .iter()
-        .copied()
-        .filter(|index| {
-            let message = &messages[*index];
-            bubble_texts.iter().any(|text| {
-                message
-                    .matched_texts
-                    .iter()
-                    .any(|candidate| candidate == text)
-            })
-        })
-        .collect::<Vec<_>>();
-    (partial.len() == 1).then(|| partial[0])
 }
 
 fn response_parts_from_bubbles(bubbles: &[BubbleContent]) -> Vec<CursorHistoryPart> {
@@ -900,13 +879,17 @@ mod tests {
         let first = [1_u8; 32];
         let second = [2_u8; 32];
         let mut raw = Vec::new();
-        raw.extend([0x08, 0x12]);
         raw.push(0x0a);
         raw.push(32);
         raw.extend(first);
+        // Unknown field 2 with two bytes.
         raw.push(0x12);
         raw.push(2);
         raw.extend([0xaa, 0xbb]);
+        // A short field 1 blob must be ignored.
+        raw.push(0x0a);
+        raw.push(3);
+        raw.extend([1, 2, 3]);
         raw.push(0x0a);
         raw.push(32);
         raw.extend(second);
@@ -920,6 +903,22 @@ mod tests {
     fn malformed_protobuf_stops_without_panicking() {
         assert!(parse_state_hashes(&[0x0a, 0xff]).is_empty());
         assert!(parse_state_hashes(&[0xff]).is_empty());
+        assert!(parse_state_hashes(&[0x0a, 0xff, 0xff, 0xff, 0xff, 0x0f]).is_empty());
+    }
+
+    #[test]
+    fn string_content_is_preserved_for_all_roles() {
+        for role in ["system", "user", "assistant", "tool"] {
+            let value = json!({"role": role, "id": "m1", "content": "plain text"});
+            let message = parse_agent_message(&value).unwrap();
+            assert_eq!(message.message.content, json!("plain text"));
+            if role == "assistant" {
+                assert_eq!(
+                    serde_json::to_value(&message.response_parts).unwrap(),
+                    json!([{"type": "text", "text": "plain text"}])
+                );
+            }
+        }
     }
 
     fn iso(ms: i64) -> String {
@@ -1387,14 +1386,225 @@ mod tests {
             .unwrap();
     }
 
+    #[tokio::test]
+    async fn same_millisecond_sibling_calls_do_not_borrow_response() {
+        let t0 = 1_797_321_600_000_i64;
+        let composer = json!({
+            "composerId": "conv-1",
+            "fullConversationHeadersOnly": [
+                {"bubbleId": "u1", "type": 1, "createdAt": iso(t0)},
+                {"bubbleId": "u1/s:0", "type": 2, "createdAt": iso(t0 + 1000)}
+            ]
+        });
+        let bubbles = vec![
+            (
+                "u1",
+                json!({"type": 1, "bubbleId": "u1", "requestId": "req-1", "text": "hello"}),
+            ),
+            (
+                "u1/s:0",
+                json!({"type": 2, "bubbleId": "u1/s:0", "text": "other attempt"}),
+            ),
+        ];
+        let (_dir, path) = cursor_db(composer, &bubbles, &[]).await;
+        let lookup = lookup_cursor_history(&path, target("req-1", 0, t0, vec![t0, t0])).await;
+        assert_eq!(lookup.status, CursorHistoryStatus::Matched);
+        assert_eq!(
+            lookup.request.unwrap().reconstructed_from,
+            CursorHistorySource::UserBubble
+        );
+        assert!(lookup.response.is_none());
+    }
+
+    #[tokio::test]
+    async fn partial_clues_do_not_select_response() {
+        let t0 = 1_797_321_600_000_i64;
+        let composer = json!({
+            "composerId": "conv-1",
+            "conversationState": state_encoded(&[
+                [1_u8; 32].to_vec(),
+                [2_u8; 32].to_vec(),
+            ]),
+            "fullConversationHeadersOnly": [
+                {"bubbleId": "u1", "type": 1, "createdAt": iso(t0)},
+                {"bubbleId": "u1/t:call_a", "type": 2, "createdAt": iso(t0 + 1000),
+                 "grouping": {"toolCallId": "call_a"}}
+            ]
+        });
+        let bubbles = vec![
+            (
+                "u1",
+                json!({"type": 1, "bubbleId": "u1", "requestId": "req-1", "text": "hello"}),
+            ),
+            (
+                "u1/t:call_a",
+                json!({
+                    "type": 2,
+                    "bubbleId": "u1/t:call_a",
+                    "capabilityType": 15,
+                    "thinking": {"text": "stale thinking"},
+                    "toolFormerData": {"toolCallId": "call_a", "name": "Shell", "params": "{}"}
+                }),
+            ),
+        ];
+        let h1 = hex::encode([1_u8; 32]);
+        let h2 = hex::encode([2_u8; 32]);
+        let blobs = vec![
+            (
+                h1.as_str(),
+                json!({"role": "user", "id": "u1", "content": "hello"}),
+            ),
+            (
+                h2.as_str(),
+                json!({"role": "assistant", "id": "1", "content": [
+                    {"type": "reasoning", "text": "different thinking"},
+                    {"type": "tool-call", "toolCallId": "call_a", "toolName": "Shell", "args": {}}
+                ]}),
+            ),
+        ];
+        let (_dir, path) = cursor_db(composer, &bubbles, &blobs).await;
+        let lookup = lookup_cursor_history(&path, target("req-1", 0, t0, vec![t0])).await;
+        assert_eq!(lookup.status, CursorHistoryStatus::NotFound);
+        assert_eq!(
+            lookup.reason,
+            Some(CursorHistoryReason::CallMappingAmbiguous)
+        );
+        assert!(lookup.request.is_none());
+        assert!(lookup.response.is_none());
+    }
+
+    #[tokio::test]
+    async fn failed_call_recovers_request_and_leaves_response_empty() {
+        let t0 = 1_797_321_600_000_i64;
+        let composer = json!({
+            "composerId": "conv-1",
+            "fullConversationHeadersOnly": [
+                {"bubbleId": "u1", "type": 1, "createdAt": iso(t0)}
+            ]
+        });
+        let bubbles = vec![(
+            "u1",
+            json!({"type": 1, "bubbleId": "u1", "requestId": "req-1", "text": "hello"}),
+        )];
+        let (_dir, path) = cursor_db(composer, &bubbles, &[]).await;
+        let lookup = lookup_cursor_history(&path, target("req-1", 0, t0, vec![t0])).await;
+        assert_eq!(lookup.status, CursorHistoryStatus::Matched);
+        assert_eq!(lookup.reason, None);
+        let request = lookup.request.unwrap();
+        assert_eq!(request.reconstructed_from, CursorHistorySource::UserBubble);
+        assert_eq!(request.messages[0].content, json!("hello"));
+        assert!(lookup.response.is_none());
+    }
+
+    #[tokio::test]
+    async fn truncated_state_falls_back_to_bubbles() {
+        let t0 = 1_797_321_600_000_i64;
+        let hash_bytes = (0..=MAX_STATE_MESSAGES)
+            .map(|index| {
+                let mut hash = vec![0_u8; 32];
+                hash[..4].copy_from_slice(&(index as u32).to_le_bytes());
+                hash
+            })
+            .collect::<Vec<_>>();
+        let hashes = hash_bytes.iter().map(hex::encode).collect::<Vec<_>>();
+        let composer = json!({
+            "composerId": "conv-1",
+            "conversationState": state_encoded(&hash_bytes),
+            "fullConversationHeadersOnly": [
+                {"bubbleId": "u1", "type": 1, "createdAt": iso(t0)},
+                {"bubbleId": "u1/s:0", "type": 2, "createdAt": iso(t0 + 1000)}
+            ]
+        });
+        let bubbles = vec![
+            (
+                "u1",
+                json!({"type": 1, "bubbleId": "u1", "requestId": "req-1", "text": "hello"}),
+            ),
+            (
+                "u1/s:0",
+                json!({"type": 2, "bubbleId": "u1/s:0", "text": "final answer"}),
+            ),
+        ];
+        let blobs = hashes[..MAX_STATE_MESSAGES]
+            .iter()
+            .enumerate()
+            .map(|(index, hash)| {
+                let content = if index == 1 {
+                    json!([{"type": "text", "text": "old answer"}])
+                } else {
+                    json!([{"type": "text", "text": "old message"}])
+                };
+                (
+                    hash.as_str(),
+                    json!({"role": if index == 1 { "assistant" } else { "user" }, "content": content}),
+                )
+            })
+            .collect::<Vec<_>>();
+        let (_dir, path) = cursor_db(composer, &bubbles, &blobs).await;
+        let lookup = lookup_cursor_history(&path, target("req-1", 0, t0, vec![t0])).await;
+        assert_eq!(lookup.status, CursorHistoryStatus::Matched);
+        let request = lookup.request.unwrap();
+        assert_eq!(request.reconstructed_from, CursorHistorySource::UserBubble);
+        let response = lookup.response.unwrap();
+        assert_eq!(
+            response.reconstructed_from,
+            CursorHistorySource::AssistantBubbles
+        );
+        assert_eq!(
+            serde_json::to_value(&response.parts).unwrap(),
+            json!([{"type": "text", "text": "final answer"}])
+        );
+    }
+
     #[test]
     fn cache_evicts_oldest_entry_at_capacity() {
         let mut cache = CursorHistoryCache::default();
-        let value = CursorHistoryLookup::byok_available();
+        let value = cached_lookup("cached");
         for index in 0..=CursorHistoryCache::CAPACITY {
-            cache.insert(format!("call-{index}"), value.clone());
+            cache.insert(format!("call-{index}"), Instant::now(), value.clone());
         }
         assert!(cache.get("call-0").is_none());
         assert!(cache.get("call-1").is_some());
+    }
+
+    #[test]
+    fn cache_ignores_incomplete_results_and_older_lookups() {
+        let mut cache = CursorHistoryCache::default();
+        let now = Instant::now();
+        cache.insert(
+            "missing".into(),
+            now,
+            CursorHistoryLookup::not_found(CursorHistoryReason::RequestIdNotFound),
+        );
+        assert!(cache.get("missing").is_none());
+
+        cache.insert(
+            "call".into(),
+            now + Duration::from_millis(1),
+            cached_lookup("newer"),
+        );
+        cache.insert("call".into(), now, cached_lookup("older"));
+        let cached = cache.get("call").unwrap();
+        assert_eq!(cached.request.unwrap().request_id, "newer");
+    }
+
+    fn cached_lookup(request_id: &str) -> CursorHistoryLookup {
+        CursorHistoryLookup {
+            status: CursorHistoryStatus::Matched,
+            reason: None,
+            match_kind: Some(CursorHistoryMatchKind::RequestId),
+            request: Some(CursorHistoryRequest {
+                request_id: request_id.into(),
+                model_name: None,
+                reconstructed_from: CursorHistorySource::ConversationState,
+                messages: Vec::new(),
+            }),
+            response: Some(CursorHistoryResponse {
+                provider_call_index: 0,
+                reconstructed_from: CursorHistorySource::ConversationState,
+                truncated: false,
+                parts: Vec::new(),
+            }),
+        }
     }
 }

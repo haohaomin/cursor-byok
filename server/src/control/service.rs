@@ -781,6 +781,7 @@ impl ControlService {
             return Ok(CursorHistoryLookup::byok_available());
         }
 
+        let lookup_started = Instant::now();
         let cached = self
             .cursor_history_cache
             .lock()
@@ -811,7 +812,7 @@ impl ControlService {
                     ),
                 };
                 if let Ok(mut cache) = self.cursor_history_cache.lock() {
-                    cache.insert(call_id.to_owned(), value.clone());
+                    cache.insert(call_id.to_owned(), lookup_started, value.clone());
                 }
                 value
             }
