@@ -521,3 +521,71 @@ async fn unusable_prompt_falls_back_and_commits_queued_messages() {
     );
     assert!(!retained.contains(&original));
 }
+
+#[tokio::test]
+async fn automatic_compaction_uses_file_selected_after_run_started() {
+    let (directory, store) = fixtures::temp_store().await;
+    let root = directory.path().join("prompts");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("new.md"), "USE_NEW_FILE").unwrap();
+    std::fs::write(root.join("old.md"), "USE_OLD_FILE").unwrap();
+    let select = |file: &str| cursor_server::store::CompactionSettingsUpdate {
+        auto_compaction_prompt_file: Some(file.into()),
+        ..Default::default()
+    };
+    store
+        .set_compaction_settings(select("old.md"))
+        .await
+        .unwrap();
+    let model = store
+        .create_model(&windowed_model("switch", None))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("earlier work", 1000, 1000));
+    let release = provider.push_gated_results(vec![Err(cursor_server::Error::Provider(
+        "context_length_exceeded".into(),
+    ))]);
+    provider.push(text_response("summary", 1000, 10));
+    provider.push(text_response("done", 1000, 10));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::with_compaction_prompts_dir(PromptAssets::embedded().unwrap(), root),
+    );
+    let first = run(
+        &registry,
+        "first",
+        user_request("conv", "u1", "hello", &model.model_hash, None),
+    )
+    .await;
+    let next = user_request(
+        "conv",
+        "u2",
+        "more",
+        &model.model_hash,
+        first.checkpoints.last().cloned(),
+    );
+    let change = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while provider.requests().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        store
+            .set_compaction_settings(select("new.md"))
+            .await
+            .unwrap();
+        release.notify_one();
+    };
+    let (second, ()) = tokio::join!(run(&registry, "second", next), change);
+    assert_eq!(second.summary_completed, 1);
+    let calls = provider.requests();
+    assert!(
+        calls[2].prompt.instructions.starts_with("USE_NEW_FILE"),
+        "observed {:?}",
+        calls[2].prompt.instructions.lines().next()
+    );
+}

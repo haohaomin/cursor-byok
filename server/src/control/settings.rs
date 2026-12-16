@@ -143,9 +143,13 @@ pub struct CompactionPromptFilesView {
 pub async fn get_compaction_prompt_files(
     State(service): State<ControlService>,
 ) -> Result<Json<CompactionPromptFilesView>> {
+    let selected = service
+        .compaction_settings()
+        .await?
+        .auto_compaction_prompt_file;
     let (directory, files) = tokio::task::spawn_blocking(move || -> Result<_> {
         let directory = service.compaction_prompts_dir()?;
-        let files = crate::compaction_presets::list_prompt_files(&directory)?;
+        let files = crate::compaction_presets::list_prompt_files(&directory, &selected)?;
         Ok((directory, files))
     })
     .await

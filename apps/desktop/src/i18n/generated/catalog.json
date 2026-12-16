@@ -729,18 +729,6 @@
         }
       ]
     },
-    "11f52ec21df9e715": {
-      "source": "（文件不存在）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 55,
-          "column": 75
-        }
-      ]
-    },
     "124be3f86f197802": {
       "source": "Token 消耗",
       "kind": "text",
@@ -2830,6 +2818,20 @@
         }
       ]
     },
+    "4621c35355dada3c": {
+      "source": "下拉框最多显示 256 个提示词文件。默认使用内置 Cursor 原版。选中文件后读取其内容作为压缩提示词，支持 {placeholder} 占位符；文件缺失或为空时回退到 Cursor 原版。",
+      "kind": "template",
+      "placeholders": [
+        "placeholder"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 65,
+          "column": 21
+        }
+      ]
+    },
     "46c9543b0330b429": {
       "source": "编辑公共前缀及各模式的完整系统提示词。保存只影响新任务，正在运行的任务保持原有指令。",
       "kind": "text",
@@ -4057,20 +4059,6 @@
           "file": "shared/api.ts",
           "line": 721,
           "column": 43
-        }
-      ]
-    },
-    "64f1c5b61d60b7a0": {
-      "source": "下拉框显示提示词文件夹中的所有文件；默认使用内置 Cursor 原版。选中文件后读取其内容作为压缩提示词，支持 {placeholder} 占位符；文件缺失或为空时回退到 Cursor 原版。",
-      "kind": "template",
-      "placeholders": [
-        "placeholder"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 65,
-          "column": 21
         }
       ]
     },
@@ -5621,6 +5609,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 22,
           "column": 59
+        }
+      ]
+    },
+    "9439aeafcb8cd6d0": {
+      "source": "（未列出，请检查文件）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 55,
+          "column": 75
         }
       ]
     },

@@ -93,11 +93,19 @@ impl RunEngine {
                     .as_deref()
                     .unwrap_or(&prepared.model.model_id),
             ),
-            None => compaction::instructions(
-                &compaction_settings.auto_compaction_prompt_file,
-                self.compaction_prompts_dir.as_deref(),
-                &prepared.model,
-            ),
+            None => {
+                // Pick up file switches during a run, then reuse one prompt across all batches.
+                let settings = self
+                    .store
+                    .compaction_settings()
+                    .await
+                    .map_err(|error| RunOutcome::Failed(error.into()))?;
+                compaction::instructions(
+                    &settings.auto_compaction_prompt_file,
+                    self.compaction_prompts_dir.as_deref(),
+                    &prepared.model,
+                )
+            }
         };
         let prompt = crate::model::PromptSpec {
             instructions: format!(

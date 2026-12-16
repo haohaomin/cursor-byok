@@ -52,7 +52,7 @@ export function CompactionSettingsCard({
     ...promptFiles.map((file) => ({ value: file, label: file })),
   ];
   if (draft.promptFile && !promptFiles.includes(draft.promptFile)) {
-    options.push({ value: draft.promptFile, label: `${draft.promptFile} ${t("（文件不存在）")}` });
+    options.push({ value: draft.promptFile, label: `${draft.promptFile} ${t("（未列出，请检查文件）")}` });
   }
 
   return <TitledCard title={t("自动压缩设置")} action={action}>
@@ -62,7 +62,7 @@ export function CompactionSettingsCard({
         <div className={styles.row}>
           <div className={styles.description}>
             <strong>{t("压缩提示词文件")}</strong>
-            <small>{t("下拉框显示提示词文件夹中的所有文件；默认使用内置 Cursor 原版。选中文件后读取其内容作为压缩提示词，支持 {placeholder} 占位符；文件缺失或为空时回退到 Cursor 原版。", { placeholder: "{{FAKE_MODEL_NAME}}" })}</small>
+            <small>{t("下拉框最多显示 256 个提示词文件。默认使用内置 Cursor 原版。选中文件后读取其内容作为压缩提示词，支持 {placeholder} 占位符；文件缺失或为空时回退到 Cursor 原版。", { placeholder: "{{FAKE_MODEL_NAME}}" })}</small>
             {draft.promptFile !== "" && <button
               type="button"
               className={styles.linkButton}

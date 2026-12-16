@@ -133,7 +133,7 @@ fn is_valid_prompt_file_name(name: &str) -> bool {
 /// Scan the prompt folder for selectable regular files. Missing folders yield
 /// an empty list; unreadable folders return an error with the folder path.
 /// Symbolic links and other non-regular entries are never offered.
-pub fn list_prompt_files(root: &Path) -> Result<Vec<String>> {
+pub fn list_prompt_files(root: &Path, selected: &str) -> Result<Vec<String>> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -177,6 +177,13 @@ pub fn list_prompt_files(root: &Path) -> Result<Vec<String>> {
             limit = MAX_PROMPT_FILES,
             "compaction prompts folder has more files than the listed limit"
         );
+        // A selected file may move past the limit as new files are added.
+        if let Some(offset) = files[MAX_PROMPT_FILES..]
+            .iter()
+            .position(|name| name == selected)
+        {
+            files.swap(MAX_PROMPT_FILES - 1, MAX_PROMPT_FILES + offset);
+        }
         files.truncate(MAX_PROMPT_FILES);
     }
     Ok(files)
@@ -447,7 +454,7 @@ mod tests {
         std::fs::write(root.join("inside.md"), "INSIDE").unwrap();
         std::os::unix::fs::symlink(&outside, root.join("escape.md")).unwrap();
         std::os::unix::fs::symlink(root.join("inside.md"), root.join("alias.md")).unwrap();
-        assert_eq!(list_prompt_files(&root).unwrap(), vec!["inside.md"]);
+        assert_eq!(list_prompt_files(&root, "").unwrap(), vec!["inside.md"]);
         let cursor = CURSOR_PROMPT.replace("{{FAKE_MODEL_NAME}}", "Model");
         assert_eq!(render_prompt("escape.md", Some(&root), "Model"), cursor);
         assert_eq!(render_prompt("alias.md", Some(&root), "Model"), cursor);
@@ -473,14 +480,14 @@ mod tests {
     fn list_scans_regular_visible_files_and_ignores_directories_and_hidden() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
-        assert!(list_prompt_files(root).unwrap().is_empty());
+        assert!(list_prompt_files(root, "").unwrap().is_empty());
         std::fs::create_dir(root.join("subdir")).unwrap();
         std::fs::write(root.join("b.md"), "b").unwrap();
         std::fs::write(root.join("a.txt"), "a").unwrap();
         std::fs::write(root.join(".hidden.md"), "hidden").unwrap();
         std::fs::write(root.join("A.md"), "upper").unwrap();
         assert_eq!(
-            list_prompt_files(root).unwrap(),
+            list_prompt_files(root, "").unwrap(),
             vec!["A.md", "a.txt", "b.md"]
         );
     }
@@ -492,9 +499,14 @@ mod tests {
         for index in 0..(MAX_PROMPT_FILES + 3) {
             std::fs::write(root.join(format!("prompt-{index:04}.md")), "x").unwrap();
         }
-        let files = list_prompt_files(root).unwrap();
+        let files = list_prompt_files(root, "").unwrap();
         assert_eq!(files.len(), MAX_PROMPT_FILES);
         assert_eq!(files[0], "prompt-0000.md");
+        let selected = format!("prompt-{:04}.md", MAX_PROMPT_FILES + 2);
+        let pinned = list_prompt_files(root, &selected).unwrap();
+        assert_eq!(pinned.len(), MAX_PROMPT_FILES);
+        assert_eq!(pinned.last(), Some(&selected));
+        assert_eq!(list_prompt_files(root, "deleted.md").unwrap(), files);
     }
 
     #[test]
