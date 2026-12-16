@@ -401,7 +401,7 @@ async fn lookup_in_db(
     let state = load_state_messages(&mut connection, &composer).await?;
     let state_match = state
         .as_ref()
-        .map(|state| match_assistant_message(&state.messages, &bubbles, state.truncated));
+        .map(|state| match_assistant_message(state, &bubbles));
     if matches!(state_match, Some(AssistantMatch::Ambiguous)) {
         // The exact request ID matched, but multiple or conflicting assistant
         // messages could belong to this call. Do not guess.
@@ -419,12 +419,12 @@ async fn lookup_in_db(
                 request_id: request_id.to_owned(),
                 model_name: model_name.clone(),
                 reconstructed_from: CursorHistorySource::ConversationState,
-                messages: state.messages[..index]
+                messages: state[..index]
                     .iter()
                     .map(|message| message.message.clone())
                     .collect(),
             };
-            let parts = state.messages[index].response_parts.clone();
+            let parts = state[index].response_parts.clone();
             let response = if parts.is_empty() {
                 None
             } else {
@@ -499,15 +499,10 @@ struct ParsedAgentMessage {
     matched_texts: Vec<String>,
 }
 
-struct LoadedState {
-    messages: Vec<ParsedAgentMessage>,
-    truncated: bool,
-}
-
 async fn load_state_messages(
     connection: &mut SqliteConnection,
     composer: &Value,
-) -> std::result::Result<Option<LoadedState>, sqlx::Error> {
+) -> std::result::Result<Option<Vec<ParsedAgentMessage>>, sqlx::Error> {
     let Some(encoded) = composer.get("conversationState").and_then(Value::as_str) else {
         return Ok(None);
     };
@@ -520,12 +515,13 @@ async fn load_state_messages(
         return Ok(None);
     };
     let hashes = parse_state_hashes(&raw);
-    if hashes.is_empty() {
+    // A reply can look unique in a prefix and repeat in the omitted turn.
+    // Only match complete states. Otherwise use the request-ID bubbles.
+    if hashes.is_empty() || hashes.len() > MAX_STATE_MESSAGES {
         return Ok(None);
     }
-    let truncated = hashes.len() > MAX_STATE_MESSAGES;
-    let mut messages = Vec::with_capacity(hashes.len().min(MAX_STATE_MESSAGES));
-    for hash in hashes.into_iter().take(MAX_STATE_MESSAGES) {
+    let mut messages = Vec::with_capacity(hashes.len());
+    for hash in hashes {
         let key = format!("agentKv:blob:{hash}");
         let Some(bytes) = get_kv(connection, &key).await? else {
             return Ok(None);
@@ -538,10 +534,7 @@ async fn load_state_messages(
         };
         messages.push(message);
     }
-    Ok(Some(LoadedState {
-        messages,
-        truncated,
-    }))
+    Ok(Some(messages))
 }
 
 /// Cursor stores the message blob hash list as protobuf field 1.
@@ -795,7 +788,6 @@ enum AssistantMatch {
 fn match_assistant_message(
     messages: &[ParsedAgentMessage],
     bubbles: &[BubbleContent],
-    state_truncated: bool,
 ) -> AssistantMatch {
     let assistant_indexes = messages
         .iter()
@@ -845,7 +837,6 @@ fn match_assistant_message(
         .collect::<Vec<_>>();
     match matches.as_slice() {
         [index] => AssistantMatch::Unique(*index),
-        [] if state_truncated => AssistantMatch::Missing,
         _ => AssistantMatch::Ambiguous,
     }
 }
@@ -1497,7 +1488,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn truncated_state_falls_back_to_bubbles() {
+    async fn oversized_state_uses_request_bubbles_even_when_an_old_reply_matches() {
         let t0 = 1_797_321_600_000_i64;
         let hash_bytes = (0..=MAX_STATE_MESSAGES)
             .map(|index| {
@@ -1530,7 +1521,8 @@ mod tests {
             .enumerate()
             .map(|(index, hash)| {
                 let content = if index == 1 {
-                    json!([{"type": "text", "text": "old answer"}])
+                    // The current reply is also "final answer" beyond the read limit.
+                    json!([{"type": "text", "text": "final answer"}])
                 } else {
                     json!([{"type": "text", "text": "old message"}])
                 };
@@ -1545,6 +1537,8 @@ mod tests {
         assert_eq!(lookup.status, CursorHistoryStatus::Matched);
         let request = lookup.request.unwrap();
         assert_eq!(request.reconstructed_from, CursorHistorySource::UserBubble);
+        assert_eq!(request.messages.len(), 1);
+        assert_eq!(request.messages[0].content, json!("hello"));
         let response = lookup.response.unwrap();
         assert_eq!(
             response.reconstructed_from,
