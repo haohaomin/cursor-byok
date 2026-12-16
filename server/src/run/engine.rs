@@ -25,7 +25,7 @@ use super::{
 pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
-    compaction_prompt_path: Option<PathBuf>,
+    compaction_prompts_dir: Option<PathBuf>,
     compaction_prompt_override: Option<String>,
 }
 
@@ -39,12 +39,12 @@ impl RunEngine {
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
-        compaction_prompt_path: Option<PathBuf>,
+        compaction_prompts_dir: Option<PathBuf>,
     ) -> Self {
         Self {
             store,
             provider,
-            compaction_prompt_path,
+            compaction_prompts_dir,
             compaction_prompt_override: None,
         }
     }
@@ -125,10 +125,11 @@ impl RunEngine {
         cancellation: &CancellationToken,
     ) -> (RunOutcome, Option<Usage>) {
         let mut usage = None;
-        let reserve = match self.store.compaction_settings().await {
-            Ok(settings) => settings.auto_compaction_reserve_tokens,
+        let compaction_settings = match self.store.compaction_settings().await {
+            Ok(settings) => settings,
             Err(error) => return (RunOutcome::Failed(error.into()), usage),
         };
+        let reserve = compaction_settings.auto_compaction_reserve_tokens;
         let mut context_usage_anchor = match self
             .store
             .context_usage(prepared.conversation_id.as_str())
@@ -219,6 +220,7 @@ impl RunEngine {
             prepared,
             model_run: &model_run,
             reserve,
+            settings: &compaction_settings,
         };
 
         // A provider refusal for an over-limit prompt triggers one compaction

@@ -11,6 +11,7 @@ const DATABASE_FILE_NAME: &str = "cursor-byok.db";
 const V0049_DATA_DIR_NAME: &str = ".cursor-local-assistant-v2";
 const V0049_CONFIG_FILE_NAME: &str = "config.yaml";
 const COMPACTION_PROMPT_PATH: &str = "prompts/compaction.md";
+const COMPACTION_PROMPTS_DIR: &str = "prompts";
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
@@ -32,36 +33,15 @@ pub fn v0049_config_path() -> Result<PathBuf> {
         .join(V0049_CONFIG_FILE_NAME))
 }
 
+/// Legacy single-file prompt kept as a migration source and still visible in
+/// the scanned prompt folder.
 pub fn compaction_prompt_path() -> Result<PathBuf> {
     Ok(managed_data_dir()?.join(COMPACTION_PROMPT_PATH))
 }
 
-/// Both compaction paths share optional-file and model-placeholder semantics.
-pub(crate) fn render_compaction_prompt(
-    path: Option<&std::path::Path>,
-    default: &str,
-    model_name: &str,
-) -> Result<String> {
-    let prompt = match path {
-        Some(path) => compaction_prompt_override_at(path)?,
-        None => None,
-    };
-    Ok(prompt
-        .as_deref()
-        .unwrap_or(default)
-        .replace("{{FAKE_MODEL_NAME}}", model_name))
-}
-
-fn compaction_prompt_override_at(path: &std::path::Path) -> Result<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(prompt) if prompt.trim().is_empty() => Ok(None),
-        Ok(prompt) => Ok(Some(prompt)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(Error::Config(format!(
-            "cannot read compaction prompt at {}: {error}",
-            path.display()
-        ))),
-    }
+/// Folder scanned for selectable compaction prompt files.
+pub fn compaction_prompts_dir() -> Result<PathBuf> {
+    Ok(managed_data_dir()?.join(COMPACTION_PROMPTS_DIR))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,73 +168,6 @@ fn database_url_for_dir(data_dir: &std::path::Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn compaction_prompt_override_is_optional_and_reloaded() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("compaction.md");
-
-        assert_eq!(compaction_prompt_override_at(&path).unwrap(), None);
-        assert!(
-            !path.exists(),
-            "reading an optional override must not create it"
-        );
-        fs::write(&path, "  \n").unwrap();
-        assert_eq!(compaction_prompt_override_at(&path).unwrap(), None);
-        fs::write(&path, "custom prompt").unwrap();
-        assert_eq!(
-            compaction_prompt_override_at(&path).unwrap().as_deref(),
-            Some("custom prompt")
-        );
-    }
-
-    #[test]
-    fn compaction_prompt_override_reports_invalid_utf8_path() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("compaction.md");
-        fs::write(&path, [0xff]).unwrap();
-
-        let error = compaction_prompt_override_at(&path).unwrap_err();
-        assert!(error.to_string().contains(&path.display().to_string()));
-    }
-
-    #[test]
-    fn compaction_rendering_preserves_text_and_uses_the_callers_default() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("compaction.md");
-        assert_eq!(
-            render_compaction_prompt(Some(&path), "default {{FAKE_MODEL_NAME}}", "model-id")
-                .unwrap(),
-            "default model-id"
-        );
-        assert!(!path.exists());
-        std::fs::write(
-            &path,
-            "  custom {{FAKE_MODEL_NAME}} / {{FAKE_MODEL_NAME}}\n",
-        )
-        .unwrap();
-        assert_eq!(
-            render_compaction_prompt(Some(&path), "default", "Display Name").unwrap(),
-            "  custom Display Name / Display Name\n"
-        );
-        assert_eq!(
-            render_compaction_prompt(None, "embedded", "model").unwrap(),
-            "embedded"
-        );
-        std::fs::write(&path, " \n\t").unwrap();
-        assert_eq!(
-            render_compaction_prompt(Some(&path), "restored", "model").unwrap(),
-            "restored"
-        );
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(
-            render_compaction_prompt(Some(&path), "deleted", "model").unwrap(),
-            "deleted"
-        );
-        std::fs::create_dir(&path).unwrap();
-        let error = render_compaction_prompt(Some(&path), "default", "model").unwrap_err();
-        assert!(error.to_string().contains(&path.display().to_string()));
-    }
 
     #[test]
     fn provider_timeout_defaults_match_runtime_boundaries() {

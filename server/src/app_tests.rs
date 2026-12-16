@@ -34,6 +34,7 @@ async fn management_routes_require_an_actual_loopback_listener() {
             "/__byok-api__",
             "/__byok-api__/",
             "/__byok-api__/api/settings/compaction",
+            "/__byok-api__/api/settings/compaction/prompt-files",
             "/__byok-api__/api/desktop/open-external-url",
             "/__byok-api__/assets/index.js",
             "/byok/app/v1",

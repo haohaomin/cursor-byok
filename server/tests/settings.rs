@@ -44,7 +44,8 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
         CompactionSettings {
             auto_compaction_reserve_tokens: Some(150_000),
             auto_compaction_timeout_secs: 600,
-            auto_compaction_output_tokens: 24_000
+            auto_compaction_output_tokens: 24_000,
+            auto_compaction_prompt_file: String::new(),
         }
     );
     let other_rows = sqlx::query_as::<_, (String, String, i64)>("SELECT setting_key, value_json, updated_at_ms FROM service_settings WHERE setting_key != 'run_compaction_reserve_tokens' ORDER BY setting_key").fetch_all(store.pool()).await.unwrap();
@@ -54,6 +55,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(8192),
                 auto_compaction_reserve_tokens: Some(Some(invalid)),
+                ..Default::default()
             })
             .await
             .is_err());
@@ -91,6 +93,120 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
 }
 
 #[tokio::test]
+async fn compaction_prompt_file_persists_independently_and_invalid_storage_falls_back() {
+    use cursor_server::store::CompactionSettingsUpdate;
+    let (directory, store) = fixtures::temp_store().await;
+    assert_eq!(
+        store
+            .compaction_settings()
+            .await
+            .unwrap()
+            .auto_compaction_prompt_file,
+        ""
+    );
+    let saved = store
+        .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some("my-prompt.md".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(saved.auto_compaction_prompt_file, "my-prompt.md");
+    let timeout = store
+        .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_timeout_secs: Some(600),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(timeout.auto_compaction_prompt_file, "my-prompt.md");
+    let row = sqlx::query_as::<_, (String, String)>(
+        "SELECT setting_key, value_json FROM service_settings WHERE setting_key = 'run_compaction_prompt_file'",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "run_compaction_prompt_file".into(),
+            "\"my-prompt.md\"".into()
+        )
+    );
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        store
+            .compaction_settings()
+            .await
+            .unwrap()
+            .auto_compaction_prompt_file,
+        "my-prompt.md"
+    );
+    for invalid in ["\"../escape.md\"", "\"a/b.md\"", "\"\"", "1", "null"] {
+        sqlx::query("UPDATE service_settings SET value_json = ? WHERE setting_key = 'run_compaction_prompt_file'")
+            .bind(invalid)
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            store
+                .compaction_settings()
+                .await
+                .unwrap()
+                .auto_compaction_prompt_file,
+            "",
+            "stored value {invalid}"
+        );
+    }
+    sqlx::query("DELETE FROM service_settings WHERE setting_key = 'run_compaction_prompt_file'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES ('run_compaction_prompt_preset', '\"opencode\"', 0)")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .compaction_settings()
+            .await
+            .unwrap()
+            .auto_compaction_prompt_file,
+        "opencode.md"
+    );
+    let restored = store
+        .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some(String::new()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(restored.auto_compaction_prompt_file, "");
+    assert_eq!(
+        store
+            .compaction_settings()
+            .await
+            .unwrap()
+            .auto_compaction_prompt_file,
+        "",
+        "explicit reset must override the legacy key"
+    );
+    assert!(store
+        .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some("../escape.md".into()),
+            ..Default::default()
+        })
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch() {
     use cursor_server::store::CompactionSettingsUpdate;
     let (_directory, store) = fixtures::temp_store().await;
@@ -99,6 +215,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
             auto_compaction_timeout_secs: Some(600),
             auto_compaction_output_tokens: Some(8192),
             auto_compaction_reserve_tokens: Some(Some(150_000)),
+            ..Default::default()
         })
         .await
         .unwrap();
@@ -110,6 +227,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(24_000),
                 auto_compaction_reserve_tokens: Some(reserve),
+                ..Default::default()
             })
             .await
             .is_err());

@@ -86,7 +86,8 @@ async fn setup() -> (
         plugins.clone(),
         NetworkClients::new(store.clone()),
     )
-    .unwrap();
+    .unwrap()
+    .with_compaction_prompts_dir(directory.path().join("prompts"));
     let router = byok::router(store.clone(), plugins, shared_provider, None)
         .merge(control::api_router(control));
     (router, provider, store, directory)
@@ -219,7 +220,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
     );
     for (requested, expected) in [(600, 600), (0, 30), (7200, 3600)] {
         let (status, body) = send(
@@ -233,7 +234,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
         assert_eq!(
             store
@@ -247,7 +248,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
     }
     for invalid in [json!(-1), json!(30.5), json!("600"), Value::Null] {
@@ -269,6 +270,116 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
             3600
         );
     }
+}
+
+#[tokio::test]
+async fn compaction_prompt_file_round_trips_and_rejects_invalid_values_without_partial_updates() {
+    let (router, _, store, _directory) = setup().await;
+    let path = "/__byok-api__/api/settings/compaction";
+    let before = store.compaction_settings().await.unwrap();
+    for invalid in [
+        json!("../escape.md"),
+        json!("a/b.md"),
+        json!("a\\b.md"),
+        json!(".hidden"),
+        json!(1),
+        json!(true),
+        Value::Null,
+        json!(["opencode.md"]),
+    ] {
+        let (status, body) = send(
+            router.clone(),
+            "PATCH",
+            path,
+            None,
+            json!({"auto_compaction_timeout_secs":600,"auto_compaction_prompt_file":invalid}),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{invalid}: {body}"
+        );
+        assert_eq!(store.compaction_settings().await.unwrap(), before);
+    }
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_prompt_file":"opencode.md"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value["auto_compaction_prompt_file"], "opencode.md");
+    assert_eq!(value["auto_compaction_timeout_secs"], 180);
+    assert_eq!(
+        store
+            .compaction_settings()
+            .await
+            .unwrap()
+            .auto_compaction_prompt_file,
+        "opencode.md"
+    );
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_timeout_secs":600}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["auto_compaction_prompt_file"],
+        "opencode.md"
+    );
+    let (status, body) = send(
+        router.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({"auto_compaction_prompt_file":""}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value["auto_compaction_prompt_file"], "");
+    assert_eq!(value["auto_compaction_timeout_secs"], 600);
+    let (status, body) = send(router, "GET", path, None, json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["auto_compaction_prompt_file"],
+        ""
+    );
+}
+
+#[tokio::test]
+async fn compaction_prompt_files_endpoint_scans_the_prompt_folder() {
+    let (router, _, _store, directory) = setup().await;
+    let root = directory.path().join("prompts");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("known-prompt.md"), "KNOWN_PROMPT").unwrap();
+    std::fs::write(root.join(".hidden.md"), "HIDDEN").unwrap();
+    #[cfg(unix)]
+    {
+        let outside = directory.path().join("outside.md");
+        std::fs::write(&outside, "OUTSIDE").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("linked.md")).unwrap();
+    }
+    let (status, body) = send(
+        router,
+        "GET",
+        "/__byok-api__/api/settings/compaction/prompt-files",
+        None,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value["directory"], json!(root.display().to_string()));
+    assert_eq!(value["files"], json!(["known-prompt.md"]));
 }
 
 #[tokio::test]
@@ -296,7 +407,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
     }
     for invalid in [json!(-1), json!(1.5), json!("8192"), Value::Null] {
@@ -325,7 +436,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000,"auto_compaction_reserve_tokens":null})
+        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
     );
 }
 

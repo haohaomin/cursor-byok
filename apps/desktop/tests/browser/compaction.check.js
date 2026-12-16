@@ -9,6 +9,10 @@ async page => {
   const reserve = card.getByRole('textbox',{name:'自动压缩预留空间（token）',exact:true});
   const timeout = card.getByRole('textbox',{name:'自动压缩超时（秒）',exact:true});
   await card.getByText('自动（上下文的 10%）',{exact:true}).waitFor();
+  await card.getByText('Cursor 原版（内置）',{exact:true}).first().waitFor();
+  await card.getByText('提示：点击“打开文件夹”可查看全部提示词文件；文件名就是下拉框选项名，新增文件后会自动扫描。切换文件或修改所选文件后，下一次压缩时生效，无需重启 BYOK。',{exact:true}).waitFor();
+  await card.getByRole('button',{name:'打开文件夹',exact:true}).click();
+  check(await page.evaluate(() => window.compactionFixture.openedFolders.at(-1)) === 'prompts', 'open folder did not target the scanned prompts folder');
   await edit();
   check(await reserve.inputValue() === '', 'automatic reserve did not open as an empty field');
   await reserve.fill('150000');
@@ -21,6 +25,29 @@ async page => {
   await card.getByText('600',{exact:true}).waitFor();
   check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_timeout_secs":600}', 'unrelated edit rewrote the reserve');
   check(await page.evaluate(() => window.compactionFixture.settings.auto_compaction_reserve_tokens) === 150000, 'unrelated edit lost reserve');
+
+  await edit();
+  await card.getByRole('button',{name:'压缩提示词文件',exact:true}).click();
+  for (const file of ['aider.md', 'opencode.md', 'my-prompt.md']) {
+    await page.getByRole('option',{name:file,exact:true}).waitFor();
+  }
+  await page.getByRole('option',{name:'opencode.md',exact:true}).click();
+  await card.getByRole('button',{name:'打开文件夹',exact:true}).click();
+  check(await page.evaluate(() => window.compactionFixture.openedFolders.at(-1)) === 'prompts', 'edit folder button did not target the shared prompts folder');
+  await page.evaluate(() => window.compactionFixture.promptFiles.push('custom-user-prompt.md'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await card.getByRole('button',{name:'压缩提示词文件',exact:true}).click();
+  await page.getByRole('option',{name:'custom-user-prompt.md',exact:true}).waitFor();
+  await page.getByRole('option',{name:'opencode.md',exact:true}).click();
+  await save();
+  await card.getByText('opencode.md',{exact:true}).waitFor();
+  check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_prompt_file":"opencode.md"}', 'prompt file save changed unrelated settings');
+  check(await page.evaluate(() => window.compactionFixture.settings.auto_compaction_timeout_secs) === 600, 'prompt file save lost timeout');
+  await edit();
+  await card.getByRole('button',{name:'恢复 Cursor 原版',exact:true}).click();
+  await save();
+  await card.getByText('Cursor 原版（内置）',{exact:true}).first().waitFor();
+  check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_prompt_file":""}', 'restore did not switch back to the built-in Cursor prompt');
 
   await edit();
   const count = await page.evaluate(() => window.compactionFixture.patches.length);
@@ -74,5 +101,5 @@ async page => {
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.getByRole('link',{name:'System settings',exact:true}).click();
   await english.getByText('1000000',{exact:true}).waitFor();
-  return {passed:true, scenarios:10, viewport:{width:820,height:558}, layout};
+  return {passed:true, scenarios:13, viewport:{width:820,height:558}, layout};
 }

@@ -22,7 +22,7 @@ playwright-cli --session compaction run-code --filename tests/browser/compaction
 playwright-cli --session compaction close
 ```
 
-真实 React 页面加合成管理响应，覆盖默认值、固定值保存、独立字段 PATCH、非法值、失败草稿重试、清空恢复自动值、取消、820×558 布局、中英文和页面返回十组流程。不调用模型，不代表原生 Cursor/Tauri 验收。
+真实 React 页面加合成管理响应，覆盖默认值、固定值保存、独立字段 PATCH、扫描提示词文件夹后的下拉选项、动态新增文件刷新、打开统一文件夹、恢复 Cursor 原版、非法值、失败草稿重试、清空恢复自动值、取消、820×558 布局、中英文和页面返回十三组流程。不调用模型，不代表原生 Cursor/Tauri 验收。
 
 ## 插件账号管理
 

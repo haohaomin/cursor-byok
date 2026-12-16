@@ -31,6 +31,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
     timeoutSecs: String(settings.auto_compaction_timeout_secs),
     outputTokens: String(settings.auto_compaction_output_tokens),
     reserveTokens: settings.auto_compaction_reserve_tokens === null ? "" : String(settings.auto_compaction_reserve_tokens),
+    promptFile: settings.auto_compaction_prompt_file,
   };
 }
 
@@ -57,11 +58,15 @@ export function SettingsPage() {
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
-  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ timeoutSecs: "", outputTokens: "", reserveTokens: "" });
+  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ timeoutSecs: "", outputTokens: "", reserveTokens: "", promptFile: "" });
+  const [compactionPromptFiles, setCompactionPromptFiles] = useState<string[]>([]);
   const [editingCompaction, setEditingCompaction] = useState(false);
   const [savingCompaction, setSavingCompaction] = useState(false);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
+    const refreshCompactionPromptFiles = () => {
+      void api.compactionPromptFiles().then((result) => setCompactionPromptFiles(result.files)).catch(report);
+    };
     void api.statisticsStorage().then(setStorage).catch(report);
     void api.proxySettings().then((next) => {
       setOutboundProxy(next);
@@ -75,6 +80,9 @@ export function SettingsPage() {
       setCompaction(next);
       setCompactionDraft(compactionDraftOf(next));
     }).catch(report);
+    refreshCompactionPromptFiles();
+    window.addEventListener("focus", refreshCompactionPromptFiles);
+    return () => window.removeEventListener("focus", refreshCompactionPromptFiles);
   }, [message]);
   useEffect(() => {
     setProxyPort(String(ports.proxy_port));
@@ -177,10 +185,15 @@ export function SettingsPage() {
       setSavingTab(false);
     }
   };
+  const refreshCompactionPromptFiles = () => {
+    void api.compactionPromptFiles().then((result) => setCompactionPromptFiles(result.files))
+      .catch((cause: unknown) => message(cause instanceof Error ? cause.message : String(cause)));
+  };
   const editCompaction = () => {
     if (!compaction) return;
     setCompactionDraft(compactionDraftOf(compaction));
     setEditingCompaction(true);
+    refreshCompactionPromptFiles();
   };
   const cancelCompactionEdit = () => {
     if (compaction) setCompactionDraft(compactionDraftOf(compaction));
@@ -209,15 +222,24 @@ export function SettingsPage() {
       if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
       if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
       if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
+      if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
       const saved = await api.setCompactionSettings(changes);
       setCompaction(saved);
       setCompactionDraft(compactionDraftOf(saved));
       setEditingCompaction(false);
-      message(t("自动压缩设置已保存"));
+      message(t("自动压缩设置已保存，下一次压缩起生效（无需重启 BYOK）"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSavingCompaction(false);
+    }
+  };
+  const openCompactionPromptFolder = async () => {
+    try {
+      await api.openCompactionPromptFolder();
+      refreshCompactionPromptFiles();
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause));
     }
   };
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
@@ -297,7 +319,7 @@ export function SettingsPage() {
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
-      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CompactionSettingsCard settings={compaction} draft={compactionDraft} promptFiles={compactionPromptFiles} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} onOpenPromptFolder={() => void openCompactionPromptFolder()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
       <PricingSettingsCard />

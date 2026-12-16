@@ -155,12 +155,13 @@ mod tests {
     #[test]
     fn compaction_override_has_priority_and_placeholders_are_not_recursive() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("compaction.md");
+        let path = dir.path().join("custom.md");
         std::fs::write(&path, "FILE {{FAKE_MODEL_NAME}}").unwrap();
-        let base = PromptCompiler::with_compaction_prompt_path(
+        let base = PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
-        );
+            dir.path().to_path_buf(),
+        )
+        .with_compaction_prompt_file("custom.md".into());
         let model = ModelSpec::new("literal {{FAKE_MODEL_NAME}}");
         assert_eq!(
             base.prompt_spec(Mode::Compaction, &model, &[], false)
@@ -183,8 +184,12 @@ mod tests {
                 .instructions,
             "CUSTOM literal {{FAKE_MODEL_NAME}}"
         );
-        assert!(base
-            .prompt_spec(Mode::Compaction, &model, &[], false)
-            .is_err());
+        assert_eq!(
+            base.prompt_spec(Mode::Compaction, &model, &[], false)
+                .unwrap()
+                .instructions,
+            crate::compaction_presets::CURSOR_PROMPT
+                .replace("{{FAKE_MODEL_NAME}}", "literal {{FAKE_MODEL_NAME}}")
+        );
     }
 }

@@ -115,7 +115,8 @@ let proxySettings: ProxySettings = {
 let tabSettings: TabSettings = { mode: "public", address: "" };
 let cursorPrompts: CursorPromptSettings = { enabled: false, common_prefix: "", modes: {} };
 const promptDefaults = Object.fromEntries(["agent", "ask", "plan", "debug", "multitask", "subagent", "compaction"].map(mode => [mode, `Demo ${mode} instructions {{FAKE_MODEL_NAME}}`]));
-let compactionSettings: CompactionSettings = { auto_compaction_timeout_secs: 180, auto_compaction_output_tokens: 16384, auto_compaction_reserve_tokens: null };
+let compactionSettings: CompactionSettings = { auto_compaction_timeout_secs: 180, auto_compaction_output_tokens: 16384, auto_compaction_reserve_tokens: null, auto_compaction_prompt_file: "" };
+let compactionPromptFiles = ["opencode.md", "codex.md"];
 let modelPricing: ModelTokenPricing[] = [{
   model_hash: "mock-gpt",
   input_per_million: 1.5,
@@ -234,6 +235,9 @@ export function installDemoApi() {
       compactionSettings = { ...compactionSettings, ...body as Partial<CompactionSettings> };
       return json(compactionSettings);
     }
+    if (path === "/settings/compaction/prompt-files" && method === "GET") {
+      return json({ directory: "/Users/demo/.cursor-byok-v3/prompts", files: compactionPromptFiles });
+    }
     if (path === "/settings/model-pricing" && method === "GET") return json(modelPricing);
     if (path === "/settings/model-pricing") {
       modelPricing = [...(body as ModelTokenPricing[])].sort((left, right) => left.model_hash.localeCompare(right.model_hash));
@@ -253,6 +257,7 @@ export function installDemoApi() {
     }
     if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
     if (path === "/settings/desktop") return json(body);
+    if (path === "/desktop/compaction-prompts/open") return empty();
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {

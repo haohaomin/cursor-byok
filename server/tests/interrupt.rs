@@ -1726,7 +1726,7 @@ async fn injected_user_context_interrupts_automatic_compaction() {
         requests[1]
             .prompt
             .instructions
-            .starts_with("Summarize the conversation for the next model turn."),
+            .starts_with("You are compacting conversation history for future model turns."),
         "second request was not compaction: instructions={:?}, history={:?}",
         requests[1].prompt.instructions,
         requests[1].history

@@ -2,6 +2,7 @@
 pub mod alias;
 pub mod api;
 pub mod app;
+pub mod compaction_presets;
 pub mod config;
 pub mod control;
 pub mod cursor;
