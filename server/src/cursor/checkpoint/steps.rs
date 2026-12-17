@@ -1,12 +1,16 @@
 //! Buffers Conversation steps that have not yet been persisted.
 use std::time::Duration;
 
-use crate::cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result::ToolCompletion};
+use crate::cursor::{
+    protocol::proto::agent::v1 as pb,
+    tools::tool_call_result::{FileChange, ToolCompletion},
+};
 
 #[derive(Default)]
 pub struct PendingSteps {
     pub steps: Vec<pb::ConversationStep>,
     pub read_paths: Vec<String>,
+    pub(crate) file_changes: Vec<(usize, FileChange)>,
 }
 
 #[derive(Default)]
@@ -15,6 +19,7 @@ pub struct StepBuffer {
     read_paths: Vec<String>,
     text: String,
     thinking: String,
+    file_changes: Vec<(usize, FileChange)>,
 }
 
 impl StepBuffer {
@@ -54,6 +59,9 @@ impl StepBuffer {
     }
 
     pub fn tool_completed(&mut self, completion: &ToolCompletion) {
+        if let Some(change) = &completion.file_change {
+            self.file_changes.push((self.steps.len(), change.clone()));
+        }
         if let Some(pb::tool_call::Tool::ReadToolCall(read)) = &completion.tool_call().tool {
             if matches!(
                 read.result
@@ -83,6 +91,17 @@ impl StepBuffer {
     pub fn discard_model_output(&mut self) {
         self.text.clear();
         self.thinking.clear();
+        for (index, _) in &mut self.file_changes {
+            *index = self.steps[..*index]
+                .iter()
+                .filter(|step| {
+                    matches!(
+                        step.message,
+                        Some(pb::conversation_step::Message::ToolCall(_))
+                    )
+                })
+                .count();
+        }
         self.steps.retain(|step| {
             !matches!(
                 step.message,
@@ -98,6 +117,7 @@ impl StepBuffer {
         PendingSteps {
             steps: std::mem::take(&mut self.steps),
             read_paths: std::mem::take(&mut self.read_paths),
+            file_changes: std::mem::take(&mut self.file_changes),
         }
     }
 }
@@ -105,6 +125,46 @@ impl StepBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discarded_narration_keeps_file_snapshots_attached_to_their_tools() {
+        let mut buffer = StepBuffer::default();
+        for index in 0..2 {
+            buffer.text_delta("interrupted narration");
+            buffer.finish_text();
+            buffer.file_changes.push((
+                buffer.steps.len(),
+                FileChange {
+                    path: format!("file-{index}"),
+                    before: None,
+                    before_is_known: true,
+                    after: Some("new".into()),
+                },
+            ));
+            buffer.steps.push(pb::ConversationStep {
+                message: Some(pb::conversation_step::Message::ToolCall(pb::ToolCall {
+                    tool_call_id: Some(format!("edit-{index}")),
+                    ..Default::default()
+                })),
+            });
+        }
+        buffer.discard_model_output();
+        let pending = buffer.take();
+        assert_eq!(pending.steps.len(), 2);
+        for (index, change) in pending.file_changes {
+            let Some(pb::conversation_step::Message::ToolCall(tool)) =
+                &pending.steps[index].message
+            else {
+                panic!("tool")
+            };
+            assert_eq!(change.path, format!("file-{index}"));
+            assert_eq!(
+                tool.tool_call_id.as_deref(),
+                Some(format!("edit-{index}").as_str())
+            );
+        }
+        assert!(buffer.take().file_changes.is_empty());
+    }
 
     #[test]
     fn failed_attempt_output_is_retained_for_the_next_checkpoint() {

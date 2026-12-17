@@ -217,7 +217,7 @@ pub(super) fn edit_write_request(
             path: edit::path(call)?,
             file_text: write.after.clone(),
             tool_call_id: call.call_id.clone(),
-            return_file_content_after_write: false,
+            return_file_content_after_write: true,
             file_bytes: Vec::new(),
             encoding_hint: None,
             plan_mode,

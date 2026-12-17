@@ -17,7 +17,7 @@ use super::CheckpointBuilder;
 
 impl CheckpointBuilder {
     /// Restore local presentation when the client omitted its checkpoint.
-    /// Compaction removes Todo calls; project turns carry sent-message indices.
+    /// Preserve presentation turns, original file baselines, and compacted Todos.
     pub(crate) async fn restore_local_presentation(
         &mut self,
         checkpoint_id: CheckpointId,
@@ -25,9 +25,10 @@ impl CheckpointBuilder {
         if let Some(bytes) = self.store.cursor_checkpoint(checkpoint_id).await? {
             let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
             self.base.todos = state.todos;
+            self.base.file_states_v2 = state.file_states_v2;
+            self.base.turns = state.turns;
             if state.is_root_project_conversation == Some(true) {
                 self.base.is_root_project_conversation = Some(true);
-                self.base.turns = state.turns;
             }
         }
         Ok(())

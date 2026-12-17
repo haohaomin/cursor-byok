@@ -33,6 +33,17 @@ pub struct ToolCompletion {
     result: ToolResult,
     tool_call: pb::ToolCall,
     image: Option<ToolImage>,
+    pub(crate) file_change: Option<FileChange>,
+}
+
+/// Complete client file snapshots; never projected into model-visible results.
+#[derive(Clone, Debug)]
+pub(crate) struct FileChange {
+    pub path: String,
+    pub before: Option<String>,
+    /// False when Delete succeeded without returning the original file text.
+    pub before_is_known: bool,
+    pub after: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +152,7 @@ impl ToolCompletion {
                 hook_additional_contexts: Vec::new(),
             },
             image: None,
+            file_change: None,
         }
     }
 

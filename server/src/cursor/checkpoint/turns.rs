@@ -32,7 +32,7 @@ impl CheckpointBuilder {
                 .collect();
         };
         let changed = !presentation.steps.is_empty();
-        for step in &presentation.steps {
+        for (index, step) in presentation.steps.iter().enumerate() {
             if matches!(
                 step.message.as_ref(),
                 Some(pb::conversation_step::Message::ToolCall(pb::ToolCall {
@@ -48,7 +48,16 @@ impl CheckpointBuilder {
             }
             let mut encoded = Vec::new();
             step.encode(&mut encoded)?;
-            let id = self.sync.persist(&encoded, &[]).await?;
+            let mut edges = Vec::new();
+            if let Some((_, change)) = presentation
+                .file_changes
+                .iter()
+                .find(|(step, _)| *step == index)
+            {
+                edges =
+                    super::files::record(&self.sync, &mut self.base.file_states_v2, change).await?;
+            }
+            let id = self.sync.persist(&encoded, &edges).await?;
             turn.current.steps.push(id.as_bytes().to_vec());
         }
         if changed || turn.current_id.is_none() {

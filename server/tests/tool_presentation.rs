@@ -1,4 +1,6 @@
 //! Exercises live Cursor ordering and checkpoint replay without a desktop client.
+#[path = "tool_presentation/edits.rs"]
+mod edits;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]

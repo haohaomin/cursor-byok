@@ -9,7 +9,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{gate, mcp_state, ToolCompletion, ToolImage};
+use super::{gate, mcp_state, FileChange, ToolCompletion, ToolImage};
 use crate::cursor::tools::{
     edit,
     runtime::{ExecStage, PendingExec},
@@ -44,12 +44,21 @@ pub(crate) fn from_exec(
         }
         _ => interaction::render_tool_call(call, false)?,
     };
+    let mut file_change = None;
     match (rendered.tool.as_mut(), wire_result) {
         (Some(Tool::ShellToolCall(tool)), Message::ShellResult(result))
         | (Some(Tool::ShellToolCall(tool)), Message::MiniSweAgentBashResult(result)) => {
             tool.result = Some(result.clone());
         }
         (Some(Tool::DeleteToolCall(tool)), Message::DeleteResult(result)) => {
+            if let Some(pb::delete_result::Result::Success(success)) = &result.result {
+                file_change = Some(FileChange {
+                    path: success.path.clone(),
+                    before: Some(success.prev_content.clone()),
+                    before_is_known: success.file_size == 0 || !success.prev_content.is_empty(),
+                    after: None,
+                });
+            }
             tool.result = Some(result.clone());
         }
         (Some(Tool::GrepToolCall(tool)), Message::GrepResult(result)) => {
@@ -77,7 +86,17 @@ pub(crate) fn from_exec(
         (Some(Tool::EditToolCall(tool)), Message::WriteResult(result)) => {
             tool.result = Some(match (&pending.stage, result.result.as_ref()) {
                 (ExecStage::EditWrite(write), Some(pb::write_result::Result::Success(success))) => {
-                    edit::success(success.path.clone(), write)
+                    let mut write = write.clone();
+                    if let Some(after) = &success.file_content_after_write {
+                        write.after = after.clone();
+                    }
+                    file_change = Some(FileChange {
+                        path: success.path.clone(),
+                        before: write.before.clone(),
+                        before_is_known: true,
+                        after: Some(write.after.clone()),
+                    });
+                    edit::success(success.path.clone(), &write)
                 }
                 _ => render::write(result)?,
             });
@@ -92,7 +111,7 @@ pub(crate) fn from_exec(
     let tool = rendered.tool.ok_or_else(|| {
         Error::Protocol(format!("tool {} has no Cursor representation", call.name))
     })?;
-    Ok(ToolCompletion::new(
+    let mut completion = ToolCompletion::new(
         call,
         pending.started_at_ms,
         ToolResult {
@@ -103,7 +122,9 @@ pub(crate) fn from_exec(
         },
         tool,
     )
-    .with_image(read_image))
+    .with_image(read_image);
+    completion.file_change = file_change;
+    Ok(completion)
 }
 
 fn read_image(message: &pb::exec_client_message::Message) -> Option<ToolImage> {

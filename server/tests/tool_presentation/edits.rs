@@ -1,0 +1,408 @@
+//! #296: edit summaries must survive checkpoint replacement and store reopening.
+use super::*;
+use cursor_server::store::Store;
+use serde_json::json;
+#[path = "edits/client.rs"]
+mod client;
+use client::{run_edit, FileReply};
+
+const PATH: &str = "/isolated/history.txt";
+const BEFORE: &str = "keep\nold\n";
+const AFTER: &str = "keep\nnew\nadded\n";
+
+#[tokio::test]
+async fn write_diff_survives_checkpoint_reopen_and_resume() {
+    exercise_edit("Write", json!({"path": PATH, "contents": AFTER})).await;
+}
+
+#[tokio::test]
+async fn str_replace_diff_survives_checkpoint_reopen_and_resume() {
+    exercise_edit(
+        "StrReplace",
+        json!({
+            "path": PATH, "old_string": "old\n", "new_string": "new\nadded\n"
+        }),
+    )
+    .await;
+}
+
+fn registry(store: Store, provider: &fake_provider::FakeProvider) -> TransportRegistry {
+    let assets =
+        PromptAssets::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompt/cursor"))
+            .unwrap();
+    TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    )
+}
+
+async fn exercise_edit(name: &str, args: serde_json::Value) {
+    let (directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "edit-model".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "history-edit".into(),
+            name: name.into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: args.to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    for id in ["edited", "resumed"] {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: id.into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta(id.into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+    }
+    let first_registry = registry(store.clone(), &provider);
+    let (live, state) = run_edit(&first_registry, "edit-first", None, FileReply::default()).await;
+    assert!(
+        state.file_states_v2.contains_key(PATH),
+        "successful edit missing from Review file states"
+    );
+    assert_eq!(live.len(), 1);
+    let card = &live[0];
+    let Some(pb::edit_result::Result::Success(success)) = card
+        .result
+        .as_ref()
+        .and_then(|result| result.result.as_ref())
+    else {
+        panic!("edit success")
+    };
+    assert_eq!(success.path, PATH);
+    assert_eq!(success.lines_added, Some(2));
+    assert_eq!(success.lines_removed, Some(1));
+    let diff = success.diff_string.as_ref().expect("diff summary");
+    assert!(diff.contains("-old\n"), "{diff}");
+    assert!(diff.contains("+new\n+added\n"), "{diff}");
+    assert_files(&store, &state, Some(BEFORE), Some(AFTER)).await;
+    assert_eq!(replay(&store, &state).await, live);
+    // Decode actual wire state, reopen SQLite, and create a fresh transport registry.
+    // No old runtime or in-memory checkpoint builder participates in the next turn.
+    let wire = state.encode_to_vec();
+    drop(first_registry);
+    drop(store);
+    let reopened = Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let state = pb::ConversationStateStructure::decode(wire.as_slice()).unwrap();
+    assert_eq!(replay(&reopened, &state).await, live);
+    let next_registry = registry(reopened.clone(), &provider);
+    let (new_edits, resumed) = run_edit(
+        &next_registry,
+        "edit-resumed",
+        if name == "Write" { None } else { Some(state) },
+        FileReply::default(),
+    )
+    .await;
+    assert_files(&reopened, &resumed, Some(BEFORE), Some(AFTER)).await;
+    assert!(new_edits.is_empty());
+    assert_eq!(replay(&reopened, &resumed).await, live);
+    assert_eq!(provider.requests().len(), 3);
+}
+
+async fn replay(store: &Store, state: &pb::ConversationStateStructure) -> Vec<pb::EditToolCall> {
+    let mut edits = Vec::new();
+    for id in &state.turns {
+        let blob = store
+            .get_blob(&BlobId::from_bytes(id).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let turn = pb::ConversationTurnStructure::decode(blob.as_slice()).unwrap();
+        if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = turn.turn
+        {
+            for id in turn.steps {
+                let blob = store
+                    .get_blob(&BlobId::from_bytes(&id).unwrap())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let step = pb::ConversationStep::decode(blob.as_slice()).unwrap();
+                if let Some(pb::conversation_step::Message::ToolCall(call)) = step.message {
+                    if let Some(pb::tool_call::Tool::EditToolCall(edit)) = call.tool {
+                        edits.push(edit);
+                    }
+                }
+            }
+        }
+    }
+    edits
+}
+
+async fn assert_files(
+    store: &Store,
+    state: &pb::ConversationStateStructure,
+    before: Option<&str>,
+    after: Option<&str>,
+) {
+    let file = state.file_states_v2.get(PATH).expect("Review file entry");
+    let roots = state
+        .turns
+        .iter()
+        .map(|id| BlobId::from_bytes(id).unwrap())
+        .collect::<Vec<_>>();
+    let closure = store.blob_closure(&roots).await.unwrap();
+    for id in [&file.initial_content, &file.content].into_iter().flatten() {
+        assert!(
+            closure.contains(&BlobId::from_bytes(id).unwrap()),
+            "file snapshot must remain reachable from checkpoint turns"
+        );
+    }
+
+    for (id, expected) in [(&file.initial_content, before), (&file.content, after)] {
+        match (id, expected) {
+            (Some(id), Some(text)) => assert_eq!(
+                store
+                    .get_blob(&BlobId::from_bytes(id).unwrap())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                text.as_bytes()
+            ),
+            (None, None) => {}
+            _ => panic!("file presence differs: {id:?} vs {expected:?}"),
+        }
+    }
+}
+
+fn push_edit(provider: &fake_provider::FakeProvider, id: &str, name: &str, after: &str) {
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: format!("model-{id}"),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: format!("call-{id}"),
+            name: name.into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: json!({"path": PATH, "contents": after}).to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: format!("done-{id}"),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("done".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+}
+
+#[tokio::test]
+async fn review_tracks_create_edit_delete_recreate_without_inventing_an_initial_file() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut state = None;
+    for (id, name, before, after) in [
+        ("create", "Write", None, Some("first\n")),
+        ("modify", "Write", Some("first\n"), Some("second\n")),
+        ("delete", "Delete", Some("second\n"), None),
+        ("recreate", "Write", None, Some("third\n")),
+    ] {
+        let text = after.unwrap_or_default();
+        push_edit(&provider, id, name, text);
+        let registry = registry(store.clone(), &provider);
+        // The second turn deliberately omits the client checkpoint: recovery
+        // must use the durable server checkpoint, including the absent baseline.
+        let incoming = if id == "modify" { None } else { state };
+        let (_, next) = run_edit(
+            &registry,
+            id,
+            incoming,
+            FileReply {
+                before,
+                requested: text,
+                after: text,
+                fail: false,
+                delete_size: None,
+            },
+        )
+        .await;
+        assert_files(&store, &next, None, after).await;
+        state = Some(next);
+    }
+}
+
+#[tokio::test]
+async fn review_keeps_complete_original_and_actual_written_content_across_later_edits() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let before = format!("{}tail\r\n", "original\r\n".repeat(8000));
+    let after = format!("{}formatted\n", "changed\n".repeat(8000));
+    push_edit(&provider, "large", "Write", "unformatted");
+    let first_registry = registry(store.clone(), &provider);
+    let (live, first) = run_edit(
+        &first_registry,
+        "large",
+        None,
+        FileReply {
+            before: Some(&before),
+            requested: "unformatted",
+            after: &after,
+            fail: false,
+            delete_size: None,
+        },
+    )
+    .await;
+    assert_files(&store, &first, Some(&before), Some(&after)).await;
+    let Some(pb::edit_result::Result::Success(card)) =
+        live[0].result.as_ref().unwrap().result.as_ref()
+    else {
+        panic!("success")
+    };
+    assert!(card.before_full_file_content.is_none());
+    assert!(card.after_full_file_content.is_empty());
+    assert!(card.diff_string.as_ref().unwrap().len() < 40 * 1024);
+    push_edit(&provider, "later", "Write", "last\n");
+    let registry = registry(store.clone(), &provider);
+    let (_, second) = run_edit(
+        &registry,
+        "later",
+        Some(first.clone()),
+        FileReply {
+            before: Some(&after),
+            requested: "last\n",
+            after: "last\n",
+            fail: false,
+            delete_size: None,
+        },
+    )
+    .await;
+    assert_files(&store, &second, Some(&before), Some("last\n")).await;
+    assert_files(&store, &first, Some(&before), Some(&after)).await;
+}
+
+#[tokio::test]
+async fn failed_writes_and_deletes_never_register_file_changes() {
+    for name in ["Write", "Delete"] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        push_edit(&provider, "failed-first", name, AFTER);
+        let first_registry = registry(store.clone(), &provider);
+        let (_, first) = run_edit(
+            &first_registry,
+            "failed-first",
+            None,
+            FileReply {
+                fail: true,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(first.file_states_v2.is_empty());
+        push_edit(&provider, "seed", "Write", AFTER);
+        let registry = registry(store.clone(), &provider);
+        let (_, seed) = run_edit(
+            &registry,
+            "seed",
+            Some(first),
+            FileReply {
+                before: Some(""),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_files(&store, &seed, Some(""), Some(AFTER)).await;
+        push_edit(&provider, "failed-next", name, "refused");
+        let (_, next) = run_edit(
+            &registry,
+            "failed-next",
+            Some(seed.clone()),
+            FileReply {
+                requested: "refused",
+                fail: true,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(next.file_states_v2, seed.file_states_v2);
+    }
+}
+
+#[tokio::test]
+async fn review_snapshots_survive_manual_summary_and_statistics_cleanup() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    push_edit(&provider, "before-summary", "Write", AFTER);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "summary-model".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("edited the history file".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let registry = registry(store.clone(), &provider);
+    let (_, initial) = run_edit(&registry, "before-summary", None, FileReply::default()).await;
+    let summarized = client::summarize(&registry, initial.clone()).await;
+    assert_eq!(
+        summarized.self_summary_count,
+        initial.self_summary_count + 1
+    );
+    assert_eq!(summarized.file_states_v2, initial.file_states_v2);
+    store.clear_statistics_storage().await.unwrap();
+    assert_files(&store, &summarized, Some(BEFORE), Some(AFTER)).await;
+    assert_files(&store, &initial, Some(BEFORE), Some(AFTER)).await;
+}
+
+#[tokio::test]
+async fn deleted_file_without_original_text_does_not_invent_an_empty_baseline() {
+    for tracked in [false, true] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        let registry = registry(store.clone(), &provider);
+        let state = if tracked {
+            push_edit(&provider, "seed", "Write", AFTER);
+            Some(
+                run_edit(&registry, "seed", None, FileReply::default())
+                    .await
+                    .1,
+            )
+        } else {
+            None
+        };
+        push_edit(&provider, "delete-unavailable", "Delete", "");
+        let (_, deleted) = run_edit(
+            &registry,
+            "delete-unavailable",
+            state,
+            FileReply {
+                before: Some(""),
+                delete_size: Some(100_000),
+                ..Default::default()
+            },
+        )
+        .await;
+        if tracked {
+            assert_files(&store, &deleted, Some(BEFORE), None).await;
+        } else {
+            assert!(
+                deleted.file_states_v2.is_empty(),
+                "unknown original text is not an empty file"
+            );
+        }
+    }
+}
