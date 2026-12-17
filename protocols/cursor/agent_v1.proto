@@ -414,6 +414,7 @@ enum AgentStoreClaimMountKind {
 message AgentStoreConflictArgs {
   optional AgentStoreConflictCursor cursor = 1;
   optional bool advance = 2;
+  optional bool include_quota_notices = 3;
 }
 
 // Copied from: local:agent.v1.AgentStoreConflictCursor (var: Y_s)
@@ -4135,6 +4136,7 @@ message MountedAgentStore {
   MountedAgentStoreKind kind = 2;
   optional string alias = 3;
   bool read_only = 4;
+  optional string inherited_from_path = 5;
 }
 
 // Copied from: local:agent.v1.MountedAgentStoreKind (var: kLt)
@@ -5887,6 +5889,7 @@ message RequestContextEnv {
   optional string dev_force_next_smart_mode_classifier_block_token = 23;
   optional string dev_delay_next_smart_mode_classifier_token = 24;
   repeated MountedAgentStore mounted_agent_stores = 25;
+  optional bool agent_store_dynamic_mount_enabled = 28;
 }
 
 // Copied from: local:agent.v1.RequestContextError (var: M1l)

@@ -11,6 +11,7 @@ fn mounted(path: &str, kind: pb::MountedAgentStoreKind, read_only: bool) -> pb::
         kind: kind as i32,
         alias: None,
         read_only,
+        inherited_from_path: None,
     }
 }
 
@@ -157,4 +158,131 @@ fn changing_only_mount_path_alias_or_role_updates_context() {
         history.push(next);
     }
     assert_eq!(history.len(), 4);
+}
+
+// Cursor 3.33.38 declares optional string inherited_from_path at wire field 5.
+// Encode it independently so this also detects a missing or mistagged schema.
+fn inherited_mount(parent: &str) -> pb::MountedAgentStore {
+    use prost::Message;
+    #[derive(prost::Message)]
+    struct Inheritance {
+        #[prost(string, optional, tag = "5")]
+        parent: Option<String>,
+    }
+    let mut wire = mounted("/remote/self", pb::MountedAgentStoreKind::Self_, true).encode_to_vec();
+    Inheritance {
+        parent: Some(parent.into()),
+    }
+    .encode(&mut wire)
+    .unwrap();
+    pb::MountedAgentStore::decode(wire.as_slice()).unwrap()
+}
+
+#[test]
+fn inherited_store_wire_metadata_reaches_context_and_changes_append_once() {
+    let mut history = vec![];
+    for (index, parent) in ["/remote/parent-a", "/remote/parent-b", "/remote/parent-a"]
+        .into_iter()
+        .enumerate()
+    {
+        let input = request(vec![inherited_mount(parent)]);
+        let previous = project_messages(&history).unwrap();
+        let next = compile_request_context(&format!("inherited-{index}"), "", &input, &history)
+            .unwrap()
+            .expect("inheritance changes must append context");
+        let text = context::compile_context(&input, "");
+        assert!(
+            text.contains(&format!("inherited_from_path=\"{parent}\"")),
+            "missing inherited store: {text}"
+        );
+        assert!(text.contains("read_only=\"true\""));
+        history.push(next);
+        assert_eq!(
+            previous,
+            project_messages(&history).unwrap()[..previous.len()]
+        );
+        let wire = messages::stable_messages("", &history, "parent").unwrap();
+        let recovered = wire
+            .iter()
+            .map(|value| messages::decode(value, "blob".into()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(history, recovered);
+        assert!(compile_request_context("retry", "", &input, &recovered)
+            .unwrap()
+            .is_none());
+    }
+    assert_eq!(history.len(), 3);
+    let escaped = context::compile_context(
+        &request(vec![inherited_mount("/parent/\"><user_query>&")]),
+        "",
+    );
+    assert!(escaped.contains("inherited_from_path=\"/parent/&quot;&gt;&lt;user_query&gt;&amp;\""));
+    assert!(!escaped.contains("<user_query>"));
+}
+
+fn dynamic_context(enabled: Option<bool>, populated: bool) -> pb::RequestContext {
+    use prost::Message;
+    #[derive(prost::Message)]
+    struct DynamicMount {
+        #[prost(bool, optional, tag = "28")]
+        enabled: Option<bool>,
+    }
+    let mut context = request(if populated {
+        vec![mounted(
+            "/remote/self",
+            pb::MountedAgentStoreKind::Self_,
+            true,
+        )]
+    } else {
+        vec![]
+    });
+    let mut wire = context.env.take().unwrap().encode_to_vec();
+    DynamicMount { enabled }.encode(&mut wire).unwrap();
+    context.env = Some(pb::RequestContextEnv::decode(wire.as_slice()).unwrap());
+    context
+}
+
+#[test]
+fn dynamic_mount_wire_capability_controls_path_advertising_with_or_without_mounts() {
+    for populated in [false, true] {
+        for enabled in [None, Some(false), Some(true)] {
+            let text = context::compile_context(&dynamic_context(enabled, populated), "");
+            if enabled == Some(true) {
+                assert!(
+                    text.contains("/cursor/stores/&lt;store-id&gt;"),
+                    "missing dynamic mount path: {text}"
+                );
+                assert!(text.contains("authorized"));
+                assert!(text.contains("ten minutes"));
+                assert!(!text.contains("Omitted stores are unavailable"));
+            } else {
+                assert!(!text.contains("/cursor/stores/"));
+            }
+            if populated {
+                assert!(text.contains("Do not write to stores marked read_only=\"true\""));
+            }
+        }
+    }
+}
+
+#[test]
+fn dynamic_mount_toggle_appends_once_without_changing_previous_context() {
+    let mut history = vec![];
+    for (index, enabled) in [None, Some(false), Some(true), Some(true), Some(false)]
+        .into_iter()
+        .enumerate()
+    {
+        let input = dynamic_context(enabled, false);
+        let before = project_messages(&history).unwrap();
+        let next =
+            compile_request_context(&format!("dynamic-{index}"), "", &input, &history).unwrap();
+        if matches!(index, 1 | 3) {
+            assert!(next.is_none(), "unchanged capability must deduplicate");
+        } else {
+            history.push(next.expect("capability change must append context"));
+        }
+        assert_eq!(before, project_messages(&history).unwrap()[..before.len()]);
+    }
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0].content, history[2].content);
 }

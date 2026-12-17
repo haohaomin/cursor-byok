@@ -262,7 +262,10 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             neutralize_prompt_body(&env.terminals_folder),
             neutralize_prompt_body(today),
         ));
-        sections.push(super::agent_stores::compile(&env.mounted_agent_stores));
+        sections.push(super::agent_stores::compile(
+            &env.mounted_agent_stores,
+            env.agent_store_dynamic_mount_enabled == Some(true),
+        ));
         if !env.agent_transcripts_folder.is_empty() {
             transcripts = Some(format!(
                 "<agent_transcripts>\nAgent transcripts (past chats) live in {}. They have names like <uuid>.jsonl, cite parent chat transcripts to the user as [<title for chat <=6 words>\n](<uuid excluding .jsonl>). Don't discuss the folder structure.\n</agent_transcripts>",
