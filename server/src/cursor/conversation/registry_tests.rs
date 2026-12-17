@@ -37,7 +37,7 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -108,7 +108,7 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true,
+                super::Activation::Replace,
             )
             .await
     );
@@ -192,7 +192,7 @@ async fn successful_unpolled_receipt_is_not_transferred_again() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -255,7 +255,7 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true,
+                super::Activation::Replace,
             )
             .await
     );
@@ -303,7 +303,7 @@ async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit()
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true,
+                super::Activation::Replace,
             )
             .await;
         // A newer batch accepted during preparation must follow inherited input
@@ -363,7 +363,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                 handle_a,
                 a_finished.clone(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -382,7 +382,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                     handle_b,
                     b_finished.clone(),
                     CancellationToken::new(),
-                    true,
+                    super::Activation::Replace,
                 )
                 .await;
             b_finished.cancel();
@@ -402,7 +402,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                     handle_c,
                     CancellationToken::new(),
                     CancellationToken::new(),
-                    true,
+                    super::Activation::Replace,
                 )
                 .await
         })
@@ -471,7 +471,7 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
                 run_handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );

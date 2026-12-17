@@ -44,6 +44,13 @@ struct RegistryInner {
     pub dependencies: ConversationDependencies,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Activation {
+    Replace,
+    Compact,
+    IfIdle,
+}
+
 #[derive(Clone)]
 struct ActiveRun {
     run_id: RunId,
@@ -52,6 +59,7 @@ struct ActiveRun {
     superseded: CancellationToken,
     pending: Arc<parking_lot::Mutex<PendingMessages>>,
     deliveries: TaskTracker,
+    compacting: bool,
 }
 
 impl ConversationRegistry {
@@ -166,10 +174,10 @@ impl ConversationRegistry {
         handle: RunHandle,
         finished: CancellationToken,
         superseded: CancellationToken,
-        replace_existing: bool,
+        activation: Activation,
     ) -> bool {
         let mut current = self.inner.current.lock().await;
-        if !replace_existing && current.contains_key(&conversation_id) {
+        if activation == Activation::IfIdle && current.contains_key(&conversation_id) {
             return false;
         }
         let previous = current.insert(
@@ -181,6 +189,7 @@ impl ConversationRegistry {
                 superseded,
                 pending: Arc::default(),
                 deliveries: TaskTracker::new(),
+                compacting: activation == Activation::Compact,
             },
         );
         drop(current);
@@ -263,6 +272,16 @@ impl ConversationRegistry {
                     .is_some_and(|target| target != &active.run_id) =>
             {
                 Err(CommandResult::StaleTarget)
+            }
+            Some(active)
+                if active.compacting
+                    && compiled.delivery == MessageDelivery::BackgroundCompletion =>
+            {
+                // A summary can persist input but never performs its requested
+                // follow-up. Retain it for the next Run instead of acknowledging
+                // it as consumed by this one.
+                tracing::debug!(name: "run.background.deferred", "completion waiting for summary");
+                Err(CommandResult::RunClosing)
             }
             Some(active) => active.handle.queue_messages(
                 compiled.event_id.clone(),
@@ -388,6 +407,7 @@ impl ConversationRegistry {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn has_pending(&self, conversation_id: &ConversationId) -> bool {
         self.inner
             .pending
@@ -411,10 +431,22 @@ impl ConversationRegistry {
         else {
             return Vec::new();
         };
-        let Some(mut inherited) = self.inner.pending.lock().await.remove(conversation_id) else {
+        let mut pending = self.inner.pending.lock().await;
+        let Some(mut inherited) = pending.remove(conversation_id) else {
             return Vec::new();
         };
-        let batches = inherited.drain().collect::<Vec<_>>();
+        let (deferred, batches): (Vec<_>, Vec<_>) = inherited.drain().partition(|batch| {
+            active.compacting && batch.delivery == MessageDelivery::BackgroundCompletion
+        });
+        // A second summary can replace the one that deferred these completions.
+        // Keep them at conversation scope until a normal Run can follow up;
+        // committing them as summary input would consume their durable identity.
+        for batch in deferred {
+            pending
+                .entry(conversation_id.clone())
+                .or_default()
+                .push(batch);
+        }
         let mut owned = active.pending.lock();
         // Inherited input precedes messages accepted during this preparation.
         for batch in batches.iter().cloned().chain(owned.drain()) {

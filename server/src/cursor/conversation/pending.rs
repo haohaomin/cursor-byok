@@ -11,6 +11,7 @@ pub struct PendingMessages {
 }
 
 impl PendingMessages {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.queued.is_empty()
     }

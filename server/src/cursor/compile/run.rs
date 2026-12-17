@@ -678,6 +678,7 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
             explicit_resume: false,
         });
     };
+    let compacting = super::action::is_compaction(action);
     match action {
         pb::conversation_action::Action::UserMessageAction(action) => {
             let user = action.user_message.as_ref().ok_or_else(|| {
@@ -701,7 +702,7 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                 }
                 user.message_id = subagent_input_id(request)?;
             }
-            if user.text.trim() == "/summarize" {
+            if compacting {
                 let hook_context = action
                     .prepend_user_messages
                     .iter()

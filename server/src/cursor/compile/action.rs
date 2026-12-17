@@ -9,6 +9,8 @@ use crate::{
 pub enum MessageDelivery {
     Ignore,
     InsertMessages,
+    /// Needs a model follow-up, so it cannot be consumed by a summary-only Run.
+    BackgroundCompletion,
     BreakMessages,
 }
 
@@ -34,8 +36,8 @@ impl CompiledMessages {
 pub fn delivery(action: &pb::conversation_action::Action) -> MessageDelivery {
     use pb::conversation_action::Action;
     match action {
-        Action::BackgroundTaskCompletionAction(_)
-        | Action::BackgroundShellAction(_)
+        Action::BackgroundTaskCompletionAction(_) => MessageDelivery::BackgroundCompletion,
+        Action::BackgroundShellAction(_)
         | Action::BackgroundSubagentAction(_)
         | Action::AsyncAskQuestionCompletionAction(_)
         | Action::SubscriptionNotificationAction(_)
@@ -50,5 +52,17 @@ pub fn delivery(action: &pb::conversation_action::Action) -> MessageDelivery {
         | Action::ShellCommandAction(_)
         | Action::StartPlanAction(_)
         | Action::ExecutePlanAction(_) => MessageDelivery::Ignore,
+    }
+}
+
+/// Both native summary actions and the user command create summary-only Runs.
+pub(crate) fn is_compaction(action: &pb::conversation_action::Action) -> bool {
+    match action {
+        pb::conversation_action::Action::SummarizeAction(_) => true,
+        pb::conversation_action::Action::UserMessageAction(action) => action
+            .user_message
+            .as_ref()
+            .is_some_and(|user| user.text.trim() == "/summarize"),
+        _ => false,
     }
 }

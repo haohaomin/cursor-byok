@@ -7,6 +7,10 @@ mod fixtures;
 mod responses_background;
 #[path = "conversation_delivery/subagent_state.rs"]
 mod subagent_state;
+#[path = "conversation_delivery/summary_handoff.rs"]
+mod summary_handoff;
+#[path = "conversation_delivery/summary_notifications.rs"]
+mod summary_notifications;
 #[path = "conversation_delivery/worker_notifications.rs"]
 mod worker_notifications;
 

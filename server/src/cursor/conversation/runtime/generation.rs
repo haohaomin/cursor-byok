@@ -4,8 +4,8 @@ use crate::{
     cursor::{
         checkpoint::CheckpointBuilder,
         conversation::{
-            background, CompiledMessages, ConversationOutput, ConversationOutputDependencies,
-            MessageDelivery,
+            background, Activation, CompiledMessages, ConversationOutput,
+            ConversationOutputDependencies, MessageDelivery,
         },
     },
     run::RunEngine,
@@ -175,7 +175,14 @@ pub(super) fn spawn_run_request(
                         run_handle.clone(),
                         generation.finished.clone(),
                         superseded.clone(),
-                        !automatic_goal && continuation.is_none(),
+                        if automatic_goal || continuation.is_some() {
+                            Activation::IfIdle
+                        } else if request.action.as_ref().and_then(|action| action.action.as_ref())
+                            .is_some_and(compile::is_compaction) {
+                            Activation::Compact
+                        } else {
+                            Activation::Replace
+                        },
                     )
                     .await
                 {
@@ -298,7 +305,7 @@ pub(super) fn spawn_run_request(
                             event_id,
                             target_run_id: None,
                             messages: prepared.initial_messages.clone(),
-                            delivery: MessageDelivery::InsertMessages,
+                            delivery: MessageDelivery::BackgroundCompletion,
                         },
                     )
                     .await
@@ -345,7 +352,7 @@ pub(super) fn spawn_run_request(
                         run_handle.clone(),
                         generation.finished.clone(),
                         superseded.clone(),
-                        false,
+                        Activation::IfIdle,
                     )
                     .await
                 {
@@ -358,7 +365,13 @@ pub(super) fn spawn_run_request(
                     return;
                 }
             }
-            if registry.has_pending(&prepared.conversation_id).await {
+            // Select the base only for input this Run actually inherits. A
+            // replacement summary leaves background completions deferred.
+            // The registry keeps a retry copy through preparation and startup.
+            let pending = registry
+                .inherit_pending(&prepared.conversation_id, &prepared.run_id)
+                .await;
+            if !pending.is_empty() {
                 let (base, state) = match background::pending_base_checkpoint(
                     &dependencies.store,
                     &prepared.conversation_id,
@@ -429,9 +442,6 @@ pub(super) fn spawn_run_request(
                     .await;
                 return;
             }
-            // Keep inherited input with this generation until the core reports
-            // its initial commit. Run claim and the first write can still fail.
-            let pending = registry.inherit_pending(&conversation_id, &run_id).await;
             let mut messages = pending
                 .into_iter()
                 .flat_map(|pending| pending.messages)
