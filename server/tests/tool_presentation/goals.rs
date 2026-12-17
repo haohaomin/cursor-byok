@@ -532,6 +532,126 @@ async fn cursor_toolbar_can_resume_a_paused_goal_and_remove_it() {
 }
 
 #[tokio::test]
+async fn subagent_clear_cannot_remove_the_root_goal() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(goal_call(
+        "create",
+        "CreateGoal",
+        json!({"objective":"Root work"}),
+    ));
+    provider.push(finished());
+    let registry = registry(store.clone(), &provider);
+    let (_, original) = run_goal(&registry, "create-root", None, Some("Create goal")).await;
+    let mut cleared = original.clone();
+    cleared.goal_state = None;
+    let (_, ignored) =
+        run_goal_with_request(&registry, "child-clear", Some(cleared), None, |request| {
+            request.subagent_type_name = Some("generalPurpose".into())
+        })
+        .await;
+    assert_eq!(
+        ignored.goal_state, original.goal_state,
+        "the root-only guard also applies when the goal field is absent"
+    );
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn incoming_goal_owner_cannot_replace_the_persisted_owner() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(goal_call(
+        "create",
+        "CreateGoal",
+        json!({"objective":"Keep owned goal"}),
+    ));
+    provider.push(finished());
+    provider.push(finished());
+    let registry = registry(store.clone(), &provider);
+    let (_, original) = run_goal(&registry, "create-owner", None, Some("Create goal")).await;
+    let mut foreign = original.clone();
+    let goal = foreign.goal_state.as_mut().unwrap();
+    goal.agent_session_id = Some("different-session".into());
+    goal.status = pb::GoalStatus::Paused as i32;
+    let (_, ignored) =
+        run_goal_with_request(&registry, "foreign-owner", Some(foreign), None, |request| {
+            request.agent_session_id = Some("different-session".into())
+        })
+        .await;
+    assert_eq!(
+        ignored.goal_state, original.goal_state,
+        "incoming metadata cannot authorize changing another session's persisted goal"
+    );
+    let (_, recovered) = run_goal(&registry, "owner-resume", None, None).await;
+    assert_eq!(
+        active(&recovered).agent_session_id.as_deref(),
+        Some("goal-session")
+    );
+    assert_eq!(active(&recovered).continuation_count, 1);
+    assert_eq!(provider.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn stale_toolbar_clear_cannot_remove_a_replacement_goal() {
+    let (directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    for objective in ["First objective", "Replacement objective"] {
+        provider.push(goal_call(
+            "create",
+            "CreateGoal",
+            json!({"objective":objective}),
+        ));
+        provider.push(finished());
+    }
+    let registry = registry(store.clone(), &provider);
+    let (_, mut cleared) = run_goal(&registry, "first", None, Some("Create first goal")).await;
+    cleared.goal_state = None;
+    let (_, cleared) = run_goal(&registry, "clear-first", Some(cleared), None).await;
+    assert!(cleared.goal_state.is_none());
+    let (_, replacement) = run_goal(
+        &registry,
+        "replacement",
+        Some(cleared.clone()),
+        Some("Create replacement goal"),
+    )
+    .await;
+    assert_eq!(active(&replacement).objective, "Replacement objective");
+    let (_, after_stale) = run_goal(&registry, "delayed-clear", Some(cleared), None).await;
+    assert_eq!(
+        after_stale.goal_state, replacement.goal_state,
+        "a clear based on the old goal history must not delete its replacement"
+    );
+    assert_eq!(
+        after_stale.root_prompt_messages_json,
+        replacement.root_prompt_messages_json
+    );
+    // Reopen SQLite and recover without a client checkpoint to verify durability.
+    registry.shutdown().await;
+    drop(registry);
+    drop(store);
+    let store = cursor_server::store::Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    provider.push(finished());
+    let fresh = super::todos::registry(store.clone(), &provider);
+    let (_, recovered) = run_goal(&fresh, "recover-replacement", None, None).await;
+    assert_eq!(active(&recovered).goal_id, active(&replacement).goal_id);
+    let mut current_clear = recovered;
+    current_clear.goal_state = None;
+    let (_, removed) = run_goal(&fresh, "clear-current", Some(current_clear), None).await;
+    assert!(removed.goal_state.is_none());
+    assert_eq!(
+        provider.requests().len(),
+        5,
+        "only creation and explicit recovery may call the model"
+    );
+}
+
+#[tokio::test]
 async fn delayed_goal_wakeup_keeps_later_user_work_and_compaction() {
     for compact in [false, true] {
         let (_dir, store) = fixtures::temp_store().await;
@@ -617,6 +737,16 @@ async fn run_goal(
     checkpoint: Option<pb::ConversationStateStructure>,
     text: Option<&str>,
 ) -> (Vec<pb::ToolCall>, pb::ConversationStateStructure) {
+    run_goal_with_request(registry, id, checkpoint, text, |_| {}).await
+}
+
+async fn run_goal_with_request(
+    registry: &TransportRegistry,
+    id: &str,
+    checkpoint: Option<pb::ConversationStateStructure>,
+    text: Option<&str>,
+    configure: impl FnOnce(&mut pb::AgentRunRequest),
+) -> (Vec<pb::ToolCall>, pb::ConversationStateStructure) {
     let previous_checkpoint = checkpoint.clone();
     let mut request = client_run();
     let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
@@ -642,6 +772,7 @@ async fn run_goal(
             ..Default::default()
         });
     }
+    configure(run);
     let handle = registry.get_or_create(id).await.unwrap();
     let mut output = handle.subscribe();
     handle

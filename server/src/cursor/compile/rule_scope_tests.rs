@@ -259,8 +259,8 @@ fn local_global_rule_is_not_replaced_by_identical_scoped_content() {
     let before = project_messages(&history).unwrap();
     context::merge_local_rules(&mut context, directory.path());
     assert_eq!(
-        context.rules,
-        [scoped.clone()],
+        context.rules.as_slice(),
+        std::slice::from_ref(&scoped),
         "client scope must not change"
     );
     assert_eq!(

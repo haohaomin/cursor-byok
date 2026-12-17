@@ -63,9 +63,26 @@ pub(crate) async fn prepare_action(
     if let Some(latest) = stored.as_mut() {
         crate::cursor::checkpoint::subagents::refresh(store, checkpoint_id, latest).await?;
     }
+    // Goal actions belong to the root and to the persisted owner. Incoming
+    // metadata cannot transfer that ownership, including a fieldless clear.
+    if request.subagent_type_name.is_some()
+        || stored
+            .as_ref()
+            .and_then(|state| state.goal_state.as_ref())
+            .is_some_and(|goal| !owns(goal, conversation_id, request.agent_session_id.as_deref()))
+    {
+        return Ok(Some(stored.unwrap_or(state)));
+    }
     let Some(mut goal) = state.goal_state.clone() else {
         // Cursor's Clear action removes the optional goal field entirely.
         if let Some(mut latest) = stored {
+            // Without a goal ID, removal is only attributable to this exact
+            // history. A delayed clear must not delete a replacement goal.
+            if state.root_prompt_messages_json != latest.root_prompt_messages_json
+                || state.self_summary_count != latest.self_summary_count
+            {
+                return Ok(Some(latest));
+            }
             if latest.goal_state.as_ref().is_some_and(|goal| {
                 owns(goal, conversation_id, request.agent_session_id.as_deref())
             }) {
@@ -77,8 +94,7 @@ pub(crate) async fn prepare_action(
         }
         return Ok(Some(state));
     };
-    if request.subagent_type_name.is_some()
-        || Uuid::parse_str(&goal.goal_id).is_err()
+    if Uuid::parse_str(&goal.goal_id).is_err()
         || !owns(&goal, conversation_id, request.agent_session_id.as_deref())
     {
         return Ok(Some(state));
