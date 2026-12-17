@@ -277,6 +277,71 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
 }
 
 #[tokio::test]
+async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit() {
+    for committed in [false, true] {
+        let registry = ConversationRegistry::new(
+            Store::connect("sqlite::memory:").await.unwrap(),
+            Arc::new(NoProvider),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+            WebCache::default(),
+            None,
+        );
+        let conversation = ConversationId::new("startup");
+        let batch = |event_id: &str| CompiledMessages {
+            event_id: event_id.into(),
+            target_run_id: None,
+            messages: Vec::new(),
+            delivery: MessageDelivery::InsertMessages,
+        };
+        registry.deliver(&conversation, batch("inherited")).await;
+        let run_id = RunId::new("replacement");
+        let (port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+        registry
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                true,
+            )
+            .await;
+        // A newer batch accepted during preparation must follow inherited input
+        // if startup fails. Closing the core gives it an unsuccessful receipt.
+        drop(port);
+        assert_eq!(
+            registry.deliver(&conversation, batch("newer")).await,
+            CommandResult::RunEnded
+        );
+        let inherited = registry.inherit_pending(&conversation, &run_id).await;
+        assert_eq!(inherited.len(), 1);
+        assert_eq!(inherited[0].event_id, "inherited");
+        assert!(!registry.has_pending(&conversation).await);
+        registry
+            .confirm_initial_messages(&conversation, &RunId::new("old"), &["inherited".into()])
+            .await;
+        if committed {
+            registry
+                .confirm_initial_messages(&conversation, &run_id, &["inherited".into()])
+                .await;
+        }
+        registry.forget(&conversation, &run_id).await;
+        let remaining = registry.take_pending(&conversation).await;
+        assert_eq!(
+            remaining
+                .iter()
+                .map(|b| b.event_id.as_str())
+                .collect::<Vec<_>>(),
+            if committed {
+                vec!["newer"]
+            } else {
+                vec!["inherited", "newer"]
+            }
+        );
+    }
+}
+
+#[tokio::test]
 async fn three_generations_wait_for_the_entire_predecessor_chain() {
     let registry = ConversationRegistry::new(
         Store::connect("sqlite::memory:").await.unwrap(),

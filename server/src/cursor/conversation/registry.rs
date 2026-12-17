@@ -397,6 +397,52 @@ impl ConversationRegistry {
             .is_some_and(|pending| !pending.is_empty())
     }
 
+    /// Transfer inherited input to its new owner without discarding the retry copy.
+    /// Engine startup can fail before committing any initial messages.
+    pub(crate) async fn inherit_pending(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+    ) -> Vec<CompiledMessages> {
+        let current = self.inner.current.lock().await;
+        let Some(active) = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        else {
+            return Vec::new();
+        };
+        let Some(mut inherited) = self.inner.pending.lock().await.remove(conversation_id) else {
+            return Vec::new();
+        };
+        let batches = inherited.drain().collect::<Vec<_>>();
+        let mut owned = active.pending.lock();
+        // Inherited input precedes messages accepted during this preparation.
+        for batch in batches.iter().cloned().chain(owned.drain()) {
+            inherited.push(batch);
+        }
+        *owned = inherited;
+        batches
+    }
+
+    pub(crate) async fn confirm_initial_messages(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        event_ids: &[String],
+    ) {
+        let current = self.inner.current.lock().await;
+        if let Some(active) = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        {
+            let mut pending = active.pending.lock();
+            for event_id in event_ids {
+                pending.remove(event_id);
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) async fn take_pending(
         &self,
         conversation_id: &ConversationId,

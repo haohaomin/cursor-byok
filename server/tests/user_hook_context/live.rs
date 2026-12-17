@@ -11,6 +11,8 @@ mod environment;
 mod handoff;
 #[path = "live/hydration.rs"]
 mod hydration;
+#[path = "live/startup_failure.rs"]
+mod startup_failure;
 
 fn snapshot(marker: &str) -> pb::RequestContext {
     pb::RequestContext {

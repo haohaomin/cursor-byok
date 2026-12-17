@@ -429,12 +429,9 @@ pub(super) fn spawn_run_request(
                     .await;
                 return;
             }
-            // Preparation can still fail or be replaced above. Consume the
-            // inherited input only when the engine is ready to own it. There
-            // must be no fallible preparation or cancellation return between
-            // this drain and spawning the core: even a cancelled core commits
-            // initial messages before it acknowledges cancellation.
-            let pending = registry.take_pending(&conversation_id).await;
+            // Keep inherited input with this generation until the core reports
+            // its initial commit. Run claim and the first write can still fail.
+            let pending = registry.inherit_pending(&conversation_id, &run_id).await;
             let mut messages = pending
                 .into_iter()
                 .flat_map(|pending| pending.messages)

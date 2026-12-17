@@ -21,16 +21,32 @@ async fn failed_preparation_releases_conversation_ownership() {
     exercise(Handoff::FailedPreparation).await;
 }
 
+#[tokio::test]
+async fn queued_input_survives_a_cancelled_replacement_before_the_next_transport() {
+    exercise(Handoff::CancelledReplacement).await;
+}
+
+#[tokio::test]
+async fn queued_input_survives_a_failed_replacement_before_the_next_transport() {
+    exercise(Handoff::FailedReplacement).await;
+}
+
 #[derive(Clone, Copy)]
 enum Handoff {
     HydratingInput,
     QueuedInput,
     PreparingRun,
     FailedPreparation,
+    CancelledReplacement,
+    FailedReplacement,
 }
 
 async fn exercise(case: Handoff) {
-    let queue_before_replace = matches!(case, Handoff::QueuedInput);
+    let interrupted_replacement = matches!(
+        case,
+        Handoff::CancelledReplacement | Handoff::FailedReplacement
+    );
+    let queue_before_replace = matches!(case, Handoff::QueuedInput) || interrupted_replacement;
     let preparing = matches!(case, Handoff::PreparingRun | Handoff::FailedPreparation);
     let fails = matches!(case, Handoff::FailedPreparation);
     let (_dir, store) = fixtures::temp_store().await;
@@ -47,7 +63,12 @@ async fn exercise(case: Handoff) {
         .unwrap();
     let mut old_output = old.subscribe();
     let mut new_output = new.subscribe();
-    let mut seq = [0, 0];
+    let middle = registry
+        .get_or_create("abandoned-replacement")
+        .await
+        .unwrap();
+    let mut middle_output = middle.subscribe();
+    let mut seq = [0, 0, 0];
     let rule = pb::CursorRule {
         content: "OLD_TARGET_STATIC_RULE".into(),
         ..Default::default()
@@ -81,7 +102,7 @@ async fn exercise(case: Handoff) {
     let mut delayed = (!preparing).then_some(delayed);
     let mut context_id = None;
     let mut context_sent = false;
-    let mut ended = [false, false];
+    let mut ended = [false, false, !interrupted_replacement];
     let mut new_started = false;
     let mut held_old_replies = Vec::new();
     let mut queued = 0;
@@ -116,6 +137,7 @@ async fn exercise(case: Handoff) {
         let (index, frame) = tokio::select! {
             frame = old_output.recv(), if !ended[0] => (0, frame),
             frame = new_output.recv(), if !ended[1] => (1, frame),
+            frame = middle_output.recv(), if !ended[2] => (2, frame),
             _ = tokio::time::sleep(Duration::from_millis(10)) => continue,
         };
         let frame = frame.expect("transport must send its terminal frame");
@@ -124,6 +146,16 @@ async fn exercise(case: Handoff) {
             let terminal: serde_json::Value = serde_json::from_slice(&payload).unwrap();
             if index == 1 {
                 assert!(terminal.get("error").is_none(), "{terminal}");
+            }
+            if index == 2 {
+                assert!(
+                    terminal.get("error").is_some(),
+                    "abandoned preparation must terminate with error: {terminal}"
+                );
+                if matches!(case, Handoff::CancelledReplacement) {
+                    assert_eq!(terminal["error"]["code"], "canceled");
+                }
+                replace(&new, &mut seq[1]).await;
             }
             ended[index] = true;
             if index == 0 {
@@ -138,9 +170,52 @@ async fn exercise(case: Handoff) {
             }
             continue;
         }
-        let handle = if index == 0 { &old } else { &new };
+        let handle = match index {
+            0 => &old,
+            1 => &new,
+            _ => &middle,
+        };
         match pb::AgentServerMessage::decode(payload).unwrap().message {
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                if index == 2 {
+                    assert!(matches!(
+                        exec.message,
+                        Some(pb::exec_server_message::Message::RequestContextArgs(_))
+                    ));
+                    let reply = if matches!(case, Handoff::CancelledReplacement) {
+                        pb::agent_client_message::Message::ConversationAction(
+                            pb::ConversationAction {
+                                action: Some(pb::conversation_action::Action::CancelAction(
+                                    Default::default(),
+                                )),
+                                ..Default::default()
+                            },
+                        )
+                    } else {
+                        pb::agent_client_message::Message::ExecClientMessage(
+                            pb::ExecClientMessage {
+                                id: exec.id,
+                                message: Some(
+                                    pb::exec_client_message::Message::RequestContextResult(
+                                        pb::RequestContextResult {
+                                            result: Some(
+                                                pb::request_context_result::Result::Error(
+                                                    pb::RequestContextError {
+                                                        error: "replacement context unavailable"
+                                                            .into(),
+                                                    },
+                                                ),
+                                            ),
+                                        },
+                                    ),
+                                ),
+                                ..Default::default()
+                            },
+                        )
+                    };
+                    hydration::send(&middle, &mut seq[2], reply).await;
+                    continue;
+                }
                 assert_eq!(index, 0);
                 assert!(matches!(
                     exec.message,
@@ -216,7 +291,36 @@ async fn exercise(case: Handoff) {
                             queued += 1;
                             if queue_before_replace {
                                 assert_eq!(queued, 1);
-                                replace(&new, &mut seq[1]).await;
+                                if interrupted_replacement {
+                                    let mut request = initial("ABANDONED_CONTEXT");
+                                    let mut user = action(
+                                        "abandoned-user",
+                                        Some(snapshot("ABANDONED_CONTEXT")),
+                                        false,
+                                        true,
+                                    );
+                                    let missing = pb::RequestContextRulesPart {
+                                        non_file_rules: vec![pb::CursorRule {
+                                            content: "MISSING_REPLACEMENT_RULE".into(),
+                                            ..Default::default()
+                                        }],
+                                        ..Default::default()
+                                    }
+                                    .encode_to_vec();
+                                    let references = user.request_context_parts.as_mut().unwrap();
+                                    references.rules_blob_id =
+                                        BlobId::digest(&missing).as_bytes().to_vec();
+                                    references.rules_byte_length = missing.len() as u32;
+                                    request.action = Some(user);
+                                    hydration::send(
+                                        &middle,
+                                        &mut seq[2],
+                                        pb::agent_client_message::Message::RunRequest(request),
+                                    )
+                                    .await;
+                                } else {
+                                    replace(&new, &mut seq[1]).await;
+                                }
                             }
                         }
                         Some(pb::context_injection_state::State::Delivered(_)) => delivered += 1,
@@ -269,6 +373,24 @@ async fn exercise(case: Handoff) {
         next_history.contains("STALE_INPUT_CONTEXT"),
         queue_before_replace
     );
+    if interrupted_replacement {
+        assert_eq!(
+            requests.len(),
+            2,
+            "abandoned preparation must not dispatch a model call"
+        );
+        assert_eq!(
+            new_requests[0]
+                .history
+                .iter()
+                .filter(|message| text(message).contains("steer-delayed-old-input"))
+                .count(),
+            1,
+            "the recovered model must receive the accepted user input exactly once"
+        );
+        assert!(!next_history.contains("ABANDONED_CONTEXT"));
+        assert!(!next_history.contains("steer-abandoned-user"));
+    }
     assert!(delivered <= 1, "input must never be confirmed twice");
     assert_eq!(rejected, 0);
 }

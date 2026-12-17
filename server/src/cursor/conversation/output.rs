@@ -558,6 +558,15 @@ impl ConversationOutput {
                                 .collect(),
                             _ => Vec::new(),
                         };
+                        if matches!(&state.cause, CommitCause::InitialMessages) {
+                            self.registry
+                                .confirm_initial_messages(
+                                    &ConversationId::new(&self.context.exec.conversation_id),
+                                    self.run.run_id(),
+                                    &completion_ids,
+                                )
+                                .await;
+                        }
                         for event_id in &completion_ids {
                             if let Some((call, completion)) = self.tasks.take_presentation(event_id)
                             {
