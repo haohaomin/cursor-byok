@@ -180,7 +180,7 @@ async fn decode_part<T: Message + Default>(
 
 /// 把本地 md 规则目录(rules 服务的存储)合并进请求上下文,
 /// 使 BYOK 运行在 IDE 未携带这些规则时也能消费它们。
-/// 与 IDE 已发规则按内容去重;读取失败只告警,不影响运行。
+/// 仅与无元数据的同正文规则去重，避免局部规则挤掉全局规则；读取失败只告警。
 pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
     let records = match crate::cursor::services::knowledge::RuleStore::open(rules_dir.into())
         .and_then(|store| store.list())
@@ -191,15 +191,26 @@ pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
             return;
         }
     };
-    let existing = context
+    let mut existing = context
         .rules
         .iter()
         .chain(context.non_file_rules.iter())
+        // A matching body with a path, scope or other metadata is not the
+        // same instruction as a plain global rule from the local store.
+        .filter(|rule| {
+            **rule
+                == pb::CursorRule {
+                    content: rule.content.clone(),
+                    ..Default::default()
+                }
+        })
         .map(|rule| rule.content.trim().to_owned())
         .chain(context.cloud_rule.iter().map(|rule| rule.trim().to_owned()))
         .collect::<HashSet<_>>();
     for record in records {
-        if record.knowledge.trim().is_empty() || existing.contains(record.knowledge.trim()) {
+        if record.knowledge.trim().is_empty()
+            || !existing.insert(record.knowledge.trim().to_owned())
+        {
             continue;
         }
         context.non_file_rules.push(pb::CursorRule {

@@ -246,3 +246,119 @@ fn empty_and_skill_rules_stay_excluded_while_plain_rules_keep_their_content() {
     assert_eq!(rendered.matches("<user_rule>").count(), 2);
     assert!(context::compile_context(&pb::RequestContext::default(), "2026-10-14").is_empty());
 }
+
+#[test]
+fn local_global_rule_is_not_replaced_by_identical_scoped_content() {
+    let directory = tempfile::tempdir().unwrap();
+    let scoped = scoped_rule("frontend/**");
+    std::fs::write(directory.path().join("global.md"), &scoped.content).unwrap();
+    let mut context = request_context(scoped.clone());
+    let mut history = vec![compile_request_context("before", "", &context, &[])
+        .unwrap()
+        .unwrap()];
+    let before = project_messages(&history).unwrap();
+    context::merge_local_rules(&mut context, directory.path());
+    assert_eq!(
+        context.rules,
+        [scoped.clone()],
+        "client scope must not change"
+    );
+    assert_eq!(
+        context.non_file_rules.len(),
+        1,
+        "global intent must survive scoped duplicate"
+    );
+    assert_eq!(
+        context.non_file_rules[0],
+        pb::CursorRule {
+            content: scoped.content.clone(),
+            ..Default::default()
+        }
+    );
+    let updated = compile_request_context("after", "", &context, &history)
+        .unwrap()
+        .expect("adding a global rule changes the applicable instructions");
+    history.push(updated);
+    assert!(project_messages(&history).unwrap().starts_with(&before));
+    context::merge_local_rules(&mut context, directory.path());
+    assert_eq!(
+        context.non_file_rules.len(),
+        1,
+        "repeat hydration is idempotent"
+    );
+    assert!(compile_request_context("again", "", &context, &history)
+        .unwrap()
+        .is_none());
+    let wire = messages::stable_messages("", &history, "test").unwrap();
+    let recovered = wire
+        .iter()
+        .map(|v| messages::decode(v, "blob".into()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(recovered, history);
+}
+
+#[test]
+fn local_rule_deduplication_keeps_provenance_and_applicability_distinct() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("global.md"), "Shared instruction").unwrap();
+    let variants = [
+        pb::CursorRule {
+            full_path: "/repo/backend/AGENTS.md".into(),
+            ..Default::default()
+        },
+        pb::CursorRule {
+            scoped_to: vec!["/other-repo".into()],
+            ..Default::default()
+        },
+        pb::CursorRule {
+            frontmatter: "alwaysApply: false".into(),
+            ..Default::default()
+        },
+        pb::CursorRule {
+            environments: vec!["cloud".into()],
+            ..Default::default()
+        },
+        pb::CursorRule {
+            r#type: Some(pb::CursorRuleType {
+                r#type: Some(pb::cursor_rule_type::Type::AgentFetched(
+                    pb::CursorRuleTypeAgentFetched {
+                        description: "Only for release tasks".into(),
+                    },
+                )),
+            }),
+            ..Default::default()
+        },
+    ];
+    for mut rule in variants {
+        rule.content = "Shared instruction".into();
+        let mut context = request_context(rule.clone());
+        context::merge_local_rules(&mut context, directory.path());
+        assert_eq!(context.rules, [rule]);
+        assert_eq!(context.non_file_rules.len(), 1);
+    }
+}
+
+#[test]
+fn identical_local_global_rules_are_merged_once() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("a.md"), "Shared instruction").unwrap();
+    std::fs::write(directory.path().join("b.md"), " Shared instruction ").unwrap();
+    let mut context = pb::RequestContext::default();
+    context::merge_local_rules(&mut context, directory.path());
+    assert_eq!(context.non_file_rules.len(), 1);
+    assert_eq!(
+        context.non_file_rules[0].content.trim(),
+        "Shared instruction"
+    );
+    context::merge_local_rules(&mut context, directory.path());
+    assert_eq!(context.non_file_rules.len(), 1);
+    let mut cloud = pb::RequestContext {
+        cloud_rule: Some("Shared instruction".into()),
+        ..Default::default()
+    };
+    context::merge_local_rules(&mut cloud, directory.path());
+    assert!(
+        cloud.non_file_rules.is_empty(),
+        "equivalent unscoped cloud rule is sufficient"
+    );
+}
