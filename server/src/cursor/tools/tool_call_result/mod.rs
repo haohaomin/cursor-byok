@@ -37,7 +37,7 @@ pub struct ToolCompletion {
 }
 
 /// Complete client file snapshots; never projected into model-visible results.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct FileChange {
     pub path: String,
     pub before: Option<String>,

@@ -22,6 +22,9 @@ impl CheckpointBuilder {
         mode: i32,
         presentation: &PendingSteps,
     ) -> Result<Vec<BlobId>> {
+        if !presentation.file_changes.is_empty() {
+            self.restore_unknown_file_baselines().await?;
+        }
         self.ensure_turn(mode).await?;
         let Some(turn) = self.turn.as_mut() else {
             return self
@@ -54,8 +57,15 @@ impl CheckpointBuilder {
                 .iter()
                 .find(|(step, _)| *step == index)
             {
-                edges =
-                    super::files::record(&self.sync, &mut self.base.file_states_v2, change).await?;
+                edges = super::files::record(
+                    &self.sync,
+                    &mut self.base.file_states_v2,
+                    self.unknown_file_baselines
+                        .as_mut()
+                        .expect("file history restored"),
+                    change,
+                )
+                .await?;
             }
             let id = self.sync.persist(&encoded, &edges).await?;
             turn.current.steps.push(id.as_bytes().to_vec());

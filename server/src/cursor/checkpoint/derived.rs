@@ -31,6 +31,7 @@ impl CheckpointBuilder {
                 self.base.is_root_project_conversation = Some(true);
             }
         }
+        self.restore_completed_edits(checkpoint_id).await?;
         Ok(())
     }
 

@@ -239,10 +239,12 @@ pub(super) fn spawn_run_request(
             // Recover before spawning the checkpoint worker so omitted client state
             // cannot erase compacted todos or the project's sent-message turns.
             let prepared = match prepared {
-                Ok(prepared) if request.conversation_state.is_none() => checkpoint
-                    .restore_local_presentation(prepared.0.base_checkpoint_id)
-                    .await
-                    .map(|()| prepared),
+                Ok(prepared) if request.conversation_state.is_none() => tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                    result = checkpoint.restore_local_presentation(prepared.0.base_checkpoint_id) => result.map(|()| prepared),
+                },
                 result => result,
             };
             let (mut prepared, context) = match prepared {

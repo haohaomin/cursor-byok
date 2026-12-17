@@ -9,6 +9,7 @@ mod roots;
 mod steps;
 pub(crate) mod subagents;
 mod summary;
+mod tool_recovery;
 mod turns;
 pub(crate) mod worker;
 

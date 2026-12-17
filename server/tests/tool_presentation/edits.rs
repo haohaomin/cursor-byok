@@ -406,3 +406,208 @@ async fn deleted_file_without_original_text_does_not_invent_an_empty_baseline() 
         }
     }
 }
+
+#[tokio::test]
+async fn completed_edit_survives_disconnect_before_checkpoint_blob_acknowledgement() {
+    exercise_disconnect(false).await;
+}
+
+#[tokio::test]
+async fn completed_edit_survives_disconnect_while_another_tool_is_pending() {
+    exercise_disconnect(true).await;
+}
+
+async fn exercise_disconnect(partial_batch: bool) {
+    let (directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    if partial_batch {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "partial-batch".into(),
+            },
+            ModelEvent::ToolCallStart {
+                index: 0,
+                call_id: "call-disconnect".into(),
+                name: "Write".into(),
+            },
+            ModelEvent::ToolCallArgumentsDelta {
+                index: 0,
+                delta: json!({"path": PATH, "contents": AFTER}).to_string(),
+            },
+            ModelEvent::ToolCallEnd { index: 0 },
+            ModelEvent::ToolCallStart {
+                index: 1,
+                call_id: "pending-read".into(),
+                name: "Read".into(),
+            },
+            ModelEvent::ToolCallArgumentsDelta {
+                index: 1,
+                delta: json!({"path": "/isolated/pending.txt"}).to_string(),
+            },
+            ModelEvent::ToolCallEnd { index: 1 },
+            ModelEvent::Done(FinishReason::ToolUse),
+        ]);
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "resumed".into(),
+            },
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+    } else {
+        push_edit(&provider, "disconnect", "Write", AFTER);
+    }
+    let first_registry = registry(store.clone(), &provider);
+    let (completed, stale) = client::disconnect_after_edit(&first_registry, partial_batch).await;
+    assert_eq!(completed.len(), 1);
+    assert!(!stale.file_states_v2.contains_key(PATH));
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "second model call must wait for checkpoint ACK"
+    );
+    first_registry.shutdown().await;
+    drop(first_registry);
+    drop(store);
+    let reopened = Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let next_registry = registry(reopened.clone(), &provider);
+    client::cancel_recovery(&next_registry).await;
+    assert_eq!(
+        provider.requests().len(),
+        1,
+        "cancelled recovery cannot call the model"
+    );
+    let (repeated, recovered) = run_edit(
+        &next_registry,
+        "after-disconnect",
+        None,
+        FileReply::default(),
+    )
+    .await;
+    assert!(
+        repeated.is_empty(),
+        "completed file writes must not execute twice"
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[1]
+            .history
+            .iter()
+            .any(|message| matches!(&message.content,
+                cursor_server::model::ProjectedContent::ToolResult(result)
+                    if result.call_id == "call-disconnect" && !result.is_error
+            )),
+        "completed result must be retained for the model"
+    );
+    assert_eq!(
+        recovered.turns.len(),
+        stale.turns.len() + 1,
+        "recover inside the existing turn, even with protobuf map fields"
+    );
+    assert_files(&reopened, &recovered, Some(BEFORE), Some(AFTER)).await;
+    assert_eq!(replay(&reopened, &recovered).await, completed);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "resumed-again".into(),
+        },
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let (_, again) = run_edit(&next_registry, "resume-again", None, FileReply::default()).await;
+    assert_eq!(
+        replay(&reopened, &again).await,
+        completed,
+        "recovery must not duplicate cards"
+    );
+    assert_files(&reopened, &again, Some(BEFORE), Some(AFTER)).await;
+    next_registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn unknown_deleted_baseline_stays_unknown_after_recreate_and_reopen() {
+    for (client_checkpoint, summarized) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let (directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        push_edit(&provider, "unknown-delete", "Delete", "");
+        let first_registry = registry(store.clone(), &provider);
+        let (_, mut deleted) = run_edit(
+            &first_registry,
+            "unknown-delete",
+            None,
+            FileReply {
+                before: Some(""),
+                delete_size: Some(100_000),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(deleted.file_states_v2.is_empty());
+        if summarized {
+            provider.push(vec![
+                ModelEvent::Start {
+                    model_call_id: "unknown-summary".into(),
+                },
+                ModelEvent::TextStart,
+                ModelEvent::TextDelta("Deleted a file whose original was unavailable".into()),
+                ModelEvent::TextEnd,
+                ModelEvent::Done(FinishReason::Stop),
+            ]);
+            deleted = client::summarize(&first_registry, deleted).await;
+            store.clear_statistics_storage().await.unwrap();
+        }
+        first_registry.shutdown().await;
+        drop(first_registry);
+        drop(store);
+        let reopened = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        let next_registry = registry(reopened.clone(), &provider);
+        push_edit(&provider, "recreated-after-unknown", "Write", AFTER);
+        let (_, recreated) = run_edit(
+            &next_registry,
+            "recreated-after-unknown",
+            client_checkpoint.then_some(deleted),
+            FileReply {
+                before: None,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(
+            !recreated.file_states_v2.contains_key(PATH),
+            "unknown original content must not become an absent-file baseline after recreate"
+        );
+        assert_eq!(
+            replay(&reopened, &recreated).await.len(),
+            1,
+            "keep the actual edit card"
+        );
+        push_edit(&provider, "modified-after-unknown", "Write", "later");
+        let (_, modified) = run_edit(
+            &next_registry,
+            "modified-after-unknown",
+            Some(recreated),
+            FileReply {
+                before: Some(AFTER),
+                requested: "later",
+                after: "later",
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(
+            !modified.file_states_v2.contains_key(PATH),
+            "later text cannot supply the original baseline"
+        );
+        next_registry.shutdown().await;
+    }
+}

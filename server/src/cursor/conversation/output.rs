@@ -981,6 +981,21 @@ impl ConversationOutput {
                 result.call_id
             )));
         }
+        if let Some(change) = &completion.file_change {
+            let user = self.checkpoint.presentation_user(self.context.mode).await?;
+            self.store
+                .save_cursor_edit_completion(
+                    self.run.run_id(),
+                    &result.call_id,
+                    &crate::store::CursorEditCompletion {
+                        request_id: self.context.request_id.clone(),
+                        tool_call: prost::Message::encode_to_vec(completion.tool_call()),
+                        user_message: prost::Message::encode_to_vec(&user),
+                        file_change: serde_json::to_string(change)?,
+                    },
+                )
+                .await?;
+        }
         if !accept_tool_completion(
             self.run.tool_result(result.clone()).await,
             &self.context.request_id,

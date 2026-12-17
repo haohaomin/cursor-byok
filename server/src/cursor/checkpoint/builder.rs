@@ -36,6 +36,7 @@ pub struct CheckpointBuilder {
     pub(super) roots: Option<RootFrontier>,
     pub(super) turn: Option<TurnFrontier>,
     pub(super) turns_initialized: bool,
+    pub(super) unknown_file_baselines: Option<HashSet<String>>,
     pub(super) goals: crate::cursor::goals::GoalProjection,
 }
 
@@ -68,6 +69,7 @@ impl CheckpointBuilder {
             roots: None,
             turn: None,
             turns_initialized: false,
+            unknown_file_baselines: None,
             goals: Default::default(),
         }
     }
