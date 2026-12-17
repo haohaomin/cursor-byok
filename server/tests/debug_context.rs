@@ -420,3 +420,71 @@ async fn absent_resume_context_preserves_snapshot_but_explicit_empty_replaces_it
     same_content_prefix(&requests[0], &requests[1]);
     same_content_prefix(&requests[1], &requests[2]);
 }
+
+#[tokio::test]
+async fn mode_changes_after_database_reopen_do_not_reuse_old_debug_coordinates() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    exchange(
+        store,
+        provider.clone(),
+        request("initial", Some(debug("old"))),
+        "initial",
+        None,
+    )
+    .await;
+    for (id, mode, config) in [
+        ("agent", pb::AgentMode::Agent, None),
+        ("debug-empty", pb::AgentMode::Debug, None),
+        ("debug-new", pb::AgentMode::Debug, Some(debug("new"))),
+    ] {
+        // No client checkpoint: recover durable history while explicitly changing mode.
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            dir.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        let mut req = request(id, config);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().mode = mode as i32;
+        let state = exchange(store, provider.clone(), req, id, None).await;
+        assert_eq!(state.mode, Some(mode as i32));
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    for pair in requests.windows(2) {
+        // A deliberate mode change may change the prompt/tool set, not history.
+        assert!(pair[1].history.starts_with(&pair[0].history));
+        let appended = pair[1].history[pair[0].history.len()..]
+            .iter()
+            .map(text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for old in [
+            debug("old").server_endpoint,
+            debug("old").log_path,
+            debug("old").session_id,
+        ] {
+            assert!(!appended.contains(&old));
+        }
+    }
+    let context = |index: usize| {
+        text(
+            requests[index]
+                .history
+                .iter()
+                .rev()
+                .find(|m| m.message_id.starts_with("request-context:"))
+                .unwrap(),
+        )
+    };
+    assert!(!context(1).contains("<debug_mode_config>"));
+    assert!(context(2).contains("Earlier Debug-mode logging coordinates are cleared"));
+    contains_config(&context(3), &debug("new"));
+    assert_eq!(requests[2].prompt, requests[3].prompt);
+}

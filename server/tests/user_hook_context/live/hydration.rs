@@ -115,11 +115,13 @@ async fn exercise(reply: Reply) {
     parts.rules_blob_id = id.as_bytes().to_vec();
     parts.rules_byte_length = rules.len() as u32 + u32::from(matches!(reply, Reply::InvalidLength));
     if matches!(reply, Reply::FinishWithShell) {
-        parts
-            .dynamic_context
-            .as_mut()
-            .unwrap()
-            .admin_command_denylist = vec!["DENY_AFTER_HANDOFF".into()];
+        let context = parts.dynamic_context.as_mut().unwrap();
+        context.admin_command_denylist = vec!["DENY_AFTER_HANDOFF".into()];
+        context.env = Some(pb::RequestContextEnv {
+            terminals_folder: "/new/terminals".into(),
+            workspace_paths: vec!["/new".into()],
+            ..Default::default()
+        });
     }
     let replacement_parts = followup.request_context_parts.clone();
     let retry = followup.clone();
@@ -176,12 +178,36 @@ async fn exercise(reply: Reply) {
                     send(
                         &handle,
                         &mut seqno,
-                        pb::agent_client_message::Message::ConversationAction(
-                            pb::ConversationAction {
-                                action: Some(pb::conversation_action::Action::CancelAction(
-                                    Default::default(),
+                        pb::agent_client_message::Message::ExecClientMessage(
+                            pb::ExecClientMessage {
+                                id: exec.id,
+                                message: Some(pb::exec_client_message::Message::ShellStream(
+                                    pb::ShellStream {
+                                        event: Some(pb::shell_stream::Event::Backgrounded(
+                                            pb::ShellStreamBackgrounded {
+                                                shell_id: 42,
+                                                command: args.command.clone(),
+                                                working_directory: "/new".into(),
+                                                ..Default::default()
+                                            },
+                                        )),
+                                    },
                                 )),
                                 ..Default::default()
+                            },
+                        ),
+                    )
+                    .await;
+                    send(
+                        &handle,
+                        &mut seqno,
+                        pb::agent_client_message::Message::ExecClientControlMessage(
+                            pb::ExecClientControlMessage {
+                                message: Some(
+                                    pb::exec_client_control_message::Message::StreamClose(
+                                        pb::ExecClientStreamClose { id: exec.id },
+                                    ),
+                                ),
                             },
                         ),
                     )
@@ -381,11 +407,15 @@ async fn exercise(reply: Reply) {
             assert!(!body.contains("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT"));
         }
         Reply::FinishWithShell => {
-            assert_eq!(terminal["error"]["code"], "canceled");
+            assert!(terminal.get("error").is_none(), "{terminal}");
             assert_eq!(context_requests, 1);
             assert_eq!(shell_requests, 1);
             assert_eq!(delivered, 1);
-            assert_eq!(requests.len(), 2);
+            assert_eq!(requests.len(), 3);
+            assert!(requests[2].history.starts_with(&requests[1].history));
+            let tail =
+                serde_json::to_string(&requests[2].history[requests[1].history.len()..]).unwrap();
+            assert!(tail.contains("terminals_folder=/new/terminals"), "{tail}");
         }
         Reply::ReplaceAfterQueue => {
             assert!(terminal.get("error").is_none(), "{terminal}");

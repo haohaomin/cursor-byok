@@ -48,7 +48,7 @@ impl ConversationOutput {
             &self.blob_sync,
         )
         .await?;
-        self.refresh_auto_review(action.request_context.as_ref(), user_message.mode);
+        self.refresh_execution_context(action.request_context.as_ref(), user_message.mode);
         self.queue_injection(
             injection_id,
             Some(user_message),
@@ -113,7 +113,7 @@ impl ConversationOutput {
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_ref()
         {
-            self.refresh_auto_review(
+            self.refresh_execution_context(
                 context.request_context.as_ref(),
                 context
                     .user_message
@@ -192,7 +192,7 @@ impl ConversationOutput {
         Ok(())
     }
 
-    fn refresh_auto_review(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
+    fn refresh_execution_context(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
         if mode != pb::AgentMode::Unspecified as i32 {
             self.auto_review_mode = mode;
         }
@@ -202,10 +202,22 @@ impl ConversationOutput {
                 self.auto_review_mode,
             );
         }
-        // Missing current configuration never inherits a previous auto-approval.
         if let Some(context) = context {
+            // A supplied context replaces the environment for subsequent tools.
+            // Omission keeps it; an explicit empty snapshot clears it.
+            let env = context.env.as_ref();
+            self.context.exec.workspace_paths = env
+                .map(|env| env.workspace_paths.clone())
+                .unwrap_or_default();
+            self.context.exec.terminals_folder = env
+                .map(|env| env.terminals_folder.clone())
+                .unwrap_or_default();
+            if self.context.exec.plan.is_some() {
+                self.context.exec.plan = Some(crate::cursor::tools::runtime::PlanEdits::new(env));
+            }
             self.context.exec.admin_command_denylist = context.admin_command_denylist.clone();
         }
+        // Missing current configuration never inherits a previous auto-approval.
         self.context.exec.auto_review = context.and_then(|context| {
             crate::cursor::tools::auto_review::AutoReviewContext::from_request(
                 context,

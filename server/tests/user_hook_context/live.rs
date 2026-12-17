@@ -1,8 +1,12 @@
 //! Active transport updates must append context before their user message.
 use super::*;
 
+#[path = "live/debug.rs"]
+mod debug;
 #[path = "live/delivery.rs"]
 mod delivery;
+#[path = "live/environment.rs"]
+mod environment;
 #[path = "live/handoff.rs"]
 mod handoff;
 #[path = "live/hydration.rs"]
