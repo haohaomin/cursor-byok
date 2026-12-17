@@ -5,8 +5,12 @@ mod disconnect;
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "issue172_repro/handoff.rs"]
+mod handoff;
 #[path = "issue172_repro/http_recovery.rs"]
 mod http_recovery;
+#[path = "issue172_repro/steering.rs"]
+mod steering;
 
 use cursor_server::{
     cursor::{

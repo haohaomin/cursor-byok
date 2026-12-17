@@ -381,7 +381,7 @@ impl RunEngine {
                             };
                             cycle_cancellation.cancel();
                             let interrupted = cycle.await;
-                            match interrupted {
+                            let text = match interrupted {
                                 Ok(cycle) => {
                                     if let Some(cycle_usage) = cycle.usage {
                                         if let Err(error) = update_context_usage_anchor(
@@ -392,6 +392,7 @@ impl RunEngine {
                                         }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
+                                    cycle.text
                                 }
                                 Err(failure) => {
                                     if let Some(cycle_usage) = failure.usage {
@@ -403,8 +404,16 @@ impl RunEngine {
                                         }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
+                                    failure.partial_text
                                 }
-                            }
+                            };
+                            checkpoint = match super::interruption::preserve_text(
+                                &self.store, prepared, client, checkpoint,
+                                &format!("{provider_call_index}:{retries}"), &text,
+                            ).await {
+                                Ok(checkpoint) => checkpoint,
+                                Err(outcome) => return (outcome, usage),
+                            };
                             if emit(client, RunEvent::CycleInterrupted).await.is_err() {
                                 return (client_failure(), usage);
                             }
