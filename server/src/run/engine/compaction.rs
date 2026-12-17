@@ -317,7 +317,24 @@ impl RunEngine {
         };
         let mut replacement = retained_request_context.into_iter().collect::<Vec<_>>();
         replacement.push(summary_message);
-        replacement.extend(prepared.initial_messages.iter().cloned());
+        // `initial_messages` belongs to the Run that triggered compaction. A
+        // live injection may have installed a newer request context before
+        // compaction started; retaining both would reintroduce the
+        // stale startup environment on the next model request. The retained
+        // context above is the authoritative latest snapshot.
+        let has_retained_request_context = replacement
+            .iter()
+            .any(|message| message.message_id.starts_with("request-context:"));
+        replacement.extend(
+            prepared
+                .initial_messages
+                .iter()
+                .filter(|message| {
+                    !has_retained_request_context
+                        || !message.message_id.starts_with("request-context:")
+                })
+                .cloned(),
+        );
         let projected_replacement = crate::model::project_messages(&replacement)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
         compaction::validate_compacted(prepared, &projected_replacement, model_run, run.reserve)

@@ -7,6 +7,10 @@ mod debug_context;
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "compaction/live_context.rs"]
+mod live_context;
+#[path = "compaction/live_input.rs"]
+mod live_input;
 #[path = "compaction/output_budget.rs"]
 mod output_budget;
 #[path = "compaction/output_cap.rs"]
