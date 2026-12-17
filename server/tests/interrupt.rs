@@ -1859,7 +1859,7 @@ async fn stale_context_injection_is_rejected_without_failing_the_active_run() {
 }
 
 #[tokio::test]
-async fn unsupported_runtime_action_is_ignored_without_failing_the_active_run() {
+async fn unsupported_runtime_action_fails_the_active_run_explicitly() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let release = provider.push_gated(text_response("active run completed"));
@@ -1915,7 +1915,22 @@ async fn unsupported_runtime_action_is_ignored_without_failing_the_active_run() 
     tokio::task::yield_now().await;
     release.notify_one();
 
-    drain_successfully(&handle, &mut output, &mut append_seqno).await;
+    let terminal = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .expect("RunSSE closed before EndStream");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        acknowledge_kv(&handle, &mut append_seqno, &frame).await;
+    };
+    assert_eq!(terminal["error"]["code"], "invalid_argument");
+    assert!(terminal["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("unsupported runtime ConversationAction: ResumeAction"));
     assert_eq!(provider.requests().len(), 1);
 }
 

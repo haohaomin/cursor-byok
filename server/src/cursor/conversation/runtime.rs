@@ -625,11 +625,19 @@ impl ConversationRuntime {
                                             }
                                         }
                                         Some(action) => {
-                                            tracing::warn!(
-                                                request_id = handle.request_id(),
-                                                action = runtime_action_name(&action),
-                                                "ignoring unsupported runtime ConversationAction"
-                                            );
+                                            let action_name = runtime_action_name(&action);
+                                            let error = crate::Error::Protocol(format!(
+                                                "unsupported runtime ConversationAction: {action_name}"
+                                            ));
+                                            if let Some(generation) = current.as_ref() {
+                                                generation.results.send_error(error);
+                                            } else {
+                                                tracing::warn!(
+                                                    request_id = handle.request_id(),
+                                                    action = action_name,
+                                                    "received unsupported runtime ConversationAction without an active Run"
+                                                );
+                                            }
                                         }
                                         None => {
                                             if let Some(generation) = current.as_ref() {
