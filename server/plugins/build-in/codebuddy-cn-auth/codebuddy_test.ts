@@ -741,3 +741,41 @@ Deno.test("quota business errors preserve upstream message", async () => {
   }
   assert(message.includes("quota unavailable"), message);
 });
+
+Deno.test("request validation must not cool the account for quota words in rejected input", async () => {
+  const token = jwt({ sub: "user-1" });
+  const draft = await credentialDraft({
+    accessToken: token,
+    refreshToken: null,
+    expiresAtMs: Date.now() + 3_600_000,
+    refreshExpiresAtMs: null,
+    uid: "user-1",
+    email: "user@example.com",
+    nickname: null,
+    enterpriseName: null,
+    enterpriseId: null,
+    domain: null,
+  });
+  for (const status of [400, 422]) {
+    const result = await codeBuddyProvider.invoke(
+      {
+        model: { id: "hy3", displayName: "Test" },
+        resource: snapshot(draft.privateData),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        stream: () => ({
+          status,
+          headers: {},
+          lines: sse([
+            '{"error":{"type":"invalid_request_error","message":"rejected input: insufficient_quota 429"}}',
+          ]),
+        }),
+      }),
+    );
+    assert(result.status === "request-error", result.status);
+    assertEquals(result.httpStatus, status);
+    assert(!result.patch);
+  }
+});

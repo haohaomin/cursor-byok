@@ -50,7 +50,9 @@ async fn check_client_model_context(hash_only: bool) {
             unreachable!()
         };
         request.selected_subagent_models[0].model_id = expected_id.clone();
-        request.selected_subagent_model_details.clear();
+        request
+            .selected_subagent_model_details
+            .retain(|details| details.model_id == "composer-2.5-fast");
         request
             .subagent_model_overrides
             .push(pb::SubagentModelOverride {
@@ -152,6 +154,12 @@ async fn check_client_model_context(hash_only: bool) {
         "missing name: {}",
         context_texts[0]
     );
+    assert!(
+        context_texts[0].contains("composer-2.5-fast")
+            && context_texts[0].contains("Composer 2.5 Fast"),
+        "the selected official model must coexist with the custom model: {}",
+        context_texts[0]
+    );
     for private in [
         "secret-not-for-context",
         "private-provider.invalid",
@@ -210,15 +218,28 @@ fn user_run() -> pb::AgentClientMessage {
                 }),
                 conversation_id: Some("rules-conversation".into()),
                 run_id: Some("rules-request".into()),
-                selected_subagent_models: vec![pb::RequestedModel {
-                    model_id: "my-custom-model".into(),
-                    ..Default::default()
-                }],
-                selected_subagent_model_details: vec![pb::ModelDetails {
-                    model_id: "my-custom-model".into(),
-                    display_name: "My Custom Model".into(),
-                    ..Default::default()
-                }],
+                selected_subagent_models: vec![
+                    pb::RequestedModel {
+                        model_id: "my-custom-model".into(),
+                        ..Default::default()
+                    },
+                    pb::RequestedModel {
+                        model_id: "composer-2.5-fast".into(),
+                        ..Default::default()
+                    },
+                ],
+                selected_subagent_model_details: vec![
+                    pb::ModelDetails {
+                        model_id: "my-custom-model".into(),
+                        display_name: "My Custom Model".into(),
+                        ..Default::default()
+                    },
+                    pb::ModelDetails {
+                        model_id: "composer-2.5-fast".into(),
+                        display_name: "Composer 2.5 Fast".into(),
+                        ..Default::default()
+                    },
+                ],
                 requested_model: Some(pb::RequestedModel {
                     model_id: "test-model".into(),
                     ..Default::default()

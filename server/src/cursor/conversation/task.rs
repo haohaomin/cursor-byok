@@ -59,14 +59,17 @@ impl Tasks {
         }
     }
 
-    pub fn detach(&self, round: &ToolRoundId) -> Vec<ToolResult> {
+    pub fn detach(
+        &self,
+        round: &ToolRoundId,
+        ready: &std::collections::VecDeque<ToolCompletion>,
+    ) -> Vec<ToolResult> {
         let mut state = self.state.lock();
         let mut results = Vec::new();
-        for task in state
-            .executions
-            .values_mut()
-            .filter(|task| &task.round == round)
-        {
+        for (id, task) in &mut state.executions {
+            if &task.round != round || ready.iter().any(|reply| reply.exec_id == Some(*id)) {
+                continue;
+            }
             task.detached = true;
             results.push(ToolResult {
                 call_id: task.call.call_id.clone(),
@@ -247,7 +250,7 @@ mod tests {
             if decoded_first {
                 tasks.receive(completion.clone(), &sender, &handle);
             }
-            assert!(!tasks.detach(&round)[0].is_error);
+            assert!(!tasks.detach(&round, &Default::default())[0].is_error);
             if decoded_first {
                 let queued = receiver.try_recv().unwrap().unwrap();
                 assert!(!tasks.accept_foreground(&queued, &handle));

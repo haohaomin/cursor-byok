@@ -1,10 +1,18 @@
 //! Verifies message delivery before, during, and after a Run.
+#[path = "support/checkpoint_cache.rs"]
+mod cache;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "conversation_delivery/responses_background.rs"]
+mod responses_background;
 #[path = "conversation_delivery/subagent_state.rs"]
 mod subagent_state;
+#[path = "conversation_delivery/summary_handoff.rs"]
+mod summary_handoff;
+#[path = "conversation_delivery/summary_notifications.rs"]
+mod summary_notifications;
 #[path = "conversation_delivery/worker_notifications.rs"]
 mod worker_notifications;
 
@@ -123,6 +131,79 @@ async fn background_completion_preserves_history_newer_than_the_local_head() {
 }
 
 #[tokio::test]
+async fn background_completion_respects_the_identity_of_same_text_branches() {
+    for prefix in ["runtime:", "request-context:"] {
+        for branch in ["a", "b"] {
+            let (directory, store) = fixtures::temp_store().await;
+            let provider = fake_provider::FakeProvider::default();
+            provider.push(stop_response("old-local-turn", "LOCAL_ONLY"));
+            let registry = TransportRegistry::new(
+                store.clone(),
+                Arc::new(provider.clone()),
+                PromptCompiler::new(PromptAssets::embedded().unwrap()),
+            );
+            let system = store
+                .put_blob(
+                    br#"{"role":"system","content":"upstream instructions"}"#,
+                    &[],
+                )
+                .await
+                .unwrap();
+            let mut state = pb::ConversationStateStructure {
+                root_prompt_messages_json: vec![system.as_bytes().to_vec()],
+                ..Default::default()
+            };
+            let user = |id: &str| {
+                serde_json::to_vec(&serde_json::json!({
+                    "role":"user","id":format!("{prefix}{id}"),"content":"Same input"
+                }))
+                .unwrap()
+            };
+            let first = store.put_blob(&user("a"), &[]).await.unwrap();
+            state
+                .root_prompt_messages_json
+                .push(first.as_bytes().to_vec());
+            let handle = registry.get_or_create("first-branch").await.unwrap();
+            drive_completion(
+                &handle,
+                completion_run("earlier-task", "earlier-run", state.clone()),
+            )
+            .await;
+            registry.shutdown().await;
+
+            let reopened = cursor_server::store::Store::connect(&format!(
+                "sqlite://{}",
+                directory.path().join("test.db").display()
+            ))
+            .await
+            .unwrap();
+            let incoming = reopened.put_blob(&user(branch), &[]).await.unwrap();
+            state.root_prompt_messages_json[1] = incoming.as_bytes().to_vec();
+            let registry = TransportRegistry::new(
+                reopened,
+                Arc::new(provider.clone()),
+                PromptCompiler::new(PromptAssets::embedded().unwrap()),
+            );
+            provider.push(stop_response("next-turn", "COMPLETED"));
+            let handle = registry.get_or_create("next-branch").await.unwrap();
+            let (checkpoint, _) = drive_completion(&handle, shell_completion_run(state)).await;
+            let requests = provider.requests();
+            assert_eq!(requests.len(), 2);
+            let history = &requests[1].history;
+            assert_eq!(history[0].message_id, format!("{prefix}{branch}"));
+            assert_eq!(
+                serde_json::to_string(history)
+                    .unwrap()
+                    .contains("LOCAL_ONLY"),
+                branch == "a"
+            );
+            assert_eq!(checkpoint.root_prompt_messages_json[1], incoming.as_bytes());
+            registry.shutdown().await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn background_subagent_completion_starts_a_simulated_parent_turn() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -178,7 +259,7 @@ async fn background_subagent_completion_starts_a_simulated_parent_turn() {
     assert!(messages.iter().any(|message| {
         message.runtime_event_id.as_deref()
             == Some(r#"background-completed:["BACKGROUND_TASK_KIND_SUBAGENT","child-id","child-id","task-call"]"#)
-            && matches!(&message.content, MessageContent::Parts { parts } if !parts.is_empty())
+            && matches!(&message.content, MessageContent::Parts { parts, .. } if !parts.is_empty())
     }));
 
     let turn = pb::ConversationTurnStructure::decode(
@@ -798,6 +879,14 @@ async fn drive_completion_end(
     message: pb::AgentClientMessage,
     cancelled: bool,
 ) -> Vec<pb::AgentServerMessage> {
+    drive_completion_expecting(handle, message, cancelled.then_some("canceled")).await
+}
+
+async fn drive_completion_expecting(
+    handle: &TransportHandle,
+    message: pb::AgentClientMessage,
+    expected_error: Option<&str>,
+) -> Vec<pb::AgentServerMessage> {
     let mut output = handle.subscribe();
     handle
         .command(TransportCommand::Append {
@@ -816,9 +905,9 @@ async fn drive_completion_end(
             .unwrap();
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
-            if cancelled {
+            if let Some(code) = expected_error {
                 let error: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-                assert_eq!(error["error"]["code"], "canceled");
+                assert_eq!(error["error"]["code"], code, "{error}");
             } else {
                 assert_eq!(payload.as_ref(), b"{}");
                 assert_eq!(
@@ -940,6 +1029,7 @@ fn completion_run_with_detail(
                                     tool_call_id: Some("task-call".into()),
                                     ..Default::default()
                                 }],
+                                ..Default::default()
                             },
                         ),
                     ),
@@ -979,6 +1069,7 @@ fn shell_completion_run(
                                     tool_call_id: Some("shell-call".into()),
                                     ..Default::default()
                                 }],
+                                ..Default::default()
                             },
                         ),
                     ),
@@ -1253,15 +1344,20 @@ async fn cancelled_completion_is_not_restarted_by_automatic_redelivery() {
 
 #[tokio::test]
 async fn delayed_completion_after_compaction_keeps_current_summary() {
-    assert_delayed_completion_after_compaction(false).await;
+    assert_delayed_completion_after_compaction(false, false).await;
 }
 
 #[tokio::test]
 async fn delayed_completion_after_restart_keeps_current_summary() {
-    assert_delayed_completion_after_compaction(true).await;
+    assert_delayed_completion_after_compaction(true, false).await;
 }
 
-async fn assert_delayed_completion_after_compaction(restart: bool) {
+#[tokio::test]
+async fn delayed_completion_after_json_reformat_keeps_current_summary() {
+    assert_delayed_completion_after_compaction(true, true).await;
+}
+
+async fn assert_delayed_completion_after_compaction(restart: bool, reformat: bool) {
     let (directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     provider.push(stop_response("before-summary", "WAITING_FOR_BACKGROUND"));
@@ -1314,6 +1410,26 @@ async fn assert_delayed_completion_after_compaction(restart: bool) {
     let handle = registry.get_or_create("audit-summary").await.unwrap();
     let (compacted, _) = drive_completion(&handle, summarize).await;
     assert_eq!(compacted.self_summary_count, 1);
+    let mut before_compaction = before_compaction;
+    if reformat {
+        use cursor_server::store::BlobId;
+        for root in before_compaction
+            .root_prompt_messages_json
+            .iter_mut()
+            .skip(1)
+        {
+            let data = store
+                .get_blob(&BlobId::from_bytes(root).unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let value: serde_json::Value = serde_json::from_slice(&data).unwrap();
+            let pretty = serde_json::to_vec_pretty(&value).unwrap();
+            let id = store.put_blob(&pretty, &[]).await.unwrap();
+            assert_ne!(root.as_slice(), id.as_bytes());
+            *root = id.as_bytes().to_vec();
+        }
+    }
     let registry = if restart {
         registry.shutdown().await;
         store.pool().close().await;
@@ -1647,4 +1763,25 @@ async fn changing_channel_while_running_preserves_run_and_background_followup() 
     assert_eq!(requests[1].model.model_id, model.model_hash);
     assert!(requests[1].history.starts_with(&requests[0].history));
     registry.shutdown().await;
+}
+
+impl cache::Cache {
+    fn check_updates(&mut self, id: &str, updates: &[pb::AgentServerMessage]) {
+        for update in updates {
+            match &update.message {
+                Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                    let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = &kv.message
+                    else {
+                        panic!("unexpected KV GET")
+                    };
+                    self.put(args.clone());
+                }
+                Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                    self.check(id, state);
+                    self.check_history(id, state);
+                }
+                _ => {}
+            }
+        }
+    }
 }

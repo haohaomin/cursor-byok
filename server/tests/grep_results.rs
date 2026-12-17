@@ -16,14 +16,22 @@ use cursor_server::{
 use serde_json::json;
 
 async fn complete(success: pb::GrepSuccess) -> String {
+    finish("Grep", json!({"pattern":"needle"}), success).await.0
+}
+
+async fn finish(
+    name: &str,
+    arguments: serde_json::Value,
+    success: pb::GrepSuccess,
+) -> (String, pb::ToolCall) {
     let runtime = CursorToolRuntime::default();
     let call = ToolCall {
         index: 0,
         call_id: "grep-call".into(),
         model_call_id: "model-call".into(),
-        name: "Grep".into(),
-        arguments_text: r#"{"pattern":"needle"}"#.into(),
-        arguments: json!({"pattern":"needle"}),
+        name: name.into(),
+        arguments_text: arguments.to_string(),
+        arguments,
         argument_error: None,
     };
     let id = runtime
@@ -49,7 +57,10 @@ async fn complete(success: pb::GrepSuccess) -> String {
     };
     assert!(!completion.result().is_error);
     assert!(runtime.exec_call(id).await.is_none());
-    completion.result().content.clone()
+    (
+        completion.result().content.clone(),
+        completion.tool_call().clone(),
+    )
 }
 
 fn result(value: pb::grep_union_result::Result) -> pb::GrepUnionResult {
@@ -64,6 +75,97 @@ fn editor(value: pb::grep_union_result::Result) -> pb::GrepSuccess {
         path: "/workspace".into(),
         active_editor_result: Some(result(value)),
         ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn glob_cards_combine_workspaces_and_show_paths_relative_to_the_search() {
+    for (a, z, search, first, expected) in [
+        ("/root/a", "/root/z", "src", "src/common.rs", "common.rs"),
+        (
+            r"C:\root\a",
+            r"C:\root\z",
+            "src",
+            r"src\common.rs",
+            "common.rs",
+        ),
+        ("/root/a", "/root/z", "", "src/common.rs", "src/common.rs"),
+    ] {
+        let files = |name: &str, total_files, client_truncated| {
+            result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+                files: vec![first.into(), name.into()],
+                total_files,
+                client_truncated,
+                ripgrep_truncated: !client_truncated,
+                ..Default::default()
+            }))
+        };
+        let success = pb::GrepSuccess {
+            path: search.into(),
+            workspace_results: [
+                (z.to_string(), files("src/z.rs", 4, false)),
+                (a.to_string(), files("src/a.rs", 5, true)),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        let (text, card) = finish(
+            "Glob",
+            json!({"glob_pattern":"**/*.rs","target_directory":search}),
+            success,
+        )
+        .await;
+        assert_eq!(text.matches(first).count(), 2);
+        assert!(text.find("src/a.rs").unwrap() < text.find("src/z.rs").unwrap());
+        let Some(pb::tool_call::Tool::GlobToolCall(call)) = card.tool else {
+            panic!("Glob card")
+        };
+        let Some(pb::glob_tool_result::Result::Success(page)) = call.result.unwrap().result else {
+            panic!("Glob page")
+        };
+        let (left, right) = if search.is_empty() {
+            ("src/a.rs", "src/z.rs")
+        } else {
+            ("a.rs", "z.rs")
+        };
+        assert_eq!(page.files, [expected, left, expected, right]);
+        assert_eq!(page.pattern, "**/*.rs");
+        assert_eq!(page.total_files, 9);
+        assert!(page.client_truncated && page.ripgrep_truncated);
+    }
+}
+
+#[tokio::test]
+async fn glob_card_limit_preserves_full_totals_and_model_results() {
+    for (root, search) in [("/root", "/root/src"), (r"C:\root", r"C:\root\src")] {
+        let files = (0..205).map(|n| format!("{search}/item_{n}.rs")).collect();
+        let scope = result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+            files,
+            ..Default::default()
+        }));
+        let success = pb::GrepSuccess {
+            path: search.into(),
+            workspace_results: [(root.to_owned(), scope)].into(),
+            ..Default::default()
+        };
+        let (text, card) = finish(
+            "Glob",
+            json!({"glob_pattern":"**/*.rs","target_directory":search}),
+            success,
+        )
+        .await;
+        assert!(text.contains("item_204.rs"));
+        let Some(pb::tool_call::Tool::GlobToolCall(call)) = card.tool else {
+            panic!("Glob card")
+        };
+        let Some(pb::glob_tool_result::Result::Success(page)) = call.result.unwrap().result else {
+            panic!("Glob page")
+        };
+        assert_eq!(page.total_files, 205);
+        assert_eq!(page.files.len(), 200);
+        assert_eq!(page.files[0], "item_0.rs");
+        assert_eq!(page.files[199], "item_199.rs");
+        assert!(page.client_truncated && !page.ripgrep_truncated);
     }
 }
 

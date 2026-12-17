@@ -319,6 +319,10 @@ jobs:
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
             -f "tag_name=v${VERSION}" --jq .body > release-notes.md
+          cat >> release-notes.md <<EOF
+
+          Linux RPM users on Rocky Linux 9 / RHEL 9: the current desktop build requires the WebKitGTK 4.1 runtime, which may not be available from your enabled repositories. Check the [Linux installation guide](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/docs/linux.md) before installing.
+          EOF
           gh release edit "v${VERSION}" --notes-file release-notes.md
 
       - name: Publish the completed release

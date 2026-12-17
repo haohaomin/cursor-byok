@@ -17,9 +17,11 @@ use crate::{
 
 use super::{
     compat,
-    runtime::{CursorToolRuntime, ExecContext, PendingInteraction},
+    runtime::{CursorToolRuntime, ExecContext, PendingInteraction, TaskTarget},
     tool_call_result::{ToolCompletion, ToolResultSender},
 };
+
+const SUBAGENTS_DISABLED_REMINDER: &str = "<system_reminder>The user disabled this subagent type in Cursor settings. Do not launch it with a different model.</system_reminder>";
 
 pub(super) struct ToolStart {
     pub messages: Vec<pb::AgentServerMessage>,
@@ -49,7 +51,17 @@ pub(super) async fn start(
     }
 
     if context.task_disabled(call) {
-        return local::subagents_disabled(call);
+        return local::task_failure(call, SUBAGENTS_DISABLED_REMINDER);
+    }
+    if call.name.eq_ignore_ascii_case("Task")
+        && TaskTarget::from_call(call) == TaskTarget::Fork
+        && call
+            .arguments
+            .get("environment")
+            .and_then(serde_json::Value::as_str)
+            == Some("cloud")
+    {
+        return local::task_failure(call, "Task cannot fork the current conversation in the cloud. Use resume=\"self\" only for a local subagent.");
     }
 
     let normalized_call = normalize_block_until_ms(call)?;
@@ -68,7 +80,7 @@ pub(super) async fn start(
         "write" | "strreplace" | "editnotebook" => edit::start(runtime, call, context).await,
         "askquestion" | "websearch" | "webfetch" | "switchmode" | "createplan"
         | "generateimage" => interaction::start(runtime, call, context).await,
-        "todowrite" | "updatecurrentstep" => local::start(call, message_index),
+        "updatecurrentstep" => local::update_current_step(call, message_index),
         "semblesearch" | "semblefindrelated" => {
             search::start(runtime, results, call, context, store.cloned()).await
         }

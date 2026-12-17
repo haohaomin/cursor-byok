@@ -136,3 +136,170 @@ async fn channel_selection_filters_all_cursor_catalogs_and_defaults_but_keeps_al
     worker.abort();
     registry.shutdown().await;
 }
+
+async fn catalog_with_upstream(
+    endpoint: axum::Router,
+) -> (
+    TransportRegistry,
+    CursorProxy,
+    String,
+    tokio::task::JoinHandle<()>,
+) {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let channel: ModelChannelInput = serde_json::from_value(serde_json::json!({
+        "name":"Channel", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"
+    }))
+    .unwrap();
+    let model = store
+        .create_model(&channel.model_input("deepseek-chat"))
+        .await
+        .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoCalls),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = CursorProxy::test_upstream(
+        crate::network::NetworkClients::new(store),
+        listener.local_addr().unwrap(),
+    );
+    let worker = tokio::spawn(async move { axum::serve(listener, endpoint).await.unwrap() });
+    (registry, proxy, model.model_hash, worker)
+}
+
+#[tokio::test]
+async fn stalled_catalog_cannot_consume_the_cursor_request_deadline() {
+    use std::time::Duration;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let endpoint = axum::Router::new().fallback(move || {
+        tx.send(()).unwrap();
+        async { std::future::pending::<Body>().await }
+    });
+    let (registry, proxy, id, worker) = catalog_with_upstream(endpoint).await;
+    let request = || {
+        Request::post("/")
+            .header("connect-timeout-ms", "1000")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (available, usable) = tokio::time::timeout(Duration::from_secs(1), async {
+        tokio::join!(
+            available_models(State(registry.clone()), Extension(proxy.clone()), request()),
+            usable_models(State(registry.clone()), Extension(proxy), request())
+        )
+    })
+    .await
+    .expect("local models must arrive before Cursor gives up");
+    assert_eq!(rx.try_recv(), Ok(()));
+    assert_eq!(rx.try_recv(), Ok(()));
+    let available: AvailableModelsAddition = decode(available.unwrap()).await;
+    let usable: UsableModelsAddition = decode(usable.unwrap()).await;
+    assert_eq!(available.model_names, std::slice::from_ref(&id));
+    assert_eq!(usable.models[0].model_id, id);
+    worker.abort();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn invalid_success_response_cannot_corrupt_local_models() {
+    let endpoint = axum::Router::new()
+        .route(
+            "/html",
+            axum::routing::get(|| async { axum::response::Html("<html>offline</html>") }),
+        )
+        .route(
+            "/truncated",
+            axum::routing::get(|| async { Body::from(vec![10, 99, 1]) }),
+        );
+    let (registry, proxy, id, worker) = catalog_with_upstream(endpoint).await;
+    for path in ["/html", "/truncated"] {
+        let request = || Request::get(path).body(Body::empty()).unwrap();
+        let available =
+            available_models(State(registry.clone()), Extension(proxy.clone()), request())
+                .await
+                .unwrap();
+        assert_eq!(
+            available.headers().get(header::CONTENT_TYPE).unwrap(),
+            "application/proto"
+        );
+        let available: AvailableModelsAddition = decode(available).await;
+        let usable: UsableModelsAddition = decode(
+            usable_models(State(registry.clone()), Extension(proxy.clone()), request())
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(available.model_names, std::slice::from_ref(&id));
+        assert_eq!(usable.models[0].model_id, id);
+    }
+    worker.abort();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn official_catalog_keeps_unknown_fields_and_framing_when_appending_local_models() {
+    #[derive(Clone, PartialEq, Message)]
+    struct Official {
+        #[prost(string, repeated, tag = "1")]
+        names: Vec<String>,
+        #[prost(string, tag = "100")]
+        extension: String,
+    }
+    let official = Official {
+        names: vec!["official".into()],
+        extension: "retained".into(),
+    };
+    let bare = official.encode_to_vec();
+    let framed = crate::cursor::protocol::connect::encode_message(&official).unwrap();
+    let endpoint = axum::Router::new()
+        .route(
+            "/plain",
+            axum::routing::get(move || async move { Body::from(bare) }),
+        )
+        .route(
+            "/frame",
+            axum::routing::get(move || async move { Body::from(framed) }),
+        );
+    let (registry, proxy, id, worker) = catalog_with_upstream(endpoint).await;
+    for path in ["/plain", "/frame"] {
+        let response = available_models(
+            State(registry.clone()),
+            Extension(proxy.clone()),
+            Request::get(path).body(Body::empty()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let len = response.headers()[header::CONTENT_LENGTH]
+            .to_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1_000_000)
+            .await
+            .unwrap();
+        assert_eq!(body.len(), len);
+        let (framed, payload) = unary_payload(&body).unwrap();
+        assert_eq!(framed, path == "/frame");
+        let merged = Official::decode(payload).unwrap();
+        assert_eq!(merged.names, ["official", &id]);
+        assert_eq!(merged.extension, "retained");
+    }
+
+    registry
+        .store()
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    let response = available_models(
+        State(registry.clone()),
+        Extension(proxy),
+        Request::get("/plain").body(Body::empty()).unwrap(),
+    )
+    .await
+    .unwrap();
+    let only_official: Official = decode(response).await;
+    assert_eq!(only_official, official);
+    worker.abort();
+    registry.shutdown().await;
+}

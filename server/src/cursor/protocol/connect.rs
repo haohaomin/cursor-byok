@@ -6,6 +6,34 @@ use serde::Serialize;
 use crate::{Error, Result};
 
 pub const END_STREAM_FLAG: u8 = 0x02;
+pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+pub(crate) fn request_payload(
+    flags: u8,
+    payload: &[u8],
+    gzip: bool,
+) -> Result<std::borrow::Cow<'_, [u8]>> {
+    use std::{borrow::Cow, io::Read};
+    match flags {
+        0 => Ok(Cow::Borrowed(payload)),
+        1 if gzip => {
+            let mut decoded = Vec::new();
+            flate2::read::GzDecoder::new(payload)
+                .take(MAX_MESSAGE_BYTES as u64 + 1)
+                .read_to_end(&mut decoded)
+                .map_err(|error| {
+                    Error::Protocol(format!("invalid Connect gzip message: {error}"))
+                })?;
+            if decoded.len() > MAX_MESSAGE_BYTES {
+                return Err(Error::Protocol("Connect message exceeds 64 MiB".into()));
+            }
+            Ok(Cow::Owned(decoded))
+        }
+        _ => Err(Error::Protocol(
+            "unsupported Connect request flags or compression".into(),
+        )),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectCode {

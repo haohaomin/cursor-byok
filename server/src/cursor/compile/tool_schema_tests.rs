@@ -42,6 +42,39 @@ async fn responses_accepts_mcp_null_required() {
     .await;
 }
 
+#[tokio::test]
+async fn chat_normalizes_nested_mcp_required() {
+    assert_nested_required(true).await;
+}
+
+#[tokio::test]
+async fn responses_normalizes_nested_mcp_required() {
+    assert_nested_required(false).await;
+}
+
+async fn assert_nested_required(chat: bool) {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "filters": {"type":"array", "items":{"type":"object", "required":null}},
+            "required": {"type":"string", "default":null}
+        },
+        "oneOf": [
+            {"type":"object", "required":null},
+            {"type":"object", "required":["filters"]}
+        ],
+        "definitions": {"nested": {"type":"object", "required":null}},
+        "examples": [{"required":null}],
+        "default": {"required":null},
+        "const": {"required":null}
+    });
+    let mut expected = schema.clone();
+    expected["properties"]["filters"]["items"]["required"] = json!([]);
+    expected["oneOf"][0]["required"] = json!([]);
+    expected["definitions"]["nested"]["required"] = json!([]);
+    assert_openai_accepts(schema, expected, chat).await;
+}
+
 async fn assert_responses_accepts(schema: Value) {
     assert_openai_accepts(schema, json!({"type":"object","properties":{}}), false).await;
 }
@@ -90,10 +123,12 @@ async fn assert_openai_accepts(schema: Value, expected: Value, chat: bool) {
             // it does not emulate the author's Grok gateway.
             for (index, tool) in body["tools"].as_array().unwrap().iter().enumerate() {
                 let parameters = if chat { &tool["function"]["parameters"] } else { &tool["parameters"] };
-                if parameters.get("required").is_some_and(|required| !required.is_array()) {
-                    return (StatusCode::BAD_REQUEST, Json(json!({"error": {
-                        "message": "Schema validation failed: [standard_violation] /required: null is not of type array"
-                    }}))).into_response();
+                for path in ["/required", "/properties/filters/items/required", "/oneOf/0/required", "/definitions/nested/required"] {
+                    if parameters.pointer(path).is_some_and(|required| !required.is_array()) {
+                        return (StatusCode::BAD_REQUEST, Json(json!({"error": {
+                            "message": format!("Schema validation failed: [standard_violation] {path}: null is not of type array")
+                        }}))).into_response();
+                    }
                 }
                 if parameters["type"] != "object"
                     || !parameters["properties"].is_object()

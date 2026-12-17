@@ -24,13 +24,6 @@ pub enum RunKind {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub enum SubagentModelOverride {
-    Explicit(ModelSpec),
-    Inherit,
-    Disabled,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum RunAction {
     Start,
     Compact,
@@ -44,6 +37,19 @@ pub struct RecoveredToolRound {
     pub assistant: ToolRoundAssistant,
     pub calls: Vec<ToolCall>,
     pub started_at_ms: u64,
+    /// A local round matched against both the staged batch and its history.
+    #[serde(skip)]
+    pub(crate) source_round: Option<super::ToolRoundId>,
+}
+
+impl RecoveredToolRound {
+    /// The first committed result already owns this batch's narration.
+    pub(crate) fn remove_committed(&mut self, id: &str) {
+        self.calls.retain(|call| call.call_id != id);
+        self.assistant.text.clear();
+        self.assistant.thinking.clear();
+        self.assistant.replay_state = None;
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

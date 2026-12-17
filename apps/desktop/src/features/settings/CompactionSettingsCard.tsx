@@ -2,9 +2,11 @@ import type { CompactionSettings } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
+import { CompactionPromptFile } from "./CompactionPromptFile";
 import styles from "./CompactionSettingsCard.module.scss";
 
 export interface CompactionDraft {
+  promptFile: string;
   timeoutSecs: string;
   outputTokens: string;
   reserveTokens: string;
@@ -41,6 +43,7 @@ export function CompactionSettingsCard({
   return <TitledCard title={t("自动压缩设置")} action={action}>
     <div className={styles.content}>
       {editing ? <>
+        <CompactionPromptFile value={draft.promptFile} disabled={saving} onChange={promptFile => onDraftChange({ ...draft, promptFile })} />
         <div className={styles.row}>
           <div className={styles.description}>
             <strong>{t("自动压缩预留空间（token）")}</strong>
@@ -85,6 +88,10 @@ export function CompactionSettingsCard({
           /></div>
         </div>
       </> : <>
+        <div className={styles.row}>
+          <strong>{t("压缩提示词文件")}</strong>
+          <span className={styles.value}>{settings ? settings.auto_compaction_prompt_file || t("内置默认提示词") : t("加载中…")}</span>
+        </div>
         <div className={styles.row}>
           <strong>{t("自动压缩预留空间（token）")}</strong>
           <span className={styles.value}>{settings ? settings.auto_compaction_reserve_tokens === null ? t("自动（上下文的 10%）") : String(settings.auto_compaction_reserve_tokens) : t("加载中…")}</span>

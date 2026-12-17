@@ -12,6 +12,10 @@ const query = `query($owner:String!,$name:String!,$cursor:String) {
   }
 }`;
 
+function linuxCompatibilityNote(repository, version) {
+  return `Linux RPM users on Rocky Linux 9 / RHEL 9: the current desktop build requires the WebKitGTK 4.1 runtime, which may not be available from your enabled repositories. Check the [Linux installation guide](https://github.com/${repository}/blob/v${version}/docs/linux.md) before installing.`;
+}
+
 function gh(args, body) {
   return JSON.parse(execFileSync('gh', ['api', ...args], {
     encoding: 'utf8',
@@ -48,9 +52,7 @@ export function prepareReleaseDraft({ repository, version, sha, api = gh }) {
       tag_name: `v${version}`,
       target_commitish: sha,
       name: `Cursor BYOK v${version}`,
-      body: version.includes('-')
-        ? 'Beta release. Download the installer for your platform from the assets below.'
-        : 'Download the installer for your platform from the assets below.',
+      body: `${version.includes('-') ? 'Beta release. ' : ''}Download the installer for your platform from the assets below.\n\n${linuxCompatibilityNote(repository, version)}`,
       draft: true,
       prerelease: false,
     });

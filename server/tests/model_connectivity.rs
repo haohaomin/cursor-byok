@@ -1,14 +1,23 @@
 //! Tests model connectivity through the control service and actual Responses HTTP/SSE.
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/proxy.rs"]
+mod proxy;
 
 use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use cursor_server::{
     control::ControlService,
-    model::{ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT},
+    model::{
+        CanonicalMessage, ContentPart, ConversationId, MessageContent, ModelConfigInput, ModelSpec,
+        ModelType, Origin, PreparedRun, PromptSpec, Role, RunAction, RunId, RunKind,
+        ToolCallContent, ToolImageReference, ToolResultContent, OPENAI_CHAT_ENDPOINT,
+        OPENAI_RESPONSES_ENDPOINT,
+    },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
     provider::ProviderRouter,
+    run::{self, RunEngine, RunEvent, RunOutcome},
+    store::BlobId,
 };
 use serde_json::{json, Value};
 use std::{
@@ -60,6 +69,182 @@ async fn connectivity_omits_cache_key_for_gpt_model() {
     for endpoint in [OPENAI_RESPONSES_ENDPOINT, OPENAI_CHAT_ENDPOINT] {
         check_connectivity_model(true, "gpt-test", endpoint).await;
     }
+}
+
+#[tokio::test]
+async fn text_only_anthropic_requests_strip_images_from_replayed_history() {
+    replay_images(true, false).await;
+}
+
+#[tokio::test]
+async fn text_only_anthropic_skips_loading_missing_tool_image() {
+    replay_images(true, true).await;
+}
+
+#[tokio::test]
+async fn vision_anthropic_receives_user_and_tool_images() {
+    replay_images(false, false).await;
+}
+
+async fn replay_images(strip_images: bool, missing: bool) {
+    let (requests, mut captured) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().route(
+        "/v1/messages",
+        post(move |Json(body): Json<Value>| {
+            let requests = requests.clone();
+            async move {
+                requests.send(body).unwrap();
+                (
+                    [("content-type", "text/event-stream")],
+                    concat!(
+                        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\n",
+                        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n",
+                        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+                        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+                        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+                    ),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let config: ModelConfigInput = serde_json::from_value(json!({
+        "display_name":"Text only", "type":"anthropic", "base_url":format!("http://{address}/v1/messages"),
+        "use_full_url":true, "api_key":"isolated-test-key", "tooltip_data":"strip replayed images",
+        "model_id":"test-model", "strip_images":strip_images
+    }))
+    .unwrap();
+    let model = store.create_model(&config).await.unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        PluginRuntime::managed().unwrap(),
+        "0.1.0".into(),
+    )
+    .unwrap();
+    let provider = ProviderRouter::new(
+        store.clone(),
+        plugins,
+        NetworkClients::new(store.clone()),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+    );
+    let image = b"REPLAYED_TOOL_IMAGE";
+    let blob = if missing {
+        BlobId::digest(image)
+    } else {
+        store.put_blob(image, &[]).await.unwrap()
+    };
+    let history = vec![
+        CanonicalMessage::parts(
+            "earlier-image-turn",
+            Role::User,
+            Origin::User,
+            vec![
+                ContentPart::Text {
+                    text: "OLD_TURN_TEXT".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: b"REPLAYED_IMAGE_BYTES".to_vec(),
+                },
+            ],
+        ),
+        CanonicalMessage {
+            message_id: "call".into(),
+            role: Role::Assistant,
+            origin: Origin::Assistant,
+            content: MessageContent::Assistant {
+                text: String::new(),
+                thinking: String::new(),
+                tool_round_id: None,
+                replay_state: None,
+                tool_calls: vec![ToolCallContent {
+                    index: 0,
+                    call_id: "read-1".into(),
+                    name: "Read".into(),
+                    arguments: json!({"path":"test.png"}),
+                }],
+            },
+            runtime_event_id: None,
+        },
+        CanonicalMessage {
+            message_id: "result".into(),
+            role: Role::Tool,
+            origin: Origin::Tool,
+            content: MessageContent::ToolResult(ToolResultContent {
+                call_id: "read-1".into(),
+                name: "Read".into(),
+                is_error: false,
+                content: "TOOL_RESULT_TEXT".into(),
+                image: Some(ToolImageReference {
+                    blob_id: blob.to_base64(),
+                    mime_type: "image/png".into(),
+                    path: "test.png".into(),
+                }),
+                provider_parts: Vec::new(),
+            }),
+            runtime_event_id: None,
+        },
+        fixtures::user("current-text-turn", "CURRENT_TURN_TEXT"),
+    ];
+    let conversation = ConversationId::new("strip-images-conversation");
+    let base = store
+        .import_checkpoint(&conversation, &history)
+        .await
+        .unwrap();
+    let prepared = PreparedRun {
+        run_id: RunId::new("strip-images-run"),
+        cursor_request_id: None,
+        conversation_id: conversation.clone(),
+        kind: RunKind::Root,
+        model: ModelSpec::new(model.model_hash),
+        prompt: PromptSpec {
+            instructions: "testing replay".into(),
+            tools: Vec::new(),
+        },
+        initial_messages: Vec::new(),
+        action: RunAction::Resume {
+            pending_tool_round: None,
+        },
+        base_checkpoint_id: base,
+    };
+    let (port, mut session, handle) = run::channel(prepared.run_id.clone(), 32);
+    let engine = RunEngine::new(store.clone(), Arc::new(provider), None);
+    let cancel = handle.cancellation();
+    let task = tokio::spawn(async move { engine.run(prepared, port, cancel).await });
+    while let Some(event) = session.events.recv().await {
+        match event {
+            RunEvent::MessagesCommitted(commit) => commit.barrier.complete(Ok(())),
+            RunEvent::Ended(_) => break,
+            _ => {}
+        }
+    }
+    server.abort();
+    assert_eq!(task.await.unwrap(), RunOutcome::Completed);
+    let request = captured.recv().await.unwrap();
+    let body = serde_json::to_string(&request).unwrap();
+    assert!(body.contains("OLD_TURN_TEXT"));
+    assert!(body.contains("CURRENT_TURN_TEXT"));
+    assert!(body.contains("TOOL_RESULT_TEXT"));
+    assert!(body.contains(r#""tool_use_id":"read-1""#));
+    assert_eq!(
+        body.matches(r#""type":"image""#).count(),
+        if strip_images { 0 } else { 2 }
+    );
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    for bytes in [image.as_slice(), b"REPLAYED_IMAGE_BYTES"] {
+        assert_eq!(body.contains(&STANDARD.encode(bytes)), !strip_images);
+    }
+    assert!(store
+        .load_current_messages(&conversation)
+        .await
+        .unwrap()
+        .starts_with(&history));
 }
 
 async fn check_connectivity(require_instructions: bool) {
@@ -115,23 +300,7 @@ async fn check_connectivity_model(
     input.model_id = model_id.into();
     input.openai_endpoint = endpoint.into();
     let model = store.create_model(&input).await.unwrap();
-    let runtime = PluginRuntime::managed().unwrap();
-    let plugins = PluginRegistry::managed(
-        store.clone(),
-        NetworkClients::new(store.clone()),
-        runtime.clone(),
-        "0.1.0".into(),
-    )
-    .unwrap();
-    let clients = NetworkClients::new(store.clone());
-    let provider = Arc::new(ProviderRouter::new(
-        store.clone(),
-        plugins.clone(),
-        clients.clone(),
-        Duration::from_secs(5),
-        Duration::from_secs(5),
-    ));
-    let control = ControlService::new(store.clone(), provider, runtime, plugins, clients).unwrap();
+    let control = connectivity_control(store.clone());
     let result = control
         .test_model(&model.model_hash, "connectivity-contract")
         .await;
@@ -161,4 +330,116 @@ async fn check_connectivity_model(
         assert_eq!(messages[0]["role"], "user");
         assert_eq!(messages[0]["content"][0]["text"], expected_prompt);
     }
+}
+
+fn connectivity_control(store: cursor_server::store::Store) -> ControlService {
+    let runtime = PluginRuntime::managed().unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        runtime.clone(),
+        "0.1.0".into(),
+    )
+    .unwrap();
+    let clients = NetworkClients::new(store.clone());
+    let provider = Arc::new(ProviderRouter::new(
+        store.clone(),
+        plugins.clone(),
+        clients.clone(),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+    ));
+    ControlService::new(store, provider, runtime, plugins, clients).unwrap()
+}
+
+#[test]
+fn connectivity_recovers_after_system_proxy_switch_without_restart() {
+    use proxy::{isolated, set_proxy, REFRESH};
+
+    if !isolated("connectivity_recovers_after_system_proxy_switch_without_restart") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (direct, origin) = connectivity_peer("direct").await;
+            let (first, a) = connectivity_peer("proxy-a").await;
+            let (second, b) = connectivity_peer("proxy-b").await;
+            set_proxy(&first, "");
+            let (_directory, store) = fixtures::temp_store().await;
+            let mut input = model_input();
+            input.base_url = format!("{direct}/v1");
+            let mut models = Vec::new();
+            for endpoint in [OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT] {
+                input.openai_endpoint = endpoint.into();
+                input.model_id = format!("probe-{endpoint}");
+                models.push(store.create_model(&input).await.unwrap().model_hash);
+            }
+            let control = connectivity_control(store);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let app = cursor_server::control::api_router(control);
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            // Only the management connection is exempt. The provider must follow system routing.
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap();
+            for (step, expected) in ["proxy-a", "direct", "proxy-b"].into_iter().enumerate() {
+                if step == 1 {
+                    a.abort();
+                    set_proxy("", "127.0.0.1");
+                } else if step == 2 {
+                    set_proxy(&second, "");
+                }
+                if step > 0 {
+                    tokio::time::sleep(REFRESH).await;
+                }
+                for hash in &models {
+                    let response = client
+                        .post(format!(
+                            "http://{address}/__byok-api__/api/models/{hash}/test/switch-{step}"
+                        ))
+                        .send()
+                        .await
+                        .unwrap()
+                        .error_for_status()
+                        .unwrap();
+                    let result: Value = response.json().await.unwrap();
+                    assert_eq!(result["output"], expected, "step {step}, model {hash}");
+                }
+            }
+            for task in [origin, b, server] {
+                task.abort();
+            }
+        });
+}
+
+async fn connectivity_peer(label: &'static str) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().fallback(move |uri: axum::http::Uri, Json(body): Json<Value>| async move {
+        assert_eq!(body["stream"], true);
+        assert_eq!(uri.authority().is_some(),label != "direct");
+        let stream = match uri.path() {
+            OPENAI_CHAT_ENDPOINT => {
+                let delta = json!({"choices":[{"delta":{"content":label},"finish_reason":"stop"}]});
+                format!("data: {delta}\n\ndata: [DONE]\n\n")
+            }
+            OPENAI_RESPONSES_ENDPOINT => {
+                let delta = json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":label});
+                let done = json!({"type":"response.completed","response":{"output":[]}});
+                format!("event: response.output_text.delta\ndata: {delta}\n\nevent: response.completed\ndata: {done}\n\n")
+            }
+            path => panic!("unexpected endpoint {path}"),
+        };
+        ([("content-type", "text/event-stream")],stream)
+    });
+    (
+        url,
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }),
+    )
 }

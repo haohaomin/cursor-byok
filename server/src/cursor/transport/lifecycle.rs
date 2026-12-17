@@ -9,6 +9,7 @@ pub(crate) enum TransportState {
     Open,
     Closing,
     Draining,
+    Disconnecting,
     Closed,
 }
 
@@ -26,6 +27,7 @@ struct LifecycleInner {
 struct LifecycleState {
     state: TransportState,
     admissions: usize,
+    http_streams: usize,
 }
 
 pub(crate) struct TransportAdmission {
@@ -39,6 +41,7 @@ impl TransportLifecycle {
                 state: parking_lot::Mutex::new(LifecycleState {
                     state: TransportState::Open,
                     admissions: 0,
+                    http_streams: 0,
                 }),
                 admissions_drained: Notify::new(),
                 closed: Notify::new(),
@@ -48,6 +51,34 @@ impl TransportLifecycle {
 
     pub(crate) fn is_open(&self) -> bool {
         self.inner.state.lock().state == TransportState::Open
+    }
+
+    pub(crate) fn attach_stream(&self) -> bool {
+        let mut lifecycle = self.inner.state.lock();
+        if matches!(
+            lifecycle.state,
+            TransportState::Disconnecting | TransportState::Closed
+        ) {
+            return false;
+        }
+        lifecycle.http_streams += 1;
+        true
+    }
+
+    pub(crate) fn detach_stream(&self) -> bool {
+        let mut lifecycle = self.inner.state.lock();
+        lifecycle.http_streams -= 1;
+        lifecycle.http_streams == 0
+    }
+
+    // An HTTP replacement can attach while the disconnect command is queued.
+    pub(crate) fn disconnect_if_unsubscribed(&self) -> bool {
+        let mut lifecycle = self.inner.state.lock();
+        if lifecycle.http_streams != 0 || lifecycle.state == TransportState::Closed {
+            return false;
+        }
+        lifecycle.state = TransportState::Disconnecting;
+        true
     }
 
     pub(crate) fn admit(&self) -> Option<TransportAdmission> {
@@ -141,6 +172,22 @@ impl Drop for TransportAdmission {
 #[cfg(test)]
 mod tests {
     use super::{TransportLifecycle, TransportState};
+
+    #[test]
+    fn a_replacement_can_attach_until_disconnect_is_committed() {
+        let lifecycle = TransportLifecycle::new();
+        assert!(lifecycle.attach_stream());
+        assert!(lifecycle.detach_stream());
+        assert!(lifecycle.attach_stream());
+        assert!(!lifecycle.disconnect_if_unsubscribed());
+        assert!(lifecycle.is_open());
+        assert!(lifecycle.detach_stream());
+        assert!(lifecycle.disconnect_if_unsubscribed());
+        assert!(!lifecycle.attach_stream());
+        assert!(lifecycle.admit().is_none());
+        lifecycle.reopen();
+        assert!(!lifecycle.is_open());
+    }
 
     #[tokio::test]
     async fn closing_waits_for_existing_admissions() {

@@ -43,4 +43,5 @@ pub enum TransportCommand {
         result: crate::run::CommandResult,
     },
     Disconnect,
+    DisconnectIfUnsubscribed,
 }

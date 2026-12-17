@@ -284,6 +284,7 @@ async fn exchange(
             seqno += 1;
         }
     }
+    registry.shutdown().await;
     (execs, provider.requests(), cards, state.unwrap())
 }
 
@@ -372,6 +373,73 @@ async fn write_and_notebook_rejections_use_edit_cards_without_execution() {
 }
 
 #[tokio::test]
+async fn ask_rejects_document_edits_before_any_hidden_read() {
+    for (name, arguments) in [
+        (
+            "Write",
+            json!({"path":"/workspace/plan.md","contents":"text"}),
+        ),
+        (
+            "StrReplace",
+            json!({"path":"/workspace/plan.md","old_string":"before","new_string":"after"}),
+        ),
+        (
+            "EditNotebook",
+            json!({"target_notebook":"/workspace/test.ipynb","cell_idx":0,"cell_language":"python","new_cell_source":"x","is_new_cell":false}),
+        ),
+    ] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let (execs, requests, cards, state) = exchange(
+            store,
+            FakeProvider::default(),
+            request(pb::AgentMode::Ask, "user"),
+            "ask-edit",
+            name,
+            arguments,
+        )
+        .await;
+        assert!(execs.is_empty(), "{name} reached the client");
+        assert!(state.file_states_v2.is_empty());
+        assert!(requests[1].history.iter().any(|m| matches!(&m.content, ProjectedContent::ToolResult(r) if r.is_error && r.content.contains("Ask mode"))));
+        let Some(pb::tool_call::Tool::EditToolCall(card)) = &cards[0].tool else {
+            panic!("expected an edit card")
+        };
+        assert!(matches!(
+            card.result.as_ref().unwrap().result,
+            Some(pb::edit_result::Result::Error(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn ask_and_plan_reject_delete_with_a_native_card() {
+    for mode in [pb::AgentMode::Ask, pb::AgentMode::Plan] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let (execs, requests, cards, state) = exchange(
+            store,
+            FakeProvider::default(),
+            request(mode, "user"),
+            "blocked-delete",
+            "Delete",
+            json!({"path":"/workspace/plan.md"}),
+        )
+        .await;
+        assert!(execs.is_empty());
+        assert!(state.file_states_v2.is_empty());
+        let Some(pb::tool_call::Tool::DeleteToolCall(card)) = &cards[0].tool else {
+            panic!("expected a Delete card")
+        };
+        let Some(pb::delete_result::Result::PermissionDenied(denial)) =
+            &card.result.as_ref().unwrap().result
+        else {
+            panic!("expected a mode restriction")
+        };
+        assert_eq!(denial.path, "/workspace/plan.md");
+        assert!(requests[1].history.iter().any(|m| matches!(&m.content, ProjectedContent::ToolResult(r) if r.is_error && r.content == denial.client_visible_error)));
+    }
+}
+
+#[tokio::test]
 async fn plan_write_preserves_a_remote_windows_file_uri() {
     let (_directory, store) = fixtures::temp_store().await;
     let path = "file:///C:/Users/test/.cursor/plans/existing%20plan.md";
@@ -445,6 +513,63 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
             assert!(requests[2].history.starts_with(&requests[1].history));
         }
         assert!(requests[3].history.starts_with(&requests[2].history));
+    }
+}
+
+#[tokio::test]
+async fn retried_input_inherits_plan_from_its_own_branch() {
+    retry_branch(false, pb::AgentMode::Unspecified).await;
+}
+
+#[tokio::test]
+async fn retried_input_ignores_a_later_local_switch_to_agent() {
+    retry_branch(true, pb::AgentMode::Unspecified).await;
+}
+
+#[tokio::test]
+async fn explicit_agent_on_a_retried_input_overrides_inherited_plan() {
+    retry_branch(false, pb::AgentMode::Agent).await;
+}
+
+async fn retry_branch(omit_state: bool, retry_mode: pb::AgentMode) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let run = |req, id| {
+        exchange(
+            store.clone(),
+            provider.clone(),
+            req,
+            id,
+            "StrReplace",
+            json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
+        )
+    };
+    let (_, _, _, plan) = run(request(pb::AgentMode::Plan, "seed"), "seed").await;
+    let mut original = request(pb::AgentMode::Unspecified, "same-input");
+    original.conversation_state = Some(plan);
+    let (execs, _, _, before) = run(original, "before").await;
+    assert!(execs.is_empty());
+    assert_eq!(before.mode, Some(pb::AgentMode::Plan as i32));
+    let (execs, _, _, agent) = run(request(pb::AgentMode::Agent, "different"), "switch").await;
+    assert_eq!(execs.len(), 2);
+    assert_eq!(agent.mode, Some(pb::AgentMode::Agent as i32));
+    let mut retry = request(retry_mode, "same-input");
+    retry.conversation_state = (!omit_state).then_some(agent);
+    let (execs, requests, _, after) = run(retry, "retry").await;
+    let explicit = retry_mode == pb::AgentMode::Agent;
+    assert_eq!(execs.len(), if explicit { 2 } else { 0 });
+    assert_eq!(
+        after.mode,
+        if explicit {
+            Some(retry_mode as i32)
+        } else {
+            before.mode
+        }
+    );
+    assert_eq!(after.turns.len(), before.turns.len());
+    if !explicit {
+        assert_eq!(requests[2].prompt, requests[6].prompt);
+        assert_eq!(requests[2].history, requests[6].history);
     }
 }
 
@@ -537,6 +662,123 @@ async fn explicit_agent_mode_or_plan_approval_allows_implementation_edits() {
         };
         assert!(!write.plan_mode);
         assert_eq!(state.mode, Some(pb::AgentMode::Agent as i32));
+    }
+}
+
+#[tokio::test]
+async fn approved_plan_content_and_execution_mode_survive_database_reopen() {
+    // Cursor 3.34.8 acceptPlan supplies the full file (including YAML), a URI,
+    // execution mode and kickoff identity. Its services are not exercised here.
+    const APPROVED_PLAN: &str = "---\nname: Approved build\ntodos:\n  - id: implement\n    status: pending\n---\n# Approved build\nUse the current plan body.\n";
+    for mode in [pb::AgentMode::Agent, pb::AgentMode::Multitask] {
+        for include_state in [true, false] {
+            let (directory, store) = fixtures::temp_store().await;
+            let provider = FakeProvider::default();
+            let (_, before, _, _) = exchange(
+                store.clone(),
+                provider.clone(),
+                request(pb::AgentMode::Plan, "plan-user"),
+                "planning",
+                "Write",
+                json!({"path":"/workspace/plan.md","contents":"# Draft"}),
+            )
+            .await;
+            let mut approved = request(pb::AgentMode::Unspecified, "unused");
+            approved.action = Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::ExecutePlanAction(
+                    pb::ExecutePlanAction {
+                        plan_file_content: Some(APPROVED_PLAN.into()),
+                        plan_file_uri: Some(PLAN_URI.into()),
+                        execution_mode: mode as i32,
+                        kickoff_message_id: Some("build-kickoff".into()),
+                        request_context: Some(pb::RequestContext {
+                            non_file_rules: vec![pb::CursorRule {
+                                content: "BUILD_CONTEXT_MARKER".into(),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            });
+            let (execs, approved_requests, _, state) = exchange(
+                store.clone(),
+                provider.clone(),
+                approved,
+                "approved",
+                "Write",
+                json!({"path":"/workspace/main.rs","contents":"implementation"}),
+            )
+            .await;
+            assert_eq!(state.mode, Some(mode as i32));
+            assert!(execs.iter().any(|exec| matches!(
+                &exec.message,
+                Some(pb::exec_server_message::Message::WriteArgs(write)) if !write.plan_mode
+            )));
+            assert!(approved_requests[2].history.starts_with(&before[1].history));
+            assert!(approved_requests[2].history.iter().any(|message| {
+                matches!(&message.content, ProjectedContent::Parts(parts) if parts.iter().any(|part| {
+                    matches!(part, cursor_server::model::ContentPart::Text { text } if text.contains(APPROVED_PLAN))
+                }))
+            }));
+            let history = serde_json::to_string(&approved_requests[2].history).unwrap();
+            for marker in [
+                "<approved_plan>",
+                PLAN_URI,
+                "status: pending",
+                "Use the current plan body.",
+                "BUILD_CONTEXT_MARKER",
+            ] {
+                assert_eq!(history.matches(marker).count(), 1, "{marker}: {history}");
+            }
+
+            drop(store);
+            let reopened = Store::connect(&format!(
+                "sqlite://{}",
+                directory.path().join("test.db").display()
+            ))
+            .await
+            .unwrap();
+            let mut resumed = request(pb::AgentMode::Unspecified, "unused");
+            resumed.conversation_state = include_state.then_some(state);
+            resumed.action = Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::ResumeAction(
+                    pb::ResumeAction::default(),
+                )),
+                ..Default::default()
+            });
+            let (execs, requests, _, state) = exchange(
+                reopened,
+                provider,
+                resumed,
+                "resumed-build",
+                "Write",
+                json!({"path":"/workspace/next.rs","contents":"continued implementation"}),
+            )
+            .await;
+            assert_eq!(state.mode, Some(mode as i32));
+            assert!(execs.iter().any(|exec| matches!(
+                &exec.message,
+                Some(pb::exec_server_message::Message::WriteArgs(write)) if !write.plan_mode
+            )));
+            assert_eq!(requests[3].prompt, requests[4].prompt);
+            // Client checkpoint hydration may change message IDs; compare the
+            // complete provider-visible roles/content, not just marker presence.
+            let content = |request: &cursor_server::model::ModelRequest| {
+                request
+                    .history
+                    .iter()
+                    .map(|m| (m.role.clone(), m.content.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert!(content(&requests[4]).starts_with(&content(&requests[3])));
+            assert!(requests[5].history.starts_with(&requests[4].history));
+            let history = serde_json::to_string(&requests[4].history).unwrap();
+            assert_eq!(history.matches("<approved_plan>").count(), 1);
+            assert_eq!(history.matches("BUILD_CONTEXT_MARKER").count(), 1);
+        }
     }
 }
 

@@ -17,7 +17,7 @@ test('creates one draft and reuses its exact ID even when REST list omits drafts
     assert.ok(args.includes('POST'), 'must not rediscover a draft through REST listing');
     assert.deepEqual(body, {
       tag_name: 'v1.2.3', target_commitish: options.sha, name: 'Cursor BYOK v1.2.3',
-      body: 'Download the installer for your platform from the assets below.', draft: true, prerelease: false,
+      body: 'Download the installer for your platform from the assets below.\n\nLinux RPM users on Rocky Linux 9 / RHEL 9: the current desktop build requires the WebKitGTK 4.1 runtime, which may not be available from your enabled repositories. Check the [Linux installation guide](https://github.com/owner/repo/blob/v1.2.3/docs/linux.md) before installing.', draft: true, prerelease: false,
     });
     creations++;
     return stored = { id: 42, ...body };
@@ -76,6 +76,7 @@ test('beta versions remain normal draft releases with visible Beta notes', () =>
     if (args[0] === 'graphql') return page([]);
     assert.equal(body.prerelease, false);
     assert.match(body.body, /^Beta release\./);
+    assert.match(body.body, /Rocky Linux 9 \/ RHEL 9/);
     return { id: 42, ...body };
   };
   assert.equal(prepareReleaseDraft({ ...options, version: '1.2.3-beta.1', api }).should_publish, 'true');

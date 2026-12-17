@@ -302,6 +302,67 @@ async fn idless_subagent_retries_deduplicate_but_repeated_turns_keep_history() {
 }
 
 #[tokio::test]
+async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_restarts() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut prior: Option<Vec<_>> = None;
+    for (index, (text, extra, selection)) in [
+        ("inspect", "", ""),
+        ("report", "", ""),
+        ("report", "concentrate on the tests", ""),
+        ("report", "concentrate on the tests", "selected-file"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.text = text.into();
+        if !extra.is_empty() {
+            action.prepend_user_messages.push(pb::UserMessage {
+                text: extra.into(),
+                ..Default::default()
+            });
+        }
+        if !selection.is_empty() {
+            user.selected_context = Some(pb::SelectedContext {
+                extra_context: vec![selection.into()],
+                ..Default::default()
+            });
+        }
+        for attempt in 0..2 {
+            let registry = registry(&store, &provider);
+            let uid = format!("input-{index}-{attempt}");
+            let state = complete(&registry, &provider, &uid, &[], input.clone()).await;
+            registry.shutdown().await;
+            assert_eq!(state.turns.len(), index + 1, "{uid}");
+            let history = provider.requests().last().unwrap().history.clone();
+            if let Some(previous) = &prior {
+                if attempt == 0 {
+                    assert!(history.len() > previous.len() && history.starts_with(previous));
+                } else {
+                    assert_eq!(&history, previous, "same job must retain its base");
+                }
+            }
+            prior = Some(history);
+        }
+    }
+    let anchors: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM input_anchors")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(anchors, 4);
+}
+
+#[tokio::test]
 async fn empty_parent_headers_are_rejected_before_provider_execution() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -325,8 +386,175 @@ async fn empty_parent_headers_are_rejected_before_provider_execution() {
         )
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(
+            registry.local(&format!("empty-{index}")).await.is_none(),
+            "a rejected parent must not make a route available to RunSSE"
+        );
     }
     assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn rejected_subagent_does_not_claim_the_conversation_for_a_retry() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let mut bad = run("", None);
+    let Some(pb::agent_client_message::Message::RunRequest(first)) = &mut bad.message else {
+        unreachable!()
+    };
+    first.conversation_id = Some("never-admitted".into());
+    let response = append(&registry, "retry", &[("x-parent-request-id", "")], bad).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    complete(
+        &registry,
+        &provider,
+        "retry",
+        &[("x-parent-agent-tool-call-id", "task")],
+        run("", None),
+    )
+    .await;
+    assert_eq!(provider.requests().len(), 1);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn empty_conversation_cannot_publish_a_local_subagent_route() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let mut message = run("", None);
+    let Some(pb::agent_client_message::Message::RunRequest(first)) = &mut message.message else {
+        unreachable!()
+    };
+    first.conversation_id = Some(String::new());
+    let response = append(
+        &registry,
+        "empty-conversation",
+        &[("x-parent-request-id", "parent")],
+        message,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(registry.local("empty-conversation").await.is_none());
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn invalid_parent_on_an_existing_transport_keeps_the_original_binding() {
+    use cursor_server::cursor::TransportParent;
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let existing = registry.get_or_create("existing").await.unwrap();
+    let parent = TransportParent {
+        request_id: Some("parent".into()),
+        tool_call_id: None,
+    };
+    existing.set_parent(parent.clone()).unwrap();
+    for value in ["", "different"] {
+        let response = append(
+            &registry,
+            "existing",
+            &[("x-parent-request-id", value)],
+            run("id", None),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let retained = registry.local("existing").await.unwrap();
+        assert_eq!(retained.parent(), Some(parent.clone()));
+        assert_eq!(
+            retained.conversation_id(),
+            None,
+            "failed append must not bind conversation id"
+        );
+    }
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn conflicting_conversation_cannot_enrich_the_parent_on_a_live_transport() {
+    use cursor_server::cursor::TransportParent;
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let handle = registry.get_or_create("bound").await.unwrap();
+    let parent = TransportParent {
+        request_id: Some("parent".into()),
+        tool_call_id: None,
+    };
+    handle.set_parent(parent.clone()).unwrap();
+    handle.set_conversation_id("bound-conversation").unwrap();
+    let response = append(
+        &registry,
+        "bound",
+        &[("x-parent-agent-tool-call-id", "wrong-task")],
+        run("id", None),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(handle.parent(), Some(parent));
+    assert_eq!(
+        handle.conversation_id().as_deref(),
+        Some("bound-conversation")
+    );
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn competing_local_runs_never_combine_two_conversations_and_parents() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    provider.push_pending();
+    let handle = registry.get_or_create("competing").await.unwrap();
+    let mut output = handle.subscribe();
+    let attempt = |id: &'static str| {
+        let registry = registry.clone();
+        async move {
+            let mut message = run(id, None);
+            let Some(pb::agent_client_message::Message::RunRequest(first)) = &mut message.message
+            else {
+                unreachable!()
+            };
+            first.conversation_id = Some(id.into());
+            let response = append(
+                &registry,
+                "competing",
+                &[("x-parent-agent-tool-call-id", id)],
+                message,
+            )
+            .await;
+            (id, response.status())
+        }
+    };
+    let (left, right) = tokio::try_join!(
+        tokio::spawn(attempt("left")),
+        tokio::spawn(attempt("right"))
+    )
+    .unwrap();
+    let (accepted, rejected) = if left.1.is_success() {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert_eq!(accepted.1, StatusCode::OK);
+    assert_eq!(rejected.1, StatusCode::BAD_REQUEST);
+    assert_eq!(handle.conversation_id().as_deref(), Some(accepted.0));
+    assert_eq!(
+        handle.parent().unwrap().tool_call_id.as_deref(),
+        Some(accepted.0)
+    );
+    handle.disconnect().await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while output.recv().await.is_some() {}
+    })
+    .await
+    .unwrap();
     registry.shutdown().await;
 }
 

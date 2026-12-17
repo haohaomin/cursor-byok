@@ -1,5 +1,5 @@
 //! Verifies selected-model context updates and explicit Task model priority.
-use super::{break_messages::compile_request_context, model::subagent_model_context};
+use super::{break_messages::compile_request_context, model};
 use crate::{
     cursor::{
         prompting::{Mode, PromptAssets, PromptCompiler},
@@ -8,6 +8,13 @@ use crate::{
     },
     model::{project_messages, CanonicalMessage, ModelSpec, Origin, Role, ToolCall},
 };
+
+fn subagent_model_context(
+    request: &pb::AgentRunRequest,
+    names: &std::collections::BTreeMap<String, String>,
+) -> String {
+    model::subagent_model_context(request, names, &model::overrides(request).unwrap())
+}
 
 fn request(ids: &[&str]) -> pb::AgentRunRequest {
     pb::AgentRunRequest {
@@ -135,16 +142,23 @@ fn context_reports_the_effective_override_and_empty_list_is_not_unavailability()
 fn task_execution_prioritizes_explicit_model_over_cursor_default() {
     let mut context = ExecContext {
         auto_review: None,
-        plan: None,
+        edits: Default::default(),
+        readonly_subagents: Default::default(),
         image_directory: None,
         project_root: false,
         conversation_id: "conversation".into(),
         root_conversation_id: "conversation".into(),
         agent_session_id: None,
         default_subagent_model: "parent".into(),
-        subagent_model: Some(SubagentModel::Model("chosen-custom".into())),
+        model_parameters: Default::default(),
+        subagent_models: std::collections::BTreeMap::from([(
+            "generalPurpose".into(),
+            SubagentModel::Model {
+                id: "chosen-custom".into(),
+                parameters: vec![],
+            },
+        )]),
         allow_subagents: true,
-        subagents_disabled: false,
         terminals_folder: String::new(),
         workspace_paths: Vec::new(),
         admin_command_denylist: vec![],
@@ -163,7 +177,7 @@ fn task_execution_prioritizes_explicit_model_over_cursor_default() {
         context.prepare_call(&call).unwrap().arguments["model"],
         "client-listed-custom"
     );
-    context.subagent_model = None;
+    context.subagent_models.clear();
     assert_eq!(
         context.prepare_call(&call).unwrap().arguments["model"],
         "client-listed-custom"
@@ -239,7 +253,7 @@ fn local_names_resolve_selected_hashes_without_expanding_client_list() {
         })
     );
     assert_eq!(
-        data["cursor_setting"],
+        data["cursor_settings_by_type"]["generalPurpose"],
         serde_json::json!({
             "mode": "configured", "model_id": "override-only", "display_name": "Configured Model"
         })

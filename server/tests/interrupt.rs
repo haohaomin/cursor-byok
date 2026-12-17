@@ -3,6 +3,12 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "interrupt/queued.rs"]
+mod queued;
+#[path = "interrupt/received.rs"]
+mod received;
+#[path = "interrupt/task_dispatch.rs"]
+mod task_dispatch;
 
 use std::sync::Arc;
 
@@ -286,7 +292,7 @@ async fn client_heartbeat_returns_a_server_protocol_heartbeat() {
     let mut output = handle.subscribe();
 
     cursor_server::api::cursor::bidi::append(
-        &registry,
+        &handle,
         cursor_server::api::cursor::bidi::DecodedAppend {
             request_id: "heartbeat-run".into(),
             // A transport heartbeat must not wait for missing application messages.
@@ -470,7 +476,7 @@ async fn queued_user_message_after_turn_ended_starts_the_next_turn() {
     assert_transport_remains_open(&handle, &mut output, &mut append_seqno).await;
 
     cursor_server::api::cursor::bidi::append(
-        &registry,
+        &handle,
         cursor_server::api::cursor::bidi::DecodedAppend {
             request_id: "queued-after-turn".into(),
             seqno: append_seqno,
@@ -1859,7 +1865,7 @@ async fn stale_context_injection_is_rejected_without_failing_the_active_run() {
 }
 
 #[tokio::test]
-async fn unsupported_runtime_action_is_ignored_without_failing_the_active_run() {
+async fn unsupported_runtime_action_fails_the_active_run_explicitly() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let release = provider.push_gated(text_response("active run completed"));
@@ -1915,7 +1921,22 @@ async fn unsupported_runtime_action_is_ignored_without_failing_the_active_run() 
     tokio::task::yield_now().await;
     release.notify_one();
 
-    drain_successfully(&handle, &mut output, &mut append_seqno).await;
+    let terminal = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .expect("RunSSE closed before EndStream");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        acknowledge_kv(&handle, &mut append_seqno, &frame).await;
+    };
+    assert_eq!(terminal["error"]["code"], "invalid_argument");
+    assert!(terminal["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("unsupported runtime ConversationAction: ResumeAction"));
     assert_eq!(provider.requests().len(), 1);
 }
 
@@ -2205,6 +2226,8 @@ async fn wait_for_exec(
         if let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = server.message {
             let matches = match exec.message.as_ref() {
                 Some(pb::exec_server_message::Message::ReadArgs(_)) => tool == "Read",
+                Some(pb::exec_server_message::Message::ShellStreamArgs(_)) => tool == "Shell",
+                Some(pb::exec_server_message::Message::SubagentAwaitArgs(_)) => tool == "Await",
                 Some(pb::exec_server_message::Message::SubagentArgs(_)) => tool == "Task",
                 _ => false,
             };

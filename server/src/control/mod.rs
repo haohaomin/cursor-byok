@@ -127,7 +127,10 @@ pub fn api_router(service: ControlService) -> Router {
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(authorization.clone());
     Router::new()
-        .nest("/__byok-api__/api", management_routes(service))
+        .nest(
+            "/__byok-api__/api",
+            management_routes(service.clone()).merge(service::gallery::routes(service)),
+        )
         .nest("/byok/app/v1", app_routes)
         // Axum's nest without a trailing slash does not match this exact path.
         .route(
@@ -276,9 +279,16 @@ fn management_routes(service: ControlService) -> Router {
         .route("/settings/cursor-prompts", get(prompts::get).put(prompts::update))
         .route("/settings/image-generation", get(settings::get_image_generation).put(settings::update_image_generation))
         .route(
+            "/settings/compaction/prompt-files",
+            get(settings::compaction_prompt_files),
+        )
+        .route(
             "/settings/compaction",
             get(settings::get_compaction).patch(settings::update_compaction),
         )
+        .route("/settings/update-notice", post(settings::claim_update_notice))
+        .route("/settings/theme", get(settings::get_theme).put(settings::update_theme))
+        .route("/settings/theme.js", get(settings::theme_script))
         .route(
             "/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),
@@ -286,6 +296,10 @@ fn management_routes(service: ControlService) -> Router {
         .route(
             "/settings/commit",
             get(settings::get_commit).put(settings::update_commit),
+        )
+        .route(
+            "/settings/cheaper-explore",
+            get(settings::get_cheaper_explore).put(settings::set_cheaper_explore),
         )
         .route(
             "/settings/pricing",

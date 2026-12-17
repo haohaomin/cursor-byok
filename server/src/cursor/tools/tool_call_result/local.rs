@@ -11,24 +11,14 @@ use crate::{
 
 use super::{now_ms, ToolCompletion};
 
-const SUBAGENTS_DISABLED_REMINDER: &str = "<system_reminder>The user has disabled the subagent model. Please remind the user to enable it in Cursor Settings → Models → Explore Subagent Model.</system_reminder>";
-
-pub(crate) fn local(call: &ToolCall, message_index: usize) -> Result<ToolCompletion> {
-    match normalized(&call.name).as_str() {
-        "todowrite" => todo_write(call),
-        "updatecurrentstep" => update_current_step(call, message_index),
-        _ => Err(Error::Protocol(format!("unsupported tool: {}", call.name))),
-    }
-}
-
-pub(crate) fn subagents_disabled(call: &ToolCall) -> Result<ToolCompletion> {
+pub(crate) fn task_failure(call: &ToolCall, error: &str) -> Result<ToolCompletion> {
     let mut rendered = interaction::render_tool_call(call, false)?;
     let Some(pb::tool_call::Tool::TaskToolCall(tool)) = rendered.tool.as_mut() else {
         return Err(Error::Protocol("Task has no Cursor representation".into()));
     };
     tool.result = Some(pb::TaskResult {
         result: Some(pb::task_result::Result::Error(pb::TaskError {
-            error: SUBAGENTS_DISABLED_REMINDER.into(),
+            error: error.into(),
         })),
     });
     let tool = rendered
@@ -39,7 +29,7 @@ pub(crate) fn subagents_disabled(call: &ToolCall) -> Result<ToolCompletion> {
         now_ms(),
         ToolResult {
             call_id: call.call_id.clone(),
-            content: SUBAGENTS_DISABLED_REMINDER.into(),
+            content: error.into(),
             is_error: true,
             image: None,
         },
@@ -47,73 +37,62 @@ pub(crate) fn subagents_disabled(call: &ToolCall) -> Result<ToolCompletion> {
     ))
 }
 
-fn todo_write(call: &ToolCall) -> Result<ToolCompletion> {
-    let todos = todo_items(&call.arguments);
-    let total_count = todos.len() as i32;
-    let was_merge = call
-        .arguments
-        .get("merge")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let mut rendered = interaction::render_tool_call(call, false)?;
-    let Some(pb::tool_call::Tool::UpdateTodosToolCall(tool)) = rendered.tool.as_mut() else {
-        return Err(Error::Protocol(
-            "TodoWrite has no Cursor representation".into(),
-        ));
+/// Validate the full list before publishing a completion. Only the card shows
+/// the previous and next lists. A successful model result retains the patch.
+pub(crate) fn todo_write(call: &ToolCall, state: &mut Value) -> ToolCompletion {
+    use pb::update_todos_result::Result as Outcome;
+    let started = now_ms();
+    let merge = call.arguments["merge"] == true;
+    let args = pb::UpdateTodosArgs {
+        todos: todo_items(state),
+        merge,
     };
-    tool.result = Some(pb::UpdateTodosResult {
-        result: Some(pb::update_todos_result::Result::Success(
-            pb::UpdateTodosSuccess {
-                todos,
-                total_count,
-                was_merge,
-            },
-        )),
-    });
-    let tool = rendered
-        .tool
-        .ok_or_else(|| Error::Protocol("TodoWrite has no Cursor representation".into()))?;
-    Ok(ToolCompletion::new(
+    let outcome = match apply_edit(state, &call.arguments) {
+        Ok(todos) => Outcome::Success(pb::UpdateTodosSuccess {
+            total_count: todos.len() as i32,
+            todos,
+            was_merge: merge,
+        }),
+        Err(error) => Outcome::Error(pb::UpdateTodosError { error }),
+    };
+    let (content, is_error) = match &outcome {
+        Outcome::Success(_) => (call.arguments.to_string(), false),
+        Outcome::Error(e) => (e.error.clone(), true),
+    };
+    ToolCompletion::new(
         call,
-        now_ms(),
+        started,
         ToolResult {
             call_id: call.call_id.clone(),
-            content: call.arguments.to_string(),
-            is_error: false,
+            content,
+            is_error,
             image: None,
         },
-        tool,
-    ))
+        pb::tool_call::Tool::UpdateTodosToolCall(pb::UpdateTodosToolCall {
+            args: Some(args),
+            result: Some(pb::UpdateTodosResult {
+                result: Some(outcome),
+            }),
+        }),
+    )
 }
 
-/// Cursor compares the previous list in args with the full list in the result.
-/// Only the native card changes; canonical arguments/results remain untouched.
-pub(crate) fn project_todo_completion(
-    call: &ToolCall,
-    completion: &mut ToolCompletion,
-    state: &mut Value,
-) {
-    let Some(pb::tool_call::Tool::UpdateTodosToolCall(tool)) = completion.tool_call.tool.as_mut()
-    else {
-        return;
-    };
-    let Some(pb::update_todos_result::Result::Success(success)) = tool
-        .result
-        .as_mut()
-        .and_then(|result| result.result.as_mut())
-    else {
-        return;
-    };
-    let next = apply_todo_write(Some(state.clone()), call.arguments.clone());
-    if let Some(args) = tool.args.as_mut() {
-        args.todos = todo_items(state);
+fn apply_edit(state: &mut Value, edit: &Value) -> std::result::Result<Vec<pb::TodoItem>, String> {
+    let merge = edit
+        .get("merge")
+        .and_then(Value::as_bool)
+        .ok_or("TodoWrite requires a boolean merge flag")?;
+    if merge {
+        // Check patch keys before folding so duplicate ids cannot mask each other.
+        crate::cursor::todos::entries(edit)?;
     }
-    success.todos = todo_items(&next);
-    success.total_count = success.todos.len() as i32;
+    let next = apply_todo_write(Some(state.clone()), edit.clone());
+    let todos = crate::cursor::todos::checked_items(&next)?;
     *state = next;
+    Ok(todos)
 }
 
-fn update_current_step(call: &ToolCall, message_index: usize) -> Result<ToolCompletion> {
+pub(crate) fn update_current_step(call: &ToolCall, message_index: usize) -> Result<ToolCompletion> {
     let current_step = call
         .arguments
         .get("current_step")
@@ -197,11 +176,4 @@ fn text(value: &Value, name: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .into()
-}
-
-fn normalized(name: &str) -> String {
-    name.chars()
-        .filter(|character| character.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

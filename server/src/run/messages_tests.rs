@@ -1,6 +1,8 @@
 //! Real SQLite boundaries for ordered context/user delivery and replay.
 use super::*;
-use crate::model::{ConversationId, ModelSpec, PromptSpec, RunAction, RunId, RunKind};
+use crate::model::{
+    ConversationId, ModelSpec, Origin, PromptSpec, Role, RunAction, RunId, RunKind,
+};
 
 fn batch(id: &str, context: &str) -> Vec<CanonicalMessage> {
     let mut user = CanonicalMessage::text(format!("runtime:{id}"), Role::User, Origin::Runtime, id);
@@ -123,5 +125,5 @@ fn conflicting_runtime_identity_does_not_accept_a_new_context() {
     let history = batch("same", "A");
     let mut conflicting = batch("new", "B");
     conflicting[1].runtime_event_id = Some("same".into());
-    assert!(additions(history, &conflicting).is_err());
+    assert!(message_additions(history, &conflicting).is_err());
 }

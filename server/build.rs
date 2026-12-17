@@ -2,6 +2,9 @@
 use std::{env, path::PathBuf};
 
 fn main() {
+    // SQLx embeds the migration list at compile time, including newly added files.
+    println!("cargo:rerun-if-changed=migrations");
+    println!("cargo:rerun-if-changed=prompt/compaction");
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("manifest directory"));
     let proto_dir = manifest.join("../protocols/cursor");
     let protos = [proto_dir.join("agent_v1.proto")];

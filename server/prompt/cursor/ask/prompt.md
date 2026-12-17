@@ -27,7 +27,7 @@ You MUST use the following format when citing code regions or blocks:
 // ... existing code ...
 ```
 
-This is the ONLY acceptable format for code citations. The format is ```startLine:endLine:filepath where startLine and endLine are line numbers.
+Use ```startLine:endLine:filepath with the actual line numbers and the exact workspace-relative path using forward slashes. Omit drive letters and URI prefixes. If the path contains `:` or `!`, or is ambiguous across workspace roots, give the full path and line range in plain text.
 </citing_code>
 
 <terminal_files_information>

@@ -377,3 +377,219 @@ Deno.test("invoke maps quota failures to a cooling resource error", async () => 
   assert(result.status === "resource-error", `expected resource-error, received ${result.status}`);
   assert(result.patch.state?.status === "cooling", "quota failure should cool the resource");
 });
+
+Deno.test("background notifications preserve exactly one Grok Chat tool result per call", async () => {
+  const input = request();
+  for (const name of ["Shell", "Task"]) {
+    const callId = name + "-background";
+    input.messages.push(
+      {
+        role: "assistant",
+        text: "",
+        thinking: "",
+        replayState: null,
+        toolCalls: [{ name, callId, index: 0, arguments: { description: "Background work" } }],
+      },
+      { role: "tool", name, callId, content: "Started", isError: false, parts: [] },
+      {
+        role: "user",
+        content: [{ type: "text", text: "<system_notification>Done</system_notification>" }],
+      },
+    );
+  }
+  let payload = "";
+  const result = await grokProvider.invoke(
+    {
+      model: { id: "grok-4", displayName: "Grok 4" },
+      resource: snapshot({ accessToken: jwt({ sub: "synthetic" }) }),
+      request: input,
+    },
+    { emit: () => {} },
+    context({
+      stream: (url, init) => {
+        assertEquals(url, "https://api.x.ai/v1/chat/completions");
+        payload = init?.body ?? "";
+        return {
+          status: 200,
+          headers: {},
+          lines: sse([
+            'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}',
+            "data: [DONE]",
+          ]),
+        };
+      },
+    }),
+  );
+  assertEquals(result.status, "completed");
+  const messages = JSON.parse(payload).messages as Array<Record<string, unknown>>;
+  const calls = messages.flatMap((m) => (m.tool_calls ?? []) as Array<{ id: string }>);
+  const expected = ["Shell-background", "Task-background"];
+  assertEquals(calls.map((c) => c.id), expected);
+  assertEquals(messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id), expected);
+  const notifications = messages.filter((m) => JSON.stringify(m).includes("system_notification"));
+  assertEquals(notifications.map((m) => m.role), ["user", "user"]);
+});
+
+function chatWithTool(...finishes: string[]) {
+  return chatWithDeltas(
+    [{ index: 0, id: "call_bg", function: { name: "Task", arguments: "{}" } }],
+    ...finishes,
+  );
+}
+
+async function chatWithDeltas(deltas: object[], ...finishes: string[]) {
+  const events: ModelEvent[] = [];
+  const result = await grokProvider.invoke(
+    {
+      model: { id: "grok-4", displayName: "Grok 4" },
+      resource: snapshot({ accessToken: jwt({ sub: "synthetic" }) }),
+      request: request(),
+    },
+    { emit: (event) => events.push(event) },
+    context({
+      stream: () => ({
+        status: 200,
+        headers: {},
+        lines: sse([
+          ...deltas.map((tool) =>
+            "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] })
+          ),
+          ...finishes.map((finish_reason) =>
+            "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason }] })
+          ),
+          "data: [DONE]",
+        ]),
+      }),
+    }),
+  );
+  return { result, events };
+}
+
+Deno.test("Chat preserves tools on ordinary stop but never promotes truncation or filtering", async () => {
+  const cases = { length: "length", stop: "tool-use" };
+  for (const [reason, expected] of Object.entries(cases)) {
+    const { result, events } = await chatWithTool(reason);
+    assertEquals(result, { status: "completed" });
+    assertEquals(events, [
+      { type: "tool-call-start", index: 0, callId: "call_bg", name: "Task" },
+      { type: "tool-call-arguments-delta", index: 0, delta: "{}" },
+      { type: "tool-call-end", index: 0 },
+      { type: "done", reason: expected },
+    ]);
+  }
+});
+
+Deno.test("Chat preserves tools only when the finish reason is unambiguous", async () => {
+  for (const reasons of [["content_filter"], ["content_filter", "stop"]]) {
+    const { result, events } = await chatWithTool(...reasons);
+    assert(result.status === "request-error" && result.refusal === true);
+    assert(!events.some((event) => event.type === "done"));
+  }
+  const truncated = await chatWithTool("length", "stop");
+  assertEquals(truncated.events.at(-1), { type: "done", reason: "length" });
+  const conflict = await chatWithTool("stop", "tool_calls");
+  assert(conflict.result.status === "request-error");
+  assert(!conflict.events.some((event) => event.type === "done"));
+});
+
+Deno.test("Chat assembles fragmented IDs and names before starting a Task", async () => {
+  for (const [id, name] of [["bg", "sk"], ["call_bg", "Task"]]) {
+    const { result, events } = await chatWithDeltas([
+      { index: 0, id: "call_", function: { name: "Ta", arguments: "" } },
+      { index: 0, id, function: { name, arguments: "{" } },
+      { index: 0, id: "call_bg", function: { name: "Task", arguments: "}" } },
+    ], "tool_calls");
+    assertEquals(result.status, "completed");
+    assertEquals(events, [
+      { type: "tool-call-start", index: 0, callId: "call_bg", name: "Task" },
+      { type: "tool-call-arguments-delta", index: 0, delta: "{" },
+      { type: "tool-call-arguments-delta", index: 0, delta: "}" },
+      { type: "tool-call-end", index: 0 },
+      { type: "done", reason: "tool-use" },
+    ]);
+  }
+});
+
+Deno.test("Chat rejects identity changes after a Task has started", async () => {
+  for (const change of [{ id: "other" }, { function: { name: "Read" } }]) {
+    const { result, events } = await chatWithDeltas([
+      { index: 0, id: "call_bg", function: { name: "Task", arguments: "{}" } },
+      { index: 0, ...change },
+    ], "tool_calls");
+    assertEquals(result.status, "request-error");
+    assert(!events.some((event) => event.type === "tool-call-end" || event.type === "done"));
+  }
+});
+
+Deno.test("Chat keeps an argumentless tool beside a parallel call with the same ID prefix", async () => {
+  const { result, events } = await chatWithDeltas([
+    { index: 0, id: "call_", function: { name: "Li", arguments: "" } },
+    { index: 1, id: "call_", function: { name: "Re" } },
+    { index: 1, id: "read", function: { name: "ad", arguments: "{}" } },
+    { index: 0, id: "list", function: { name: "st" } },
+  ], "tool_calls");
+  assertEquals(result.status, "completed");
+  assertEquals(
+    events.filter((e) => e.type === "tool-call-start").sort((a, b) => a.index - b.index),
+    [
+      { type: "tool-call-start", index: 0, callId: "call_list", name: "List" },
+      { type: "tool-call-start", index: 1, callId: "call_read", name: "Read" },
+    ],
+  );
+  assertEquals(events.filter((e) => e.type === "tool-call-end").length, 2);
+});
+
+Deno.test("structured stream rejection cannot cool the account based on message text", async () => {
+  const event = {
+    error: { type: "invalid_request_error", code: null, message: "429 credits exhausted" },
+  };
+  const result = await grokProvider.invoke(
+    {
+      model: { id: "grok-4", displayName: "Test" },
+      resource: snapshot({ accessToken: jwt({ sub: "test" }) }),
+      request: request(),
+    },
+    { emit: () => {} },
+    context({
+      stream: () => ({
+        status: 200,
+        headers: {},
+        lines: sse(["data: " + JSON.stringify(event), "data: [DONE]"]),
+      }),
+    }),
+  );
+  assert(result.status === "request-error", result.status);
+  assert(!result.message.includes("PRIVATE_FIXTURE"));
+  assert(!result.patch);
+});
+
+Deno.test("request validation must not cool the account for quota words in rejected input", async () => {
+  const token = jwt({ sub: "user-1" });
+  const draft = await credentialDraft({
+    accessToken: token,
+    refreshToken: null,
+    displayName: null,
+  });
+  for (const status of [400, 422]) {
+    const result = await grokProvider.invoke(
+      {
+        model: { id: "grok-4", displayName: "Test" },
+        resource: snapshot(draft.privateData),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        stream: () => ({
+          status,
+          headers: {},
+          lines: sse([
+            '{"error":{"type":"invalid_request_error","message":"rejected input: insufficient_quota 429"}}',
+          ]),
+        }),
+      }),
+    );
+    assert(result.status === "request-error", result.status);
+    assertEquals(result.httpStatus, status);
+    assert(!result.patch);
+  }
+});

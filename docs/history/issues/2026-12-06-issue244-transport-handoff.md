@@ -54,6 +54,10 @@ Queued 仍表示内存中已接受；只有 SQLite 提交后才具备持久化�
 
 本地最终工作区 64 个 suite、1089 项通过、0 失败、51 忽略；八项新增回归覆盖初始准备、接管、迟到上下文、失败/成功回执及连续三次接管。Clippy（workspace/all-targets，`-D warnings`）、格式和差异空白检查通过。见[结构化证据](2026-12-06-issue244-transport-handoff-evidence.json)。测试使用合成协议、真实传输循环、真实 SQLite 和本地 Provider；没有调用外部模型或操作正式 Cursor。真实 Cursor UI、远程工作区、跨代理协调器及实际 Agent Store 挂载/冲突仍待验收。#155 的 20 分钟任务未测试。
 
+2026-12-10 远端复核：PR #130 已合入 fork main，合并提交 `b13b58f0`。同一头提交 `e2da9aa6` 的 PR CI 中 Linux、macOS、Windows、Frontend 和 Docker 检查通过；push 触发的 Windows CI 有两个插件定义评估测试超时（`google_failed_empty_or_malformed_discovery_preserves_persisted_catalog`、`cancelling_one_preparation_keeps_the_other_snapshot`），因此记录为单个 CI 触发器失败、另一个完整 PR 检查通过，不能称为全绿重试。2026-12-10 GitHub Releases 列表最新仍为 v1.2.65（2026-12-05）；本修复尚未发布，按低频策略未新触发发布或 CI。此远端检查不增加真实 Cursor/模型验收证据。
+
 ## 交付状态（2026-12-10）
 
-修复提交 `a3a229dc` 已推送并经 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 合入 fork main，合并提交为 `b13b58f`。源码哈希与最终测试一致；PR 最新 Linux/macOS/Windows/Frontend/Docker 检查通过。按低频交付策略未触发主线 CI 或自动发包，当前 Latest 仍为 v1.2.65；真实 Cursor 验收边界不变。
+修复提交 `a3a229dc` 已推送并经 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 合入 fork main，合并提交为 `b13b58f`。源码哈希与最终测试一致；PR 触发的 Linux/macOS/Windows/Frontend/Docker 检查通过，另一个同 SHA 的 push-triggered Windows job 有两项插件定义超时，详见上方 2026-12-10 复核。按低频交付策略未额外触发主线 CI 或自动发包，当前 Latest 仍为 v1.2.65；真实 Cursor 验收边界不变。
+
+2026-12-11 续验：补齐中间接管连接准备时取消/失败、第三连接恢复的两个传输回归；50 项相关测试通过，未改生产代码，见[三连接恢复记录](2026-12-11-issue244-interrupted-handoff.md)。

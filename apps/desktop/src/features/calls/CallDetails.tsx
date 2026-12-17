@@ -1,6 +1,7 @@
 import type { CallDetail } from "../../shared/api";
 import { JsonEditor } from "../../shared/ui/JsonEditor";
 import { Tabs, type TabItem } from "../../shared/ui/Tabs";
+import { ConversationImages } from "./ConversationImages";
 import styles from "./CallDetails.module.scss";
 
 const show = (value: string | number | null) => value ?? "-";
@@ -73,6 +74,10 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
       </> : <div className={styles.empty}>{t("未记录响应内容，请开启详细记录后重试。")}</div>}
     </section> },
   ];
+
+  if (call.call_kind === "provider_llm") tabs.push({
+    value: "images", label: t("对话图片"), content: <ConversationImages key={call.call_id} callId={call.call_id} />,
+  });
 
   if (cursorTrace) tabs.push({ value: "cursor-trace", label: t("Cursor 追踪"), content: <section>
       <div className={styles.meta}>

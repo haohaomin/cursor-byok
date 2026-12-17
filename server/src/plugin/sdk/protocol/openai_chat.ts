@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import type { LlmContentPart, LlmRequest, ModelEvent, ProviderOutput } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, ProviderRefusal, streamError } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -21,9 +21,7 @@ export type OpenAiChatCall = {
 };
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null;
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
 function text(value: unknown): string | null {
@@ -54,9 +52,7 @@ export function buildChatBody(call: OpenAiChatCall): Record<string, JsonValue> {
   }
   for (const message of call.request.messages) {
     if (message.role === "assistant") {
-      const reasoning = message.replayState?.providerKind === REPLAY_KIND
-        ? text(record(message.replayState.value)?.reasoning_content)
-        : null;
+      const reasoning = message.replayState?.providerKind === REPLAY_KIND ? text(record(message.replayState.value)?.reasoning_content) : null;
       // Chat Completions 拒绝空字符串的 assistant content;完全无可见
       // 内容的 assistant 消息不需要发送。
       if (!message.text && message.toolCalls.length === 0 && !reasoning) continue;
@@ -133,12 +129,19 @@ function updateTool(
     tool = { callId: "", name: "", arguments: "", emitted: 0, started: false };
     tools.set(index, tool);
   }
-  if (callId !== null) tool.callId = mergeFragment(tool.callId, callId);
-  if (name !== null) tool.name = mergeFragment(tool.name, name);
+  // Header fragments can precede arguments. The host binds the ID and name at start.
+  if (tool.started) {
+    if ((callId && callId !== tool.callId) || (name && name !== tool.name)) {
+      throw new Error("OpenAI Chat changed tool identity after start");
+    }
+  } else {
+    if (callId !== null) tool.callId = mergeFragment(tool.callId, callId);
+    if (name !== null) tool.name = mergeFragment(tool.name, name);
+  }
   if (argumentsDelta !== null) tool.arguments += argumentsDelta;
 
   const events: ModelEvent[] = [];
-  if (!tool.started && tool.callId && tool.name) {
+  if (!tool.started && tool.callId && tool.name && tool.arguments) {
     tool.started = true;
     events.push({ type: "tool-call-start", index, callId: tool.callId, name: tool.name });
   }
@@ -151,13 +154,6 @@ function updateTool(
     tool.emitted = tool.arguments.length;
   }
   return events;
-}
-
-function eventError(value: Record<string, unknown>): string | null {
-  const error = value.error;
-  if (error === undefined || error === null) return null;
-  if (typeof error === "string") return error;
-  return text(record(error)?.message) ?? JSON.stringify(error);
 }
 
 function usageEvent(value: unknown): ModelEvent {
@@ -178,7 +174,8 @@ function usageEvent(value: unknown): ModelEvent {
 function mapFinish(reason: string, hasTools: boolean): "stop" | "length" | "tool-use" {
   if (reason === "tool_calls" || reason === "function_call") return "tool-use";
   if (reason === "length") return "length";
-  if (reason === "stop" || reason === "content_filter") return "stop";
+  if (reason === "content_filter") return "stop";
+  // 与内置 Chat 一致，普通 stop 不覆盖已经收到的工具调用。
   return hasTools ? "tool-use" : "stop";
 }
 
@@ -234,14 +231,17 @@ export async function streamOpenAiChat(
     } catch {
       throw new Error("OpenAI Chat SSE returned invalid JSON");
     }
-    const error = eventError(value);
-    if (error !== null) throw new Error(`OpenAI Chat error: ${error}`);
+    const error = streamError("OpenAI Chat", value);
+    if (error) throw error;
     if (value.usage !== undefined && value.usage !== null) {
       finalUsage = usageEvent(value.usage);
     }
     const choice = Array.isArray(value.choices) ? record(value.choices[0]) : null;
-    if (!choice) continue;
+    if (!choice || finish === "length") continue;
     const delta = record(choice.delta) ?? {};
+    if (finish !== null && (tools.size > 0 || (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0))) {
+      throw new Error("OpenAI Chat received a choice after its finish reason");
+    }
     const reasoningDelta = text(delta.reasoning_content) ?? text(delta.reasoning);
     if (reasoningDelta) {
       if (!thinkingOpen) {
@@ -283,6 +283,9 @@ export async function streamOpenAiChat(
       }
     }
     const finishReason = text(choice.finish_reason);
+    if (finishReason === "content_filter" && tools.size > 0) {
+      throw new ProviderRefusal("OpenAI Chat filtered a tool call");
+    }
     if (finishReason !== null) finish = mapFinish(finishReason, tools.size > 0);
   }
 
@@ -290,6 +293,7 @@ export async function streamOpenAiChat(
   if (textOpen) output.emit({ type: "text-end" });
   for (const [index, tool] of tools) {
     if (!tool.started) {
+      if (finish === "length") continue;
       if (!tool.name) throw new Error("OpenAI Chat tool call is missing name");
       if (!tool.callId) tool.callId = `call-${index}`;
       tool.started = true;

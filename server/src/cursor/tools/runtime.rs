@@ -1,6 +1,8 @@
 //! Tracks running Tool executions and coordinates cancellation and cleanup.
+mod interruption;
+
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -28,7 +30,30 @@ pub struct CursorToolRuntime {
 
 struct ToolWork {
     cancelled: Arc<AtomicBool>,
-    worker: Option<tokio::task::AbortHandle>,
+    worker: Option<Worker>,
+}
+
+pub(crate) enum Worker {
+    Abort(tokio::task::AbortHandle),
+    Await {
+        steer: tokio_util::sync::CancellationToken,
+        task: tokio::task::JoinHandle<()>,
+    },
+}
+
+impl From<tokio::task::AbortHandle> for Worker {
+    fn from(handle: tokio::task::AbortHandle) -> Self {
+        Self::Abort(handle)
+    }
+}
+
+impl Worker {
+    fn abort(self) {
+        match self {
+            Self::Abort(handle) => handle.abort(),
+            Self::Await { task, .. } => task.abort(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -43,8 +68,21 @@ pub(crate) struct PendingExec {
     pub started_at_ms: u64,
     pub stdout: String,
     pub stderr: String,
+    interleaved: Option<String>,
     pub hook_additional_contexts: Vec<pb::HookAdditionalContext>,
     pub stage: ExecStage,
+}
+
+impl PendingExec {
+    pub(crate) fn take_shell_output(&mut self) -> (String, String, String) {
+        let stdout = std::mem::take(&mut self.stdout);
+        let stderr = std::mem::take(&mut self.stderr);
+        let combined = self
+            .interleaved
+            .take()
+            .unwrap_or_else(|| format!("{stdout}{stderr}"));
+        (stdout, stderr, combined)
+    }
 }
 
 pub(crate) enum ExecStage {
@@ -52,6 +90,7 @@ pub(crate) enum ExecStage {
     ShellDraining(Box<pb::ShellResult>),
     Await(oneshot::Sender<std::result::Result<pb::exec_client_message::Message, String>>),
     DynamicMcp(pb::McpToolDefinition),
+    McpState(Option<regex::Regex>),
     EditRead,
     Semble(Box<super::semble::SembleExecution>),
     EditWrite(EditWrite),
@@ -60,23 +99,35 @@ pub(crate) enum ExecStage {
 #[derive(Clone, Debug, Default)]
 pub struct ExecContext {
     pub auto_review: Option<super::auto_review::AutoReviewContext>,
-    pub plan: Option<PlanEdits>,
+    pub edits: EditPolicy,
     pub image_directory: Option<String>,
     pub project_root: bool,
     pub conversation_id: String,
     pub root_conversation_id: String,
     pub agent_session_id: Option<String>,
     pub default_subagent_model: String,
-    pub subagent_model: Option<SubagentModel>,
+    pub subagent_models: BTreeMap<String, SubagentModel>,
+    pub readonly_subagents: HashSet<String>,
+    pub model_parameters: BTreeMap<String, Vec<pb::requested_model::ModelParameterValue>>,
     pub allow_subagents: bool,
-    pub subagents_disabled: bool,
     pub terminals_folder: String,
     pub workspace_paths: Vec<String>,
     pub admin_command_denylist: Vec<String>,
     pub mcp_routes: HashMap<(String, String), McpRoute>,
 }
 
-pub use super::edit::plan::PlanEdits;
+// The client can be on another OS. Never join its terminal paths with the host's separator.
+pub(super) fn terminal_file_path(folder: &str, id: &str) -> String {
+    let separator = if folder.contains('\\') && !folder.contains('/') {
+        '\\'
+    } else {
+        '/'
+    };
+    let folder = folder.trim_end_matches(['/', '\\']);
+    format!("{folder}{separator}{id}.txt")
+}
+
+pub use super::edit::policy::EditPolicy;
 
 #[derive(Clone, Debug)]
 pub struct McpRoute {
@@ -84,20 +135,145 @@ pub struct McpRoute {
     pub provider_identifier: String,
     pub tool_name: String,
     pub description: String,
+    pub required_arguments: Vec<String>,
+}
+
+impl McpRoute {
+    pub(crate) fn required_arguments(schema: &serde_json::Value) -> Vec<String> {
+        schema
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug)]
 pub enum SubagentModel {
-    Model(String),
+    Automatic(String),
+    Inherit,
+    Model {
+        id: String,
+        parameters: Vec<pb::requested_model::ModelParameterValue>,
+    },
     Disabled,
 }
 
-impl ExecContext {
-    pub fn task_disabled(&self, call: &ToolCall) -> bool {
-        if !call.name.eq_ignore_ascii_case("Task") {
-            return false;
+/// Match the built-in Cursor names used by task cards. Keep custom role names exact.
+pub(crate) fn subagent_key(kind: &str) -> &str {
+    match kind.to_ascii_lowercase().as_str() {
+        "" | "generalpurpose" => "generalPurpose",
+        "explore" => "explore",
+        "browser-use" | "browseruse" => "browser-use",
+        "shell" => "shell",
+        "bash" => "bash",
+        "debug" => "debug",
+        "cursor-guide" | "cursorguide" => "cursor-guide",
+        "computer-use" | "computeruse" => "computer-use",
+        _ => kind,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TaskTarget<'a> {
+    New,
+    Fork,
+    Resume(&'a str),
+}
+
+impl<'a> TaskTarget<'a> {
+    pub(crate) fn from_call(call: &'a ToolCall) -> Self {
+        match call
+            .arguments
+            .get("resume")
+            .and_then(serde_json::Value::as_str)
+        {
+            None | Some("") => Self::New,
+            Some(id)
+                if id
+                    .trim_matches(super::text::js_whitespace)
+                    .eq_ignore_ascii_case("self") =>
+            {
+                Self::Fork
+            }
+            Some(id) => Self::Resume(id),
         }
-        self.subagents_disabled || matches!(self.subagent_model, Some(SubagentModel::Disabled))
+    }
+}
+
+impl ExecContext {
+    pub(crate) fn refresh_readonly_roles(&mut self, context: &pb::RequestContext) {
+        // A partial list can add restrictions but cannot revoke an omitted role.
+        if context.custom_subagents_info_complete != Some(false) {
+            self.readonly_subagents.clear();
+        }
+        self.readonly_subagents.extend(
+            context
+                .custom_subagents
+                .iter()
+                .filter(|role| {
+                    !role.name.is_empty()
+                        && role.permission_mode() == pb::CustomSubagentPermissionMode::Readonly
+                })
+                .map(|role| role.name.clone()),
+        );
+    }
+
+    pub(crate) fn readonly_role(&self, kind: &str) -> bool {
+        subagent_key(kind) == "cursor-guide" || self.readonly_subagents.contains(kind)
+    }
+
+    fn task_model(&self, call: &ToolCall) -> Option<&SubagentModel> {
+        let kind = call
+            .arguments
+            .get("subagent_type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        self.subagent_models.get(subagent_key(kind))
+    }
+
+    /// Resolve after Task.model has been finalized. A role override belongs
+    /// only to that role and model. A resumed task keeps its client-side state.
+    pub(super) fn task_parameters(
+        &self,
+        call: &ToolCall,
+    ) -> Vec<pb::requested_model::ModelParameterValue> {
+        match TaskTarget::from_call(call) {
+            TaskTarget::Resume(_) => return vec![],
+            // A fork copies the parent's settings even if this role uses the same model ID.
+            TaskTarget::Fork => {
+                return self
+                    .model_parameters
+                    .get(&self.default_subagent_model)
+                    .cloned()
+                    .unwrap_or_default()
+            }
+            TaskTarget::New => {}
+        }
+        let Some(model) = call
+            .arguments
+            .get("model")
+            .and_then(serde_json::Value::as_str)
+        else {
+            return vec![];
+        };
+        if let Some(SubagentModel::Model { id, parameters }) = self.task_model(call) {
+            if id == model {
+                return parameters.clone();
+            }
+        }
+        self.model_parameters
+            .get(model)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub fn task_disabled(&self, call: &ToolCall) -> bool {
+        call.name.eq_ignore_ascii_case("Task")
+            && matches!(self.task_model(call), Some(SubagentModel::Disabled))
     }
 
     pub fn prepare_call(&self, call: &ToolCall) -> Result<ToolCall> {
@@ -115,16 +291,18 @@ impl ExecContext {
         if self.task_disabled(call) {
             return Ok(call.clone());
         }
-        let model = arguments
+        let target = TaskTarget::from_call(call);
+        let explicit = arguments
             .get("model")
             .and_then(serde_json::Value::as_str)
-            .filter(|model| *model != "inherit")
-            .unwrap_or_else(|| match &self.subagent_model {
-                Some(SubagentModel::Model(model)) => model,
-                Some(SubagentModel::Disabled) => unreachable!("disabled Task returned above"),
-                None => &self.default_subagent_model,
-            })
-            .to_string();
+            .filter(|model| *model != "inherit");
+        let model = match (target, explicit, self.task_model(call)) {
+            (TaskTarget::Fork, _, _) => &self.default_subagent_model,
+            (_, Some(model), _) => model,
+            (TaskTarget::New, _, Some(SubagentModel::Automatic(model))) => model,
+            (_, _, Some(SubagentModel::Model { id, .. })) => id,
+            _ => &self.default_subagent_model,
+        };
         if model.is_empty() {
             return Err(Error::Protocol(format!(
                 "Task subagent type {subagent_type} has no model"
@@ -135,7 +313,7 @@ impl ExecContext {
             .arguments
             .as_object_mut()
             .expect("Task arguments were validated")
-            .insert("model".into(), serde_json::Value::String(model));
+            .insert("model".into(), serde_json::Value::String(model.to_owned()));
         Ok(prepared)
     }
 }
@@ -183,8 +361,9 @@ impl CursorToolRuntime {
         &self,
         call_id: &str,
         cancelled: &Arc<AtomicBool>,
-        worker: tokio::task::AbortHandle,
+        worker: impl Into<Worker>,
     ) {
+        let worker = worker.into();
         let mut workers = self.workers.lock().await;
         if let Some(work) = workers
             .get_mut(call_id)
@@ -263,6 +442,7 @@ impl CursorToolRuntime {
                 started_at_ms: now_ms(),
                 stdout: String::new(),
                 stderr: String::new(),
+                interleaved: None,
                 hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Await(sender),
             },
@@ -327,6 +507,7 @@ impl CursorToolRuntime {
                 started_at_ms,
                 stdout: String::new(),
                 stderr: String::new(),
+                interleaved: None,
                 hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Semble(state),
             },
@@ -373,6 +554,16 @@ impl CursorToolRuntime {
 
     pub async fn reserve_exec(&self, call: &ToolCall, context: &ExecContext) -> Result<u32> {
         self.reserve_exec_stage(call, context, ExecStage::Direct, None)
+            .await
+    }
+
+    pub(super) async fn reserve_mcp_state(
+        &self,
+        call: &ToolCall,
+        context: &ExecContext,
+        pattern: Option<regex::Regex>,
+    ) -> Result<u32> {
+        self.reserve_exec_stage(call, context, ExecStage::McpState(pattern), None)
             .await
     }
 
@@ -446,6 +637,7 @@ impl CursorToolRuntime {
                 started_at_ms: started_at_ms.unwrap_or_else(now_ms),
                 stdout: String::new(),
                 stderr: String::new(),
+                interleaved: None,
                 hook_additional_contexts,
                 stage,
             },
@@ -489,6 +681,14 @@ impl CursorToolRuntime {
         let Some(entry) = entries.get_mut(&id) else {
             return false;
         };
+        // Until stdout follows stderr, concatenating the two buffers already
+        // preserves arrival order. Only mixed streams need another live buffer.
+        if !entry.stderr.is_empty() && !data.is_empty() {
+            entry
+                .interleaved
+                .get_or_insert_with(|| format!("{}{}", entry.stdout, entry.stderr))
+                .push_str(data);
+        }
         entry.stdout.push_str(data);
         true
     }
@@ -498,6 +698,9 @@ impl CursorToolRuntime {
         let Some(entry) = entries.get_mut(&id) else {
             return false;
         };
+        if let Some(combined) = &mut entry.interleaved {
+            combined.push_str(data);
+        }
         entry.stderr.push_str(data);
         true
     }
@@ -515,7 +718,7 @@ impl CursorToolRuntime {
     pub(crate) async fn finish_shell_stream(
         &self,
         id: u32,
-        finish: impl FnOnce(&PendingExec) -> pb::ShellResult,
+        finish: impl FnOnce(&mut PendingExec) -> pb::ShellResult,
     ) {
         let mut entries = self.execs.lock().await;
         if let Some(entry) = entries.get_mut(&id) {
@@ -612,6 +815,30 @@ impl CursorToolRuntime {
     }
 
     pub async fn interrupt_for_message(&self) -> Vec<pb::AgentServerMessage> {
+        // Await can already have a client result while collecting optional
+        // metadata. Let it consume ready replies, never wait for another one.
+        // Keep ownership in the map until finish_worker publishes the result.
+        let mut observers = Vec::new();
+        {
+            let mut workers = self.workers.lock().await;
+            for work in workers.values_mut() {
+                match work.worker.take() {
+                    Some(Worker::Await { steer, task }) => {
+                        steer.cancel();
+                        observers.push(task);
+                    }
+                    worker => {
+                        work.cancelled.store(true, Ordering::Release);
+                        if let Some(worker) = worker {
+                            worker.abort();
+                        }
+                    }
+                }
+            }
+        }
+        for observer in observers {
+            let _ = observer.await;
+        }
         self.cancel_workers().await;
         let (messages, interrupted_ids) = {
             let mut entries = self.execs.lock().await;

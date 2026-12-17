@@ -177,7 +177,7 @@ fn cursor_user_image_uses_image_field() {
     .unwrap();
     assert!(matches!(
         &message.content,
-        MessageContent::Parts { parts }
+        MessageContent::Parts { parts, .. }
             if parts[1] == ContentPart::Image {
                 mime_type: "image/png".into(),
                 data: vec![1, 2, 3],

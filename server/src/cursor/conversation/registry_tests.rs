@@ -37,7 +37,7 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -46,6 +46,7 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
         target_run_id: None,
         messages: Vec::new(),
         delivery: MessageDelivery::BreakMessages,
+        turn_users: Vec::new(),
     };
     let first = registry
         .queue_delivery(&conversation, compiled("first"), None)
@@ -108,7 +109,7 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true,
+                super::Activation::Replace,
             )
             .await
     );
@@ -123,6 +124,7 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
                         target_run_id: None,
                         messages: Vec::new(),
                         delivery: MessageDelivery::InsertMessages,
+                        turn_users: Vec::new(),
                     },
                     None,
                 )
@@ -146,6 +148,7 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
                 target_run_id: Some(RunId::new("replaced")),
                 messages: Vec::new(),
                 delivery: MessageDelivery::BreakMessages,
+                turn_users: Vec::new(),
             },
             None,
         )
@@ -192,7 +195,7 @@ async fn successful_unpolled_receipt_is_not_transferred_again() {
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -204,6 +207,7 @@ async fn successful_unpolled_receipt_is_not_transferred_again() {
                 target_run_id: None,
                 messages: Vec::new(),
                 delivery: MessageDelivery::InsertMessages,
+                turn_users: Vec::new(),
             },
             None,
         )
@@ -239,6 +243,7 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
                     target_run_id: None,
                     messages: Vec::new(),
                     delivery: MessageDelivery::InsertMessages,
+                    turn_users: Vec::new(),
                 },
             )
             .await,
@@ -255,7 +260,7 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
                 handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true,
+                super::Activation::Replace,
             )
             .await
     );
@@ -274,6 +279,72 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
         "abandoning preparation cannot consume a predecessor's accepted input"
     );
     assert!(registry.take_pending(&conversation).await.is_empty());
+}
+
+#[tokio::test]
+async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit() {
+    for committed in [false, true] {
+        let registry = ConversationRegistry::new(
+            Store::connect("sqlite::memory:").await.unwrap(),
+            Arc::new(NoProvider),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+            WebCache::default(),
+            None,
+        );
+        let conversation = ConversationId::new("startup");
+        let batch = |event_id: &str| CompiledMessages {
+            event_id: event_id.into(),
+            target_run_id: None,
+            messages: Vec::new(),
+            delivery: MessageDelivery::InsertMessages,
+            turn_users: Vec::new(),
+        };
+        registry.deliver(&conversation, batch("inherited")).await;
+        let run_id = RunId::new("replacement");
+        let (port, _core, handle) = crate::run::channel(run_id.clone(), 4);
+        registry
+            .activate(
+                conversation.clone(),
+                run_id.clone(),
+                handle,
+                CancellationToken::new(),
+                CancellationToken::new(),
+                super::Activation::Replace,
+            )
+            .await;
+        // A newer batch accepted during preparation must follow inherited input
+        // if startup fails. Closing the core gives it an unsuccessful receipt.
+        drop(port);
+        assert_eq!(
+            registry.deliver(&conversation, batch("newer")).await,
+            CommandResult::RunEnded
+        );
+        let inherited = registry.inherit_pending(&conversation, &run_id).await;
+        assert_eq!(inherited.len(), 1);
+        assert_eq!(inherited[0].event_id, "inherited");
+        assert!(!registry.has_pending(&conversation).await);
+        registry
+            .confirm_initial_messages(&conversation, &RunId::new("old"), &["inherited".into()])
+            .await;
+        if committed {
+            registry
+                .confirm_initial_messages(&conversation, &run_id, &["inherited".into()])
+                .await;
+        }
+        registry.forget(&conversation, &run_id).await;
+        let remaining = registry.take_pending(&conversation).await;
+        assert_eq!(
+            remaining
+                .iter()
+                .map(|b| b.event_id.as_str())
+                .collect::<Vec<_>>(),
+            if committed {
+                vec!["newer"]
+            } else {
+                vec!["inherited", "newer"]
+            }
+        );
+    }
 }
 
 #[tokio::test]
@@ -298,7 +369,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                 handle_a,
                 a_finished.clone(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -317,7 +388,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                     handle_b,
                     b_finished.clone(),
                     CancellationToken::new(),
-                    true,
+                    super::Activation::Replace,
                 )
                 .await;
             b_finished.cancel();
@@ -337,7 +408,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
                     handle_c,
                     CancellationToken::new(),
                     CancellationToken::new(),
-                    true,
+                    super::Activation::Replace,
                 )
                 .await
         })
@@ -365,23 +436,42 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
 
 #[tokio::test]
 async fn notification_after_final_payload_is_flushed_before_releasing_the_run() {
-    late_notification(None).await;
+    late_notification(None, pb::SubagentRunStatus::Backgrounded).await;
 }
 
 #[tokio::test]
 async fn notification_is_flushed_when_parent_is_cancelled() {
-    late_notification(Some(super::super::TransportFinish::Cancelled)).await;
+    late_notification(
+        Some(super::super::TransportFinish::Cancelled),
+        pb::SubagentRunStatus::Backgrounded,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn same_time_correction_is_flushed_when_parent_is_cancelled() {
+    late_notification(
+        Some(super::super::TransportFinish::Cancelled),
+        pb::SubagentRunStatus::Error,
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn notification_is_flushed_when_parent_fails() {
-    late_notification(Some(super::super::TransportFinish::Failed(
-        crate::Error::Protocol("fixture".into()),
-    )))
+    late_notification(
+        Some(super::super::TransportFinish::Failed(
+            crate::Error::Protocol("fixture".into()),
+        )),
+        pb::SubagentRunStatus::Backgrounded,
+    )
     .await;
 }
 
-async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
+async fn late_notification(
+    interrupted: Option<super::super::TransportFinish>,
+    initial: pb::SubagentRunStatus,
+) {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
     let registry = ConversationRegistry::new(
@@ -406,7 +496,7 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
                 run_handle,
                 CancellationToken::new(),
                 CancellationToken::new(),
-                true
+                super::Activation::Replace
             )
             .await
     );
@@ -416,7 +506,8 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
         "task".into(),
         pb::SubagentRunState {
             parent_tool_call_id: "task".into(),
-            status: pb::SubagentRunStatus::Backgrounded as i32,
+            status: initial as i32,
+            completed_timestamp_ms: (initial == pb::SubagentRunStatus::Error).then_some(300),
             ..Default::default()
         },
     );
@@ -455,6 +546,7 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
                             record_only: true,
                             ..Default::default()
                         }],
+                        ..Default::default()
                     },
                 ),
             ),
@@ -466,7 +558,13 @@ async fn late_notification(interrupted: Option<super::super::TransportFinish>) {
         .await
         .unwrap();
     registry
-        .publish_idle_checkpoint(&handle, conversation.as_str())
+        .publish_idle_checkpoint(
+            &handle,
+            conversation.as_str(),
+            &BlobSynchronizer::new("side".into(), store.clone(), handle.clone()),
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert!(output.try_recv().is_err(), "active run owns publication");

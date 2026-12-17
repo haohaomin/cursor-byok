@@ -10,18 +10,29 @@ pub(super) fn output(value: &pb::GrepResult) -> Result<(String, bool)> {
     }
 }
 
-fn success(value: &pb::GrepSuccess) -> String {
-    let mut lines = Vec::new();
-    if let Some(result) = &value.active_editor_result {
-        append_scope(result, "[active editor]".into(), &mut lines);
-    }
+pub(super) fn scopes(
+    value: &pb::GrepSuccess,
+) -> impl Iterator<Item = (Option<&str>, &pb::GrepUnionResult)> {
     let mut workspaces = value.workspace_results.iter().collect::<Vec<_>>();
     workspaces.sort_unstable_by_key(|(name, _)| *name);
-    for (workspace, result) in workspaces {
-        let label = if workspace.is_empty() {
-            String::new()
-        } else {
-            format!("[workspace: {workspace}]")
+    value
+        .active_editor_result
+        .iter()
+        .map(|result| (None, result))
+        .chain(
+            workspaces
+                .into_iter()
+                .map(|(name, result)| (Some(name.as_str()), result)),
+        )
+}
+
+fn success(value: &pb::GrepSuccess) -> String {
+    let mut lines = Vec::new();
+    for (workspace, result) in scopes(value) {
+        let label = match workspace {
+            None => "[active editor]".into(),
+            Some("") => String::new(),
+            Some(name) => format!("[workspace: {name}]"),
         };
         append_scope(result, label, &mut lines);
     }

@@ -23,13 +23,13 @@ impl Provider for NoCalls {
 async fn prepare_request(
     store: &Store,
     request: &pb::AgentRunRequest,
-) -> crate::Result<crate::model::PreparedRun> {
+) -> crate::Result<CursorRunContext> {
     let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
     let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler.clone());
     let handle = registry.get_or_create("channel-compile").await.unwrap();
     let sync = BlobSynchronizer::new("channel-compile".into(), store.clone(), handle.clone());
     let context = RequestContextSynchronizer::new(handle, store.clone());
-    let checkpoint = CheckpointBuilder::new(
+    let mut checkpoint = CheckpointBuilder::new(
         store.clone(),
         sync.clone(),
         None,
@@ -39,17 +39,18 @@ async fn prepare_request(
         "channel-compile",
         request,
         PrepareDependencies {
+            parent: None,
             supports_image_generation: false,
             compiler: &compiler,
             store,
-            checkpoint: &checkpoint,
+            checkpoint: &mut checkpoint,
             blob_sync: &sync,
             context_sync: &context,
             local_rules_dir: None,
         },
     )
     .await
-    .map(|(run, _)| run);
+    .map(|(_, context)| context);
     registry.shutdown().await;
     result
 }
@@ -154,6 +155,7 @@ async fn channel_selection_preserves_automatic_and_subagent_continuations() {
                 reason: pb::BackgroundTaskCompletionReason::TaskFinished as i32,
                 ..Default::default()
             }],
+            ..Default::default()
         }),
     ] {
         request.action.as_mut().unwrap().action = Some(action);
@@ -218,5 +220,459 @@ async fn channel_selection_rejects_hidden_client_selected_subagent_models() {
             "published selection rejected: {:?}",
             result.err()
         );
+    }
+}
+
+fn override_for(kind: &str, id: &str) -> pb::SubagentModelOverride {
+    use pb::subagent_model_override::Selection;
+    pb::SubagentModelOverride {
+        subagent_type: kind.into(),
+        selection: Some(match id {
+            "disabled" => Selection::Disabled(true),
+            "inherit" => Selection::Inherit(true),
+            _ => Selection::Model(pb::RequestedModel {
+                model_id: id.into(),
+                ..Default::default()
+            }),
+        }),
+    }
+}
+
+fn task(kind: &str) -> crate::model::ToolCall {
+    crate::model::ToolCall {
+        index: 0,
+        call_id: "task".into(),
+        model_call_id: "test".into(),
+        name: "Task".into(),
+        arguments: serde_json::json!({"subagent_type":kind, "prompt":"find", "description":"find"}),
+        arguments_text: "{}".into(),
+        argument_error: None,
+    }
+}
+
+fn role_request(selected: Option<&str>) -> pb::AgentRunRequest {
+    let mut req = user("parent");
+    req.subagent_type_name = selected.map(str::to_owned);
+    let action = req.action.as_mut().unwrap();
+    action.request_context_parts = None;
+    let Some(pb::conversation_action::Action::UserMessageAction(user)) = action.action.as_mut()
+    else {
+        unreachable!()
+    };
+    user.request_context = Some(pb::RequestContext {
+        custom_subagents: vec![
+            pb::CustomSubagent {
+                name: "Inspector".into(),
+                permission_mode: pb::CustomSubagentPermissionMode::Readonly as i32,
+                ..Default::default()
+            },
+            pb::CustomSubagent {
+                name: "inspector".into(),
+                permission_mode: pb::CustomSubagentPermissionMode::Default as i32,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    req
+}
+
+#[tokio::test]
+async fn readonly_roles_survive_task_dispatch_without_changing_other_roles() {
+    use crate::cursor::tools::codec;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let ctx = prepare_request(&store, &role_request(None)).await.unwrap();
+    for (kind, readonly) in [
+        ("Inspector", true),
+        ("inspector", false),
+        ("cursor-guide", true),
+        ("generalPurpose", false),
+    ] {
+        for resume in [None, Some("self"), Some("existing")] {
+            let mut call = task(kind);
+            if let Some(id) = resume {
+                call.arguments["resume"] = serde_json::json!(id);
+            }
+            call.arguments["readonly"] = serde_json::json!(false);
+            let prepared = ctx.exec.prepare_call(&call).unwrap();
+            let wire = codec::request(1, &prepared, &ctx.exec).unwrap();
+            let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = wire.message
+            else {
+                panic!("missing exec")
+            };
+            let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+                panic!("missing subagent")
+            };
+            assert_eq!(args.readonly, readonly, "{kind} {resume:?}");
+            assert_eq!(args.subagent_type, kind);
+        }
+    }
+}
+
+#[tokio::test]
+async fn readonly_roles_survive_an_incomplete_list_and_clear_on_a_complete_replacement() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let mut ctx = prepare_request(&store, &role_request(None)).await.unwrap();
+    ctx.exec.refresh_readonly_roles(&pb::RequestContext {
+        custom_subagents_info_complete: Some(false),
+        custom_subagents: vec![pb::CustomSubagent {
+            name: "new-reader".into(),
+            permission_mode: pb::CustomSubagentPermissionMode::Readonly as i32,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(ctx.exec.readonly_role("Inspector"));
+    assert!(ctx.exec.readonly_role("new-reader"));
+    assert!(!ctx.exec.readonly_role("inspector"));
+    ctx.exec.refresh_readonly_roles(&pb::RequestContext {
+        custom_subagents_info_complete: Some(true),
+        ..Default::default()
+    });
+    assert!(!ctx.exec.readonly_role("Inspector"));
+    assert!(!ctx.exec.readonly_role("new-reader"));
+    assert!(ctx.exec.readonly_role("cursor-guide"));
+}
+
+#[tokio::test]
+async fn readonly_child_role_cannot_be_overridden_by_agent_input() {
+    for (role, readonly) in [
+        ("Inspector", true),
+        ("inspector", false),
+        ("cursor-guide", true),
+        ("generalPurpose", false),
+    ] {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let ctx = prepare_request(&store, &role_request(Some(role)))
+            .await
+            .unwrap();
+        assert_eq!(
+            ctx.exec.edits.validate("/src/main.rs").is_err(),
+            readonly,
+            "{role}"
+        );
+        assert_eq!(ctx.exec.edits.delete_denial().is_some(), readonly, "{role}");
+        assert_eq!(ctx.mode == pb::AgentMode::Ask as i32, readonly, "{role}");
+    }
+}
+
+#[tokio::test]
+async fn explore_override_does_not_select_a_model_for_other_tasks() {
+    let (store, _) = configured().await;
+    let mut req = user("parent");
+    req.subagent_model_overrides = vec![
+        override_for("explore", "search"),
+        override_for("shell", "shell-id"),
+    ];
+    for _ in 0..2 {
+        let context = prepare_request(&store, &req).await.unwrap();
+        for (kind, expected) in [
+            ("generalPurpose", "parent"),
+            ("explore", "search"),
+            ("Explore", "search"),
+            ("shell", "shell-id"),
+            ("review", "parent"),
+        ] {
+            let mut call = task(kind);
+            for model in [None, Some("inherit"), Some("chosen")] {
+                if let Some(id) = model {
+                    call.arguments["model"] = serde_json::json!(id);
+                }
+                assert_eq!(
+                    context.exec.prepare_call(&call).unwrap().arguments["model"],
+                    if model == Some("chosen") {
+                        "chosen"
+                    } else {
+                        expected
+                    },
+                    "{kind}"
+                );
+            }
+        }
+        req.subagent_model_overrides.reverse();
+    }
+}
+
+#[tokio::test]
+async fn explore_override_disabled_preserves_unrelated_tasks_and_waits() {
+    let (store, _) = configured().await;
+    let mut req = user("parent");
+    req.subagent_model_overrides = vec![override_for("explore", "disabled")];
+    let context = prepare_request(&store, &req).await.unwrap();
+    let mut explicit = task("explore");
+    explicit.arguments["model"] = serde_json::json!("chosen");
+    assert!(context.exec.task_disabled(&explicit));
+    assert!(!context.exec.task_disabled(&task("generalPurpose")));
+    assert!(context.exec.allow_subagents);
+    assert!(context
+        .checkpoint_prompt
+        .tools
+        .iter()
+        .any(|tool| tool.name == "Task"));
+}
+
+#[tokio::test]
+async fn channel_selection_checks_every_override() {
+    let (store, hidden) = configured().await;
+    let mut req = user("parent");
+    req.subagent_model_overrides = vec![
+        override_for("generalPurpose", "inherit"),
+        override_for("explore", &hidden),
+    ];
+    assert!(
+        matches!(prepare_request(&store,&req).await,Err(crate::Error::Config(reason)) if reason.contains("not published"))
+    );
+}
+
+#[tokio::test]
+async fn explore_override_automatic_only_uses_selected_cheaper_peers_for_new_searches() {
+    use crate::store::{ModelTokenPricing, TokenPricingSettings};
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let input: ModelChannelInput = serde_json::from_value(serde_json::json!({"name":"Same", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"})).unwrap();
+    let channel = store.create_model_channel(&input).await.unwrap();
+    let models = store
+        .create_channel_models(
+            &channel.id,
+            &["parent", "bad-cache", "cheaper", "unlisted", "other-price"]
+                .map(|id| input.model_input(id)),
+        )
+        .await
+        .unwrap();
+    let other = store
+        .create_model_channel(&ModelChannelInput {
+            name: "Other".into(),
+            ..input.clone()
+        })
+        .await
+        .unwrap();
+    let outsider = store
+        .create_channel_models(&other.id, &[input.model_input("outsider")])
+        .await
+        .unwrap()
+        .remove(0);
+    let price = |model: &crate::model::ModelConfig, input, output, read| ModelTokenPricing {
+        model_hash: model.model_hash.clone(),
+        pricing: TokenPricingSettings {
+            input_per_million: input,
+            output_per_million: output,
+            cache_read_per_million: read,
+            cache_write_per_million: 1.,
+        },
+    };
+    let parent = &models[0].model_hash;
+    let cheaper = &models[2].model_hash;
+    let mut req = user(parent);
+    for model in [&models[1], &models[4], &outsider] {
+        req.selected_subagent_models.push(pb::RequestedModel {
+            model_id: model.model_hash.clone(),
+            ..Default::default()
+        });
+    }
+    req.selected_subagent_model_details.push(pb::ModelDetails {
+        model_id: cheaper.clone(),
+        ..Default::default()
+    });
+    let mut prices = vec![
+        price(&models[0], 10., 20., 1.),
+        price(&models[1], 0., 0., 5.),
+        price(&models[3], 0., 0., 0.),
+        price(&outsider, 0., 0., 0.),
+        price(&models[4], 1., 30., 0.),
+    ];
+    store
+        .set_model_pricing_settings(prices.clone())
+        .await
+        .unwrap();
+    let selected = |ctx: &CursorRunContext, call: &crate::model::ToolCall| {
+        ctx.exec.prepare_call(call).unwrap().arguments["model"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let search = task("explore");
+    store.set_cheaper_explore(true).await.unwrap();
+    assert_eq!(
+        selected(&prepare_request(&store, &req).await.unwrap(), &search),
+        *parent
+    );
+    prices.push(price(&models[2], 3., 6., 1.));
+    store.set_model_pricing_settings(prices).await.unwrap();
+    store.set_cheaper_explore(false).await.unwrap();
+    assert_eq!(
+        selected(&prepare_request(&store, &req).await.unwrap(), &search),
+        *parent
+    );
+    store.set_cheaper_explore(true).await.unwrap();
+    let ctx = prepare_request(&store, &req).await.unwrap();
+    assert_eq!(selected(&ctx, &search), *cheaper);
+    assert!(ctx
+        .context_projection
+        .subagent_models
+        .contains("\"mode\":\"automatic\""));
+    assert_eq!(selected(&ctx, &task("shell")), *parent);
+    for (key, value, expected) in [
+        ("model", "chosen", "chosen"),
+        ("model", "inherit", cheaper.as_str()),
+        ("resume", "existing", parent.as_str()),
+    ] {
+        let mut call = search.clone();
+        call.arguments[key] = serde_json::json!(value);
+        assert_eq!(selected(&ctx, &call), expected);
+    }
+    for (id, expected) in [("inherit", parent.as_str()), ("chosen", "chosen")] {
+        req.subagent_model_overrides = vec![override_for("explore", id)];
+        assert_eq!(
+            selected(&prepare_request(&store, &req).await.unwrap(), &search),
+            expected
+        );
+    }
+    req.subagent_model_overrides = vec![override_for("explore", "disabled")];
+    assert!(prepare_request(&store, &req)
+        .await
+        .unwrap()
+        .exec
+        .task_disabled(&search));
+}
+
+#[test]
+fn explore_override_rejects_ambiguous_duplicate_roles() {
+    let mut req = user("parent");
+    req.subagent_model_overrides = vec![
+        override_for("explore", "disabled"),
+        override_for("Explore", "chosen"),
+    ];
+    assert!(model::overrides(&req).is_err());
+}
+
+#[tokio::test]
+async fn subagent_parameters_survive_the_cursor_wire_by_role_and_final_model() {
+    use crate::cursor::tools::codec;
+    use pb::requested_model::ModelParameterValue as Param;
+    use prost::Message;
+
+    // Independent decode against Cursor 3.34.8's SubagentArgs descriptor.
+    #[derive(Clone, PartialEq, Message)]
+    struct WireTask {
+        #[prost(string, tag = "3")]
+        model_id: String,
+        #[prost(message, repeated, tag = "21")]
+        parameters: Vec<Param>,
+    }
+    let (store, _) = configured().await;
+    let mut req = user("parent");
+    let params = |reasoning: &str, fast: &str| {
+        vec![
+            Param {
+                id: "reasoning".into(),
+                value: reasoning.into(),
+            },
+            Param {
+                id: "fast".into(),
+                value: fast.into(),
+            },
+        ]
+    };
+    req.requested_model.as_mut().unwrap().parameters = params("low", "false");
+    req.selected_subagent_models = vec![pb::RequestedModel {
+        model_id: "alternate".into(),
+        parameters: params("medium", "true"),
+        ..Default::default()
+    }];
+    req.subagent_model_overrides = vec![pb::SubagentModelOverride {
+        subagent_type: "explore".into(),
+        selection: Some(pb::subagent_model_override::Selection::Model(
+            pb::RequestedModel {
+                model_id: "search".into(),
+                parameters: params("xhigh", "false"),
+                ..Default::default()
+            },
+        )),
+    }];
+    req.selected_subagent_models.push(pb::RequestedModel {
+        model_id: "parent".into(),
+        parameters: params("high", "true"),
+        ..Default::default()
+    });
+    let ctx = prepare_request(&store, &req).await.unwrap();
+    let mut resume = task("explore");
+    resume.arguments["resume"] = serde_json::json!("existing");
+    let resume = ctx.exec.prepare_call(&resume).unwrap();
+    let wire = codec::request(2, &resume, &ctx.exec).unwrap();
+    let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = wire.message else {
+        panic!("missing exec")
+    };
+    let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+        panic!("missing subagent")
+    };
+    assert!(args.model_parameters.is_empty());
+    assert_eq!(args.resume_agent_id.as_deref(), Some("existing"));
+    for (kind, explicit, expected, parameters) in [
+        ("explore", None, "search", params("xhigh", "false")),
+        ("generalPurpose", None, "parent", params("low", "false")),
+        (
+            "explore",
+            Some("alternate"),
+            "alternate",
+            params("medium", "true"),
+        ),
+        ("shell", Some("search"), "search", vec![]),
+        ("explore", Some("unknown"), "unknown", vec![]),
+    ] {
+        let mut call = task(kind);
+        if let Some(id) = explicit {
+            call.arguments["model"] = serde_json::json!(id);
+        }
+        let prepared = ctx.exec.prepare_call(&call).unwrap();
+        let wire = codec::request(1, &prepared, &ctx.exec).unwrap();
+        let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = wire.message else {
+            panic!("missing exec")
+        };
+        let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+            panic!("missing subagent")
+        };
+        let decoded = WireTask::decode(args.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(decoded.model_id, expected);
+        assert_eq!(
+            decoded.parameters, parameters,
+            "type={kind}, model={expected}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn mixed_review_tasks_keep_their_distinct_model_ids_and_parameters() {
+    use crate::cursor::tools::codec;
+    let (store, local) = configured().await;
+    store
+        .select_model_channel(&ModelChannelSelection::All)
+        .await
+        .unwrap();
+    let mut req = user("parent");
+    let official = "composer-2.5-fast";
+    let selected = |id: &str, value: &str| pb::RequestedModel {
+        model_id: id.to_owned(),
+        parameters: vec![pb::requested_model::ModelParameterValue {
+            id: "fast".into(),
+            value: value.into(),
+        }],
+        ..Default::default()
+    };
+    req.selected_subagent_models = vec![selected(official, "true"), selected(&local, "false")];
+    req.subagent_model_overrides = vec![override_for("generalPurpose", "different-default")];
+    let context = prepare_request(&store, &req).await.unwrap();
+    for (index, model) in req.selected_subagent_models.iter().enumerate() {
+        let mut review = task("generalPurpose");
+        review.call_id = format!("review-{index}");
+        review.arguments["model"] = serde_json::json!(model.model_id);
+        let prepared = context.exec.prepare_call(&review).unwrap();
+        let wire = codec::request(index as u32 + 1, &prepared, &context.exec).unwrap();
+        let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = wire.message else {
+            panic!("missing review execution")
+        };
+        let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+            panic!("missing review Task")
+        };
+        assert_eq!(args.model_id, model.model_id);
+        assert_eq!(args.model_parameters, model.parameters);
     }
 }

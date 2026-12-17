@@ -218,6 +218,61 @@ Deno.test("device-code poll maps GitHub 200 error bodies to host states", async 
   assertEquals(await pollWith(json(502, "<html>bad gateway</html>")), { status: "pending" });
 });
 
+Deno.test("device-code begin keeps failed response contents out of the reported error", async () => {
+  const result = githubDeviceOAuth.begin(context({
+    fetch: () => json(502, { device_code: "private-test-value" }),
+  }));
+  const message = await result.then(() => "unexpected success", (error) => error.message);
+  assert(message.includes("502") && !message.includes("private-test-value"));
+});
+
+Deno.test("device-code begin rejects contradictory authorization instructions", async () => {
+  await assertRejects(
+    githubDeviceOAuth.begin(context({
+      fetch: () =>
+        json(200, {
+          error: "access_denied",
+          device_code: "ignored",
+          user_code: "ignored",
+          verification_uri: "https://github.com/login/device",
+        }),
+    })),
+    "authorization",
+  );
+});
+
+async function pollConflictingResponse(status: number, error?: unknown) {
+  const calls: string[] = [];
+  const result = await githubDeviceOAuth.poll(
+    { deviceCode: "test-only" },
+    context({
+      fetch: (url) => {
+        calls.push(url);
+        if (url === COPILOT_USER_URL) return userResponse();
+        if (url === COPILOT_TOKEN_URL) return tokenResponse();
+        return json(status, { access_token: "ignored-test-value", error });
+      },
+    }),
+  );
+  assertEquals(calls, ["https://github.com/login/oauth/access_token"]);
+  return result.status;
+}
+
+Deno.test("device-code poll never passes tokens from unsuccessful HTTP responses to Copilot", async () => {
+  assertEquals(await pollConflictingResponse(401), "failed");
+  assertEquals(await pollConflictingResponse(408), "pending");
+  assertEquals(await pollConflictingResponse(429), "slow-down");
+  assertEquals(await pollConflictingResponse(502), "pending");
+});
+
+Deno.test("device-code poll handles explicit GitHub errors before any token", async () => {
+  assertEquals(await pollConflictingResponse(200, "access_denied"), "denied");
+  assertEquals(await pollConflictingResponse(400, "expired_token"), "failed");
+  assertEquals(await pollConflictingResponse(200, "authorization_pending"), "pending");
+  assertEquals(await pollConflictingResponse(200, "slow_down"), "slow-down");
+  assertEquals(await pollConflictingResponse(200, {}), "failed");
+});
+
 Deno.test("device-code poll completes with a full account draft keyed by lowercase login", async () => {
   const result = await githubDeviceOAuth.poll(
     { deviceCode: "device-code" },

@@ -231,6 +231,37 @@ async fn late_completion_after_restart_preserves_the_newer_state() {
 
 #[tokio::test]
 async fn status_only_completion_during_a_run_survives_its_stale_checkpoint_writer() {
+    check_stale_parent(
+        running_state(),
+        pb::BackgroundTaskStatus::Success,
+        pb::SubagentRunStatus::Success,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn same_time_correction_survives_parent_checkpoint_save() {
+    let mut state = running_state();
+    let run = state
+        .subagent_runs_by_parent_tool_call_id
+        .get_mut("task-call")
+        .unwrap();
+    run.status = pb::SubagentRunStatus::Success as i32;
+    run.completed_timestamp_ms = Some(300);
+    run.completion_reason = Some(pb::BackgroundTaskCompletionReason::TaskFinished as i32);
+    check_stale_parent(
+        state,
+        pb::BackgroundTaskStatus::Error,
+        pb::SubagentRunStatus::Error,
+    )
+    .await;
+}
+
+async fn check_stale_parent(
+    initial: pb::ConversationStateStructure,
+    correction: pb::BackgroundTaskStatus,
+    expected: pb::SubagentRunStatus,
+) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let ready = provider.push_gated(stop_response("active", "Original work finished."));
@@ -239,7 +270,7 @@ async fn status_only_completion_during_a_run_survives_its_stale_checkpoint_write
     let parent = tokio::spawn(async move {
         drive_completion(
             &handle,
-            user_turn(running_state(), "active-user", "Continue the parent work."),
+            user_turn(initial, "active-user", "Continue the parent work."),
         )
         .await
     });
@@ -253,12 +284,7 @@ async fn status_only_completion_during_a_run_survives_its_stale_checkpoint_write
     let handle = registry.get_or_create("active-status-only").await.unwrap();
     let updates = drive_completion_end(
         &handle,
-        notice(
-            running_state(),
-            true,
-            300,
-            pb::BackgroundTaskStatus::Success,
-        ),
+        notice(running_state(), true, 300, correction),
         false,
     )
     .await;
@@ -269,7 +295,17 @@ async fn status_only_completion_during_a_run_survives_its_stale_checkpoint_write
     );
     ready.notify_one();
     let (state, _) = parent.await.unwrap();
-    assert_finished(&state, pb::SubagentRunStatus::Success, 300);
+    assert_finished(&state, expected, 300);
+    let stored: Vec<u8> = sqlx::query_scalar(
+        "SELECT state FROM cursor_subagent_runs WHERE parent_tool_call_id = 'task-call'",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        pb::SubagentRunState::decode(stored.as_slice()).unwrap(),
+        state.subagent_runs_by_parent_tool_call_id["task-call"]
+    );
     assert_eq!(provider.requests().len(), 1);
     let texts = serde_json::to_string(&provider.requests()[0].history).unwrap();
     assert!(texts.contains("Continue the parent work."));
@@ -302,6 +338,7 @@ async fn state_notifications_preserve_compaction_and_later_user_history() {
         user_turn(compacted.clone(), "later", "A later user request."),
     )
     .await;
+    let mut cache = cache::Cache::from_state(Some(&initial));
     let handle = registry.get_or_create("state-late-record").await.unwrap();
     let updates = drive_completion_end(
         &handle,
@@ -309,6 +346,7 @@ async fn state_notifications_preserve_compaction_and_later_user_history() {
         false,
     )
     .await;
+    cache.check_updates("late record", &updates);
     let state = final_state(&updates);
     assert_finished(&state, pb::SubagentRunStatus::Success, 300);
     assert_eq!(
@@ -328,6 +366,68 @@ async fn state_notifications_preserve_compaction_and_later_user_history() {
     assert!(serde_json::to_string(&requests[3].history)
         .unwrap()
         .contains("LATER_RESPONSE"));
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn unacknowledged_record_does_not_block_or_overwrite_a_later_user_run() {
+    use pb::agent_server_message::Message as Server;
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("before", "First response"));
+    provider.push(stop_response("later", "Latest response"));
+    let registry = registry(store, &provider);
+    let first = registry.get_or_create("before").await.unwrap();
+    let (initial, _) =
+        drive_completion(&first, user_turn(running_state(), "start", "Start.")).await;
+    let side = registry.get_or_create("slow-record").await.unwrap();
+    let mut output = side.subscribe();
+    side.command(TransportCommand::Append {
+        seqno: 0,
+        message: Box::new(notice(
+            running_state(),
+            true,
+            300,
+            pb::BackgroundTaskStatus::Success,
+        )),
+    })
+    .await
+    .unwrap();
+    let mut seqno = 1;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(payload.as_ref(), b"{}");
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(Server::KvServerMessage(kv)) => {
+                if seqno == 1 {
+                    let next = registry.get_or_create("during-record").await.unwrap();
+                    let (later, _) =
+                        drive_completion(&next, user_turn(initial.clone(), "new", "Continue."))
+                            .await;
+                    assert_finished(&later, pb::SubagentRunStatus::Success, 300);
+                    assert!(later.turns.len() > initial.turns.len());
+                }
+                side.command(TransportCommand::Append {
+                    seqno,
+                    message: Box::new(kv_ack(kv.id)),
+                })
+                .await
+                .unwrap();
+                seqno += 1;
+            }
+            Some(Server::ConversationCheckpointUpdate(_)) => panic!("stale status checkpoint"),
+            _ => {}
+        }
+    }
+    assert!(seqno > 1);
+    assert_eq!(provider.requests().len(), 2);
     registry.shutdown().await;
 }
 
@@ -416,6 +516,86 @@ async fn blocked_goal_wakeup_keeps_finished_workers_without_calling_the_model() 
     assert_finished(&state, pb::SubagentRunStatus::Success, 300);
     assert_eq!(state.goal_state, old.goal_state);
     assert_eq!(state.pending_tool_calls, old.pending_tool_calls);
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn late_attention_cannot_hide_a_correction_to_a_finished_worker() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store, &provider);
+    let first = registry.get_or_create("finished").await.unwrap();
+    let done = drive_completion_end(
+        &first,
+        notice(
+            running_state(),
+            true,
+            300,
+            pb::BackgroundTaskStatus::Success,
+        ),
+        false,
+    )
+    .await;
+    let side = registry.get_or_create("late-attention").await.unwrap();
+    let mut attention = notice(
+        running_state(),
+        true,
+        400,
+        pb::BackgroundTaskStatus::Unspecified,
+    );
+    completion(&mut attention).reason =
+        pb::BackgroundTaskCompletionReason::WorkerNeedsAttention as i32;
+    completion(&mut attention).detail = Some("Waiting for approval".into());
+    let late = drive_completion_end(&side, attention, false).await;
+    let correction = registry.get_or_create("correct-finish").await.unwrap();
+    let corrected = drive_completion_end(
+        &correction,
+        notice(running_state(), true, 300, pb::BackgroundTaskStatus::Error),
+        false,
+    )
+    .await;
+    assert_finished(&final_state(&corrected), pb::SubagentRunStatus::Error, 300);
+    assert_eq!(final_state(&late), final_state(&done));
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn older_attention_cannot_replace_a_later_question_while_the_worker_waits() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store, &provider);
+    for (id, time) in [("latest question", 400), ("old question", 300)] {
+        let handle = registry.get_or_create(id).await.unwrap();
+        let mut message = notice(
+            running_state(),
+            true,
+            time,
+            pb::BackgroundTaskStatus::Unspecified,
+        );
+        completion(&mut message).reason =
+            pb::BackgroundTaskCompletionReason::WorkerNeedsAttention as i32;
+        completion(&mut message).detail = Some(id.into());
+        let state = final_state(&drive_completion_end(&handle, message, false).await);
+        let run = &state.subagent_runs_by_parent_tool_call_id["task-call"];
+        assert_eq!(run.detail.as_deref(), Some("latest question"));
+        assert_eq!(run.completed_timestamp_ms, Some(400));
+        assert_eq!(run.status, pb::SubagentRunStatus::Backgrounded as i32);
+    }
+    let handle = registry.get_or_create("real-finish").await.unwrap();
+    let result = drive_completion_end(
+        &handle,
+        notice(
+            running_state(),
+            true,
+            350,
+            pb::BackgroundTaskStatus::Success,
+        ),
+        false,
+    )
+    .await;
+    assert_finished(&final_state(&result), pb::SubagentRunStatus::Success, 350);
     assert!(provider.requests().is_empty());
     registry.shutdown().await;
 }

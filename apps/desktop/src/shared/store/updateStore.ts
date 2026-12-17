@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { api } from "../api";
 import {
   checkForUpdate,
   hasNativeAppLifecycle,
@@ -55,6 +56,11 @@ export const updateStore = {
       pendingCheck = null;
       update({ checking: false });
     }
+  },
+
+  async checkAutomatically(): Promise<string | null> {
+    const version = await this.check();
+    return version && await api.claimUpdateNotice(version) ? version : null;
   },
 
   async install(): Promise<void> {

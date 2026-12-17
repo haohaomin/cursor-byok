@@ -1,5 +1,7 @@
 # Issue #119：同一版本不重复自动提醒
 
+> 本文记录 2026-11-06 的 localStorage 实现及当时验证。2026-12-11 已改为应用数据库持久化，当前行为与验收边界见[补充验证](2026-12-11-issue119-persistence.md)。
+
 日期：2026-11-06。基线：`3a6d50fbdba9e8a534b17e292d71f1bdd5d31ead`。
 
 [上游 #119](https://github.com/leookun/cursor-byok/issues/119) 仍为 OPEN，要求关闭更新提示后不再重复弹出，并保留手动更新入口。原截图是 0.0.31 的旧界面；现版已经改为 6 秒自动消失的消息和设置页更新按钮，不再使用截图中的布局。
@@ -43,7 +45,7 @@ apps/desktop/src/
 | 原生 debug / no-bundle 构建 | 通过；使用既有本机 SQLx 参数，见下方 |
 | `cargo fmt --all -- --check`、`git diff --check` | 通过 |
 
-构建命令：`CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target npm --prefix apps/desktop run tauri:build -- --debug --no-bundle -- --config 'profile.dev.package.sqlx-macros.strip="none"'`。覆盖参数只用于本机既有 Rust/SQLx LINKEDIT 问题，没有写入项目配置。
+构建命令：`CARGO_TARGET_DIR=$REPO/target npm --prefix apps/desktop run tauri:build -- --debug --no-bundle -- --config 'profile.dev.package.sqlx-macros.strip="none"'`。覆盖参数只用于本机既有 Rust/SQLx LINKEDIT 问题，没有写入项目配置。
 
 结构化结果见 [验收证据](2026-11-06-issue119-update-notification-evidence.json)。测试时钟由 Playwright 推进，6 小时不是实钟等待；没有真实更新下载、安装或签名验证。未验收正式安装应用重启，localStorage 的记忆范围是同一个前端 origin；更换服务端口或清空 WebView 数据后可能再次提示，不能宣称跨 origin 的全局永久忽略。
 

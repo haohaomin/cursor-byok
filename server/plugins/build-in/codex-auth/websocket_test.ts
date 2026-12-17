@@ -248,3 +248,425 @@ Deno.test("WebSocket structured error statuses reach account refresh and rate-li
     }
   }
 });
+
+const finalCall = {
+  type: "function_call",
+  id: "fc_1",
+  call_id: "call_1",
+  name: "TodoWrite",
+  arguments: JSON.stringify({ merge: true, todos: [{ id: "next", status: "completed" }] }),
+  status: "completed",
+};
+
+async function snapshotStream(
+  url: string,
+  frames: unknown[],
+  events: ModelEvent[],
+  commit: () => void,
+) {
+  await streamOpenAiResponses(
+    { url, model: "test", request },
+    {
+      emit: (event) => events.push(event),
+    },
+    responseContext({
+      status: url.startsWith("wss:") ? 101 : 200,
+      headers: {},
+      lines: (async function* () {
+        for (const frame of frames) yield "data: " + JSON.stringify(frame);
+      })(),
+      complete: () => {
+        commit();
+        return Promise.resolve();
+      },
+    }),
+  );
+}
+
+Deno.test("Responses snapshot delivers each tool once with text and native reasoning", async () => {
+  const reasoning = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque" };
+  const message = { type: "message", content: [{ type: "output_text", text: "Updating" }] };
+  const output = [reasoning, message, finalCall];
+  const final = { type: "response.completed", response: { id: "resp", output } };
+  const added = {
+    type: "response.output_item.added",
+    output_index: 2,
+    item: { ...finalCall, arguments: "", status: "in_progress" },
+  };
+  const item = { type: "response.output_item.done", output_index: 2, item: finalCall };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [final],
+        [
+          added,
+          {
+            type: "response.function_call_arguments.delta",
+            output_index: 2,
+            item_id: finalCall.id,
+            delta: finalCall.arguments,
+          },
+          item,
+          final,
+        ],
+        [added, {
+          type: "response.function_call_arguments.delta",
+          output_index: 2,
+          delta: '{"merge":',
+        }, final],
+        [{
+          type: "response.function_call_arguments.done",
+          output_index: 2,
+          arguments: finalCall.arguments,
+        }, final],
+        [
+          { type: "response.output_item.done", output_index: 0, item: reasoning },
+          { type: "response.output_text.delta", output_index: 1, delta: "Up" },
+          item,
+          final,
+        ],
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let commits = 0;
+      await snapshotStream(url, frames, events, () => commits++);
+      const starts = events.filter((event) => event.type === "tool-call-start");
+      assert(starts.length === 1 && starts[0].callId === "call_1" && starts[0].index === 2);
+      assert(
+        events.filter((e) => e.type === "tool-call-arguments-delta").map((e) => e.delta).join(
+          "",
+        ) === finalCall.arguments,
+      );
+      assert(events.filter((e) => e.type === "tool-call-end").length === 1);
+      assert(
+        events.filter((e) => e.type === "text-delta").map((e) => e.text).join("") === "Updating",
+      );
+      const replay = events.filter((e) => e.type === "replay-state");
+      assert(
+        replay.length === 1 &&
+          JSON.stringify(replay[0].value) === JSON.stringify({ items: [reasoning] }),
+      );
+      const done = events.at(-1);
+      assert(done?.type === "done" && done.reason === "tool-use");
+      assert(commits === (url.startsWith("wss:") ? 1 : 0));
+    }
+  }
+});
+
+Deno.test("Responses rejects conflicting function item IDs before acknowledgment", async () => {
+  const added = {
+    type: "response.output_item.added",
+    output_index: 0,
+    item: { ...finalCall, arguments: "", status: "in_progress" },
+  };
+  const delta = {
+    type: "response.function_call_arguments.delta",
+    output_index: 0,
+    item_id: "fc_other",
+    delta: finalCall.arguments,
+  };
+  const done = {
+    type: "response.function_call_arguments.done",
+    output_index: 0,
+    item_id: "fc_other",
+    arguments: finalCall.arguments,
+  };
+  const other = { ...finalCall, id: "fc_other" };
+  const final = { type: "response.completed", response: { output: [finalCall] } };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [added, delta, final],
+        [added, done, final],
+        [delta, final],
+        [done, final],
+        [added, { type: "response.output_item.done", output_index: 0, item: other }, final],
+        [added, { type: "response.completed", response: { output: [other] } }],
+      ]
+    ) {
+      let committed = false, rejected = false;
+      const events: ModelEvent[] = [];
+      try {
+        await snapshotStream(url, frames, events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("item_id");
+      }
+      assert(rejected && !committed && !events.some((e) => e.type === "done"));
+    }
+  }
+});
+
+Deno.test("Responses tool cannot move or change kind during stream", async () => {
+  const second = { ...finalCall, call_id: "call_second" };
+  const message = { type: "message", content: [{ type: "output_text", text: "only text" }] };
+  const done = (output_index: number, item: unknown) => ({
+    type: "response.output_item.done",
+    output_index,
+    item,
+  });
+  const complete = (...output: unknown[]) => ({ type: "response.completed", response: { output } });
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [complete(finalCall, second)],
+        [done(0, finalCall), done(1, second), complete()],
+        [done(0, finalCall), complete(message)],
+        [done(0, message), complete(finalCall)],
+        [
+          { type: "response.output_text.delta", output_index: 0, delta: "only" },
+          done(0, finalCall),
+          complete(),
+        ],
+        [
+          done(0, finalCall),
+          { type: "response.output_text.done", output_index: 0, text: "only" },
+          complete(),
+        ],
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        await snapshotStream(url, frames, events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("OpenAI Responses");
+      }
+      assert(rejected && !committed && !events.some((event) => event.type === "done"));
+    }
+  }
+});
+
+Deno.test("Responses argument completion is final even before call metadata", async () => {
+  const added = {
+    type: "response.output_item.added",
+    output_index: 0,
+    item: { ...finalCall, status: "in_progress" },
+  };
+  const done = {
+    type: "response.function_call_arguments.done",
+    output_index: 0,
+    item_id: finalCall.id,
+    arguments: finalCall.arguments,
+  };
+  const prefix = { ...done, arguments: done.arguments.slice(0, -1) };
+  const delta = {
+    type: "response.function_call_arguments.delta",
+    output_index: 0,
+    item_id: finalCall.id,
+    delta: done.arguments.slice(-1),
+  };
+  const final = { type: "response.completed", response: { output: [finalCall] } };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [added, { ...done, arguments: "" }, final],
+        [added, { ...done, arguments: undefined }, final],
+        [prefix, delta, final],
+        [prefix, final],
+        [added, done, delta, final],
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        await snapshotStream(url, frames, events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("arguments");
+      }
+      assert(rejected && !committed && !events.some((e) => e.type === "done"));
+    }
+    const events: ModelEvent[] = [];
+    await snapshotStream(url, [done, done, final], events, () => {});
+    assert(events.filter((e) => e.type === "tool-call-end").length === 1);
+    assert(events.filter((e) => e.type === "tool-call-arguments-delta").length === 1);
+  }
+});
+
+Deno.test("Responses requires actual tool arguments before a successful completion", async () => {
+  const added = {
+    type: "response.output_item.added",
+    output_index: 0,
+    item: { ...finalCall, status: "in_progress", arguments: "" },
+  };
+  const missing = { ...finalCall, arguments: undefined };
+  const done = { type: "response.completed", response: {} };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [added, done],
+        [added, { type: "response.completed", response: { output: [missing] } }],
+        [added, { type: "response.output_item.done", output_index: 0, item: missing }],
+        [
+          added,
+          { type: "response.function_call_arguments.done", output_index: 0, arguments: " " },
+          done,
+        ],
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        await snapshotStream(url, frames, events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("missing arguments");
+      }
+      assert(rejected && !committed && !events.some((e) => e.type === "done"));
+    }
+    const events: ModelEvent[] = [];
+    const delta = { type: "response.function_call_arguments.delta", output_index: 0, delta: "{}" };
+    await snapshotStream(url, [added, delta, done], events, () => {});
+    assert(
+      events.some((event) => event.type === "tool-call-arguments-delta" && event.delta === "{}"),
+    );
+  }
+});
+
+Deno.test("Responses rejects failed bodies inside a completed event", async () => {
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const body of [
+        { status: "failed" },
+        { status: "incomplete" },
+        { status: "cancelled" },
+        { status: "completed", error: { code: "server_error", message: "interrupted" } },
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let committed = false, rejected = false;
+      try {
+        const frame = { type: "response.completed", response: { ...body, output: [finalCall] } };
+        await snapshotStream(url, [frame], events, () => committed = true);
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("OpenAI Responses");
+      }
+      assert(rejected && !committed && !events.some((e) => e.type === "done"));
+    }
+  }
+});
+
+Deno.test("Responses added arguments reach the tool exactly once", async () => {
+  const added = (args: string) => ({
+    type: "response.output_item.added",
+    output_index: 0,
+    item: { ...finalCall, status: "in_progress", arguments: args },
+  });
+  const full = added(finalCall.arguments);
+  const done = { type: "response.completed", response: {} };
+  const delta = {
+    type: "response.function_call_arguments.delta",
+    output_index: 0,
+    item_id: finalCall.id,
+    delta: finalCall.arguments.slice(6),
+  };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const frames of [
+        [full, done],
+        [added(finalCall.arguments.slice(0, 6)), delta, done],
+        [full, { type: "response.completed", response: { output: [finalCall] } }],
+      ]
+    ) {
+      const events: ModelEvent[] = [];
+      let commits = 0;
+      await snapshotStream(url, frames, events, () => commits++);
+      const args = events.filter((e) => e.type === "tool-call-arguments-delta").map((e) => e.delta)
+        .join("");
+      assert(args === finalCall.arguments);
+      assert(events.filter((e) => e.type === "tool-call-end").length === 1);
+      assert(commits === (url.startsWith("wss:") ? 1 : 0));
+    }
+  }
+});
+
+Deno.test("WebSocket rejects inconsistent and malformed final tool snapshots before acknowledgment", async () => {
+  for (
+    const item of [
+      { ...finalCall, name: "Read" },
+      { ...finalCall, call_id: "other" },
+      { ...finalCall, arguments: "{}" },
+      { ...finalCall, status: "incomplete" },
+      { type: "function_call", name: "Read" },
+    ]
+  ) {
+    let committed = false, rejected = false;
+    const events: ModelEvent[] = [];
+    const frames: unknown[] = [];
+    if ("call_id" in item) {
+      frames.push({ type: "response.output_item.done", output_index: 0, item: finalCall });
+    }
+    frames.push({ type: "response.completed", response: { output: [item] } });
+    try {
+      await snapshotStream("wss://example.test", frames, events, () => committed = true);
+    } catch (error) {
+      rejected = error instanceof Error && error.message.includes("OpenAI Responses");
+    }
+    assert(rejected && !committed && !events.some((e) => e.type === "done"));
+  }
+});
+
+Deno.test("Responses incomplete items cannot turn a truncated stream into success", async () => {
+  for (
+    const item of [
+      { ...finalCall, status: "incomplete", arguments: "{" },
+      { type: "message", status: "incomplete", content: [{ type: "output_text", text: "part" }] },
+    ]
+  ) {
+    for (const terminal of ["response.incomplete", "response.completed", null]) {
+      const events: ModelEvent[] = [];
+      const frames: unknown[] = [{ type: "response.output_item.done", output_index: 0, item }];
+      if (terminal) frames.push({ type: terminal, response: {} });
+      let rejected = false;
+      try {
+        await snapshotStream("https://example.test", frames, events, () => {});
+      } catch (error) {
+        rejected = error instanceof Error && error.message.includes("OpenAI Responses");
+      }
+      const done = events.filter((e) => e.type === "done");
+      if (terminal === "response.incomplete") {
+        assert(!rejected && done.length === 1 && done[0].reason === "length");
+      } else {
+        assert(rejected && done.length === 0);
+      }
+      assert(!events.some((e) => e.type === "tool-call-start"));
+    }
+  }
+});
+
+Deno.test("Responses repairs each content part exactly once on HTTP and WebSocket", async () => {
+  const done = (content_index: number, text: string) => ({
+    type: "response.output_text.done",
+    output_index: 0,
+    content_index,
+    text,
+  });
+  const delta = (content_index: number, delta: string) => ({
+    type: "response.output_text.delta",
+    output_index: 0,
+    content_index,
+    delta,
+  });
+  const message = {
+    type: "message",
+    content: ["甲一", "乙二"].map((text) => ({ type: "output_text", text })),
+  };
+  const end = { type: "response.completed", response: { id: "resp" } };
+  const item = { type: "response.output_item.done", output_index: 0, item: message };
+  const snapshot = { ...end, response: { id: "resp", output: [message] } };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (
+      const [frames, expected] of [
+        [[done(0, "甲一"), delta(1, "乙"), done(1, "乙二"), done(1, "乙二"), end], "甲一乙二"],
+        [[delta(0, "甲"), delta(1, "乙"), item, done(0, "甲一"), snapshot], "甲乙一二"],
+        [[done(0, "ok"), done(1, "ok"), done(1, "ok"), end], "okok"],
+        [[{ type: "response.output_text.delta", delta: "甲一乙" }, item, snapshot], "甲一乙二"],
+      ] as [unknown[], string][]
+    ) {
+      const events: ModelEvent[] = [];
+      let commits = 0;
+      await snapshotStream(url, frames, events, () => commits++);
+      const actual = events.filter((e) => e.type === "text-delta").map((e) => e.text).join("");
+      assert(actual === expected, JSON.stringify({ expected, actual }));
+      assert(commits === (url.startsWith("wss:") ? 1 : 0));
+    }
+  }
+});

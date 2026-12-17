@@ -1,4 +1,4 @@
-import { requestError } from "cursor-byok:provider";
+import { ProviderStreamError, requestError } from "cursor-byok:provider";
 import type {
   ProviderInvokeInput,
   ProviderOutput,
@@ -18,7 +18,7 @@ import {
 
 const RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";
 
-/** 流内错误只有文本可用,按额度关键词分类。 */
+/** 仅在流内错误没有结构化分类时,按额度关键词分类。 */
 export function isQuotaError(error: string): boolean {
   const message = error.toLowerCase();
   return message.includes("insufficient_quota") ||
@@ -34,6 +34,8 @@ export function isQuotaError(error: string): boolean {
 
 /** HTTP 失败携带结构化状态码,429 时放宽响应体的匹配条件。 */
 function isQuotaHttpError(error: HttpError): boolean {
+  // Validation errors can echo arbitrary input, including quota keywords.
+  if (error.status === 400 || error.status === 422) return false;
   const body = error.body.toLowerCase();
   return body.includes("insufficient_quota") ||
     body.includes("usage_limit_reached") ||
@@ -126,8 +128,9 @@ async function invoke(
       return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
     }
     const message = error instanceof Error ? error.message : String(error);
-    if (isQuotaError(message)) {
-      return { status: "resource-error", message, patch: quotaExhaustedPatch(data, message) };
+    if (error instanceof ProviderStreamError ? error.quotaExhausted : isQuotaError(message)) {
+      const detail = error instanceof ProviderStreamError ? JSON.stringify(error.detail) : message;
+      return { status: "resource-error", message, patch: quotaExhaustedPatch(data, detail) };
     }
     return requestError(error);
   }

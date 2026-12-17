@@ -6,7 +6,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         tools::{
             edit::{self, EditWrite},
-            runtime::{ExecContext, McpRoute},
+            runtime::{ExecContext, TaskTarget},
         },
     },
     model::ToolCall,
@@ -77,12 +77,8 @@ pub fn request(id: u32, call: &ToolCall, context: &ExecContext) -> Result<pb::Ag
         "read" => Message::ReadArgs(pb::ReadArgs {
             path: string_aliased(&["path", "file_path", "filePath"])?,
             tool_call_id: call.call_id.clone(),
-            offset: int("offset"),
-            limit: call
-                .arguments
-                .get("limit")
-                .and_then(Value::as_u64)
-                .map(|v| v as u32),
+            offset: read_line_argument(call, "offset")?,
+            limit: read_line_argument(call, "limit")?.map(|limit| limit as u32),
             encoding_hint: optional_string("encoding_hint"),
         }),
         "delete" => Message::DeleteArgs(pb::DeleteArgs {
@@ -129,37 +125,46 @@ pub fn request(id: u32, call: &ToolCall, context: &ExecContext) -> Result<pb::Ag
                 .into(),
             tool_call_id: call.call_id.clone(),
         }),
-        "task" => Message::SubagentArgs(pb::SubagentArgs {
-            tool_call_id: call.call_id.clone(),
-            subagent_type: optional_string("subagent_type").unwrap_or_default(),
-            model_id: string("model")?,
-            prompt: string("prompt")?,
-            readonly: false,
-            resume_agent_id: optional_string("resume"),
-            run_in_background: call
-                .arguments
-                .get("run_in_background")
-                .and_then(Value::as_bool),
-            continuation_config: None,
-            parent_conversation_id: Some(context.conversation_id.clone()),
-            interrupt: call.arguments.get("interrupt").and_then(Value::as_bool),
-            mode: 0,
-            fork_agent_id: None,
-            root_parent_conversation_id: Some(context.root_conversation_id.clone()),
-            selected_context: task_attachments(call),
-            direct_meta_parent_child_subagent: None,
-            environment: match optional_string("environment").as_deref() {
-                Some("cloud") => pb::SubagentExecutionEnvironment::Cloud as i32,
-                Some("local") | None => pb::SubagentExecutionEnvironment::Local as i32,
-                Some(value) => {
-                    return Err(Error::Protocol(format!(
-                        "unknown Task environment: {value}"
-                    )))
-                }
-            },
-            cloud_base_branch: optional_string("cloud_base_branch"),
-            credentials: None,
-        }),
+        "task" => {
+            let (resume_agent_id, fork_agent_id) = match TaskTarget::from_call(call) {
+                TaskTarget::New => (None, None),
+                TaskTarget::Fork => (None, Some(context.conversation_id.clone())),
+                TaskTarget::Resume(id) => (Some(id.to_owned()), None),
+            };
+            let subagent_type = optional_string("subagent_type").unwrap_or_default();
+            Message::SubagentArgs(pb::SubagentArgs {
+                tool_call_id: call.call_id.clone(),
+                readonly: context.readonly_role(&subagent_type),
+                subagent_type,
+                model_id: string("model")?,
+                model_parameters: context.task_parameters(call),
+                prompt: string("prompt")?,
+                resume_agent_id,
+                run_in_background: call
+                    .arguments
+                    .get("run_in_background")
+                    .and_then(Value::as_bool),
+                continuation_config: None,
+                parent_conversation_id: Some(context.conversation_id.clone()),
+                interrupt: call.arguments.get("interrupt").and_then(Value::as_bool),
+                mode: 0,
+                fork_agent_id,
+                root_parent_conversation_id: Some(context.root_conversation_id.clone()),
+                selected_context: task_attachments(call),
+                direct_meta_parent_child_subagent: None,
+                environment: match optional_string("environment").as_deref() {
+                    Some("cloud") => pb::SubagentExecutionEnvironment::Cloud as i32,
+                    Some("local") | None => pb::SubagentExecutionEnvironment::Local as i32,
+                    Some(value) => {
+                        return Err(Error::Protocol(format!(
+                            "unknown Task environment: {value}"
+                        )))
+                    }
+                },
+                cloud_base_branch: optional_string("cloud_base_branch"),
+                credentials: None,
+            })
+        }
         "fetchmcpresource" => Message::ReadMcpResourceExecArgs(pb::ReadMcpResourceExecArgs {
             server: string("server")?,
             uri: string("uri")?,
@@ -217,10 +222,11 @@ pub(super) fn edit_write_request(
             path: edit::path(call)?,
             file_text: write.after.clone(),
             tool_call_id: call.call_id.clone(),
-            return_file_content_after_write: false,
+            return_file_content_after_write: true,
             file_bytes: Vec::new(),
             encoding_hint: None,
             plan_mode,
+            confine_to_workspace: false,
         }),
         Some(true),
     ))
@@ -291,54 +297,71 @@ pub fn mcp_request(
     })
 }
 
+pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb::McpArgs> {
+    let required = |field: &str| {
+        call.arguments
+            .get(field)
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| Error::Protocol(format!("CallMcpTool is missing {field}")))
+    };
+    let server = required("server")?;
+    let tool = required("toolName")?;
+    let route = context
+        .mcp_routes
+        .get(&(server.into(), tool.into()))
+        .ok_or_else(|| Error::Protocol(format!("MCP descriptor not found for {server}/{tool}")))?;
+    if route.name.trim().is_empty()
+        || route.provider_identifier.trim().is_empty()
+        || route.tool_name != tool
+    {
+        return Err(Error::Protocol(format!(
+            "MCP definition for {server}/{tool} is incomplete or mismatched"
+        )));
+    }
+    let arguments = call
+        .arguments
+        .get("arguments")
+        .map(|value| {
+            value.as_object().ok_or_else(|| {
+                Error::Protocol("CallMcpTool arguments must be a JSON object".into())
+            })
+        })
+        .transpose()?;
+    for field in &route.required_arguments {
+        if !arguments.is_some_and(|args| args.contains_key(field)) {
+            return Err(Error::Protocol(format!(
+                "CallMcpTool arguments for {server}/{tool} require {field}"
+            )));
+        }
+    }
+    Ok(pb::McpArgs {
+        name: route.name.clone(),
+        args: arguments.map(json_object_to_prost).unwrap_or_default(),
+        tool_call_id: call.call_id.clone(),
+        provider_identifier: route.provider_identifier.clone(),
+        tool_name: route.tool_name.clone(),
+        smart_mode_approval: smart_mode_approval(
+            call,
+            "requestSmartModeApproval",
+            "smartModeBlockReason",
+        )?,
+        server_identifier: server.into(),
+        ..Default::default()
+    })
+}
+
 pub(crate) fn mcp_meta_request(
     id: u32,
     call: &ToolCall,
-    server_identifier: &str,
-    route: &McpRoute,
-) -> Result<pb::AgentServerMessage> {
-    if route.name.is_empty() || route.provider_identifier.is_empty() || route.tool_name.is_empty() {
-        return Err(Error::Protocol(format!(
-            "MCP definition for {server_identifier} is incomplete"
-        )));
-    }
-    let requested_tool = call
-        .arguments
-        .get("toolName")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Error::Protocol("CallMcpTool is missing toolName".into()))?;
-    if requested_tool != route.tool_name {
-        return Err(Error::Protocol(format!(
-            "MCP definition mismatch: requested {requested_tool}, resolved {}",
-            route.tool_name
-        )));
-    }
-    let args = call
-        .arguments
-        .get("arguments")
-        .and_then(Value::as_object)
-        .map(json_object_to_prost)
-        .unwrap_or_default();
-    Ok(server_message(
+    args: pb::McpArgs,
+) -> pb::AgentServerMessage {
+    server_message(
         id,
         call,
-        pb::exec_server_message::Message::McpArgs(pb::McpArgs {
-            name: route.name.clone(),
-            args,
-            tool_call_id: call.call_id.clone(),
-            provider_identifier: route.provider_identifier.clone(),
-            tool_name: route.tool_name.clone(),
-            smart_mode_approval: smart_mode_approval(
-                call,
-                "requestSmartModeApproval",
-                "smartModeBlockReason",
-            )?,
-            smart_mode_approval_only: false,
-            skip_approval: false,
-            server_identifier: server_identifier.into(),
-        }),
+        pb::exec_server_message::Message::McpArgs(args),
         Some(true),
-    ))
+    )
 }
 
 pub fn mcp_state_request(id: u32, call: &ToolCall) -> pb::AgentServerMessage {
@@ -417,6 +440,22 @@ fn shell_command_metadata(command: &str) -> (Vec<String>, Option<pb::ShellComman
             ..Default::default()
         }),
     )
+}
+
+// ReadArgs and the visible ReadToolArgs must describe the same window.
+// The card uses signed 32-bit values for both fields.
+fn read_line_argument(call: &ToolCall, key: &str) -> Result<Option<i32>> {
+    call.arguments
+        .get(key)
+        .filter(|v| !v.is_null())
+        .map(|value| {
+            value
+                .as_i64()
+                .and_then(|n| i32::try_from(n).ok())
+                .filter(|&n| key != "limit" || n > 0)
+                .ok_or_else(|| Error::Protocol(format!("Read {key} must be an integer in range")))
+        })
+        .transpose()
 }
 
 fn shell_timeout(call: &ToolCall) -> Result<i32> {

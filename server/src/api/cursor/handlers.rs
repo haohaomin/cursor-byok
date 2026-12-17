@@ -1,6 +1,4 @@
 //! Implements Cursor HTTP endpoints outside the Agent Run stream.
-use std::time::Duration;
-
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
@@ -24,14 +22,15 @@ use crate::{
         },
         services::{
             account, analytics, commit_message, compatibility, conversation_title,
-            entitlement::FreeEntitlementCache, knowledge, model_catalog, server_config, tab,
+            entitlement::FreeEntitlementCache, knowledge, model_catalog, repository, server_config,
+            tab,
         },
-        transport::{TransportParent, TransportRegistry, TransportRoute},
+        transport::{
+            TransportHandle, TransportParent, TransportRegistry, TransportRoute, APPEND_WAIT,
+        },
     },
     Result,
 };
-
-const INITIAL_APPEND_WAIT: Duration = Duration::from_secs(30);
 
 #[cfg(test)]
 #[path = "title_tests.rs"]
@@ -178,12 +177,18 @@ pub(crate) fn router_with_proxy(
         )
         .route("/auth/full_stripe_profile", get(account::stripe_profile))
         .route("/auth/stripe_profile", get(account::stripe_profile))
+        .route(
+            "/aiserver.v1.RepositoryService/{method}",
+            post(repository::handle),
+        )
         .route_layer(DefaultBodyLimit::disable())
         // Requests enter layers from bottom to top: bound wire bytes, decompress,
         // then bound decoded bytes before any handler can parse or dispatch them.
         .route_layer(from_fn(request_body::buffer))
         .route_layer(RequestDecompressionLayer::new())
         .route_layer(from_fn(request_body::buffer))
+        // Bidirectional Connect uploads stay open while Cursor consumes responses.
+        .route("/agent.v1.AgentService/Run", post(super::run::handle))
         // Probes ignore request bodies and must answer even if an upload stalls.
         .route("/__byok-api__/healthz", get(health))
         .route(
@@ -224,6 +229,16 @@ async fn is_connected() -> Result<Response<Body>> {
     Ok(response)
 }
 
+async fn initial_route(registry: &TransportRegistry, request_id: &str) -> Result<TransportRoute> {
+    tokio::time::timeout(APPEND_WAIT, registry.wait_route(request_id))
+        .await
+        .map_err(|_| {
+            crate::Error::Protocol(
+                "timed out waiting for the initial BidiAppend model selection".into(),
+            )
+        })?
+}
+
 async fn run_sse_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
@@ -231,7 +246,12 @@ async fn run_sse_handler(
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
     let request: agent::BidiRequestId = connect::decode_unary(&body)?;
-    let route = registry.wait_route(&request.request_id).await;
+    if request.request_id.is_empty() {
+        return Err(crate::Error::Protocol(
+            "RunSSE request_id is required".into(),
+        ));
+    }
+    let route = initial_route(&registry, &request.request_id).await?;
     let trace = registry.trace(&request.request_id);
     trace.resume();
     trace.request(
@@ -240,25 +260,27 @@ async fn run_sse_handler(
         serde_json::json!({"request_id": request.request_id}),
     );
     match route {
-        crate::cursor::transport::TransportRoute::Local => {
-            run_sse::stream(&registry, &request.request_id).await
+        TransportRoute::Local(generation) => {
+            run_sse::stream(registry.local_at(&request.request_id, generation)?)
         }
-        crate::cursor::transport::TransportRoute::Upstream(generation) => {
+        TransportRoute::Upstream(generation) => {
+            let guard =
+                run_sse::UpstreamRunGuard::subscribe(registry, request.request_id, generation)?;
             let response = proxy::forward(
                 Extension(proxy),
                 Request::from_parts(parts, Body::from(body)),
             )
             .await?;
-            Ok(run_sse::upstream(
-                registry,
-                request.request_id,
-                generation,
-                response,
-                Some(trace),
-            )
-            .await)
+            Ok(run_sse::upstream(guard, response, Some(trace)))
         }
     }
+}
+
+pub(super) async fn is_local_model(registry: &TransportRegistry, model_id: &str) -> Result<bool> {
+    // Local IDs stay local even after a plugin or group was removed.
+    Ok(model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX)
+        || model_id.starts_with(crate::alias::ALIAS_ID_PREFIX)
+        || registry.store().model(model_id).await?.is_some())
 }
 
 async fn bidi_handler(
@@ -273,11 +295,11 @@ async fn bidi_handler(
     let conversation_id = decoded.conversation_id().map(str::to_owned);
     let trace_metadata = decoded.trace_metadata();
     let trace = registry.trace(&decoded.request_id);
-    let local = if let Some(model_id) = decoded.model_id() {
-        // 插件模型 ID 只在本地有意义,永远不转发到 Cursor 官方上游。
-        if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX)
-            || registry.store().model(model_id).await?.is_some()
-        {
+    // A follow-up belongs to the route it observed. It must never recreate
+    // a closed transport or attach to a later reuse of the request ID.
+    let mut continuation = None;
+    let local = if let Some(model_id) = first_model.as_deref() {
+        if is_local_model(&registry, model_id).await? {
             tracing::info!(
                 request_id = decoded.request_id,
                 model_id,
@@ -292,34 +314,29 @@ async fn bidi_handler(
             );
             false
         }
-    } else if registry.local(&decoded.request_id).await.is_some() {
-        true
-    } else if registry.upstream(&decoded.request_id).await {
-        false
-    } else if decoded.seqno > 0 {
-        // Concurrent uploads can deliver a heartbeat before the initial Run
-        // selects its model. Use that route instead of guessing a destination.
-        let route = tokio::time::timeout(
-            INITIAL_APPEND_WAIT,
-            registry.wait_route(&decoded.request_id),
-        )
-        .await
-        .map_err(|_| {
-            crate::Error::Protocol(
-                "timed out waiting for the initial BidiAppend model selection".into(),
-            )
-        })?;
-        matches!(route, TransportRoute::Local)
     } else {
-        trace.resume();
-        trace.request(
-            "bidi_request",
-            body.clone(),
-            trace_outcome(trace_metadata, false, "missing_transport", None),
-        );
-        return Err(crate::Error::Protocol(
-            "first BidiAppend message must select a model".into(),
-        ));
+        let route = match registry.route(&decoded.request_id) {
+            Some(route) => route,
+            None if decoded.seqno > 0 => initial_route(&registry, &decoded.request_id).await?,
+            None => {
+                trace.resume();
+                trace.request(
+                    "bidi_request",
+                    body,
+                    trace_outcome(trace_metadata, false, "missing_transport", None),
+                );
+                return Err(crate::Error::Protocol(
+                    "first BidiAppend message must select a model".into(),
+                ));
+            }
+        };
+        match route {
+            TransportRoute::Local(generation) => {
+                continuation = Some(registry.local_at(&decoded.request_id, generation)?);
+                true
+            }
+            TransportRoute::Upstream(_) => false,
+        }
     };
     if first_model.is_some() {
         trace.begin(
@@ -335,21 +352,44 @@ async fn bidi_handler(
         trace.resume();
     }
     if !local {
-        if first_model.is_some() {
-            registry.mark_upstream(&decoded.request_id).await;
-        }
+        let pending = if first_model.is_some() {
+            Some(run_sse::UpstreamRunGuard::upload(
+                &registry,
+                &decoded.request_id,
+            )?)
+        } else {
+            None
+        };
         trace.request(
             "bidi_request",
             body.clone(),
             trace_outcome(trace_metadata, true, "upstream", None),
         );
-        return proxy::forward(
+        let response = proxy::forward(
             Extension(proxy),
             Request::from_parts(parts, Body::from(body)),
         )
-        .await;
+        .await?;
+        if let Some(guard) = pending {
+            if response.status().is_success() {
+                guard.handoff_to_stream(APPEND_WAIT);
+            }
+        }
+        return Ok(response);
     }
-    let parent = match parent_headers(&parts.headers) {
+    // Only a valid initial append may publish a local route to waiting
+    // RunSSE subscribers. Existing bindings are checked at append admission.
+    let parent = match parent_headers(&parts.headers).and_then(|parent| {
+        if decoded.seqno < 0 {
+            return Err(crate::Error::Protocol(
+                "BidiAppend sequence must be non-negative".into(),
+            ));
+        }
+        if continuation.is_none() {
+            TransportHandle::validate_ids(decoded.conversation_id(), parent.as_ref())?;
+        }
+        Ok(parent)
+    }) {
         Ok(parent) => parent,
         Err(error) => {
             trace.request(
@@ -358,7 +398,7 @@ async fn bidi_handler(
                 trace_outcome(
                     trace_metadata,
                     false,
-                    "invalid_parent",
+                    "invalid_append",
                     Some(error.to_string()),
                 ),
             );
@@ -366,16 +406,24 @@ async fn bidi_handler(
         }
     };
     let images = if first_model.is_some() {
-        let enabled = registry.store().image_generation_settings().await?.enabled;
+        let settings = registry.store().image_generation_settings().await?;
         crate::cursor::services::image_generation::OfficialImages::from_request(
             proxy,
             &parts.headers,
-            enabled,
+            settings,
         )
     } else {
         None
     };
-    match bidi::append(&registry, decoded, parent, images).await {
+    let handle = match continuation {
+        Some(handle) => handle,
+        None => {
+            registry
+                .get_or_create_for_append(&decoded.request_id, true)
+                .await?
+        }
+    };
+    match bidi::append(&handle, decoded, parent, images).await {
         Ok(_) => trace.request(
             "bidi_request",
             body,
@@ -428,7 +476,7 @@ async fn buffered(request: Request<Body>) -> Result<(axum::http::request::Parts,
     Ok((parts, body))
 }
 
-fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
+pub(super) fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     let request_id = header_text(headers, "x-parent-request-id")?;
     let tool_call_id = header_text(headers, "x-parent-agent-tool-call-id")?;
     match (request_id, tool_call_id) {
@@ -440,7 +488,7 @@ fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     }
 }
 
-fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {
+pub(super) fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>> {
     headers
         .get(name)
         .map(|value| value.to_str())

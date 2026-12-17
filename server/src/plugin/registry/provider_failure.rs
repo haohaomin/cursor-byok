@@ -6,25 +6,29 @@ use crate::{
 use serde_json::Value;
 
 pub(super) fn request_error(value: &Value, message: &str) -> Error {
-    match value
+    let status = value
         .get("httpStatus")
         .and_then(Value::as_u64)
         .filter(|status| (400..=599).contains(status))
-    {
-        Some(status) => ProviderFailure::http(
-            status as u16,
-            message.into(),
-            value
-                .get("retryAfter")
-                .and_then(Value::as_str)
-                .and_then(|value| retry_after_seconds(value, std::time::SystemTime::now())),
-        )
-        .into(),
-        None if value.get("networkError").and_then(Value::as_bool) == Some(true) => {
-            ProviderFailure::transient(message).into()
+        .map(|status| status as u16);
+    if status.is_none() {
+        if value.get("refusal").and_then(Value::as_bool) == Some(true) {
+            return Error::ProviderRefusal(message.into());
         }
-        None => Error::Provider(message.into()),
+        if value.get("networkError").and_then(Value::as_bool) == Some(true) {
+            return ProviderFailure::transient(message).into();
+        }
     }
+    crate::provider::failure::stream_error(
+        status,
+        value.get("streamCode").and_then(Value::as_str),
+        value.get("streamType").and_then(Value::as_str),
+        message.into(),
+        value
+            .get("retryAfter")
+            .and_then(Value::as_str)
+            .and_then(|value| retry_after_seconds(value, std::time::SystemTime::now())),
+    )
 }
 
 pub(super) fn resource_error(value: &Value, message: &str) -> Error {

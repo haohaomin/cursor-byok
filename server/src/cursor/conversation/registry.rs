@@ -6,7 +6,10 @@ use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    cursor::{prompting::PromptCompiler, transport::TransportHandle},
+    cursor::{
+        prompting::PromptCompiler, protocol::proto::agent::v1 as pb,
+        services::blob_sync::BlobSynchronizer, transport::TransportHandle,
+    },
     model::{ConversationId, RunId},
     provider::Provider,
     run::{CommandResult, RunHandle},
@@ -44,6 +47,13 @@ struct RegistryInner {
     pub dependencies: ConversationDependencies,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Activation {
+    Replace,
+    Compact,
+    IfIdle,
+}
+
 #[derive(Clone)]
 struct ActiveRun {
     run_id: RunId,
@@ -52,6 +62,7 @@ struct ActiveRun {
     superseded: CancellationToken,
     pending: Arc<parking_lot::Mutex<PendingMessages>>,
     deliveries: TaskTracker,
+    compacting: bool,
 }
 
 impl ConversationRegistry {
@@ -122,32 +133,44 @@ impl ConversationRegistry {
         &self,
         handle: &TransportHandle,
         conversation_id: &str,
+        sync: &BlobSynchronizer,
+        supplied: Option<&pb::ConversationStateStructure>,
+        selected: Option<&pb::ConversationStateStructure>,
     ) -> crate::Result<()> {
-        use crate::cursor::protocol::proto::agent::v1 as pb;
         use prost::Message;
-        let current = self.inner.current.lock().await;
         let id = ConversationId::new(conversation_id);
-        // Hold activation until the synchronous emit completes. A status-only
-        // transport must never overwrite a live Run's streaming presentation.
-        if current.contains_key(&id) {
+        if self.inner.current.lock().await.contains_key(&id) {
             return Ok(());
         }
         let store = &self.inner.dependencies.store;
-        if let Some(conversation) = store.conversation(&id).await? {
-            if let Some(bytes) = store
-                .cursor_checkpoint(conversation.current_checkpoint_id)
-                .await?
-            {
-                handle.emit(&pb::AgentServerMessage {
-                    message: Some(
-                        pb::agent_server_message::Message::ConversationCheckpointUpdate(
-                            pb::ConversationStateStructure::decode(bytes.as_slice())?,
-                        ),
-                    ),
-                    ..Default::default()
-                })?;
-            }
+        let Some(conversation) = store.conversation(&id).await? else {
+            return Ok(());
+        };
+        let checkpoint = conversation.current_checkpoint_id;
+        let Some(bytes) = store.cursor_checkpoint(checkpoint).await? else {
+            return Ok(());
+        };
+        let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+        // An authorized goal reply must never switch to a different snapshot.
+        if selected.is_some_and(|expected| expected != &state) {
+            return Ok(());
         }
+        // A client may withhold acknowledgements. Never hold activation across IO to Cursor.
+        crate::cursor::checkpoint::publish_missing(store, sync, supplied, &state).await?;
+        let current = self.inner.current.lock().await;
+        if current.contains_key(&id)
+            || store
+                .conversation(&id)
+                .await?
+                .is_none_or(|head| head.current_checkpoint_id != checkpoint)
+            || store.cursor_checkpoint(checkpoint).await?.as_ref() != Some(&bytes)
+        {
+            return Ok(());
+        }
+        handle.emit(&pb::AgentServerMessage {
+            message: Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)),
+            ..Default::default()
+        })?;
         Ok(())
     }
 
@@ -166,10 +189,10 @@ impl ConversationRegistry {
         handle: RunHandle,
         finished: CancellationToken,
         superseded: CancellationToken,
-        replace_existing: bool,
+        activation: Activation,
     ) -> bool {
         let mut current = self.inner.current.lock().await;
-        if !replace_existing && current.contains_key(&conversation_id) {
+        if activation == Activation::IfIdle && current.contains_key(&conversation_id) {
             return false;
         }
         let previous = current.insert(
@@ -181,6 +204,7 @@ impl ConversationRegistry {
                 superseded,
                 pending: Arc::default(),
                 deliveries: TaskTracker::new(),
+                compacting: activation == Activation::Compact,
             },
         );
         drop(current);
@@ -263,6 +287,16 @@ impl ConversationRegistry {
                     .is_some_and(|target| target != &active.run_id) =>
             {
                 Err(CommandResult::StaleTarget)
+            }
+            Some(active)
+                if active.compacting
+                    && compiled.delivery == MessageDelivery::BackgroundCompletion =>
+            {
+                // A summary can persist input but never performs its requested
+                // follow-up. Retain it for the next Run instead of acknowledging
+                // it as consumed by this one.
+                tracing::debug!(name: "run.background.deferred", "completion waiting for summary");
+                Err(CommandResult::RunClosing)
             }
             Some(active) => active.handle.queue_messages(
                 compiled.event_id.clone(),
@@ -388,6 +422,7 @@ impl ConversationRegistry {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn has_pending(&self, conversation_id: &ConversationId) -> bool {
         self.inner
             .pending
@@ -397,6 +432,79 @@ impl ConversationRegistry {
             .is_some_and(|pending| !pending.is_empty())
     }
 
+    /// Transfer inherited input to its new owner without discarding the retry copy.
+    /// Engine startup can fail before committing any initial messages.
+    pub(crate) async fn inherit_pending(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+    ) -> Vec<CompiledMessages> {
+        let current = self.inner.current.lock().await;
+        let Some(active) = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        else {
+            return Vec::new();
+        };
+        let mut pending = self.inner.pending.lock().await;
+        let Some(mut inherited) = pending.remove(conversation_id) else {
+            return Vec::new();
+        };
+        let (deferred, batches): (Vec<_>, Vec<_>) = inherited.drain().partition(|batch| {
+            active.compacting && batch.delivery == MessageDelivery::BackgroundCompletion
+        });
+        // A second summary can replace the one that deferred these completions.
+        // Keep them at conversation scope until a normal Run can follow up;
+        // committing them as summary input would consume their durable identity.
+        for batch in deferred {
+            pending
+                .entry(conversation_id.clone())
+                .or_default()
+                .push(batch);
+        }
+        let mut owned = active.pending.lock();
+        // Inherited input precedes messages accepted during this preparation.
+        for batch in batches.iter().cloned().chain(owned.drain()) {
+            inherited.push(batch);
+        }
+        *owned = inherited;
+        batches
+    }
+
+    // The active owner retains the batch until the commit barrier is acknowledged.
+    pub(super) async fn background_user(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        event_id: &str,
+    ) -> Option<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        let current = self.inner.current.lock().await;
+        let active = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)?;
+        let user = active.pending.lock().background_user(event_id);
+        user
+    }
+
+    pub(crate) async fn confirm_initial_messages(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        event_ids: &[String],
+    ) {
+        let current = self.inner.current.lock().await;
+        if let Some(active) = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        {
+            let mut pending = active.pending.lock();
+            for event_id in event_ids {
+                pending.remove(event_id);
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) async fn take_pending(
         &self,
         conversation_id: &ConversationId,

@@ -22,8 +22,11 @@ use crate::{
 
 use super::protocol::Protocol;
 
+mod responses;
+
 #[derive(Default)]
 struct ToolOutput {
+    position: usize,
     id: String,
     name: String,
     arguments: String,
@@ -31,6 +34,9 @@ struct ToolOutput {
 
 #[derive(Default)]
 struct Output {
+    items: Vec<responses::Item>,
+    text_index: usize,
+    text_open: bool,
     text: String,
     thinking: String,
     tools: BTreeMap<usize, ToolOutput>,
@@ -39,18 +45,33 @@ struct Output {
 }
 
 impl Output {
-    fn update(&mut self, event: &ModelEvent) {
+    fn update(&mut self, protocol: Protocol, event: &ModelEvent) {
         match event {
-            ModelEvent::TextDelta(delta) => self.text.push_str(delta),
+            ModelEvent::TextStart if matches!(protocol, Protocol::Responses) => self.begin_text(),
+            ModelEvent::TextEnd => self.text_open = false,
+            ModelEvent::TextDelta(delta) => {
+                if matches!(protocol, Protocol::Responses) {
+                    self.begin_text();
+                    if let responses::Item::Text(range) = &mut self.items[self.text_index] {
+                        range.end += delta.len();
+                    }
+                }
+                self.text.push_str(delta);
+            }
             ModelEvent::ThinkingDelta(delta) => self.thinking.push_str(delta),
             ModelEvent::ToolCallStart {
                 index,
                 call_id,
                 name,
             } => {
+                let position = self.items.len();
+                if matches!(protocol, Protocol::Responses) {
+                    self.items.push(responses::Item::Tool(*index));
+                }
                 self.tools.insert(
                     *index,
                     ToolOutput {
+                        position,
                         id: call_id.clone(),
                         name: name.clone(),
                         arguments: String::new(),
@@ -81,18 +102,7 @@ impl Output {
                     "tool_calls":self.tools.values().map(|tool| json!({"id":tool.id,"type":"function",
                         "function":{"name":tool.name,"arguments":tool.arguments}})).collect::<Vec<_>>()},"finish_reason":finish}],
                 "usage":usage}),
-            Protocol::Responses => {
-                let mut items = Vec::new();
-                if !self.text.is_empty() {
-                    items.push(json!({"id":format!("msg_{id}"),"type":"message","status":"completed",
-                    "role":"assistant","content":[{"type":"output_text","text":self.text,"annotations":[]}]}));
-                }
-                items.extend(self.tools.values().map(|tool| json!({"type":"function_call","id":format!("fc_{}",tool.id),
-                    "call_id":tool.id,"name":tool.name,"arguments":tool.arguments,"status":"completed"})));
-                json!({"id":id,"object":"response","created_at":0,"status":"completed","model":model,
-                    "output":items,"output_text":self.text,
-                    "usage":usage})
-            }
+            Protocol::Responses => self.response_json(id, model, usage),
             Protocol::Messages => {
                 let mut content = Vec::new();
                 if !self.text.is_empty() {
@@ -169,7 +179,7 @@ pub(super) async fn complete(
 ) -> Result<Json<Value>> {
     let mut output = Output::default();
     while let Some(event) = stream.next().await {
-        output.update(&event?);
+        output.update(protocol, &event?);
     }
     if output.finish.is_none() {
         return Err(Error::Provider(
@@ -210,6 +220,10 @@ pub(super) fn streamed(
         while let Some(result) = provider.next().await {
             match result {
                 Ok(event) => {
+                    output.update(protocol, &event);
+                    if matches!(event, ModelEvent::TextStart | ModelEvent::TextDelta(_)) {
+                        text_closed = false;
+                    }
                     if matches!(event, ModelEvent::TextDelta(_)) && !text_started && !matches!(protocol, Protocol::Chat) {
                         for (name, value) in stream_events(protocol, &ModelEvent::TextStart, &id, &model, &output, &mut text_started) {
                             yield Ok(Event::default().event(name).data(value.to_string()));
@@ -227,7 +241,6 @@ pub(super) fn streamed(
                             }
                         }
                     }
-                    output.update(&event);
                     for (name, value) in stream_events(protocol, &event, &id, &model, &output, &mut text_started) {
                         yield Ok(Event::default().event(name).data(value.to_string()));
                     }
@@ -312,71 +325,7 @@ fn stream_events(
             }
             _ => Vec::new(),
         },
-        Protocol::Responses => match event {
-            ModelEvent::TextStart if !*text_started => {
-                *text_started = true;
-                vec![
-                    (
-                        "response.output_item.added",
-                        json!({"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":format!("msg_{id}"),"status":"in_progress","role":"assistant","content":[]}}),
-                    ),
-                    (
-                        "response.content_part.added",
-                        json!({"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[]}}),
-                    ),
-                ]
-            }
-            ModelEvent::TextDelta(delta) => vec![(
-                "response.output_text.delta",
-                json!({"type":"response.output_text.delta","delta":delta,"output_index":0,"content_index":0}),
-            )],
-            ModelEvent::TextEnd if *text_started => vec![
-                (
-                    "response.output_text.done",
-                    json!({"type":"response.output_text.done","text":output.text,"output_index":0,"content_index":0}),
-                ),
-                (
-                    "response.content_part.done",
-                    json!({"type":"response.content_part.done","output_index":0,"content_index":0,"part":{"type":"output_text","text":output.text,"annotations":[]}}),
-                ),
-                (
-                    "response.output_item.done",
-                    json!({"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":format!("msg_{id}"),"status":"completed","role":"assistant","content":[{"type":"output_text","text":output.text,"annotations":[]}]}}),
-                ),
-            ],
-            ModelEvent::ToolCallStart {
-                index,
-                call_id,
-                name,
-            } => vec![(
-                "response.output_item.added",
-                json!({"type":"response.output_item.added","output_index":index + usize::from(*text_started),"item":{"type":"function_call","id":format!("fc_{call_id}"),"call_id":call_id,"name":name,"arguments":"","status":"in_progress"}}),
-            )],
-            ModelEvent::ToolCallArgumentsDelta { index, delta } => vec![(
-                "response.function_call_arguments.delta",
-                json!({"type":"response.function_call_arguments.delta","output_index":index + usize::from(*text_started),"delta":delta}),
-            )],
-            ModelEvent::ToolCallEnd { index } => {
-                let tool = output.tools.get(index);
-                let arguments = tool.map(|tool| tool.arguments.as_str()).unwrap_or_default();
-                let call_id = tool.map(|tool| tool.id.as_str()).unwrap_or_default();
-                vec![
-                    (
-                        "response.function_call_arguments.done",
-                        json!({"type":"response.function_call_arguments.done","output_index":index + usize::from(*text_started),"arguments":arguments}),
-                    ),
-                    (
-                        "response.output_item.done",
-                        json!({"type":"response.output_item.done","output_index":index + usize::from(*text_started),"item":{"type":"function_call","id":format!("fc_{call_id}"),"call_id":call_id,"name":tool.map(|tool| tool.name.as_str()).unwrap_or("tool"),"arguments":arguments,"status":"completed"}}),
-                    ),
-                ]
-            }
-            ModelEvent::Done(_) => vec![(
-                "response.completed",
-                json!({"type":"response.completed","response":output.json(protocol,id,model)}),
-            )],
-            _ => Vec::new(),
-        },
+        Protocol::Responses => output.response_events(event, id, model, text_started),
         Protocol::Messages => match event {
             ModelEvent::TextStart => {
                 if *text_started {

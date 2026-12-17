@@ -25,26 +25,24 @@ use super::{
 pub struct RunEngine {
     store: Store,
     provider: Arc<dyn Provider>,
-    compaction_prompt_path: Option<PathBuf>,
+    compaction_prompts_dir: Option<PathBuf>,
     compaction_prompt_override: Option<String>,
 }
 
-/// Provider-visible tail appended when the committed history ends with the
-/// assistant, which happens when Cursor resumes a turn that had already
-/// finished (for example after a cancelled follow-up).
-const CONTINUE_MESSAGE_ID: &str = "runtime:continue";
+// Persist ordinary continuation prompts so later responses cannot displace
+// a message that a previous provider request already included.
 const CONTINUE_INSTRUCTION: &str = "Continue from where you left off.";
 
 impl RunEngine {
     pub fn new(
         store: Store,
         provider: Arc<dyn Provider>,
-        compaction_prompt_path: Option<PathBuf>,
+        compaction_prompts_dir: Option<PathBuf>,
     ) -> Self {
         Self {
             store,
             provider,
-            compaction_prompt_path,
+            compaction_prompts_dir,
             compaction_prompt_override: None,
         }
     }
@@ -60,7 +58,7 @@ impl RunEngine {
     )]
     pub async fn run(
         &self,
-        prepared: PreparedRun,
+        mut prepared: PreparedRun,
         mut client: RunPort,
         cancellation: CancellationToken,
     ) -> RunOutcome {
@@ -74,13 +72,22 @@ impl RunEngine {
                 return outcome;
             }
         };
+        prepared.base_checkpoint_id = claimed.head_checkpoint_id;
+        if let RunAction::Resume {
+            pending_tool_round: pending,
+        } = &mut prepared.action
+        {
+            if let Some(round) = pending {
+                for id in &claimed.recovered_task_ids {
+                    round.remove_committed(id);
+                }
+                if round.calls.is_empty() {
+                    *pending = None;
+                }
+            }
+        }
         let outcome = self
-            .run_claimed(
-                &prepared,
-                claimed.head_checkpoint_id,
-                &mut client,
-                &cancellation,
-            )
+            .run_claimed(&prepared, claimed, &mut client, &cancellation)
             .await;
         let usage = outcome.1;
         // A replacement transport may close the receiver while a cancelled run
@@ -120,15 +127,17 @@ impl RunEngine {
     async fn run_claimed(
         &self,
         prepared: &PreparedRun,
-        mut checkpoint: crate::model::CheckpointId,
+        claimed: crate::store::ClaimedRun,
         client: &mut RunPort,
         cancellation: &CancellationToken,
     ) -> (RunOutcome, Option<Usage>) {
+        let mut checkpoint = claimed.head_checkpoint_id;
         let mut usage = None;
-        let reserve = match self.store.compaction_settings().await {
-            Ok(settings) => settings.auto_compaction_reserve_tokens,
+        let compaction_settings = match self.store.compaction_settings().await {
+            Ok(settings) => settings,
             Err(error) => return (RunOutcome::Failed(error.into()), usage),
         };
+        let reserve = compaction_settings.auto_compaction_reserve_tokens;
         let mut context_usage_anchor = match self
             .store
             .context_usage(prepared.conversation_id.as_str())
@@ -141,7 +150,7 @@ impl RunEngine {
             checkpoint_id = checkpoint.0,
             "Run claimed conversation ownership"
         );
-        if !prepared.initial_messages.is_empty() {
+        if !prepared.initial_messages.is_empty() && claimed.staged_resume_base.is_none() {
             match super::messages::append(
                 &self.store,
                 prepared,
@@ -153,7 +162,35 @@ impl RunEngine {
                 Ok((next, _)) => checkpoint = next,
                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
             };
-            // A queued retry may already be durable but still need presentation acknowledgement.
+        }
+        // A replacement must publish its remaining calls with the new context.
+        // An intervening settled checkpoint would lose them on disconnect.
+        if let RunAction::Resume {
+            pending_tool_round: Some(round),
+        } = &prepared.action
+        {
+            checkpoint = match super::tool_round::execute(
+                &self.store,
+                prepared,
+                client,
+                cancellation,
+                checkpoint,
+                super::tool_round::ToolRound {
+                    id: ToolRoundId::resume(&prepared.run_id),
+                    assistant: round.assistant.clone(),
+                    calls: round.calls.clone(),
+                    recovered_started_at_ms: Some(round.started_at_ms),
+                    staged_base: claimed.staged_resume_base,
+                },
+                Vec::new(),
+            )
+            .await
+            {
+                Ok(checkpoint) => checkpoint,
+                Err(outcome) => return (outcome, usage),
+            };
+        } else if !prepared.initial_messages.is_empty() || !claimed.recovered_task_ids.is_empty() {
+            // Publish the claimed head even when the transfer settled every call.
             let (barrier, ready) = CommitBarrier::before_continue();
             if emit(
                 client,
@@ -172,31 +209,6 @@ impl RunEngine {
             if let Err(outcome) = wait_for_state_ready(ready, cancellation).await {
                 return (outcome, usage);
             }
-        }
-
-        if let RunAction::Resume {
-            pending_tool_round: Some(round),
-        } = &prepared.action
-        {
-            checkpoint = match super::tool_round::execute(
-                &self.store,
-                prepared,
-                client,
-                cancellation,
-                checkpoint,
-                super::tool_round::ToolRound {
-                    id: ToolRoundId::new(format!("{}:round:resume", prepared.run_id)),
-                    assistant: round.assistant.clone(),
-                    calls: round.calls.clone(),
-                    recovered_started_at_ms: Some(round.started_at_ms),
-                },
-                Vec::new(),
-            )
-            .await
-            {
-                Ok(checkpoint) => checkpoint,
-                Err(outcome) => return (outcome, usage),
-            };
         }
 
         let model_run = Arc::new(crate::model::ModelRunState::default());
@@ -218,7 +230,7 @@ impl RunEngine {
         let compaction_run = compaction::CompactionRun {
             prepared,
             model_run: &model_run,
-            reserve,
+            settings: compaction_settings,
         };
 
         // A provider refusal for an over-limit prompt triggers one compaction
@@ -229,11 +241,37 @@ impl RunEngine {
             if cancellation.is_cancelled() {
                 return (RunOutcome::Cancelled, usage);
             }
-            let messages = match self.store.load_checkpoint_messages(checkpoint).await {
+            let mut messages = match self.store.load_checkpoint_messages(checkpoint).await {
                 Ok(messages) => messages,
                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
             };
-            let history = match crate::model::project_messages(&messages) {
+            if prepared.action != RunAction::Compact
+                && messages
+                    .last()
+                    .is_some_and(|message| message.role == Role::Assistant)
+            {
+                let continuation = CanonicalMessage::text(
+                    format!("{}:continue:{}", prepared.run_id, checkpoint.0),
+                    Role::User,
+                    Origin::Prompt,
+                    CONTINUE_INSTRUCTION,
+                );
+                checkpoint = match self
+                    .store
+                    .append_checkpoint(
+                        &prepared.conversation_id,
+                        &prepared.run_id,
+                        checkpoint,
+                        std::slice::from_ref(&continuation),
+                    )
+                    .await
+                {
+                    Ok(next) => next,
+                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
+                };
+                messages.push(continuation);
+            }
+            let history = match project_history(prepared, &messages) {
                 Ok(history) => history,
                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
             };
@@ -301,7 +339,7 @@ impl RunEngine {
                     super::compaction::INSTRUCTIONS,
                 )
             } else {
-                super::history::user_terminated(history, CONTINUE_MESSAGE_ID, CONTINUE_INSTRUCTION)
+                history
             };
             let mut request = crate::model::ModelRequest {
                 prompt: prepared.prompt.clone(),
@@ -346,7 +384,7 @@ impl RunEngine {
                                     continue;
                                 }
                                 Some(RunCommand::BreakMessages(messages)) => messages,
-                                Some(RunCommand::Cancel) => {
+                                Some(RunCommand::Cancel(_)) => {
                                     cycle_cancellation.cancel();
                                     let text = match cycle.await {
                                         Ok(cycle) => cycle.text,
@@ -381,7 +419,7 @@ impl RunEngine {
                             };
                             cycle_cancellation.cancel();
                             let interrupted = cycle.await;
-                            match interrupted {
+                            let text = match interrupted {
                                 Ok(cycle) => {
                                     if let Some(cycle_usage) = cycle.usage {
                                         if let Err(error) = update_context_usage_anchor(
@@ -392,6 +430,7 @@ impl RunEngine {
                                         }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
+                                    cycle.text
                                 }
                                 Err(failure) => {
                                     if let Some(cycle_usage) = failure.usage {
@@ -403,8 +442,16 @@ impl RunEngine {
                                         }
                                         accumulate_usage(&mut usage, cycle_usage);
                                     }
+                                    failure.partial_text
                                 }
-                            }
+                            };
+                            checkpoint = match super::interruption::preserve_text(
+                                &self.store, prepared, client, checkpoint,
+                                &format!("{provider_call_index}:{retries}"), &text,
+                            ).await {
+                                Ok(checkpoint) => checkpoint,
+                                Err(outcome) => return (outcome, usage),
+                            };
                             if emit(client, RunEvent::CycleInterrupted).await.is_err() {
                                 return (client_failure(), usage);
                             }
@@ -478,7 +525,7 @@ impl RunEngine {
                                     Ok(messages) => messages,
                                     Err(error) => return (RunOutcome::Failed(error.into()), usage),
                                 };
-                            let mut history = match crate::model::project_messages(&messages) {
+                            let mut history = match project_history(prepared, &messages) {
                                 Ok(history) => history,
                                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
                             };
@@ -495,11 +542,7 @@ impl RunEngine {
                                 return (RunOutcome::Failed(error.into()), usage);
                             }
                             anchored_messages = history.len();
-                            request.history = super::history::user_terminated(
-                                history,
-                                CONTINUE_MESSAGE_ID,
-                                CONTINUE_INSTRUCTION,
-                            );
+                            request.history = history;
                         }
                         if cancellation.is_cancelled() {
                             let _ = emit(client, RunEvent::CycleInterrupted).await;
@@ -515,8 +558,7 @@ impl RunEngine {
                         // same prompt and gets the same refusal.
                         if !overflow_compacted
                             && prepared.action != RunAction::Compact
-                            && matches!(&cycle_failure.failure, RunFailure::Provider(message)
-                                if super::compaction::is_context_overflow(message))
+                            && super::compaction::context_rejected(&cycle_failure.failure)
                         {
                             tracing::warn!(
                                 provider_call_index,
@@ -602,7 +644,7 @@ impl RunEngine {
                                             continue;
                                         }
                                         Some(RunCommand::BreakMessages(messages)) => messages,
-                                        Some(RunCommand::Cancel) => {
+                                        Some(RunCommand::Cancel(_)) => {
                                             let _ = emit(client, RunEvent::CycleInterrupted).await;
                                             return (RunOutcome::Cancelled, usage);
                                         }
@@ -692,21 +734,8 @@ impl RunEngine {
                         usage,
                     );
                 }
-                let event_id = format!("summary:{}", prepared.run_id);
-                let summary_message = CanonicalMessage {
-                    message_id: format!("runtime:{event_id}"),
-                    role: Role::User,
-                    origin: Origin::Runtime,
-                    content: MessageContent::Parts {
-                        parts: vec![crate::model::ContentPart::Text {
-                            text: format!(
-                                "<conversation_summary>\n{summary}\n</conversation_summary>"
-                            ),
-                        }],
-                    },
-                    runtime_event_id: Some(event_id),
-                };
-                let replacement = messages
+                let summary_message = CanonicalMessage::summary(prepared.run_id.as_str(), &summary);
+                let mut replacement = messages
                     .iter()
                     .rev()
                     .find(|message| message.message_id.starts_with("request-context:"))
@@ -714,6 +743,12 @@ impl RunEngine {
                     .into_iter()
                     .chain(std::iter::once(summary_message))
                     .collect::<Vec<_>>();
+                if let Err(outcome) = compaction_run
+                    .retain_context(client, cancellation, &mut replacement)
+                    .await
+                {
+                    return (outcome, usage);
+                }
                 checkpoint = match self
                     .store
                     .replace_checkpoint(
@@ -892,6 +927,7 @@ impl RunEngine {
                     },
                     calls: cycle.calls,
                     recovered_started_at_ms: None,
+                    staged_base: None,
                 },
                 pending_insertions,
             )
@@ -902,6 +938,19 @@ impl RunEngine {
             };
         }
     }
+}
+
+// Apply the resolved model's input policy before counting tokens, hashing
+// the provider history, or fetching any tool image bytes from the blob store.
+fn project_history(
+    prepared: &PreparedRun,
+    messages: &[CanonicalMessage],
+) -> crate::Result<Vec<crate::model::ProjectedMessage>> {
+    let mut history = crate::model::project_messages(messages)?;
+    if prepared.model.strip_images {
+        crate::model::strip_images(&mut history);
+    }
+    Ok(history)
 }
 
 async fn hydrate_tool_images(
@@ -1015,6 +1064,7 @@ pub(super) fn client_failure() -> RunOutcome {
 
 fn failure_message(failure: &RunFailure) -> String {
     match failure {
+        RunFailure::Upstream(error) => error.message.clone(),
         RunFailure::Protocol(message)
         | RunFailure::Provider(message)
         | RunFailure::ProviderAccount(message)

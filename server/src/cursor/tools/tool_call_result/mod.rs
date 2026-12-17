@@ -1,4 +1,5 @@
 //! Converts completed Tool work into canonical Tool results.
+mod cancelled;
 mod exec;
 mod gate;
 mod interaction;
@@ -21,22 +22,37 @@ use crate::{
 
 use super::runtime::now_ms;
 
+pub(crate) use cancelled::cancelled;
 pub(crate) use exec::{edit_failure, from_exec};
 pub(crate) use interaction::{complete_web_fetch, complete_web_search, from_interaction};
-pub(crate) use local::{local, project_todo_completion, subagents_disabled, todo_items};
+pub(crate) use local::{task_failure, todo_items, todo_write, update_current_step};
 pub(crate) use mcp::failure as mcp_failure;
 pub(crate) use search::complete as semble;
 
 #[derive(Clone, Debug)]
 pub struct ToolCompletion {
     pub(crate) exec_id: Option<u32>,
+    pub(crate) mcp_refresh: Option<Box<mcp_state::Refresh>>,
     result: ToolResult,
     tool_call: pb::ToolCall,
     image: Option<ToolImage>,
+    pub(crate) file_change: Option<FileChange>,
+}
+
+/// Complete client file snapshots; never projected into model-visible results.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct FileChange {
+    pub path: String,
+    pub before: Option<String>,
+    /// False when Delete succeeded without returning the original file text.
+    pub before_is_known: bool,
+    pub after: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToolImage {
+    /// Original bytes for the opt-in gallery only. Never projected into the model request.
+    pub(crate) original: Option<(String, Vec<u8>)>,
     pub(crate) data: Vec<u8>,
     pub(crate) mime_type: String,
     pub(crate) path: String,
@@ -114,6 +130,9 @@ impl ToolCompletion {
                 "Read image completion has no success state".into(),
             ));
         };
+        // Only a complete image reaches this path. The inline preview limit
+        // no longer applies once the entire file is available by ID.
+        success.exceeded_limit = false;
         success.output = Some(pb::read_tool_success::Output::DataBlobId(
             blob_id.as_bytes().to_vec(),
         ));
@@ -132,6 +151,7 @@ impl ToolCompletion {
         gate::tool_completion(&call.name, &mut tool, &mut result.content);
         Self {
             exec_id: None,
+            mcp_refresh: None,
             result,
             tool_call: pb::ToolCall {
                 tool_call_id: Some(call.call_id.clone()),
@@ -141,6 +161,7 @@ impl ToolCompletion {
                 hook_additional_contexts: Vec::new(),
             },
             image: None,
+            file_change: None,
         }
     }
 

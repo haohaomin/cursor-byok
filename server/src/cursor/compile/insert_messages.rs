@@ -1,6 +1,6 @@
 //! Compiles non-interrupting runtime information into append-only Messages.
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, Error, Result};
 
@@ -30,6 +30,33 @@ pub(super) struct Projection {
     pub turn_user: pb::UserMessage,
 }
 
+fn background_agent_id(
+    completion: &pb::BackgroundTaskCompletion,
+    kind: pb::BackgroundTaskKind,
+) -> Option<&str> {
+    completion
+        .subagent_id
+        .as_deref()
+        .filter(|id| kind == pb::BackgroundTaskKind::Subagent && !id.is_empty())
+}
+
+// This identity is shared by status-only and visible notifications. A child
+// can reuse a parent tool call for distinct tasks, or omit it entirely.
+pub(crate) fn background_task_id(
+    completion: &pb::BackgroundTaskCompletion,
+    kind: pb::BackgroundTaskKind,
+) -> Result<String> {
+    Ok(serde_json::to_string(&(
+        kind.as_str_name(),
+        &completion.task_id,
+        background_agent_id(completion, kind),
+        completion
+            .tool_call_id
+            .as_deref()
+            .filter(|id| !id.is_empty()),
+    ))?)
+}
+
 pub(super) fn project(
     action: &pb::BackgroundTaskCompletionAction,
     mode: i32,
@@ -40,7 +67,7 @@ pub(super) fn project(
         ));
     }
 
-    let mut identities = HashSet::new();
+    let mut identities = HashMap::new();
     let mut completions = Vec::new();
     for (index, completion) in action.completions.iter().enumerate() {
         if completion.record_only {
@@ -77,52 +104,47 @@ pub(super) fn project(
                 "background task completion requires task_id and title".into(),
             ));
         }
-        let agent_id = match kind {
-            pb::BackgroundTaskKind::Shell => None,
-            pb::BackgroundTaskKind::Subagent
-                if reason == pb::BackgroundTaskCompletionReason::TaskFinished =>
-            {
-                Some(
-                    completion
-                        .subagent_id
-                        .as_deref()
-                        .filter(|id| !id.is_empty())
-                        .ok_or_else(|| {
-                            Error::Protocol(
-                                "background subagent completion has no subagent_id".into(),
-                            )
-                        })?,
-                )
-            }
-            pb::BackgroundTaskKind::Subagent => completion
-                .subagent_id
-                .as_deref()
-                .filter(|id| !id.is_empty()),
-            pb::BackgroundTaskKind::Unspecified => unreachable!(),
-        };
+        let agent_id = background_agent_id(completion, kind);
+        if kind == pb::BackgroundTaskKind::Subagent
+            && reason == pb::BackgroundTaskCompletionReason::TaskFinished
+            && agent_id.is_none()
+        {
+            return Err(Error::Protocol(
+                "background subagent completion has no subagent_id".into(),
+            ));
+        }
         let tool_call_id = completion
             .tool_call_id
             .as_deref()
             .filter(|id| !id.is_empty());
-        // Cursor's background/interactive-child notifications may omit the
-        // originating tool call. Task IDs distinguish successive completions
-        // from the same child; encode field boundaries to avoid ID collisions.
-        let mut identity = serde_json::to_string(&(
-            kind.as_str_name(),
-            &completion.task_id,
-            agent_id,
-            tool_call_id,
-        ))?;
+        let mut identity = background_task_id(completion, kind)?;
+        let thread_id = completion
+            .thread_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
         if reason != pb::BackgroundTaskCompletionReason::TaskFinished {
-            // Messages are events, not task outcomes: one worker can send several
-            // during the same task. Timestamp and content distinguish them while
-            // remaining stable across retries, rebatching and process restarts.
+            // Equal text can arrive from different threads at the same time.
+            // Never include the position in a batch, which changes on retries.
             let event = serde_json::to_vec(&(
                 reason as i32,
                 completion.completed_at_ms,
+                thread_id,
+                &completion.title,
                 completion.detail.as_deref(),
+                completion.output_path.as_deref(),
+                completion.status,
+                completion.notification_context,
             ))?;
             identity.push_str(&format!(":{:x}", Sha256::digest(event)));
+        }
+        if let Some(previous) = identities.insert(identity.clone(), completion) {
+            if previous == completion {
+                continue;
+            }
+            return Err(Error::Protocol(format!(
+                "conflicting background task completion: {identity}"
+            )));
         }
         let context = completion_context(completion, kind, reason, agent_id)?;
         let projection = Projection {
@@ -134,20 +156,34 @@ pub(super) fn project(
                 mode,
                 is_simulated_msg: Some(true),
                 simulated_msg_reason: Some(pb::SimulatedMsgReason::BackgroundTaskCompletion as i32),
+                thread_id: thread_id.map(str::to_owned),
                 simulated_message_metadata: Some(pb::user_message::SimulatedMessageMetadata {
-                    title: Some(completion.title.clone()),
-                    task_id: Some(completion.task_id.clone()),
+                    title: Some(completion.title.trim().into()),
+                    task_id: Some(completion.task_id.trim().into()),
+                    tool_call_id: tool_call_id
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned),
                     ..Default::default()
                 }),
                 ..Default::default()
             },
         };
-        if !identities.insert(identity.clone()) {
-            return Err(Error::Protocol(format!(
-                "duplicate background task completion: {identity}"
-            )));
-        }
         completions.push(projection);
+    }
+    if let (Some(last), Some(reminder)) = (
+        completions.last_mut(),
+        action
+            .system_reminder
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    ) {
+        last.turn_user.subagent_system_reminder = Some(reminder.to_owned());
+        last.context.push_str(&format!(
+            "\n<system_reminder>\n{}\n</system_reminder>",
+            context::neutralize_prompt_body(reminder)
+        ));
     }
     // Cursor orders the messages within a batch. Event IDs deduplicate delivery;
     // sorting by their hash would reorder updates from the same worker.

@@ -5,6 +5,10 @@ mod fixtures;
 
 #[path = "external_api/channels.rs"]
 mod channels;
+#[path = "external_api/responses_input.rs"]
+mod responses_input;
+#[path = "external_api/responses_output.rs"]
+mod responses_output;
 #[path = "external_api/websocket.rs"]
 mod websocket;
 
@@ -212,6 +216,72 @@ async fn compaction_reserve_api_rejects_invalid_values_without_partial_updates()
 }
 
 #[tokio::test]
+async fn compaction_prompt_selection_is_validated_before_any_settings_are_saved() {
+    let (app, _, store, _directory) = setup().await;
+    let path = "/__byok-api__/api/settings/compaction";
+    let (status, body) = send(
+        app.clone(),
+        "PATCH",
+        path,
+        None,
+        json!({
+            "auto_compaction_prompt_file": "项目记录.md",
+            "auto_compaction_timeout_secs": 420
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["auto_compaction_prompt_file"],
+        "项目记录.md"
+    );
+    let saved = store.compaction_settings().await.unwrap();
+    for invalid in [
+        json!(null),
+        json!(true),
+        json!("sub/file.md"),
+        json!("..\\file.md"),
+        json!("."),
+        json!(".private"),
+        json!("file.md:secret"),
+        json!("NuL.md"),
+        json!("COM1.txt"),
+        json!("AUX .md"),
+        json!("lpt².md"),
+        json!(" name.md"),
+        json!("bad\nname.md"),
+        json!("/absolute.md"),
+    ] {
+        let (status, _) = send(
+            app.clone(),
+            "PATCH",
+            path,
+            None,
+            json!({
+                "auto_compaction_prompt_file": invalid, "auto_compaction_timeout_secs": 900
+            }),
+        )
+        .await;
+        assert!(status.is_client_error(), "{invalid}");
+        assert_eq!(store.compaction_settings().await.unwrap(), saved);
+    }
+    for (changes, expected) in [
+        (
+            json!({"auto_compaction_output_tokens": 8192}),
+            "项目记录.md",
+        ),
+        (json!({"auto_compaction_prompt_file": ""}), ""),
+    ] {
+        let (status, body) = send(app.clone(), "PATCH", path, None, changes).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let value = serde_json::from_str::<Value>(&body).unwrap();
+        assert_eq!(value["auto_compaction_prompt_file"], expected);
+        assert_eq!(value["auto_compaction_output_tokens"], 8192);
+        assert_eq!(value["auto_compaction_timeout_secs"], 420);
+    }
+}
+
+#[tokio::test]
 async fn compaction_settings_round_trip_and_reject_invalid_types() {
     let (router, _provider, store, _directory) = setup().await;
     let path = "/__byok-api__/api/settings/compaction";
@@ -219,7 +289,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+        json!({"auto_compaction_timeout_secs":180,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
     );
     for (requested, expected) in [(600, 600), (0, 30), (7200, 3600)] {
         let (status, body) = send(
@@ -233,7 +303,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
         assert_eq!(
             store
@@ -247,7 +317,7 @@ async fn compaction_settings_round_trip_and_reject_invalid_types() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":expected,"auto_compaction_output_tokens":16384,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
     }
     for invalid in [json!(-1), json!(30.5), json!("600"), Value::Null] {
@@ -296,7 +366,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected,"auto_compaction_reserve_tokens":null})
+            json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":expected,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
         );
     }
     for invalid in [json!(-1), json!(1.5), json!("8192"), Value::Null] {
@@ -325,7 +395,7 @@ async fn compaction_patch_updates_only_named_fields_and_rejects_invalid_output()
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000,"auto_compaction_reserve_tokens":null})
+        json!({"auto_compaction_timeout_secs":600,"auto_compaction_output_tokens":24_000,"auto_compaction_reserve_tokens":null,"auto_compaction_prompt_file":""})
     );
 }
 
@@ -511,6 +581,54 @@ async fn model_backup_import_accepts_payloads_larger_than_the_default_json_limit
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
         json!({"imported": 1, "skipped": 0, "total": 1})
+    );
+    assert_eq!(store.models().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn duplicate_model_configuration_rejects_the_whole_batch_and_reports_the_model() {
+    let (router, _provider, store, _directory) = setup().await;
+    let existing = model_input();
+    let mut other = existing.clone();
+    other.base_url = "https://other.example.test/v1".into();
+    for models in [
+        vec![other.clone(), existing.clone()],
+        vec![other.clone(), other.clone()],
+    ] {
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/__byok-api__/api/models",
+            None,
+            json!({"models":models}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        let error: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(error["code"], "invalid_argument");
+        assert!(body.contains("qwen/model"), "{body}");
+        assert!(!body.contains("model_configs") && !body.contains("upstream"));
+        assert_eq!(store.models().await.unwrap().len(), 1);
+    }
+    let second = store.create_model(&other).await.unwrap();
+    let (status, body) = send(
+        router,
+        "PUT",
+        &format!("/__byok-api__/api/models/{}", second.model_hash),
+        None,
+        json!(existing),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(body.contains("qwen/model") && !body.contains("model_configs"));
+    assert_eq!(
+        store
+            .model(&second.model_hash)
+            .await
+            .unwrap()
+            .unwrap()
+            .base_url,
+        other.base_url
     );
     assert_eq!(store.models().await.unwrap().len(), 2);
 }
@@ -1425,4 +1543,101 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
     assert_eq!(receiver.recv().await.unwrap().1, error_request);
     server.abort();
     drop(directory);
+}
+
+#[tokio::test]
+async fn update_notice_uses_shared_storage_across_management_ports() {
+    let (router, _, _store, _directory) = setup().await;
+    for (port, version, expected) in [
+        (3100, "1.2.66", true),
+        (3101, "1.2.66", false),
+        (3101, "1.2.67", true),
+        (3100, "1.2.67", false),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/__byok-api__/api/settings/update-notice")
+                    .header(header::HOST, format!("127.0.0.1:{port}"))
+                    .header(header::ORIGIN, format!("http://127.0.0.1:{port}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "version": version }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(serde_json::from_slice::<bool>(&body).unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn theme_survives_management_origin_changes_and_bootstraps_before_react() {
+    let (router, _, _store, _directory) = setup().await;
+    for (method, port, path, body, expected) in [
+        ("GET", 3100, "theme", "", "\"system\""),
+        (
+            "PUT",
+            3100,
+            "theme",
+            "\"default-light\"",
+            "\"default-light\"",
+        ),
+        ("GET", 3101, "theme", "", "\"default-light\""),
+        (
+            "GET",
+            3101,
+            "theme.js",
+            "",
+            "document.documentElement.dataset.themePreference=\"default-light\";",
+        ),
+        ("PUT", 3101, "theme", "\"system\"", "\"system\""),
+        (
+            "GET",
+            3100,
+            "theme.js",
+            "",
+            "document.documentElement.dataset.themePreference=\"system\";",
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/__byok-api__/api/settings/{path}"))
+                    .header(header::HOST, format!("127.0.0.1:{port}"))
+                    .header(header::ORIGIN, format!("http://127.0.0.1:{port}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{method} {path}");
+        if path == "theme.js" {
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/javascript"
+            );
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), expected);
+    }
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/__byok-api__/api/settings/theme")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("\"invalid-theme\""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

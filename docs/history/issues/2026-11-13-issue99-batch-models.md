@@ -51,3 +51,20 @@ SQLite 事务一次写入全部模型并刷新列表
 | `git diff --check` | 通过 |
 
 本次没有真实供应商账号，因此没有验证不同服务商的实际 `/models` 返回、重复模型的操作提示或已安装 Tauri 应用中的鼠标流程。当前 PR 没有 GitHub Actions 检查，以上 macOS 与 Oracle Linux 证据来自本地和隔离远程运行；这些边界不计为手工验收通过。
+
+## 2026-12-14 目录结果与当前连接绑定
+
+本次用临时 SQLite、回环 HTTP 目录和桌面管理页面，复现换地址后仍能批量选择旧模型，以及换 API Key 后旧请求重新填入列表。相同配置再次提交得到 HTTP 500，界面暴露 SQLite 唯一约束错误。
+
+```text
+apps/desktop/src/
+├── features/models/CursorSettingsPage.tsx   连接变化和关闭编辑器时撤销目录请求并清空列表
+└── shared/api.ts                            向普通发现和渠道发现传入取消信号
+server/src/store/models.rs                   新增和编辑时将模型唯一约束冲突转为配置错误
+```
+
+当前请求独立持有 AbortController，已撤销的请求无法覆盖新列表，也不能解除后来请求的忙碌状态。更改显示名称保留列表。获取模型的当前接口为 POST /__byok-api__/api/models/discover。
+
+[浏览器对照](../../../apps/desktop/tests/browser/model-discovery.check.js)模拟被取消后仍返回的请求，四组通过。另用真实管理接口和模拟供应商执行两次批量添加。首批两项返回 201，重复添加返回 400 并提示重复模型，草稿仍可编辑。更换服务地址后相同 ID 可以再次添加，刷新后共四条。控制 API 和渠道专项共 38 项通过，覆盖同批重复、已有配置冲突、修改冲突和原子回滚。前端 33 项通过，类型检查和构建通过。
+
+浏览器测试只模拟了本机 CA 就绪状态和供应商，未安装证书、接管 Cursor 或连接真实账号。该修复未发布。

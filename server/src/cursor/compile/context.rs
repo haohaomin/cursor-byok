@@ -9,6 +9,8 @@ use prost::Message;
 use regex::Regex;
 use serde_json::Value;
 
+#[path = "folder.rs"]
+mod folder;
 #[path = "rules.rs"]
 mod rules;
 
@@ -26,16 +28,22 @@ pub async fn hydrate(
     request: &pb::AgentRunRequest,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<pb::RequestContext> {
-    let context = request_context(request).cloned().unwrap_or_default();
+    let context = request_context(request);
     let parts = request
         .action
         .as_ref()
         .and_then(|action| action.request_context_parts.as_ref());
     let conversation_id = request.conversation_id.as_deref().unwrap_or_default();
-    if parts.is_none() && is_background_completion(request) {
+    if context.is_none() && parts.is_none() && is_background_completion(request) {
         return context_sync.load(conversation_id).await;
     }
-    hydrate_parts(context, parts, conversation_id, context_sync).await
+    hydrate_parts(
+        context.cloned().unwrap_or_default(),
+        parts,
+        conversation_id,
+        context_sync,
+    )
+    .await
 }
 
 pub(crate) async fn hydrate_runtime(
@@ -80,6 +88,9 @@ async fn hydrate_parts(
         context.agent_skills = current.agent_skills;
         context.skill_options = current.skill_options;
         context.custom_subagents = current.custom_subagents;
+        if current.custom_subagents_info_complete == Some(false) {
+            context.custom_subagents_info_complete = Some(false);
+        }
         context.tools = current.tools;
         context.mcp_instructions = current.mcp_instructions;
         context.mcp_file_system_options = current.mcp_file_system_options;
@@ -180,7 +191,7 @@ async fn decode_part<T: Message + Default>(
 
 /// 把本地 md 规则目录(rules 服务的存储)合并进请求上下文,
 /// 使 BYOK 运行在 IDE 未携带这些规则时也能消费它们。
-/// 与 IDE 已发规则按内容去重;读取失败只告警,不影响运行。
+/// 仅与无元数据的同正文规则去重，避免局部规则挤掉全局规则；读取失败只告警。
 pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
     let records = match crate::cursor::services::knowledge::RuleStore::open(rules_dir.into())
         .and_then(|store| store.list())
@@ -191,15 +202,26 @@ pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
             return;
         }
     };
-    let existing = context
+    let mut existing = context
         .rules
         .iter()
         .chain(context.non_file_rules.iter())
+        // A matching body with a path, scope or other metadata is not the
+        // same instruction as a plain global rule from the local store.
+        .filter(|rule| {
+            **rule
+                == pb::CursorRule {
+                    content: rule.content.clone(),
+                    ..Default::default()
+                }
+        })
         .map(|rule| rule.content.trim().to_owned())
         .chain(context.cloud_rule.iter().map(|rule| rule.trim().to_owned()))
         .collect::<HashSet<_>>();
     for record in records {
-        if record.knowledge.trim().is_empty() || existing.contains(record.knowledge.trim()) {
+        if record.knowledge.trim().is_empty()
+            || !existing.insert(record.knowledge.trim().to_owned())
+        {
             continue;
         }
         context.non_file_rules.push(pb::CursorRule {
@@ -217,6 +239,9 @@ pub fn request_context(request: &pb::AgentRunRequest) -> Option<&pb::RequestCont
         .and_then(|parts| parts.dynamic_context.as_ref())
         .or_else(|| match action.action.as_ref()? {
             pb::conversation_action::Action::UserMessageAction(action) => {
+                action.request_context.as_ref()
+            }
+            pb::conversation_action::Action::BackgroundTaskCompletionAction(action) => {
                 action.request_context.as_ref()
             }
             pb::conversation_action::Action::ExecutePlanAction(action) => {
@@ -262,7 +287,10 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             neutralize_prompt_body(&env.terminals_folder),
             neutralize_prompt_body(today),
         ));
-        sections.push(super::agent_stores::compile(&env.mounted_agent_stores));
+        sections.push(super::agent_stores::compile(
+            &env.mounted_agent_stores,
+            env.agent_store_dynamic_mount_enabled == Some(true),
+        ));
         if !env.agent_transcripts_folder.is_empty() {
             transcripts = Some(format!(
                 "<agent_transcripts>\nAgent transcripts (past chats) live in {}. They have names like <uuid>.jsonl, cite parent chat transcripts to the user as [<title for chat <=6 words>\n](<uuid excluding .jsonl>). Don't discuss the folder structure.\n</agent_transcripts>",
@@ -331,12 +359,11 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             )
         })
         .collect::<Vec<_>>();
-    if !subagents.is_empty() {
-        sections.push(format!(
-            "<subagents>\n{}\n</subagents>",
-            subagents.join("\n")
-        ));
-    }
+    // This directory is append-only in model history. Explicitly retire old names.
+    sections.push(format!(
+        "<subagents>\n{}\n</subagents>",
+        subagents.join("\n")
+    ));
     {
         let servers = context
             .mcp_meta_tool_options
@@ -452,6 +479,10 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
                         provider_identifier,
                         tool_name: tool.tool_name.clone(),
                         description: tool.description.clone().unwrap_or_default(),
+                        required_arguments: mcp_input_schema(tool)
+                            .and_then(|raw| serde_json::from_str(&raw).ok())
+                            .map(|schema| McpRoute::required_arguments(&schema))
+                            .unwrap_or_default(),
                     },
                 ))
             })
@@ -466,6 +497,26 @@ fn is_skill_rule(rule: &pb::CursorRule) -> bool {
         .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
 }
 
+fn selection_path(attribute: &str, path: Option<&str>) -> String {
+    path.filter(|value| !value.is_empty())
+        .map(|value| format!(" {attribute}=\"{}\"", xml(value)))
+        .unwrap_or_default()
+}
+
+fn selection_range(range: Option<&pb::Range>) -> String {
+    let Some(pb::Range {
+        start: Some(start),
+        end: Some(end),
+    }) = range
+    else {
+        return String::new();
+    };
+    format!(
+        " range=\"{}:{}-{}:{}\"",
+        start.line, start.column, end.line, end.column
+    )
+}
+
 pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
     let selected = user.selected_context.as_ref()?;
     let mut sections = selected
@@ -475,29 +526,36 @@ pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
         .collect::<Vec<_>>();
     sections.extend(selected.files.iter().map(|file| {
         format!(
-            "<file path=\"{}\">\n{}\n</file>",
+            "<file path=\"{}\"{}>\n{}\n</file>",
             xml(&file.path),
+            selection_path("relative_path", file.relative_path.as_deref()),
             neutralize_prompt_body(&file.content)
         )
     }));
+    sections.extend(selected.folders.iter().map(folder::compile));
     sections.extend(selected.code_selections.iter().map(|value| {
         format!(
-            "<code path=\"{}\">\n{}\n</code>",
+            "<code path=\"{}\"{}{}>\n{}\n</code>",
             xml(&value.path),
+            selection_path("relative_path", value.relative_path.as_deref()),
+            selection_range(value.range.as_ref()),
             neutralize_prompt_body(&value.content)
         )
     }));
     sections.extend(selected.terminals.iter().map(|value| {
         format!(
-            "<terminal title=\"{}\">\n{}\n</terminal>",
+            "<terminal title=\"{}\"{}>\n{}\n</terminal>",
             xml(value.title.as_deref().unwrap_or_default()),
+            selection_path("path", value.path.as_deref()),
             neutralize_prompt_body(&value.content)
         )
     }));
     sections.extend(selected.terminal_selections.iter().map(|value| {
         format!(
-            "<terminal_selection title=\"{}\">\n{}\n</terminal_selection>",
+            "<terminal_selection title=\"{}\"{}{}>\n{}\n</terminal_selection>",
             xml(value.title.as_deref().unwrap_or_default()),
+            selection_path("path", value.path.as_deref()),
+            selection_range(value.range.as_ref()),
             neutralize_prompt_body(&value.content)
         )
     }));
@@ -516,6 +574,13 @@ pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
             neutralize_prompt_body(&value.content)
         )
     }));
+    sections.extend(
+        selected
+            .selected_subagents
+            .iter()
+            .filter(|agent| !agent.name.trim().is_empty())
+            .map(|agent| format!("<selected_subagent name=\"{}\"/>", xml(&agent.name))),
+    );
     sections.extend(selected.selected_skills.iter().map(|value| {
         format!(
             "<skill path=\"{}\">\n{}\n{}\n</skill>",
@@ -618,16 +683,11 @@ fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Va
             "MCP tool {tool_name} input schema properties must be an object"
         )));
     }
-    // Some MCP producers serialize an empty required list as null. Tool schema
-    // validators require an array; keep absent and explicit lists unchanged.
-    if schema.get("required").is_some_and(Value::is_null) {
-        schema.insert("required".into(), Value::Array(Vec::new()));
-    }
-    normalize_json_schema_integer_constraints(&mut parameters);
+    normalize_schema_constraints(&mut parameters);
     Ok(parameters)
 }
 
-fn normalize_json_schema_integer_constraints(schema: &mut Value) {
+fn normalize_schema_constraints(schema: &mut Value) {
     const INTEGER_KEYWORDS: [&str; 8] = [
         "maxContains",
         "maxItems",
@@ -665,6 +725,11 @@ fn normalize_json_schema_integer_constraints(schema: &mut Value) {
     let Some(object) = schema.as_object_mut() else {
         return;
     };
+    // Some MCP producers serialize an empty required list as null. Visit only
+    // schemas, never example/default values or a property map named "required".
+    if let Some(required @ Value::Null) = object.get_mut("required") {
+        *required = Value::Array(Vec::new());
+    }
     for keyword in INTEGER_KEYWORDS {
         let Some(value) = object.get_mut(keyword) else {
             continue;
@@ -690,24 +755,24 @@ fn normalize_json_schema_integer_constraints(schema: &mut Value) {
             match child {
                 Value::Array(children) => {
                     for child in children {
-                        normalize_json_schema_integer_constraints(child);
+                        normalize_schema_constraints(child);
                     }
                 }
-                _ => normalize_json_schema_integer_constraints(child),
+                _ => normalize_schema_constraints(child),
             }
         }
     }
     for keyword in SCHEMA_ARRAY_KEYWORDS {
         if let Some(children) = object.get_mut(keyword).and_then(Value::as_array_mut) {
             for child in children {
-                normalize_json_schema_integer_constraints(child);
+                normalize_schema_constraints(child);
             }
         }
     }
     for keyword in SCHEMA_MAP_KEYWORDS {
         if let Some(children) = object.get_mut(keyword).and_then(Value::as_object_mut) {
             for child in children.values_mut() {
-                normalize_json_schema_integer_constraints(child);
+                normalize_schema_constraints(child);
             }
         }
     }
@@ -763,8 +828,8 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
         let tags = concat!(
             "agent_skill|agent_skills|agent_store|agent_stores|agent_transcripts|approved_plan|attached_files|available_skills|",
             "code|command|commit_attribution_message|conversation_summary|current_file_contents|",
-            "current_plan|custom_subagent|debug_mode_config|definition_path|delegation|delegation_examples|description|external_links|",
-            "file|frontmatter|git_status|glob|globs|hooks_additional_context|input_schema|",
+            "current_plan|custom_subagent|debug_mode_config|debug_mode_logging|definition_path|delegation|delegation_examples|description|external_links|",
+            "file|folder|frontmatter|git_status|glob|globs|hooks_additional_context|input_schema|",
             "linter_errors|making_code_changes|mcp_embedded_descriptors|mcp_file_system|",
             "mcp_file_system_server|mcp_file_system_servers|mcp_meta_tool_server|",
             "mcp_meta_tool_servers|mcp_meta_tools|mcp_server_descriptor|mcp_tool|plan_file|",

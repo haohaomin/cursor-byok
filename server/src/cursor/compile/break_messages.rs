@@ -28,28 +28,8 @@ pub(crate) enum RuntimeAction {
     ),
 }
 
-pub(crate) async fn compile_user_message_action(
-    action: &pb::UserMessageAction,
-    current_mode: i32,
-    compiler: &PromptCompiler,
-    blobs: &BlobSynchronizer,
-) -> Result<CanonicalMessage> {
-    let user = action
-        .user_message
-        .as_ref()
-        .ok_or_else(|| Error::Protocol("Cursor user message action has no UserMessage".into()))?;
-    if user.message_id.is_empty() {
-        return Err(Error::Protocol(
-            "Cursor user message action has no message_id".into(),
-        ));
-    }
-    let mode = if user.mode == pb::AgentMode::Unspecified as i32 {
-        current_mode
-    } else {
-        user.mode
-    };
-    let mut action_context = action
-        .prepend_user_messages
+pub(super) fn user_action_context(prepended: &[pb::UserMessage], user: &pb::UserMessage) -> String {
+    let mut action_context = prepended
         .iter()
         .map(|message| {
             hooks::append(
@@ -65,13 +45,31 @@ pub(crate) async fn compile_user_message_action(
             .filter(|text| !text.is_empty())
             .map(|text| context::neutralize_prompt_body(text)),
     );
+    action_context.join("\n\n")
+}
+
+pub(crate) async fn compile_user_message_action(
+    action: &pb::UserMessageAction,
+    mode: Mode,
+    compiler: &PromptCompiler,
+    blobs: &BlobSynchronizer,
+) -> Result<CanonicalMessage> {
+    let user = action
+        .user_message
+        .as_ref()
+        .ok_or_else(|| Error::Protocol("Cursor user message action has no UserMessage".into()))?;
+    if user.message_id.is_empty() {
+        return Err(Error::Protocol(
+            "Cursor user message action has no message_id".into(),
+        ));
+    }
     let empty_context = pb::RequestContext::default();
     compile(
         format!("user-message:{}", user.message_id),
-        super::run::mode_from_proto(mode)?,
+        mode,
         user,
         action.request_context.as_ref().unwrap_or(&empty_context),
-        &action_context.join("\\n\\n"),
+        &user_action_context(&action.prepend_user_messages, user),
         compiler,
         blobs,
     )
@@ -80,7 +78,7 @@ pub(crate) async fn compile_user_message_action(
 
 pub(crate) async fn compile_injection(
     injection: &pb::InjectContextAction,
-    mode: i32,
+    mode: Mode,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
@@ -101,16 +99,21 @@ pub(crate) async fn compile_injection(
                 ));
             }
             let empty_context = pb::RequestContext::default();
-            compile(
+            let mut message = compile(
                 event_id,
-                super::run::mode_from_proto(mode)?,
+                mode,
                 user,
                 context.request_context.as_ref().unwrap_or(&empty_context),
-                "",
+                &user_action_context(&[], user),
                 compiler,
                 blobs,
             )
-            .await
+            .await?;
+            message.message_id = crate::cursor::protocol::input_ids::injected_user(
+                &user.message_id,
+                &injection.injection_id,
+            );
+            Ok(message)
         }
         Some(pb::inject_context_action::Payload::SystemContext(context)) => {
             Ok(CanonicalMessage {
@@ -118,6 +121,7 @@ pub(crate) async fn compile_injection(
                 role: Role::User,
                 origin: Origin::Runtime,
                 content: MessageContent::Parts {
+                    subagent_roles: Vec::new(),
                     parts: vec![crate::model::ContentPart::Text {
                         text: format!(
                             "<system_context_injection>\n<producer>{}</producer>\n{}\n</system_context_injection>",
@@ -223,9 +227,18 @@ async fn compile_with_timestamp(
         ("DEBUG_SESSION_ID", String::new()),
     ]);
     if let Some(debug) = &request_context.debug_mode_config {
-        values.insert("DEBUG_SERVER_ENDPOINT", debug.server_endpoint.clone());
-        values.insert("DEBUG_LOG_PATH", debug.log_path.clone());
-        values.insert("DEBUG_SESSION_ID", debug.session_id.clone());
+        values.insert(
+            "DEBUG_SERVER_ENDPOINT",
+            context::neutralize_prompt_body(&debug.server_endpoint),
+        );
+        values.insert(
+            "DEBUG_LOG_PATH",
+            context::neutralize_prompt_body(&debug.log_path),
+        );
+        values.insert(
+            "DEBUG_SESSION_ID",
+            context::neutralize_prompt_body(&debug.session_id),
+        );
     }
     message(
         event_id,
@@ -262,12 +275,16 @@ pub(super) fn compile_request_context(
     if text.is_empty() {
         return Ok(None);
     }
-    let message = CanonicalMessage::text(
-        format!("request-context:{event_id}"),
-        Role::User,
-        Origin::Prompt,
-        text,
-    );
+    let message = CanonicalMessage {
+        message_id: format!("request-context:{event_id}"),
+        role: Role::User,
+        origin: Origin::Prompt,
+        content: MessageContent::Parts {
+            parts: vec![crate::model::ContentPart::Text { text }],
+            subagent_roles: super::subagents::snapshot(request_context),
+        },
+        runtime_event_id: None,
+    };
     Ok(should_project_request_context(history, &message).then_some(message))
 }
 
@@ -352,6 +369,7 @@ async fn message(
         role: Role::User,
         origin: Origin::Runtime,
         content: MessageContent::Parts {
+            subagent_roles: Vec::new(),
             parts: images::parts(user, text, blobs).await?,
         },
         runtime_event_id: Some(event_id),
@@ -399,7 +417,10 @@ fn open_files(user: &pb::UserMessage) -> String {
     if !ide.visible_files.is_empty() {
         output.push_str("Files that are currently open and visible in the user's IDE:\n");
         for (index, file) in ide.visible_files.iter().enumerate() {
-            output.push_str(&format!("- {} (", file.path));
+            output.push_str(&format!(
+                "- {} (",
+                context::neutralize_prompt_body(&file.path)
+            ));
             if index == 0 {
                 output.push_str("currently focused file");
                 if let Some(cursor) = &file.cursor_position {

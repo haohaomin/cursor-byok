@@ -17,14 +17,15 @@ use crate::{
     Result,
 };
 
-pub async fn stream(registry: &TransportRegistry, request_id: &str) -> Result<Response<Body>> {
-    let handle = registry.get_or_create(request_id).await?;
+pub fn stream(handle: TransportHandle) -> Result<Response<Body>> {
+    let guard = LocalRunGuard::new(handle)?;
+    let handle = &guard.handle;
     let receiver = handle.subscribe();
     let trace = handle.trace().cloned();
     if let Some(trace) = &trace {
         trace.response_started(StatusCode::OK.as_u16());
     }
-    let body_stream = local_body_stream(receiver, handle, trace);
+    let body_stream = local_body_stream(receiver, guard, trace);
     let mut response = Response::new(Body::from_stream(body_stream));
     *response.status_mut() = StatusCode::OK;
     response.headers_mut().insert(
@@ -42,11 +43,10 @@ pub async fn stream(registry: &TransportRegistry, request_id: &str) -> Result<Re
 
 fn local_body_stream(
     mut receiver: mpsc::UnboundedReceiver<Bytes>,
-    handle: TransportHandle,
+    mut guard: LocalRunGuard,
     trace: Option<CursorTraceRecorder>,
 ) -> impl tokio_stream::Stream<Item = std::result::Result<Bytes, Infallible>> {
     async_stream::stream! {
-        let mut guard = LocalRunGuard::new(handle);
         let mut trace = TraceStreamSink::new(trace, "byok_server");
         while let Some(chunk) = receiver.recv().await {
             let terminal = is_end_stream_frame(&chunk);
@@ -65,7 +65,7 @@ fn local_body_stream(
     }
 }
 
-fn is_end_stream_frame(frame: &Bytes) -> bool {
+pub(super) fn is_end_stream_frame(frame: &Bytes) -> bool {
     frame
         .first()
         .is_some_and(|flags| flags & END_STREAM_FLAG != 0)
@@ -101,11 +101,12 @@ struct LocalRunGuard {
 }
 
 impl LocalRunGuard {
-    fn new(handle: TransportHandle) -> Self {
-        Self {
+    fn new(handle: TransportHandle) -> Result<Self> {
+        handle.attach_stream()?;
+        Ok(Self {
             handle,
             completed: false,
-        }
+        })
     }
 
     fn complete(&mut self) {
@@ -115,19 +116,12 @@ impl LocalRunGuard {
 
 impl Drop for LocalRunGuard {
     fn drop(&mut self) {
-        if !self.completed {
-            let handle = self.handle.clone();
-            tokio::spawn(async move {
-                handle.disconnect().await;
-            });
-        }
+        self.handle.detach_stream(self.completed);
     }
 }
 
-pub async fn upstream(
-    registry: TransportRegistry,
-    request_id: String,
-    generation: u64,
+pub(super) fn upstream(
+    guard: UpstreamRunGuard,
     response: Response<Body>,
     trace: Option<CursorTraceRecorder>,
 ) -> Response<Body> {
@@ -136,11 +130,7 @@ pub async fn upstream(
         trace.response_started(parts.status.as_u16());
     }
     let stream = async_stream::stream! {
-        let _guard = UpstreamRunGuard {
-            registry,
-            request_id,
-            generation,
-        };
+        let _guard = guard;
         let mut trace = TraceStreamSink::new(trace, "cursor_official");
         let mut body = body.into_data_stream();
         while let Some(chunk) = body.next().await {
@@ -218,15 +208,62 @@ impl Drop for TraceStreamSink {
     }
 }
 
-struct UpstreamRunGuard {
+/// Own the route from dispatch through the response body, even if never polled.
+pub(super) struct UpstreamRunGuard {
     registry: TransportRegistry,
     request_id: String,
     generation: u64,
+    phase: Phase,
+}
+
+enum Phase {
+    Upload,
+    Accepted,
+    Stream,
+}
+
+impl UpstreamRunGuard {
+    pub(super) fn upload(registry: &TransportRegistry, request_id: &str) -> Result<Self> {
+        let generation = registry.mark_upstream(request_id)?;
+        Ok(Self {
+            registry: registry.clone(),
+            request_id: request_id.into(),
+            generation,
+            phase: Phase::Upload,
+        })
+    }
+
+    pub(super) fn subscribe(
+        registry: TransportRegistry,
+        request_id: String,
+        generation: u64,
+    ) -> Result<Self> {
+        registry.subscribe_upstream(&request_id, generation)?;
+        Ok(Self {
+            registry,
+            request_id,
+            generation,
+            phase: Phase::Stream,
+        })
+    }
+
+    pub(super) fn handoff_to_stream(mut self, deadline: std::time::Duration) {
+        self.registry
+            .accept_upstream(&self.request_id, self.generation, deadline);
+        self.phase = Phase::Accepted;
+    }
 }
 
 impl Drop for UpstreamRunGuard {
     fn drop(&mut self) {
-        self.registry
-            .finish_upstream(self.request_id.clone(), self.generation);
+        match self.phase {
+            Phase::Upload => self
+                .registry
+                .reject_upstream(&self.request_id, self.generation),
+            Phase::Stream => self
+                .registry
+                .unsubscribe_upstream(&self.request_id, self.generation),
+            Phase::Accepted => {}
+        }
     }
 }

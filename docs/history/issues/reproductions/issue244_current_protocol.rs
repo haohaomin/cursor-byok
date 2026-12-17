@@ -28,12 +28,12 @@ fn current_task_new_and_resume_preserve_background_assignment() {
         root_conversation_id: "root-conversation".into(),
         agent_session_id: None,
         default_subagent_model: "model".into(),
-        subagent_model: None,
+        model_parameters: Default::default(),
+        subagent_models: Default::default(),
         terminals_folder: "/tmp/issue244-terminals".into(),
         workspace_paths: Vec::new(),
         admin_command_denylist: Vec::new(),
         allow_subagents: true,
-        subagents_disabled: false,
         mcp_routes: HashMap::new(),
     };
     for resume in [None, Some("existing-child")] {

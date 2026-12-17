@@ -53,3 +53,13 @@ TAB RPC → 读取当前配置
 设置页使用合成管理 API；SQLite 持久化和实际 HTTP 转发由独立 Rust 测试覆盖。没有完整贯通“真实 Cursor → 本地接管代理 → 外部 TAB 服务”的实机测试，没有 HTTPS 服务证书或控制面账号验收，也没有已安装原生应用验收。本次为既有功能补测试和记录，不是新生产修复，未发布版本。
 
 首次 UI 选择器同时选中了外层虚拟页面 section；收窄到 TAB 卡片后测试通过，失败不计为产品缺陷。结构化结果见 [证据](2026-11-06-issue254-tab-baseurl-evidence.json)；原始日志、夹具、脚本和截图保存在 `/tmp/cursor-byok-issue254-20261106/`。
+
+## 2026-12-11 当前 checkout 复核
+
+在当前 worktree 重跑 `cargo test --config 'profile.dev.package.sqlx-macros.strip="none"' --locked -p cursor-server --test tab_routing`：4 项通过、0 失败、0 忽略。实现与既有 UI/服务端证据足以确认本地自定义地址功能可用，因此主清单由未解决修正为部分解决；原生 Cursor、HTTPS 服务及控制面账号仍未验收。未改生产代码、未触发 CI 或发布。
+
+## 2026-12-14 自定义 HTTPS 服务复核
+
+[网络流测试](../../../server/src/network/streaming_tests.rs)使用临时 SQLite、测试进程内的私有 CA 和仅指向回环地址的测试域名。通过正式路由进入 StreamCpp，携带合成授权值和故意无效的官方地址提示。自定义服务在 HTTP/2 和仅支持 HTTP/1.1 两种情况下均收到保存的路径前缀、RPC、原始编码查询参数和授权值，没有收到内部地址提示。
+
+客户端先发送第一段，等服务回传该段后才发送第二段，验证上传尚未结束时响应可读。另在 HTTP/2 读取首段后断开，上传发送端观察到接收端关闭。两项 HTTPS 测试和原先四项 TAB 路由测试通过。没有安装系统证书、连接真实账号或修改用户代理，真实控制面及 Cursor 仍待验证。

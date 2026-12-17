@@ -11,7 +11,7 @@ use crate::{
         transport::TransportHandle,
     },
     model::{CanonicalMessage, ToolCall, ToolDefinition, ToolRoundAssistant},
-    store::Store,
+    store::{BlobId, Store},
     Result,
 };
 
@@ -32,10 +32,13 @@ pub struct CheckpointBuilder {
     pub(super) tool_definitions: Vec<ToolDefinition>,
     pub(super) allowed_tools: Vec<String>,
     pub(super) dynamic_tools: HashSet<String>,
-    pub(super) turn_user: Option<pb::UserMessage>,
+    pub(super) turn_users: Vec<pb::UserMessage>,
     pub(super) roots: Option<RootFrontier>,
+    // Only for archives. A local snapshot cannot establish a client's live prompt prefix.
+    pub(super) local_archive_roots: Vec<BlobId>,
     pub(super) turn: Option<TurnFrontier>,
     pub(super) turns_initialized: bool,
+    pub(super) unknown_file_baselines: Option<HashSet<String>>,
     pub(super) goals: crate::cursor::goals::GoalProjection,
 }
 
@@ -64,10 +67,12 @@ impl CheckpointBuilder {
             tool_definitions: Vec::new(),
             allowed_tools: Vec::new(),
             dynamic_tools: HashSet::new(),
-            turn_user: None,
+            turn_users: Vec::new(),
             roots: None,
+            local_archive_roots: Vec::new(),
             turn: None,
             turns_initialized: false,
+            unknown_file_baselines: None,
             goals: Default::default(),
         }
     }
@@ -95,7 +100,7 @@ impl CheckpointBuilder {
         instructions: String,
         tool_definitions: Vec<ToolDefinition>,
         dynamic_tools: HashSet<String>,
-        turn_user: Option<pb::UserMessage>,
+        turn_users: Vec<pb::UserMessage>,
     ) {
         self.model = model;
         self.max_context_tokens = max_context_tokens;
@@ -106,7 +111,7 @@ impl CheckpointBuilder {
             .collect();
         self.tool_definitions = tool_definitions;
         self.dynamic_tools = dynamic_tools;
-        self.turn_user = turn_user;
+        self.turn_users = turn_users;
     }
 
     pub(crate) fn set_system_prompt(&mut self, config: Option<crate::model::SystemPromptConfig>) {
@@ -244,28 +249,33 @@ impl CheckpointBuilder {
             let Some(pb::conversation_step::Message::ToolCall(call)) = step.message.as_ref() else {
                 continue;
             };
-            let Some(pb::tool_call::Tool::TaskToolCall(task)) = call.tool.as_ref() else {
-                continue;
-            };
-            let (Some(args), Some(result)) = (task.args.as_ref(), task.result.as_ref()) else {
-                continue;
-            };
-            let Some(pb::task_result::Result::Success(success)) = result.result.as_ref() else {
-                continue;
-            };
-            if !success.is_background {
-                continue;
-            }
-            let Some(agent_id) = success.agent_id.as_ref().filter(|id| !id.is_empty()) else {
-                continue;
-            };
-            let Some(tool_call_id) = call.tool_call_id.as_ref().filter(|id| !id.is_empty()) else {
-                continue;
-            };
-            let started_at_ms = call
-                .started_at_ms
-                .unwrap_or_else(crate::cursor::tools::runtime::now_ms);
-            let last_used_timestamp_ms = call.completed_at_ms.unwrap_or(started_at_ms);
+            self.record_background_subagent(call);
+        }
+    }
+
+    pub(super) fn record_background_subagent(&mut self, call: &pb::ToolCall) {
+        let Some(pb::tool_call::Tool::TaskToolCall(task)) = call.tool.as_ref() else {
+            return;
+        };
+        let (Some(args), Some(result)) = (task.args.as_ref(), task.result.as_ref()) else {
+            return;
+        };
+        let Some(pb::task_result::Result::Success(success)) = result.result.as_ref() else {
+            return;
+        };
+        if !success.is_background {
+            return;
+        }
+        // A foreground handoff reports the parent call before the child ID is known.
+        let agent_id = success.agent_id.as_ref().filter(|id| !id.is_empty());
+        let Some(tool_call_id) = call.tool_call_id.as_ref().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        let started_at_ms = call
+            .started_at_ms
+            .unwrap_or_else(crate::cursor::tools::runtime::now_ms);
+        let last_used_timestamp_ms = call.completed_at_ms.unwrap_or(started_at_ms);
+        if let Some(agent_id) = agent_id {
             self.base
                 .subagent_states
                 .entry(agent_id.clone())
@@ -282,22 +292,22 @@ impl CheckpointBuilder {
                     cloud_requested_environment_build_id: None,
                     machine: args.machine.clone(),
                 });
-            self.base.subagent_runs_by_parent_tool_call_id.insert(
-                tool_call_id.clone(),
-                pb::SubagentRunState {
-                    parent_tool_call_id: tool_call_id.clone(),
-                    subagent_id: Some(agent_id.clone()),
-                    environment: args.environment,
-                    status: pb::SubagentRunStatus::Backgrounded as i32,
-                    title: Some(args.description.clone()),
-                    detail: success.result_suffix.clone(),
-                    transcript_path: success.transcript_path.clone(),
-                    output_path: None,
-                    completed_timestamp_ms: None,
-                    completion_reason: None,
-                },
-            );
         }
+        self.base.subagent_runs_by_parent_tool_call_id.insert(
+            tool_call_id.clone(),
+            pb::SubagentRunState {
+                parent_tool_call_id: tool_call_id.clone(),
+                subagent_id: agent_id.cloned(),
+                environment: args.environment,
+                status: pb::SubagentRunStatus::Backgrounded as i32,
+                title: Some(args.description.clone()),
+                detail: success.result_suffix.clone(),
+                transcript_path: success.transcript_path.clone(),
+                output_path: None,
+                completed_timestamp_ms: None,
+                completion_reason: None,
+            },
+        );
     }
 
     pub async fn publish(

@@ -4,13 +4,17 @@ pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
 mod cursor_prompts;
+mod explore;
 mod image_generation;
 mod mcp;
+mod theme;
+mod update_notice;
 pub use compaction::*;
 pub use image_generation::ImageGenerationSettings;
 pub(crate) use mcp::{mcp_loopback_url, resolve_backend, McpBackend};
 pub use mcp::{McpBackendInput, McpBackendView, McpSettings, McpSettingsInput, MAX_MCP_BACKENDS};
 use std::collections::BTreeSet;
+pub use theme::ThemePreference;
 
 use serde::{Deserialize, Deserializer, Serialize};
 

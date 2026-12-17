@@ -60,7 +60,7 @@ impl Store {
             let input = normalize_model_input(input)?;
             let hash = model_hash(&input)?;
             if !hashes.insert(hash.clone()) {
-                return Err(Error::Config("model configurations must be unique".into()));
+                return Err(duplicate_model(&input));
             }
             normalized.push((hash, input));
         }
@@ -186,6 +186,24 @@ impl Store {
     }
 }
 
+fn duplicate_model(input: &ModelConfigInput) -> Error {
+    Error::Config(format!(
+        "duplicate configuration for model {}. Edit the existing entry or remove the duplicate from the selection",
+        input.model_id
+    ))
+}
+
+fn model_write_error(error: sqlx::Error, input: &ModelConfigInput) -> Error {
+    if error
+        .as_database_error()
+        .is_some_and(|db| db.is_unique_violation())
+    {
+        duplicate_model(input)
+    } else {
+        error.into()
+    }
+}
+
 pub(super) async fn update_model_record(
     transaction: &mut Transaction<'_, Sqlite>,
     current_hash: &str,
@@ -242,7 +260,8 @@ pub(super) async fn update_model_record(
     .bind(now)
     .bind(current_hash)
     .execute(&mut **transaction)
-    .await?;
+    .await
+    .map_err(|error| model_write_error(error, &input))?;
     if result.rows_affected() != 1 {
         return Err(Error::RunNotFound(format!("model {current_hash}")));
     }
@@ -325,7 +344,8 @@ async fn insert_model_with_conflict(
         .bind(now)
         .bind(now)
         .execute(&mut **transaction)
-        .await?;
+        .await
+        .map_err(|error| model_write_error(error, input))?;
     Ok(result.rows_affected() == 1)
 }
 

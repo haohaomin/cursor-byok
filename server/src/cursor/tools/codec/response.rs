@@ -4,7 +4,7 @@ use crate::{
         protocol::{events, proto::agent::v1 as pb},
         tools::{
             compat, edit,
-            runtime::{CursorToolRuntime, ExecStage, PendingExec},
+            runtime::{CursorToolRuntime, EditPolicy, ExecStage, PendingExec},
             tool_call_result::{self as result, ToolCompletion},
         },
     },
@@ -79,7 +79,10 @@ pub async fn client_event(
         return Ok(ClientExecEvent::Pending);
     }
     let pb::exec_client_message::Message::ShellStream(stream) = wire_result else {
-        let entry = take(message.id, pending).await?;
+        // A timed-out Await can retire its id after exec_call was looked up.
+        let Some(entry) = pending.take_exec(message.id).await else {
+            return Ok(ClientExecEvent::Pending);
+        };
         return match entry.stage {
             ExecStage::Await(sender) => {
                 let _ = sender.send(Ok(wire_result.clone()));
@@ -89,6 +92,7 @@ pub async fn client_event(
             ExecStage::Direct
             | ExecStage::ShellDraining(_)
             | ExecStage::DynamicMcp(_)
+            | ExecStage::McpState(_)
             | ExecStage::EditWrite(_)
             | ExecStage::Semble(_) => completed(entry, wire_result.clone()),
         };
@@ -112,21 +116,14 @@ pub async fn client_event(
         Some(Event::Start(_)) | Some(Event::HookContext(_)) => ClientExecEvent::Pending,
         Some(Event::Exit(exit)) => {
             pending
-                .finish_shell_stream(message.id, |entry| {
-                    shell_exit_result(message, exit, &entry.stdout, &entry.stderr)
-                })
+                .finish_shell_stream(message.id, |entry| shell_exit_result(message, exit, entry))
                 .await;
             ClientExecEvent::Pending
         }
         Some(Event::Backgrounded(backgrounded)) => {
             pending
                 .finish_shell_stream(message.id, |entry| {
-                    shell_backgrounded_result(
-                        backgrounded,
-                        &entry.stdout,
-                        &entry.stderr,
-                        &entry.context.terminals_folder,
-                    )
+                    shell_backgrounded_result(backgrounded, entry)
                 })
                 .await;
             ClientExecEvent::Pending
@@ -167,7 +164,12 @@ pub async fn client_event(
     Ok(event)
 }
 
-pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<ClientExecEvent> {
+/// StreamClose and Throw both release the execution through its current owner.
+pub async fn exec_ended(
+    id: u32,
+    failure: Option<&str>,
+    pending: &CursorToolRuntime,
+) -> Result<ClientExecEvent> {
     if pending.is_interrupted(id).await {
         pending.discard_exec(id).await;
         return Ok(ClientExecEvent::Pending);
@@ -186,7 +188,10 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
             pb::exec_client_message::Message::ShellResult(*result),
         );
     }
-    let error = "Cursor Exec stream closed before returning a terminal result";
+    let failure = failure.map(|reason| format!("Exec {} failed: {reason}", entry.call.call_id));
+    let error = failure
+        .as_deref()
+        .unwrap_or("Cursor Exec stream closed before returning a terminal result");
     if let ExecStage::Await(sender) = entry.stage {
         let _ = sender.send(Err(error.into()));
         return Ok(ClientExecEvent::Pending);
@@ -200,6 +205,13 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
     if entry.call.name.eq_ignore_ascii_case("Shell") || entry.call.name.eq_ignore_ascii_case("Bash")
     {
         let contexts = entry.hook_additional_contexts.clone();
+        // A transport error can end a running process's stream after live output.
+        // Keep the error terminal and include only what arrived before the close.
+        let mut error = error.to_owned();
+        if !entry.stdout.is_empty() || !entry.stderr.is_empty() {
+            error.push_str("\n\nPartial output:\n");
+            error.push_str(&entry.take_shell_output().2);
+        }
         let command = entry
             .call
             .arguments
@@ -221,7 +233,7 @@ pub async fn stream_closed(id: u32, pending: &CursorToolRuntime) -> Result<Clien
                     result: Some(pb::shell_result::Result::SpawnError(pb::ShellSpawnError {
                         command,
                         working_directory,
-                        error: error.into(),
+                        error,
                     })),
                     ..Default::default()
                 }),
@@ -284,17 +296,20 @@ async fn advance_edit(
     result: &pb::exec_client_message::Message,
     registry: &CursorToolRuntime,
 ) -> Result<ClientExecEvent> {
-    if let Some(plan) = &entry.context.plan {
-        if let Err(error) = plan.validate(&edit::path(&entry.call)?) {
-            return Ok(ClientExecEvent::Completed(Box::new(
-                result::edit_failure(&entry.call, entry.started_at_ms, error)?
-                    .with_hook_additional_contexts(entry.hook_additional_contexts),
-            )));
-        }
+    if let Err(error) = entry.context.edits.validate(&edit::path(&entry.call)?) {
+        return Ok(ClientExecEvent::Completed(Box::new(
+            result::edit_failure(&entry.call, entry.started_at_ms, error)?
+                .with_hook_additional_contexts(entry.hook_additional_contexts),
+        )));
     }
-    let read = match result {
-        pb::exec_client_message::Message::ReadResult(result)
-        | pb::exec_client_message::Message::RedactedReadResult(result) => result,
+    let prepared = match result {
+        pb::exec_client_message::Message::ReadResult(result) => {
+            edit::after_read(&entry.call, result)
+        }
+        // Even a targeted edit sends the entire file back to Cursor.
+        pb::exec_client_message::Message::RedactedReadResult(_) => {
+            Err("cannot edit a redacted Read result".into())
+        }
         _ => {
             let message = format!("expected ReadResult for edit tool {}", entry.call.name);
             return Ok(ClientExecEvent::Completed(Box::new(
@@ -303,7 +318,7 @@ async fn advance_edit(
             )));
         }
     };
-    let write = match edit::after_read(&entry.call, read) {
+    let write = match prepared {
         Ok(write) => write,
         Err(error) => {
             return Ok(ClientExecEvent::Completed(Box::new(
@@ -325,15 +340,8 @@ async fn advance_edit(
         id,
         &entry.call,
         &write,
-        entry.context.plan.is_some(),
+        matches!(entry.context.edits, EditPolicy::Plan(_)),
     )?)))
-}
-
-async fn take(id: u32, pending: &CursorToolRuntime) -> Result<PendingExec> {
-    pending
-        .take_exec(id)
-        .await
-        .ok_or_else(|| Error::Protocol(format!("unknown terminal Exec id: {id}")))
 }
 
 fn completed(
@@ -356,16 +364,17 @@ fn completed(
 fn shell_exit_result(
     message: &pb::ExecClientMessage,
     exit: &pb::ShellStreamExit,
-    stdout: &str,
-    stderr: &str,
+    entry: &mut PendingExec,
 ) -> pb::ShellResult {
+    let (stdout, stderr, combined) = entry.take_shell_output();
     let result = if exit.code == 0 && !exit.aborted {
         pb::shell_result::Result::Success(pb::ShellSuccess {
             working_directory: exit.cwd.clone(),
             exit_code: exit.code as i32,
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-            interleaved_output: Some(format!("{stdout}{stderr}")),
+            output_location: exit.output_location.clone(),
+            stdout,
+            stderr,
+            interleaved_output: Some(combined),
             local_execution_time_ms: exit
                 .local_execution_time_ms
                 .or(message.local_execution_time_ms),
@@ -375,9 +384,10 @@ fn shell_exit_result(
         pb::shell_result::Result::Failure(pb::ShellFailure {
             working_directory: exit.cwd.clone(),
             exit_code: exit.code as i32,
-            stdout: stdout.into(),
-            stderr: stderr.into(),
-            interleaved_output: Some(format!("{stdout}{stderr}")),
+            output_location: exit.output_location.clone(),
+            stdout,
+            stderr,
+            interleaved_output: Some(combined),
             abort_reason: exit.abort_reason,
             aborted: exit.aborted,
             local_execution_time_ms: exit
@@ -395,21 +405,21 @@ fn shell_exit_result(
 
 fn shell_backgrounded_result(
     backgrounded: &pb::ShellStreamBackgrounded,
-    stdout: &str,
-    stderr: &str,
-    terminals_folder: &str,
+    entry: &mut PendingExec,
 ) -> pb::ShellResult {
+    let (stdout, stderr, combined) = entry.take_shell_output();
+    let terminals_folder = entry.context.terminals_folder.as_str();
     pb::ShellResult {
         result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
             command: backgrounded.command.clone(),
             working_directory: backgrounded.working_directory.clone(),
-            stdout: stdout.into(),
-            stderr: stderr.into(),
+            stdout,
+            stderr,
             shell_id: Some(backgrounded.shell_id),
             pid: backgrounded.pid,
             ms_to_wait: backgrounded.ms_to_wait,
             background_reason: backgrounded.reason,
-            interleaved_output: Some(format!("{stdout}{stderr}")),
+            interleaved_output: Some(combined),
             ..Default::default()
         })),
         is_background: Some(true),

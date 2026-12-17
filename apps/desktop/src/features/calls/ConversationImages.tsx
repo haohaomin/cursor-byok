@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../../shared/api";
+import { Button } from "../../shared/ui/Button";
+import styles from "./CallDetails.module.scss";
+
+export function ConversationImages({ callId }: { callId: string }) {
+  const [images, setImages] = useState<number[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void api.generatedImages(callId).then((ids) => {
+      if (active) setImages(ids);
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => { active = false; };
+  }, [callId]);
+
+  if (error) return <div role="alert">{error}</div>;
+  if (!images) return <div className={styles.empty}>{t("加载中…")}</div>;
+  if (!images.length) return <div className={styles.empty}>
+    {t("此对话暂无可下载的原图。请在官方生图设置中开启保留原图，再发起新的生图请求。")}
+  </div>;
+
+  const move = (delta: number) => {
+    if (images.length < 2) return;
+    setFailed(false);
+    setIndex((current) => (current + delta + images.length) % images.length);
+  };
+
+  return <section className={styles.gallery} aria-label={t("对话图片")}
+    onKeyDown={(event) => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        move(event.key === "ArrowLeft" ? -1 : 1);
+      }
+    }}>
+    <div className={styles.imageControls}>
+      <Button size="small" disabled={images.length < 2} onClick={() => move(-1)}>{t("上一张")}</Button>
+      <span aria-live="polite">{index + 1} / {images.length}</span>
+      <Button size="small" disabled={images.length < 2} onClick={() => move(1)}>{t("下一张")}</Button>
+      <a href={api.generatedArchiveUrl(callId)} download="generated-images.zip">{t("下载全部原图 (ZIP)")}</a>
+    </div>
+    <div className={styles.imageStage} tabIndex={0}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      }}
+      onLostPointerCapture={() => { start.current = null; }}
+      onPointerUp={(event) => {
+        const from = start.current;
+        if (!from || event.pointerId !== from.id) return;
+        start.current = null;
+        const dx = event.clientX - from.x;
+        if (Math.abs(dx) > Math.max(40, Math.abs(event.clientY - from.y))) move(dx < 0 ? 1 : -1);
+      }}>
+      {failed
+        ? <div role="alert">{t("无法加载原图，请重新打开对话图片。")}</div>
+        : <img key={images[index]} src={api.generatedImageUrl(callId, images[index])}
+            alt={t("对话图片")} draggable={false} onError={() => setFailed(true)} />}
+    </div>
+  </section>;
+}

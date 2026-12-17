@@ -142,11 +142,23 @@ pub enum ContentPart {
     },
 }
 
+/// Structured policy for a request context. Only its visible parts are
+/// projected to the provider and to the client's checkpoint messages.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SubagentRole {
+    pub name: String,
+    pub description: String,
+    pub prompt: String,
+    pub readonly: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MessageContent {
     Parts {
         parts: Vec<ContentPart>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subagent_roles: Vec<SubagentRole>,
     },
     Assistant {
         text: String,
@@ -170,7 +182,44 @@ pub struct CanonicalMessage {
     pub runtime_event_id: Option<String>,
 }
 
+const SUMMARY_OPEN: &str = "<conversation_summary>\n";
+const SUMMARY_CLOSE: &str = "\n</conversation_summary>";
+
 impl CanonicalMessage {
+    pub(crate) fn summary(key: &str, text: &str) -> Self {
+        let event_id = format!("summary:{key}");
+        let mut message = Self::text(
+            format!("runtime:{event_id}"),
+            Role::User,
+            Origin::Runtime,
+            format!("{SUMMARY_OPEN}{text}{SUMMARY_CLOSE}"),
+        );
+        message.runtime_event_id = Some(event_id);
+        message
+    }
+
+    pub(crate) fn summary_text(&self) -> Option<&str> {
+        if !self.is_summary() {
+            return None;
+        }
+        let MessageContent::Parts { parts, .. } = &self.content else {
+            return None;
+        };
+        let [ContentPart::Text { text }] = parts.as_slice() else {
+            return None;
+        };
+        text.strip_prefix(SUMMARY_OPEN)?.strip_suffix(SUMMARY_CLOSE)
+    }
+
+    pub(crate) fn is_summary(&self) -> bool {
+        self.role == Role::User
+            && self.origin == Origin::Runtime
+            && self
+                .runtime_event_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("summary:"))
+    }
+
     pub fn text(
         message_id: impl Into<String>,
         role: Role,
@@ -182,6 +231,7 @@ impl CanonicalMessage {
             role,
             origin,
             content: MessageContent::Parts {
+                subagent_roles: Vec::new(),
                 parts: vec![ContentPart::Text { text: text.into() }],
             },
             runtime_event_id: None,
@@ -198,7 +248,10 @@ impl CanonicalMessage {
             message_id: message_id.into(),
             role,
             origin,
-            content: MessageContent::Parts { parts },
+            content: MessageContent::Parts {
+                parts,
+                subagent_roles: Vec::new(),
+            },
             runtime_event_id: None,
         }
     }
@@ -237,9 +290,60 @@ impl RuntimeEvent {
             role: Role::User,
             origin: Origin::Runtime,
             content: MessageContent::Parts {
+                subagent_roles: Vec::new(),
                 parts: vec![ContentPart::Text { text: self.text }],
             },
             runtime_event_id: Some(self.event_id),
         }
     }
+}
+
+pub(crate) fn is_context(message: &CanonicalMessage) -> bool {
+    message.message_id.starts_with("request-context:")
+        && message.origin == Origin::Prompt
+        && message.role == Role::User
+}
+
+pub(crate) fn message_additions(
+    mut history: Vec<CanonicalMessage>,
+    messages: &[CanonicalMessage],
+) -> crate::Result<Vec<CanonicalMessage>> {
+    let mut additions = Vec::new();
+    for message in messages {
+        if let Some(existing) = history.iter().find(|previous| {
+            previous.message_id == message.message_id
+                || message.runtime_event_id.is_some()
+                    && previous.runtime_event_id == message.runtime_event_id
+        }) {
+            if existing != message {
+                return Err(crate::Error::Store(format!(
+                    "message id or runtime event reused with different content: {}",
+                    message.message_id
+                )));
+            }
+            continue;
+        }
+        if is_context(message) {
+            let owner = message
+                .message_id
+                .strip_prefix("request-context:")
+                .expect("context prefix");
+            // If this context was originally identical and omitted, a delayed
+            // replay of its user event must not resurrect it after a newer one.
+            if history
+                .iter()
+                .any(|previous| previous.runtime_event_id.as_deref() == Some(owner))
+                || history
+                    .iter()
+                    .rev()
+                    .find(|previous| is_context(previous))
+                    .is_some_and(|previous| previous.content == message.content)
+            {
+                continue;
+            }
+        }
+        history.push(message.clone());
+        additions.push(message.clone());
+    }
+    Ok(additions)
 }

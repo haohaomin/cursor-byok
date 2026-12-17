@@ -8,7 +8,7 @@ use crate::{
         prompting::{fold_derived_state, fold_derived_state_from, DerivedState},
         protocol::proto::agent::v1 as pb,
     },
-    model::{CanonicalMessage, CheckpointId, MessageContent},
+    model::{CanonicalMessage, MessageContent},
     store::BlobId,
     Error, Result,
 };
@@ -16,23 +16,6 @@ use crate::{
 use super::CheckpointBuilder;
 
 impl CheckpointBuilder {
-    /// Restore local presentation when the client omitted its checkpoint.
-    /// Compaction removes Todo calls; project turns carry sent-message indices.
-    pub(crate) async fn restore_local_presentation(
-        &mut self,
-        checkpoint_id: CheckpointId,
-    ) -> Result<()> {
-        if let Some(bytes) = self.store.cursor_checkpoint(checkpoint_id).await? {
-            let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
-            self.base.todos = state.todos;
-            if state.is_root_project_conversation == Some(true) {
-                self.base.is_root_project_conversation = Some(true);
-                self.base.turns = state.turns;
-            }
-        }
-        Ok(())
-    }
-
     pub(super) async fn build_derived_state(
         &self,
         messages: &[CanonicalMessage],
@@ -52,13 +35,9 @@ impl CheckpointBuilder {
         let todo_values = state
             .todos
             .as_ref()
-            .map(|value| {
-                value
-                    .get("todos")
-                    .and_then(serde_json::Value::as_array)
-                    .ok_or_else(|| Error::Protocol("TodoWrite state is missing todos[]".into()))
-            })
-            .transpose()?;
+            .map(crate::cursor::todos::checked_items)
+            .transpose()
+            .map_err(Error::Protocol)?;
         let mut todo_ids = if todo_values.is_none() {
             self.base
                 .todos
@@ -68,45 +47,7 @@ impl CheckpointBuilder {
         } else {
             Vec::new()
         };
-        for (index, todo) in todo_values.into_iter().flatten().enumerate() {
-            let status = match todo
-                .get("status")
-                .and_then(serde_json::Value::as_str)
-                .ok_or_else(|| Error::Protocol("TodoWrite item is missing status".into()))?
-            {
-                "in_progress" => pb::TodoStatus::InProgress,
-                "completed" => pb::TodoStatus::Completed,
-                "cancelled" => pb::TodoStatus::Cancelled,
-                "pending" => pb::TodoStatus::Pending,
-                status => {
-                    return Err(Error::Protocol(format!(
-                        "unknown TodoWrite status: {status}"
-                    )))
-                }
-            };
-            let message = pb::TodoItem {
-                id: todo
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| Error::Protocol("TodoWrite item is missing id".into()))?
-                    .into(),
-                content: todo
-                    .get("content")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| Error::Protocol("TodoWrite item is missing content".into()))?
-                    .into(),
-                status: status as i32,
-                created_at: 0,
-                updated_at: 0,
-                dependencies: todo
-                    .get("dependencies")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(serde_json::Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-            };
+        for (index, message) in todo_values.into_iter().flatten().enumerate() {
             let mut encoded = Vec::new();
             message.encode(&mut encoded)?;
             let id = BlobId::digest(&encoded);
@@ -132,7 +73,13 @@ impl CheckpointBuilder {
                 Some(self.sync.persist(&encoded, &[]).await?)
             }
         } else {
-            None
+            // Compaction can remove CreatePlan from model history while its
+            // native plan still belongs to the selected checkpoint.
+            self.base
+                .plan
+                .as_deref()
+                .map(BlobId::from_bytes)
+                .transpose()?
         };
         Ok((todo_ids, plan_id))
     }
@@ -154,6 +101,27 @@ impl CheckpointBuilder {
         .expect("Todo state was seeded"))
     }
 
+    /// This optional snapshot must never wait for Cursor to upload missing blobs.
+    pub(crate) async fn compaction_context(
+        &self,
+        live: Option<&serde_json::Value>,
+    ) -> Result<Option<String>> {
+        let items = if let Some(state) = live {
+            crate::cursor::todos::checked_items(state).map_err(Error::Protocol)?
+        } else {
+            let mut items = Vec::with_capacity(self.base.todos.len());
+            for raw in &self.base.todos {
+                let id = BlobId::from_bytes(raw)?;
+                let Some(data) = self.store.get_blob(&id).await? else {
+                    return Ok(None);
+                };
+                items.push(pb::TodoItem::decode(data.as_slice())?);
+            }
+            items
+        };
+        crate::cursor::todos::compaction_context(items)
+    }
+
     async fn base_todo_state(&self) -> Result<serde_json::Value> {
         let mut todos = Vec::with_capacity(self.base.todos.len());
         for raw_id in &self.base.todos {
@@ -162,24 +130,7 @@ impl CheckpointBuilder {
                 Error::Protocol(format!("Cursor Todo Blob is missing: {}", id.to_base64()))
             })?;
             let todo = pb::TodoItem::decode(data.as_slice())?;
-            let status = match pb::TodoStatus::try_from(todo.status) {
-                Ok(pb::TodoStatus::InProgress) => "in_progress",
-                Ok(pb::TodoStatus::Completed) => "completed",
-                Ok(pb::TodoStatus::Cancelled) => "cancelled",
-                Ok(pb::TodoStatus::Pending) => "pending",
-                Ok(pb::TodoStatus::Unspecified) | Err(_) => {
-                    return Err(Error::Protocol(format!(
-                        "unknown Cursor Todo status: {}",
-                        todo.status
-                    )))
-                }
-            };
-            todos.push(serde_json::json!({
-                "id": todo.id,
-                "content": todo.content,
-                "status": status,
-                "dependencies": todo.dependencies,
-            }));
+            todos.push(crate::cursor::todos::as_value(todo)?);
         }
         Ok(serde_json::json!({"merge": false, "todos": todos}))
     }

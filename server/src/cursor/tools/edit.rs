@@ -1,7 +1,10 @@
 //! Maintains edit-specific Tool state and projections.
 pub(crate) mod plan;
+pub(crate) mod policy;
+use std::{borrow::Cow, collections::HashSet, time::Duration};
+
 use serde_json::Value;
-use similar::{ChangeTag, TextDiff};
+use similar::{ChangeTag, DiffableStr, TextDiff};
 
 use crate::{model::ToolCall, Error, Result};
 
@@ -9,7 +12,7 @@ use crate::cursor::protocol::proto::agent::v1 as pb;
 
 #[derive(Clone, Debug)]
 pub(crate) struct EditWrite {
-    pub before: String,
+    pub before: Option<String>,
     pub after: String,
 }
 
@@ -35,20 +38,28 @@ pub(crate) fn after_read(
 ) -> std::result::Result<EditWrite, String> {
     let before = match result.result.as_ref() {
         Some(pb::read_result::Result::Success(success)) => {
+            if success.range_applied {
+                return Err("cannot edit a partial Read result".into());
+            }
             if success.truncated {
                 return Err("cannot edit a truncated Read result".into());
             }
             match success.output.as_ref() {
-                Some(pb::read_success::Output::Content(content)) => normalize_newlines(content),
+                Some(pb::read_success::Output::Content(content)) => {
+                    if super::text::missing_lines(content, success.total_lines) {
+                        return Err(
+                            "cannot edit a partial Read result: fewer lines than reported".into(),
+                        );
+                    }
+                    Some(content.clone())
+                }
                 Some(pb::read_success::Output::Data(_)) => {
                     return Err("cannot edit a binary file".into());
                 }
                 None => return Err("Read result has no file content".into()),
             }
         }
-        Some(pb::read_result::Result::FileNotFound(_)) if normalized(&call.name) == "write" => {
-            String::new()
-        }
+        Some(pb::read_result::Result::FileNotFound(_)) if normalized(&call.name) == "write" => None,
         Some(pb::read_result::Result::FileNotFound(_)) => {
             return Err("file not found".into());
         }
@@ -62,6 +73,7 @@ pub(crate) fn after_read(
         }
         None => return Err("Read result is empty".into()),
     };
+    let normalized_before = normalize_newlines(before.as_deref().unwrap_or_default());
     let after = match normalized(&call.name).as_str() {
         "write" => {
             // Claude Code 习惯的 content 作为 contents 的别名兼容。
@@ -69,15 +81,51 @@ pub(crate) fn after_read(
                 &string_any(call, &["contents", "content"]).map_err(|error| error.to_string())?,
             )
         }
-        "strreplace" => replace_string(call, &before)?,
-        "editnotebook" => edit_notebook(call, &before)?,
+        "strreplace" => replace_string(call, &normalized_before)?,
+        "editnotebook" => edit_notebook(call, &normalized_before)?,
         _ => return Err(format!("{} is not an edit tool", call.name)),
     };
     Ok(EditWrite { before, after })
 }
 
+fn diff_text(value: &str) -> Cow<'_, str> {
+    if value.contains('\r') {
+        Cow::Owned(normalize_newlines(value))
+    } else {
+        Cow::Borrowed(value)
+    }
+}
+
+fn is_full_replacement(before: &[&str], after: &[&str]) -> bool {
+    if before.is_empty()
+        || after.is_empty()
+        || before.first() == after.first()
+        || before.last() == after.last()
+    {
+        return false;
+    }
+    let (short, long) = if before.len() <= after.len() {
+        (before, after)
+    } else {
+        (after, before)
+    };
+    let lines: HashSet<_> = short.iter().copied().collect();
+    !long.iter().any(|line| lines.contains(line))
+}
+
 pub(crate) fn success(path: String, write: &EditWrite) -> pb::EditResult {
-    let diff = TextDiff::from_lines(&write.before, &write.after);
+    // Compare like Cursor Review, keeping both snapshots byte-for-byte intact.
+    let before = diff_text(write.before.as_deref().unwrap_or_default());
+    let after = diff_text(&write.after);
+    let old = before.tokenize_lines();
+    let new = after.tokenize_lines();
+    let mut config = TextDiff::configure();
+    if is_full_replacement(&old, &new) {
+        // With no common lines the only possible diff is a full replacement.
+        // Tell Myers to emit it immediately instead of searching quadratically.
+        config.timeout(Duration::ZERO);
+    }
+    let diff = config.newline_terminated(true).diff_slices(&old, &new);
     let (mut added, mut removed) = (0, 0);
     for change in diff.iter_all_changes() {
         match change.tag() {
@@ -92,7 +140,7 @@ pub(crate) fn success(path: String, write: &EditWrite) -> pb::EditResult {
             lines_added: Some(added),
             lines_removed: Some(removed),
             diff_string: Some(diff.unified_diff().to_string()),
-            before_full_file_content: Some(write.before.clone()),
+            before_full_file_content: write.before.clone(),
             after_full_file_content: write.after.clone(),
             message: None,
         })),
@@ -261,8 +309,68 @@ fn normalized(value: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::edit_notebook;
+    use super::{edit_notebook, is_full_replacement, pb, success, EditWrite, TextDiff};
     use crate::model::ToolCall;
+
+    #[test]
+    fn diff_preserves_final_newline_changes_in_both_directions() {
+        for (before, after) in [("one\r\ntwo", "one\ntwo\n"), ("one\ntwo\r", "one\r\ntwo")] {
+            let write = EditWrite {
+                before: Some(before.into()),
+                after: after.into(),
+            };
+            let Some(pb::edit_result::Result::Success(card)) =
+                success("file".into(), &write).result
+            else {
+                panic!("expected edit success")
+            };
+            assert_eq!((card.lines_added, card.lines_removed), (Some(1), Some(1)));
+            assert!(card
+                .diff_string
+                .unwrap()
+                .contains("No newline at end of file"));
+        }
+    }
+
+    #[test]
+    fn full_replacements_keep_context_and_shared_lines_match_the_regular_diff() {
+        assert!(is_full_replacement(&["x", "x"], &["y", "y"]));
+        assert!(!is_full_replacement(&["a", "x", "b"], &["a", "y", "b"]));
+        assert!(!is_full_replacement(&["x", "a", "x"], &["y", "a", "y"]));
+        let samples = [
+            "",
+            "x",
+            "x\n",
+            "x\nx\n",
+            "y\n",
+            "x\ny\n",
+            "y\nx\n",
+            "head\nx\nx\ntail\n",
+            "head\ny\ny\ntail\n",
+            "head\nx\ny\nx\ntail\n",
+        ];
+        for before in samples {
+            for after in samples {
+                let write = EditWrite {
+                    before: Some(before.into()),
+                    after: after.into(),
+                };
+                let Some(pb::edit_result::Result::Success(card)) =
+                    success("file".into(), &write).result
+                else {
+                    panic!("expected edit success")
+                };
+                let expected = TextDiff::from_lines(before, after)
+                    .unified_diff()
+                    .to_string();
+                assert_eq!(
+                    card.diff_string.as_deref(),
+                    Some(expected.as_str()),
+                    "{before:?} -> {after:?}"
+                );
+            }
+        }
+    }
 
     fn notebook_call(old_string: &str) -> ToolCall {
         ToolCall {

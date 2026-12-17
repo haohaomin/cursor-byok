@@ -20,6 +20,15 @@ use prost::Message;
 
 #[tokio::test]
 async fn local_markdown_rules_land_in_the_request_context_message() {
+    verify_local_rules(false).await;
+}
+
+#[tokio::test]
+async fn scoped_client_rule_does_not_suppress_identical_local_global_rule() {
+    verify_local_rules(true).await;
+}
+
+async fn verify_local_rules(scoped: bool) {
     let (_store_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     provider.push(vec![
@@ -43,6 +52,8 @@ async fn local_markdown_rules_land_in_the_request_context_message() {
     std::fs::create_dir_all(&rules_root).unwrap();
     std::fs::write(rules_root.join("17353272.md"), "Always answer in haiku.").unwrap();
 
+    std::fs::write(rules_root.join("duplicate.md"), "Always answer in haiku.").unwrap();
+
     let registry = TransportRegistry::with_local_rules(
         store,
         Arc::new(provider.clone()),
@@ -51,10 +62,31 @@ async fn local_markdown_rules_land_in_the_request_context_message() {
     );
     let handle = registry.get_or_create("rules-request").await.unwrap();
     let mut output = handle.subscribe();
+    let mut request = user_run();
+    if scoped {
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = request.message.as_mut()
+        else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            run.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.request_context = Some(pb::RequestContext {
+            rules: vec![pb::CursorRule {
+                full_path: "/workspace/backend/AGENTS.md".into(),
+                content: "Always answer in haiku.".into(),
+                scoped_to: vec!["/workspace/backend".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+    }
     handle
         .command(TransportCommand::Append {
             seqno: 0,
-            message: Box::new(user_run()),
+            message: Box::new(request),
         })
         .await
         .unwrap();
@@ -112,6 +144,20 @@ async fn local_markdown_rules_land_in_the_request_context_message() {
         context_texts[0]
     );
 
+    assert_eq!(
+        context_texts[0]
+            .matches("<user_rule>\nAlways answer in haiku.\n</user_rule>")
+            .count(),
+        1
+    );
+    assert_eq!(
+        context_texts[0].matches("Always answer in haiku.").count(),
+        if scoped { 2 } else { 1 }
+    );
+    if scoped {
+        assert!(context_texts[0].contains("path=\"/workspace/backend/AGENTS.md\""));
+        assert!(context_texts[0].contains("<scope>/workspace/backend</scope>"));
+    }
     registry.shutdown().await;
 }
 

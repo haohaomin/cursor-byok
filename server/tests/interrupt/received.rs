@@ -1,0 +1,616 @@
+//! Results already received at the steering boundary must survive resume.
+use super::queued::{append, follow_up};
+use super::*;
+
+#[tokio::test]
+async fn read_reply_before_steering_survives_the_same_inbox_batch() {
+    received_before_action("read", false).await;
+}
+
+#[tokio::test]
+async fn child_status_before_steering_survives_the_same_inbox_batch() {
+    received_before_action("status", false).await;
+}
+
+#[tokio::test]
+async fn steering_during_transcript_read_keeps_the_received_child_status() {
+    received_before_action("pending", false).await;
+}
+
+#[tokio::test]
+async fn transcript_reply_before_steering_keeps_size_in_the_same_inbox_batch() {
+    received_before_action("transcript", false).await;
+}
+
+#[tokio::test]
+async fn read_reply_before_stop_survives_the_same_inbox_batch() {
+    received_before_action("read", true).await;
+}
+
+#[tokio::test]
+async fn child_status_before_stop_survives_the_same_inbox_batch() {
+    received_before_action("status", true).await;
+}
+
+#[tokio::test]
+async fn stop_during_transcript_read_keeps_the_received_child_status() {
+    received_before_action("pending", true).await;
+}
+
+#[tokio::test]
+async fn transcript_reply_before_stop_keeps_size_in_the_same_inbox_batch() {
+    received_before_action("transcript", true).await;
+}
+
+#[tokio::test]
+async fn stop_at_tool_checkpoint_prevents_the_next_model_request() {
+    received_before_action("checkpoint", true).await;
+}
+
+#[tokio::test]
+async fn stop_rejects_each_unaccepted_follow_up_once_without_losing_the_prior_read() {
+    received_before_action("queued-stop", true).await;
+}
+
+#[tokio::test]
+async fn followups_after_stop_in_the_same_batch_are_rejected_once() {
+    received_before_action("late-stop", true).await;
+}
+
+#[tokio::test]
+async fn followups_on_both_sides_of_stop_are_rejected_once() {
+    received_before_action("split-stop", true).await;
+}
+
+#[tokio::test]
+async fn retransmit_across_stop_does_not_duplicate_a_rejection() {
+    received_before_action("retry-stop", true).await;
+}
+
+#[tokio::test]
+async fn shell_background_receipt_survives_stop_and_steering() {
+    for stop in [true, false] {
+        received_before_action("shell", stop).await;
+    }
+}
+
+#[tokio::test]
+async fn background_task_without_agent_id_keeps_parent_status_across_stop_and_steering() {
+    for stop in [true, false] {
+        received_before_action("task", stop).await;
+    }
+}
+
+fn background_handoff(action: &mut pb::AgentClientMessage, task: bool) -> pb::AgentClientMessage {
+    use pb::{conversation_action::Action, interrupted_pending_tool_call_resolution::Resolution};
+    let id = "observe".to_string();
+    let (marker, result) = if task {
+        (
+            Action::BackgroundSubagentAction(pb::BackgroundSubagentAction {
+                tool_call_id: id.clone(),
+            }),
+            Resolution::TaskResult(pb::TaskResult {
+                result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                    is_background: true,
+                    background_reason: pb::SubagentBackgroundReason::UserRequest as i32,
+                    ..Default::default()
+                })),
+            }),
+        )
+    } else {
+        (
+            Action::BackgroundShellAction(pb::BackgroundShellAction {
+                tool_call_id: id.clone(),
+            }),
+            Resolution::ShellResult(pb::ShellResult {
+                terminals_folder: Some("/client/terminals".into()),
+                result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                    shell_id: Some(73),
+                    background_reason: Some(pb::ShellBackgroundReason::UserRequest as i32),
+                    interleaved_output: Some("partial-terminal".into()),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            }),
+        )
+    };
+    let item = pb::InterruptedPendingToolCallResolution {
+        tool_call_id: id,
+        resolution: Some(result),
+    };
+    let results = Some(pb::InterruptedPendingToolCallResolutions {
+        resolutions: vec![item.clone(), item],
+    });
+    let Some(pb::agent_client_message::Message::ConversationAction(wire)) = &mut action.message
+    else {
+        unreachable!()
+    };
+    match wire.action.as_mut().unwrap() {
+        Action::CancelAction(a) => a.interrupted_pending_tool_call_resolutions = results,
+        Action::UserMessageAction(a) => a.interrupted_pending_tool_call_resolutions = results,
+        _ => unreachable!(),
+    }
+    pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ConversationAction(
+            pb::ConversationAction {
+                action: Some(marker),
+                ..Default::default()
+            },
+        )),
+    }
+}
+
+async fn received_before_action(case: &str, stop: bool) {
+    use cursor_server::model::MessageContent;
+    use pb::exec_client_message::Message as Reply;
+    let (directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let queued = matches!(
+        case,
+        "queued-stop" | "late-stop" | "split-stop" | "retry-stop"
+    );
+    let is_read = queued || matches!(case, "read" | "checkpoint");
+    let handoff = matches!(case, "shell" | "task");
+    let (name, args) = if case == "task" {
+        (
+            "Task",
+            r#"{"description":"Review","prompt":"Inspect the fixture","subagent_type":"generalPurpose"}"#,
+        )
+    } else if case == "shell" {
+        (
+            "Shell",
+            r#"{"command":"printf sample","block_until_ms":10000}"#,
+        )
+    } else if is_read {
+        ("Read", r#"{"path":"/client/result.txt"}"#)
+    } else {
+        ("Await", r#"{"task_id":"child","block_until_ms":0}"#)
+    };
+    provider.push(tool_response("observe", name, args));
+    provider.push(text_response("applied follow-up"));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("steer-received").await.unwrap();
+    let mut output = handle.subscribe();
+    append(&handle, 0, client_run_for("steer-received", "received")).await;
+    let mut seq = 1;
+    let id = wait_for_exec(&handle, &mut output, &mut seq, name).await;
+    let reply = |id, message| pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ExecClientMessage(
+            pb::ExecClientMessage {
+                id,
+                message: Some(message),
+                ..Default::default()
+            },
+        )),
+    };
+    let read = |id| {
+        reply(
+            id,
+            Reply::ReadResult(pb::ReadResult {
+                result: Some(pb::read_result::Result::Success(pb::ReadSuccess {
+                    path: if is_read {
+                        "/client/result.txt".into()
+                    } else {
+                        "/client/child.jsonl".into()
+                    },
+                    output: Some(pb::read_success::Output::Content(
+                        "received-before-steer".into(),
+                    )),
+                    file_size: 21,
+                    ..Default::default()
+                })),
+            }),
+        )
+    };
+    let status = reply(
+        id,
+        Reply::SubagentAwaitResult(pb::SubagentAwaitResult {
+            result: Some(pb::subagent_await_result::Result::Complete(
+                pb::SubagentAwaitComplete {
+                    agent_id: "child".into(),
+                    transcript_path: Some("/client/child.jsonl".into()),
+                    ..Default::default()
+                },
+            )),
+        }),
+    );
+    let mut action = if stop {
+        runtime_cancel_action()
+    } else if case == "pending" {
+        runtime_injection_for("inject", "steer-received")
+    } else {
+        follow_up("steer-now")
+    };
+    let mut pending = None;
+    if handoff {
+        let marker = background_handoff(&mut action, case == "task");
+        append(&handle, seq + 2, action).await;
+        append(&handle, seq + 1, marker.clone()).await;
+        append(&handle, seq, marker).await;
+        seq += 3;
+    } else if case == "pending" || case == "transcript" {
+        append(&handle, seq, status).await;
+        seq += 1;
+        let transcript = wait_for_exec(&handle, &mut output, &mut seq, "Read").await;
+        if case == "pending" {
+            pending = Some(transcript);
+            append(&handle, seq, action).await;
+            seq += 1;
+        } else {
+            append(&handle, seq + 1, action).await;
+            append(&handle, seq, read(transcript)).await;
+            seq += 2;
+        }
+    } else if queued {
+        // One missing sequence number holds the Read, both inputs and the stop.
+        let inject = runtime_injection_for("stop-inject", "steer-received");
+        let user = follow_up("stop-follow-up");
+        let mut batch = if case == "retry-stop" {
+            vec![inject.clone(), user.clone(), user, inject]
+        } else {
+            vec![inject.clone(), inject, user.clone(), user]
+        };
+        let stop_index = match case {
+            "late-stop" => 0,
+            "split-stop" | "retry-stop" => 2,
+            _ => 4,
+        };
+        batch.insert(stop_index, action);
+        if case != "queued-stop" {
+            // An already accepted user turn must not receive a rejection.
+            batch.push(follow_up("cancel-user"));
+        }
+        let count = batch.len() as i64;
+        for (offset, msg) in batch.into_iter().enumerate().rev() {
+            append(&handle, seq + 1 + offset as i64, msg).await;
+        }
+        append(&handle, seq, read(id)).await;
+        seq += 1 + count;
+    } else if case == "checkpoint" {
+        append(&handle, seq, read(id)).await;
+        seq += 1;
+    } else {
+        // OrderedInbox releases the result and the next action in the same batch.
+        append(&handle, seq + 1, action).await;
+        append(&handle, seq, if is_read { read(id) } else { status }).await;
+        seq += 2;
+    }
+    let mut turns = Vec::new();
+    let mut run_state = None;
+    let mut cards = Vec::new();
+    let mut aborted = Vec::new();
+    let mut rejected = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            if stop {
+                let body: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(body["error"]["code"], "canceled", "{body}");
+                break;
+            }
+            assert_eq!(
+                payload.as_ref(),
+                b"{}",
+                "{}",
+                String::from_utf8_lossy(&payload)
+            );
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                run_state = state
+                    .subagent_runs_by_parent_tool_call_id
+                    .get("observe")
+                    .cloned();
+                turns = state.turns
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if queued {
+                    match &update.message {
+                        Some(pb::interaction_update::Message::ContextInjectionState(event)) => {
+                            assert!(
+                                matches!(
+                                    event.state.as_ref().and_then(|s| s.state.as_ref()),
+                                    Some(pb::context_injection_state::State::Rejected(_))
+                                ),
+                                "{event:?}"
+                            );
+                            rejected.push(event.injection_id.clone());
+                        }
+                        Some(pb::interaction_update::Message::UserMessageAppended(_)) => {
+                            panic!("unaccepted message acknowledged")
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(pb::interaction_update::Message::ToolCallCompleted(done)) =
+                    update.message
+                {
+                    cards.push(done.tool_call.unwrap().tool.unwrap());
+                    if case == "checkpoint" {
+                        append(&handle, seq, runtime_cancel_action()).await;
+                        seq += 1;
+                    }
+                }
+            }
+            Some(pb::agent_server_message::Message::ExecServerControlMessage(control)) => {
+                if let Some(pb::exec_server_control_message::Message::Abort(abort)) =
+                    control.message
+                {
+                    aborted.push(abort.id);
+                    append(&handle, seq, read(abort.id)).await;
+                    seq += 1;
+                }
+            }
+            _ => {}
+        }
+        acknowledge_kv(&handle, &mut seq, &frame).await;
+    }
+    let messages = store
+        .load_current_messages(&ConversationId::new("received"))
+        .await
+        .unwrap();
+    if queued {
+        if matches!(case, "split-stop" | "retry-stop") {
+            rejected.sort();
+        }
+        assert_eq!(rejected, ["stop-inject", "user-message:stop-follow-up"]);
+        let history = serde_json::to_string(&messages).unwrap();
+        assert!(!history.contains("injected follow-up"));
+        assert!(!history.contains("stop-follow-up"));
+    }
+    let results = messages
+        .iter()
+        .filter_map(|m| match &m.content {
+            MessageContent::ToolResult(r) => Some(r),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(results.len(), 1);
+    let result = results[0];
+    assert!(!result.is_error, "{case} lost result: {}", result.content);
+    assert_eq!(cards.len(), 1);
+    if handoff {
+        assert!(aborted.is_empty());
+        if case == "task" {
+            assert!(matches!(&cards[0], pb::tool_call::Tool::TaskToolCall(_)));
+            let run = run_state.expect("missing parent tool status");
+            assert_eq!(run.status, pb::SubagentRunStatus::Backgrounded as i32);
+            assert_eq!(run.subagent_id, None);
+            assert!(!result.content.contains("Subagent ID:"));
+        } else {
+            assert!(matches!(&cards[0], pb::tool_call::Tool::ShellToolCall(_)));
+            assert_eq!(result.content.matches("partial-terminal").count(), 1);
+            assert!(result
+                .content
+                .contains("output_file_path=/client/terminals/73.txt"));
+        }
+    } else if is_read {
+        assert!(matches!(&cards[0], pb::tool_call::Tool::ReadToolCall(_)));
+        assert!(result.content.contains("received-before-steer"));
+    } else {
+        let pb::tool_call::Tool::AwaitToolCall(card) = &cards[0] else {
+            panic!("wrong card")
+        };
+        let Some(pb::await_result::Result::Success(success)) =
+            &card.result.as_ref().unwrap().result
+        else {
+            panic!("not successful")
+        };
+        let Some(pb::await_success::AwaitResult::Complete(value)) = &success.await_result else {
+            panic!("lost complete state")
+        };
+        let data: serde_json::Value = serde_json::from_str(&result.content).unwrap();
+        assert_eq!(data["status"], "completed");
+        assert_eq!(data["output_file_path"], "/client/child.jsonl");
+        assert_eq!(
+            value.output_length,
+            if case == "transcript" { 21 } else { 0 }
+        );
+        assert_eq!(data["output_length"], value.output_length);
+        if let Some(id) = pending {
+            assert_eq!(aborted, [id]);
+        }
+    }
+    let requests = provider.requests();
+    assert_eq!(
+        requests.len(),
+        if stop { 1 } else { 2 },
+        "{case} started an extra model request"
+    );
+    // The test user's message ID equals the text. Count only model content.
+    let content = |request: &cursor_server::model::ModelRequest| {
+        serde_json::to_string(
+            &request
+                .history
+                .iter()
+                .map(|m| &m.content)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    let marker = if case == "task" {
+        "Task moved to the background"
+    } else if case == "shell" {
+        "partial-terminal"
+    } else if is_read {
+        "received-before-steer"
+    } else {
+        "/client/child.jsonl"
+    };
+    let user = if case == "pending" {
+        "injected follow-up"
+    } else {
+        "steer-now"
+    };
+    if !stop {
+        let next = content(&requests[1]);
+        assert!(next.find(marker).unwrap() < next.find(user).unwrap());
+        assert!(requests[1].history.starts_with(&requests[0].history));
+        assert_turns(&store, &turns, user, false).await;
+    }
+    registry.shutdown().await;
+    store.pool().close().await;
+    drop((output, handle, registry, store));
+    let url = format!("sqlite://{}", directory.path().join("test.db").display());
+    let reopened = cursor_server::store::Store::connect(&url).await.unwrap();
+    assert_eq!(
+        reopened
+            .load_current_messages(&ConversationId::new("received"))
+            .await
+            .unwrap(),
+        messages
+    );
+    let saved: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT tool_call FROM cursor_tool_completions WHERE call_id='observe'")
+            .fetch_all(reopened.pool())
+            .await
+            .unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(
+        pb::ToolCall::decode(saved[0].as_slice())
+            .unwrap()
+            .tool
+            .as_ref(),
+        Some(&cards[0])
+    );
+    let resumed = TransportRegistry::new(
+        reopened.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    provider.push(text_response("after restart"));
+    let handle = resumed.get_or_create("resumed").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut request = client_run_for("resumed", "received");
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+        unreachable!()
+    };
+    run.conversation_state = None;
+    run.action.as_mut().unwrap().action = Some(pb::conversation_action::Action::ResumeAction(
+        Default::default(),
+    ));
+    append(&handle, 0, request).await;
+    let mut restored = Vec::new();
+    let mut seq = 1;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(6), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(
+                payload.as_ref(),
+                b"{}",
+                "{}",
+                String::from_utf8_lossy(&payload)
+            );
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::ExecServerMessage(_)) => {
+                panic!("completed tool executed on resume")
+            }
+            Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                if case == "task" {
+                    let run = &state.subagent_runs_by_parent_tool_call_id["observe"];
+                    assert_eq!(run.status, pb::SubagentRunStatus::Backgrounded as i32);
+                    assert_eq!(run.subagent_id, None);
+                    assert!(state.subagent_states.is_empty());
+                }
+                restored = state.turns
+            }
+            _ => {}
+        }
+        acknowledge_kv(&handle, &mut seq, &frame).await;
+    }
+    let resumed_requests = provider.requests();
+    assert_eq!(resumed_requests.len(), requests.len() + 1);
+    let last = resumed_requests.last().unwrap();
+    assert!(last.history.starts_with(&requests.last().unwrap().history));
+    let history = content(last);
+    if stop {
+        assert_eq!(restored.len(), 1);
+        assert_eq!(history.matches(marker).count(), 1);
+        assert!(!history.contains(user));
+        return;
+    }
+    assert_turns(&reopened, &restored, user, true).await;
+    assert_eq!(restored.first(), turns.first());
+    for value in [marker, user, "applied follow-up"] {
+        assert_eq!(
+            history.matches(value).count(),
+            1,
+            "missing or repeated {value}"
+        );
+    }
+}
+
+async fn assert_turns(
+    store: &cursor_server::store::Store,
+    turns: &[Vec<u8>],
+    user: &str,
+    resumed: bool,
+) {
+    use cursor_server::store::BlobId;
+    assert_eq!(turns.len(), 2, "steering must open a distinct turn");
+    for (index, id) in turns.iter().enumerate() {
+        let data = store
+            .get_blob(&BlobId::from_bytes(id).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let wrapper = pb::ConversationTurnStructure::decode(data.as_slice()).unwrap();
+        let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = wrapper.turn
+        else {
+            panic!("missing agent turn")
+        };
+        let data = store
+            .get_blob(&BlobId::from_bytes(&turn.user_message).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let message = pb::UserMessage::decode(data.as_slice()).unwrap();
+        assert_eq!(message.text, if index == 0 { "read" } else { user });
+        assert_eq!(
+            message.turn_steer,
+            (index == 1 && user == "injected follow-up").then_some(true)
+        );
+        let mut observed = Vec::new();
+        for raw in turn.steps {
+            let data = store
+                .get_blob(&BlobId::from_bytes(&raw).unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            match pb::ConversationStep::decode(data.as_slice())
+                .unwrap()
+                .message
+            {
+                Some(pb::conversation_step::Message::ToolCall(call)) => {
+                    observed.push(call.tool_call_id.unwrap())
+                }
+                Some(pb::conversation_step::Message::AssistantMessage(reply)) => {
+                    observed.push(reply.text)
+                }
+                _ => {}
+            }
+        }
+        if index == 0 {
+            assert_eq!(observed, ["observe"]);
+        } else if resumed {
+            assert_eq!(observed, ["applied follow-up", "after restart"]);
+        } else {
+            assert_eq!(observed, ["applied follow-up"]);
+        }
+    }
+}

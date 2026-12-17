@@ -4,6 +4,7 @@ pub mod bidi;
 mod handlers;
 pub mod proxy;
 mod request_body;
+mod run;
 mod run_sse;
 
 pub use handlers::router;

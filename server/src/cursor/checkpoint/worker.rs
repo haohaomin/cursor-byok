@@ -54,7 +54,7 @@ impl CheckpointWorker {
         store: Store,
         mut builder: CheckpointBuilder,
         handle: TransportHandle,
-        mode: i32,
+        mut mode: i32,
     ) -> Self {
         let (jobs, mut receiver) = mpsc::channel::<CheckpointJob>(32);
         let (failures, failure_receiver) = mpsc::channel(1);
@@ -62,6 +62,11 @@ impl CheckpointWorker {
             while let Some(job) = receiver.recv().await {
                 builder.record_context_tokens(job.context_tokens);
                 let presentation = job.presentation;
+                // This job owns the accepted turn. A later queued input must
+                // not change an earlier checkpoint still waiting on blob writes.
+                if let Some(user) = &presentation.next_user {
+                    mode = user.mode;
+                }
                 let ready = job.ready;
                 let result = match job.kind {
                     CheckpointKind::ModelSystemPrompt(config) => {
@@ -193,7 +198,16 @@ async fn publish_started(
             presentation,
         )
         .await?;
-    super::subagents::refresh(store, stable_checkpoint_id, &mut checkpoint).await?;
+    if round_id == ToolRoundId::resume(&round.run_id) {
+        // The resumed turn already contains the original narration. Keep it
+        // locally if the result commits before its next presentation is saved.
+        // Only the wire checkpoint carries the still-dispatchable batch.
+        let pending = std::mem::take(&mut checkpoint.pending_tool_calls);
+        super::subagents::save(store, stable_checkpoint_id, &mut checkpoint).await?;
+        checkpoint.pending_tool_calls = pending;
+    } else {
+        super::subagents::refresh(store, stable_checkpoint_id, &mut checkpoint).await?;
+    }
     builder.publish(handle, &checkpoint).await
 }
 

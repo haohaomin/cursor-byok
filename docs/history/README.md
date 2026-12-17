@@ -111,6 +111,17 @@
 
 ## Issue 调查与验收
 
+- [2026-12-14 · #36 快捷键生效条件与命令重定向](issues/2026-12-14-issue36-shortcut.md)
+- [2026-12-14 · #172 工具卡片、#244 重开状态、#199 和 #294 模型请求](issues/2026-12-14-issue172-tool-cards.md)
+- [2026-12-14 · Issue #203 代码引用路径与点击回调](issues/2026-12-14-issue203-fence-header.md)
+- [2026-12-14 · Issue #122 官方生图保存目录与远端路径](issues/2026-12-14-issue122-image-directory.md)
+- [2026-12-14 · Issue #45 原生 Codebase Indexing 本地接入](issues/2026-12-14-issue45-indexing-analysis.md)
+- [2026-12-13 · 全表核对与待验收范围](issues/2026-12-13-issue-inventory.md)
+- [2026-12-13 · #172 旧检查点恢复和 #155 连续摘要](issues/2026-12-13-issue172-resume-fix.md)
+- [2026-12-13 · #348 官方调用的思考强度与 Fast](issues/2026-12-13-issue348-fix.md)
+- [2026-12-13 · #111 搜索引擎报错和代理切换](issues/2026-12-13-issue111-fix.md)
+- [2026-12-13 · #53 供应商拒绝请求后的重试建议](issues/2026-12-13-issue53-fix.md)
+
 - [2026-11-28 · Issue #139：编辑已有计划文件](issues/2026-11-28-issue139-plan-fix.md)
 
 - [2026-11-27 · Issue #244：当前子代理通知接收、去重与语义修复](issues/2026-11-27-issue244-notifications-fix.md)

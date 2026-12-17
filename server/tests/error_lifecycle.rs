@@ -184,23 +184,49 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
 
 #[tokio::test]
 async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_error() {
-    assert_structured_provider_error(false).await;
+    assert_structured_provider_error(None).await;
 }
 
 #[tokio::test]
 async fn account_failure_is_terminal_in_engine_and_native_error() {
-    assert_structured_provider_error(true).await;
+    assert_structured_provider_error(Some(Error::ProviderAccount(
+        cursor_server::provider::failure::ProviderFailure::account("synthetic exhausted account"),
+    )))
+    .await;
 }
 
-async fn assert_structured_provider_error(account_error: bool) {
+#[tokio::test]
+async fn rejected_request_is_not_advertised_as_retryable_to_cursor() {
+    for status in [400, 401, 403, 422] {
+        assert_structured_provider_error(Some(Error::Upstream(
+            cursor_server::provider::failure::ProviderFailure::http(
+                status,
+                "synthetic request rejected".into(),
+                None,
+            ),
+        )))
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn plain_provider_rejection_stops_both_server_and_cursor_retries() {
+    for message in [
+        "Plugin 401 Unauthorized: invalid key",
+        "Plugin rejected (HTTP 403): no permission",
+        "插件请求被拒绝（HTTP 401）",
+        "Chat (400): invalid request",
+    ] {
+        assert_structured_provider_error(Some(Error::Provider(message.into()))).await;
+    }
+}
+
+async fn assert_structured_provider_error(error: Option<Error>) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
-    if account_error {
-        provider.push_error(Error::ProviderAccount(
-            cursor_server::provider::failure::ProviderFailure::account(
-                "synthetic exhausted account",
-            ),
-        ));
+    let terminal = error.is_some();
+    if let Some(error) = error {
+        provider.push_error(error);
     } else {
         provider.push(vec![
             ModelEvent::Start {
@@ -293,8 +319,12 @@ async fn assert_structured_provider_error(account_error: bool) {
     assert_eq!(decoded.is_expected, Some(true));
     let custom = decoded.details.unwrap();
     assert_eq!(custom.title, "Provider Error");
-    assert_eq!(custom.is_retryable, Some(!account_error));
-    assert_eq!(custom.should_show_immediate_error, Some(account_error));
+    assert_eq!(custom.is_retryable, Some(!terminal));
+    assert_eq!(custom.should_show_immediate_error, Some(terminal));
+    assert_ne!(
+        custom.allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown,
+        Some(true),
+    );
     assert_eq!(
         tokio::time::timeout(std::time::Duration::from_secs(1), output.recv())
             .await

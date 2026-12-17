@@ -1,5 +1,9 @@
 //! Parses and persists command execution output.
-use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
+use crate::{
+    cursor::{protocol::proto::agent::v1 as pb, tools::runtime::TaskTarget},
+    model::ToolCall,
+    Error, Result,
+};
 
 pub(super) fn output(
     message: &pb::exec_client_message::Message,
@@ -8,7 +12,6 @@ pub(super) fn output(
     use pb::exec_client_message::Message;
     match message {
         Message::ShellResult(value) | Message::MiniSweAgentBashResult(value) => shell(value),
-        Message::ReadResult(value) | Message::RedactedReadResult(value) => read(value),
         Message::WriteResult(value) => write(value),
         Message::DeleteResult(value) => delete(value),
         Message::GrepResult(value) => super::grep::output(value),
@@ -22,30 +25,91 @@ pub(super) fn output(
     }
 }
 
+// Direct results and interrupted calls can carry only a status after streaming.
+// Prefer the client's final output whenever present. Never append a second copy.
+pub(super) fn restore_shell_streams(
+    pending: &mut super::PendingExec,
+    result: &mut pb::ShellResult,
+) {
+    use pb::shell_result::Result as R;
+    let (out, err, combined) = match &mut result.result {
+        Some(R::Success(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
+        Some(R::Failure(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
+        _ => return,
+    };
+    if out.is_empty()
+        && err.is_empty()
+        && combined.as_ref().is_none_or(String::is_empty)
+        && (!pending.stdout.is_empty() || !pending.stderr.is_empty())
+    {
+        let (stdout, stderr, interleaved) = pending.take_shell_output();
+        *out = stdout;
+        *err = stderr;
+        *combined = Some(interleaved);
+    }
+}
+
 fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
     use pb::shell_result::Result as R;
     let output = match value.result.as_ref().ok_or_else(|| missing("shell"))? {
-        R::Success(success) if value.is_background == Some(true) => {
-            let mut fields = vec![format!("shell_id={}", success.shell_id.unwrap_or_default())];
-            if let Some(pid) = success.pid.or(value.pid) {
-                fields.push(format!("pid={pid}"));
+        R::Success(success) => {
+            let mut status = String::new();
+            let mut path = success
+                .output_location
+                .as_ref()
+                .map(|output| output.file_path.clone());
+            if value.is_background == Some(true) {
+                status.push_str("shell running in background");
+                if let Some(id) = success.shell_id {
+                    status.push_str(&format!(" shell_id={id}"));
+                }
+                if let Some(pid) = success.pid.or(value.pid) {
+                    status.push_str(&format!(" pid={pid}"));
+                }
+                if let Some(folder) = value.terminals_folder.as_deref().filter(|v| !v.is_empty()) {
+                    status.push_str(&format!(" terminals_folder={folder}"));
+                    if let Some(id) = success.shell_id {
+                        path = Some(crate::cursor::tools::runtime::terminal_file_path(
+                            folder,
+                            &id.to_string(),
+                        ));
+                    }
+                }
             }
-            if let Some(folder) = value.terminals_folder.as_deref().filter(|v| !v.is_empty()) {
-                fields.push(format!("terminals_folder={folder}"));
-            }
-            let output = streams(&success.stdout, &success.stderr);
-            let prefix = format!("shell running in background {}", fields.join(" "));
             return Ok((
-                if output == "shell completed without output" {
-                    prefix
-                } else {
-                    format!("{prefix}\n{output}")
-                },
+                shell_text(
+                    status,
+                    path.as_deref(),
+                    &success.stdout,
+                    &success.stderr,
+                    success.interleaved_output.as_deref(),
+                ),
                 false,
             ));
         }
-        R::Success(success) => return Ok((streams(&success.stdout, &success.stderr), false)),
-        R::Failure(failure) => streams(&failure.stdout, &failure.stderr),
+        R::Failure(failure) => {
+            // Chat and Responses replay the text, without a separate tool error flag.
+            let status = if failure.aborted {
+                match failure.abort_reason() {
+                    pb::ShellAbortReason::Timeout => "shell timed out".into(),
+                    pb::ShellAbortReason::UserAbort => "shell aborted by user".into(),
+                    pb::ShellAbortReason::Unspecified => "shell aborted".into(),
+                }
+            } else {
+                format!("shell failed with exit code {}", failure.exit_code)
+            };
+            let path = failure
+                .output_location
+                .as_ref()
+                .map(|output| output.file_path.as_str());
+            shell_text(
+                status,
+                path,
+                &failure.stdout,
+                &failure.stderr,
+                failure.interleaved_output.as_deref(),
+            )
+        }
         R::Timeout(timeout) => format!(
             "shell timed out after {}ms in {}",
             timeout.timeout_ms, timeout.working_directory
@@ -57,31 +121,58 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
     Ok((output, true))
 }
 
-fn streams(stdout: &str, stderr: &str) -> String {
-    match (stdout.is_empty(), stderr.is_empty()) {
-        (false, false) => format!("{stdout}\n\n<stderr>\n{stderr}\n</stderr>"),
-        (false, true) => stdout.into(),
-        (true, false) => stderr.into(),
-        (true, true) => "shell completed without output".into(),
+fn shell_text(
+    status: String,
+    path: Option<&str>,
+    stdout: &str,
+    stderr: &str,
+    combined: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    if !status.is_empty() {
+        parts.push(status);
     }
+    if let Some(path) = path.filter(|path| !path.trim().is_empty()) {
+        parts.push(format!("output_file_path={path}"));
+    }
+    match (stdout.is_empty(), stderr.is_empty()) {
+        (false, false) => parts.push(format!("{stdout}\n\n<stderr>\n{stderr}\n</stderr>")),
+        (false, true) => parts.push(stdout.into()),
+        (true, false) => parts.push(stderr.into()),
+        (true, true) => {
+            if let Some(text) = combined.filter(|text| !text.is_empty()) {
+                parts.push(text.to_owned());
+            } else if parts.is_empty() {
+                return "shell completed without output".into();
+            }
+        }
+    }
+    parts.join("\n")
 }
 
-fn read(value: &pb::ReadResult) -> Result<(String, bool)> {
-    use pb::{read_result::Result as R, read_success::Output};
-    match value.result.as_ref().ok_or_else(|| missing("read"))? {
-        R::Success(success) => Ok((
-            match success.output.as_ref() {
-                Some(Output::Content(text)) => text.clone(),
-                Some(Output::Data(bytes)) => format!("read binary bytes={}", bytes.len()),
-                None => format!("read success path={}", success.path),
-            },
-            false,
-        )),
-        R::Error(error) => Ok((error.error.clone(), true)),
-        R::Rejected(rejected) => Ok((rejected.reason.clone(), true)),
-        R::FileNotFound(value) => Ok((format!("file not found: {}", value.path), true)),
-        R::PermissionDenied(value) => Ok((format!("permission denied: {}", value.path), true)),
-        R::InvalidFile(value) => Ok((value.reason.clone(), true)),
+pub(super) fn read(value: &pb::ReadToolCall) -> Result<(String, bool)> {
+    use pb::{read_tool_result::Result as R, read_tool_success::Output};
+    match value
+        .result
+        .as_ref()
+        .and_then(|result| result.result.as_ref())
+    {
+        Some(R::Success(success)) if success.exceeded_limit => {
+            let hint = if matches!(success.output, Some(Output::Content(_))) {
+                "Use offset and limit to read fewer lines."
+            } else {
+                "Request a smaller file."
+            };
+            Ok((format!("Read was truncated by the client. {hint}"), true))
+        }
+        Some(R::Success(success)) if success.is_empty => Ok(("File is empty.".into(), false)),
+        Some(R::Success(success)) => match success.output.as_ref() {
+            Some(Output::Content(text)) => Ok((text.clone(), false)),
+            Some(Output::Data(bytes)) => Ok((format!("read binary bytes={}", bytes.len()), false)),
+            _ => Err(missing("read output")),
+        },
+        Some(R::Error(error)) => Ok((error.error_message.clone(), true)),
+        None => Err(missing("read")),
     }
 }
 
@@ -313,7 +404,7 @@ fn read_mcp(value: &pb::ReadMcpResourceExecResult) -> Result<(String, bool)> {
 fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
     use pb::subagent_result::Result as R;
     match value.result.as_ref().ok_or_else(|| missing("subagent"))? {
-        R::Success(value) if creates_subagent(call) => {
+        R::Success(value) if !matches!(TaskTarget::from_call(call), TaskTarget::Resume(_)) => {
             let name = call
                 .arguments
                 .get("description")
@@ -336,15 +427,6 @@ fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
         R::Success(value) => Ok((value.final_message.clone().unwrap_or_default(), false)),
         R::Error(value) => Ok((value.error.clone(), true)),
     }
-}
-
-fn creates_subagent(call: &ToolCall) -> bool {
-    matches!(
-        call.arguments
-            .get("resume")
-            .and_then(serde_json::Value::as_str),
-        None | Some("self")
-    )
 }
 
 fn missing(name: &str) -> Error {

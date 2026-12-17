@@ -1,4 +1,4 @@
-import { requestError } from "cursor-byok:provider";
+import { ProviderStreamError, requestError } from "cursor-byok:provider";
 import type {
   ProviderInvokeInput,
   ProviderOutput,
@@ -12,7 +12,7 @@ import { type AccountData, accountData, quotaExhaustedPatch, RESOURCE_TYPE } fro
 
 const CHAT_URL = "https://api.x.ai/v1/chat/completions";
 
-/** 流内错误只有文本可用,按积分/额度关键词分类。 */
+/** 仅在流内错误没有结构化分类时,按积分/额度关键词分类。 */
 export function isQuotaError(error: string): boolean {
   const message = error.toLowerCase();
   return message.includes("insufficient_quota") ||
@@ -26,6 +26,8 @@ export function isQuotaError(error: string): boolean {
 
 /** HTTP 失败携带结构化状态码,429 一律按额度耗尽处理并冷却账号。 */
 function isQuotaHttpError(error: HttpError): boolean {
+  // Validation errors can echo arbitrary input, including quota keywords.
+  if (error.status === 400 || error.status === 422) return false;
   if (error.status === 429) return true;
   const body = error.body.toLowerCase();
   return body.includes("insufficient_quota") ||
@@ -92,7 +94,7 @@ async function invoke(
       return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
     }
     const message = error instanceof Error ? error.message : String(error);
-    if (isQuotaError(message)) {
+    if (error instanceof ProviderStreamError ? error.quotaExhausted : isQuotaError(message)) {
       return { status: "resource-error", message, patch: quotaExhaustedPatch(data) };
     }
     return requestError(error);

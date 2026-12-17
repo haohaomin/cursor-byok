@@ -4,7 +4,7 @@ mod catalog;
 mod engine;
 mod federation;
 mod fetch;
-mod search_provider;
+pub(crate) mod search_provider;
 pub(crate) mod snapshot;
 
 pub(crate) use cache::WEB_CACHE_PAGE_BYTES;

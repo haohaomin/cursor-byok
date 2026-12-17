@@ -1,4 +1,4 @@
-//! Applies Ignore, InsertMessages, and BreakMessages delivery semantics.
+//! Defines conversation input delivery and target ownership checks.
 
 use crate::{model::RunId, run::CommandResult};
 

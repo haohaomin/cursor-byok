@@ -16,6 +16,18 @@ use crate::store::{
 
 use super::{ControlService, ObservabilitySettings};
 
+pub async fn get_cheaper_explore(State(service): State<ControlService>) -> Result<Json<bool>> {
+    Ok(Json(service.cheaper_explore().await?))
+}
+
+pub async fn set_cheaper_explore(
+    State(service): State<ControlService>,
+    Json(enabled): Json<bool>,
+) -> Result<Json<bool>> {
+    service.set_cheaper_explore(enabled).await?;
+    Ok(Json(enabled))
+}
+
 pub async fn get_image_generation(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::ImageGenerationSettings>> {
@@ -121,6 +133,30 @@ pub async fn update_tab(
     Ok(Json(service.set_tab_settings(settings).await?))
 }
 
+#[derive(Serialize)]
+pub struct PromptFiles {
+    directory: String,
+    files: Vec<String>,
+}
+
+pub async fn compaction_prompt_files(
+    State(service): State<ControlService>,
+) -> Result<Json<PromptFiles>> {
+    let selected = service
+        .compaction_settings()
+        .await?
+        .auto_compaction_prompt_file;
+    tokio::task::spawn_blocking(move || {
+        let root = crate::config::compaction::directory()?;
+        Ok(Json(PromptFiles {
+            files: crate::config::compaction::list(&root, &selected)?,
+            directory: root.display().to_string(),
+        }))
+    })
+    .await
+    .map_err(|error| crate::Error::Config(error.to_string()))?
+}
+
 pub async fn get_compaction(
     State(service): State<ControlService>,
 ) -> Result<Json<CompactionSettings>> {
@@ -132,6 +168,18 @@ pub async fn update_compaction(
     Json(settings): Json<CompactionSettingsUpdate>,
 ) -> Result<Json<CompactionSettings>> {
     Ok(Json(service.set_compaction_settings(settings).await?))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateNoticeRequest {
+    version: String,
+}
+
+pub async fn claim_update_notice(
+    State(service): State<ControlService>,
+    Json(request): Json<UpdateNoticeRequest>,
+) -> Result<Json<bool>> {
+    Ok(Json(service.claim_update_notice(&request.version).await?))
 }
 
 pub async fn get_desktop(State(service): State<ControlService>) -> Result<Json<DesktopSettings>> {
@@ -220,6 +268,34 @@ fn requested_commit_locale(headers: &HeaderMap) -> CommitPromptLocale {
         .and_then(|value| value.to_str().ok())
         .map(CommitPromptLocale::from_interface_language)
         .unwrap_or(CommitPromptLocale::EnUs)
+}
+
+pub async fn get_theme(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::ThemePreference>> {
+    Ok(Json(service.theme_preference().await?))
+}
+
+pub async fn update_theme(
+    State(service): State<ControlService>,
+    Json(theme): Json<crate::store::ThemePreference>,
+) -> Result<Json<crate::store::ThemePreference>> {
+    Ok(Json(service.set_theme_preference(theme).await?))
+}
+
+/// A blocking head script provides the same preference to first paint and React.
+/// Only the finite theme enum is serialized into executable content.
+pub async fn theme_script(
+    State(service): State<ControlService>,
+) -> Result<impl axum::response::IntoResponse> {
+    let theme = serde_json::to_string(&service.theme_preference().await?)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/javascript"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        format!("document.documentElement.dataset.themePreference={theme};"),
+    ))
 }
 
 #[cfg(test)]

@@ -105,7 +105,10 @@ impl CursorHarness {
     }
 
     pub async fn cleanup_stale_settings(&self) -> Result<()> {
-        settings::clear_stale_managed_settings()
+        let _proxy = self.inner.proxy.lock().await;
+        let settings_result = settings::clear_stale_managed_settings();
+        let account_result = account::restore_injected().await;
+        settings_result.and(account_result)
     }
 
     pub async fn status(&self) -> Result<CursorHarnessStatus> {
@@ -181,6 +184,9 @@ impl CursorHarness {
             .read()
             .ok_or_else(|| Error::Config("desktop management server is not ready".into()))?;
         let mut proxy = self.inner.proxy.lock().await;
+        if !self.inner.store.cursor_takeover_enabled().await? {
+            return Ok(());
+        }
         let settings_applied = proxy
             .url()
             .as_deref()
@@ -223,13 +229,35 @@ impl CursorHarness {
     }
 
     pub async fn disable(&self) -> Result<()> {
-        settings::clear_proxy_settings()?;
-        self.inner.proxy.lock().await.stop().await;
-        Ok(())
+        let mut proxy = self.inner.proxy.lock().await;
+        let settings_result = settings::clear_proxy_settings();
+        let account_result = account::restore_injected().await;
+        proxy.stop().await;
+        settings_result.and(account_result)
     }
 }
 
 async fn apply_cursor_configuration(proxy_url: &str) -> Result<()> {
     account::inject_if_missing().await?;
-    settings::write_proxy_settings(proxy_url)
+    if let Err(error) = settings::write_proxy_settings(proxy_url) {
+        if let Err(restore_error) = account::restore_injected().await {
+            tracing::warn!(%restore_error, "failed to restore Cursor account after settings failure");
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn write_private_file(path: &std::path::Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .ok_or_else(|| Error::Config("missing backup parent directory".into()))?;
+    std::fs::create_dir_all(parent)?;
+    // NamedTempFile is created exclusively, with mode 0600 on Unix.
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(data)?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }

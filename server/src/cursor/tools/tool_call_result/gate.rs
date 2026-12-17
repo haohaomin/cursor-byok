@@ -51,23 +51,13 @@ pub(super) fn tool_completion(
     *content = limit_tool_result_text(tool_name, content);
 }
 
-pub(super) fn exec_message(message: &mut pb::exec_client_message::Message) {
-    use pb::exec_client_message::Message;
-    match message {
-        Message::ShellResult(result) | Message::MiniSweAgentBashResult(result) => {
-            gate_shell_result(result)
-        }
-        _ => {}
-    }
-}
-
 fn gate_shell(tool: &mut pb::ShellToolCall) {
     if let Some(result) = tool.result.as_mut() {
         gate_shell_result(result);
     }
 }
 
-fn gate_shell_result(result: &mut pb::ShellResult) {
+pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     use pb::shell_result::Result;
     match result.result.as_mut() {
         Some(Result::Success(success)) => {
@@ -91,6 +81,9 @@ fn gate_shell_result(result: &mut pb::ShellResult) {
                     SHELL_INTERLEAVED_LIMIT,
                 );
             }
+        }
+        Some(Result::SpawnError(failure)) => {
+            failure.error = truncate_edges("Shell error", &failure.error, SHELL_INTERLEAVED_LIMIT);
         }
         _ => {}
     }
@@ -206,132 +199,43 @@ fn gate_grep_union(result: &mut pb::GrepUnionResult, budget: &mut GrepBudget) {
 }
 
 fn gate_grep_content(content: &mut pb::GrepContentResult, budget: &mut GrepBudget) {
-    if content
-        .matches
-        .iter()
-        .flat_map(|file| &file.matches)
-        .any(is_grep_notice)
-    {
-        return;
-    }
-    let original_bytes = grep_content_bytes(&content.matches);
-    let original_files = content.matches.len();
+    // A blank line can be a match or context. Count it against the line
+    // limit even when it consumes no bytes. Report omissions on the scope
+    // itself instead of injecting a fake file or a match at line zero.
     let mut truncated = false;
-    let mut files = Vec::with_capacity(original_files);
-
-    for file in &content.matches {
-        if budget.matches == 0 || budget.content_bytes == 0 {
+    content.matches.retain_mut(|file| {
+        let limit = GREP_MATCHES_PER_FILE.min(budget.matches);
+        if file.matches.len() > limit {
+            file.matches.truncate(limit);
             truncated = true;
-            break;
         }
-        let mut next = pb::GrepFileMatch {
-            file: file.file.clone(),
-            matches: Vec::new(),
-        };
-        for matched in &file.matches {
-            if is_grep_notice(matched) {
-                next.matches.push(matched.clone());
-                continue;
-            }
-            if next.matches.len() >= GREP_MATCHES_PER_FILE
-                || budget.matches == 0
-                || budget.content_bytes == 0
-            {
+        file.matches.retain_mut(|line| {
+            if budget.content_bytes == 0 {
                 truncated = true;
-                break;
+                return false;
             }
-            let mut next_match = matched.clone();
-            let original = next_match.content.clone();
-            next_match.content = truncate_text("Grep match", &original, GREP_MATCH_LIMIT);
-            if next_match.content != original {
-                next_match.content_truncated = true;
+            let available = GREP_MATCH_LIMIT.min(budget.content_bytes);
+            if line.content.len() > available {
+                let label = if available == GREP_MATCH_LIMIT {
+                    "Grep match"
+                } else {
+                    "Grep"
+                };
+                line.content = truncate_text(label, &line.content, available);
                 truncated = true;
+                line.content_truncated = true;
+                if line.content.is_empty() {
+                    budget.content_bytes = 0;
+                    return false;
+                }
             }
-            if next_match.content.len() > budget.content_bytes {
-                next_match.content =
-                    truncate_text("Grep", &next_match.content, budget.content_bytes);
-                next_match.content_truncated = true;
-                truncated = true;
-            }
-            if next_match.content.trim().is_empty() {
-                truncated = true;
-                break;
-            }
-            budget.content_bytes = budget
-                .content_bytes
-                .saturating_sub(next_match.content.len());
+            budget.content_bytes -= line.content.len();
             budget.matches -= 1;
-            next.matches.push(next_match);
-        }
-        if next.matches.len() < file.matches.len() {
-            truncated = true;
-        }
-        if !next.matches.is_empty() {
-            files.push(next);
-        }
-    }
-    if files.len() < original_files {
-        truncated = true;
-    }
-    if truncated {
-        content.client_truncated = true;
-        add_grep_notice(&mut files, original_bytes);
-    }
-    content.matches = files;
-}
-
-fn add_grep_notice(files: &mut Vec<pb::GrepFileMatch>, original_bytes: usize) {
-    if files
-        .iter()
-        .flat_map(|file| &file.matches)
-        .any(is_grep_notice)
-    {
-        return;
-    }
-    loop {
-        let used = grep_content_bytes(files);
-        let notice = truncation_notice("Grep", GREP_CONTENT_LIMIT, used, original_bytes);
-        if used.saturating_add(notice.len()) <= GREP_CONTENT_LIMIT {
-            let matched = pb::GrepContentMatch {
-                line_number: 0,
-                content: notice,
-                content_truncated: true,
-                is_context_line: true,
-            };
-            if let Some(file) = files.last_mut() {
-                file.matches.push(matched);
-            } else {
-                files.push(pb::GrepFileMatch {
-                    file: "[truncated]".into(),
-                    matches: vec![matched],
-                });
-            }
-            return;
-        }
-        let Some(file) = files.last_mut() else {
-            return;
-        };
-        file.matches.pop();
-        if file.matches.is_empty() {
-            files.pop();
-        }
-    }
-}
-
-fn is_grep_notice(matched: &pb::GrepContentMatch) -> bool {
-    matched.line_number == 0
-        && matched.content_truncated
-        && matched
-            .content
-            .starts_with("[truncated: Grep result exceeded")
-}
-
-fn grep_content_bytes(files: &[pb::GrepFileMatch]) -> usize {
-    files
-        .iter()
-        .flat_map(|file| &file.matches)
-        .map(|matched| matched.content.len())
-        .sum()
+            true
+        });
+        !file.matches.is_empty()
+    });
+    content.client_truncated |= truncated;
 }
 
 fn gate_edit(tool_name: &str, tool: &mut pb::EditToolCall) {
@@ -816,6 +720,70 @@ mod tests {
         };
         assert_eq!(success.content.len(), 3);
         assert!(is_mcp_notice(success.content.last().unwrap()));
+    }
+
+    #[test]
+    fn grep_blank_lines_do_not_hide_following_matches() {
+        let mut tool = grep_tool(vec![
+            "".into(),
+            "  \t".into(),
+            "needle".into(),
+            "\r\n".into(),
+        ]);
+        let original = tool.clone();
+        tool_completion("Grep", &mut tool, &mut String::new());
+        assert_eq!(tool, original);
+    }
+
+    #[test]
+    fn grep_scopes_share_one_content_budget_without_fake_matches() {
+        let mut tool = grep_tool(vec!["a".repeat(GREP_MATCH_LIMIT); 16]);
+        let pb::tool_call::Tool::GrepToolCall(grep) = &mut tool else {
+            unreachable!()
+        };
+        let Some(pb::grep_result::Result::Success(success)) = grep
+            .result
+            .as_mut()
+            .and_then(|result| result.result.as_mut())
+        else {
+            unreachable!()
+        };
+        let scope = success.active_editor_result.clone().unwrap();
+        for name in ["first", "second", "third"] {
+            success.workspace_results.insert(name.into(), scope.clone());
+        }
+        gate_grep(grep);
+        let Some(pb::grep_result::Result::Success(success)) = grep
+            .result
+            .as_ref()
+            .and_then(|result| result.result.as_ref())
+        else {
+            unreachable!()
+        };
+        let mut bytes = 0;
+        for (name, scope) in success
+            .workspace_results
+            .iter()
+            .map(|(k, v)| (k.as_str(), v))
+            .chain([("editor", success.active_editor_result.as_ref().unwrap())])
+        {
+            let Some(pb::grep_union_result::Result::Content(content)) = &scope.result else {
+                unreachable!()
+            };
+            assert_eq!(content.client_truncated, name != "first");
+            assert_eq!(content.matches.is_empty(), name != "first");
+            for file in &content.matches {
+                bytes += file
+                    .matches
+                    .iter()
+                    .map(|line| line.content.len())
+                    .sum::<usize>();
+            }
+        }
+        assert_eq!(bytes, GREP_CONTENT_LIMIT);
+        let gated = grep.clone();
+        gate_grep(grep);
+        assert_eq!(*grep, gated);
     }
 
     #[test]

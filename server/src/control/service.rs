@@ -3,6 +3,7 @@ mod aliases;
 mod channels;
 pub use channels::ChannelDiscovery;
 mod discovery;
+pub(super) mod gallery;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -891,6 +892,21 @@ impl ControlService {
         self.store.set_compaction_settings(settings).await
     }
 
+    pub async fn claim_update_notice(&self, version: &str) -> Result<bool> {
+        self.store.claim_update_notice(version).await
+    }
+
+    pub async fn theme_preference(&self) -> Result<crate::store::ThemePreference> {
+        self.store.theme_preference().await
+    }
+
+    pub async fn set_theme_preference(
+        &self,
+        theme: crate::store::ThemePreference,
+    ) -> Result<crate::store::ThemePreference> {
+        self.store.set_theme_preference(theme).await
+    }
+
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
         self.store.desktop_settings().await
     }
@@ -905,6 +921,14 @@ impl ControlService {
 
     pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
         self.store.set_commit_settings(settings).await
+    }
+
+    pub(super) async fn cheaper_explore(&self) -> Result<bool> {
+        self.store.cheaper_explore().await
+    }
+
+    pub(super) async fn set_cheaper_explore(&self, enabled: bool) -> Result<()> {
+        self.store.set_cheaper_explore(enabled).await
     }
 
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {
@@ -964,8 +988,8 @@ fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
             request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE".into(),
             model_id: model_id.clone(),
             display_name: model_id,
-            reasoning_effort: None,
-            fast: None,
+            reasoning_effort: trace.reasoning_effort.clone(),
+            fast: trace.fast,
             status: trace.status.clone(),
             finish_reason: None,
             created_at_ms: trace.received_at_ms,

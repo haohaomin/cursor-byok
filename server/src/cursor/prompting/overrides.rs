@@ -157,13 +157,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("compaction.md");
         std::fs::write(&path, "FILE {{FAKE_MODEL_NAME}}").unwrap();
-        let base = PromptCompiler::with_compaction_prompt_path(
+        let base = PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
+            dir.path().to_owned(),
         );
         let model = ModelSpec::new("literal {{FAKE_MODEL_NAME}}");
         assert_eq!(
-            base.prompt_spec(Mode::Compaction, &model, &[], false)
+            base.compaction_prompt(&model, "compaction.md")
                 .unwrap()
                 .instructions,
             "FILE literal {{FAKE_MODEL_NAME}}"
@@ -178,13 +178,11 @@ mod tests {
             .unwrap();
         assert_eq!(
             custom
-                .prompt_spec(Mode::Compaction, &model, &[], false)
+                .compaction_prompt(&model, "compaction.md")
                 .unwrap()
                 .instructions,
             "CUSTOM literal {{FAKE_MODEL_NAME}}"
         );
-        assert!(base
-            .prompt_spec(Mode::Compaction, &model, &[], false)
-            .is_err());
+        assert!(base.compaction_prompt(&model, "compaction.md").is_err());
     }
 }

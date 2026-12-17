@@ -7,9 +7,10 @@ pub(crate) fn limit_tool_result_text(name: &str, content: &str) -> String {
     let Some(limit) = replay_limit(name) else {
         return content.to_string();
     };
+    // Shell streams are already bounded on their typed fields. JSON printed
+    // by the command is user data, even when it contains a "stdout" key.
     let content = match name.trim() {
         "GenerateImage" => compact_generate_image(content),
-        "Shell" => compact_shell(content),
         "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" | "Edit" | "Write" => {
             compact_edit(name, content)
         }
@@ -82,44 +83,13 @@ fn replace_image_data(value: &mut Value) -> bool {
             }
             changed
         }
-        Value::Array(items) => items.iter_mut().any(replace_image_data),
-        _ => false,
-    }
-}
-
-fn compact_shell(content: &str) -> Option<String> {
-    let mut value = serde_json::from_str::<Value>(content.trim()).ok()?;
-    if !compact_shell_fields(&mut value) {
-        return None;
-    }
-    serde_json::to_string(&value).ok()
-}
-
-fn compact_shell_fields(value: &mut Value) -> bool {
-    match value {
-        Value::Object(object) => {
+        Value::Array(items) => {
             let mut changed = false;
-            for (key, child) in object.iter_mut() {
-                if let Value::String(text) = child {
-                    let limit = match key.as_str() {
-                        "stdout" | "stderr" => Some(16 * KIB),
-                        "interleaved_output" | "interleavedOutput" => Some(32 * KIB),
-                        _ => None,
-                    };
-                    if let Some(limit) = limit {
-                        let next = truncate_middle(&format!("Shell {key}"), text, limit);
-                        if next != *text {
-                            *text = next;
-                            changed = true;
-                        }
-                        continue;
-                    }
-                }
-                changed |= compact_shell_fields(child);
+            for item in items {
+                changed |= replace_image_data(item);
             }
             changed
         }
-        Value::Array(items) => items.iter_mut().any(compact_shell_fields),
         _ => false,
     }
 }
@@ -153,31 +123,6 @@ fn edit_limit(name: &str) -> usize {
     }
 }
 
-fn truncate_middle(name: &str, content: &str, limit: usize) -> String {
-    if content.len() <= limit {
-        return content.to_string();
-    }
-    let original = content.len();
-    let mut shown = limit;
-    loop {
-        let notice = format!(
-            "\n\n[truncated: {name} result exceeded {limit} bytes; omitted middle; showing {shown} of {original} bytes]\n\n"
-        );
-        let available = limit.saturating_sub(notice.len());
-        let head = utf8_prefix(content, available / 2);
-        let tail = utf8_suffix(content, available.saturating_sub(head.len()));
-        let next_shown = head.len() + tail.len();
-        let next_notice = format!(
-            "\n\n[truncated: {name} result exceeded {limit} bytes; omitted middle; showing {next_shown} of {original} bytes]\n\n"
-        );
-        let output = format!("{head}{next_notice}{tail}");
-        if output.len() <= limit || next_notice == notice {
-            return output;
-        }
-        shown = next_shown;
-    }
-}
-
 fn utf8_prefix(value: &str, limit: usize) -> &str {
     let mut end = limit.min(value.len());
     while end > 0 && !value.is_char_boundary(end) {
@@ -186,10 +131,25 @@ fn utf8_prefix(value: &str, limit: usize) -> &str {
     &value[..end]
 }
 
-fn utf8_suffix(value: &str, limit: usize) -> &str {
-    let mut start = value.len().saturating_sub(limit);
-    while start < value.len() && !value.is_char_boundary(start) {
-        start += 1;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_generated_image_in_nested_arrays_is_omitted_from_result_text() {
+        let original = serde_json::json!({
+            "previews": [
+                {"imageData": "FIRST", "path": "a.png"},
+                [{"image_data": "SECOND", "path": "b.png"}],
+                {"imageData": "THIRD", "path": "c.png"},
+            ]
+        });
+        let text = limit_tool_result_text("GenerateImage", &original.to_string());
+        assert_eq!(text.matches("base64 image data omitted").count(), 3);
+        assert!(!text.contains("FIRST") && !text.contains("SECOND") && !text.contains("THIRD"));
+        for path in ["a.png", "b.png", "c.png"] {
+            assert!(text.contains(path));
+        }
+        assert_eq!(limit_tool_result_text("GenerateImage", &text), text);
     }
-    &value[start..]
 }

@@ -56,3 +56,7 @@ Cursor 3.31.15 local-agent-runtime 中 `zue` 把已挂载 store 的路径、类�
 [结构化证据](2026-12-01-issue244-agent-stores-evidence.json)。
 
 交付：[PR #87](https://github.com/haohaomin/cursor-byok/pull/87)（合并提交 `f5718e5`）；[v1.2.33 发布记录](../releases.md#v1233)。
+
+2026-12-11 续修：客户端 `inherited_from_path` 字段 5 丢失已复现并本地补齐，详见[继承信息修复](2026-12-11-issue244-inherited-store.md)。这只收尾继承元数据保留，不扩大上述实际挂载、访问、冲突或云端通信的验收结论；尚未推送/发布。
+
+2026-12-11 后续：动态挂载能力字段 28 的丢失也已复现并本地补齐，见[按需挂载提示修复](2026-12-11-issue244-dynamic-store.md)。这是能力投影修复；真实按需挂载、授权拒绝和权限传播仍待验收。

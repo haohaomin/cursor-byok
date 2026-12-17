@@ -1,0 +1,562 @@
+{
+  "captured_date": "2026-12-15",
+  "repository": "leookun/cursor-byok",
+  "archived": true,
+  "open_pr_count": 42,
+  "open_issue_count": 105,
+  "compared_to": "2026-10-27.snapshot.json",
+  "changed_head": [
+    360,
+    474
+  ],
+  "closed_without_merge": [
+    {
+      "base": "main",
+      "changed_files": 154,
+      "closed_at": "2026-10-28T08:22:16Z",
+      "comments": 1,
+      "draft": false,
+      "head": "6b1bca7efc308b28276af0ecfab8cd4524f141f7",
+      "merged": false,
+      "number": 198,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "fix: 工程审计修复 + 桌宠引擎(pet)集成",
+      "updated_at": "2026-10-28T08:22:16Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 15,
+      "closed_at": "2026-12-10T01:46:29Z",
+      "comments": 0,
+      "draft": false,
+      "head": "0a3c5ffd21c9a3ff12bfeb334f6e576773ccaaa4",
+      "merged": false,
+      "number": 208,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "feat: 支持按模型配置自定义系统提示词",
+      "updated_at": "2026-12-10T01:46:29Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 7,
+      "closed_at": "2026-12-10T01:46:29Z",
+      "comments": 0,
+      "draft": true,
+      "head": "f9792dc1fb88b50c2557a89d84a62cbe2c03a5a1",
+      "merged": false,
+      "number": 210,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "fix: retry transient provider overloads in stream",
+      "updated_at": "2026-12-10T01:46:29Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 2,
+      "closed_at": "2026-12-10T01:46:30Z",
+      "comments": 0,
+      "draft": true,
+      "head": "d280adae51f691aaa1eb44240416f55d90084d05",
+      "merged": false,
+      "number": 211,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "fix: preserve grep and ls tool results",
+      "updated_at": "2026-12-10T01:46:30Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 423,
+      "closed_at": "2026-10-28T08:22:16Z",
+      "comments": 2,
+      "draft": false,
+      "head": "d763b179563ec1fe603c650e8c9291dcaaf8e1f2",
+      "merged": false,
+      "number": 216,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "feat: comprehensive enhancements across thinking-chain, AOS, proxy, and UX",
+      "updated_at": "2026-10-28T08:22:16Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 0,
+      "closed_at": "2026-10-29T16:27:58Z",
+      "comments": 0,
+      "draft": false,
+      "head": "b7da7cc0c1243022095d253ec8344141cf957caa",
+      "merged": false,
+      "number": 293,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "fix(forwarder): wait for shell approval before recovery",
+      "updated_at": "2026-10-29T16:27:58Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 1,
+      "closed_at": "2026-12-10T01:46:30Z",
+      "comments": 0,
+      "draft": true,
+      "head": "4d51f9714057f83c347877e436ebc5c7190f4da6",
+      "merged": false,
+      "number": 420,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "[codex] Normalize MCP schema integer constraints",
+      "updated_at": "2026-12-10T01:46:30Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 19,
+      "closed_at": "2026-12-10T01:46:30Z",
+      "comments": 1,
+      "draft": false,
+      "head": "4dfabeeadd0c4e01fa6cb7761cbcb8d74b7dc6ae",
+      "merged": false,
+      "number": 447,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "[codex] Fix BYOK agent routing and add Windows/macOS CLI launchers",
+      "updated_at": "2026-12-10T01:46:30Z"
+    },
+    {
+      "base": "main",
+      "changed_files": 12,
+      "closed_at": "2026-12-10T01:46:31Z",
+      "comments": 0,
+      "draft": false,
+      "head": "49e29e3756e1d2c0589281ad0527f7259b9e6887",
+      "merged": false,
+      "number": 485,
+      "review_comments": 0,
+      "state": "closed",
+      "title": "[codex] Fix BYOK Agent tools, subagents and native todos",
+      "updated_at": "2026-12-10T01:46:31Z"
+    }
+  ],
+  "pull_requests": [
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "ef0bd94b86818de726008189141773c7b880eaa1",
+      "number": 515,
+      "state": "open",
+      "title": "fix: accept Cursor subagent runs with empty message_id",
+      "updated_at": "2026-10-14T01:36:15Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/515"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "bf4fab373aaee7cb86c900788cf841f85af09a42",
+      "number": 514,
+      "state": "open",
+      "title": "fix: 修复提示缓存键固定值，并在模型测试中省略缓存键",
+      "updated_at": "2026-10-13T00:30:24Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/514"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "87ee81dced16f0342b610e0a47d4f9b8e2515db8",
+      "number": 513,
+      "state": "open",
+      "title": "fix: keep sessions running after failed writes and incomplete subagent requests",
+      "updated_at": "2026-10-11T23:07:29Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/513"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "08f5c335c6a00271aa58b8a35bf4f97f68ab27d6",
+      "number": 512,
+      "state": "open",
+      "title": "feat(auto-review): review Shell, WebFetch and MCP calls when Auto-review is on",
+      "updated_at": "2026-10-10T07:04:04Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/512"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "2d882ea88e8ed6478390b31f8ee912dd07c7f2f7",
+      "number": 510,
+      "state": "open",
+      "title": "feat(plugins): add GitHub Copilot (copilot-auth) built-in provider plugin",
+      "updated_at": "2026-10-14T19:50:20Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/510"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "c7114878c33076340c0c2f1e77ce4e7512d1960e",
+      "number": 498,
+      "state": "open",
+      "title": "fix(remote-ssh): restore BYOK for Cursor 3.21+ SSH (#469)",
+      "updated_at": "2026-10-01T04:06:10Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/498"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "a4199525ab82802d4ed2ac47c2e655bfed04b765",
+      "number": 497,
+      "state": "open",
+      "title": "CODEX ACCOUNTS: choose one Codex account and show remaining quota",
+      "updated_at": "2026-09-30T23:48:07Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/497"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "fda59c5157a057b9f7b603cfafb88d93faba8d1e",
+      "number": 496,
+      "state": "open",
+      "title": "ALIAS MODELS: create model groups that fail over by priority",
+      "updated_at": "2026-09-30T19:50:49Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/496"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "0a8cece135351f9000afe5d7bdd354636b55c68a",
+      "number": 495,
+      "state": "open",
+      "title": "ADD CUSTOM PLUGINS: install a plugin from a chosen directory",
+      "updated_at": "2026-09-30T19:22:34Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/495"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "d44e5fe92451ce136018506f079488e90548a1fa",
+      "number": 494,
+      "state": "open",
+      "title": "LANGUAGE: add Russian (ru-RU) localization",
+      "updated_at": "2026-09-30T19:20:03Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/494"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "7ae7b030a07f6e3b65652b932d3e008f70ed892f",
+      "number": 493,
+      "state": "open",
+      "title": "Keep HTTP/2 when takeover relays Cursor streaming calls",
+      "updated_at": "2026-10-23T13:46:20Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/493"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "5fff04775a174ba4ba3a1bffe130335fb6883fb0",
+      "number": 492,
+      "state": "open",
+      "title": "PLUGIN: Claude OAuth — complete subscription connection",
+      "updated_at": "2026-09-30T19:16:23Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/492"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "c6373fcc30a6153610878247fb8fefb2b2efffc8",
+      "number": 491,
+      "state": "open",
+      "title": "AGENT MANAGEMENT: feat(control): let a local agent manage the app",
+      "updated_at": "2026-09-30T19:21:40Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/491"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "ea5864a20e4de0a830e53e27c37e0b285caeb21f",
+      "number": 484,
+      "state": "open",
+      "title": "fix: accept incomplete Cursor subagent run protocol (parent headers, message id)",
+      "updated_at": "2026-10-19T23:14:23Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/484"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "122a4b3071b8c90c82985df46e55433c21b56845",
+      "number": 483,
+      "state": "open",
+      "title": "feat(plugin): add CodeBuddy CN provider (codebuddy-cn-auth)",
+      "updated_at": "2026-09-28T06:16:22Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/483"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "fa3fe67a3ddfa4619d7ee6bc6af1f0e78c702153",
+      "number": 479,
+      "state": "open",
+      "title": "feat(plugin): add OpenCode free provider (opencode-auth)",
+      "updated_at": "2026-09-24T05:09:47Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/479"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "2ad92823908e028f6a342af2e80e7be1725b2ca8",
+      "number": 474,
+      "state": "open",
+      "title": "fix(network): rebuild cached HTTP clients when system proxy changes",
+      "updated_at": "2026-11-04T11:40:28Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/474"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "1cfcf4a994f357f27426387344efc0c795dcc6dd",
+      "number": 466,
+      "state": "open",
+      "title": "fix(antigravity): official 5h/weekly quota buckets, account enable/disable, safer switching",
+      "updated_at": "2026-09-18T05:13:29Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/466"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "98d57a0a605843a9f7d1a8af441772935520d831",
+      "number": 460,
+      "state": "open",
+      "title": "fix: estimate context usage when provider omits it",
+      "updated_at": "2026-09-16T08:58:06Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/460"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "c751da4cf087af3de4cd53a2464d545035961be4",
+      "number": 459,
+      "state": "open",
+      "title": "fix(grok): 自动续期 OAuth 凭据并透传思考强度",
+      "updated_at": "2026-09-16T06:16:59Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/459"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "5b63b8586a22975114e955933022b1f3c64a9de4",
+      "number": 458,
+      "state": "open",
+      "title": "fix: Windows cmd command argument escaping in open_terminal_with_command",
+      "updated_at": "2026-09-16T05:59:49Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/458"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "c5d5de08ff922977ecf023d81ee3534d1454157b",
+      "number": 437,
+      "state": "open",
+      "title": "feat: improve Antigravity models and quota management",
+      "updated_at": "2026-09-20T07:37:46Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/437"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "a5b1ce085d6a48e9fa83866f49dbb198ae753c70",
+      "number": 433,
+      "state": "open",
+      "title": "fix(local proxy): route every Cursor-host request through the local backend so unmatched paths use the configured outbound proxy",
+      "updated_at": "2026-09-08T03:19:30Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/433"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "9def2906ee87baa3c127662c560044bb40e480d7",
+      "number": 424,
+      "state": "open",
+      "title": "fix(tools): keep a message interrupt from muting the Tasks it spares",
+      "updated_at": "2026-09-04T11:01:41Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/424"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "ba7bf466b3855c26b7c0afa84a5030f97c005a6d",
+      "number": 423,
+      "state": "open",
+      "title": "fix(provider): stop Anthropic refusals from executing their tool blocks",
+      "updated_at": "2026-10-04T11:18:33Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/423"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "8c3cedff1a615b16ac963601b8bb964090056104",
+      "number": 421,
+      "state": "open",
+      "title": "fix(provider): scope OpenAI Responses text reconciliation to one output item",
+      "updated_at": "2026-10-04T11:18:34Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/421"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "1b29c79f1baac8295141f7e96e429b803980d2a1",
+      "number": 378,
+      "state": "open",
+      "title": "fix: make automatic compaction durable and recoverablefix: make automatic compaction durable and recoverable",
+      "updated_at": "2026-08-29T03:50:41Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/378"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "50620d9ac5f31b8d57c4e56a05e4f7bfe88c0df8",
+      "number": 375,
+      "state": "open",
+      "title": "fix: handle ResumeAction context and ensure progress on resumeFix/resume action progress upstream",
+      "updated_at": "2026-08-28T09:01:18Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/375"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "386547647f31c16e48f09cbd887898f0294c0a8e",
+      "number": 364,
+      "state": "open",
+      "title": "fix: increase tool call ID max length from 64 to 256 chars",
+      "updated_at": "2026-08-27T13:53:53Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/364"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "054e2cc143d3d22928010abae79b95b668ae1a58",
+      "number": 360,
+      "state": "open",
+      "title": "feat(auth): 支持 Grok & Codex 官方订阅 OAuth 授权与高容量账号池管理",
+      "updated_at": "2026-12-14T16:04:57Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/360"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "b8c7696c7514286dce17cf0eb5a1457a4aecce94",
+      "number": 354,
+      "state": "open",
+      "title": "fix: allow repeated automatic compaction",
+      "updated_at": "2026-08-26T17:33:34Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/354"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "1583059aa177dcf1ce15e674c0b8791bb288afd3",
+      "number": 353,
+      "state": "open",
+      "title": "feat: make compaction reserve configurable",
+      "updated_at": "2026-08-26T12:01:12Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/353"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "c3b2cc54e9705594fff917e755a5eb7d7caa766b",
+      "number": 350,
+      "state": "open",
+      "title": "fix: prioritize configured custom context",
+      "updated_at": "2026-08-25T15:47:50Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/350"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "76884f15e9c9e9c3ced0039761fa17fd0d8bdac2",
+      "number": 345,
+      "state": "open",
+      "title": "feat(rules): persist and inject global Cursor rules",
+      "updated_at": "2026-08-25T14:58:50Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/345"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "cfc333dde4643d1285a402dfbc42cb6e9ddcd13c",
+      "number": 343,
+      "state": "open",
+      "title": "feat: make compaction prompts configurable at runtime",
+      "updated_at": "2026-08-26T18:54:59Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/343"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "0185d15a93b95b1113d155116bca4fd4b413dbe6",
+      "number": 312,
+      "state": "open",
+      "title": "fix(build): add configurable Windows and macOS release signing",
+      "updated_at": "2026-08-20T04:53:16Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/312"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "a29f7190b2cdc724515cfe55c3ee481b41cc321c",
+      "number": 245,
+      "state": "open",
+      "title": "feat(backend): orchestration tools, Projects mode, prompt/proto re-sync with Cursor 3.14.7",
+      "updated_at": "2026-08-01T14:32:17Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/245"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "ef060ea576d798d8de1cb6d5ab2776853ba1aa36",
+      "number": 237,
+      "state": "open",
+      "title": "fix(forwarder): 修复会话标题生成与持久化",
+      "updated_at": "2026-07-31T14:09:03Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/237"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "9e1a27fe8d8de804bc7c4a48baefa3dde96117e7",
+      "number": 229,
+      "state": "open",
+      "title": "fix(prompt): 中和不可信正文中的结构标签，修复提示词注入",
+      "updated_at": "2026-07-30T07:42:27Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/229"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "f5c76d330068d5907c04eb0b9efc63a587009592",
+      "number": 196,
+      "state": "open",
+      "title": "feat: 支持本地快速编辑与终端 Generate-in-Terminal",
+      "updated_at": "2026-07-11T13:29:07Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/196"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "4dff94b95b7132311119cc0e1b0fe7fd0766e2b3",
+      "number": 194,
+      "state": "open",
+      "title": "feat(model-config): 支持渠道分组与上游模型发现",
+      "updated_at": "2026-07-18T17:55:18Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/194"
+    },
+    {
+      "base": "main",
+      "draft": false,
+      "head_sha": "3e5e035043bb8b04393c10a8f93ad82e687214cf",
+      "number": 193,
+      "state": "open",
+      "title": "feat: WebSocket Fast (Codex 1.5x) + MCP hub; fix: loopback & crash-safe usage stats",
+      "updated_at": "2026-07-10T09:54:29Z",
+      "url": "https://github.com/leookun/cursor-byok/pull/193"
+    }
+  ]
+}

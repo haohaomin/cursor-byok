@@ -147,6 +147,8 @@ In **Settings → TAB Settings**, choose a public service, official direct conne
 | --- | --- |
 | Configured model missing in Cursor | Confirm the model and local integration are enabled, quit Cursor completely, and start a new conversation. |
 | Connection test passes but Agent tools fail | Check streaming tool-call support for the selected protocol and inspect the call record's error. |
+| The reply shows `<tool_call>` and stops | Open **Response stream** in the call details. Look for `tool_calls` in Chat, `function_call` in Responses, or `tool_use` in Anthropic. Tags in ordinary text do not trigger tools. If the structured event is missing, check streaming tool support on your endpoint. |
+| Agent works but the IDE reports a connection error | Keep the model, mode, and workspace fixed. Match the time to a BYOK call and inspect its response. If there is no call, check local integration. For remote-only failures, check [SSH and WSL routing](docs/remote-ssh.md). |
 | 401 / 403 | Check credentials, endpoint, model permissions, or plugin login status. |
 | 429 / quota exhausted | Check provider limits; wait for recovery or choose another model channel. |
 | Background command finishes but the conversation stalls | Some cases still await validation. Ask Agent to read the existing terminal output and continue without rerunning the command; see [maintenance status](docs/maintenance-status.md). |

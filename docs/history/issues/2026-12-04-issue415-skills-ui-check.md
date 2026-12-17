@@ -24,3 +24,22 @@ Cursor 文件系统与 Customize
 本轮仅审查原图、正文、评论及源码，没有新增测试或真实 Remote SSH/Cursor 操作。状态保持待复现。
 
 [结构化证据](2026-12-04-issue415-skills-ui-evidence.json)。
+
+## 2026-12-11 当前源码边界复核
+
+上游 Issue 仍为 OPEN，最后更新时间仍是 2026-09-07，维护者评论仍只有“SKILL 在本机上，不在服务器上”。当前 checkout 的 `apps/desktop/src` 没有 Cursor Customize/技能编辑入口；后端 `server/src/cursor/compile/context.rs` 只处理客户端发来的技能上下文，并不会响应设置页的文件打开操作。故障点属于 Cursor 内置 Customize/远程文件 URI 路径，当前仓库没有证据支持修改 BYOK 服务端来修复。
+
+结论不变：保持未解决、未复现。需要记录技能文件的绝对路径、Remote SSH authority、Customize 点击实际打开的 URI、Cursor 版本及点击前后日志，再区分路径不一致和编辑器加载失败。未改代码、未运行测试、未触发 CI 或发布。
+
+
+## 2026-12-12 当前 checkout 再核对
+
+当前 checkout `7c2154db` 的职责边界没有变化。`apps/desktop/src` 中不存在 Customize 或技能文件编辑路由；`server/src/cursor/services/context_sync.rs` 只接收客户端技能分片，`server/src/cursor/compile/context.rs` 只把 `full_path`、描述和显式选择的正文投影进模型上下文。仓库中没有设置页打开技能文件的 URI 生成、远程 authority 解析或编辑器加载逻辑。
+
+因此当前证据支持的最小结论是：模型能够读取技能与 Customize 点击后编辑器空白属于两条不同路径，不能用服务端技能上下文测试证明编辑器已修复。上游仍 OPEN，原图没有完整路径、URI、版本和点击日志；#415 保持未解决。没有修改生产代码、没有新增测试、没有推送、Actions 或发布。
+
+## 2026-12-12 当前 HEAD 复核
+
+当前 HEAD `b2ad47bc` 的 `apps/desktop/src` 仍没有 Customize 页面或技能文件编辑/打开路由。服务端技能入口仍只有客户端分片接收及模型上下文投影；Issue 当前仍 OPEN，维护者唯一回复仍是“SKILL 在本机上，不在服务器上”。这支持“空白编辑器不在当前仓库的 UI/文件打开实现范围内”，但不能确定 Cursor Remote SSH 对该技能 URI 的处理是否符合预期。
+
+没有原技能绝对路径、Cursor 版本、Remote SSH authority、列表与 Customize 点击各自产生的 URI，也没有 Cursor 客户端日志；所以既无法复现，也无法安全地将路径改写放进 BYOK。状态仍为未解决，后续需在 Cursor 客户端侧补齐 URI/authority 对照后再决定是否有可由本仓库修复的路径。

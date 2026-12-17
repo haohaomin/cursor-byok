@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import type { LlmContentPart, LlmRequest, ModelEvent, ProviderOutput } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, streamError } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Responses Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_responses";
@@ -131,13 +131,36 @@ export function buildResponsesBody(call: OpenAiResponsesCall): Record<string, Js
 }
 
 type ToolState = {
+  itemId: string | null;
   callId: string | null;
   name: string | null;
   arguments: string;
   emitted: number;
+  argumentsDone: boolean;
   started: boolean;
   ended: boolean;
 };
+
+function validateCompletion(tool: ToolState) {
+  if (!tool.started) {
+    throw new Error("OpenAI Responses completed with incomplete tool metadata");
+  }
+  if (!tool.arguments.trim()) {
+    throw new Error("OpenAI Responses function call is missing arguments");
+  }
+}
+
+class ResponseTools {
+  readonly calls = new Map<number, ToolState>();
+  readonly itemIndices = new Map<string, number>();
+  readonly nonTools = new Set<number>();
+
+  nonTool(index: number | null) {
+    if (index === null) return;
+    if (this.calls.has(index)) throw new Error("OpenAI Responses changed output item type");
+    this.nonTools.add(index);
+  }
+}
 
 type ToolArguments =
   | { kind: "none" }
@@ -146,22 +169,48 @@ type ToolArguments =
 
 function updateTool(
   index: number,
-  item: Record<string, unknown> | null,
+  source: Record<string, unknown>,
   args: ToolArguments,
   done: boolean,
-  tools: Map<number, ToolState>,
+  tools: ResponseTools,
 ): ModelEvent[] {
-  let tool = tools.get(index);
+  if (tools.nonTools.has(index)) throw new Error("OpenAI Responses changed output item type");
+  let tool = tools.calls.get(index);
   if (!tool) {
-    tool = { callId: null, name: null, arguments: "", emitted: 0, started: false, ended: false };
-    tools.set(index, tool);
+    tool = {
+      itemId: null, callId: null, name: null, arguments: "", emitted: 0,
+      argumentsDone: false, started: false, ended: false,
+    };
+    tools.calls.set(index, tool);
   }
-  tool.callId ??= text(item?.call_id);
-  tool.name ??= text(item?.name);
+  const item = source.type === "function_call" ? source : null;
+  const itemId = text(item ? item.id : source.item_id);
+  if (itemId !== null && (!itemId.trim() || (tool.itemId !== null && tool.itemId !== itemId))) {
+    throw new Error("OpenAI Responses invalid or conflicting tool item_id");
+  }
+  if (itemId !== null && tool.itemId === null) {
+    const previous = tools.itemIndices.get(itemId);
+    if (previous !== undefined && previous !== index) throw new Error("OpenAI Responses conflicting tool item_id across output indices");
+    tools.itemIndices.set(itemId, index);
+  }
+  tool.itemId ??= itemId;
+  const callId = text(item?.call_id);
+  const name = text(item?.name);
+  if (callId !== null && (!callId.trim() || (tool.callId !== null && tool.callId !== callId))) {
+    throw new Error("OpenAI Responses invalid or conflicting tool call_id");
+  }
+  if (name !== null && (!name.trim() || (tool.name !== null && tool.name !== name))) {
+    throw new Error("OpenAI Responses invalid or conflicting tool name");
+  }
+  tool.callId ??= callId;
+  tool.name ??= name;
   if (args.kind === "delta") {
+    if (tool.argumentsDone && args.delta) {
+      throw new Error("OpenAI Responses tool arguments changed after completion");
+    }
     tool.arguments += args.delta;
   } else if (args.kind === "snapshot" && args.snapshot !== tool.arguments) {
-    if (!args.snapshot.startsWith(tool.arguments)) {
+    if (tool.argumentsDone || !args.snapshot.startsWith(tool.arguments)) {
       throw new Error("OpenAI Responses final tool arguments do not match streamed arguments");
     }
     tool.arguments += args.snapshot.slice(tool.arguments.length);
@@ -176,24 +225,34 @@ function updateTool(
     events.push({ type: "tool-call-arguments-delta", index, delta: tool.arguments.slice(tool.emitted) });
     tool.emitted = tool.arguments.length;
   }
-  if (done && !tool.ended) {
-    if (!tool.started) {
-      throw new Error("OpenAI Responses function call is missing call_id or name");
-    }
+  // An arguments.done event can precede the item carrying the call ID and name.
+  tool.argumentsDone ||= done;
+  if (done && !tool.ended && (tool.started || item !== null)) {
+    validateCompletion(tool);
     tool.ended = true;
     events.push({ type: "tool-call-end", index });
   }
   return events;
 }
 
-function itemText(item: Record<string, unknown>): string | null {
-  const content = item.content;
-  if (!Array.isArray(content)) return null;
-  return content
-    .map((part) => record(part))
-    .filter((part) => part?.type === "output_text")
-    .map((part) => text(part?.text) ?? "")
-    .join("");
+// Output items and content parts each have their own current index.
+class IndexedText<T> {
+  private current: number | null = null;
+  readonly values = new Map<number | null, T>();
+
+  constructor(private readonly create: () => T) {}
+
+  select(index: number | null): T {
+    if (index !== null) {
+      if (this.current === null && this.values.has(null)) {
+        this.values.set(index, this.values.get(null)!);
+        this.values.delete(null);
+      }
+      this.current = index;
+    }
+    if (!this.values.has(this.current)) this.values.set(this.current, this.create());
+    return this.values.get(this.current)!;
+  }
 }
 
 function requiredIndex(value: Record<string, unknown>): number {
@@ -249,11 +308,12 @@ export async function streamOpenAiResponses(
   }
 
   let textOpen = false;
-  let streamedText = "";
+  const texts = new IndexedText(() => new IndexedText(() => ({ value: "" })));
+  const selectText = (event: Record<string, unknown>) => texts.select(count(event.output_index)).select(count(event.content_index));
   let thinkingOpen = false;
-  const tools = new Map<number, ToolState>();
+  const tools = new ResponseTools();
   const reasoningItems: JsonValue[] = [];
-  let sawTool = false;
+  let incompleteItem = false;
   let sawCompletedItem = false;
   let terminal = false;
   const completeTransport = async () => {
@@ -276,18 +336,49 @@ export async function streamOpenAiResponses(
     }
   };
   // 流式增量可能落后于最终文本;补发缺失的后缀。
-  const reconcileText = (finalText: string) => {
+  const reconcileText = (part: { value: string }, finalText: string) => {
+    const streamedText = part.value;
     if (finalText.startsWith(streamedText) && finalText.length > streamedText.length) {
       if (!textOpen) {
         textOpen = true;
         output.emit({ type: "text-start" });
       }
       output.emit({ type: "text-delta", text: finalText.slice(streamedText.length) });
-      streamedText = finalText;
+      part.value = finalText;
     }
   };
+  const reconcileItem = (index: number | null, item: Record<string, unknown>) => {
+    if (!Array.isArray(item.content)) return;
+    const parts = texts.select(index);
+    const snapshot: [number, string][] = [];
+    for (const [position, value] of item.content.entries()) {
+      const part = record(value);
+      if (part?.type === "output_text" && typeof part.text === "string") {
+        snapshot.push([position, part.text]);
+      }
+    }
+    // Without content indices, deltas may have spanned multiple parts.
+    const prefix = parts.values.get(null);
+    if (prefix) {
+      const joined = snapshot.map(([, value]) => value).join("");
+      reconcileText(prefix, joined);
+      if (prefix.value !== joined) return;
+      parts.values.delete(null);
+      for (const [position, value] of snapshot) parts.select(position).value = value;
+      return;
+    }
+    for (const [position, value] of snapshot) reconcileText(parts.select(position), value);
+  };
+  const finishTool = (index: number, item: Record<string, unknown>) => {
+    if (item.status != null && item.status !== "completed") {
+      throw new Error("OpenAI Responses returned an unfinished function call");
+    }
+    const snapshot = text(item.arguments);
+    const args: ToolArguments = snapshot === null ? { kind: "none" } : { kind: "snapshot", snapshot };
+    for (const event of updateTool(index, item, args, true, tools)) output.emit(event);
+  };
   const endStartedTools = () => {
-    for (const [index, tool] of tools) {
+    for (const [index, tool] of tools.calls) {
       if (tool.started && !tool.ended) {
         tool.ended = true;
         output.emit({ type: "tool-call-end", index });
@@ -312,6 +403,17 @@ export async function streamOpenAiResponses(
     } catch {
       throw new Error("OpenAI Responses SSE returned invalid JSON");
     }
+    if (value.type === "error" && typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) {
+      throw new HttpError(value.status, JSON.stringify(value.error ?? value.message ?? "request failed"));
+    }
+    const error = streamError("OpenAI Responses", value);
+    if (error) throw error;
+    if (value.type === "response.output_text.delta" || value.type === "response.output_text.done") {
+      tools.nonTool(count(value.output_index));
+    } else if (value.type === "response.output_item.added" || value.type === "response.output_item.done") {
+      const kind = record(value.item)?.type;
+      if (typeof kind === "string" && kind !== "function_call") tools.nonTool(count(value.output_index));
+    }
     switch (value.type) {
       case "response.output_text.delta": {
         closeThinking();
@@ -321,14 +423,14 @@ export async function streamOpenAiResponses(
         }
         const delta = text(value.delta);
         if (delta !== null) {
-          streamedText += delta;
+          selectText(value).value += delta;
           output.emit({ type: "text-delta", text: delta });
         }
         break;
       }
       case "response.output_text.done": {
         const finalText = text(value.text);
-        if (finalText !== null) reconcileText(finalText);
+        if (finalText !== null) reconcileText(selectText(value), finalText);
         closeText();
         break;
       }
@@ -349,67 +451,80 @@ export async function streamOpenAiResponses(
       case "response.output_item.added": {
         const item = record(value.item);
         if (item?.type !== "function_call") break;
-        sawTool = true;
-        for (const event of updateTool(requiredIndex(value), item, { kind: "none" }, false, tools)) {
+        const snapshot = text(item.arguments);
+        const args: ToolArguments = snapshot ? { kind: "snapshot", snapshot } : { kind: "none" };
+        for (const event of updateTool(requiredIndex(value), item, args, false, tools)) {
           output.emit(event);
         }
         break;
       }
       case "response.output_item.done": {
         const item = record(value.item);
+        if (item?.status === "incomplete") {
+          incompleteItem = true;
+          if (item.type === "function_call") break;
+        }
         if (item?.type === "reasoning") {
           closeThinking();
           reasoningItems.push(item as JsonValue);
         } else if (item?.type === "message") {
           sawCompletedItem = true;
-          const finalText = itemText(item);
-          if (finalText !== null) reconcileText(finalText);
+          reconcileItem(count(value.output_index), item);
           closeText();
         } else if (item?.type === "function_call") {
           sawCompletedItem = true;
-          sawTool = true;
-          const snapshot = text(item.arguments);
-          const args: ToolArguments = snapshot === null ? { kind: "none" } : { kind: "snapshot", snapshot };
-          for (const event of updateTool(requiredIndex(value), item, args, true, tools)) {
-            output.emit(event);
-          }
+          finishTool(requiredIndex(value), item);
         }
         break;
       }
       case "response.function_call_arguments.delta": {
         const delta = text(value.delta);
         if (delta === null) break;
-        sawTool = true;
-        for (const event of updateTool(requiredIndex(value), null, { kind: "delta", delta }, false, tools)) {
+        for (const event of updateTool(requiredIndex(value), value, { kind: "delta", delta }, false, tools)) {
           output.emit(event);
         }
         break;
       }
       case "response.function_call_arguments.done": {
         const snapshot = text(value.arguments);
-        // 空快照不代表结束;等 output_item.done 收尾。
-        const args: ToolArguments = snapshot === null || snapshot === "" ? { kind: "none" } : { kind: "snapshot", snapshot };
-        const done = snapshot !== null && snapshot !== "";
-        for (const event of updateTool(requiredIndex(value), null, args, done, tools)) {
+        const index = requiredIndex(value);
+        if (!snapshot?.trim()) throw new Error("OpenAI Responses function call is missing arguments");
+        for (const event of updateTool(index, value, { kind: "snapshot", snapshot }, true, tools)) {
           output.emit(event);
         }
         break;
       }
       case "response.completed": {
-        const usage = record(value.response)?.usage;
+        if (incompleteItem) throw new Error("OpenAI Responses completed with an incomplete item");
+        const { usage, output: items, status } = record(value.response) ?? {};
+        if (status != null && status !== "completed") {
+          throw new Error("OpenAI Responses completion has conflicting response status");
+        }
         if (usage !== undefined) output.emit(usageEvent(usage));
         closeThinking();
-        closeText();
-        endStartedTools();
-        for (const tool of tools.values()) {
-          if (!tool.started) {
-            throw new Error("OpenAI Responses completed with incomplete tool metadata");
+        if (Array.isArray(items)) {
+          const reasoning = items.filter((item) => record(item)?.type === "reasoning");
+          if (reasoning.length) reasoningItems.splice(0, reasoningItems.length, ...reasoning);
+          for (const [index, value] of items.entries()) {
+            const item = record(value);
+            if (typeof item?.type === "string" && item.type !== "function_call") tools.nonTool(index);
+            if (item?.type === "function_call") {
+              finishTool(index, item);
+            } else if (item?.type === "message") {
+              reconcileItem(index, item);
+              closeText();
+            }
           }
         }
+        closeText();
+        for (const tool of tools.calls.values()) {
+          if (!tool.ended) validateCompletion(tool);
+        }
+        endStartedTools();
         await completeTransport();
         terminal = true;
         emitReplayState();
-        output.emit({ type: "done", reason: sawTool ? "tool-use" : "stop" });
+        output.emit({ type: "done", reason: tools.calls.size ? "tool-use" : "stop" });
         break;
       }
       case "response.incomplete": {
@@ -421,28 +536,21 @@ export async function streamOpenAiResponses(
         output.emit({ type: "done", reason: "length" });
         break;
       }
-      case "error":
-        if (typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) {
-          throw new HttpError(value.status, payload);
-        }
-        throw new Error(`OpenAI Responses failed: ${payload}`);
-      case "response.failed":
-        throw new Error(`OpenAI Responses failed: ${payload}`);
     }
     if (terminal) break;
   }
 
-  if (!websocket && !terminal && sawCompletedItem) {
+  if (!websocket && !terminal && sawCompletedItem && !incompleteItem) {
     closeThinking();
     closeText();
-    for (const tool of tools.values()) {
+    for (const tool of tools.calls.values()) {
       if (!tool.ended) {
         throw new Error("OpenAI Responses stream ended with an incomplete tool call");
       }
     }
     terminal = true;
     emitReplayState();
-    output.emit({ type: "done", reason: sawTool ? "tool-use" : "stop" });
+    output.emit({ type: "done", reason: tools.calls.size ? "tool-use" : "stop" });
   }
   if (!terminal) {
     throw new Error("OpenAI Responses stream ended without response.completed or response.incomplete");

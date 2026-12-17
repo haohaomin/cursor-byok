@@ -14,14 +14,10 @@
         background-color: var(--vscode-editor-background, var(--startup-background, #141414));
       }
     </style>
+    <script src="/__byok-api__/api/settings/theme.js"></script>
     <script>
       (() => {
-        let saved = null;
-        try {
-          saved = localStorage.getItem("cursor-byok.theme");
-        } catch {
-          // Use the system preference when storage is unavailable.
-        }
+        const saved = document.documentElement.dataset.themePreference;
         const light = saved === "default-light"
           || (saved !== "default-dark" && !window.matchMedia("(prefers-color-scheme: dark)").matches);
         const background = light ? "#fcfcfc" : "#141414";

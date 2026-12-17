@@ -6,7 +6,7 @@ use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Re
 use super::{normalized, ToolStart};
 use crate::cursor::tools::{
     codec,
-    runtime::{CursorToolRuntime, ExecContext},
+    runtime::{now_ms, CursorToolRuntime, ExecContext},
     tool_call_result as result,
 };
 
@@ -15,28 +15,32 @@ pub(super) async fn start(
     call: &ToolCall,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    let message = match normalized(&call.name).as_str() {
+    let name = normalized(&call.name);
+    if let ("delete", Some(reason)) = (name.as_str(), context.edits.delete_denial()) {
+        return Ok(ToolStart {
+            messages: Vec::new(),
+            completion: Some(result::edit_failure(call, now_ms(), reason.into())?),
+        });
+    }
+    let message = match name.as_str() {
         "getmcptools" => {
-            let id = runtime.reserve_exec(call, context).await?;
+            let pattern = mcp_filter(call)?;
+            let id = runtime.reserve_mcp_state(call, context, pattern).await?;
             codec::mcp_state_request(id, call)
         }
         "callmcptool" => {
-            let server = required(call, "server")?;
-            let tool = required(call, "toolName")?;
-            let Some(route) = context
-                .mcp_routes
-                .get(&(server.to_string(), tool.to_string()))
-            else {
-                return Ok(ToolStart {
-                    messages: Vec::new(),
-                    completion: Some(result::mcp_failure(
-                        call,
-                        format!("MCP descriptor not found for {server}/{tool}"),
-                    )?),
-                });
+            let args = match codec::mcp_meta_args(call, context) {
+                Ok(args) => args,
+                Err(Error::Protocol(error)) => {
+                    return Ok(ToolStart {
+                        messages: Vec::new(),
+                        completion: Some(result::mcp_failure(call, error)?),
+                    })
+                }
+                Err(error) => return Err(error),
             };
             let id = runtime.reserve_exec(call, context).await?;
-            codec::mcp_meta_request(id, call, server, route)?
+            codec::mcp_meta_request(id, call, args)
         }
         _ => {
             let id = runtime.reserve_exec(call, context).await?;
@@ -49,12 +53,31 @@ pub(super) async fn start(
     })
 }
 
-fn required<'a>(call: &'a ToolCall, name: &str) -> Result<&'a str> {
-    call.arguments
-        .get(name)
-        .and_then(serde_json::Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| Error::Protocol(format!("{} is missing {name}", call.name)))
+// A malformed filter must not turn a targeted refresh into a full catalog replacement.
+fn mcp_filter(call: &ToolCall) -> Result<Option<regex::Regex>> {
+    let filter = |key: &str| {
+        call.arguments
+            .get(key)
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        Error::Protocol(format!("GetMcpTools {key} must be a non-empty string"))
+                    })
+            })
+            .transpose()
+    };
+    let server = filter("server")?;
+    if filter("toolName")?.is_some() && server.is_none() {
+        return Err(Error::Protocol(
+            "GetMcpTools toolName requires server".into(),
+        ));
+    }
+    filter("pattern")?
+        .map(regex::Regex::new)
+        .transpose()
+        .map_err(|error| Error::Protocol(format!("invalid GetMcpTools pattern: {error}")))
 }
 
 pub(super) async fn start_dynamic(

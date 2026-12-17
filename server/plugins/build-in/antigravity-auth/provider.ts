@@ -8,7 +8,7 @@ import type {
   ProviderResult,
   ProviderSupport,
 } from "cursor-byok:provider";
-import type { PluginContext } from "cursor-byok:plugin";
+import type { JsonValue, PluginContext } from "cursor-byok:plugin";
 import { HttpError } from "cursor-byok:protocol/openai-chat";
 import {
   ANTIGRAVITY_CLIENT_HEADERS,
@@ -16,7 +16,14 @@ import {
   ANTIGRAVITY_USER_AGENT,
   antigravityModels,
 } from "./models.ts";
-import { type AccountData, accountData, quotaExhaustedPatch, RESOURCE_TYPE } from "./resources.ts";
+import {
+  AccountAuthenticationError,
+  type AccountData,
+  accountData,
+  fetchAccountProjectAndTier,
+  quotaExhaustedPatch,
+  RESOURCE_TYPE,
+} from "./resources.ts";
 
 export function isQuotaError(error: string): boolean {
   const message = error.toLowerCase();
@@ -57,68 +64,6 @@ async function readBody(lines: AsyncIterable<string>): Promise<string> {
   return collected.join("\n");
 }
 
-function resolveAntigravityModel(modelId: string): string {
-  const raw = modelId.trim();
-  const lower = raw.toLowerCase();
-
-  // 1. If explicit tier is already specified in the model ID, pass it directly!
-  if (
-    lower.startsWith("gemini-3.8-flash-") ||
-    lower.startsWith("gemini-3.7-flash-") ||
-    lower.startsWith("gemini-3.6-flash-") ||
-    lower.startsWith("gemini-3.1-pro-") ||
-    lower === "gemini-3.8-flash" ||
-    lower === "gemini-3.7-flash" ||
-    lower === "gemini-3.6-flash" ||
-    lower === "gemini-2.5-flash" ||
-    lower === "gemini-2.5-pro" ||
-    lower === "gemini-2.0-flash" ||
-    lower === "claude-sonnet-4-6" ||
-    lower === "claude-sonnet-4-6-thinking" ||
-    lower === "claude-opus-4-6-thinking" ||
-    lower === "gemini-3.1-flash-image" ||
-    lower === "gpt-oss-120b-medium"
-  ) {
-    if (lower === "gemini-3.1-pro-high") return "gemini-pro-agent";
-    return raw;
-  }
-
-  // 2. Canonical Antigravity-Manager mapping for aliases
-  if (
-    lower === "claude-3-7-sonnet" || lower === "claude-3-5-sonnet" || lower === "claude-sonnet-4-5"
-  ) {
-    return "claude-sonnet-4-6";
-  }
-  if (lower === "claude-3-5-haiku" || lower === "claude-haiku-4") {
-    return "claude-sonnet-4-6";
-  }
-  if (
-    lower === "claude-3-7-opus" || lower === "claude-opus-4" || lower === "claude-opus-4.6" ||
-    lower === "claude-opus-4-5-thinking"
-  ) {
-    return "claude-opus-4-6-thinking";
-  }
-  if (
-    lower === "gpt-4" || lower === "gpt-4o" || lower === "gpt-4o-mini" || lower === "gpt-3.5-turbo"
-  ) {
-    return "gemini-2.5-flash";
-  }
-  if (lower === "gemini-2.5-flash-lite") {
-    return "gemini-2.5-flash";
-  }
-  if (lower === "gemini-3-flash" || lower === "gemini-3.5-flash") {
-    return "gemini-3.7-flash";
-  }
-  if (lower === "gemini-3-pro" || lower === "gemini-3.1-pro") {
-    return "gemini-3.1-pro-preview";
-  }
-  if (lower === "gemini-3-pro-high") {
-    return "gemini-pro-agent";
-  }
-
-  return raw;
-}
-
 function randomHex(length = 8): string {
   const array = new Uint8Array(Math.ceil(length / 2));
   crypto.getRandomValues(array);
@@ -157,23 +102,19 @@ const UNSUPPORTED_SCHEMA_KEYS: Record<string, true> = {
   "format": true,
 };
 
-const PROTO_TYPE_MAP: Record<string, string> = {
-  string: "STRING",
-  number: "NUMBER",
-  integer: "INTEGER",
-  boolean: "BOOLEAN",
-  array: "ARRAY",
-  object: "OBJECT",
-};
-
 function enforceUppercaseTypes(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(enforceUppercaseTypes);
   if (value === null || typeof value !== "object") return value;
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (UNSUPPORTED_SCHEMA_KEYS[key]) continue;
-    if (key === "type" && typeof child === "string") {
-      out[key] = PROTO_TYPE_MAP[child.toLowerCase()] ?? child.toUpperCase();
+    if (Object.hasOwn(UNSUPPORTED_SCHEMA_KEYS, key)) continue;
+    if (key === "properties" && child && typeof child === "object" && !Array.isArray(child)) {
+      // These keys are parameter names, even when named "title", "format" or "properties".
+      out[key] = Object.fromEntries(
+        Object.entries(child).map(([name, schema]) => [name, enforceUppercaseTypes(schema)]),
+      );
+    } else if (key === "type" && typeof child === "string") {
+      out[key] = child.toUpperCase();
     } else {
       out[key] = enforceUppercaseTypes(child);
     }
@@ -303,12 +244,14 @@ function convertToCloudCodeContents(
 async function streamCloudCode(
   accessToken: string,
   projectId: string,
-  modelId: string,
   input: ProviderInvokeInput,
   output: ProviderOutput,
   context: PluginContext,
 ): Promise<void> {
-  const actualModel = resolveAntigravityModel(modelId);
+  // Discovery returns the account's own IDs. Changing one can select a
+  // different model with a different output limit or quota.
+  const { id } = input.model;
+  const maxOutputTokens = input.model.maxOutputTokens ?? input.request.maxOutputTokens ?? 65_536;
   const { contents, systemInstruction } = convertToCloudCodeContents(
     input.request.instructions,
     input.request.messages,
@@ -333,8 +276,8 @@ async function streamCloudCode(
     : undefined;
 
   const payload = {
-    project: projectId || "bamboo-precept-lgxtn",
-    model: actualModel,
+    project: projectId,
+    model: id,
     userAgent: "antigravity",
     requestType: "agent",
     requestId: generateRequestId(),
@@ -345,7 +288,10 @@ async function streamCloudCode(
       ...(tools ? { tools } : {}),
       ...(toolConfig ? { toolConfig } : {}),
       generationConfig: {
-        maxOutputTokens: 65536,
+        maxOutputTokens: Math.min(
+          input.request.maxOutputTokens ?? maxOutputTokens,
+          maxOutputTokens,
+        ),
       },
     },
   };
@@ -357,7 +303,7 @@ async function streamCloudCode(
     "user-agent": ANTIGRAVITY_USER_AGENT,
     ...ANTIGRAVITY_CLIENT_HEADERS,
   };
-  if (actualModel.toLowerCase().includes("claude")) {
+  if (id.toLowerCase().includes("claude")) {
     headers["anthropic-beta"] =
       "claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14";
   }
@@ -380,7 +326,11 @@ async function streamCloudCode(
 
       if (response.status < 200 || response.status >= 300) {
         const errorBody = await readBody(response.lines);
-        const httpError = new HttpError(response.status, errorBody, response.headers["retry-after"]);
+        const httpError = new HttpError(
+          response.status,
+          errorBody,
+          response.headers["retry-after"],
+        );
         lastError = httpError;
         if (
           !isQuotaHttpError(httpError) &&
@@ -394,7 +344,7 @@ async function streamCloudCode(
 
       let textStarted = false;
       let thinkingStarted = false;
-      let doneEmitted = false;
+      let finishReason: string | null = null;
       let hasTools = false;
       let toolIndex = 0;
       let lastThoughtSignature: string | null = null;
@@ -408,7 +358,11 @@ async function streamCloudCode(
       for await (const line of response.lines) {
         if (!line.startsWith("data:")) continue;
         const raw = line.slice(5).trim();
-        if (!raw || raw === "[DONE]") break;
+        if (!raw) continue;
+        if (raw === "[DONE]") {
+          finishReason = "STOP";
+          break;
+        }
 
         let json: Record<string, unknown>;
         try {
@@ -511,51 +465,13 @@ async function streamCloudCode(
           }
         }
 
-        const finishReason = typeof candidate?.finishReason === "string"
-          ? candidate.finishReason
-          : null;
-        if (finishReason) {
-          if (thinkingStarted) {
-            thinkingStarted = false;
-            output.emit({ type: "thinking-end" });
-          }
-          if (textStarted) {
-            textStarted = false;
-            output.emit({ type: "text-end" });
-          }
-          if (lastThoughtSignature) {
-            output.emit({
-              type: "replay-state",
-              providerKind: "antigravity",
-              value: { thoughtSignature: lastThoughtSignature },
-            });
-            lastThoughtSignature = null;
-          }
-          if (finalUsage) {
-            output.emit({
-              type: "usage",
-              usage: {
-                inputTokens: finalUsage.inputTokens,
-                outputTokens: finalUsage.outputTokens,
-                totalTokens: finalUsage.totalTokens,
-                cacheReadTokens: finalUsage.cacheReadTokens,
-                cacheWriteTokens: null,
-                reasoningTokens: null,
-              },
-            });
-            finalUsage = null;
-          }
-          const isTool = finishReason === "STOP" &&
-            (hasTools || parts?.some((p) => p.functionCall));
-          output.emit({
-            type: "done",
-            reason: isTool ? "tool-use" : "stop",
-          });
-          doneEmitted = true;
+        if (typeof candidate?.finishReason === "string" && candidate.finishReason) {
+          finishReason = candidate.finishReason;
           break;
         }
       }
 
+      if (!finishReason) throw new Error("Google response stream ended before completion");
       if (thinkingStarted) {
         output.emit({ type: "thinking-end" });
       }
@@ -582,12 +498,12 @@ async function streamCloudCode(
           },
         });
       }
-      if (!doneEmitted) {
-        output.emit({
-          type: "done",
-          reason: hasTools ? "tool-use" : "stop",
-        });
-      }
+      const reason = finishReason === "MAX_TOKENS"
+        ? "length"
+        : finishReason === "STOP" && hasTools
+        ? "tool-use"
+        : "stop";
+      output.emit({ type: "done", reason });
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
@@ -619,12 +535,22 @@ async function invoke(
     return invalidResult(message, message);
   }
 
-  let projectId = data.projectId ?? "bamboo-precept-lgxtn";
-
   try {
-    await streamCloudCode(data.accessToken, projectId, input.model.id, input, output, context);
-    return { status: "completed" };
+    const projectId = data.projectId ?? (await fetchAccountProjectAndTier(
+      data.accessToken,
+      context.network,
+      context.signal,
+    )).projectId;
+    context.signal.throwIfAborted();
+    await streamCloudCode(data.accessToken, projectId, input, output, context);
+    if (data.projectId) return { status: "completed" };
+    const account = input.resource.privateData as Record<string, JsonValue>;
+    return { status: "completed", patch: { privateData: { ...account, projectId } } };
   } catch (error) {
+    context.signal.throwIfAborted();
+    if (error instanceof AccountAuthenticationError && data.refreshToken) {
+      return { status: "auth-error", message: error.message };
+    }
     if (error instanceof HttpError) {
       if (
         (error.status === 401 || error.status === 403) && data.refreshToken &&
@@ -639,7 +565,12 @@ async function invoke(
           patch: quotaExhaustedPatch(data, error.body),
         };
       }
-      return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
+      return {
+        status: "request-error",
+        message: error.message,
+        httpStatus: error.status,
+        retryAfter: error.retryAfter,
+      };
     }
     const message = error instanceof Error ? error.message : String(error);
     if (isQuotaError(message)) {

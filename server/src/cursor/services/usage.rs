@@ -124,7 +124,7 @@ pub(crate) fn breakdown(
 
 fn measure_message(message: &CanonicalMessage, measures: &mut [Measure; 8]) -> Result<()> {
     match &message.content {
-        MessageContent::Parts { parts } => {
+        MessageContent::Parts { parts, .. } => {
             for part in parts {
                 if let ContentPart::Text { text } = part {
                     if message.origin == Origin::Runtime {

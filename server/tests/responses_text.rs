@@ -338,3 +338,64 @@ async fn completed_snapshot_does_not_replace_conflicting_streamed_text() {
     .await;
     assert_eq!(result.text, "Already shown.");
 }
+
+#[tokio::test]
+async fn text_done_repairs_each_part_without_an_item_snapshot() {
+    let result = cycle(
+        vec![
+            text_done(0, 0, "第一段。"),
+            delta(0, 1, "审"),
+            text_done(0, 1, "审阅通过。"),
+            text_done(0, 1, "审阅通过。"),
+        ],
+        true,
+    )
+    .await;
+    assert_eq!(result.text, "第一段。审阅通过。");
+}
+
+#[tokio::test]
+async fn interleaved_content_uses_its_own_suffix_in_late_snapshots() {
+    let item = item_done(0, &["甲一", "乙二"]);
+    let result = cycle(
+        vec![
+            delta(0, 0, "甲"),
+            delta(0, 1, "乙"),
+            item.clone(),
+            text_done(0, 0, "甲一"),
+            completed_items(vec![item["item"].clone()]),
+        ],
+        false,
+    )
+    .await;
+    assert_eq!(result.text, "甲乙一二");
+}
+
+#[tokio::test]
+async fn repeated_identical_parts_are_distinct_but_repeated_events_are_not() {
+    let result = cycle(
+        vec![
+            text_done(0, 0, "ok"),
+            text_done(0, 1, "ok"),
+            text_done(0, 1, "ok"),
+        ],
+        true,
+    )
+    .await;
+    assert_eq!(result.text, "okok");
+}
+
+#[tokio::test]
+async fn unindexed_text_can_span_more_than_one_part_of_a_snapshot() {
+    let item = item_done(0, &["one", "two"]);
+    let result = cycle(
+        vec![
+            json!({"type":"response.output_text.delta","delta":"onet"}),
+            item.clone(),
+            completed_items(vec![item["item"].clone()]),
+        ],
+        false,
+    )
+    .await;
+    assert_eq!(result.text, "onetwo");
+}

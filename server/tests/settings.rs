@@ -42,6 +42,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     assert_eq!(
         before,
         CompactionSettings {
+            auto_compaction_prompt_file: String::new(),
             auto_compaction_reserve_tokens: Some(150_000),
             auto_compaction_timeout_secs: 600,
             auto_compaction_output_tokens: 24_000
@@ -51,6 +52,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     for invalid in [0, 1_000_001, u64::MAX] {
         assert!(store
             .set_compaction_settings(CompactionSettingsUpdate {
+                auto_compaction_prompt_file: None,
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(8192),
                 auto_compaction_reserve_tokens: Some(Some(invalid)),
@@ -69,6 +71,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     assert_eq!(
         reset,
         CompactionSettings {
+            auto_compaction_prompt_file: String::new(),
             auto_compaction_reserve_tokens: None,
             ..before
         }
@@ -96,6 +99,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
     let (_directory, store) = fixtures::temp_store().await;
     let before = store
         .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_prompt_file: None,
             auto_compaction_timeout_secs: Some(600),
             auto_compaction_output_tokens: Some(8192),
             auto_compaction_reserve_tokens: Some(Some(150_000)),
@@ -107,6 +111,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
     for reserve in [Some(200_000), None] {
         assert!(store
             .set_compaction_settings(CompactionSettingsUpdate {
+                auto_compaction_prompt_file: None,
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(24_000),
                 auto_compaction_reserve_tokens: Some(reserve),
@@ -262,4 +267,61 @@ async fn compaction_output_is_independent_normalized_and_atomic() {
             .auto_compaction_timeout_secs,
         900
     );
+}
+
+#[tokio::test]
+async fn update_notice_is_claimed_once_and_survives_reopening_the_store() {
+    let (directory, store) = fixtures::temp_store().await;
+    let (first, second) = tokio::join!(
+        store.claim_update_notice("1.2.66"),
+        store.claim_update_notice("1.2.66")
+    );
+    assert_ne!(first.unwrap(), second.unwrap());
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    assert!(!store.claim_update_notice("1.2.66").await.unwrap());
+    assert!(store.claim_update_notice("1.2.67").await.unwrap());
+    assert!(!store.claim_update_notice("1.2.67").await.unwrap());
+    assert!(store.claim_update_notice("").await.is_err());
+    assert!(!store.claim_update_notice("1.2.67").await.unwrap());
+}
+
+#[tokio::test]
+async fn desktop_theme_persists_across_reopens_without_changing_other_settings() {
+    use cursor_server::store::ThemePreference;
+    let (directory, store) = fixtures::temp_store().await;
+    assert_eq!(
+        store.theme_preference().await.unwrap(),
+        ThemePreference::System
+    );
+    let other_rows = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT setting_key, value_json, updated_at_ms FROM service_settings ORDER BY setting_key",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    for theme in [
+        ThemePreference::DefaultLight,
+        ThemePreference::DefaultDark,
+        ThemePreference::System,
+    ] {
+        assert_eq!(store.set_theme_preference(theme).await.unwrap(), theme);
+        let reopened = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        assert_eq!(reopened.theme_preference().await.unwrap(), theme);
+        reopened.pool().close().await;
+    }
+    let after_rows = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT setting_key, value_json, updated_at_ms FROM service_settings WHERE setting_key != 'desktop_theme' ORDER BY setting_key"
+    ).fetch_all(store.pool()).await.unwrap();
+    assert_eq!(other_rows, after_rows);
 }

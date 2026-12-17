@@ -160,7 +160,7 @@ impl AutoReviewer {
 fn conversation(history: &[CanonicalMessage]) -> Vec<Value> {
     history.iter().map(|message| {
         let content = match &message.content {
-            MessageContent::Parts { parts } => Value::Array(parts.iter().map(|part| match part {
+            MessageContent::Parts { parts, .. } => Value::Array(parts.iter().map(|part| match part {
                 ContentPart::Text { text } => json!({"text":text}),
                 ContentPart::Image { .. } => json!({"image_not_reviewed":true}),
             }).collect()),

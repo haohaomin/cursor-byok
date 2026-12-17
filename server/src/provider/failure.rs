@@ -8,10 +8,11 @@ pub enum FailureKind {
     RateLimit,
     Transient,
     Request,
+    ContextOverflow,
     Exhausted,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct ProviderFailure {
     pub kind: FailureKind,
@@ -20,6 +21,10 @@ pub struct ProviderFailure {
 }
 
 impl ProviderFailure {
+    pub fn is_retryable(&self) -> bool {
+        matches!(self.kind, FailureKind::Transient | FailureKind::RateLimit)
+    }
+
     pub fn account(message: impl Into<String>) -> Self {
         Self {
             kind: FailureKind::Authorization,
@@ -51,6 +56,66 @@ impl ProviderFailure {
     }
 }
 
+/// Only for plain provider errors without structured status. Inspect the
+/// header, never the response body. This controls retry hints, not failover.
+pub(crate) fn rejected_request(message: &str) -> bool {
+    let head = message.split_once(": ").map_or(message, |(head, _)| head);
+    head.split_whitespace().any(|token| {
+        let status = token.trim_matches(['(', ')', '（', '）']);
+        status.len() == 3
+            && status.starts_with('4')
+            && status.bytes().all(|byte| byte.is_ascii_digit())
+            && !matches!(status, "408" | "425" | "429")
+    })
+}
+
+/// Native adapters and the plugin host use identical routing rules. A null
+/// or provider-specific code must not hide a recognized error type.
+pub(crate) fn stream_error(
+    status: Option<u16>,
+    code: Option<&str>,
+    category: Option<&str>,
+    message: String,
+    retry_after_seconds: Option<u64>,
+) -> crate::Error {
+    use FailureKind::*;
+    let kind = [code, category]
+        .into_iter()
+        .flatten()
+        .find_map(|field| match field {
+            "rate_limit_error"
+            | "rate_limit_exceeded"
+            | "insufficient_quota"
+            | "usage_limit_reached"
+            | "quota_exceeded" => Some(RateLimit),
+            "overloaded_error" | "server_error" | "api_error" => Some(Transient),
+            "authentication_error" | "permission_error" => Some(Authorization),
+            "context_length_exceeded"
+            | "model_context_window_exceeded"
+            | "model_max_prompt_tokens_exceeded" => Some(ContextOverflow),
+            "invalid_request_error" | "invalid_prompt" => Some(Request),
+            _ => None,
+        });
+    // Keep the overflow signal without adding raw response data to the
+    // message. A conflicting transport status still owns retry and routing.
+    if let Some(status) = status {
+        let mut failure = ProviderFailure::http(status, message, retry_after_seconds);
+        if matches!(status, 400 | 413 | 422) && kind == Some(ContextOverflow) {
+            failure.kind = ContextOverflow;
+        }
+        return failure.into();
+    }
+    match kind {
+        Some(kind) => ProviderFailure {
+            kind,
+            message,
+            retry_after_seconds,
+        }
+        .into(),
+        None => crate::Error::Provider(message),
+    }
+}
+
 /// Retry-After accepts either delta seconds or an HTTP date. Invalid values do
 /// not influence routing; cooldown policy applies its own upper/lower bounds.
 pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Option<u64> {
@@ -66,7 +131,10 @@ pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Op
 pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
     match error {
         crate::Error::Upstream(failure)
-            if !matches!(failure.kind, FailureKind::Request | FailureKind::Exhausted) =>
+            if !matches!(
+                failure.kind,
+                FailureKind::Request | FailureKind::ContextOverflow | FailureKind::Exhausted
+            ) =>
         {
             Some(failure.kind)
         }

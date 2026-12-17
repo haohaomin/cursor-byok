@@ -225,6 +225,13 @@ impl ModelConfig {
         }
     }
 
+    pub(crate) fn configured_effort(&self) -> Option<&str> {
+        match self.model_type {
+            ModelType::OpenAi => self.reasoning_effort.as_deref(),
+            ModelType::Anthropic => self.anthropic_thinking_effort.as_deref(),
+        }
+    }
+
     pub fn configure(&self, model: &mut super::ModelSpec) {
         model.display_name = Some(self.display_name.clone());
         if !model.inherit_model_options {
@@ -242,18 +249,15 @@ impl ModelConfig {
         if let Some(context_window_tokens) = self.context_window_tokens {
             model.context_window_tokens = Some(context_window_tokens);
         }
-        let configured_effort = match self.model_type {
-            ModelType::OpenAi => self.reasoning_effort.clone(),
-            ModelType::Anthropic => self.anthropic_thinking_effort.clone(),
-        };
-        if configured_effort.as_deref() == Some("none") {
+        let configured_effort = self.configured_effort();
+        if configured_effort == Some("none") {
             // An explicit "none" setting suppresses a reasoning value that Cursor
             // selected for this model. This is needed by providers that reject
             // the OpenAI reasoning_effort field entirely.
             model.reasoning.effort = None;
             model.reasoning.enabled = false;
         } else if model.reasoning.effort.is_none() {
-            model.reasoning.effort = configured_effort;
+            model.reasoning.effort = configured_effort.map(str::to_owned);
             model.reasoning.enabled |= model.reasoning.effort.is_some();
         }
     }
@@ -468,7 +472,7 @@ mod tests {
 
     #[test]
     fn explicit_none_reasoning_effort_clears_cursor_selection() {
-        let config = ModelConfig {
+        let mut config = ModelConfig {
             model_hash: "test".into(),
             sort_order: 0,
             display_name: "DeepSeek R1".into(),
@@ -506,6 +510,17 @@ mod tests {
         config.configure(&mut model);
 
         assert_eq!(model.reasoning, ReasoningSpec::default());
+
+        config.reasoning_effort = Some("high".into());
+        model.reasoning = ReasoningSpec {
+            enabled: false,
+            effort: Some("none".into()),
+        };
+
+        config.configure(&mut model);
+
+        assert_eq!(model.reasoning.effort.as_deref(), Some("none"));
+        assert!(!model.reasoning.enabled);
     }
 
     #[test]

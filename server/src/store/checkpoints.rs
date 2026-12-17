@@ -193,6 +193,15 @@ impl Store {
             digest,
         )
         .await?;
+        // Only replacement checkpoints have a separate execution predecessor.
+        // Record it in the transaction before exposing the new head.
+        sqlx::query(
+            "UPDATE conversation_checkpoints SET compacted_from_checkpoint_id = ? WHERE checkpoint_id = ?",
+        )
+        .bind(expected.0)
+        .bind(checkpoint.0)
+        .execute(&mut *tx)
+        .await?;
         let updated = sqlx::query(
             "UPDATE conversations SET current_checkpoint_id = ?, updated_at_ms = ?
              WHERE conversation_id = ? AND current_checkpoint_id = ? AND active_run_id = ?",
@@ -374,3 +383,7 @@ pub(crate) fn message_digest(messages: &[CanonicalMessage]) -> Result<[u8; 32]> 
     }
     Ok(hasher.finalize().into())
 }
+
+#[cfg(test)]
+#[path = "checkpoints_tests.rs"]
+mod tests;

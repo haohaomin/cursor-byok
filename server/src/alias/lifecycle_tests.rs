@@ -1,5 +1,6 @@
 //! Real SQLite + complete Cursor transport/runtime/RunEngine + localhost HTTP.
 //! A test-only wrapper delays the old dispatch after real model resolution.
+mod bidi;
 mod gate;
 use crate::{
     alias::{AliasInput, AliasSource, AliasTargetInput, ReturnMode},
@@ -212,7 +213,12 @@ impl Client {
     }
 
     async fn begin(&mut self, request: &str, conversation: &str, model: &str) {
-        self.send(pb::AgentClientMessage {
+        self.send(Self::run_request(request, conversation, model))
+            .await;
+    }
+
+    fn run_request(request: &str, conversation: &str, model: &str) -> pb::AgentClientMessage {
+        pb::AgentClientMessage {
             message: Some(pb::agent_client_message::Message::RunRequest(
                 pb::AgentRunRequest {
                     action: Some(pb::ConversationAction {
@@ -238,8 +244,7 @@ impl Client {
                     ..Default::default()
                 },
             )),
-        })
-        .await;
+        }
     }
 
     async fn recv(&mut self) -> Event {

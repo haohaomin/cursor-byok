@@ -45,6 +45,60 @@ async page => {
   check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_reserve_tokens":null}', 'clearing reserve did not send explicit null');
   check(await page.evaluate(() => window.compactionFixture.settings.auto_compaction_timeout_secs) === 600, 'reset changed timeout');
 
+  const file = card.getByRole('button',{name:'压缩提示词文件',exact:true});
+  const choose = async name => {
+    await file.click();
+    await page.getByRole('option',{name,exact:true}).click();
+  };
+  await edit();
+  await card.getByText('~/.cursor-byok-v3/prompts', {exact:true}).waitFor();
+  const openFolder = card.getByRole("button",{name:"打开文件夹",exact:true});
+  check(await openFolder.count() === 0, 'browser offered native folder action');
+  await page.evaluate(() => {
+    window.isTauri = true;
+    window.compactionFixture.failOpen = true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await openFolder.click();
+  await page.getByText("Fixture open folder failed", {exact:false}).first().waitFor();
+  await page.evaluate(() => {window.compactionFixture.failOpen = false;});
+  await openFolder.click();
+  await page.waitForFunction(() => window.compactionFixture.openRequests.length === 2);
+  check(await page.evaluate(() => window.compactionFixture.openRequests.every(r => r.method === "POST" && !r.hasBody)), 'folder action accepts a path');
+  await page.evaluate(() => {window.isTauri = false;});
+  await choose('tasks.md');
+  await save();
+  await card.getByText('tasks.md',{exact:true}).waitFor();
+  check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_prompt_file":"tasks.md"}', 'prompt selection changed unrelated settings');
+  await edit();
+  await page.evaluate(() => {
+    window.compactionFixture.files.push("自定义.md");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await choose("自定义.md");
+  await page.evaluate(() => {window.compactionFixture.failSave = true;});
+  await save();
+  await page.getByText('Fixture compaction save failed',{exact:false}).first().waitFor();
+  check((await file.textContent()).includes("自定义.md"), 'failed save lost file');
+  await card.getByRole('button',{name:'取消',exact:true}).click();
+  await edit();
+  check((await file.textContent()).includes("tasks.md"), 'cancel lost saved file');
+  await page.evaluate(() => {
+    window.compactionFixture.files = [];
+    window.dispatchEvent(new Event("focus"));
+  });
+  await card.getByRole("status").waitFor();
+  await page.evaluate(() => {
+    window.compactionFixture.failList = true;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await card.getByRole('alert').waitFor();
+  check((await file.textContent()).includes("tasks.md"), 'list failure lost file');
+  await card.getByRole('button',{name:'恢复内置提示词',exact:true}).click();
+  await save();
+  await card.getByText('内置默认提示词',{exact:true}).waitFor();
+  check(await page.evaluate(() => JSON.stringify(window.compactionFixture.patches.at(-1))) === '{"auto_compaction_prompt_file":""}', 'reset failed to save empty name');
+  await page.evaluate(() => {window.compactionFixture.failList = false;});
   await edit();
   await reserve.fill('42');
   await card.getByRole('button',{name:'取消',exact:true}).click();
@@ -74,5 +128,5 @@ async page => {
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.getByRole('link',{name:'System settings',exact:true}).click();
   await english.getByText('1000000',{exact:true}).waitFor();
-  return {passed:true, scenarios:10, viewport:{width:820,height:558}, layout};
+  return {passed:true, scenarios:17, viewport:{width:820,height:558}, layout};
 }

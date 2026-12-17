@@ -48,6 +48,21 @@ pub struct ToolResult {
     pub image: Option<ToolImageReference>,
 }
 
+impl ToolResult {
+    /// The child's identity proves that it started, not that it succeeded.
+    pub(crate) fn lost_task_reply(call_id: &str, child: &super::ConversationId) -> Self {
+        Self {
+            call_id: call_id.into(),
+            content: format!(
+                "Task started but the connection closed before its result arrived. \
+                 Check the existing subagent before repeating work.\nSubagent ID: {child}"
+            ),
+            is_error: true,
+            image: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolImageReference {
     pub blob_id: String,

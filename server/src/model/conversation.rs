@@ -45,6 +45,12 @@ string_id!(ConversationId);
 string_id!(RunId);
 string_id!(ToolRoundId);
 
+impl ToolRoundId {
+    pub(crate) fn resume(run: &RunId) -> Self {
+        Self::new(format!("{run}:round:resume"))
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Conversation {
     pub conversation_id: ConversationId,

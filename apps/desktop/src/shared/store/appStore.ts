@@ -24,6 +24,7 @@ export type AppSnapshot = {
   busy: boolean;
   error: string | null;
   theme: ThemeId;
+  themeSaving: boolean;
   cursorHarness: CursorHarnessStatus | null;
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
@@ -31,12 +32,8 @@ export type AppSnapshot = {
 };
 
 const savedTheme = (): ThemeId => {
-  try {
-    const saved = localStorage.getItem("cursor-byok.theme");
-    return isThemeId(saved) ? saved : "system";
-  } catch {
-    return "system";
-  }
+  const saved = typeof document === "undefined" ? null : document.documentElement.dataset.themePreference ?? null;
+  return isThemeId(saved) ? saved : "system";
 };
 
 let snapshot: AppSnapshot = {
@@ -69,6 +66,7 @@ let snapshot: AppSnapshot = {
   busy: false,
   error: null,
   theme: savedTheme(),
+  themeSaving: false,
   cursorHarness: null,
   cursorBusy: false,
   pluginRuntime: null,
@@ -391,15 +389,19 @@ export const appStore = {
       return false;
     }
   },
-  selectTheme(theme: ThemeId) {
+  async selectTheme(theme: ThemeId) {
+    if (snapshot.themeSaving) return;
+    update({ themeSaving: true, error: null });
     try {
-      if (theme === "system") localStorage.removeItem("cursor-byok.theme");
-      else localStorage.setItem("cursor-byok.theme", theme);
-    } catch {
-      // The preference still applies for this session when storage is unavailable.
+      const saved = await api.setThemePreference(theme);
+      applyTheme(saved);
+      document.documentElement.dataset.themePreference = saved;
+      update({ theme: saved });
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+    } finally {
+      update({ themeSaving: false });
     }
-    applyTheme(theme);
-    update({ theme });
   },
 };
 

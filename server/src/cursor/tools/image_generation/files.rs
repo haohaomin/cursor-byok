@@ -27,31 +27,73 @@ pub(super) fn filename(value: Option<&str>) -> Result<String> {
     Ok(stem.to_owned())
 }
 
-pub(super) fn destination(root: &str, stem: &str, extension: &str) -> Result<String> {
+pub(super) fn destination(
+    root: &str,
+    directory: &str,
+    stem: &str,
+    extension: &str,
+) -> Result<String> {
     let filename = format!("{stem}-{}.{}", uuid::Uuid::new_v4(), extension);
-    if root.contains("://") {
+    let remote;
+    let root = if root.contains("://") {
         let mut uri = url::Url::parse(root)
             .map_err(|_| Error::Protocol("Invalid client workspace URI".into()))?;
-        if uri.query().is_some()
-            || uri.fragment().is_some()
-            || !matches!(uri.scheme(), "file" | "vscode-remote")
-        {
+        if uri.query().is_some() || uri.fragment().is_some() {
             return Err(Error::Protocol("Unsupported client workspace URI".into()));
         }
-        uri.path_segments_mut()
-            .map_err(|_| Error::Protocol("Client workspace URI has no directory".into()))?
-            .pop_if_empty()
-            .push("assets")
-            .push(&filename);
-        return Ok(uri.into());
-    }
+        match uri.scheme() {
+            "file" => {
+                uri.path_segments_mut()
+                    .map_err(|_| Error::Protocol("Client workspace URI has no directory".into()))?
+                    .pop_if_empty()
+                    .extend(directory.split('/'))
+                    .push(&filename);
+                return Ok(uri.into());
+            }
+            "vscode-remote" if uri.has_host() => {
+                remote = remote_path(uri.path())?;
+                &remote
+            }
+            _ => return Err(Error::Protocol("Unsupported client workspace URI".into())),
+        }
+    } else {
+        root
+    };
     let root = Utf8TypedPath::derive(root);
     if !root.is_absolute() {
         return Err(Error::Protocol(
             "GenerateImage requires an absolute client workspace directory".into(),
         ));
     }
-    Ok(root.join("assets").join(filename).to_string())
+    let mut path = root.to_path_buf();
+    for part in directory.split('/') {
+        path.push(part);
+    }
+    path.push(filename);
+    Ok(path.to_string())
+}
+
+// The remote executor accepts absolute paths. It treats a vscode-remote URI as a relative name.
+fn remote_path(path: &str) -> Result<String> {
+    let invalid = || Error::Protocol("Invalid remote workspace path".into());
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2f") || lower.contains("%5c") || path.starts_with("//") {
+        return Err(invalid());
+    }
+    let decoded = percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .map_err(|_| invalid())?;
+    if decoded.contains('\\') || decoded.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    if matches!(
+        decoded.as_bytes(),
+        [b'/', b'A'..=b'Z' | b'a'..=b'z', b':', b'/', ..]
+    ) {
+        Ok(decoded[1..].replace('/', "\\"))
+    } else {
+        Ok(decoded.into_owned())
+    }
 }
 
 pub(super) fn decode(
