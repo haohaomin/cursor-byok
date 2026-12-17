@@ -230,6 +230,9 @@ mod tests {
         for path in [
             "/aiserver.v1.AiService/GetServerConfig",
             "/aiserver.v1.ServerConfigService/GetServerConfig",
+            "/aiserver.v1.AiService/AvailableModels",
+            "/agent.v1.AgentService/GetUsableModels",
+            "/aiserver.v1.AiService/GetUsableModels",
             "/agent.v1.AgentService/GetDefaultModelForCli",
             "/aiserver.v1.AiService/GetDefaultModelForCli",
             "/aiserver.v1.AiService/GetDefaultModel",
@@ -245,6 +248,10 @@ mod tests {
             "/auth/stripe_profile",
         ] {
             assert!(is_local_path(path), "{path} must not reach Cursor upstream");
+            assert!(
+                should_route_cursor_request(&Method::POST, "api2.cursor.sh", path, TabMode::Direct,),
+                "{path} must be sent to the local Cursor router"
+            );
         }
     }
 

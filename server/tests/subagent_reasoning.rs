@@ -1,4 +1,4 @@
-//! Checks Issue #337 reasoning parameters at the actual provider HTTP boundary.
+//! Checks Issues #337/#346/#118 reasoning and Fast parameters at the provider HTTP boundary.
 //! Cursor requests are synthetic; these tests do not validate Cursor's UI labels.
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -21,12 +21,12 @@ use prost::Message;
 use serde_json::{json, Value};
 
 #[tokio::test]
-async fn subagent_reasoning_reaches_openai_chat_without_using_display_labels() {
+async fn subagent_options_reach_openai_chat_without_using_display_labels() {
     check_reasoning(OPENAI_CHAT_ENDPOINT).await;
 }
 
 #[tokio::test]
-async fn subagent_reasoning_reaches_responses_without_using_display_labels() {
+async fn subagent_options_reach_responses_without_using_display_labels() {
     check_reasoning(OPENAI_RESPONSES_ENDPOINT).await;
 }
 
@@ -73,18 +73,20 @@ async fn check_reasoning(endpoint: &'static str) {
 
     // The child request is authoritative. Display labels must not silently
     // replace its explicit High selection; no client-side inheritance is simulated.
-    for (index, (child, requested, configured, expected)) in [
-        (false, Some("max"), "low", Some("max")),
-        (true, Some("high"), "low", Some("high")),
-        (true, Some("max"), "low", Some("max")),
-        (true, None, "medium", Some("medium")),
-        (true, Some("max"), "none", None),
+    for (index, (child, requested, configured, fast, expected)) in [
+        (false, Some("max"), "low", None, Some("max")),
+        (true, Some("high"), "low", None, Some("high")),
+        (true, Some("max"), "low", None, Some("max")),
+        (true, None, "medium", None, Some("medium")),
+        (true, Some("max"), "none", None, None),
+        (true, Some("high"), "low", Some(false), Some("high")),
+        (true, Some("high"), "low", Some(true), Some("high")),
     ]
     .into_iter()
     .enumerate()
     {
         let input: ModelConfigInput = serde_json::from_value(json!({
-            "display_name":format!("Configured label High {index}"),
+            "display_name":format!("Configured label High Fast {index}"),
             "type":"openai", "base_url":format!("http://{address}/v1"),
             "api_key":"test-only", "tooltip_data":"fixture", "model_id":"gpt-test",
             "openai_endpoint":endpoint, "reasoning_effort":configured
@@ -100,7 +102,7 @@ async fn check_reasoning(endpoint: &'static str) {
             subagent_type_name: child.then(|| "generalPurpose".into()),
             model_details: Some(pb::ModelDetails {
                 model_id: model.model_hash.clone(),
-                display_name: "Untrusted display label Max".into(),
+                display_name: "Untrusted display label Max Fast".into(),
                 ..Default::default()
             }),
             requested_model: Some(pb::RequestedModel {
@@ -112,6 +114,10 @@ async fn check_reasoning(endpoint: &'static str) {
                         id: "reasoning".into(),
                         value: effort.into(),
                     })
+                    .chain(fast.map(|fast| pb::requested_model::ModelParameterValue {
+                        id: "fast".into(),
+                        value: fast.to_string(),
+                    }))
                     .collect(),
                 ..Default::default()
             }),
@@ -175,6 +181,13 @@ async fn check_reasoning(endpoint: &'static str) {
         }
         let body = requests.try_recv().expect("one actual HTTP request");
         assert_eq!(body["model"], "gpt-test");
+        // Max mode and a "Fast" display label do not opt into Fast service.
+        // Only the child's explicit structured fast=true selects it.
+        assert_eq!(
+            body.get("service_tier"),
+            (fast == Some(true)).then(|| json!("fast")).as_ref(),
+            "{body}"
+        );
         let effort = if endpoint == OPENAI_CHAT_ENDPOINT {
             body.get("reasoning_effort")
         } else {
