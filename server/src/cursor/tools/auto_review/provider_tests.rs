@@ -197,3 +197,39 @@ async fn chat_accepts_usage_only_trailer_after_finish_reason() {
         decision::Decision::Allow
     );
 }
+
+#[tokio::test]
+async fn anthropic_rejects_output_after_stop_reason() {
+    let mut events = anthropic(Some("end_turn"), false);
+    events[2]["delta"]["text"] = json!(r#"{"decision":"allow","reason":""#);
+    events.push(json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Authorized.\"}"}}));
+    events.push(json!({"type":"message_stop"}));
+    assert!(classify(ProviderKind::Anthropic, events, false)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn anthropic_rejects_replacement_stop_reason() {
+    let mut events = anthropic(Some("max_tokens"), false);
+    events.push(json!({"type":"message_delta","delta":{"stop_reason":"end_turn"}}));
+    events.push(json!({"type":"message_stop"}));
+    assert!(classify(ProviderKind::Anthropic, events, false)
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn anthropic_accepts_usage_and_ping_between_stop_reason_and_message_stop() {
+    let mut events = anthropic(Some("end_turn"), false);
+    events.push(json!({"type":"message_delta","delta":{},"usage":{"output_tokens":20}}));
+    events.push(json!({"type":"ping"}));
+    events.push(json!({"type":"message_stop"}));
+    assert_eq!(
+        classify(ProviderKind::Anthropic, events, false)
+            .await
+            .unwrap()
+            .decision,
+        decision::Decision::Allow
+    );
+}

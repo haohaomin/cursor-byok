@@ -151,6 +151,15 @@ impl Provider for AnthropicProvider {
                     "" | "message" => data_kind.unwrap_or(event.event.as_str()),
                     kind => kind,
                 };
+                // Approval text and its stop reason are final once message_delta
+                // supplies a reason. Later usage/ping events may still precede
+                // message_stop, but cannot complete text or replace that reason.
+                if require_explicit_completion && finish.is_some()
+                    && (matches!(kind, "message_start" | "content_block_start" | "content_block_delta" | "content_block_stop")
+                        || (kind == "message_delta" && value.pointer("/delta/stop_reason").is_some_and(|reason| !reason.is_null())))
+                {
+                    Err(Error::Provider("Approval received Anthropic output after stop_reason".into()))?;
+                }
                 match kind {
                     "message_start" => if let Some(usage) = value.pointer("/message/usage") {
                         merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));

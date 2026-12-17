@@ -5,10 +5,14 @@ mod fixtures;
 use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use cursor_server::{
     control::ControlService,
-    model::{ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT},
+    model::{
+        ContentPart, ModelConfigInput, ModelInvocation, ModelRequest, ModelSpec, ModelType,
+        ProjectedContent, ProjectedMessage, PromptSpec, Role, OPENAI_CHAT_ENDPOINT,
+        OPENAI_RESPONSES_ENDPOINT,
+    },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
-    provider::ProviderRouter,
+    provider::{Provider, ProviderRouter},
 };
 use serde_json::{json, Value};
 use std::{
@@ -60,6 +64,120 @@ async fn connectivity_omits_cache_key_for_gpt_model() {
     for endpoint in [OPENAI_RESPONSES_ENDPOINT, OPENAI_CHAT_ENDPOINT] {
         check_connectivity_model(true, "gpt-test", endpoint).await;
     }
+}
+
+#[tokio::test]
+async fn text_only_anthropic_requests_strip_images_from_replayed_history() {
+    let (requests, mut captured) = tokio::sync::mpsc::unbounded_channel();
+    let app = Router::new().route(
+        "/v1/messages",
+        post(move |Json(body): Json<Value>| {
+            let requests = requests.clone();
+            async move {
+                requests.send(body).unwrap();
+                (
+                    [("content-type", "text/event-stream")],
+                    concat!(
+                        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":0}}}\n\n",
+                        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n",
+                        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n",
+                        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+                        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+                    ),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let config: ModelConfigInput = serde_json::from_value(json!({
+        "display_name":"Text only", "type":"anthropic", "base_url":format!("http://{address}/v1/messages"),
+        "use_full_url":true, "api_key":"isolated-test-key", "tooltip_data":"strip replayed images",
+        "model_id":"text-only", "strip_images":true
+    }))
+    .unwrap();
+    let model = store.create_model(&config).await.unwrap();
+    let plugins = PluginRegistry::managed(
+        store.clone(),
+        NetworkClients::new(store.clone()),
+        PluginRuntime::managed().unwrap(),
+        "0.1.0".into(),
+    )
+    .unwrap();
+    let provider = ProviderRouter::new(
+        store.clone(),
+        plugins,
+        NetworkClients::new(store.clone()),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+    );
+    let history = vec![
+        ProjectedMessage {
+            message_id: "earlier-image-turn".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![
+                ContentPart::Text {
+                    text: "OLD_TURN_TEXT".into(),
+                },
+                ContentPart::Image {
+                    mime_type: "image/png".into(),
+                    data: b"REPLAYED_IMAGE_BYTES".to_vec(),
+                },
+            ]),
+        },
+        ProjectedMessage {
+            message_id: "current-text-turn".into(),
+            role: Role::User,
+            content: ProjectedContent::Parts(vec![ContentPart::Text {
+                text: "CURRENT_TURN_TEXT".into(),
+            }]),
+        },
+    ];
+    let original_history = history.clone();
+    let invocation = ModelInvocation {
+        require_explicit_completion: false,
+        call_state: Default::default(),
+        call_id: "strip-images-call".into(),
+        run_id: "strip-images-run".into(),
+        conversation_id: "strip-images-conversation".into(),
+        prompt_cache_enabled: false,
+        provider_call_index: 0,
+        request: ModelRequest {
+            prompt: PromptSpec {
+                instructions: "text-only system prompt".into(),
+                tools: Vec::new(),
+            },
+            model: ModelSpec::new(model.model_hash),
+            history,
+        },
+    };
+    let mut stream = provider.stream(invocation, tokio_util::sync::CancellationToken::new());
+    while let Some(event) = futures_util::StreamExt::next(&mut stream).await {
+        event.unwrap();
+    }
+    server.abort();
+
+    let request = captured.recv().await.unwrap();
+    let body = serde_json::to_string(&request).unwrap();
+    assert!(body.contains("OLD_TURN_TEXT"));
+    assert!(body.contains("CURRENT_TURN_TEXT"));
+    assert!(!body.contains("image"));
+    assert!(!body.contains("REPLAYED_IMAGE_BYTES"));
+    assert_eq!(
+        original_history[0].content,
+        ProjectedContent::Parts(vec![
+            ContentPart::Text {
+                text: "OLD_TURN_TEXT".into()
+            },
+            ContentPart::Image {
+                mime_type: "image/png".into(),
+                data: b"REPLAYED_IMAGE_BYTES".to_vec()
+            },
+        ])
+    );
 }
 
 async fn check_connectivity(require_instructions: bool) {
