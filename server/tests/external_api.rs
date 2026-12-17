@@ -1455,3 +1455,71 @@ async fn update_notice_uses_shared_storage_across_management_ports() {
         assert_eq!(serde_json::from_slice::<bool>(&body).unwrap(), expected);
     }
 }
+
+#[tokio::test]
+async fn theme_survives_management_origin_changes_and_bootstraps_before_react() {
+    let (router, _, _store, _directory) = setup().await;
+    for (method, port, path, body, expected) in [
+        ("GET", 3100, "theme", "", "\"system\""),
+        (
+            "PUT",
+            3100,
+            "theme",
+            "\"default-light\"",
+            "\"default-light\"",
+        ),
+        ("GET", 3101, "theme", "", "\"default-light\""),
+        (
+            "GET",
+            3101,
+            "theme.js",
+            "",
+            "document.documentElement.dataset.themePreference=\"default-light\";",
+        ),
+        ("PUT", 3101, "theme", "\"system\"", "\"system\""),
+        (
+            "GET",
+            3100,
+            "theme.js",
+            "",
+            "document.documentElement.dataset.themePreference=\"system\";",
+        ),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(format!("/__byok-api__/api/settings/{path}"))
+                    .header(header::HOST, format!("127.0.0.1:{port}"))
+                    .header(header::ORIGIN, format!("http://127.0.0.1:{port}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{method} {path}");
+        if path == "theme.js" {
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/javascript"
+            );
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), expected);
+    }
+    let response = router
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/__byok-api__/api/settings/theme")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("\"invalid-theme\""))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}

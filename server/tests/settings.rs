@@ -285,3 +285,38 @@ async fn update_notice_is_claimed_once_and_survives_reopening_the_store() {
     assert!(store.claim_update_notice("").await.is_err());
     assert!(!store.claim_update_notice("1.2.67").await.unwrap());
 }
+
+#[tokio::test]
+async fn desktop_theme_persists_across_reopens_without_changing_other_settings() {
+    use cursor_server::store::ThemePreference;
+    let (directory, store) = fixtures::temp_store().await;
+    assert_eq!(
+        store.theme_preference().await.unwrap(),
+        ThemePreference::System
+    );
+    let other_rows = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT setting_key, value_json, updated_at_ms FROM service_settings ORDER BY setting_key",
+    )
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    for theme in [
+        ThemePreference::DefaultLight,
+        ThemePreference::DefaultDark,
+        ThemePreference::System,
+    ] {
+        assert_eq!(store.set_theme_preference(theme).await.unwrap(), theme);
+        let reopened = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        assert_eq!(reopened.theme_preference().await.unwrap(), theme);
+        reopened.pool().close().await;
+    }
+    let after_rows = sqlx::query_as::<_, (String, String, i64)>(
+        "SELECT setting_key, value_json, updated_at_ms FROM service_settings WHERE setting_key != 'desktop_theme' ORDER BY setting_key"
+    ).fetch_all(store.pool()).await.unwrap();
+    assert_eq!(other_rows, after_rows);
+}

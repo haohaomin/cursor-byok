@@ -1,3 +1,4 @@
+import type { ThemeId } from "../shared/theme/theme";
 import { aliasResponse } from "./aliases";
 import type {
   AppApiSettings,
@@ -95,6 +96,7 @@ let harnessStatus: CursorHarnessStatus = {
 };
 
 let detailed = true;
+let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
 let pricing: TokenPricingSettings = {
   input_per_million: 5,
@@ -250,6 +252,11 @@ export function installDemoApi() {
         prompt_locale: next.prompt_locale ?? "en-US",
         default_prompt: "Write a concise commit message.",
       });
+    }
+    if (path === "/settings/theme" && method === "GET") return json(themePreference);
+    if (path === "/settings/theme" && method === "PUT") {
+      themePreference = body as ThemeId;
+      return json(themePreference);
     }
     if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
     if (path === "/settings/desktop") return json(body);

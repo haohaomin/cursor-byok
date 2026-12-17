@@ -1,3 +1,4 @@
+import type { ThemeId } from "./theme/theme";
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
 
 export type ModelType = "openai" | "anthropic";
@@ -746,6 +747,7 @@ export const api = {
   compactionSettings: () => request<CompactionSettings>("/settings/compaction"),
   setCompactionSettings: (settings: Partial<CompactionSettings>) => request<CompactionSettings>("/settings/compaction", { method: "PATCH", body: JSON.stringify(settings) }),
   claimUpdateNotice: (version: string) => request<boolean>("/settings/update-notice", { method: "POST", body: JSON.stringify({ version }) }),
+  setThemePreference: (theme: ThemeId) => request<ThemeId>("/settings/theme", { method: "PUT", body: JSON.stringify(theme) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),

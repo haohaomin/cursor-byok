@@ -35,7 +35,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 }
 
 export function SettingsPage() {
-  const { detailed, ports, theme } = useAppStore();
+  const { detailed, ports, theme, themeSaving } = useAppStore();
   const appApi = useAppApiSettings();
   const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
@@ -347,6 +347,7 @@ export function SettingsPage() {
             <button
               className={theme === id ? styles.selected : ""}
               aria-pressed={theme === id}
+              disabled={themeSaving}
               key={id}
               onClick={() => appStore.selectTheme(id)}
             >

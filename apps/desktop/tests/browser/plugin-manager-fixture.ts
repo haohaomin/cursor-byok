@@ -123,6 +123,6 @@ localStorage.setItem(
   "cursor-byok.locale",
   new URLSearchParams(location.search).get("locale") || "zh-CN",
 );
-localStorage.setItem("cursor-byok.theme", "default-dark");
+document.documentElement.dataset.themePreference = "default-dark";
 document.documentElement.dataset.platform = "macos";
 void import("/src/index");

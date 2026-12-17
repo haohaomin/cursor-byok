@@ -8,6 +8,6 @@ const theme = params.get("theme") === "default-light" ? "default-light" : "defau
 
 document.documentElement.dataset.platform = "macos";
 localStorage.setItem("cursor-byok.locale", locale);
-localStorage.setItem("cursor-byok.theme", theme);
+document.documentElement.dataset.themePreference = theme;
 
 void import("../index");

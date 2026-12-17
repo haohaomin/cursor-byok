@@ -895,6 +895,17 @@ impl ControlService {
         self.store.claim_update_notice(version).await
     }
 
+    pub async fn theme_preference(&self) -> Result<crate::store::ThemePreference> {
+        self.store.theme_preference().await
+    }
+
+    pub async fn set_theme_preference(
+        &self,
+        theme: crate::store::ThemePreference,
+    ) -> Result<crate::store::ThemePreference> {
+        self.store.set_theme_preference(theme).await
+    }
+
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
         self.store.desktop_settings().await
     }

@@ -234,6 +234,34 @@ fn requested_commit_locale(headers: &HeaderMap) -> CommitPromptLocale {
         .unwrap_or(CommitPromptLocale::EnUs)
 }
 
+pub async fn get_theme(
+    State(service): State<ControlService>,
+) -> Result<Json<crate::store::ThemePreference>> {
+    Ok(Json(service.theme_preference().await?))
+}
+
+pub async fn update_theme(
+    State(service): State<ControlService>,
+    Json(theme): Json<crate::store::ThemePreference>,
+) -> Result<Json<crate::store::ThemePreference>> {
+    Ok(Json(service.set_theme_preference(theme).await?))
+}
+
+/// A blocking head script provides the same preference to first paint and React.
+/// Only the finite theme enum is serialized into executable content.
+pub async fn theme_script(
+    State(service): State<ControlService>,
+) -> Result<impl axum::response::IntoResponse> {
+    let theme = serde_json::to_string(&service.theme_preference().await?)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/javascript"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        format!("document.documentElement.dataset.themePreference={theme};"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

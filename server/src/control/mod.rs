@@ -280,6 +280,8 @@ fn management_routes(service: ControlService) -> Router {
             get(settings::get_compaction).patch(settings::update_compaction),
         )
         .route("/settings/update-notice", post(settings::claim_update_notice))
+        .route("/settings/theme", get(settings::get_theme).put(settings::update_theme))
+        .route("/settings/theme.js", get(settings::theme_script))
         .route(
             "/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),
