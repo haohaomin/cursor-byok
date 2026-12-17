@@ -284,6 +284,7 @@ async fn exchange(
             seqno += 1;
         }
     }
+    registry.shutdown().await;
     (execs, provider.requests(), cards, state.unwrap())
 }
 
@@ -537,6 +538,123 @@ async fn explicit_agent_mode_or_plan_approval_allows_implementation_edits() {
         };
         assert!(!write.plan_mode);
         assert_eq!(state.mode, Some(pb::AgentMode::Agent as i32));
+    }
+}
+
+#[tokio::test]
+async fn approved_plan_content_and_execution_mode_survive_database_reopen() {
+    // Cursor 3.34.8 acceptPlan supplies the full file (including YAML), a URI,
+    // execution mode and kickoff identity. Its services are not exercised here.
+    const APPROVED_PLAN: &str = "---\nname: Approved build\ntodos:\n  - id: implement\n    status: pending\n---\n# Approved build\nUse the current plan body.\n";
+    for mode in [pb::AgentMode::Agent, pb::AgentMode::Multitask] {
+        for include_state in [true, false] {
+            let (directory, store) = fixtures::temp_store().await;
+            let provider = FakeProvider::default();
+            let (_, before, _, _) = exchange(
+                store.clone(),
+                provider.clone(),
+                request(pb::AgentMode::Plan, "plan-user"),
+                "planning",
+                "Write",
+                json!({"path":"/workspace/plan.md","contents":"# Draft"}),
+            )
+            .await;
+            let mut approved = request(pb::AgentMode::Unspecified, "unused");
+            approved.action = Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::ExecutePlanAction(
+                    pb::ExecutePlanAction {
+                        plan_file_content: Some(APPROVED_PLAN.into()),
+                        plan_file_uri: Some(PLAN_URI.into()),
+                        execution_mode: mode as i32,
+                        kickoff_message_id: Some("build-kickoff".into()),
+                        request_context: Some(pb::RequestContext {
+                            non_file_rules: vec![pb::CursorRule {
+                                content: "BUILD_CONTEXT_MARKER".into(),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            });
+            let (execs, approved_requests, _, state) = exchange(
+                store.clone(),
+                provider.clone(),
+                approved,
+                "approved",
+                "Write",
+                json!({"path":"/workspace/main.rs","contents":"implementation"}),
+            )
+            .await;
+            assert_eq!(state.mode, Some(mode as i32));
+            assert!(execs.iter().any(|exec| matches!(
+                &exec.message,
+                Some(pb::exec_server_message::Message::WriteArgs(write)) if !write.plan_mode
+            )));
+            assert!(approved_requests[2].history.starts_with(&before[1].history));
+            assert!(approved_requests[2].history.iter().any(|message| {
+                matches!(&message.content, ProjectedContent::Parts(parts) if parts.iter().any(|part| {
+                    matches!(part, cursor_server::model::ContentPart::Text { text } if text.contains(APPROVED_PLAN))
+                }))
+            }));
+            let history = serde_json::to_string(&approved_requests[2].history).unwrap();
+            for marker in [
+                "<approved_plan>",
+                PLAN_URI,
+                "status: pending",
+                "Use the current plan body.",
+                "BUILD_CONTEXT_MARKER",
+            ] {
+                assert_eq!(history.matches(marker).count(), 1, "{marker}: {history}");
+            }
+
+            drop(store);
+            let reopened = Store::connect(&format!(
+                "sqlite://{}",
+                directory.path().join("test.db").display()
+            ))
+            .await
+            .unwrap();
+            let mut resumed = request(pb::AgentMode::Unspecified, "unused");
+            resumed.conversation_state = include_state.then_some(state);
+            resumed.action = Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::ResumeAction(
+                    pb::ResumeAction::default(),
+                )),
+                ..Default::default()
+            });
+            let (execs, requests, _, state) = exchange(
+                reopened,
+                provider,
+                resumed,
+                "resumed-build",
+                "Write",
+                json!({"path":"/workspace/next.rs","contents":"continued implementation"}),
+            )
+            .await;
+            assert_eq!(state.mode, Some(mode as i32));
+            assert!(execs.iter().any(|exec| matches!(
+                &exec.message,
+                Some(pb::exec_server_message::Message::WriteArgs(write)) if !write.plan_mode
+            )));
+            assert_eq!(requests[3].prompt, requests[4].prompt);
+            // Client checkpoint hydration may change message IDs; compare the
+            // complete provider-visible roles/content, not just marker presence.
+            let content = |request: &cursor_server::model::ModelRequest| {
+                request
+                    .history
+                    .iter()
+                    .map(|m| (m.role.clone(), m.content.clone()))
+                    .collect::<Vec<_>>()
+            };
+            assert!(content(&requests[4]).starts_with(&content(&requests[3])));
+            assert!(requests[5].history.starts_with(&requests[4].history));
+            let history = serde_json::to_string(&requests[4].history).unwrap();
+            assert_eq!(history.matches("<approved_plan>").count(), 1);
+            assert_eq!(history.matches("BUILD_CONTEXT_MARKER").count(), 1);
+        }
     }
 }
 
