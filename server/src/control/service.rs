@@ -891,6 +891,10 @@ impl ControlService {
         self.store.set_compaction_settings(settings).await
     }
 
+    pub async fn claim_update_notice(&self, version: &str) -> Result<bool> {
+        self.store.claim_update_notice(version).await
+    }
+
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
         self.store.desktop_settings().await
     }

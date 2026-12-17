@@ -1426,3 +1426,32 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
     server.abort();
     drop(directory);
 }
+
+#[tokio::test]
+async fn update_notice_uses_shared_storage_across_management_ports() {
+    let (router, _, _store, _directory) = setup().await;
+    for (port, version, expected) in [
+        (3100, "1.2.66", true),
+        (3101, "1.2.66", false),
+        (3101, "1.2.67", true),
+        (3100, "1.2.67", false),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/__byok-api__/api/settings/update-notice")
+                    .header(header::HOST, format!("127.0.0.1:{port}"))
+                    .header(header::ORIGIN, format!("http://127.0.0.1:{port}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({ "version": version }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(serde_json::from_slice::<bool>(&body).unwrap(), expected);
+    }
+}

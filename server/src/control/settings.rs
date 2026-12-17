@@ -134,6 +134,18 @@ pub async fn update_compaction(
     Ok(Json(service.set_compaction_settings(settings).await?))
 }
 
+#[derive(Deserialize)]
+pub struct UpdateNoticeRequest {
+    version: String,
+}
+
+pub async fn claim_update_notice(
+    State(service): State<ControlService>,
+    Json(request): Json<UpdateNoticeRequest>,
+) -> Result<Json<bool>> {
+    Ok(Json(service.claim_update_notice(&request.version).await?))
+}
+
 pub async fn get_desktop(State(service): State<ControlService>) -> Result<Json<DesktopSettings>> {
     Ok(Json(service.desktop_settings().await?))
 }

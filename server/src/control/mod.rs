@@ -279,6 +279,7 @@ fn management_routes(service: ControlService) -> Router {
             "/settings/compaction",
             get(settings::get_compaction).patch(settings::update_compaction),
         )
+        .route("/settings/update-notice", post(settings::claim_update_notice))
         .route(
             "/settings/desktop",
             get(settings::get_desktop).put(settings::update_desktop),

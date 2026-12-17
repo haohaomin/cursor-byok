@@ -745,6 +745,7 @@ export const api = {
   setCursorPrompts: (settings: CursorPromptSettings) => request<CursorPromptView>("/settings/cursor-prompts", { method: "PUT", body: JSON.stringify(settings) }),
   compactionSettings: () => request<CompactionSettings>("/settings/compaction"),
   setCompactionSettings: (settings: Partial<CompactionSettings>) => request<CompactionSettings>("/settings/compaction", { method: "PATCH", body: JSON.stringify(settings) }),
+  claimUpdateNotice: (version: string) => request<boolean>("/settings/update-notice", { method: "POST", body: JSON.stringify({ version }) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),

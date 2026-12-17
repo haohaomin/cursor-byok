@@ -263,3 +263,25 @@ async fn compaction_output_is_independent_normalized_and_atomic() {
         900
     );
 }
+
+#[tokio::test]
+async fn update_notice_is_claimed_once_and_survives_reopening_the_store() {
+    let (directory, store) = fixtures::temp_store().await;
+    let (first, second) = tokio::join!(
+        store.claim_update_notice("1.2.66"),
+        store.claim_update_notice("1.2.66")
+    );
+    assert_ne!(first.unwrap(), second.unwrap());
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        directory.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    assert!(!store.claim_update_notice("1.2.66").await.unwrap());
+    assert!(store.claim_update_notice("1.2.67").await.unwrap());
+    assert!(!store.claim_update_notice("1.2.67").await.unwrap());
+    assert!(store.claim_update_notice("").await.is_err());
+    assert!(!store.claim_update_notice("1.2.67").await.unwrap());
+}

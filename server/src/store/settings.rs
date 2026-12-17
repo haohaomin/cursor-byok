@@ -6,6 +6,7 @@ mod compaction;
 mod cursor_prompts;
 mod image_generation;
 mod mcp;
+mod update_notice;
 pub use compaction::*;
 pub use image_generation::ImageGenerationSettings;
 pub(crate) use mcp::{mcp_loopback_url, resolve_backend, McpBackend};
