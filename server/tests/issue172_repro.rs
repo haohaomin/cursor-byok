@@ -1,8 +1,12 @@
 //! Issue #172 reproduction probes. Assertions describe desired preservation behavior.
+#[path = "issue172_repro/disconnect.rs"]
+mod disconnect;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "issue172_repro/http_recovery.rs"]
+mod http_recovery;
 
 use cursor_server::{
     cursor::{
