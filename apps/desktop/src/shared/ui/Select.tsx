@@ -39,9 +39,19 @@ export function Select({ value, options, disabled, ariaLabel, onChange }: { valu
       setOpen(false);
       return;
     }
-    const outside = (event: PointerEvent) => { if (!button.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false); };
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || button.current?.contains(target) || menu.current?.contains(target)) return;
+      setOpen(false);
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    // Tab leaves this composite naturally. Only discard the popup once focus
+    // actually reaches something outside its trigger and portaled options.
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
   }, [open, disabled]);
 
   const move = (step: number) => {
