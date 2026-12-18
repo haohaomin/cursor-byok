@@ -72,6 +72,116 @@ async fn connectivity_omits_cache_key_for_gpt_model() {
 }
 
 #[tokio::test]
+async fn connectivity_output_usage_distinguishes_reported_zero_from_missing() {
+    for (raw_count, estimated) in [
+        (Some(json!(0)), false),
+        (None, true),
+        (Some(json!("not-a-count")), true),
+    ] {
+        let mut usage = json!({"input_tokens": 19});
+        if let Some(count) = raw_count {
+            usage["output_tokens"] = count;
+        }
+        let events = [
+            usage_fixture_event(
+                "response.output_text.delta",
+                json!({"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": " "}),
+            ),
+            usage_fixture_event(
+                "response.completed",
+                json!({"type": "response.completed", "response": {"status": "completed", "output": [], "usage": usage}}),
+            ),
+        ]
+        .concat();
+        let result =
+            check_output_usage_fixture(ModelType::OpenAi, OPENAI_RESPONSES_ENDPOINT, events).await;
+        assert_eq!(result.output, "");
+        assert_eq!(result.output_tokens, 0);
+        assert_eq!(result.tokens_estimated, estimated);
+    }
+}
+
+#[tokio::test]
+async fn connectivity_output_usage_preserves_estimate_after_anthropic_provisional_zero() {
+    for final_measurement in [None, Some(17_u64)] {
+        let mut events = [
+            usage_fixture_event(
+                "message_start",
+                json!({"type": "message_start", "message": {"usage": {"input_tokens": 11, "output_tokens": 0}}}),
+            ),
+            usage_fixture_event(
+                "content_block_start",
+                json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+            ),
+            usage_fixture_event(
+                "content_block_delta",
+                json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "This is a normal response"}}),
+            ),
+            usage_fixture_event(
+                "content_block_stop",
+                json!({"type": "content_block_stop", "index": 0}),
+            ),
+        ]
+        .concat();
+        if let Some(count) = final_measurement {
+            events.push_str(&usage_fixture_event(
+                "message_delta",
+                json!({"type": "message_delta", "delta": {}, "usage": {"output_tokens": count}}),
+            ));
+        }
+        let trailer_usage = if final_measurement.is_some() {
+            json!({"output_tokens": "not-a-count"})
+        } else {
+            json!({})
+        };
+        events.push_str(&usage_fixture_event(
+            "message_delta",
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": trailer_usage}),
+        ));
+        events.push_str(&usage_fixture_event(
+            "message_stop",
+            json!({"type": "message_stop"}),
+        ));
+        let result = check_output_usage_fixture(ModelType::Anthropic, "/v1/messages", events).await;
+        assert_eq!(result.output, "This is a normal response");
+        assert_eq!(result.output_tokens, final_measurement.unwrap_or(5));
+        assert_eq!(result.tokens_estimated, final_measurement.is_none());
+    }
+}
+
+fn usage_fixture_event(kind: &str, data: Value) -> String {
+    format!("event: {kind}\ndata: {data}\n\n")
+}
+
+async fn check_output_usage_fixture(
+    model_type: ModelType,
+    endpoint: &'static str,
+    events: String,
+) -> cursor_server::control::ModelConnectivityResult {
+    let app = Router::new().route(
+        endpoint,
+        post(move || {
+            let events = events.clone();
+            async move { ([("content-type", "text/event-stream")], events) }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let mut input = model_input();
+    input.base_url = format!("http://{address}{endpoint}");
+    input.use_full_url = true;
+    input.model_type = model_type;
+    let model = store.create_model(&input).await.unwrap();
+    let result = connectivity_control(store)
+        .test_model(&model.model_hash, "connectivity-output-usage")
+        .await;
+    server.abort();
+    result.expect("the synthetic provider response should complete")
+}
+
+#[tokio::test]
 async fn text_only_anthropic_requests_strip_images_from_replayed_history() {
     replay_images(true, false).await;
 }

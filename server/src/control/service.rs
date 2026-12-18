@@ -528,7 +528,7 @@ impl ControlService {
                         output.push_str(&delta);
                     }
                     ModelEvent::Usage(usage) => {
-                        if let Some(tokens) = usage.output_tokens.filter(|tokens| *tokens > 0) {
+                        if let Some(tokens) = usage.output_tokens {
                             output_tokens = Some(
                                 output_tokens.map_or(tokens, |current: u64| current.max(tokens)),
                             );
@@ -577,6 +577,9 @@ impl ControlService {
                 "model connectivity test received no valid response".into(),
             ));
         }
+        // A zero alongside visible output can be an initial provider counter
+        // whose final usage was omitted, not a count of that output.
+        let output_tokens = output_tokens.filter(|tokens| *tokens > 0 || output.is_empty());
         let tokens_estimated = output_tokens.is_none();
         let output_tokens = output_tokens.unwrap_or_else(|| estimate_output_tokens(&output));
         Ok(ModelConnectivityResult {
