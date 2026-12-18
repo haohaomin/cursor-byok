@@ -116,3 +116,9 @@ playwright-cli --session pricing close
 在上面的本地 Vite 服务器打开 `tests/browser/pricing-atomic.html#/settings`，运行 `pricing-atomic.check.js`。
 
 用合成响应覆盖定价快照读取、单次 PUT 写入、失败不改任一价格、保留草稿后用相同内容重试，以及成功后两组价格同时回填。旧协议在第二个 PUT 失败时会被同一夹具判为半保存；夹具不连接真实管理服务。
+
+## 旧版配置重新预览
+
+在本地 Vite 服务器打开 `tests/browser/legacy-import-review.html#/settings`，运行 `legacy-import-review.check.js`。
+
+真实 React 弹窗使用合成来源：打开预览后改名称，旧界面会导入未显示的内容；修复后过期或变更版本不能写入，重新预览不自动导入，必须再次确认。也覆盖确认失败后重新预览及无票据时不显示确认。不会读取实际旧配置或接触供应商。

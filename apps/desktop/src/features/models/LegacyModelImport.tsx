@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
-import { api, type LegacyModelImportPreview } from "../../shared/api";
+import { api, ApiRequestError, type LegacyModelImportPreview } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { useMessage } from "../../shared/ui/message";
@@ -13,9 +13,10 @@ type LegacyModelImportControl = {
 
 export function LegacyModelImport({ children, afterImportFocusRef }: { children: (control: LegacyModelImportControl) => ReactNode; afterImportFocusRef?: RefObject<HTMLElement | null> }) {
   const message = useMessage();
-  const [preview, setPreview] = useState<LegacyModelImportPreview | null>(null);
+  const [review, setReview] = useState<LegacyModelImportPreview | "stale" | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const requestPending = useRef(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const previewFailed = useRef(false);
   const returnFocus = useCallback(() => trigger.current?.isConnected ? trigger.current : afterImportFocusRef?.current ?? null, [afterImportFocusRef]);
@@ -26,52 +27,66 @@ export function LegacyModelImport({ children, afterImportFocusRef }: { children:
     if (document.activeElement === document.body) returnFocus()?.focus();
   }, [previewing, returnFocus]);
 
-  const open = async (button: HTMLButtonElement) => {
-    trigger.current = button;
+  const staleMessage = t("旧版配置预览已失效，请重新预览后再确认导入。");
+  const stale = review === "stale";
+  const preview = stale ? null : review;
+
+  const readPreview = async (button?: HTMLButtonElement) => {
+    if (requestPending.current) return;
+    requestPending.current = true;
+    if (button) trigger.current = button;
+    setPreviewing(true);
     try {
-      setPreviewing(true);
-      setPreview(await api.previewV0049Models());
+      const next = await api.previewV0049Models();
+      if (typeof next.preview_ticket !== "string" || !next.preview_ticket.trim()) {
+        throw new Error(staleMessage);
+      }
+      setReview(next);
     } catch (cause) {
-      previewFailed.current = true;
+      if (button) previewFailed.current = true;
       message(errorText(cause));
     } finally {
+      requestPending.current = false;
       setPreviewing(false);
     }
   };
 
   const confirm = async () => {
+    if (!preview || requestPending.current) return;
+    requestPending.current = true;
+    setImporting(true);
     try {
-      setImporting(true);
-      const result = await appStore.importV0049Models();
-      if (!result) {
-        const error = appStore.getSnapshot().error;
-        if (error) message(error);
-        return;
-      }
-      setPreview(null);
+      const result = await appStore.confirmV0049Models(preview.preview_ticket);
+      setReview(null);
       message(result.imported > 0
         ? t("导入完成：新增 {imported} 个模型，跳过 {skipped} 个已存在模型", { imported: result.imported, skipped: result.skipped })
         : t("配置中的 {count} 个模型均已存在，无需重复导入", { count: result.skipped }));
     } catch (cause) {
-      message(errorText(cause));
+      // A confirmation attempt can consume its ticket even if no success reaches the UI.
+      setReview("stale");
+      if (!(cause instanceof ApiRequestError && cause.status === 409 && cause.code === "legacy_import_preview_stale")) {
+        message(errorText(cause));
+      }
     } finally {
+      requestPending.current = false;
       setImporting(false);
     }
   };
 
   return <>
-    {children({ busy: previewing || importing, previewing, open: (event) => void open(event.currentTarget) })}
+    {children({ busy: previewing || importing, previewing, open: (event) => void readPreview(event.currentTarget) })}
     <ConfirmDialog
-      open={preview !== null}
+      open={review !== null}
       title={t("确认导入旧版模型配置")}
-      busy={importing}
+      busy={previewing || importing}
       returnFocus={returnFocus}
       wide
       cancelLabel={t("取消")}
-      confirmLabel={t("确认导入")}
-      onCancel={() => setPreview(null)}
-      onConfirm={() => void confirm()}
+      confirmLabel={stale ? t("重新预览") : t("确认导入")}
+      onCancel={() => setReview(null)}
+      onConfirm={() => void (stale ? readPreview() : confirm())}
     >
+      {stale && <div className={styles.content}><p role="alert">{staleMessage}</p></div>}
       {preview && <div className={styles.content}>
         <div className={styles.source}>
           <strong>{t("配置文件")}</strong>
@@ -83,7 +98,7 @@ export function LegacyModelImport({ children, afterImportFocusRef }: { children:
           <div><strong>{preview.existing_models}</strong><small>{t("已存在")}</small></div>
         </div>
         <div className={styles.models}>
-          {preview.models.map((model) => <div className={styles.model} key={model.model_hash}>
+          {preview.models.map((model) => <div className={styles.model} key={model.row_id}>
             <div>
               <strong>{model.display_name}</strong>
               <small>{model.model_id} · {model.type === "openai" ? "OpenAI" : "Anthropic"}</small>

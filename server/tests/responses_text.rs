@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{http::header, routing::post, Router};
 use cursor_server::{
     config::{ProviderConfig, ProviderKind},
-    model::{ModelInvocation, ModelRequest, ModelSpec, PromptSpec},
+    model::{ModelInvocation, ModelRequest, ModelSpec, PromptSpec, Usage},
     provider::{FinishReason, OpenAiResponsesProvider, Provider},
     run::{consume_model_cycle, ModelCycleResult},
 };
@@ -230,6 +230,63 @@ async fn completed_snapshot_only_keeps_final_review_text() {
     let result = cycle(vec![completed_snapshot("Review complete.")], false).await;
     assert_eq!(result.finish_reason, FinishReason::Stop);
     assert_eq!(result.text, "Review complete.");
+}
+
+#[tokio::test]
+async fn completed_response_emits_usage_only_for_reported_counts() {
+    for (raw, expected) in [
+        (None, None),
+        (Some(Value::Null), None),
+        (Some(json!({})), None),
+        (
+            Some(json!({"input_tokens": null, "output_tokens": null, "total_tokens": null})),
+            None,
+        ),
+        (
+            Some(json!({"input_tokens": 0, "output_tokens": 0, "total_tokens": 0})),
+            Some(Usage {
+                input_tokens: Some(0),
+                context_input_tokens: Some(0),
+                output_tokens: Some(0),
+                total_tokens: Some(0),
+                ..Usage::default()
+            }),
+        ),
+        (
+            Some(json!({"input_tokens": 12, "output_tokens": 3, "total_tokens": 15})),
+            Some(Usage {
+                input_tokens: Some(12),
+                context_input_tokens: Some(12),
+                output_tokens: Some(3),
+                total_tokens: Some(15),
+                ..Usage::default()
+            }),
+        ),
+        (
+            Some(json!({
+                "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 7},
+                "output_tokens_details": {"reasoning_tokens": 2},
+            })),
+            Some(Usage {
+                cache_read_tokens: Some(0),
+                cache_write_tokens: Some(7),
+                reasoning_tokens: Some(2),
+                ..Usage::default()
+            }),
+        ),
+    ] {
+        let mut snapshot = completed_snapshot("Review complete.");
+        let response = snapshot["response"].as_object_mut().unwrap();
+        if let Some(raw) = raw {
+            response.insert("usage".into(), raw);
+        } else {
+            response.remove("usage");
+        }
+        let result = cycle(vec![snapshot], false).await;
+        assert_eq!(result.finish_reason, FinishReason::Stop);
+        assert_eq!(result.text, "Review complete.");
+        assert_eq!(result.usage, expected);
+    }
 }
 
 #[tokio::test]

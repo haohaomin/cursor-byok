@@ -271,7 +271,9 @@ impl Provider for OpenAiResponsesProvider {
                         if incomplete_item {
                             Err(Error::Provider("OpenAI Responses completed with an incomplete item".into()))?;
                         }
-                        if let Some(usage) = value.pointer("/response/usage") { yield ModelEvent::Usage(responses_usage(usage)); }
+                        if let Some(usage) = response_event_usage(&value) {
+                            yield ModelEvent::Usage(usage);
+                        }
                         if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
                         if let Some(output) = value.pointer("/response/output").and_then(Value::as_array) {
                             // Some gateways only provide native reasoning in
@@ -326,8 +328,8 @@ impl Provider for OpenAiResponsesProvider {
                             tool.ended = true;
                             yield ModelEvent::ToolCallEnd { index: *index };
                         }
-                        if let Some(usage) = value.pointer("/response/usage").filter(|usage| usage.is_object()) {
-                            yield ModelEvent::Usage(responses_usage(usage));
+                        if let Some(usage) = response_event_usage(&value) {
+                            yield ModelEvent::Usage(usage);
                         }
                         terminal = true;
                         source.complete(None);
@@ -696,6 +698,13 @@ fn required_u64(value: &Value, name: &str) -> Result<u64> {
         .get(name)
         .and_then(Value::as_u64)
         .ok_or_else(|| Error::Provider(format!("OpenAI Responses event is missing {name}")))
+}
+
+fn response_event_usage(value: &Value) -> Option<Usage> {
+    value
+        .pointer("/response/usage")
+        .map(responses_usage)
+        .filter(|usage| *usage != Usage::default())
 }
 
 pub(crate) fn responses_usage(value: &Value) -> Usage {

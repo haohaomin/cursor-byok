@@ -2,6 +2,7 @@
 use std::{collections::HashSet, path::Path};
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use crate::{
     model::{
@@ -81,7 +82,21 @@ struct LegacyModel {
 
 impl Store {
     pub async fn preview_v0049_model_config(&self, path: &Path) -> Result<LegacyModelImportPlan> {
-        let inputs = load_v0049_model_config(path)?;
+        let raw = read_v0049_model_config(path)?;
+        self.preview_v0049_bytes(&raw).await
+    }
+
+    pub(crate) async fn preview_v0049_model_snapshot(
+        &self,
+        path: &Path,
+    ) -> Result<(LegacyModelImportPlan, [u8; 32])> {
+        let raw = read_v0049_model_config(path)?;
+        let fingerprint = Sha256::digest(&raw).into();
+        Ok((self.preview_v0049_bytes(&raw).await?, fingerprint))
+    }
+
+    async fn preview_v0049_bytes(&self, raw: &[u8]) -> Result<LegacyModelImportPlan> {
+        let inputs = parse_v0049_model_config(raw)?;
         let existing = self
             .models()
             .await?
@@ -105,7 +120,28 @@ impl Store {
     }
 
     pub async fn import_v0049_model_config(&self, path: &Path) -> Result<LegacyModelImportOutcome> {
-        let plan = self.preview_v0049_model_config(path).await?;
+        let raw = read_v0049_model_config(path)?;
+        self.import_v0049_bytes(&raw).await
+    }
+
+    pub(crate) async fn import_v0049_model_snapshot(
+        &self,
+        path: &Path,
+        fingerprint: [u8; 32],
+    ) -> Result<Option<LegacyModelImportOutcome>> {
+        let Ok(raw) = read_v0049_model_config(path) else {
+            return Ok(None);
+        };
+        let actual: [u8; 32] = Sha256::digest(&raw).into();
+        if actual != fingerprint {
+            return Ok(None);
+        }
+        // Import the exact buffer that matched the preview, never reopen the file.
+        self.import_v0049_bytes(&raw).await.map(Some)
+    }
+
+    async fn import_v0049_bytes(&self, raw: &[u8]) -> Result<LegacyModelImportOutcome> {
+        let plan = self.preview_v0049_bytes(raw).await?;
         let total = plan.models.len();
         let missing = plan
             .models
@@ -122,19 +158,19 @@ impl Store {
     }
 }
 
-fn load_v0049_model_config(path: &Path) -> Result<Vec<ModelConfigInput>> {
-    let raw = match std::fs::read(path) {
-        Ok(raw) => raw,
+fn read_v0049_model_config(path: &Path) -> Result<Vec<u8>> {
+    match std::fs::read(path) {
+        Ok(raw) => Ok(raw),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(Error::Config(format!(
-                "v0.0.49 config not found at {}",
-                path.display()
-            )))
+            Err(Error::Config("v0.0.49 config not found".into()))
         }
-        Err(error) => return Err(error.into()),
-    };
-    let legacy: LegacyConfig = serde_yaml::from_slice(&raw)
-        .map_err(|error| Error::Config(format!("invalid v0.0.49 config: {error}")))?;
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn parse_v0049_model_config(raw: &[u8]) -> Result<Vec<ModelConfigInput>> {
+    let legacy: LegacyConfig = serde_yaml::from_slice(raw)
+        .map_err(|_| Error::Config("invalid v0.0.49 configuration YAML".into()))?;
     if legacy.model_adapters.is_empty() {
         return Err(Error::Config(
             "v0.0.49 config contains no model adapters".into(),

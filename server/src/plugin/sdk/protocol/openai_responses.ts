@@ -261,20 +261,19 @@ function requiredIndex(value: Record<string, unknown>): number {
   return index;
 }
 
-function usageEvent(value: unknown): ModelEvent {
-  const usage = record(value) ?? {};
+function usageEvent(value: unknown): ModelEvent | null {
+  const usage = record(value);
+  if (!usage) return null;
   const inputDetails = record(usage.input_tokens_details);
-  return {
-    type: "usage",
-    usage: {
-      inputTokens: count(usage.input_tokens),
-      outputTokens: count(usage.output_tokens),
-      totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(inputDetails?.cached_tokens),
-      cacheWriteTokens: count(inputDetails?.cache_write_tokens),
-      reasoningTokens: count(record(usage.output_tokens_details)?.reasoning_tokens),
-    },
+  const counts = {
+    inputTokens: count(usage.input_tokens),
+    outputTokens: count(usage.output_tokens),
+    totalTokens: count(usage.total_tokens),
+    cacheReadTokens: count(inputDetails?.cached_tokens),
+    cacheWriteTokens: count(inputDetails?.cache_write_tokens),
+    reasoningTokens: count(record(usage.output_tokens_details)?.reasoning_tokens),
   };
+  return Object.values(counts).some((value) => value !== null) ? { type: "usage", usage: counts } : null;
 }
 
 async function readBody(lines: AsyncIterable<string>): Promise<string> {
@@ -501,7 +500,8 @@ export async function streamOpenAiResponses(
         if (status != null && status !== "completed") {
           throw new Error("OpenAI Responses completion has conflicting response status");
         }
-        if (usage !== undefined) output.emit(usageEvent(usage));
+        const reportedUsage = usageEvent(usage);
+        if (reportedUsage) output.emit(reportedUsage);
         closeThinking();
         if (Array.isArray(items)) {
           const reasoning = items.filter((item) => record(item)?.type === "reasoning");
@@ -532,8 +532,8 @@ export async function streamOpenAiResponses(
         closeThinking();
         closeText();
         endStartedTools();
-        const usage = record(record(value.response)?.usage);
-        if (usage) output.emit(usageEvent(usage));
+        const reportedUsage = usageEvent(record(value.response)?.usage);
+        if (reportedUsage) output.emit(reportedUsage);
         await completeTransport();
         terminal = true;
         output.emit({ type: "done", reason: "length" });

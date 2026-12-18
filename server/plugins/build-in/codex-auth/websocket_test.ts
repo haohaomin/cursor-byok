@@ -684,6 +684,62 @@ Deno.test("Responses incomplete preserves reported usage on HTTP and WebSocket",
   }
 });
 
+Deno.test("Responses completed emits usage only for reported counts", async () => {
+  const cases: [unknown, Record<string, number>][] = [
+    [undefined, {}],
+    [null, {}],
+    [{}, {}],
+    [{ input_tokens: null, output_tokens: null, total_tokens: null }, {}],
+    [
+      { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+      { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    ],
+    [
+      { input_tokens: 12, output_tokens: 3, total_tokens: 15 },
+      { inputTokens: 12, outputTokens: 3, totalTokens: 15 },
+    ],
+    [
+      {
+        input_tokens_details: { cached_tokens: 0, cache_write_tokens: 7 },
+        output_tokens_details: { reasoning_tokens: 2 },
+      },
+      { cacheReadTokens: 0, cacheWriteTokens: 7, reasoningTokens: 2 },
+    ],
+  ];
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (const [usage, expected] of cases) {
+      const events: ModelEvent[] = [];
+      let commits = 0;
+      await snapshotStream(
+        url,
+        [
+          { type: "response.output_text.delta", delta: "ok" },
+          { type: "response.completed", response: { id: "fixture", status: "completed", usage } },
+        ],
+        events,
+        () => commits++,
+      );
+      assert(events.some((event) => event.type === "text-delta" && event.text === "ok"));
+      const done = events.at(-1);
+      assert(done?.type === "done" && done.reason === "stop");
+      assert(commits === (url.startsWith("wss:") ? 1 : 0));
+      const emitted = events.filter((event) => event.type === "usage");
+      if (Object.keys(expected).length === 0) {
+        assert(emitted.length === 0, `unexpected usage event for ${JSON.stringify(usage)}`);
+        continue;
+      }
+      assert(emitted.length === 1, "expected one reported usage event");
+      const reported = Object.fromEntries(
+        Object.entries(emitted[0].usage).filter(([, value]) => value !== null),
+      );
+      assert(
+        JSON.stringify(reported) === JSON.stringify(expected),
+        JSON.stringify({ reported, expected }),
+      );
+    }
+  }
+});
+
 Deno.test("Responses repairs each content part exactly once on HTTP and WebSocket", async () => {
   const done = (content_index: number, text: string) => ({
     type: "response.output_text.done",
