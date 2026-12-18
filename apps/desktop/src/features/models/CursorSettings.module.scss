@@ -63,7 +63,7 @@
 
 .modelRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(25%, 1fr) auto;
   grid-template-rows: repeat(2, minmax(24px, auto));
   grid-template-areas: "name actions" "id result";
   align-items: center;
@@ -73,6 +73,7 @@
 
   > .modelCardActions {
     grid-area: actions;
+    min-width: 0;
   }
 }
 .modelRowNameText,
@@ -107,6 +108,12 @@
   > button {
     min-width: 0;
     flex: 0 1 auto;
+  }
+
+  // 测试切换为取消测试时，保持其余操作的位置。
+  > button:first-child {
+    inline-size: 7em;
+    justify-content: center;
   }
 }
 .deleteButton:hover {
