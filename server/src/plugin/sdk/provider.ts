@@ -149,6 +149,44 @@ export class ProviderStreamError extends Error {
   }
 }
 
+/** Assemble an HTTP SSE event, or read one already-framed WebSocket host message. */
+export async function* streamPayloads(
+  lines: AsyncIterable<string>,
+  framing: "sse" | "message" = "sse",
+): AsyncGenerator<string> {
+  if (framing === "message") {
+    for await (const line of lines) {
+      if (line.startsWith("data:")) yield line.slice(5);
+    }
+    return;
+  }
+
+  let firstLine = true;
+  let data: string[] = [];
+  for await (let line of lines) {
+    if (firstLine) {
+      firstLine = false;
+      if (line.startsWith("\ufeff")) line = line.slice(1);
+    }
+    if (line === "") {
+      if (data.length > 0) {
+        const payload = data.join("\n");
+        data = [];
+        yield payload;
+      }
+      continue;
+    }
+    const colon = line.indexOf(":");
+    const field = colon < 0 ? line : line.slice(0, colon);
+    if (field !== "data") continue;
+    const value = colon < 0 ? "" : line.slice(colon + 1);
+    data.push(value.startsWith(" ") ? value.slice(1) : value);
+  }
+  // A clean EOF may omit the final empty line. The caller still validates the
+  // payload; a transport error never reaches this flush.
+  if (data.length > 0) yield data.join("\n");
+}
+
 /** Extract only the error. A failed Responses envelope may contain the whole conversation. */
 export function streamError(label: string, event: Record<string, unknown>): Error | null {
   const failed = event.type === "response.failed";

@@ -72,7 +72,10 @@ function json(status: number, body: unknown): NetworkResponse {
 }
 
 async function* sse(lines: string[]): AsyncGenerator<string> {
-  for (const line of lines) yield line;
+  for (const line of lines) {
+    yield line;
+    if (line.startsWith("data:")) yield "";
+  }
 }
 
 function streamOf(status: number, lines: string[]): NetworkEventStream {
