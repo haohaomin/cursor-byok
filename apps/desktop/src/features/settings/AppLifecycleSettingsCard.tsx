@@ -94,8 +94,13 @@ export function AppLifecycleSettingsCard() {
     try {
       setLoadingAutostart(true);
       await writeAutostart(enabled);
-      setAutostart(await readAutostart());
-      message(enabled ? t("已开启开机启动") : t("已关闭开机启动"));
+      const confirmed = await readAutostart();
+      setAutostart(confirmed);
+      if (confirmed !== enabled) {
+        message(t("保存失败"));
+        return;
+      }
+      message(confirmed ? t("已开启开机启动") : t("已关闭开机启动"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
