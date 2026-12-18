@@ -1,5 +1,5 @@
 import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
@@ -23,6 +23,13 @@ import { addIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
+
+function isModelEditorFocusVisible(button: HTMLButtonElement | null | undefined): button is HTMLButtonElement {
+  if (!button?.isConnected || button.disabled) return false;
+  const rect = button.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 &&
+    button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+}
 
 export function CursorSettingsPage() {
   const { models, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
@@ -49,6 +56,7 @@ export function CursorSettingsPage() {
   const [backupBusy, setBackupBusy] = useState(false);
   const activeModelTests = useRef(new Map<string, { testId: string; controller: AbortController; cancelling: boolean }>());
   const addModelButton = useRef<HTMLButtonElement>(null);
+  const modelEditorFocus = useRef<{ opener: HTMLButtonElement | null; originalHash?: string; savedHash?: string } | null>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const caReady = cursorHarness?.ca === "ready";
   const cursorTakenOver = cursorHarness?.settings_applied ?? false;
@@ -66,7 +74,26 @@ export function CursorSettingsPage() {
     const status = await appStore.initializeCursorCa();
     if (status?.ca === "untrusted" && status.ca_install_command) setCaCommand(status.ca_install_command);
   };
+  const rememberModelEditorOpener = (originalHash?: string) => {
+    const active = document.activeElement;
+    modelEditorFocus.current = { opener: active instanceof HTMLButtonElement ? active : null, originalHash };
+  };
+  const returnModelEditorFocus = () => {
+    const session = modelEditorFocus.current;
+    const opener = session?.opener;
+    if ((!session?.savedHash || session.savedHash === session.originalHash) && isModelEditorFocusVisible(opener)) return opener;
+    if (session?.savedHash) {
+      // Rekeying a confirmed model destroys the old row and its opener.
+      // Don't scroll a collapsed or offscreen virtual row into view.
+      const row = document.querySelector(`[data-cursor-model-focus="${CSS.escape(session.savedHash)}"]`);
+      const edit = [...(row?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])]
+        .find((button) => button.textContent?.trim() === t("编辑"));
+      if (isModelEditorFocusVisible(edit)) return edit;
+    }
+    return isModelEditorFocusVisible(addModelButton.current) ? addModelButton.current : null;
+  };
   const openNew = (channel?: ModelChannel) => {
+    rememberModelEditorOpener();
     setDraftChannel(channel);
     const next = emptyCursorModelDraft();
     next.model.sort_order = models.length + 1;
@@ -81,6 +108,7 @@ export function CursorSettingsPage() {
     setDraft(next);
   };
   const openEdit = (model: Model) => {
+    rememberModelEditorOpener(model.model_hash);
     setDraftChannel(modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash)));
     setEditing(model);
     setModelOptions([model.model_id]);
@@ -137,9 +165,12 @@ export function CursorSettingsPage() {
   };
   const persist = async (): Promise<Model | null> => {
     if (!draft) return null;
+    const session = modelEditorFocus.current;
     const input = draftInput(draft);
-    if (editing) return appStore.updateCursorModel(editing.model_hash, input);
-    return (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
+    const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input)
+      : (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
+    if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
+    return saved;
   };
   const batchAddModels = async (modelIds: string[]): Promise<boolean> => {
     if (!draft || modelIds.length === 0) return false;
@@ -314,6 +345,7 @@ export function CursorSettingsPage() {
     }
   };
 
+  const modelHashes = new Set(models.map((model) => model.model_hash));
   const channelSections = useChannelSections({
     models, catalog: modelChannels, pluginModels, disabled: cursorBusy || backupBusy,
     testing: testingModelHashes, results: modelTestResults, measurements: channelControls.measurements,
@@ -323,7 +355,9 @@ export function CursorSettingsPage() {
     onEdit: openEdit, onDuplicate: (model) => void duplicateModel(model), onDelete: setDeleting, onMove: channelControls.move,
     onTest: (model) => void testModel(model), onTestPlugin: (model) => void testModel({ model_hash: model.id, display_name: model.displayName }),
     onPluginSettings: () => navigate("/plugins"),
-  });
+  }).map((section) => modelHashes.has(section.key) && isValidElement<{ "data-cursor-model-focus"?: string }>(section.content)
+    ? { ...section, content: cloneElement(section.content, { "data-cursor-model-focus": section.key }) }
+    : section);
 
   const refreshCa = async () => {
     await appStore.refresh();
@@ -406,7 +440,7 @@ export function CursorSettingsPage() {
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
-    <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); changeDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); changeDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}

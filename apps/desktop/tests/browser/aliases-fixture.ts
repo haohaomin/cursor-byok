@@ -10,7 +10,7 @@ const fixture = window.aliasFixture = {
   holdTest: false,
   failSave: false,
   savedCommit: null as { model_id: string } | null,
-  releaseTest: null as (() => void) | null,
+  releaseTest: null as ((cancelledPath: string) => void) | null,
 };
 window.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
@@ -54,8 +54,26 @@ window.fetch = async (input, init) => {
   }
   if (/^\/models\/alias:.*\/test\//.test(path)) {
     fixture.events.push(`${method} test`);
-    if (method === "DELETE") return new Response(null, { status: 204 });
-    if (fixture.holdTest) await new Promise<void>((resolve, reject) => { fixture.releaseTest = resolve; init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }); });
+    if (method === "DELETE") {
+      fixture.releaseTest?.(path);
+      return new Response(null, { status: 204 });
+    }
+    if (fixture.holdTest) {
+      return new Promise<Response>((resolve, reject) => {
+        const release = (cancelledPath: string) => {
+          if (cancelledPath !== path) return;
+          fixture.releaseTest = null;
+          // The backend acknowledges DELETE separately from the original
+          // test's aborted result. Do not rely on the client to abort it.
+          resolve(Response.json({ code: "aborted", message: "Synthetic test cancelled" }, { status: 409 }));
+        };
+        fixture.releaseTest = release;
+        init?.signal?.addEventListener("abort", () => {
+          if (fixture.releaseTest === release) fixture.releaseTest = null;
+          reject(new DOMException("Aborted", "AbortError"));
+        }, { once: true });
+      });
+    }
     return Response.json({ duration_ms: 100, first_valid_response_ms: 10, output_tokens: 4, tokens_per_second: 40, tokens_estimated: false, output: "fixture response" });
   }
   return original(input, init);
