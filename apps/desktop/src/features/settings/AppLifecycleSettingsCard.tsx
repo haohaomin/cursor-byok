@@ -21,7 +21,10 @@ export function AppLifecycleSettingsCard() {
   const native = hasNativeAppLifecycle();
   const dockVisibilitySetting = hasDockVisibilitySetting();
   const { availableVersion, checking, installing } = useUpdateStore();
-  const [version, setVersion] = useState("…");
+  const [version, setVersion] = useState<
+    { phase: "loading" } | { phase: "ready"; value: string } | { phase: "error" }
+  >({ phase: "loading" });
+  const versionRead = useRef<symbol | null>(null);
   const [autostart, setAutostart] = useState(false);
   const [loadingAutostart, setLoadingAutostart] = useState(native);
   const [silentStart, setSilentStart] = useState(false);
@@ -33,7 +36,6 @@ export function AppLifecycleSettingsCard() {
 
   useEffect(() => {
     let disposed = false;
-    void currentAppVersion().then((next) => { if (!disposed) setVersion(next); });
     if (native) {
       void readAutostart()
         .then((enabled) => { if (!disposed) setAutostart(enabled); })
@@ -67,6 +69,26 @@ export function AppLifecycleSettingsCard() {
     void loadDesktopSettings();
     return () => { desktopRead.current = null; };
   }, [loadDesktopSettings]);
+
+  const loadVersion = useCallback(async () => {
+    if (versionRead.current !== null) return;
+    const read = Symbol();
+    versionRead.current = read;
+    setVersion({ phase: "loading" });
+    try {
+      const value = await currentAppVersion();
+      if (versionRead.current === read) setVersion({ phase: "ready", value });
+    } catch {
+      if (versionRead.current === read) setVersion({ phase: "error" });
+    } finally {
+      if (versionRead.current === read) versionRead.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVersion();
+    return () => { versionRead.current = null; };
+  }, [loadVersion, native]);
 
   const toggleAutostart = async (enabled: boolean) => {
     try {
@@ -170,11 +192,15 @@ export function AppLifecycleSettingsCard() {
     <div className={styles.row}>
       <div>
         <strong>{t("软件更新")}</strong>
-        <small>{availableVersion
-          ? t("版本 {version} 可以安装", { version: availableVersion })
-          : t("当前版本 {version}", { version })}</small>
+        {availableVersion && <small>{t("版本 {version} 可以安装", { version: availableVersion })}</small>}
+        {version.phase === "error" ? (
+          <small role="alert">{t("当前版本 {version}", { version: t("来源不可用") })}</small>
+        ) : !availableVersion && (
+          <small>{t("当前版本 {version}", { version: version.phase === "ready" ? version.value : "…" })}</small>
+        )}
       </div>
       <div className={styles.updateActions}>
+        {version.phase === "error" && <Button size="small" onClick={() => void loadVersion()}>{t("重试")}</Button>}
         <Button size="small" disabled={!native || checking || installing} onClick={() => void checkUpdate()}>
           {checking ? t("检查中…") : t("检查更新")}
         </Button>
