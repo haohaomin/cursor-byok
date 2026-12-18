@@ -50,6 +50,7 @@ export function SettingsPage() {
   const [storage, setStorage] = useState<StatisticsStorage | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
+  const clearingScope = useRef<StatisticsStorageScope | null>(null);
   const [clearing, setClearing] = useState(false);
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
@@ -121,15 +122,20 @@ export function SettingsPage() {
     setEditingPorts(false);
   };
   const clearStorage = async () => {
+    if (clearingScope.current !== null) return;
+    const scope = clearScope;
+    clearingScope.current = scope;
+    setClearing(true);
     try {
-      setClearing(true);
-      setStorage(await api.clearStatisticsStorage(clearScope));
+      setStorage(await api.clearStatisticsStorage(scope));
       setConfirmClear(false);
       await appStore.refresh();
-      message(clearScope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
+      message(scope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
     } catch (cause) {
+      setClearScope(scope);
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      clearingScope.current = null;
       setClearing(false);
     }
   };
@@ -380,7 +386,12 @@ export function SettingsPage() {
           <button
             type="button"
             className={styles.textButton}
-            onClick={() => { setClearScope("details"); setConfirmClear(true); }}
+            disabled={clearing}
+            onClick={() => {
+              if (clearingScope.current !== null) return;
+              setClearScope("details");
+              setConfirmClear(true);
+            }}
           >
             {t("清理存储空间")}
           </button>
@@ -392,18 +403,21 @@ export function SettingsPage() {
         busy={clearing}
         cancelLabel={t("取消")}
         confirmLabel={t("确认清理")}
-        onCancel={() => setConfirmClear(false)}
+        onCancel={() => { if (clearingScope.current === null) setConfirmClear(false); }}
         onConfirm={() => void clearStorage()}
       >
         <div className={styles.confirmContent}>
           <Select
             value={clearScope}
+            disabled={clearing}
             ariaLabel={t("清理范围")}
             options={[
               { value: "details", label: t("仅清理详细记录") },
               { value: "all", label: t("清理全部统计数据") },
             ]}
-            onChange={(value) => setClearScope(value as StatisticsStorageScope)}
+            onChange={(value) => {
+              if (clearingScope.current === null) setClearScope(value as StatisticsStorageScope);
+            }}
           />
           <small>{clearDescription}</small>
         </div>
