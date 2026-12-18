@@ -200,9 +200,13 @@ impl TransportRegistry {
             }
         }
         let (commands, receiver) = mpsc::channel(128);
-        let output = Arc::new(OutputHub::default());
         let trace = self.inner.traces.recorder(request_id);
         trace.resume();
+        let output = Arc::new(if duplex {
+            OutputHub::default()
+        } else {
+            OutputHub::with_trace(trace.clone())
+        });
         let handle = TransportHandle::new(request_id.into(), commands, output, trace);
         routes.generation += 1;
         let generation = routes.generation;

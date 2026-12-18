@@ -583,6 +583,94 @@ async fn replacing_an_http_stream_does_not_disconnect_its_live_replacement() {
 }
 
 #[tokio::test]
+async fn replacement_run_sse_records_one_complete_transport_trace() {
+    use cursor_server::{cursor::protocol::events, model::CursorRunTraceSummary};
+
+    let (_dir, registry, _, app) = setup().await;
+    let id = "trace-replacement";
+    let store = registry.store();
+    store.set_detailed_logging(true).await.unwrap();
+    assert!(store
+        .start_cursor_trace_if_detailed(id, Some("fixture"), "local_byok", Some("test"))
+        .await
+        .unwrap());
+    let handle = registry.get_or_create(id).await.unwrap();
+    let wait_for_trace = |ready: fn(&CursorRunTraceSummary) -> bool| async move {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let trace = store.cursor_trace(id).await.unwrap().unwrap();
+                if ready(&trace) {
+                    break trace;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("Cursor trace worker did not settle")
+    };
+    let text_frame = |text: &str| {
+        let message = events::response_event(
+            &ModelEvent::TextDelta(text.into()),
+            "fixture",
+            &Default::default(),
+        )
+        .unwrap()
+        .unwrap();
+        connect::encode_message(&message).unwrap()
+    };
+    let first = text_frame("Hello");
+    let next = text_frame(" world");
+    let end = connect::encode_end_stream();
+
+    let mut old = app
+        .clone()
+        .oneshot(run_sse(id))
+        .await
+        .unwrap()
+        .into_body()
+        .into_data_stream();
+    assert!(handle.emit_frame(first.clone()));
+    assert_eq!(old.next().await.unwrap().unwrap(), first);
+    // Ensure the first chunk reached the trace before its replay. A subscriber-
+    // owned trace now either records a duplicate or finishes with a stale error.
+    assert_eq!(
+        wait_for_trace(|trace| trace.response_event_count > 0)
+            .await
+            .response_event_count,
+        1
+    );
+
+    let mut replacement = app
+        .oneshot(run_sse(id))
+        .await
+        .unwrap()
+        .into_body()
+        .into_data_stream();
+    assert_eq!(replacement.next().await.unwrap().unwrap(), first);
+    drop(old);
+
+    assert!(handle.emit_frame(next.clone()));
+    assert_eq!(replacement.next().await.unwrap().unwrap(), next);
+    assert!(handle.emit_frame(end.clone()));
+    assert_eq!(replacement.next().await.unwrap().unwrap(), end);
+    assert!(replacement.next().await.is_none());
+
+    let trace = wait_for_trace(|trace| trace.finished_at_ms.is_some()).await;
+    assert_eq!(trace.status, "completed", "{trace:?}");
+    assert_eq!(trace.error_message, None);
+    assert_eq!(trace.http_status, Some(200));
+    assert_eq!(trace.response_event_count, 3);
+    let artifacts = store.cursor_trace_artifacts(id).await.unwrap();
+    let chunks: Vec<_> = artifacts
+        .iter()
+        .filter(|artifact| artifact.artifact_type == "run_sse_chunk")
+        .map(|artifact| artifact.data.as_slice())
+        .collect();
+    assert_eq!(chunks, [first.as_ref(), next.as_ref(), end.as_ref()]);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn dropping_after_the_terminal_frame_does_not_issue_a_disconnect() {
     let (_dir, registry, _, app) = setup().await;
     let handle = registry.get_or_create("terminal").await.unwrap();

@@ -111,6 +111,9 @@ impl CursorTraceRecorder {
     }
 
     pub fn response_started(&self, status: u16) {
+        if self.finished.load(Ordering::Acquire) {
+            return;
+        }
         self.send(TraceEvent::ResponseStarted {
             request_id: self.request_id.to_string(),
             status,
