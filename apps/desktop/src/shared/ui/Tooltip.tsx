@@ -8,6 +8,7 @@ export type TooltipAnchor = VirtualElement;
 type TooltipContextValue = {
   show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode) => void;
   hide: () => void;
+  release: (anchor: TooltipAnchor) => void;
 };
 
 const TooltipContext = createContext<TooltipContextValue | null>(null);
@@ -28,6 +29,10 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
     }
   };
   const context = useMemo(() => ({
+    release: (anchor: TooltipAnchor) => {
+      // Unmounting a previous trigger must not hide its replacement or touch its timer.
+      setActive((current) => current?.anchor === anchor ? null : current);
+    },
     show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode) => {
       clearHide();
       setActive({ anchor, id, content });
