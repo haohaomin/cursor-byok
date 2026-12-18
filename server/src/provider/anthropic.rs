@@ -18,6 +18,8 @@ use super::{
     CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
+mod tools;
+
 pub struct AnthropicProvider {
     client: reqwest::Client,
     config: ProviderConfig,
@@ -128,13 +130,13 @@ impl Provider for AnthropicProvider {
             let source = chunks.eventsource();
             futures_util::pin_mut!(source);
             let mut block_types = std::collections::BTreeMap::<usize, String>::new();
+            let mut tools = tools::ToolInputs::default();
             let mut thinking_text = std::collections::HashMap::<usize, String>::new();
             let mut thinking_signatures = std::collections::HashMap::<usize, String>::new();
             let mut thinking_blocks = Vec::new();
             let mut finish = None;
             let mut explicit_normal_stop = false;
             let mut refused = false;
-            let mut saw_tool = false;
             let mut terminal = false;
             let mut final_usage = None::<Usage>;
             while let Some(event) = tokio::select! {
@@ -178,12 +180,16 @@ impl Provider for AnthropicProvider {
                             }
                             "redacted_thinking" => thinking_blocks.push(block.clone()),
                             "tool_use" => {
-                                saw_tool = true;
-                                yield ModelEvent::ToolCallStart {
-                                    index,
-                                    call_id: required_string(block, "id")?.into(),
-                                    name: required_string(block, "name")?.into(),
+                                let Some((id, name)) = tools.identity(block) else {
+                                    block_types.remove(&index);
+                                    continue;
                                 };
+                                yield ModelEvent::ToolCallStart {
+                                    index, call_id: id.into(), name: name.into(),
+                                };
+                                if let Some(delta) = tools.start(index, block) {
+                                    yield ModelEvent::ToolCallArgumentsDelta { index, delta };
+                                }
                             }
                             _ => {}
                         }
@@ -216,7 +222,12 @@ impl Provider for AnthropicProvider {
                             "signature_delta" => if let Some(signature) = delta.get("signature").and_then(Value::as_str) {
                                 thinking_signatures.entry(index).or_default().push_str(signature);
                             },
-                            "input_json_delta" => if let Some(text) = delta.get("partial_json").and_then(Value::as_str) { yield ModelEvent::ToolCallArgumentsDelta { index, delta: text.into() }; },
+                            "input_json_delta" => {
+                                let open = block_types.get(&index).is_some_and(|kind| kind == "tool_use");
+                                if let Some(delta) = tools.delta(index, delta, open) {
+                                    yield ModelEvent::ToolCallArgumentsDelta { index, delta };
+                                }
+                            }
                             _ => {}
                         }
                     }
@@ -238,11 +249,13 @@ impl Provider for AnthropicProvider {
                         }
                         refused |= stop_reason == Some("refusal");
                         finish = match stop_reason {
+                            // A later stop reason cannot make a truncated response complete.
+                            _ if finish == Some(FinishReason::Length) => finish,
                             Some("tool_use") => Some(FinishReason::ToolUse),
                             Some("max_tokens" | "model_context_window_exceeded") => Some(FinishReason::Length),
                             Some("end_turn" | "stop_sequence" | "pause_turn" | "refusal") => Some(FinishReason::Stop),
                             None => finish,
-                            Some(_) => Some(if saw_tool { FinishReason::ToolUse } else { FinishReason::Stop }),
+                            Some(_) => Some(if tools.seen { FinishReason::ToolUse } else { FinishReason::Stop }),
                         };
                     }
                     "message_stop" => {
@@ -266,7 +279,7 @@ impl Provider for AnthropicProvider {
                         if let Some(usage) = final_usage {
                             yield ModelEvent::Usage(usage);
                         }
-                        yield ModelEvent::Done(collapse_anthropic_finish(finish, saw_tool, refused)?);
+                        yield ModelEvent::Done(tools.finish(finish, refused)?);
                     }
                     _ => {}
                 }
@@ -285,7 +298,7 @@ impl Provider for AnthropicProvider {
                 }
                 if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
                 terminal = true;
-                yield ModelEvent::Done(collapse_anthropic_finish(finish, saw_tool, refused)?);
+                yield ModelEvent::Done(tools.finish(finish, refused)?);
             }
             if !terminal {
                 Err(Error::Provider("Anthropic stream ended without message_stop".into()))?;

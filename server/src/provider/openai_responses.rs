@@ -2,6 +2,7 @@
 use async_stream::try_stream;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod continuation;
 mod transport;
@@ -20,14 +21,60 @@ use super::{
     CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
+// A response positions text, reasoning and functions in one output array.
+// Never let a new call_id turn an existing output item into a second call.
+#[derive(Default)]
+struct ResponseTools {
+    calls: BTreeMap<usize, ResponseToolState>,
+    item_indices: HashMap<String, usize>,
+    non_tools: HashSet<usize>,
+}
+
+impl ResponseTools {
+    fn non_tool(&mut self, index: Option<u64>) -> Result<()> {
+        if let Some(index) = index.map(|i| i as usize) {
+            if self.calls.contains_key(&index) {
+                return Err(changed_item_type());
+            }
+            self.non_tools.insert(index);
+        }
+        Ok(())
+    }
+}
+
+fn changed_item_type() -> Error {
+    Error::Provider("OpenAI Responses changed output item type".into())
+}
+
 #[derive(Default)]
 struct ResponseToolState {
+    item_id: Option<String>,
     call_id: Option<String>,
     name: Option<String>,
     arguments: String,
     emitted_arguments: usize,
+    // Arguments may finish before we have the metadata to emit ToolCallStart.
+    arguments_done: bool,
     started: bool,
     ended: bool,
+}
+
+impl ResponseToolState {
+    fn validate_completion(&self) -> Result<()> {
+        if !self.started {
+            return Err(Error::Provider(
+                "OpenAI Responses completed with incomplete tool metadata".into(),
+            ));
+        }
+        // Empty added arguments are placeholders. A zero-argument call
+        // supplies an explicit JSON object, just like other function calls.
+        if self.arguments.trim().is_empty() {
+            return Err(Error::Provider(
+                "OpenAI Responses function call is missing arguments".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 enum ResponseToolArguments<'a> {
@@ -114,12 +161,11 @@ impl Provider for OpenAiResponsesProvider {
                 run, body, &cancellation, recorder).await? else { return };
             yield ModelEvent::Start { model_call_id: call_id };
             let mut text_open = false;
-            let mut texts = std::collections::BTreeMap::new();
-            let mut text_index = None;
+            let mut texts = IndexedText::<IndexedText<String>>::default();
             let mut thinking_open = false;
-            let mut tools = std::collections::BTreeMap::<usize, ResponseToolState>::new();
+            let mut tools = ResponseTools::default();
             let mut reasoning_items = Vec::new();
-            let mut saw_tool = false;
+            let mut incomplete_item = false;
             let mut saw_completed_item = false;
             let mut terminal = false;
             loop {
@@ -135,9 +181,19 @@ impl Provider for OpenAiResponsesProvider {
                     Err(error)?;
                 }
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);
+                let non_tool = match kind {
+                    "response.output_text.delta" | "response.output_text.done" => true,
+                    "response.output_item.added" | "response.output_item.done" =>
+                        value.pointer("/item/type").and_then(Value::as_str).is_some_and(|t| t != "function_call"),
+                    _ => false,
+                };
+                if non_tool {
+                    tools.non_tool(value.get("output_index").and_then(Value::as_u64))?;
+                }
                 match kind {
                     "response.output_text.delta" => {
-                        let text = enter_response_text_item(value.get("output_index").and_then(Value::as_u64), &mut text_index, &mut texts);
+                        let text = texts.select(value.get("output_index").and_then(Value::as_u64))
+                            .select(value.get("content_index").and_then(Value::as_u64));
                         if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
                         if !text_open { text_open = true; yield ModelEvent::TextStart; }
                         if let Some(delta) = value.get("delta").and_then(Value::as_str) {
@@ -146,7 +202,8 @@ impl Provider for OpenAiResponsesProvider {
                         }
                     }
                     "response.output_text.done" => {
-                        let text = enter_response_text_item(value.get("output_index").and_then(Value::as_u64), &mut text_index, &mut texts);
+                        let text = texts.select(value.get("output_index").and_then(Value::as_u64))
+                            .select(value.get("content_index").and_then(Value::as_u64));
                         if let Some(final_text) = value.get("text").and_then(Value::as_str) {
                             for event in reconcile_response_text(&mut text_open, text, final_text) { yield event; }
                         }
@@ -162,12 +219,19 @@ impl Provider for OpenAiResponsesProvider {
                         let item = value.get("item").unwrap_or(&Value::Null);
                         if item.get("type").and_then(Value::as_str) == Some("function_call") {
                             let index = required_u64(&value, "output_index")? as usize;
-                            saw_tool = true;
-                            for event in update_response_tool(index, item, ResponseToolArguments::None, false, &mut tools)? { yield event; }
+                            // Some endpoints include a prefix or all arguments with the first item.
+                            let args = item.get("arguments").and_then(Value::as_str).filter(|s| !s.is_empty())
+                                .map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
+                            for event in update_response_tool(index, item, args, false, &mut tools)? { yield event; }
                         }
                     }
                     "response.output_item.done" => {
                         let item = value.get("item").unwrap_or(&Value::Null);
+                        if item.get("status").and_then(Value::as_str) == Some("incomplete") {
+                            // Wait for the terminal reason. A partial call cannot be dispatched.
+                            incomplete_item = true;
+                            if item.get("type").and_then(Value::as_str) == Some("function_call") { continue; }
+                        }
                         match item.get("type").and_then(Value::as_str) {
                             Some("reasoning") => {
                                 if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
@@ -175,21 +239,14 @@ impl Provider for OpenAiResponsesProvider {
                             }
                             Some("message") => {
                                 saw_completed_item = true;
-                                let text = enter_response_text_item(value.get("output_index").and_then(Value::as_u64), &mut text_index, &mut texts);
-                                if let Some(final_text) = response_item_text(item) {
-                                    for event in reconcile_response_text(&mut text_open, text, &final_text) { yield event; }
-                                }
+                                let parts = texts.select(value.get("output_index").and_then(Value::as_u64));
+                                for event in parts.reconcile_item(&mut text_open, item) { yield event; }
                                 if text_open { text_open = false; yield ModelEvent::TextEnd; }
                             }
                             Some("function_call") => {
                                 saw_completed_item = true;
                                 let index = required_u64(&value, "output_index")? as usize;
-                                saw_tool = true;
-                                let arguments = item
-                                    .get("arguments")
-                                    .and_then(Value::as_str)
-                                    .map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
-                                for event in update_response_tool(index, item, arguments, true, &mut tools)? { yield event; }
+                                for event in finish_response_tool(index, item, &mut tools)? { yield event; }
                             }
                             _ => {}
                         }
@@ -197,32 +254,23 @@ impl Provider for OpenAiResponsesProvider {
                     "response.function_call_arguments.delta" => {
                         let index = required_u64(&value, "output_index")? as usize;
                         if let Some(delta) = value.get("delta").and_then(Value::as_str) {
-                            saw_tool = true;
-                            for event in update_response_tool(index, &Value::Null, ResponseToolArguments::Delta(delta), false, &mut tools)? { yield event; }
+                            for event in update_response_tool(index, &value, ResponseToolArguments::Delta(delta), false, &mut tools)? { yield event; }
                         }
                     }
                     "response.function_call_arguments.done" => {
                         let index = required_u64(&value, "output_index")? as usize;
-                        match value.get("arguments").and_then(Value::as_str) {
-                            Some("") => {
-                                for event in update_response_tool(
-                                    index,
-                                    &Value::Null,
-                                    ResponseToolArguments::None,
-                                    false,
-                                    &mut tools,
-                                )? { yield event; }
-                            }
-                            arguments => {
-                                let arguments = arguments.map_or(
-                                    ResponseToolArguments::None,
-                                    ResponseToolArguments::Snapshot,
-                                );
-                                for event in update_response_tool(index, &Value::Null, arguments, true, &mut tools)? { yield event; }
-                            }
-                        }
+                        let snapshot = value.get("arguments").and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or_else(|| Error::Provider("OpenAI Responses function call is missing arguments".into()))?;
+                        for event in update_response_tool(index, &value, ResponseToolArguments::Snapshot(snapshot), true, &mut tools)? { yield event; }
                     }
                     "response.completed" => {
+                        if value.pointer("/response/status").is_some_and(|s| !s.is_null() && s != "completed") {
+                            Err(Error::Provider("OpenAI Responses completion has conflicting response status".into()))?;
+                        }
+                        if incomplete_item {
+                            Err(Error::Provider("OpenAI Responses completed with an incomplete item".into()))?;
+                        }
                         if let Some(usage) = value.pointer("/response/usage") { yield ModelEvent::Usage(responses_usage(usage)); }
                         if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
                         if let Some(output) = value.pointer("/response/output").and_then(Value::as_array) {
@@ -236,23 +284,28 @@ impl Provider for OpenAiResponsesProvider {
                                 reasoning_items = snapshot_reasoning;
                             }
                             // Array positions are output_index values, including non-message items.
-                            // Reuse the streamed baselines so a full snapshot only adds missing text.
+                            // A gateway can send the entire call, or only its missing suffix, here.
                             for (index, item) in output.iter().enumerate() {
+                                if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                                    for event in finish_response_tool(index, item, &mut tools)? { yield event; }
+                                    continue;
+                                }
+                                if item.get("type").is_some_and(Value::is_string) {
+                                    tools.non_tool(Some(index as u64))?;
+                                }
                                 if item.get("type").and_then(Value::as_str) != Some("message") { continue; }
-                                if let Some(final_text) = response_item_text(item) {
-                                    let text = enter_response_text_item(Some(index as u64), &mut text_index, &mut texts);
-                                    for event in reconcile_response_text(&mut text_open, text, &final_text) { yield event; }
+                                if item.get("content").is_some_and(Value::is_array) {
+                                    let parts = texts.select(Some(index as u64));
+                                    for event in parts.reconcile_item(&mut text_open, item) { yield event; }
                                     if text_open { text_open = false; yield ModelEvent::TextEnd; }
                                 }
                             }
                         }
                         if text_open { text_open = false; yield ModelEvent::TextEnd; }
-                        for (index, tool) in tools.iter_mut().filter(|(_, tool)| tool.started && !tool.ended) {
+                        for (index, tool) in tools.calls.iter_mut().filter(|(_, tool)| !tool.ended) {
+                            tool.validate_completion()?;
                             tool.ended = true;
                             yield ModelEvent::ToolCallEnd { index: *index };
-                        }
-                        if tools.values().any(|tool| !tool.started) {
-                            Err(Error::Provider("OpenAI Responses completed with incomplete tool metadata".into()))?;
                         }
                         terminal = true;
                         if !reasoning_items.is_empty() {
@@ -264,12 +317,12 @@ impl Provider for OpenAiResponsesProvider {
                             );
                         }
                         source.complete(value.get("response"));
-                        yield ModelEvent::Done(if saw_tool { FinishReason::ToolUse } else { FinishReason::Stop });
+                        yield ModelEvent::Done(if tools.calls.is_empty() { FinishReason::Stop } else { FinishReason::ToolUse });
                     }
                     "response.incomplete" => {
                         if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
                         if text_open { text_open = false; yield ModelEvent::TextEnd; }
-                        for (index, tool) in tools.iter_mut().filter(|(_, tool)| tool.started && !tool.ended) {
+                        for (index, tool) in tools.calls.iter_mut().filter(|(_, tool)| tool.started && !tool.ended) {
                             tool.ended = true;
                             yield ModelEvent::ToolCallEnd { index: *index };
                         }
@@ -280,10 +333,10 @@ impl Provider for OpenAiResponsesProvider {
                     _ => {}
                 }
             }
-            if !require_explicit_completion && !terminal && saw_completed_item {
+            if !require_explicit_completion && !terminal && saw_completed_item && !incomplete_item {
                 if thinking_open { yield ModelEvent::ThinkingEnd; }
                 if text_open { yield ModelEvent::TextEnd; }
-                if tools.values().any(|tool| !tool.ended) {
+                if tools.calls.values().any(|tool| !tool.ended) {
                     Err(Error::Provider("OpenAI Responses stream ended with an incomplete tool call".into()))?;
                 }
                 terminal = true;
@@ -293,7 +346,7 @@ impl Provider for OpenAiResponsesProvider {
                         value: json!({"items": std::mem::take(&mut reasoning_items)}),
                     });
                 }
-                yield ModelEvent::Done(if saw_tool { FinishReason::ToolUse } else { FinishReason::Stop });
+                yield ModelEvent::Done(if tools.calls.is_empty() { FinishReason::Stop } else { FinishReason::ToolUse });
             }
             if !terminal {
                 Err(Error::Provider("OpenAI Responses stream ended without response.completed or response.incomplete".into()))?;
@@ -302,34 +355,62 @@ impl Provider for OpenAiResponsesProvider {
     }
 }
 
-fn response_item_text(item: &Value) -> Option<String> {
-    let text = item
-        .get("content")?
-        .as_array()?
-        .iter()
-        .filter(|part| part.get("type").and_then(Value::as_str) == Some("output_text"))
-        .filter_map(|part| part.get("text").and_then(Value::as_str))
-        .collect::<String>();
-    Some(text)
+/// Output items and their content parts are indexed independently. At either
+/// level the first explicit index adopts any prefix sent without an index.
+#[derive(Default)]
+struct IndexedText<T> {
+    current: Option<u64>,
+    values: std::collections::BTreeMap<Option<u64>, T>,
 }
 
-/// Retains each output item's baseline until the response ends, including when
-/// another item's events arrive in between. Unindexed events use the current item.
-fn enter_response_text_item<'a>(
-    index: Option<u64>,
-    current: &mut Option<u64>,
-    streamed: &'a mut std::collections::BTreeMap<Option<u64>, String>,
-) -> &'a mut String {
-    if let Some(index) = index {
-        // The first explicit index identifies any prefix that arrived unindexed.
-        if current.is_none() {
-            if let Some(prefix) = streamed.remove(&None) {
-                streamed.insert(Some(index), prefix);
+impl<T: Default> IndexedText<T> {
+    fn select(&mut self, index: Option<u64>) -> &mut T {
+        if let Some(index) = index {
+            if self.current.is_none() {
+                if let Some(prefix) = self.values.remove(&None) {
+                    self.values.insert(Some(index), prefix);
+                }
             }
+            self.current = Some(index);
         }
-        *current = Some(index);
+        self.values.entry(self.current).or_default()
     }
-    streamed.entry(*current).or_default()
+}
+
+impl IndexedText<String> {
+    fn reconcile_item(&mut self, open: &mut bool, item: &Value) -> Vec<ModelEvent> {
+        let Some(content) = item.get("content").and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        let parts = content.iter().enumerate().filter_map(|(index, part)| {
+            if part.get("type")?.as_str()? != "output_text" {
+                return None;
+            }
+            Some((index as u64, part.get("text")?.as_str()?))
+        });
+        // A stream without content indices may span several snapshot parts.
+        // Only split that prefix once the complete snapshot agrees with it.
+        if let Some(prefix) = self.values.get_mut(&None) {
+            let joined = parts.clone().map(|(_, text)| text).collect::<String>();
+            let events = reconcile_response_text(open, prefix, &joined);
+            if *prefix == joined {
+                self.values.remove(&None);
+                for (index, text) in parts {
+                    *self.select(Some(index)) = text.to_owned();
+                }
+            }
+            return events;
+        }
+        let mut events = Vec::new();
+        for (index, text) in parts {
+            events.extend(reconcile_response_text(
+                open,
+                self.select(Some(index)),
+                text,
+            ));
+        }
+        events
+    }
 }
 
 fn reconcile_response_text(
@@ -350,25 +431,79 @@ fn reconcile_response_text(
     events
 }
 
-fn update_response_tool(
+fn finish_response_tool(
     index: usize,
     item: &Value,
+    tools: &mut ResponseTools,
+) -> Result<Vec<ModelEvent>> {
+    if item
+        .get("status")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s != "completed")
+    {
+        return Err(Error::Provider(
+            "OpenAI Responses returned an unfinished function call".into(),
+        ));
+    }
+    let snapshot = item.get("arguments").and_then(Value::as_str);
+    let arguments = snapshot.map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
+    update_response_tool(index, item, arguments, true, tools)
+}
+
+fn update_response_tool(
+    index: usize,
+    source: &Value,
     arguments: ResponseToolArguments<'_>,
     done: bool,
-    tools: &mut std::collections::BTreeMap<usize, ResponseToolState>,
+    tools: &mut ResponseTools,
 ) -> Result<Vec<ModelEvent>> {
-    let tool = tools.entry(index).or_default();
-    if let Some(call_id) = item.get("call_id").and_then(Value::as_str) {
-        tool.call_id.get_or_insert_with(|| call_id.into());
+    if tools.non_tools.contains(&index) {
+        return Err(changed_item_type());
     }
-    if let Some(name) = item.get("name").and_then(Value::as_str) {
-        tool.name.get_or_insert_with(|| name.into());
+    let tool = tools.calls.entry(index).or_default();
+    // Argument events identify the output item by item_id. The function
+    // item itself carries id, distinct from the call_id used for replay.
+    let (item, item_id) = if source.get("type").and_then(Value::as_str) == Some("function_call") {
+        (source, source.get("id"))
+    } else {
+        (&Value::Null, source.get("item_id"))
+    };
+    if let Some(id) = item_id
+        .and_then(Value::as_str)
+        .filter(|_| tool.item_id.is_none())
+    {
+        if *tools.item_indices.entry(id.to_owned()).or_insert(index) != index {
+            return Err(Error::Provider(
+                "OpenAI Responses conflicting tool item_id across output indices".into(),
+            ));
+        }
+    }
+    for (key, incoming, slot) in [
+        ("item_id", item_id, &mut tool.item_id),
+        ("call_id", item.get("call_id"), &mut tool.call_id),
+        ("name", item.get("name"), &mut tool.name),
+    ] {
+        if let Some(value) = incoming.and_then(Value::as_str) {
+            if value.trim().is_empty() || slot.as_deref().is_some_and(|old| old != value) {
+                return Err(Error::Provider(format!(
+                    "OpenAI Responses invalid or conflicting tool {key}"
+                )));
+            }
+            slot.get_or_insert_with(|| value.into());
+        }
     }
     match arguments {
         ResponseToolArguments::None => {}
+        ResponseToolArguments::Delta(delta) if tool.arguments_done && !delta.is_empty() => {
+            return Err(Error::Provider(
+                "OpenAI Responses tool arguments changed after completion".into(),
+            ));
+        }
         ResponseToolArguments::Delta(delta) => tool.arguments.push_str(delta),
         ResponseToolArguments::Snapshot(snapshot) if snapshot == tool.arguments => {}
-        ResponseToolArguments::Snapshot(snapshot) if snapshot.starts_with(&tool.arguments) => {
+        ResponseToolArguments::Snapshot(snapshot)
+            if !tool.arguments_done && snapshot.starts_with(&tool.arguments) =>
+        {
             tool.arguments.push_str(&snapshot[tool.arguments.len()..]);
         }
         ResponseToolArguments::Snapshot(_) => {
@@ -394,12 +529,9 @@ fn update_response_tool(
         tool.emitted_arguments = tool.arguments.len();
         events.push(ModelEvent::ToolCallArgumentsDelta { index, delta });
     }
-    if done && !tool.ended {
-        if !tool.started {
-            return Err(Error::Provider(
-                "OpenAI Responses function call is missing call_id or name".into(),
-            ));
-        }
+    tool.arguments_done |= done;
+    if done && !tool.ended && (tool.started || !item.is_null()) {
+        tool.validate_completion()?;
         tool.ended = true;
         events.push(ModelEvent::ToolCallEnd { index });
     }
@@ -584,6 +716,17 @@ pub(crate) fn responses_usage(value: &Value) -> Usage {
 mod tests {
     use super::*;
     use crate::model::ProviderReplayState;
+
+    #[test]
+    fn explicit_none_reasoning_effort_is_sent_to_openai_responses() {
+        let mut body = json!({});
+        let mut model = crate::model::ModelSpec::new("gpt-6.3-astra");
+        model.reasoning.effort = Some("none".into());
+
+        apply_model(&mut body, &model).expect("model fields apply");
+
+        assert_eq!(body["reasoning"]["effort"], "none");
+    }
 
     #[test]
     fn reasoning_replay_projects_response_items_to_valid_input_items() {

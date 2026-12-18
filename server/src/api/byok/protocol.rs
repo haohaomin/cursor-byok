@@ -290,21 +290,35 @@ fn parse_responses_input(value: &Value, history: &mut Vec<ProjectedMessage>) -> 
                     provider_parts: Vec::new(),
                 }),
             }),
-            Some("function_call") => history.push(ProjectedMessage {
-                message_id: format!("external:{index}"),
-                role: Role::Assistant,
-                content: ProjectedContent::Assistant {
-                    text: String::new(),
-                    thinking: String::new(),
-                    replay_state: None,
-                    calls: vec![ToolCallContent {
-                        index: 0,
-                        call_id: required_string(item, "call_id")?.into(),
-                        name: required_string(item, "name")?.into(),
-                        arguments: serde_json::from_str(required_string(item, "arguments")?)?,
-                    }],
-                },
-            }),
+            Some("function_call") => {
+                let mut call = ToolCallContent {
+                    index: 0,
+                    call_id: required_string(item, "call_id")?.into(),
+                    name: required_string(item, "name")?.into(),
+                    arguments: serde_json::from_str(required_string(item, "arguments")?)?,
+                };
+                // Consecutive function items belong to the same assistant turn.
+                // A result or message starts a new boundary in the history.
+                if let Some(ProjectedMessage {
+                    content: ProjectedContent::Assistant { calls, .. },
+                    ..
+                }) = history.last_mut()
+                {
+                    call.index = calls.len();
+                    calls.push(call);
+                } else {
+                    history.push(ProjectedMessage {
+                        message_id: format!("external:{index}"),
+                        role: Role::Assistant,
+                        content: ProjectedContent::Assistant {
+                            text: String::new(),
+                            thinking: String::new(),
+                            replay_state: None,
+                            calls: vec![call],
+                        },
+                    });
+                }
+            }
             _ => {
                 let role = item.get("role").and_then(Value::as_str).unwrap_or("user");
                 let role = match role {

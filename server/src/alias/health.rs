@@ -63,7 +63,7 @@ impl AliasHealth {
                 _ => settings.rate_limit_seconds,
             }),
             FailureKind::Transient => Some(settings.transient_seconds),
-            FailureKind::Request | FailureKind::Exhausted => None,
+            FailureKind::Request | FailureKind::ContextOverflow | FailureKind::Exhausted => None,
         });
         entry.until = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
     }

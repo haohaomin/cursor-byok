@@ -109,6 +109,14 @@ async fn cycle_model(
     messages: &[CanonicalMessage],
     model: &str,
 ) -> ModelCycleResult {
+    try_cycle_model(provider, messages, model).await.unwrap()
+}
+
+async fn try_cycle_model(
+    provider: &dyn Provider,
+    messages: &[CanonicalMessage],
+    model: &str,
+) -> Result<ModelCycleResult, Box<cursor_server::run::ModelCycleFailure>> {
     let invocation = ModelInvocation {
         require_explicit_completion: false,
         call_state: Default::default(),
@@ -142,7 +150,6 @@ async fn cycle_model(
         ),
     )
     .await
-    .unwrap()
     .unwrap()
 }
 
@@ -274,6 +281,73 @@ async fn chat_tool_id_survives_restart_checkpoint_and_switch_to_responses() {
     ]).await;
 }
 
+fn chat_frame(tool: Value) -> Value {
+    json!({"choices":[{"delta":{"tool_calls":[tool]}}]})
+}
+
+#[tokio::test]
+async fn chat_fragmented_tool_identity_survives_checkpoint_and_responses_replay() {
+    for (id, name) in [("issue102_read", "ad"), (CALL_ID, "Read")] {
+        verify_replay(ProviderKind::OpenAiChat, vec![
+            chat_frame(json!({"index":0,"id":"call_","function":{"name":"Re","arguments":""}})),
+            chat_frame(json!({"index":0,"id":id,"function":{"name":name,"arguments":"{\"path\":"}})),
+            chat_frame(json!({"index":0,"id":CALL_ID,"function":{"name":"Read","arguments":"\"test.txt\"}"}})),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ]).await;
+    }
+}
+
+#[tokio::test]
+async fn chat_parallel_headers_with_a_shared_prefix_keep_argumentless_calls() {
+    let source = Endpoint::new(vec![
+        json!({"choices":[{"delta":{"tool_calls":[
+            {"index":0,"id":"call_","function":{"name":"Li","arguments":""}},
+            {"index":1,"id":"call_","function":{"name":"Re"}}
+        ]}}]}),
+        chat_frame(json!({"index":1,"id":"read","function":{"name":"ad","arguments":"{}"}})),
+        chat_frame(json!({"index":0,"id":"list","function":{"name":"st"}})),
+        json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+    ])
+    .await;
+    let cycle = cycle(source.provider(ProviderKind::OpenAiChat).as_ref(), &[]).await;
+    assert_eq!(cycle.calls.len(), 2);
+    for (call, (id, name)) in cycle
+        .calls
+        .iter()
+        .zip([("call_list", "List"), ("call_read", "Read")])
+    {
+        assert_eq!(call.call_id, id);
+        assert_eq!(call.name, name);
+        assert_eq!(call.arguments, json!({}));
+    }
+}
+
+#[tokio::test]
+async fn chat_identity_changes_after_arguments_cannot_execute_the_original_call() {
+    for change in [
+        json!({"index":0,"id":"other"}),
+        json!({"index":0,"function":{"name":"Write"}}),
+    ] {
+        let source = Endpoint::new(vec![
+            chat_frame(json!({"index":0,"id":CALL_ID,"function":{"name":"Read","arguments":"{}"}})),
+            chat_frame(change),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+        ])
+        .await;
+        let failure = try_cycle_model(
+            source.provider(ProviderKind::OpenAiChat).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{:?}", failure.failure).contains("tool identity"),
+            "{failure:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn responses_item_id_is_distinct_from_call_id_through_history_replay() {
     verify_replay(ProviderKind::OpenAiResponses, vec![
@@ -282,4 +356,355 @@ async fn responses_item_id_is_distinct_from_call_id_through_history_replay() {
         json!({"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","id":"fc_issue102_item","call_id":CALL_ID,"name":"Read","arguments":"{\"path\":\"test.txt\"}"}}),
         json!({"type":"response.completed","response":{}}),
     ]).await;
+}
+
+fn snapshot_call() -> Value {
+    json!({"type":"function_call","id":"fc_issue102_item","call_id":CALL_ID,"name":"Read",
+        "arguments":"{\"path\":\"test.txt\"}","status":"completed"})
+}
+
+#[tokio::test]
+async fn responses_conflicting_item_ids_cannot_deliver_another_calls_arguments() {
+    let added = json!({"type":"response.output_item.added","output_index":0,
+        "item":{"type":"function_call","id":"fc_issue102_item","call_id":CALL_ID,"name":"Read"}});
+    let delta = json!({"type":"response.function_call_arguments.delta","output_index":0,
+        "item_id":"fc_other","delta":"{\"path\":\"test.txt\"}"});
+    let done = json!({"type":"response.function_call_arguments.done","output_index":0,
+        "item_id":"fc_other","arguments":"{\"path\":\"test.txt\"}"});
+    let mut other = snapshot_call();
+    other["id"] = json!("fc_other");
+    let completed = json!({"type":"response.completed","response":{"output":[snapshot_call()]}});
+    for frames in [
+        vec![added.clone(), delta.clone(), completed.clone()],
+        vec![added.clone(), done.clone(), completed.clone()],
+        vec![delta, completed.clone()],
+        vec![done, completed.clone()],
+        vec![
+            added.clone(),
+            json!({"type":"response.output_item.done","output_index":0,"item":other}),
+            completed,
+        ],
+        vec![
+            added,
+            json!({"type":"response.completed","response":{"output":[other]}}),
+        ],
+    ] {
+        let source = Endpoint::new(frames).await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{:?}", error.failure).contains("item_id"),
+            "{error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn responses_tool_cannot_move_or_change_kind_during_stream() {
+    let first = snapshot_call();
+    let mut second = snapshot_call();
+    second["call_id"] = json!("call_second");
+    let message = json!({"type":"message","content":[{"type":"output_text","text":"only text"}]});
+    let done = |index: usize, item: &Value| json!({"type":"response.output_item.done","output_index":index,"item":item});
+    let complete =
+        |output: Value| json!({"type":"response.completed","response":{"output":output}});
+    for frames in [
+        vec![complete(json!([first, second]))],
+        vec![done(0, &first), done(1, &second)],
+        vec![done(0, &first), complete(json!([message]))],
+        vec![done(0, &message), complete(json!([first]))],
+        vec![
+            json!({"type":"response.output_text.delta","output_index":0,"delta":"only"}),
+            done(0, &first),
+        ],
+        vec![
+            done(0, &first),
+            json!({"type":"response.output_text.done","output_index":0,"text":"only"}),
+        ],
+    ] {
+        let source = Endpoint::new(frames).await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{:?}", error.failure).contains("OpenAI Responses"),
+            "{error:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn responses_argument_completion_is_final_even_before_call_metadata() {
+    let item = snapshot_call();
+    let mut header = item.clone();
+    header["status"] = json!("in_progress");
+    let added = json!({"type":"response.output_item.added","output_index":0,"item":header});
+    let done = |args: &str| {
+        json!({"type":"response.function_call_arguments.done",
+        "output_index":0,"item_id":item["id"],"arguments":args})
+    };
+    let args = item["arguments"].as_str().unwrap();
+    let prefix = done(&args[..args.len() - 1]);
+    let delta = json!({"type":"response.function_call_arguments.delta",
+        "output_index":0,"item_id":item["id"],"delta":"}"});
+    let complete = json!({"type":"response.completed","response":{"output":[item]}});
+    for frames in [
+        vec![added.clone(), done(""), complete.clone()],
+        vec![
+            added.clone(),
+            json!({"type":"response.function_call_arguments.done","output_index":0}),
+            complete.clone(),
+        ],
+        vec![prefix.clone(), delta.clone(), complete.clone()],
+        vec![prefix, complete.clone()],
+        vec![added, done(args), delta, complete.clone()],
+    ] {
+        let source = Endpoint::new(frames).await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{:?}", error.failure).contains("arguments"));
+    }
+    let source = Endpoint::new(vec![done(args), done(args), complete]).await;
+    let result = cycle(source.provider(ProviderKind::OpenAiResponses).as_ref(), &[]).await;
+    assert_eq!(result.calls.len(), 1);
+    assert_eq!(result.calls[0].arguments, json!({"path":"test.txt"}));
+}
+
+#[tokio::test]
+async fn responses_headers_alone_cannot_finish_a_tool_with_empty_arguments() {
+    let mut header = snapshot_call();
+    header["status"] = json!("in_progress");
+    header["arguments"] = json!("");
+    let added = json!({"type":"response.output_item.added","output_index":0,"item":header});
+    let mut missing = snapshot_call();
+    missing.as_object_mut().unwrap().remove("arguments");
+    let empty = json!({"type":"response.completed","response":{}});
+    for frames in [
+        vec![added.clone(), empty.clone()],
+        vec![
+            added.clone(),
+            json!({"type":"response.completed","response":{"output":[missing]}}),
+        ],
+        vec![
+            added.clone(),
+            json!({"type":"response.output_item.done","output_index":0,"item":missing}),
+        ],
+        vec![
+            added.clone(),
+            json!({"type":"response.function_call_arguments.done","output_index":0,"arguments":"  "}),
+            empty.clone(),
+        ],
+    ] {
+        let source = Endpoint::new(frames).await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{:?}", error.failure).contains("missing arguments"));
+    }
+    let source = Endpoint::new(vec![
+        added,
+        json!({"type":"response.function_call_arguments.delta","output_index":0,"delta":"{}"}),
+        empty,
+    ])
+    .await;
+    let result = cycle(source.provider(ProviderKind::OpenAiResponses).as_ref(), &[]).await;
+    assert_eq!(result.calls[0].arguments, json!({}));
+}
+
+#[tokio::test]
+async fn responses_completed_cannot_override_a_failed_response_body() {
+    for mut response in [
+        json!({"status":"failed"}),
+        json!({"status":"incomplete"}),
+        json!({"status":"cancelled"}),
+        json!({"status":"completed","error":{"code":"server_error","message":"interrupted"}}),
+    ] {
+        response["output"] = json!([snapshot_call()]);
+        let source = Endpoint::new(vec![
+            json!({"type":"response.completed","response":response}),
+        ])
+        .await;
+        let error = try_cycle_model(
+            source.provider(ProviderKind::OpenAiResponses).as_ref(),
+            &[],
+            "test",
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{:?}", error.failure).contains("OpenAI Responses"));
+    }
+}
+
+#[tokio::test]
+async fn responses_added_arguments_reach_history_once() {
+    let added = |arguments: &str| {
+        let mut item = snapshot_call();
+        item["status"] = json!("in_progress");
+        item["arguments"] = json!(arguments);
+        json!({"type":"response.output_item.added","output_index":0,"item":item})
+    };
+    let full = added(r#"{"path":"test.txt"}"#);
+    let complete = json!({"type":"response.completed","response":{}});
+    for frames in [
+        vec![full.clone(), complete.clone()],
+        vec![
+            added(r#"{"path":"#),
+            json!({"type":"response.function_call_arguments.delta",
+             "output_index":0,"item_id":"fc_issue102_item","delta":"\"test.txt\"}"}),
+            complete,
+        ],
+        vec![
+            full,
+            json!({"type":"response.completed","response":{"output":[snapshot_call()]}}),
+        ],
+    ] {
+        verify_replay(ProviderKind::OpenAiResponses, frames).await;
+    }
+}
+
+#[tokio::test]
+async fn snapshot_only_tool_survives_checkpoint_and_http_replay() {
+    verify_replay(
+        ProviderKind::OpenAiResponses,
+        vec![json!({"type":"response.completed","response":{"output":[
+            {"type":"reasoning","id":"rs_snapshot","summary":[]}, snapshot_call()
+        ]}})],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn snapshot_completes_partial_arguments_and_appends_only_new_calls() {
+    let mut added = snapshot_call();
+    added["arguments"] = json!("");
+    added["status"] = json!("in_progress");
+    let todo = json!({"merge":true,"todos":[{"id":"check","status":"completed"}]});
+    let source = Endpoint::new(vec![
+        json!({"type":"response.output_item.added","output_index":0,"item":added}),
+        json!({"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\"path\":"}),
+        json!({"type":"response.completed","response":{"output":[snapshot_call(),
+           {"type":"message","content":[{"type":"output_text","text":"Updating"}]},
+           {"type":"function_call","call_id":"call_todo","name":"TodoWrite","arguments":todo.to_string()}
+        ]}}),
+    ]).await;
+    let result = cycle(source.provider(ProviderKind::OpenAiResponses).as_ref(), &[]).await;
+    assert_eq!(result.text, "Updating");
+    assert_eq!(result.calls[0].arguments, json!({"path":"test.txt"}));
+    assert_eq!(result.calls.len(), 2);
+    assert_eq!(result.calls[1].index, 2);
+    assert_eq!(result.calls[1].name, "TodoWrite");
+    assert_eq!(result.calls[1].arguments, todo);
+    assert_eq!(
+        result.finish_reason,
+        cursor_server::provider::FinishReason::ToolUse
+    );
+}
+
+#[tokio::test]
+async fn snapshot_supplies_missing_metadata_after_argument_events() {
+    verify_replay(ProviderKind::OpenAiResponses, vec![
+        json!({"type":"response.function_call_arguments.done","output_index":0,"item_id":"fc_issue102_item","arguments":"{\"path\":\"test.txt\"}"}),
+        json!({"type":"response.completed","response":{"output":[snapshot_call()]}}),
+    ]).await;
+}
+
+#[tokio::test]
+async fn chat_tool_cannot_be_revived_by_a_second_finish_reason() {
+    for (reason, name) in [
+        ("content_filter", "Read"),
+        ("length", "Read"),
+        ("length", ""),
+    ] {
+        let source = Endpoint::new(vec![
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":CALL_ID,"type":"function",
+                "function":{"name":name,"arguments":"{\"path\":\"test.txt\"}"}}]}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":reason}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+        ])
+        .await;
+        let result = try_cycle_model(
+            source.provider(ProviderKind::OpenAiChat).as_ref(),
+            &[],
+            "test",
+        )
+        .await;
+        let failure = result.unwrap_err();
+        assert!(!failure.retryable, "{reason}: {failure:?}");
+        if reason == "length" {
+            assert_eq!(
+                failure.finish_reason,
+                Some(cursor_server::provider::FinishReason::Length)
+            );
+        } else {
+            assert!(matches!(
+                failure.failure,
+                cursor_server::run::RunFailure::ProviderRefusal(_)
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn structured_stream_error_preserves_request_and_retry_classification() {
+    use cursor_server::provider::failure::FailureKind::*;
+    for (kind, event, expected) in [
+        (
+            ProviderKind::OpenAiChat,
+            json!({"error":{"code":null,"type":"invalid_request_error","message":"503 timeout"}}),
+            Request,
+        ),
+        (
+            ProviderKind::OpenAiChat,
+            json!({"error":{"code":"unknown_field","type":"invalid_request_error","message":"429"}}),
+            Request,
+        ),
+        (
+            ProviderKind::OpenAiResponses,
+            json!({"type":"error","code":"rate_limit_exceeded","message":"400"}),
+            RateLimit,
+        ),
+        (
+            ProviderKind::OpenAiResponses,
+            json!({"type":"error","status":400,"code":"server_error","message":"503"}),
+            Request,
+        ),
+        (
+            ProviderKind::OpenAiResponses,
+            json!({"type":"response.failed","error":null,"response":{"error":{"code":"server_error","message":"400"}}}),
+            Transient,
+        ),
+        (
+            ProviderKind::OpenAiResponses,
+            json!({"type":"response.failed","response":{"error":{"code":"invalid_prompt","message":"503"}}}),
+            Request,
+        ),
+    ] {
+        let source = Endpoint::new(vec![event.clone()]).await;
+        let result = try_cycle_model(source.provider(kind).as_ref(), &[], "test")
+            .await
+            .unwrap_err();
+        let cursor_server::run::RunFailure::Upstream(failure) = &result.failure else {
+            panic!("{event}: {result:?}")
+        };
+        assert_eq!(failure.kind, expected, "{event}");
+        assert_eq!(result.retryable, matches!(expected, RateLimit | Transient));
+    }
 }

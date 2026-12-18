@@ -223,6 +223,124 @@ async fn refused_tools_preserve_partial_text_and_usage_without_retrying() {
 }
 
 #[tokio::test]
+async fn anthropic_first_block_inputs_are_delivered_once_with_or_without_deltas() {
+    let input = json!({"path":"file.txt","nested":{"flag":true}});
+    for terminal in [true, false] {
+        for parts in [
+            vec![],
+            vec![""],
+            vec!["{\"nested\":{\"flag\":true},", " \"path\":\"file.txt\"}"],
+        ] {
+            let mut events = response(&["tool_use"], true, terminal, terminal);
+            events[1]["content_block"]["input"] = input.clone();
+            events.splice(
+                2..3,
+                parts.into_iter().map(|part| {
+                    json!({
+                        "type":"content_block_delta","index":0,
+                        "delta":{"type":"input_json_delta","partial_json":part}
+                    })
+                }),
+            );
+            let result = cycle(events).await.unwrap();
+            assert_eq!(result.calls.len(), 1);
+            assert_eq!(result.calls[0].arguments, input);
+            assert!(result.calls[0].argument_error.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn contradictory_anthropic_inputs_never_dispatch_or_hide_a_refusal_or_limit() {
+    for terminal in [true, false] {
+        for reason in ["tool_use", "refusal", "max_tokens"] {
+            for input in [json!({"path":"different"}), json!(["not an object"])] {
+                let mut events = response(&[reason], true, terminal, terminal);
+                events[1]["content_block"]["input"] = input;
+                let error = cycle(events)
+                    .await
+                    .expect_err("conflicting tool inputs cannot execute");
+                match reason {
+                    "refusal" => assert!(matches!(error.failure, RunFailure::ProviderRefusal(_))),
+                    "max_tokens" => assert_eq!(error.finish_reason, Some(FinishReason::Length)),
+                    _ => assert!(
+                        matches!(error.failure,RunFailure::Provider(ref text) if text.contains("tool input"))
+                    ),
+                }
+                assert_eq!(error.retryable, reason == "tool_use");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn malformed_tool_deltas_cannot_turn_a_refusal_or_limit_into_a_retry() {
+    for reason in ["refusal", "max_tokens", "tool_use"] {
+        for input in [json!({}), json!({"path":"test"})] {
+            let mut events = response(&[reason], true, true, true);
+            events[1]["content_block"]["input"] = input;
+            events[2]["delta"]["partial_json"] = json!({"path":"invalid"});
+            let error = cycle(events).await.unwrap_err();
+            match reason {
+                "refusal" => assert!(matches!(error.failure, RunFailure::ProviderRefusal(_))),
+                "max_tokens" => assert_eq!(error.finish_reason, Some(FinishReason::Length)),
+                _ => assert!(
+                    matches!(error.failure,RunFailure::Provider(ref text) if text.contains("tool input"))
+                ),
+            }
+            assert_eq!(error.retryable, reason == "tool_use");
+        }
+    }
+}
+
+#[tokio::test]
+async fn anthropic_blank_id_or_late_arguments_never_execute_or_override_a_terminal_failure() {
+    for reason in ["refusal", "max_tokens", "tool_use"] {
+        for case in ["missing", "blank", "empty", "nameless", "late"] {
+            let mut events = response(&[reason], true, true, true);
+            match case {
+                "late" => events.insert(4, events[2].clone()),
+                "missing" => {
+                    events[1]["content_block"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("id");
+                }
+                "empty" => events[1]["content_block"]["id"] = json!(""),
+                "nameless" => events[1]["content_block"]["name"] = json!(" "),
+                _ => events[1]["content_block"]["id"] = json!(" \t"),
+            }
+            let error = cycle(events).await.expect_err(case);
+            match reason {
+                "refusal" => assert!(
+                    matches!(error.failure, RunFailure::ProviderRefusal(_)),
+                    "{case}"
+                ),
+                "max_tokens" => assert_eq!(error.finish_reason, Some(FinishReason::Length)),
+                _ => assert!(matches!(error.failure, RunFailure::Provider(_))),
+            }
+            assert_eq!(error.retryable, reason == "tool_use");
+        }
+    }
+}
+
+#[tokio::test]
+async fn later_stop_reasons_cannot_authorize_a_truncated_anthropic_tool() {
+    for terminal in [true, false] {
+        for limit in ["max_tokens", "model_context_window_exceeded"] {
+            for stop in ["end_turn", "tool_use", "stop_sequence"] {
+                let failure = cycle(response(&[limit, stop], true, true, terminal))
+                    .await
+                    .expect_err("a second reason must not turn a truncated block into a tool");
+                assert_eq!(failure.finish_reason, Some(FinishReason::Length));
+                assert!(!failure.retryable);
+                assert_eq!(failure.usage.unwrap().output_tokens, Some(2));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn token_limits_still_reject_incomplete_tool_calls() {
     for reason in ["max_tokens", "model_context_window_exceeded"] {
         for terminal in [true, false] {
