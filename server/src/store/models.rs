@@ -265,6 +265,9 @@ pub(super) async fn update_model_record(
     if result.rows_affected() != 1 {
         return Err(Error::RunNotFound(format!("model {current_hash}")));
     }
+    if next_hash != current_hash {
+        super::settings::rekey_commit_model(transaction, current_hash, &next_hash).await?;
+    }
     Ok(next_hash)
 }
 

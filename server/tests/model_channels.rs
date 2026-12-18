@@ -4,7 +4,7 @@ mod fixtures;
 use cursor_server::{
     alias::{AliasInput, AliasSource, AliasTargetInput, ReturnMode},
     model::{ModelChannelInput, ModelChannelSelection, ModelType},
-    store::Store,
+    store::{CommitSettings, Store},
 };
 use serde_json::json;
 
@@ -130,6 +130,13 @@ async fn channel_rotation_cascades_alias_references_and_member_edits_keep_connec
         })
         .await
         .unwrap();
+    store
+        .set_commit_settings(CommitSettings {
+            model_id: original.model_hash.clone(),
+            ..CommitSettings::default()
+        })
+        .await
+        .unwrap();
     let mut config = channel.config.clone();
     config.name = "Renamed".into();
     config.api_key = "rotated-key".into();
@@ -139,6 +146,10 @@ async fn channel_rotation_cascades_alias_references_and_member_edits_keep_connec
         .unwrap();
     assert_eq!(updated.id, channel.id);
     assert_ne!(updated.model_hashes[0], original.model_hash);
+    assert_eq!(
+        store.commit_settings().await.unwrap().model_id,
+        updated.model_hashes[0]
+    );
     let current_alias = store.alias(&alias.id).await.unwrap().unwrap();
     assert_eq!(
         current_alias.config.targets[0].source,
@@ -176,7 +187,7 @@ async fn channel_edit_collision_rolls_back_every_member_and_channel_metadata() {
         .create_model_channel(&input("First", "old-key"))
         .await
         .unwrap();
-    store
+    let members = store
         .create_channel_models(
             &channel.id,
             &[
@@ -184,6 +195,15 @@ async fn channel_edit_collision_rolls_back_every_member_and_channel_metadata() {
                 channel.config.model_input("b"),
             ],
         )
+        .await
+        .unwrap();
+    // The first member can be re-keyed before the second hits the collision.
+    let commit = store
+        .set_commit_settings(CommitSettings {
+            model_id: members[0].model_hash.clone(),
+            prompt: "Retain my prompt after the rollback".into(),
+            ..CommitSettings::default()
+        })
         .await
         .unwrap();
     let mut edited = channel.config.clone();
@@ -204,6 +224,7 @@ async fn channel_edit_collision_rolls_back_every_member_and_channel_metadata() {
         serde_json::to_value(store.model_channels().await.unwrap()).unwrap(),
         before_channels
     );
+    assert_eq!(store.commit_settings().await.unwrap(), commit);
 }
 
 #[tokio::test]
