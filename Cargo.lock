@@ -1241,6 +1241,7 @@ dependencies = [
  "globset",
  "hex",
  "http-body-util",
+ "httpdate",
  "hudsucker",
  "hyper-tls",
  "image",
