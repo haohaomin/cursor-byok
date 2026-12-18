@@ -10,6 +10,8 @@ import type {
   CommitSettingsPatch,
   CursorHarnessStatus,
   CursorPromptSettings,
+  DesktopSettings,
+  DesktopSettingsPatch,
   ExternalApiSettings,
   LlmCall,
   Model,
@@ -134,6 +136,7 @@ let demoLegacyPreviewTicket: string | null = null;
 let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
 
 export function installDemoApi() {
+  let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true };
   const nativeFetch = window.fetch.bind(window);
 
   window.fetch = async (input, init) => {
@@ -301,8 +304,11 @@ export function installDemoApi() {
       themePreference = body as ThemeId;
       return json(themePreference);
     }
-    if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
-    if (path === "/settings/desktop") return json(body);
+    if (path === "/settings/desktop") {
+      if (method === "PUT") desktopSettings = body as DesktopSettings;
+      if (method === "PATCH") desktopSettings = { ...desktopSettings, ...(body as DesktopSettingsPatch) };
+      return json(desktopSettings);
+    }
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {

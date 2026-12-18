@@ -31,17 +31,17 @@ export async function readDesktopSettings(): Promise<DesktopSettings> {
 }
 
 export async function writeSilentStart(silentStart: boolean): Promise<void> {
-  const settings = await readDesktopSettings();
-  await api.setDesktopSettings({ ...settings, silent_start: silentStart });
+  await api.patchDesktopSettings({ silent_start: silentStart });
 }
 
 export async function writeDockIconVisibility(visible: boolean): Promise<void> {
-  const settings = await readDesktopSettings();
+  // Read the old visibility for rollback, not as the basis of the write.
+  const { show_dock_icon: previousVisibility } = await readDesktopSettings();
   await setDockVisibility(visible);
   try {
-    await api.setDesktopSettings({ ...settings, show_dock_icon: visible });
+    await api.patchDesktopSettings({ show_dock_icon: visible });
   } catch (cause) {
-    await setDockVisibility(settings.show_dock_icon).catch(() => {});
+    await setDockVisibility(previousVisibility).catch(() => {});
     throw cause;
   }
 }
