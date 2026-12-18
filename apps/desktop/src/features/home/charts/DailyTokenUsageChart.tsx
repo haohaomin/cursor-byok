@@ -102,7 +102,7 @@ export function DailyTokenUsageChart({
         const day = data[first.dataIndex];
         return [
           formatTooltipTime(day.bucketStartMs, granularity),
-          `${t("总请求")}：${formatCompactInteger(totalTokens(day))}`,
+          t("Token 用量：{tokens}", { tokens: formatCompactInteger(totalTokens(day)) }),
           `${colorMark(seriesColors.input)}${t("输入（非缓存）")}：${formatCompactInteger(day.inputTokens)}`,
           `${colorMark(seriesColors.cacheRead)}${t("缓存输入")}：${formatCompactInteger(day.cacheReadTokens)}`,
           `${colorMark(seriesColors.cacheWrite)}${t("缓存写入")}：${formatCompactInteger(day.cacheWriteTokens)}`,
