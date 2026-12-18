@@ -9,6 +9,8 @@ mod channels;
 mod responses_input;
 #[path = "external_api/responses_output.rs"]
 mod responses_output;
+#[path = "external_api/token_pricing.rs"]
+mod token_pricing;
 #[path = "external_api/websocket.rs"]
 mod websocket;
 

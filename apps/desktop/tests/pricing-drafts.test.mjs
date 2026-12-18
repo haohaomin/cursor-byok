@@ -12,20 +12,24 @@ test("editing only global pricing leaves inherited models unpinned and saved ove
   const drafts = overrideDrafts([custom]);
   assert.equal(Object.hasOwn(drafts, "inherited"), false);
   assert.deepEqual(toSettings(drafts.inherited ?? toDraft(inherited)), inherited);
-  assert.deepEqual(modelOverrides(drafts, inherited), [custom]);
-  assert.deepEqual(modelOverrides(overrideDrafts([]), inherited), []);
+  assert.deepEqual(modelOverrides(drafts), [custom]);
+  assert.deepEqual(modelOverrides(overrideDrafts([])), []);
 });
 
 test("editing a previously inherited row materializes its new effective prices", () => {
   const drafts = overrideDrafts([custom]);
   drafts.inherited = { ...toDraft(inherited), cache_read_per_million: "0" };
-  assert.deepEqual(modelOverrides(drafts, inherited), [
+  assert.deepEqual(modelOverrides(drafts), [
     custom,
     { model_hash: "inherited", ...inherited, cache_read_per_million: 0 },
   ]);
 });
 
-test("matching the global price drops only the redundant override, including after restore", () => {
-  const drafts = overrideDrafts([custom, { model_hash: "matches", ...base }]);
-  assert.deepEqual(modelOverrides(drafts, base), [custom]);
+test("matching the global price does not turn an explicit override into inheritance", () => {
+  const matches = { model_hash: "matches", ...base };
+  const drafts = overrideDrafts([custom, matches]);
+  assert.deepEqual(modelOverrides(drafts), [custom, matches]);
+
+  delete drafts.matches;
+  assert.deepEqual(modelOverrides(drafts), [custom]);
 });

@@ -293,6 +293,30 @@ impl Store {
             .transpose()
     }
 
+    pub(crate) async fn cursor_trace_for_llm_call(
+        &self,
+        call_id: &str,
+    ) -> Result<Option<CursorRunTraceSummary>> {
+        // A Cursor request may span several execution runs; use their persisted link.
+        sqlx::query(&format!(
+            "{TRACE_SELECT}
+             JOIN runs r ON r.cursor_request_id = t.request_id
+             JOIN llm_calls c ON c.run_id = r.run_id AND c.conversation_id = r.conversation_id
+             WHERE c.call_id = ? AND t.route = 'local_byok'
+               AND (t.conversation_id IS NULL OR t.conversation_id = r.conversation_id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM runs other
+                   WHERE other.cursor_request_id = t.request_id
+                     AND other.conversation_id != r.conversation_id
+               )"
+        ))
+        .bind(call_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(trace_from_row)
+        .transpose()
+    }
+
     pub async fn official_cursor_traces(&self, limit: i64) -> Result<Vec<CursorRunTraceSummary>> {
         let rows = sqlx::query(&format!(
             "{TRACE_SELECT} WHERE t.route = 'cursor_official'

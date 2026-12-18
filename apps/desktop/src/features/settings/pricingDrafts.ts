@@ -33,20 +33,12 @@ export function toSettings(draft: PricingDraft): TokenPricingSettings {
   };
 }
 
-function samePricing(left: TokenPricingSettings, right: TokenPricingSettings) {
-  return left.input_per_million === right.input_per_million
-    && left.output_per_million === right.output_per_million
-    && left.cache_read_per_million === right.cache_read_per_million
-    && left.cache_write_per_million === right.cache_write_per_million;
-}
-
 // An absent key inherits the live global draft; only editing a row creates an override.
 export function overrideDrafts(saved: ModelTokenPricing[]): Record<string, PricingDraft> {
   return Object.fromEntries(saved.map(entry => [entry.model_hash, toDraft(entry)]));
 }
 
-export function modelOverrides(drafts: Record<string, PricingDraft>, global: TokenPricingSettings): ModelTokenPricing[] {
+export function modelOverrides(drafts: Record<string, PricingDraft>): ModelTokenPricing[] {
   return Object.entries(drafts)
-    .map(([model_hash, draft]) => ({ model_hash, ...toSettings(draft) }))
-    .filter(entry => !samePricing(entry, global));
+    .map(([model_hash, draft]) => ({ model_hash, ...toSettings(draft) }));
 }

@@ -76,11 +76,37 @@ impl Default for TokenPricingSettings {
     }
 }
 
+impl TokenPricingSettings {
+    fn validate(&self, scope: &str) -> Result<()> {
+        for (label, value) in [
+            ("input_per_million", self.input_per_million),
+            ("output_per_million", self.output_per_million),
+            ("cache_read_per_million", self.cache_read_per_million),
+            ("cache_write_per_million", self.cache_write_per_million),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(crate::Error::Config(format!(
+                    "{scope} pricing {label} must be a finite non-negative number"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ModelTokenPricing {
     pub model_hash: String,
     #[serde(flatten)]
     pub pricing: TokenPricingSettings,
+}
+
+/// The global rates and explicit per-model overrides visible to the desktop.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenPricingSnapshot {
+    pub global: TokenPricingSettings,
+    pub models: Vec<ModelTokenPricing>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -282,21 +308,49 @@ async fn model_pricing_json<'e>(
     )
 }
 
-async fn write_model_pricing<'e>(
+async fn write_price_row<'e>(
     executor: impl Executor<'e, Database = Sqlite>,
-    settings: &mut [ModelTokenPricing],
+    key: &'static str,
+    value_json: String,
 ) -> Result<()> {
-    settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
-    let value_json = serde_json::to_string(&settings)?;
     sqlx::query(
         "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
     )
-    .bind(MODEL_PRICING_SETTINGS_KEY)
+    .bind(key)
     .bind(value_json)
     .bind(now_ms())
     .execute(executor)
     .await?;
     Ok(())
+}
+
+fn validate_model_pricing(settings: &mut [ModelTokenPricing]) -> Result<()> {
+    let mut model_hashes = BTreeSet::new();
+    for entry in settings {
+        entry.model_hash = entry.model_hash.trim().to_owned();
+        if entry.model_hash.is_empty() {
+            return Err(crate::Error::Config(
+                "model pricing requires a model hash".into(),
+            ));
+        }
+        if !model_hashes.insert(entry.model_hash.clone()) {
+            return Err(crate::Error::Config(format!(
+                "duplicate model pricing for {}",
+                entry.model_hash
+            )));
+        }
+        entry.pricing.validate("model")?;
+    }
+    Ok(())
+}
+
+async fn write_model_pricing<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: &mut [ModelTokenPricing],
+) -> Result<()> {
+    settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
+    let value_json = serde_json::to_string(settings)?;
+    write_price_row(executor, MODEL_PRICING_SETTINGS_KEY, value_json).await
 }
 
 /// Carry an explicit price to a renamed configuration, without replacing a
@@ -607,14 +661,7 @@ impl Store {
     ) -> Result<TokenPricingSettings> {
         let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(PRICING_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
+        write_price_row(&self.pool, PRICING_SETTINGS_KEY, value_json).await?;
         Ok(settings)
     }
 
@@ -629,42 +676,45 @@ impl Store {
         &self,
         mut settings: Vec<ModelTokenPricing>,
     ) -> Result<Vec<ModelTokenPricing>> {
-        let mut model_hashes = BTreeSet::new();
-        for entry in &mut settings {
-            entry.model_hash = entry.model_hash.trim().to_owned();
-            if entry.model_hash.is_empty() {
-                return Err(crate::Error::Config(
-                    "model pricing requires a model hash".into(),
-                ));
-            }
-            if !model_hashes.insert(entry.model_hash.clone()) {
-                return Err(crate::Error::Config(format!(
-                    "duplicate model pricing for {}",
-                    entry.model_hash
-                )));
-            }
-            for (label, value) in [
-                ("input_per_million", entry.pricing.input_per_million),
-                ("output_per_million", entry.pricing.output_per_million),
-                (
-                    "cache_read_per_million",
-                    entry.pricing.cache_read_per_million,
-                ),
-                (
-                    "cache_write_per_million",
-                    entry.pricing.cache_write_per_million,
-                ),
-            ] {
-                if !value.is_finite() || value < 0.0 {
-                    return Err(crate::Error::Config(format!(
-                        "model pricing {label} must be a finite non-negative number"
-                    )));
-                }
-            }
-        }
+        validate_model_pricing(&mut settings)?;
         let _write = self.writes.lock().await;
         write_model_pricing(&self.pool, &mut settings).await?;
         Ok(settings)
+    }
+
+    pub async fn token_pricing_snapshot(&self) -> Result<TokenPricingSnapshot> {
+        // A single SQLite read snapshot cannot mix rates from different saves.
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT setting_key, value_json FROM service_settings WHERE setting_key IN (?, ?)",
+        )
+        .bind(PRICING_SETTINGS_KEY)
+        .bind(MODEL_PRICING_SETTINGS_KEY)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut snapshot = TokenPricingSnapshot::default();
+        for (key, value) in rows {
+            if key == PRICING_SETTINGS_KEY {
+                snapshot.global = serde_json::from_str(&value)?;
+            } else {
+                snapshot.models = serde_json::from_str(&value)?;
+            }
+        }
+        Ok(snapshot)
+    }
+
+    pub async fn set_token_pricing_snapshot(
+        &self,
+        mut snapshot: TokenPricingSnapshot,
+    ) -> Result<TokenPricingSnapshot> {
+        snapshot.global.validate("global")?;
+        validate_model_pricing(&mut snapshot.models)?;
+        let global_json = serde_json::to_string(&snapshot.global)?;
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin().await?;
+        write_price_row(&mut *tx, PRICING_SETTINGS_KEY, global_json).await?;
+        write_model_pricing(&mut *tx, &mut snapshot.models).await?;
+        tx.commit().await?;
+        Ok(snapshot)
     }
 }
 

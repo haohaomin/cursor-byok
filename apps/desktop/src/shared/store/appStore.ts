@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -77,6 +77,7 @@ let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
 let aliasRevision = 0;
+let pricingRevision = 0;
 let callsRevision = 0;
 let publishedCallsRevision = 0;
 
@@ -123,15 +124,15 @@ export const appStore = {
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
     const aliasRevisionAtStart = aliasRevision;
+    const pricingRevisionAtStart = pricingRevision;
     update({ busy: true, error: null });
     try {
-      const [models, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
+      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
         api.models(),
         api.overview(),
         api.observability(),
         api.ports(),
-        api.pricingSettings(),
-        api.modelPricingSettings(),
+        api.tokenPricing(),
         api.cursorHarness(),
         api.pluginRuntime().catch((cause) => {
           // Runtime failures belong to the plugin lifecycle. Keep them out of
@@ -155,7 +156,8 @@ export const appStore = {
         update({
           models, overview, modelChannels,
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
-          detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
+          detailed: settings.detailed, ports, cursorHarness,
+          ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),
           ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
         });
       }
@@ -381,20 +383,13 @@ export const appStore = {
       return false;
     }
   },
-  async updatePricingSettings(pricing: TokenPricingSettings) {
+  async updateTokenPricing(settings: TokenPricingSnapshot) {
     try {
       update({ error: null });
-      update({ pricing: await api.setPricingSettings(pricing) });
-      return true;
-    } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-      return false;
-    }
-  },
-  async updateModelPricingSettings(modelPricing: ModelTokenPricing[]) {
-    try {
-      update({ error: null });
-      update({ modelPricing: await api.setModelPricingSettings(modelPricing) });
+      const saved = await api.setTokenPricing(settings);
+      // A global refresh that started before this save cannot roll back either rate.
+      pricingRevision += 1;
+      update({ pricing: saved.global, modelPricing: saved.models });
       return true;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });

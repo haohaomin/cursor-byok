@@ -302,6 +302,10 @@ fn management_routes(service: ControlService) -> Router {
             get(settings::get_cheaper_explore).put(settings::set_cheaper_explore),
         )
         .route(
+            "/settings/token-pricing",
+            get(settings::get_token_pricing_snapshot).put(settings::update_token_pricing_snapshot),
+        )
+        .route(
             "/settings/pricing",
             get(settings::get_pricing_settings).put(settings::update_pricing_settings),
         )
