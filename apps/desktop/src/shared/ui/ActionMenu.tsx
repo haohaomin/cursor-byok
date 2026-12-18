@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
@@ -31,12 +31,17 @@ function focusMenuEdge(menu: HTMLElement | null, edge: MenuEdge) {
 }
 
 /** 触发器 + 动作列表的下拉菜单,用于容纳卡片上的次要操作。 */
-export function ActionMenu({ label, items, disabled }: {
+export function ActionMenu({ label, items, disabled, triggerRef }: {
   label: string;
   items: ActionMenuItem[];
   disabled?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const setTrigger = useCallback((button: HTMLButtonElement | null) => {
+    trigger.current = button;
+    if (triggerRef) triggerRef.current = button;
+  }, [triggerRef]);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const focusOnOpen = useRef<MenuEdge | null>(null);
@@ -76,7 +81,7 @@ export function ActionMenu({ label, items, disabled }: {
 
   return <>
     <Button
-      ref={trigger}
+      ref={triggerRef ? setTrigger : trigger}
       size="small"
       disabled={disabled}
       aria-haspopup="menu"
