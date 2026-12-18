@@ -1,9 +1,9 @@
-//! Issue #379: completion notifications must preserve Responses tool pairing.
+//! Issue #379: completion notifications must preserve Chat and Responses tool pairing.
 use super::*;
 use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use cursor_server::{
     config::{ProviderConfig, ProviderKind},
-    provider::OpenAiResponsesProvider,
+    provider::{OpenAiChatProvider, OpenAiResponsesProvider, Provider},
     store::Store,
 };
 use serde_json::{json, Value};
@@ -11,15 +11,57 @@ use std::time::Duration;
 
 #[tokio::test]
 async fn responses_shell_completion_preserves_tool_pairing_after_restart() {
-    verify_completion(false).await;
+    verify_completion(false, ProviderKind::OpenAiResponses).await;
 }
 
 #[tokio::test]
 async fn responses_subagent_completion_preserves_tool_pairing_after_restart() {
-    verify_completion(true).await;
+    verify_completion(true, ProviderKind::OpenAiResponses).await;
 }
 
-async fn verify_completion(subagent: bool) {
+#[tokio::test]
+async fn chat_shell_completion_preserves_tool_pairing_after_restart() {
+    verify_completion(false, ProviderKind::OpenAiChat).await;
+}
+
+#[tokio::test]
+async fn chat_subagent_completion_preserves_tool_pairing_after_restart() {
+    verify_completion(true, ProviderKind::OpenAiChat).await;
+}
+
+fn paired_chat_response(body: &Value, call_id: &str) -> axum::response::Response {
+    let messages = body["messages"].as_array().unwrap();
+    let calls: Vec<_> = messages
+        .iter()
+        .filter_map(|m| m["tool_calls"].as_array())
+        .flatten()
+        .collect();
+    let results: Vec<_> = messages.iter().filter(|m| m["role"] == "tool").collect();
+    if calls.len() != 1
+        || results.len() != 1
+        || calls[0]["id"] != call_id
+        || results[0]["tool_call_id"] != call_id
+        || results[0]["content"] != "Task started in background."
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":{
+                "message":"synthetic validator: missing or unmatched tool_call_id"
+            }})),
+        )
+            .into_response();
+    }
+    let event =
+        json!({"choices":[{"delta":{"content":"Completion received."},"finish_reason":"stop"}]});
+    (
+        [("content-type", "text/event-stream")],
+        format!("data: {event}\n\ndata: [DONE]\n\n"),
+    )
+        .into_response()
+}
+
+async fn verify_completion(subagent: bool, kind: ProviderKind) {
+    let chat = kind == ProviderKind::OpenAiChat;
     let tool = if subagent { "Task" } else { "Shell" };
     let call_id = if subagent { "task-call" } else { "shell-call" };
     let (sender, mut requests) = tokio::sync::mpsc::unbounded_channel();
@@ -29,6 +71,9 @@ async fn verify_completion(subagent: bool) {
             let sender = sender.clone();
             async move {
                 sender.send(body.clone()).unwrap();
+                if chat {
+                    return paired_chat_response(&body, call_id);
+                }
                 let input = body["input"].as_array().unwrap();
                 let calls: Vec<_> = input
                     .iter()
@@ -75,22 +120,25 @@ async fn verify_completion(subagent: bool) {
         }
     }
     let _server = Server(server);
-    let provider = Arc::new(OpenAiResponsesProvider::new(
-        reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_secs(5))
-            .build()
-            .unwrap(),
-        ProviderConfig {
-            kind: ProviderKind::OpenAiResponses,
-            request_url: url,
-            api_key: "test-only".into(),
-            custom_headers: Default::default(),
-            max_output_tokens: None,
-            request_timeout: Duration::from_secs(5),
-            allowed_body_fields: None,
-        },
-    ));
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
+    let config = ProviderConfig {
+        kind,
+        request_url: url,
+        api_key: "test-only".into(),
+        custom_headers: Default::default(),
+        max_output_tokens: None,
+        request_timeout: Duration::from_secs(5),
+        allowed_body_fields: None,
+    };
+    let provider: Arc<dyn Provider> = if chat {
+        Arc::new(OpenAiChatProvider::new(client, config))
+    } else {
+        Arc::new(OpenAiResponsesProvider::new(client, config))
+    };
     let (directory, mut store) = fixtures::temp_store().await;
     let mut state = pb::ConversationStateStructure::default();
     // A task started upstream before BYOK received the completion. These are
@@ -144,7 +192,9 @@ async fn verify_completion(subagent: bool) {
             .unwrap();
         (state, _) = drive_completion(&handle, message.clone()).await;
         let body = requests.try_recv().expect("actual HTTP request");
-        let input = body["input"].as_array().unwrap();
+        let input = body[if chat { "messages" } else { "input" }]
+            .as_array()
+            .unwrap();
         if let Some(previous) = &previous_input {
             assert!(
                 input.starts_with(previous),
@@ -155,7 +205,11 @@ async fn verify_completion(subagent: bool) {
         assert_eq!(
             input
                 .iter()
-                .filter(|v| v["type"] == "function_call_output")
+                .filter(|v| if chat {
+                    v["role"] == "tool"
+                } else {
+                    v["type"] == "function_call_output"
+                })
                 .count(),
             1,
             "a completion is a notification, not a second result for the original tool"
@@ -171,7 +225,7 @@ async fn verify_completion(subagent: bool) {
         assert!(notification.to_string().contains("system_notification"));
         assert!(input
             .iter()
-            .any(|v| v["output"] == "Task started in background."));
+            .any(|v| v[if chat { "content" } else { "output" }] == "Task started in background."));
         previous_input = Some(input.clone());
         instructions = Some(body["instructions"].clone());
         // Redelivery must not send a second HTTP request.

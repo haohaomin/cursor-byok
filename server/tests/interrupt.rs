@@ -3,6 +3,12 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "interrupt/queued.rs"]
+mod queued;
+#[path = "interrupt/received.rs"]
+mod received;
+#[path = "interrupt/task_dispatch.rs"]
+mod task_dispatch;
 
 use std::sync::Arc;
 
@@ -286,7 +292,7 @@ async fn client_heartbeat_returns_a_server_protocol_heartbeat() {
     let mut output = handle.subscribe();
 
     cursor_server::api::cursor::bidi::append(
-        &registry,
+        &handle,
         cursor_server::api::cursor::bidi::DecodedAppend {
             request_id: "heartbeat-run".into(),
             // A transport heartbeat must not wait for missing application messages.
@@ -470,7 +476,7 @@ async fn queued_user_message_after_turn_ended_starts_the_next_turn() {
     assert_transport_remains_open(&handle, &mut output, &mut append_seqno).await;
 
     cursor_server::api::cursor::bidi::append(
-        &registry,
+        &handle,
         cursor_server::api::cursor::bidi::DecodedAppend {
             request_id: "queued-after-turn".into(),
             seqno: append_seqno,
@@ -2220,6 +2226,8 @@ async fn wait_for_exec(
         if let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = server.message {
             let matches = match exec.message.as_ref() {
                 Some(pb::exec_server_message::Message::ReadArgs(_)) => tool == "Read",
+                Some(pb::exec_server_message::Message::ShellStreamArgs(_)) => tool == "Shell",
+                Some(pb::exec_server_message::Message::SubagentAwaitArgs(_)) => tool == "Await",
                 Some(pb::exec_server_message::Message::SubagentArgs(_)) => tool == "Task",
                 _ => false,
             };
