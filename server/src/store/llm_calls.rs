@@ -291,6 +291,33 @@ impl Store {
             .transpose()
     }
 
+    pub async fn llm_run_calls(&self, run_id: &str) -> Result<Vec<LlmCallSummary>> {
+        let rows = sqlx::query(
+            "SELECT * FROM llm_calls WHERE run_id = ?
+             ORDER BY provider_call_index, created_at_ms, call_id",
+        )
+        .bind(run_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(summary_from_row).collect()
+    }
+
+    pub async fn llm_call_detail_presence(&self, call_id: &str) -> Result<(bool, bool)> {
+        let request = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM llm_call_requests WHERE call_id = ?)",
+        )
+        .bind(call_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let response = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM llm_call_response_chunks WHERE call_id = ?)",
+        )
+        .bind(call_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((request, response))
+    }
+
     pub async fn llm_call_request(&self, call_id: &str) -> Result<Option<LlmCallRequest>> {
         let row = sqlx::query(
             "SELECT headers_json, body_json, byte_count FROM llm_call_requests WHERE call_id = ?",

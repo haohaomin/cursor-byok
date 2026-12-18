@@ -26,6 +26,18 @@
         }
       ]
     },
+    "0106019c0bdd3807": {
+      "source": "以下内容由 Cursor 本地历史近似还原，并非原始请求或响应；开启详细记录可获得完整准确的数据。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 24,
+          "column": 12
+        }
+      ]
+    },
     "01f3e69a5a9b2c9b": {
       "source": "访问模型服务所需的密钥。",
       "kind": "text",
@@ -69,6 +81,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 417,
           "column": 16
+        }
+      ]
+    },
+    "036d21cd9373adaa": {
+      "source": "消息列表",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 102,
+          "column": 10
         }
       ]
     },
@@ -216,7 +240,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 79,
+          "line": 145,
           "column": 54
         }
       ]
@@ -421,6 +445,18 @@
         }
       ]
     },
+    "0abc26080ac34060": {
+      "source": "来自 Cursor 本地历史",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 23,
+          "column": 14
+        }
+      ]
+    },
     "0b10f48ef988438e": {
       "source": "把多个 HTTP MCP 后端接入一个本机网关。客户端只加载两个工具，按后端名称查看目录并调用。",
       "kind": "text",
@@ -503,12 +539,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 28,
+          "line": 58,
           "column": 61
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 75,
           "column": 42
         },
         {
@@ -559,8 +595,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 43,
+          "line": 73,
           "column": 6
+        },
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 98,
+          "column": 14
         },
         {
           "file": "features/calls/CallTable.tsx",
@@ -615,12 +656,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetailsPage.tsx",
-          "line": 32,
+          "line": 47,
           "column": 28
         },
         {
           "file": "features/calls/CallDetailsPage.tsx",
-          "line": 36,
+          "line": 51,
           "column": 41
         }
       ]
@@ -738,6 +779,18 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 43,
           "column": 19
+        }
+      ]
+    },
+    "11cbd58d15c193bb": {
+      "source": "助手气泡",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 17,
+          "column": 14
         }
       ]
     },
@@ -945,7 +998,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 55,
+          "line": 85,
           "column": 6
         }
       ]
@@ -1259,7 +1312,7 @@
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 51,
+          "line": 81,
           "column": 6
         },
         {
@@ -1943,7 +1996,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 75,
           "column": 6
         },
         {
@@ -2024,7 +2077,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 24,
+          "line": 54,
           "column": 6
         }
       ]
@@ -2150,6 +2203,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 393,
           "column": 56
+        }
+      ]
+    },
+    "30540c144e0a0003": {
+      "source": "仅从用户气泡还原，完整上下文可能不可用。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 101,
+          "column": 37
         }
       ]
     },
@@ -2396,7 +2461,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 62,
+          "line": 139,
           "column": 32
         }
       ]
@@ -2425,8 +2490,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
-          "column": 39
+          "line": 114,
+          "column": 35
         }
       ]
     },
@@ -2753,13 +2818,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 64,
-          "column": 39
+          "line": 89,
+          "column": 35
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
-          "column": 68
+          "line": 114,
+          "column": 64
         }
       ]
     },
@@ -3253,6 +3318,18 @@
         }
       ]
     },
+    "4f6142eb499ebb41": {
+      "source": "该次调用的历史气泡较多，仅还原了前一部分内容。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 123,
+          "column": 37
+        }
+      ]
+    },
     "504614420c353e6c": {
       "source": "插件已恢复到未初始化状态",
       "kind": "text",
@@ -3372,6 +3449,18 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 44,
           "column": 90
+        }
+      ]
+    },
+    "541ffc90c636e384": {
+      "source": "Cursor 本地历史还原的响应",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 126,
+          "column": 18
         }
       ]
     },
@@ -3891,7 +3980,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 59,
+          "line": 136,
           "column": 29
         }
       ]
@@ -3956,7 +4045,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 29,
+          "line": 59,
           "column": 6
         },
         {
@@ -4038,7 +4127,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 715,
+          "line": 759,
           "column": 43
         }
       ]
@@ -4129,7 +4218,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 44,
+          "line": 74,
           "column": 6
         },
         {
@@ -4682,7 +4771,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 710,
+          "line": 754,
           "column": 43
         }
       ]
@@ -4905,7 +4994,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 619,
+          "line": 663,
           "column": 21
         }
       ]
@@ -5113,12 +5202,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 15,
+          "line": 45,
           "column": 56
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 16,
+          "line": 46,
           "column": 50
         },
         {
@@ -5303,7 +5392,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 15,
+          "line": 45,
           "column": 6
         },
         {
@@ -5781,6 +5870,23 @@
         }
       ]
     },
+    "9b86001e14c7e664": {
+      "source": "正在查询 Cursor 本地历史…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 110,
+          "column": 38
+        },
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 132,
+          "column": 38
+        }
+      ]
+    },
     "9b9bc9cd7c76406f": {
       "source": "打开授权网页",
       "kind": "text",
@@ -5812,7 +5918,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 27,
+          "line": 57,
           "column": 6
         },
         {
@@ -6090,6 +6196,23 @@
         }
       ]
     },
+    "a15eb2db7d651a4d": {
+      "source": "还原来源",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 97,
+          "column": 14
+        },
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 120,
+          "column": 14
+        }
+      ]
+    },
     "a1a42cd9b16e2162": {
       "source": "应用设置",
       "kind": "text",
@@ -6236,8 +6359,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 67,
-          "column": 44
+          "line": 111,
+          "column": 38
         }
       ]
     },
@@ -6468,7 +6591,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 26,
+          "line": 56,
           "column": 6
         },
         {
@@ -6492,6 +6615,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 353,
           "column": 82
+        }
+      ]
+    },
+    "aa20a48253a85c3f": {
+      "source": "Cursor 本地历史还原的请求",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 104,
+          "column": 18
         }
       ]
     },
@@ -6555,7 +6690,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 687,
+          "line": 731,
           "column": 43
         }
       ]
@@ -6579,7 +6714,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetailsPage.tsx",
-          "line": 32,
+          "line": 47,
           "column": 69
         }
       ]
@@ -6775,7 +6910,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 21,
+          "line": 51,
           "column": 6
         }
       ]
@@ -6825,12 +6960,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 28,
+          "line": 58,
           "column": 52
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 75,
           "column": 33
         },
         {
@@ -6988,7 +7123,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 16,
+          "line": 46,
           "column": 6
         },
         {
@@ -7092,12 +7227,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 77,
+          "line": 143,
           "column": 62
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 82,
+          "line": 148,
           "column": 20
         }
       ]
@@ -7236,6 +7371,18 @@
         }
       ]
     },
+    "c0acfae24cd3ed0e": {
+      "source": "用户气泡",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 15,
+          "column": 14
+        }
+      ]
+    },
     "c0b3fbff51ccc40b": {
       "source": "完成",
       "kind": "text",
@@ -7286,13 +7433,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 66,
-          "column": 14
+          "line": 91,
+          "column": 10
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 66,
-          "column": 51
+          "line": 91,
+          "column": 47
         }
       ]
     },
@@ -7441,7 +7588,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetailsPage.tsx",
-          "line": 29,
+          "line": 44,
           "column": 26
         }
       ]
@@ -7501,7 +7648,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 689,
+          "line": 733,
           "column": 86
         }
       ]
@@ -7525,6 +7672,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 337,
           "column": 37
+        }
+      ]
+    },
+    "cb51662798bd14ce": {
+      "source": "还原的响应内容",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 124,
+          "column": 10
         }
       ]
     },
@@ -7655,13 +7814,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
-          "column": 14
+          "line": 90,
+          "column": 10
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
-          "column": 51
+          "line": 90,
+          "column": 47
         }
       ]
     },
@@ -8288,13 +8447,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 69,
-          "column": 33
+          "line": 115,
+          "column": 28
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 72,
-          "column": 32
+          "line": 140,
+          "column": 33
         }
       ]
     },
@@ -8396,8 +8555,13 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 19,
+          "line": 49,
           "column": 6
+        },
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 119,
+          "column": 8
         }
       ]
     },
@@ -8718,7 +8882,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 33,
+          "line": 63,
           "column": 6
         },
         {
@@ -8839,6 +9003,18 @@
         }
       ]
     },
+    "ea5e7296329053b6": {
+      "source": "会话状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 13,
+          "column": 14
+        }
+      ]
+    },
     "eaba9e91bd763f1d": {
       "source": "将停止所有插件请求和登录，删除全部插件、账号、模型缓存和运行环境。再次使用时需要重新初始化并登录账号。",
       "kind": "text",
@@ -8858,7 +9034,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 22,
+          "line": 52,
           "column": 6
         }
       ]
@@ -9198,7 +9374,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 23,
+          "line": 53,
           "column": 6
         }
       ]
@@ -9443,8 +9619,8 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 73,
-          "column": 44
+          "line": 133,
+          "column": 38
         }
       ]
     },

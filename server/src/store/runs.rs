@@ -36,6 +36,15 @@ pub struct ClaimedRun {
 }
 
 impl Store {
+    pub async fn run_cursor_request_id(&self, run_id: &str) -> Result<Option<String>> {
+        let value: Option<Option<String>> =
+            sqlx::query_scalar("SELECT cursor_request_id FROM runs WHERE run_id = ?")
+                .bind(run_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(value.flatten())
+    }
+
     pub async fn claim_run(&self, prepared: &PreparedRun) -> Result<ClaimedRun> {
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
