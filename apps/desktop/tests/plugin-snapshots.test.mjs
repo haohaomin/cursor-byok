@@ -170,6 +170,64 @@ test("runtime readiness uses the same snapshot ordering", async () => {
   assert.equal(appStore.getSnapshot().plugins[0].name, "newer");
 });
 
+test("a slow startup refresh cannot erase the first runtime initialization status", async () => {
+  let finishModels;
+  api.models = () => new Promise((resolve) => { finishModels = resolve; });
+  api.pluginRuntime = async () => ({ state: "uninitialized" });
+  api.initializePluginRuntime = async () => ({ state: "initializing", phase: "checking" });
+
+  const startup = appStore.refresh();
+  await appStore.refreshPluginRuntime();
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+  await appStore.initializePluginRuntime();
+  assert.equal(appStore.getSnapshot().pluginRuntime.phase, "checking");
+
+  finishModels([{ model_hash: "fresh-global-model" }]);
+  await startup;
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "initializing");
+  assert.equal(appStore.getSnapshot().pluginRuntime.phase, "checking");
+  assert.equal(appStore.getSnapshot().models[0]?.model_hash, "fresh-global-model");
+});
+
+test("runtime polling publishes useful progress without rolling back a later ready state", async () => {
+  const requests = [];
+  api.pluginRuntime = () => new Promise((resolve) => requests.push(resolve));
+  const first = appStore.refreshPluginRuntime();
+  const delayed = appStore.refreshPluginRuntime();
+  requests[0]({ state: "initializing", phase: "checking" });
+  await first;
+  assert.equal(appStore.getSnapshot().pluginRuntime.phase, "checking");
+
+  const latest = appStore.refreshPluginRuntime();
+  requests[2](ready);
+  await latest;
+  requests[1]({ state: "initializing", phase: "downloading" });
+  await delayed;
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "ready");
+
+  const current = appStore.refreshPluginRuntime();
+  requests[3]({ state: "uninitialized" });
+  await current;
+  assert.equal(appStore.getSnapshot().pluginRuntime.state, "uninitialized");
+});
+
+test("an authoritative runtime action excludes pending reads without hiding a current error", async () => {
+  let finish;
+  api.pluginRuntime = () => new Promise((resolve) => { finish = resolve; });
+  api.initializePluginRuntime = async () => ({ state: "initializing", phase: "checking" });
+  const stale = appStore.refreshPluginRuntime();
+  await appStore.initializePluginRuntime();
+  finish({ state: "uninitialized" });
+  await stale;
+  assert.equal(appStore.getSnapshot().pluginRuntime.phase, "checking");
+
+  api.cancelPluginRuntimeInitialization = async () => {
+    throw new Error("current cancellation error");
+  };
+  await appStore.cancelPluginRuntimeInitialization();
+  assert.equal(appStore.getSnapshot().error, "current cancellation error");
+});
+
 test("reset invalidates the status returned by a pending runtime refresh", async () => {
   await appStore.resetPlugins();
   const requests = deferSnapshots();
