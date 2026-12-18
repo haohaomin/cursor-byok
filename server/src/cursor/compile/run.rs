@@ -43,12 +43,42 @@ pub struct CursorRunContext {
     pub mode: i32,
     pub turn_users: Vec<pb::UserMessage>,
     pub exec: ExecContext,
+    workspace_env: Option<Box<pb::RequestContextEnv>>,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
     pub checkpoint_prompt: PromptSpec,
     pub compaction_prompt_override: Option<String>,
     pub compacting: bool,
     pub background_completion: bool,
     pub(crate) context_projection: super::ContextProjection,
+}
+
+impl CursorRunContext {
+    pub(crate) fn refresh_workspace(
+        &mut self,
+        context: Option<&pb::RequestContext>,
+        mode: i32,
+        supports_images: bool,
+    ) {
+        // Only an explicit snapshot replaces (or clears) the client environment.
+        // Mode restrictions must still apply when a follow-up omits the snapshot.
+        if let Some(context) = context {
+            let env = context.env.as_ref();
+            self.workspace_env = env.cloned().map(Box::new);
+            self.exec.workspace_paths = env.map(|e| e.workspace_paths.clone()).unwrap_or_default();
+            self.exec.terminals_folder =
+                env.map(|e| e.terminals_folder.clone()).unwrap_or_default();
+            self.exec
+                .admin_command_denylist
+                .clone_from(&context.admin_command_denylist);
+        }
+        let env = self.workspace_env.as_deref();
+        self.exec.edits = EditPolicy::new(mode, env);
+        self.exec.image_directory = if supports_images {
+            crate::cursor::tools::image_generation::workspace(env, mode)
+        } else {
+            None
+        };
+    }
 }
 
 pub(crate) struct PrepareDependencies<'a> {
@@ -619,18 +649,37 @@ pub(crate) async fn prepare(
             pending_tool_round: pending_tool_round.filter(|round| !round.calls.is_empty()),
         }
     };
-    if supports_image_generation {
-        exec.image_directory = super::super::tools::image_generation::workspace(
-            request_context.env.as_ref(),
-            mode_number,
-        );
-    }
     exec.auto_review = super::super::tools::auto_review::AutoReviewContext::from_request(
         &request_context,
         &model.model_id,
         mode_number,
     );
-    exec.edits = EditPolicy::new(mode_number, request_context.env.as_ref());
+    let mut context = CursorRunContext {
+        request_id: request_id.into(),
+        presentation_base: if input_id.is_some() {
+            input_base
+        } else {
+            base_checkpoint_id
+        },
+        mode: mode_number,
+        turn_users,
+        exec,
+        workspace_env: None,
+        dynamic_tools: dynamic
+            .into_iter()
+            .map(|(name, (wire, _))| (name, wire))
+            .collect(),
+        checkpoint_prompt,
+        compaction_prompt_override,
+        compacting,
+        background_completion,
+        context_projection,
+    };
+    context.refresh_workspace(
+        Some(&request_context),
+        mode_number,
+        supports_image_generation,
+    );
     Ok((
         PreparedRun {
             run_id,
@@ -645,26 +694,7 @@ pub(crate) async fn prepare(
             action,
             base_checkpoint_id,
         },
-        CursorRunContext {
-            request_id: request_id.into(),
-            presentation_base: if input_id.is_some() {
-                input_base
-            } else {
-                base_checkpoint_id
-            },
-            mode: mode_number,
-            turn_users,
-            exec,
-            dynamic_tools: dynamic
-                .into_iter()
-                .map(|(name, (wire, _))| (name, wire))
-                .collect(),
-            checkpoint_prompt,
-            compaction_prompt_override,
-            compacting,
-            background_completion,
-            context_projection,
-        },
+        context,
     ))
 }
 
@@ -1046,17 +1076,9 @@ fn exec_context(
             .collect(),
         subagent_models,
         allow_subagents: request.subagent_type_name.is_none(),
-        terminals_folder: request_context
-            .env
-            .as_ref()
-            .map(|env| env.terminals_folder.clone())
-            .unwrap_or_default(),
-        workspace_paths: request_context
-            .env
-            .as_ref()
-            .map(|env| env.workspace_paths.clone())
-            .unwrap_or_default(),
-        admin_command_denylist: request_context.admin_command_denylist.clone(),
+        terminals_folder: String::new(),
+        workspace_paths: Vec::new(),
+        admin_command_denylist: Vec::new(),
         mcp_routes: context::meta_mcp_routes(request_context),
     }
 }

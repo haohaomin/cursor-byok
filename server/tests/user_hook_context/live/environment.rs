@@ -1,6 +1,7 @@
 //! Live environment snapshots must reach subsequent native tool executions.
 use super::*;
 use hydration::send;
+use pb::AgentMode::{Agent, Plan};
 use serde_json::json;
 
 fn environment(root: &str) -> pb::RequestContext {
@@ -35,7 +36,7 @@ async fn live_shell_results_use_updated_or_cleared_terminal_directories() {
                 dynamic,
                 "Shell",
                 json!({"command":"echo environment"}),
-                false,
+                [Agent, Agent],
             )
             .await;
             assert_eq!(execs, 1);
@@ -77,7 +78,7 @@ async fn live_semble_accepts_new_workspace_and_rejects_removed_workspace() {
                 dynamic,
                 "SembleSearch",
                 json!({"repo":repo,"query":"auth"}),
-                false,
+                [Agent, Agent],
             )
             .await;
             assert_eq!(
@@ -114,13 +115,32 @@ async fn live_plan_edits_resolve_relative_paths_against_current_client_directory
                 dynamic,
                 "Write",
                 json!({"path":"draft.canvas.tsx","contents":"export default 1;"}),
-                true,
+                [Plan, Plan],
             )
             .await;
             assert_eq!(
                 execs, expected,
                 "old={old}, inject={inject}, dynamic={dynamic}"
             );
+        }
+    }
+}
+
+#[tokio::test]
+async fn switching_to_plan_without_a_snapshot_keeps_the_client_cwd() {
+    for inject in [false, true] {
+        for (path, expected) in [("draft.canvas.tsx", 1), ("source.tsx", 0)] {
+            let (execs, _) = exercise(
+                "/home/.cursor/projects/project/canvases",
+                None,
+                inject,
+                false,
+                "Write",
+                json!({"path":path,"contents":"export default 1;"}),
+                [Agent, Plan],
+            )
+            .await;
+            assert_eq!(execs, expected, "inject={inject}, path={path}");
         }
     }
 }
@@ -132,7 +152,7 @@ async fn exercise(
     dynamic: bool,
     tool: &str,
     arguments: serde_json::Value,
-    plan: bool,
+    modes: [pb::AgentMode; 2],
 ) -> (usize, Vec<ModelRequest>) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
@@ -172,23 +192,20 @@ async fn exercise(
     let mut req = initial("");
     let mut start = action("initial", Some(environment(old)), false, false);
     let mut followup = action("environment", context, inject, dynamic);
-    if plan {
-        for action in [&mut start, &mut followup] {
-            match action.action.as_mut().unwrap() {
-                pb::conversation_action::Action::UserMessageAction(value) => {
-                    value.user_message.as_mut().unwrap().mode = pb::AgentMode::Plan as i32;
-                }
-                pb::conversation_action::Action::InjectContextAction(value) => {
-                    let Some(pb::inject_context_action::Payload::UserContext(value)) =
-                        value.payload.as_mut()
-                    else {
-                        unreachable!()
-                    };
-                    value.user_message.as_mut().unwrap().mode = pb::AgentMode::Plan as i32;
-                }
-                _ => unreachable!(),
+    for (action, mode) in [&mut start, &mut followup].into_iter().zip(modes) {
+        let user = match action.action.as_mut().unwrap() {
+            pb::conversation_action::Action::UserMessageAction(value) => &mut value.user_message,
+            pb::conversation_action::Action::InjectContextAction(value) => {
+                let Some(pb::inject_context_action::Payload::UserContext(value)) =
+                    value.payload.as_mut()
+                else {
+                    unreachable!()
+                };
+                &mut value.user_message
             }
-        }
+            _ => unreachable!(),
+        };
+        user.as_mut().unwrap().mode = mode as i32;
     }
     req.action = Some(start);
     let mut followup = Some(followup);

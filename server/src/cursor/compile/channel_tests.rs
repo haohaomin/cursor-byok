@@ -676,3 +676,34 @@ async fn mixed_review_tasks_keep_their_distinct_model_ids_and_parameters() {
         assert_eq!(args.model_parameters, model.parameters);
     }
 }
+
+#[tokio::test]
+async fn live_image_workspace_follows_snapshots_and_mode() {
+    use pb::AgentMode::{Agent, Ask, Debug, Plan};
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let mut ctx = prepare_request(&store, &user("parent")).await.unwrap();
+    let snapshot = |root: &str| pb::RequestContext {
+        env: Some(pb::RequestContextEnv {
+            workspace_paths: vec![root.into()],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let agent = Agent as i32;
+    for root in ["/first", "/second"] {
+        ctx.refresh_workspace(Some(&snapshot(root)), agent, true);
+        assert_eq!(ctx.exec.image_directory.as_deref(), Some(root));
+        ctx.refresh_workspace(None, agent, true);
+        assert_eq!(ctx.exec.image_directory.as_deref(), Some(root));
+    }
+    for mode in [Ask, Plan, Debug] {
+        let mut restricted = ctx.clone();
+        restricted.refresh_workspace(None, mode as i32, true);
+        assert!(restricted.exec.image_directory.is_none());
+    }
+    ctx.refresh_workspace(None, agent, false);
+    assert!(ctx.exec.image_directory.is_none());
+    ctx.refresh_workspace(Some(&pb::RequestContext::default()), agent, true);
+    ctx.refresh_workspace(None, agent, true);
+    assert!(ctx.exec.image_directory.is_none());
+}

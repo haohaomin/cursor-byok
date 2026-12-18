@@ -240,31 +240,9 @@ impl ConversationOutput {
     }
 
     fn refresh_execution_context(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
-        if mode != self.queued_mode || context.is_some() {
-            self.context.exec.edits = crate::cursor::tools::runtime::EditPolicy::new(
-                mode,
-                context.and_then(|c| c.env.as_ref()),
-            );
-        }
+        self.context
+            .refresh_workspace(context, mode, self.tools.supports_image_generation());
         self.queued_mode = mode;
-        if self.tools.supports_image_generation() {
-            self.context.exec.image_directory = crate::cursor::tools::image_generation::workspace(
-                context.and_then(|context| context.env.as_ref()),
-                mode,
-            );
-        }
-        if let Some(context) = context {
-            // A supplied context replaces the environment for subsequent tools.
-            // Omission keeps it; an explicit empty snapshot clears it.
-            let env = context.env.as_ref();
-            self.context.exec.workspace_paths = env
-                .map(|env| env.workspace_paths.clone())
-                .unwrap_or_default();
-            self.context.exec.terminals_folder = env
-                .map(|env| env.terminals_folder.clone())
-                .unwrap_or_default();
-            self.context.exec.admin_command_denylist = context.admin_command_denylist.clone();
-        }
         // Missing current configuration never inherits a previous auto-approval.
         self.context.exec.auto_review = context.and_then(|context| {
             crate::cursor::tools::auto_review::AutoReviewContext::from_request(
