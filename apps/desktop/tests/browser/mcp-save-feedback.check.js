@@ -10,7 +10,7 @@ async page => {
   const save = dialog.getByRole("button", { name: "保存", exact: true });
   const test = dialog.getByRole("button", { name: "测试连接", exact: true });
   const alert = dialog.getByRole("alert");
-  const edits = () => page.getByText(originalName, { exact: true }).locator("xpath=..").getByRole("button", { name: "编辑", exact: true });
+  const edits = () => page.getByText(originalName, { exact: true }).locator("xpath=..").getByRole("button", { name: `编辑 MCP 后端: ${originalName}`, exact: true });
   const state = () => page.evaluate(() => ({
     history: window.mcpSaveFeedback.history, primary: window.mcpSaveFeedback.settings.backends[0].name,
   }));

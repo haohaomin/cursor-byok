@@ -17,7 +17,7 @@ async page => {
     const input = window.mcpFixture.tests[0];
     return input.name === 'alpha' && input.url === 'http://127.0.0.1:8000/mcp' && input.token === 'fixture-secret' && input.enabled === true;
   }), 'connection test did not use the complete editor draft');
-  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByRole('button', { name: '编辑 MCP 后端: alpha', exact: true }).click();
   const edit = page.getByRole('dialog', { name: '编辑 MCP 后端', exact: true });
   check(await edit.getByRole('textbox', { name: '后端 Bearer 令牌 显示敏感内容', exact: true }).inputValue() === '', 'saved secret exposed in editor');
   await edit.getByRole('textbox', {name:'后端名称',exact:true}).fill('renamed');
@@ -27,7 +27,7 @@ async page => {
   check(await edit.getByRole('textbox',{name:'后端名称',exact:true}).inputValue() === 'renamed', 'failed save lost draft');
   await edit.getByRole('button',{name:'保存',exact:true}).click(); await edit.waitFor({state:'hidden'});
   check(await page.evaluate(() => !Object.hasOwn(window.mcpFixture.writes.at(-1).backends[0], 'token') && window.mcpFixture.settings.backends[0].has_token), 'edit replaced saved token');
-  await page.getByRole('button',{name:'编辑',exact:true}).click();
+  await page.getByRole('button',{name:'编辑 MCP 后端: renamed',exact:true}).click();
   await edit.getByRole('textbox',{name:'后端名称',exact:true}).fill('stale-draft');
   await page.evaluate(() => { window.mcpFixture.settings.revision = 'external-change'; window.mcpFixture.settings.backends[0].name = 'external'; });
   await edit.getByRole('button',{name:'保存',exact:true}).click();
@@ -37,7 +37,7 @@ async page => {
   await edit.getByRole('button',{name:'取消',exact:true}).click();
   await page.getByRole('button',{name:'刷新',exact:true}).click();
   await page.getByText('external',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'编辑',exact:true}).click();
+  await page.getByRole('button',{name:'编辑 MCP 后端: external',exact:true}).click();
   await edit.getByText('清除已存后端令牌',{exact:true}).click();
   await edit.getByRole('button',{name:'保存',exact:true}).click(); await edit.waitFor({state:'hidden'});
   check(await page.evaluate(() => window.mcpFixture.writes.at(-1).backends[0].token === ''), 'explicit clear was omitted');
