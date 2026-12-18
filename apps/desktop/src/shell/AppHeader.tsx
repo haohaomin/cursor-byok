@@ -14,15 +14,18 @@ type AppHeaderProps = {
 export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
   const showMacTrafficLights = !nativeDesktop && platform === "macos";
   const showNativeUi = nativeDesktop && platform !== "macos";
-  const [version, setVersion] = useState("…");
+  const [version, setVersion] = useState<string | null>("…");
 
   useEffect(() => {
+    if (!showNativeUi) return;
     let disposed = false;
-    void currentAppVersion().then((next) => {
-      if (!disposed) setVersion(next);
-    });
+    setVersion("…");
+    void currentAppVersion().then(
+      (next) => { if (!disposed) setVersion(next); },
+      () => { if (!disposed) setVersion(null); },
+    );
     return () => { disposed = true; };
-  }, []);
+  }, [showNativeUi]);
 
   return <header className={styles.root}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
@@ -31,7 +34,7 @@ export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
       {showNativeUi && <>
         <div className={styles.identity} aria-label="Cursor BYOK">
           <img src={appIcon} alt="" />
-          <span>{t("Cursor 助手 v{version}", { version })}</span>
+          <span>{version === null ? "Cursor BYOK" : t("Cursor 助手 v{version}", { version })}</span>
         </div>
         <WindowControls />
       </>}

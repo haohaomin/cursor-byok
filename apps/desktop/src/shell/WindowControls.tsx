@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../shared/ui/Icon";
 import {
   windowCloseIcon,
@@ -11,6 +11,7 @@ import styles from "./WindowControls.module.scss";
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const readMaximized = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     const appWindow = getCurrentWindow();
@@ -29,6 +30,8 @@ export function WindowControls() {
       }
     };
 
+    readMaximized.current = updateMaximized;
+
     const trackMaximized = async () => {
       try {
         const stop = await appWindow.onResized(() => void updateMaximized());
@@ -46,11 +49,17 @@ export function WindowControls() {
 
     return () => {
       disposed = true;
+      readMaximized.current = null;
       unlisten?.();
     };
   }, []);
 
   const appWindow = getCurrentWindow();
+  const toggleMaximized = async () => {
+    const read = readMaximized.current;
+    await appWindow.toggleMaximize();
+    await read?.();
+  };
   const maximizeLabel = maximized ? t("还原窗口") : t("最大化窗口");
 
   return <div className={styles.root}>
@@ -68,7 +77,7 @@ export function WindowControls() {
       className={styles.button}
       aria-label={maximizeLabel}
       title={maximizeLabel}
-      onClick={() => void appWindow.toggleMaximize()}
+      onClick={() => void toggleMaximized()}
     >
       <Icon icon={maximized ? windowRestoreIcon : windowMaximizeIcon} size="1.1em" />
     </button>
