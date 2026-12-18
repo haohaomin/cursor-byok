@@ -283,6 +283,11 @@ export interface ModelTokenPricing extends TokenPricingSettings {
   model_hash: string;
 }
 
+export interface TokenPricingSnapshot {
+  global: TokenPricingSettings;
+  models: ModelTokenPricing[];
+}
+
 export type PluginRuntimeState = "uninitialized" | "initializing" | "ready" | "failed" | "unsupported";
 export type PluginRuntimePhase = "checking" | "downloading" | "verifying" | "installing" | "validating";
 
@@ -764,8 +769,6 @@ export const api = {
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
   cheaperExplore: () => request<boolean>("/settings/cheaper-explore"),
   setCheaperExplore: (enabled: boolean) => request<boolean>("/settings/cheaper-explore", { method: "PUT", body: JSON.stringify(enabled) }),
-  pricingSettings: () => request<TokenPricingSettings>("/settings/pricing"),
-  setPricingSettings: (settings: TokenPricingSettings) => request<TokenPricingSettings>("/settings/pricing", { method: "PUT", body: JSON.stringify(settings) }),
-  modelPricingSettings: () => request<ModelTokenPricing[]>("/settings/model-pricing"),
-  setModelPricingSettings: (settings: ModelTokenPricing[]) => request<ModelTokenPricing[]>("/settings/model-pricing", { method: "PUT", body: JSON.stringify(settings) }),
+  tokenPricing: () => request<TokenPricingSnapshot>("/settings/token-pricing"),
+  setTokenPricing: (settings: TokenPricingSnapshot) => request<TokenPricingSnapshot>("/settings/token-pricing", { method: "PUT", body: JSON.stringify(settings) }),
 };

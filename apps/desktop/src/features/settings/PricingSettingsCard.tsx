@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Model, ModelTokenPricing } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
@@ -42,6 +42,7 @@ export function PricingSettingsCard() {
   );
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
   const modelRows = modelPricingRows(modelPricing, models);
 
   useEffect(() => {
@@ -64,17 +65,19 @@ export function PricingSettingsCard() {
   };
 
   const save = async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
     try {
-      setSaving(true);
-      const next = toSettings(draft);
-      const overrides = modelOverrides(modelDrafts);
-      if (!await appStore.updatePricingSettings(next)) return;
-      if (!await appStore.updateModelPricingSettings(overrides)) return;
+      const global = toSettings(draft);
+      const models = modelOverrides(modelDrafts);
+      if (!await appStore.updateTokenPricing({ global, models })) return;
       setEditing(false);
       message(t("定价设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      savePending.current = false;
       setSaving(false);
     }
   };
@@ -113,6 +116,7 @@ export function PricingSettingsCard() {
               <FormField label={t("输入价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.input_per_million}
@@ -122,6 +126,7 @@ export function PricingSettingsCard() {
               <FormField label={t("输出价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.output_per_million}
@@ -131,6 +136,7 @@ export function PricingSettingsCard() {
               <FormField label={t("缓存读取价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.cache_read_per_million}
@@ -140,6 +146,7 @@ export function PricingSettingsCard() {
               <FormField label={t("缓存写入价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.cache_write_per_million}
@@ -178,6 +185,7 @@ export function PricingSettingsCard() {
                         <span>{label}</span>
                         <TextInput
                           type="number"
+                          disabled={saving}
                           min={0}
                           step="any"
                           value={rowDraft[field]}

@@ -18,6 +18,7 @@ import type {
   StatisticsStorage,
   TabSettings,
   TokenPricingSettings,
+  TokenPricingSnapshot,
 } from "../shared/api";
 
 const API_ROOT = "/__byok-api__/api";
@@ -192,6 +193,15 @@ export function installDemoApi() {
     if (path === "/settings/cheaper-explore") {
       if (method === "PUT") cheaperExplore = body === true;
       return json(cheaperExplore);
+    }
+    if (path === "/settings/token-pricing" && method === "GET") return json({ global: pricing, models: modelPricing });
+    if (path === "/settings/token-pricing" && method === "PUT") {
+      const next = body as TokenPricingSnapshot;
+      const models = next.models.map(entry => ({ ...entry, model_hash: entry.model_hash.trim() }))
+        .sort((left, right) => left.model_hash.localeCompare(right.model_hash));
+      pricing = next.global;
+      modelPricing = models;
+      return json({ global: pricing, models: modelPricing });
     }
     if (path === "/settings/pricing" && method === "GET") return json(pricing);
     if (path === "/settings/pricing") {

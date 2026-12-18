@@ -110,3 +110,9 @@ playwright-cli --session pricing close
 ```
 
 覆盖全局编辑影响继承模型、已有和新建的同价覆盖保留、显式价格不跟随之后的全局变化，以及逐行「使用全局单价」取消或保存。使用真实 React 和合成管理数据，不连接用户服务。
+
+## 定价原子保存
+
+在上面的本地 Vite 服务器打开 `tests/browser/pricing-atomic.html#/settings`，运行 `pricing-atomic.check.js`。
+
+用合成响应覆盖定价快照读取、单次 PUT 写入、失败不改任一价格、保留草稿后用相同内容重试，以及成功后两组价格同时回填。旧协议在第二个 PUT 失败时会被同一夹具判为半保存；夹具不连接真实管理服务。
