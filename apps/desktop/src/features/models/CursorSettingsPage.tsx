@@ -1,13 +1,13 @@
 import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
 import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
+import { api, ApiRequestError, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
 import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
-import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
+import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
@@ -24,6 +24,24 @@ import { addIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
+
+const EDITOR_CANCEL_SETTLE_MS = 12_000;
+type EditorTestCancellation = {
+  status: ModelTestCancellationStatus;
+  controller: AbortController;
+  timer?: number;
+  stoppedWaiting: boolean;
+};
+type ActiveModelTest = {
+  testId: string;
+  controller: AbortController;
+  cancelling: boolean;
+  batch: boolean;
+  editorCancellation?: EditorTestCancellation;
+};
+type TestModelIdentity = Pick<Model, "model_hash" | "display_name">;
+type BatchTestOutcome = "success" | "failure" | "cancelled";
+type SingleTestOutcome = BatchTestOutcome | "cancel_requested" | "not_started";
 
 function isModelEditorFocusVisible(button: HTMLButtonElement | null | undefined): button is HTMLButtonElement {
   if (!button?.isConnected || button.disabled) return false;
@@ -69,7 +87,7 @@ export function CursorSettingsPage() {
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
-  const activeModelTests = useRef(new Map<string, { testId: string; controller: AbortController; cancelling: boolean }>());
+  const activeModelTests = useRef(new Map<string, ActiveModelTest>());
   const addModelButton = useRef<HTMLButtonElement>(null);
   const modelEditorFocus = useRef<{ opener: HTMLButtonElement | null; originalHash?: string; savedHash?: string } | null>(null);
   const backupInput = useRef<HTMLInputElement>(null);
@@ -235,9 +253,47 @@ export function CursorSettingsPage() {
       message(errorText(cause));
     }
   };
-  const cancelModelTest = async (modelHash: string) => {
+  const requestEditorTestCancellation = async (modelHash: string, active: ActiveModelTest) => {
+    if (active.editorCancellation && active.editorCancellation.status !== "cancel_unconfirmed") return;
+    const attempt: EditorTestCancellation = {
+      status: "cancel_pending", controller: new AbortController(), stoppedWaiting: false,
+    };
+    active.editorCancellation = attempt;
+    const current = () => activeModelTests.current.get(modelHash) === active && active.editorCancellation === attempt;
+    const publish = (status: ModelTestCancellationStatus) => {
+      attempt.status = status;
+      setModelTestResults((results) => new Map(results).set(modelHash, { status }));
+    };
+    publish("cancel_pending");
+    attempt.timer = window.setTimeout(() => {
+      if (!current()) return;
+      if (attempt.status === "cancel_pending") {
+        // A lost acknowledgement does not mean the actual test was cancelled.
+        publish("cancel_unconfirmed");
+        attempt.controller.abort();
+      } else if (attempt.status === "cancel_requested") {
+        // The service accepted the request; we still did not observe a terminal result.
+        attempt.stoppedWaiting = true;
+        active.controller.abort();
+      }
+    }, EDITOR_CANCEL_SETTLE_MS);
+    try {
+      await api.cancelModelTest(modelHash, active.testId, attempt.controller.signal);
+      if (current() && attempt.status === "cancel_pending") publish("cancel_requested");
+    } catch (cause) {
+      if (!current() || attempt.status !== "cancel_pending") return;
+      window.clearTimeout(attempt.timer);
+      publish("cancel_unconfirmed");
+      message(t("取消测试失败：{error}", { error: errorText(cause) }), { duration: 5000 });
+    }
+  };
+  const cancelModelTest = async (modelHash: string, fromEditor = false) => {
     const active = activeModelTests.current.get(modelHash);
     if (!active || active.cancelling) return;
+    if (!active.batch && (fromEditor || active.editorCancellation)) {
+      await requestEditorTestCancellation(modelHash, active);
+      return;
+    }
     active.cancelling = true;
     active.controller.abort();
     try {
@@ -249,13 +305,22 @@ export function CursorSettingsPage() {
   const cancelAllModelTests = async () => {
     await Promise.all([...activeModelTests.current.keys()].map((modelHash) => cancelModelTest(modelHash)));
   };
-  const testModel = async (model: { model_hash: string; display_name: string }, notify = true): Promise<"success" | "failure" | "cancelled"> => {
-    if (activeModelTests.current.has(model.model_hash)) {
+  function testModel(model: TestModelIdentity, notify: false): Promise<BatchTestOutcome>;
+  function testModel(model: TestModelIdentity, notify?: true): Promise<SingleTestOutcome>;
+  async function testModel(model: TestModelIdentity, notify = true): Promise<SingleTestOutcome> {
+    const running = activeModelTests.current.get(model.model_hash);
+    if (running) {
       await cancelModelTest(model.model_hash);
-      return "cancelled";
+      return notify ? "not_started" : "cancelled";
     }
-    const active = { testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false };
+    const active: ActiveModelTest = { testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false, batch: !notify };
     activeModelTests.current.set(model.model_hash, active);
+    setModelTestResults((current) => {
+      if (!isModelTestCancellationState(current.get(model.model_hash))) return current;
+      const next = new Map(current);
+      next.delete(model.model_hash);
+      return next;
+    });
     setTestingModelHashes((current) => new Set(current).add(model.model_hash));
     try {
       const result = await api.testModel(model.model_hash, active.testId, active.controller.signal);
@@ -263,7 +328,13 @@ export function CursorSettingsPage() {
       if (notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
       return "success";
     } catch (cause) {
-      if (active.cancelling || active.controller.signal.aborted) {
+      if (active.editorCancellation) {
+        if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted") {
+          setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
+          return "cancelled";
+        }
+        if (active.editorCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
+      } else if (active.cancelling || active.controller.signal.aborted) {
         setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
         return "cancelled";
       }
@@ -272,14 +343,21 @@ export function CursorSettingsPage() {
       if (notify) message(t("连通性测试失败：{error}", { error }), { duration: 5000 });
       return "failure";
     } finally {
-      if (activeModelTests.current.get(model.model_hash) === active) activeModelTests.current.delete(model.model_hash);
-      setTestingModelHashes((current) => {
-        const next = new Set(current);
-        next.delete(model.model_hash);
-        return next;
-      });
+      if (activeModelTests.current.get(model.model_hash) === active) {
+        activeModelTests.current.delete(model.model_hash);
+        setTestingModelHashes((current) => {
+          const next = new Set(current);
+          next.delete(model.model_hash);
+          return next;
+        });
+      }
+      const attempt = active.editorCancellation;
+      if (attempt) {
+        window.clearTimeout(attempt.timer);
+        attempt.controller.abort();
+      }
     }
-  };
+  }
   const saveAndTest = async () => {
     setSavingAndTesting(true);
     let saved: Model | null = null;
@@ -296,7 +374,7 @@ export function CursorSettingsPage() {
     await appStore.refresh();
   };
   const testAllModels = async () => {
-    if (!testTargets.length || batchTesting) return;
+    if (!testTargets.length || batchTesting || activeModelTests.current.size > 0) return;
     setBatchTesting(true);
     try {
       const results = await Promise.all(testTargets.map((model) => testModel(model, false)));
@@ -403,6 +481,17 @@ export function CursorSettingsPage() {
 
   const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
+  const editorCancelling = editorTesting && (editorTestState?.status === "cancel_pending" || editorTestState?.status === "cancel_requested");
+  const closeModelEditor = () => {
+    // Closing has always asked to cancel an active test, but must not retry an
+    // already attempted cancellation implicitly.
+    if (editing) {
+      const active = activeModelTests.current.get(editing.model_hash);
+      if (active && !active.editorCancellation) void cancelModelTest(editing.model_hash, true);
+    }
+    changeDraft(null);
+    setEditing(null);
+  };
 
   return <>
     <PageActions position="left">
@@ -465,7 +554,7 @@ export function CursorSettingsPage() {
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
-    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); changeDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash, true) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}

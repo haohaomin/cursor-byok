@@ -145,3 +145,9 @@ playwright-cli --session pricing close
 夹具使用真实 React 与画布、完全合成的统计响应。它覆盖 90 天前的记录和真正的 0、
 模型过滤、UTC 午夜排除、独立加载与重试、拒绝不足 365 天的响应、及旧请求乱序返回。
 主统计无需重取，且测试不会访问账户、实际用量或供应商。
+
+## 单模型编辑器取消测试
+
+在 `apps/desktop` 用 `npm run build` 生成标准 `dist`，在本机有 Playwright 和 Chromium 时运行 `node tests/browser/verify-editor-model-test-cancel.mjs dist candidate`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定现有安装。第二个参数改为 `baseline` 可针对修复前构建验证旧故障。
+
+脚本不启动管理服务，所有请求都由该用例拦截，仅返回合成数据。覆盖 503 后同 ID 重试、204 仅确认收到请求、原 POST 的成功/失败/取消、超时、关闭再打开与既有批量行为；不连接模型或写入实际配置，也不验证上游取消或计费。
