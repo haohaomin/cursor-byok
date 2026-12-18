@@ -768,7 +768,7 @@ fn subagent_input_id(
             Ok((image.mime_type.trim(), id.to_base64()))
         })
         .collect::<Result<Vec<_>>>()?;
-    let identity = serde_json::to_vec(&(
+    let mut identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
@@ -777,6 +777,11 @@ fn subagent_input_id(
         context::selected_context(user),
         images,
     ))?;
+    // "Review this file" can refer to a different file on the next connection.
+    // Cursor motion, line counts and recently viewed files can change on retry.
+    if let Some(file) = break_messages::ide_state(user).and_then(|ide| ide.visible_files.first()) {
+        identity.extend_from_slice(file.path.as_bytes());
+    }
     Ok(format!(
         "subagent-input:{}",
         BlobId::digest(&identity).to_base64()

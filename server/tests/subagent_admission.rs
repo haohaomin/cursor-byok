@@ -306,11 +306,23 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut prior: Option<Vec<_>> = None;
-    for (index, (text, extra, selection)) in [
-        ("inspect", "", ""),
-        ("report", "", ""),
-        ("report", "concentrate on the tests", ""),
-        ("report", "concentrate on the tests", "selected-file"),
+    for (index, (text, extra, selection, focused)) in [
+        ("inspect", "", "", ""),
+        ("report", "", "", ""),
+        ("report", "concentrate on the tests", "", ""),
+        ("report", "concentrate on the tests", "selected-file", ""),
+        (
+            "report",
+            "concentrate on the tests",
+            "selected-file",
+            "first.rs",
+        ),
+        (
+            "report",
+            "concentrate on the tests",
+            "selected-file",
+            "second.rs",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -335,6 +347,17 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
         if !selection.is_empty() {
             user.selected_context = Some(pb::SelectedContext {
                 extra_context: vec![selection.into()],
+                invocation_context: (!focused.is_empty()).then(|| pb::InvocationContext {
+                    data: Some(pb::invocation_context::Data::IdeState(
+                        pb::invocation_context::IdeState {
+                            visible_files: vec![pb::invocation_context::ide_state::File {
+                                path: focused.into(),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        },
+                    )),
+                }),
                 ..Default::default()
             });
         }
@@ -359,7 +382,7 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
         .fetch_one(store.pool())
         .await
         .unwrap();
-    assert_eq!(anchors, 4);
+    assert_eq!(anchors, 6);
 }
 
 #[tokio::test]

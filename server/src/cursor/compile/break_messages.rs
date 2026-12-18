@@ -392,9 +392,8 @@ fn section(value: String) -> String {
     }
 }
 
-fn open_files(user: &pb::UserMessage) -> String {
-    let Some(ide) = user
-        .selected_context
+pub(super) fn ide_state(user: &pb::UserMessage) -> Option<&pb::invocation_context::IdeState> {
+    user.selected_context
         .as_ref()
         .and_then(|selected| selected.invocation_context.as_ref())
         .and_then(|invocation| invocation.data.as_ref())
@@ -402,7 +401,10 @@ fn open_files(user: &pb::UserMessage) -> String {
             pb::invocation_context::Data::IdeState(ide) => Some(ide),
             _ => None,
         })
-    else {
+}
+
+fn open_files(user: &pb::UserMessage) -> String {
+    let Some(ide) = ide_state(user) else {
         return String::new();
     };
     if ide.visible_files.is_empty() && ide.recently_viewed_files.is_empty() {
