@@ -47,8 +47,9 @@ function pad(value: number) {
 
 function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranularity) {
   const value = new Date(bucketStartMs);
-  if (granularity === "minute") return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
-  if (granularity === "hour") return `${pad(value.getHours())}:00`;
+  if (granularity === "minute" || granularity === "hour") {
+    return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
+  }
   const day = value.getUTCDay();
   if (day === 6) return t("周六");
   if (day === 0) return t("周日");

@@ -115,7 +115,7 @@ export function HomeMetrics({ data, onOpen, refreshVersion = 0 }: { data: HomeMe
       <article className={styles.metric}>
         <div className={styles.label}>{t("缓存命中率")}<InfoTooltip content={cacheTooltip} /></div>
         <button type="button" className={styles.details} aria-label={t("按模型查看：{metric}", { metric: t("缓存命中率") })} onClick={() => onOpen?.("cache")} disabled={!onOpen}>
-          <CacheHitRateChart rate={defaultCacheHitRate ?? 0} animationKey={refreshVersion} />
+          <CacheHitRateChart rate={defaultCacheHitRate} animationKey={refreshVersion} />
         </button>
       </article>
       <article className={styles.metric}>
