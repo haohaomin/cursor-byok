@@ -6,6 +6,7 @@ import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } 
 import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
+import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
 import styles from "./CursorSettings.module.scss";
@@ -138,6 +139,7 @@ export function CursorSettingsPage() {
     setDraft({
       providerId: `builtin/${model.type}`,
       model: modelInput(model),
+      tokenLimitEdits: {},
       openAIExtraParamsText: JSON.stringify(model.openai_extra_params, null, 2),
       customHeadersText: JSON.stringify(model.custom_headers, null, 2),
       anthropicExtraParamsText: JSON.stringify(model.anthropic_extra_params, null, 2),
@@ -523,8 +525,21 @@ function draftInput(draft: CursorModelDraft): ModelInput {
   };
   if (systemPromptBytes(model.system_prompt) > maxSystemPromptBytes) throw new Error(t("自定义系统提示词不能超过 {limit} UTF-8 字节", { limit: maxSystemPromptBytes }));
   if (!model.base_url || !model.api_key || !model.model_id) throw new Error(t("请填写服务器地址或完整请求 URL、API Key 和模型名称"));
-  for (const [label, value] of [[t("上下文窗口 Token"), model.context_window_tokens], [t("最大输出 Token"), model.type === "openai" ? model.max_completion_tokens : model.anthropic_max_tokens], [t("思考预算 Token"), model.thinking_budget_tokens]] as const) {
-    if (value !== null && (!Number.isSafeInteger(value) || value <= 0)) throw new Error(t("{label} 必须是大于 0 的整数", { label }));
+  for (const [field, label, visible] of [
+    ["context_window_tokens", t("上下文窗口 Token"), true],
+    ["max_completion_tokens", t("最大输出 Token"), model.type === "openai"],
+    ["anthropic_max_tokens", t("最大输出 Token"), model.type === "anthropic"],
+    ["thinking_budget_tokens", t("思考预算 Token"), model.type === "anthropic"],
+  ] as const) {
+    const edit = draft.tokenLimitEdits[field];
+    const parsed = edit && parseCursorTokenLimit(edit);
+    // An invalid edit for the other protocol must not erase its saved limit.
+    if (parsed !== undefined) model[field] = parsed;
+    const value = model[field];
+    const checkStoredValue = visible || field === "thinking_budget_tokens";
+    if ((visible && edit && parsed === undefined) || (checkStoredValue && value !== null && !isPositiveSafeTokenLimit(value))) {
+      throw new Error(t("{label} 必须是大于 0 的整数", { label }));
+    }
   }
   return model;
 }

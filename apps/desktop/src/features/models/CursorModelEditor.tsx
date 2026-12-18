@@ -12,11 +12,13 @@ import { Switch } from "../../shared/ui/Switch";
 import { claudeIcon, openAiIcon } from "../../shared/ui/icons";
 import { SystemPromptField } from "./SystemPromptField";
 import { CursorPresetChips } from "./CursorPresetChips";
+import { parseCursorTokenLimit, type CursorTokenLimitEdit, type CursorTokenLimitField } from "./cursorTokenLimitDrafts";
 import styles from "./CursorSettings.module.scss";
 
 export type CursorModelDraft = {
   providerId: string;
   model: ModelInput;
+  tokenLimitEdits: Partial<Record<CursorTokenLimitField, CursorTokenLimitEdit>>;
   openAIExtraParamsText: string;
   customHeadersText: string;
   anthropicExtraParamsText: string;
@@ -52,6 +54,7 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
     system_prompt: "",
     system_prompt_position: "after",
   },
+  tokenLimitEdits: {},
   openAIExtraParamsText: "{}",
   customHeadersText: defaultCustomHeadersText,
   anthropicExtraParamsText: "{}",
@@ -138,7 +141,26 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       customHeadersText: endpoint?.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
     });
   };
-  const numberValue = (value: string) => value === "" ? null : Math.trunc(Number(value));
+  const tokenLimitField = (field: CursorTokenLimitField, label: string, hint: string, placeholder: string) => {
+    const edit = draft.tokenLimitEdits[field];
+    const update = (next: CursorTokenLimitEdit) => onChange({
+      ...draft, tokenLimitEdits: { ...draft.tokenLimitEdits, [field]: next },
+    });
+    return <FormField key={field} label={label} hint={hint}>
+      <TextInput type="number" min={1} step={1} placeholder={placeholder}
+        value={edit?.value ?? draft.model[field] ?? ""}
+        aria-invalid={edit !== undefined && parseCursorTokenLimit(edit) === undefined ? true : undefined}
+        onInput={({ currentTarget }) => update({ value: currentTarget.value, badInput: currentTarget.validity.badInput })}
+        onKeyDown={(event) => {
+          // A remounted number input cannot display its previous incomplete
+          // text. Explicit deletion can clear the retained invalid draft.
+          if (!event.nativeEvent.isComposing && edit?.badInput && (event.key === "Backspace" || event.key === "Delete")
+            && event.currentTarget.value === "" && !event.currentTarget.validity.badInput) {
+            update({ value: "", badInput: false });
+          }
+        }} />
+    </FormField>;
+  };
   const canDiscover = Boolean(draft.model.base_url.trim() && draft.model.api_key.trim());
   // 选中预设后，把该服务商已知的模型 id 并入下拉，方便直接选（仍可用「获取模型」发现）
   const presetModelOptions = modelPresets
@@ -171,8 +193,20 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
     const sameProvider = [preset.endpoints.anthropic, preset.endpoints.openai]
       .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
       .some((candidate) => trimTrailingSlash(candidate.baseUrl) === currentBase);
+    const tokenLimitEdits = { ...draft.tokenLimitEdits };
+    const presetLimits: Partial<Pick<ModelInput, CursorTokenLimitField>> = {};
+    const outputField = draft.model.type === "openai" ? "max_completion_tokens" : "anthropic_max_tokens";
+    if (first?.context_window_tokens != null) {
+      presetLimits.context_window_tokens = first.context_window_tokens;
+      delete tokenLimitEdits.context_window_tokens;
+    }
+    if (first?.max_output_tokens != null) {
+      presetLimits[outputField] = first.max_output_tokens;
+      delete tokenLimitEdits[outputField];
+    }
     onChange({
       ...draft,
+      tokenLimitEdits,
       model: {
         ...draft.model,
         base_url: endpoint.baseUrl,
@@ -184,10 +218,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
         model_id: first?.model_id ?? draft.model.model_id,
         display_name: first?.display_name ?? draft.model.display_name,
         tooltip_data: !draft.model.tooltip_data.trim() || draft.model.tooltip_data === t("备注") ? preset.name : draft.model.tooltip_data,
-        context_window_tokens: first?.context_window_tokens ?? draft.model.context_window_tokens,
-        ...(draft.model.type === "openai"
-          ? { max_completion_tokens: first?.max_output_tokens ?? draft.model.max_completion_tokens }
-          : { anthropic_max_tokens: first?.max_output_tokens ?? draft.model.anthropic_max_tokens }),
+        ...presetLimits,
       },
       customHeadersText: endpoint.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
     });
@@ -257,14 +288,14 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
 
       <FormField className={styles.fullWidth} label={t("移除图片输入")} hint={t("为不支持图片的文本模型移除当前对话历史中的图片；原始会话数据仍会保留。")}> <Checkbox checked={draft.model.strip_images} label={t("仅向此模型发送文本内容")} onChange={(strip_images) => setModel({ strip_images })} /></FormField>
 
-      <FormField label={t("上下文窗口 Token")} hint={t("配置后优先使用自定义上下文；留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.context_window_tokens ?? ""} onChange={(event) => setModel({ context_window_tokens: numberValue(event.target.value) })} /></FormField>
+      {tokenLimitField("context_window_tokens", t("上下文窗口 Token"), t("配置后优先使用自定义上下文；留空时使用默认值。"), t("留空使用默认值"))}
       {draft.model.type === "openai" ? <>
-        <FormField label={t("最大输出 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.max_completion_tokens ?? ""} onChange={(event) => setModel({ max_completion_tokens: numberValue(event.target.value) })} /></FormField>
+        {tokenLimitField("max_completion_tokens", t("最大输出 Token"), t("留空时使用默认值。"), t("留空使用默认值"))}
         <FormField label={t("推理强度")}> <Select ariaLabel={t("推理强度")} value={draft.model.reasoning_effort ?? ""} options={effortOptions(true)} onChange={(value) => setModel({ reasoning_effort: value || null })} /></FormField>
       </> : <>
-        <FormField label={t("最大输出 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.anthropic_max_tokens ?? ""} onChange={(event) => setModel({ anthropic_max_tokens: numberValue(event.target.value) })} /></FormField>
+        {tokenLimitField("anthropic_max_tokens", t("最大输出 Token"), t("留空时使用默认值。"), t("留空使用默认值"))}
         <FormField label={t("思考强度")}> <Select ariaLabel={t("思考强度")} value={draft.model.anthropic_thinking_effort ?? "xhigh"} options={effortOptions(false)} onChange={(anthropic_thinking_effort) => setModel({ anthropic_thinking_effort })} /></FormField>
-        <FormField label={t("思考预算 Token")} hint={t("留空时使用 adaptive thinking。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用 adaptive thinking")} value={draft.model.thinking_budget_tokens ?? ""} onChange={(event) => setModel({ thinking_budget_tokens: numberValue(event.target.value) })} /></FormField>
+        {tokenLimitField("thinking_budget_tokens", t("思考预算 Token"), t("留空时使用 adaptive thinking。"), t("留空使用默认值"))}
       </>}
 
       <SystemPromptField model={draft.model} onChange={setModel} />
