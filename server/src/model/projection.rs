@@ -49,9 +49,15 @@ pub fn project_messages(messages: &[CanonicalMessage]) -> Result<Vec<ProjectedMe
 /// losing the original conversation input.
 pub fn strip_images(messages: &mut [ProjectedMessage]) {
     for message in messages {
-        if let ProjectedContent::Parts(parts) = &mut message.content {
-            parts.retain(|part| !matches!(part, ContentPart::Image { .. }));
-        }
+        let parts = match &mut message.content {
+            ProjectedContent::Parts(parts) => parts,
+            ProjectedContent::ToolResult(result) => {
+                result.image = None;
+                &mut result.provider_parts
+            }
+            ProjectedContent::Assistant { .. } => continue,
+        };
+        parts.retain(|part| !matches!(part, ContentPart::Image { .. }));
     }
 }
 
@@ -158,7 +164,7 @@ fn project_tool_round(
 
 fn project_message(message: &CanonicalMessage) -> ProjectedMessage {
     let content = match &message.content {
-        MessageContent::Parts { parts } => ProjectedContent::Parts(parts.clone()),
+        MessageContent::Parts { parts, .. } => ProjectedContent::Parts(parts.clone()),
         MessageContent::Assistant {
             text,
             thinking,
@@ -226,6 +232,43 @@ mod tests {
             panic!("expected assistant projection");
         };
         assert_eq!(calls[0].name, "multi_tool_use_parallel");
+    }
+
+    #[test]
+    fn strip_images_keeps_hydrated_tool_text_and_removes_the_blob_reference() {
+        let text = ContentPart::Text {
+            text: "Read output".into(),
+        };
+        let mut projected = [ProjectedMessage {
+            message_id: "read".into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(ToolResultContent {
+                call_id: "call".into(),
+                name: "Read".into(),
+                is_error: false,
+                content: "Read output".into(),
+                image: Some(crate::model::ToolImageReference {
+                    blob_id: "original".into(),
+                    mime_type: "image/png".into(),
+                    path: "test.png".into(),
+                }),
+                provider_parts: vec![
+                    text.clone(),
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1, 2, 3],
+                    },
+                ],
+            }),
+        }];
+        strip_images(&mut projected);
+        strip_images(&mut projected);
+        let ProjectedContent::ToolResult(result) = &projected[0].content else {
+            unreachable!()
+        };
+        assert_eq!(result.provider_parts, vec![text]);
+        assert!(result.image.is_none());
+        assert_eq!(result.call_id, "call");
     }
 
     #[test]

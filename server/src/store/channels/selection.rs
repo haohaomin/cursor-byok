@@ -18,6 +18,17 @@ pub(super) async fn read(tx: &mut Transaction<'_, Sqlite>) -> Result<ModelChanne
 }
 
 impl Store {
+    pub(crate) async fn channel_peers(&self, parent: &str) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT peer.model_hash FROM model_channel_members AS peer
+            JOIN model_channel_members AS parent ON parent.channel_id = peer.channel_id
+            WHERE parent.model_hash = ? AND peer.model_hash <> parent.model_hash",
+        )
+        .bind(parent)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn select_model_channel(&self, selection: &ModelChannelSelection) -> Result<()> {
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;

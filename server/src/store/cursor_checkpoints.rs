@@ -1,8 +1,5 @@
 //! Stores Cursor presentation state alongside its immutable canonical checkpoint.
-use crate::{
-    model::{CheckpointId, ConversationId},
-    Result,
-};
+use crate::{model::CheckpointId, Result};
 
 use super::Store;
 
@@ -22,20 +19,6 @@ impl Store {
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let next = update_checkpoint_tx(&mut tx, checkpoint_id, update).await?;
-        tx.commit().await?;
-        Ok(next)
-    }
-
-    /// Select the live conversation head inside the same write transaction.
-    pub(crate) async fn update_current_cursor_checkpoint(
-        &self,
-        conversation_id: &ConversationId,
-        update: impl FnOnce(Option<&[u8]>, &[(String, Vec<u8>)]) -> Result<CursorCheckpointUpdate>,
-    ) -> Result<Vec<u8>> {
-        let _write = self.writes.lock().await;
-        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let id = Self::ensure_conversation_tx(&mut tx, conversation_id).await?;
-        let next = update_checkpoint_tx(&mut tx, id, update).await?;
         tx.commit().await?;
         Ok(next)
     }
@@ -70,6 +53,93 @@ impl Store {
         .await?)
     }
 
+    /// A failed request can already have committed new context. Match the
+    /// returned snapshot on this branch, including pre-compaction ancestors.
+    /// Return the snapshot's own ID, never the ID of a child inheriting it.
+    pub(crate) async fn matching_cursor_checkpoint(
+        &self,
+        conversation: &crate::model::ConversationId,
+        encoded_len: usize,
+        matches: impl Fn(&[u8]) -> Result<bool>,
+    ) -> Result<Option<CheckpointId>> {
+        use futures_util::TryStreamExt;
+
+        let mut candidates = sqlx::query_as::<_, (i64, Vec<u8>)>(
+            "WITH RECURSIVE lineage(id) AS (
+                 SELECT current_checkpoint_id FROM conversations WHERE conversation_id = ?
+                 UNION ALL
+                 SELECT COALESCE(c.compacted_from_checkpoint_id, c.parent_checkpoint_id)
+                 FROM conversation_checkpoints c JOIN lineage ON c.checkpoint_id = lineage.id
+                 WHERE c.parent_checkpoint_id IS NOT NULL
+             )
+             SELECT s.checkpoint_id, s.state
+             FROM lineage l CROSS JOIN cursor_checkpoints s ON s.checkpoint_id = l.id
+             WHERE length(s.state) = ?",
+        )
+        .bind(conversation.as_str())
+        .bind(encoded_len as i64)
+        .fetch(&self.pool);
+        while let Some((id, state)) = candidates.try_next().await? {
+            if matches(&state)? {
+                return Ok(Some(CheckpointId(id)));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(crate) async fn insert_missing_cursor_checkpoint(
+        &self,
+        checkpoint: CheckpointId,
+        state: &[u8],
+    ) -> Result<()> {
+        let _write = self.writes.lock().await;
+        sqlx::query(
+            "INSERT INTO cursor_checkpoints(checkpoint_id, state) VALUES (?, ?)
+             ON CONFLICT(checkpoint_id) DO NOTHING",
+        )
+        .bind(checkpoint.0)
+        .bind(state)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Unpublished replacements on this branch, oldest first. Stop at the
+    /// nearest explicit Cursor state, which already includes earlier archives.
+    pub(crate) async fn unpublished_compactions(
+        &self,
+        checkpoint: CheckpointId,
+    ) -> Result<Vec<(CheckpointId, CheckpointId)>> {
+        Self::unpublished_compactions_on(&self.pool, checkpoint).await
+    }
+
+    pub(super) async fn unpublished_compactions_on<'a>(
+        db: impl sqlx::SqliteExecutor<'a>,
+        checkpoint: CheckpointId,
+    ) -> Result<Vec<(CheckpointId, CheckpointId)>> {
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "WITH RECURSIVE path(id) AS (
+                 SELECT ?
+                 UNION ALL
+                 SELECT COALESCE(c.compacted_from_checkpoint_id, c.parent_checkpoint_id)
+                 FROM path p JOIN conversation_checkpoints c ON c.checkpoint_id = p.id
+                 WHERE NOT EXISTS (SELECT 1 FROM cursor_checkpoints s WHERE s.checkpoint_id = p.id)
+             )
+             SELECT c.checkpoint_id, c.compacted_from_checkpoint_id
+             FROM path p JOIN conversation_checkpoints c ON c.checkpoint_id = p.id
+             WHERE c.compacted_from_checkpoint_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM cursor_checkpoints s WHERE s.checkpoint_id = p.id)
+             ORDER BY c.checkpoint_id",
+        )
+        .bind(checkpoint.0)
+        .fetch_all(db)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, source)| (CheckpointId(id), CheckpointId(source)))
+            .collect())
+    }
+
     pub(crate) async fn cursor_checkpoint(
         &self,
         checkpoint_id: CheckpointId,
@@ -91,7 +161,7 @@ impl Store {
     }
 }
 
-async fn update_checkpoint_tx(
+pub(super) async fn update_checkpoint_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     checkpoint: CheckpointId,
     update: impl FnOnce(Option<&[u8]>, &[(String, Vec<u8>)]) -> Result<CursorCheckpointUpdate>,
