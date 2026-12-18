@@ -1,10 +1,12 @@
 //! Tests routing changes in child processes without changing the host proxy.
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/proxy.rs"]
+mod proxy;
+use proxy::{isolated, set_proxy, REFRESH};
 
 use std::{
     net::SocketAddr,
-    process::Command,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -23,48 +25,6 @@ use cursor_server::{
     store::{ProxyMode, ProxySettingsInput},
 };
 use serde_json::{json, Value};
-
-const PROXY_ENV: &[&str] = &[
-    "HTTP_PROXY",
-    "http_proxy",
-    "HTTPS_PROXY",
-    "https_proxy",
-    "ALL_PROXY",
-    "all_proxy",
-    "NO_PROXY",
-    "no_proxy",
-    "REQUEST_METHOD",
-];
-const REFRESH: Duration = Duration::from_millis(2100);
-
-fn isolated(name: &str) -> bool {
-    if std::env::var("CURSOR_BYOK_PROXY_TEST").as_deref() == Ok(name) {
-        return true;
-    }
-    let mut command = Command::new(std::env::current_exe().unwrap());
-    command
-        .args(["--exact", name, "--nocapture"])
-        .env("CURSOR_BYOK_PROXY_TEST", name);
-    for key in PROXY_ENV {
-        command.env_remove(key);
-    }
-    let output = command.output().unwrap();
-    assert!(
-        output.status.success(),
-        "child failed:\n{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    false
-}
-
-fn set_proxy(address: &str, bypass: &str) {
-    // Only called in the isolated child on a current-thread runtime, between
-    // completed HTTP operations. No other test shares this process environment.
-    std::env::set_var("HTTP_PROXY", address);
-    std::env::set_var("HTTPS_PROXY", address);
-    std::env::set_var("NO_PROXY", bypass);
-}
 
 struct Endpoint {
     url: String,
@@ -148,6 +108,49 @@ async fn routes(network: &NetworkClients, url: &str, expected: &str) -> Vec<Valu
         responses.push(body);
     }
     responses
+}
+
+#[test]
+fn plugin_https_connect_uses_the_system_proxy() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    if !isolated("plugin_https_connect_uses_the_system_proxy") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (_directory, store) = fixtures::temp_store().await;
+            let gateway = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            set_proxy(&format!("http://{}", gateway.local_addr().unwrap()), "");
+            let client = NetworkClients::new(store)
+                .plugin_client(None)
+                .await
+                .unwrap();
+            let proxy = async {
+                let (mut stream, _) = gateway.accept().await.unwrap();
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    assert!(request.len() < 8192);
+                    request.push(stream.read_u8().await.unwrap());
+                }
+                assert!(request.starts_with(b"CONNECT plugin.invalid:443 HTTP/1.1\r\n"));
+                // Reject the tunnel locally without resolving the target or trusting a test CA.
+                stream
+                    .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .unwrap();
+            };
+            let request = client.get("https://plugin.invalid/probe").send();
+            let (_, response) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(proxy, request)
+            })
+            .await
+            .unwrap();
+            assert!(response.is_err());
+        });
 }
 
 #[test]

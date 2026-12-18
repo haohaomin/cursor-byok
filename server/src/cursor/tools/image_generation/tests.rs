@@ -108,7 +108,15 @@ async fn harness() -> Harness {
         "http://127.0.0.1:1".parse().unwrap(),
     );
     let proxy = CursorProxy::test_upstream(NetworkClients::new(store.clone()), address);
-    let service = OfficialImages::from_request(proxy.clone(), &headers, true).unwrap();
+    let service = OfficialImages::from_request(
+        proxy.clone(),
+        &headers,
+        crate::store::ImageGenerationSettings {
+            enabled: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     Harness {
         store,
         handle,
@@ -212,6 +220,7 @@ async fn official_image_reads_reference_before_cloud_and_completes_only_after_cl
     };
     assert!(args.path.starts_with("C:\\project\\assets\\icon-"));
     assert!(args.path.ends_with(".png"));
+    assert!(args.confine_to_workspace);
     assert_eq!(args.file_bytes, png());
     assert!(args.file_text.is_empty());
     assert!(
@@ -253,6 +262,7 @@ async fn official_image_reads_reference_before_cloud_and_completes_only_after_cl
         .unwrap();
     assert!(!completion.result().is_error);
     let image = completion.take_image().unwrap();
+    assert!(image.original.is_none());
     assert_eq!(image.path, args.path);
     completion
         .persist_image(&BlobId::from_bytes(&[7; 32]).unwrap(), &image)
@@ -386,14 +396,22 @@ fn image_paths_are_client_owned_and_bytes_must_match_the_mime() {
         "/client/project",
         "C:\\client\\project",
         "file:///client/project",
-        "vscode-remote://ssh-remote+host/home/project",
     ] {
-        let output = files::destination(path, "icon", "png").unwrap();
+        let output = files::destination(path, "assets", "icon", "png").unwrap();
         assert!(output.contains("assets"));
         assert!(output.starts_with(path));
     }
-    for path in ["relative", "C:relative", "https://example.com/project"] {
-        assert!(files::destination(path, "icon", "png").is_err());
+    for path in [
+        "relative",
+        "C:relative",
+        "https://example.com/project",
+        "vscode-remote:///project",
+        "vscode-remote://ssh-remote+host/home%2Fproject",
+        "vscode-remote://ssh-remote+host/%FF",
+        "vscode-remote://ssh-remote+host/%00",
+        "vscode-remote://ssh-remote+host/home%5Cproject",
+    ] {
+        assert!(files::destination(path, "assets", "icon", "png").is_err());
     }
     for name in [
         "../icon.png",
@@ -433,19 +451,28 @@ async fn image_identity_and_opt_in_are_bound_once_per_transport() {
     for value in ["", "Bearer ", "Basic credentials"] {
         let mut headers = HeaderMap::new();
         headers.insert(header::AUTHORIZATION, value.parse().unwrap());
-        assert!(OfficialImages::from_request(h.proxy.clone(), &headers, true).is_none());
+        assert!(OfficialImages::from_request(
+            h.proxy.clone(),
+            &headers,
+            crate::store::ImageGenerationSettings {
+                enabled: true,
+                ..Default::default()
+            }
+        )
+        .is_none());
     }
     let headers = HeaderMap::from_iter([(
         header::AUTHORIZATION,
         "Bearer fixture-official-user-A".parse().unwrap(),
     )]);
-    let disabled = OfficialImages::from_request(h.proxy.clone(), &headers, false).unwrap();
+    let disabled =
+        OfficialImages::from_request(h.proxy.clone(), &headers, Default::default()).unwrap();
     h.handle
-        .bind_official_images(Some(disabled.clone()))
+        .bind_append(None, None, Some(Some(disabled.clone())))
         .unwrap();
     assert!(h.handle.official_images().is_none());
     h.handle
-        .bind_official_images(Some(h.executor.service.clone()))
+        .bind_append(None, None, Some(Some(h.executor.service.clone())))
         .unwrap();
     assert!(
         h.handle.official_images().is_none(),
@@ -459,9 +486,26 @@ async fn image_identity_and_opt_in_are_bound_once_per_transport() {
         header::AUTHORIZATION,
         "Bearer fixture-official-user-B".parse().unwrap(),
     )]);
-    let other = OfficialImages::from_request(h.proxy.clone(), &headers, true).unwrap();
-    assert!(h.handle.bind_official_images(Some(other)).is_err());
-    assert!(h.handle.bind_official_images(None).is_err());
+    let other = OfficialImages::from_request(
+        h.proxy.clone(),
+        &headers,
+        crate::store::ImageGenerationSettings {
+            enabled: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let parent = crate::cursor::TransportParent {
+        request_id: Some("parent".into()),
+        tool_call_id: Some("task".into()),
+    };
+    assert!(h
+        .handle
+        .bind_append(Some("rejected"), Some(parent), Some(Some(other)))
+        .is_err());
+    assert!(h.handle.conversation_id().is_none());
+    assert!(h.handle.parent().is_none());
+    assert!(h.handle.bind_append(None, None, Some(None)).is_err());
     assert!(h.hits.lock().await.is_empty());
 }
 
@@ -598,4 +642,30 @@ async fn missing_workspace_and_read_only_modes_do_not_call_official_images() {
             .is_error
     );
     assert!(h.hits.lock().await.is_empty());
+}
+
+#[test]
+fn custom_image_directory_keeps_the_client_root_and_separator() {
+    for (root, prefix) in [
+        ("/client/project", "/client/project/design/合集 1/icon-"),
+        (
+            r"C:\client\project",
+            r"C:\client\project\design\合集 1\icon-",
+        ),
+        (
+            "file:///client/my%20project/",
+            "file:///client/my%20project/design/%E5%90%88%E9%9B%86%201/icon-",
+        ),
+        (
+            "vscode-remote://ssh-remote+host/home/my%20project",
+            "/home/my project/design/合集 1/icon-",
+        ),
+        (
+            "vscode-remote://ssh-remote+host/C%3A/my%20project",
+            r"C:\my project\design\合集 1\icon-",
+        ),
+    ] {
+        let path = files::destination(root, "design/合集 1", "icon", "png").unwrap();
+        assert!(path.starts_with(prefix), "{path}");
+    }
 }

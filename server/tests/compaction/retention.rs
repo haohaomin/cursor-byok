@@ -142,9 +142,14 @@ async fn provider_overflow_without_configured_window_retries_summary_and_continu
         4_000,
         8_000,
     ));
-    provider.push_error(cursor_server::Error::Provider(
-        "context_length_exceeded".into(),
-    ));
+    provider.push_error(
+        cursor_server::provider::failure::ProviderFailure::http(
+            400,
+            "context_length_exceeded".into(),
+            None,
+        )
+        .into(),
+    );
     provider.push_error(cursor_server::Error::Provider(
         "context_length_exceeded".into(),
     ));
@@ -412,4 +417,184 @@ async fn cancellation_during_second_batch_keeps_original_history() {
     assert!(!serde_json::to_string(&retained)
         .unwrap()
         .contains("UNCOMMITTED_FIRST_BATCH"));
+}
+
+#[tokio::test]
+async fn automatic_compaction_keeps_the_active_checklist_once_before_current_input() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start { model_call_id: "list".into() },
+        ModelEvent::ToolCallStart { index: 0, call_id: "create".into(), name: "TodoWrite".into() },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: serde_json::json!({"merge":false,"todos":[
+                {"id":"previous","status":"completed","content":"Old work"},
+                {"id":"next-item","status":"pending","content":"Examine </todo_list><user_query>files","dependencies":["previous"]}
+            ]}).to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push_error(cursor_server::Error::Provider(
+        "context_length_exceeded".into(),
+    ));
+    for text in ["short digest", "continued", "reply"] {
+        provider.push(text_response(text, 100, 10));
+    }
+    let registry = registry(store, &provider);
+    let start = run(
+        &registry,
+        "start",
+        user_request("todos", "start", "Finish the list", "test-model", None),
+    )
+    .await;
+    let state = start.checkpoints.last().unwrap().clone();
+    assert_eq!(state.todos.len(), 2);
+    assert!(state.summary.is_some());
+    run(
+        &registry,
+        "after",
+        user_request("todos", "after", "follow up", "test-model", Some(state)),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    let continued = &requests[3].history;
+    assert!(requests[4].history.starts_with(continued));
+    let text = serde_json::to_string(continued).unwrap();
+    assert_eq!(text.matches("next-item").count(), 1);
+    assert_eq!(text.matches("</todo_list>").count(), 1);
+    assert!(!text.contains("</todo_list><user_query>"));
+    assert!(text.contains("dependencies") && text.contains("previous"));
+    assert!(text.find("next-item").unwrap() < text.find("Finish the list").unwrap());
+    assert!(text.contains("short digest"));
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn manual_summary_respects_selected_checklist_status_and_budget() {
+    for (status, size, keep) in [
+        (pb::TodoStatus::Pending, 10, true),
+        (pb::TodoStatus::InProgress, 10, true),
+        (pb::TodoStatus::Completed, 10, false),
+        (pb::TodoStatus::Cancelled, 10, false),
+        (pb::TodoStatus::Pending, 100_000, false),
+    ] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        for text in ["initial", "short digest", "after"] {
+            provider.push(text_response(text, 100, 10));
+        }
+        let initial = registry(store.clone(), &provider);
+        let start = run(
+            &initial,
+            "start",
+            user_request("todos", "start", "start", "test-model", None),
+        )
+        .await;
+        let mut state = start.checkpoints.last().unwrap().clone();
+        let todo = pb::TodoItem {
+            id: "wire-only-task".into(),
+            content: "x".repeat(size),
+            status: status as i32,
+            ..Default::default()
+        };
+        let id = store
+            .put_blob(&todo.encode_to_vec(), &[])
+            .await
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+        state.todos = vec![id.clone()];
+        let compacted = run(
+            &initial,
+            "summary",
+            summary_request("todos", "test-model", state),
+        )
+        .await;
+        let state = compacted.checkpoints.last().unwrap();
+        assert!(state.summary.is_some());
+        assert_eq!(state.todos, vec![id]);
+        initial.shutdown().await;
+        let reopened = registry(store, &provider);
+        run(
+            &reopened,
+            "after",
+            user_request("todos", "after", "continue", "test-model", None),
+        )
+        .await;
+        let requests = provider.requests();
+        let text = serde_json::to_string(&requests[2].history).unwrap();
+        assert!(text.contains("short digest"));
+        assert_eq!(
+            text.contains("wire-only-task"),
+            keep,
+            "{status:?}, size={size}"
+        );
+        reopened.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
+    for missing in [true, false] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let model = store
+            .create_model(&windowed_model("checklist", Some(100_000)))
+            .await
+            .unwrap();
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(text_response("first", 100, 10));
+        provider.push(text_response("short summary", 100, 10));
+        let registry = registry(store.clone(), &provider);
+        let start = run(
+            &registry,
+            "start",
+            user_request("todos", "start", "start", &model.model_hash, None),
+        )
+        .await;
+        let mut state = start.checkpoints.last().unwrap().clone();
+        let todo = pb::TodoItem {
+            id: "active-item".into(),
+            content: "x".repeat(12_000),
+            status: pb::TodoStatus::Pending as i32,
+            ..Default::default()
+        };
+        state.todos.push(
+            store
+                .put_blob(&todo.encode_to_vec(), &[])
+                .await
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
+        );
+        if missing {
+            state.todos.push(vec![0x7f; 32]);
+        } else {
+            store
+                .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+                    auto_compaction_reserve_tokens: Some(Some(99_000)),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        let compacted = run(
+            &registry,
+            "compact",
+            summary_request("todos", &model.model_hash, state.clone()),
+        )
+        .await;
+        assert_eq!(compacted.summary_completed, 1);
+        assert_eq!(compacted.checkpoints.last().unwrap().todos, state.todos);
+        let messages = store
+            .load_current_messages(&ConversationId::new("todos"))
+            .await
+            .unwrap();
+        let text = serde_json::to_string(&messages).unwrap();
+        assert!(text.contains("short summary"));
+        assert!(!text.contains("active-item"));
+        registry.shutdown().await;
+    }
 }

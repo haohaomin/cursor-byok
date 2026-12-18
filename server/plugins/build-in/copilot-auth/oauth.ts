@@ -44,14 +44,14 @@ async function begin(context: PluginContext): Promise<OAuth2Begin> {
   });
   if (response.status < 200 || response.status >= 300) {
     throw new Error(
-      `Failed to request a GitHub device code (HTTP ${response.status}): ${response.body}`,
+      `Failed to request a GitHub device code (HTTP ${response.status})`,
     );
   }
   const body = parseBody(response.body);
   const deviceCode = text(body?.device_code);
   const userCode = text(body?.user_code);
   const verificationUrl = text(body?.verification_uri);
-  if (!deviceCode || !userCode || !verificationUrl) {
+  if (body?.error != null || !deviceCode || !userCode || !verificationUrl) {
     throw new Error("GitHub device authorization response is incomplete");
   }
   const session: Session = { deviceCode };
@@ -77,17 +77,6 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
   });
   // GitHub 在待授权时也返回 HTTP 200,状态写在 body.error 里,所以先看 body。
   const body = parseBody(response.body);
-  const githubToken = text(body?.access_token);
-  if (githubToken) {
-    try {
-      return { status: "completed", resources: [await accountDraft(githubToken, context)] };
-    } catch (error) {
-      if (error instanceof CopilotAuthError) {
-        return { status: "failed", message: NO_COPILOT_MESSAGE };
-      }
-      throw error;
-    }
-  }
   const code = text(body?.error);
   const description = text(body?.error_description);
   switch (code) {
@@ -100,11 +89,29 @@ async function poll(sessionValue: JsonValue, context: PluginContext): Promise<OA
     case "access_denied":
       return { status: "denied", ...(description ? { message: description } : {}) };
     case null:
-      // 非 2xx 且没有可识别的 body 视为瞬时故障,交给宿主继续轮询。
-      if (response.status < 200 || response.status >= 300) return { status: "pending" };
-      return { status: "failed", message: "GitHub token response is missing access_token" };
+      if (body?.error != null) {
+        return { status: "failed", message: "Invalid GitHub authorization error" };
+      }
+      break;
     default:
       return { status: "failed", message: description ?? code };
+  }
+  if (response.status === 429) return { status: "slow-down" };
+  if (response.status === 408 || response.status >= 500) return { status: "pending" };
+  if (response.status < 200 || response.status >= 300) {
+    return { status: "failed", message: `GitHub authorization failed (HTTP ${response.status})` };
+  }
+  const githubToken = text(body?.access_token);
+  if (!githubToken) {
+    return { status: "failed", message: "GitHub token response is missing access_token" };
+  }
+  try {
+    return { status: "completed", resources: [await accountDraft(githubToken, context)] };
+  } catch (error) {
+    if (error instanceof CopilotAuthError) {
+      return { status: "failed", message: NO_COPILOT_MESSAGE };
+    }
+    throw error;
   }
 }
 

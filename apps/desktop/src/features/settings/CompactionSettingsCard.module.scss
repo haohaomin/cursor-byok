@@ -39,6 +39,19 @@
   text-align: right;
 }
 
+.path {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.fileActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 .headerAction {
   padding: 4px;
   color: var(--vscode-textLink-foreground);

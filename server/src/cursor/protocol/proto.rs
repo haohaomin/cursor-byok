@@ -7,6 +7,28 @@ pub mod agent {
     }
 }
 
+// The transport and the run compiler must agree even when Cursor sends
+// parameters in RequestedModel and the ID only in ModelDetails.
+pub(crate) fn selected_model_id<'a>(
+    requested: Option<&'a agent::v1::RequestedModel>,
+    details: Option<&'a agent::v1::ModelDetails>,
+) -> Option<&'a str> {
+    requested
+        .map(|model| model.model_id.as_str())
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            details
+                .map(|model| model.model_id.as_str())
+                .filter(|id| !id.is_empty())
+        })
+}
+
+impl agent::v1::AgentRunRequest {
+    pub(crate) fn selected_model_id(&self) -> Option<&str> {
+        selected_model_id(self.requested_model.as_ref(), self.model_details.as_ref())
+    }
+}
+
 pub mod aiserver {
     pub mod v1 {
         pub use super::super::image_rpc::*;

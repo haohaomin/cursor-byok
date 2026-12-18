@@ -7,9 +7,15 @@ use hudsucker::{
     rustls::crypto::aws_lc_rs,
     Body, HttpContext, HttpHandler, Proxy, RequestOrResponse,
 };
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio::{net::TcpListener, task::JoinHandle};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use parking_lot::RwLock;
+
+mod extensions;
+
+#[cfg(test)]
+mod extension_tests;
 
 use crate::{
     api::cursor::proxy::UPSTREAM_URL_HEADER, cursor::services::tab::is_tab_path, store::TabMode,
@@ -26,7 +32,7 @@ mod stream_tests;
 pub struct ProxyRuntime {
     url: Option<String>,
     port: Option<u16>,
-    stop: Option<oneshot::Sender<()>>,
+    stop: Option<DropGuard>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -57,19 +63,22 @@ impl ProxyRuntime {
         }
         let listener = bind_proxy_listener(requested_port).await?;
         let address = listener.local_addr()?;
-        let (stop, done) = oneshot::channel();
+        let stop = CancellationToken::new();
         let authority = RcgenAuthority::new(ca.issuer, 1_000, aws_lc_rs::default_provider());
         let proxy = Proxy::builder()
             .with_listener(listener)
             .with_ca(authority)
             .with_rustls_connector(aws_lc_rs::default_provider())
-            .with_http_handler(CursorRelay { backend, tab_mode })
-            .with_graceful_shutdown(async move {
-                let _ = done.await;
+            .with_http_handler(CursorRelay {
+                backend,
+                tab_mode,
+                local_port: address.port(),
+                stop: stop.clone(),
             })
+            .with_graceful_shutdown(stop.clone().cancelled_owned())
             .build()
             .map_err(|error| Error::Store(format!("build Cursor proxy: {error}")))?;
-        self.stop = Some(stop);
+        self.stop = Some(stop.drop_guard());
         self.url = Some(format!("http://{address}"));
         self.port = Some(address.port());
         self.task = Some(tokio::spawn(async move {
@@ -81,9 +90,7 @@ impl ProxyRuntime {
     }
 
     pub async fn stop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
+        self.stop = None;
         if let Some(task) = self.task.take() {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), task).await;
         }
@@ -107,6 +114,8 @@ async fn bind_proxy_listener(requested_port: u16) -> Result<TcpListener> {
 #[derive(Clone)]
 struct CursorRelay {
     backend: SocketAddr,
+    local_port: u16,
+    stop: CancellationToken,
     tab_mode: Arc<RwLock<TabMode>>,
 }
 
@@ -117,9 +126,12 @@ impl HttpHandler for CursorRelay {
         mut request: Request<Body>,
     ) -> RequestOrResponse {
         let original = request.uri().clone();
-        // CONNECT is inspected before TLS MITM. Rewriting its authority to the
-        // local backend would prevent hudsucker from seeing the original
-        // Cursor host and disable interception for the connection.
+        if !original.host().is_some_and(is_cursor_host)
+            && (request.method() == Method::CONNECT || original.scheme_str() == Some("http"))
+        {
+            return extensions::forward(request, self.local_port, &self.stop).await;
+        }
+        // Keep the original Cursor authority for hudsucker's TLS interception.
         if request.method() == Method::CONNECT {
             return request.into();
         }
@@ -175,7 +187,8 @@ pub fn is_cursor_host(host: &str) -> bool {
 fn is_local_path(path: &str) -> bool {
     matches!(
         path,
-        "/agent.v1.AgentService/RunSSE"
+        "/agent.v1.AgentService/Run"
+            | "/agent.v1.AgentService/RunSSE"
             | "/aiserver.v1.BidiService/BidiAppend"
             | "/aiserver.v1.AiService/AvailableDocs"
             | "/aiserver.v1.DashboardService/GetEffectiveUserPlugins"
@@ -228,6 +241,7 @@ mod tests {
     #[test]
     fn cursor_cli_transport_and_model_metadata_routes_stay_local() {
         for path in [
+            "/agent.v1.AgentService/Run",
             "/aiserver.v1.AiService/GetServerConfig",
             "/aiserver.v1.ServerConfigService/GetServerConfig",
             "/aiserver.v1.AiService/AvailableModels",

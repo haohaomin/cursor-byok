@@ -12,7 +12,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
-        tools::runtime::{ExecContext, PlanEdits, SubagentModel},
+        tools::runtime::{EditPolicy, ExecContext, SubagentModel},
     },
     model::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
@@ -39,8 +39,9 @@ struct ActionProjection {
 #[derive(Clone)]
 pub struct CursorRunContext {
     pub request_id: String,
+    pub(crate) presentation_base: crate::model::CheckpointId,
     pub mode: i32,
-    pub turn_user: Option<pb::UserMessage>,
+    pub turn_users: Vec<pb::UserMessage>,
     pub exec: ExecContext,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
     pub checkpoint_prompt: PromptSpec,
@@ -51,10 +52,11 @@ pub struct CursorRunContext {
 }
 
 pub(crate) struct PrepareDependencies<'a> {
+    pub parent: Option<crate::cursor::TransportParent>,
     pub supports_image_generation: bool,
     pub compiler: &'a PromptCompiler,
     pub store: &'a Store,
-    pub checkpoint: &'a CheckpointBuilder,
+    pub checkpoint: &'a mut CheckpointBuilder,
     pub blob_sync: &'a BlobSynchronizer,
     pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
@@ -84,6 +86,7 @@ pub(crate) async fn prepare(
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
     let PrepareDependencies {
+        parent,
         supports_image_generation,
         compiler,
         store,
@@ -122,7 +125,7 @@ pub(crate) async fn prepare(
         let hydrated_images = hydrated_messages
             .iter()
             .map(|message| match &message.content {
-                MessageContent::Parts { parts } => parts
+                MessageContent::Parts { parts, .. } => parts
                     .iter()
                     .filter(|part| matches!(part, ContentPart::Image { .. }))
                     .count(),
@@ -154,7 +157,6 @@ pub(crate) async fn prepare(
     if let Some(rules_dir) = local_rules_dir {
         context::merge_local_rules(&mut request_context, rules_dir);
     }
-    let request_context = request_context;
     // With no client checkpoint, canonical history comes from the local head.
     // Its mode must come from the same head, rather than silently becoming Agent.
     let local_head = if request.conversation_state.is_none() {
@@ -166,17 +168,12 @@ pub(crate) async fn prepare(
         None
     };
     let local_mode = match local_head {
-        Some(head) => store
-            .cursor_checkpoint(head)
-            .await?
-            .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
-            .transpose()?
-            .and_then(|state| state.mode),
+        Some(head) => saved_mode(store, head).await?,
         None => None,
     };
     let ActionProjection {
         mode: mut mode_number,
-        mut turn_user,
+        turn_user,
         action_context,
         mut event_id,
         input_id,
@@ -187,19 +184,11 @@ pub(crate) async fn prepare(
     } = action(request, local_mode)?;
     let project_root =
         crate::cursor::projects::is_root(request, &conversation_id, store, blob_sync).await?;
-    if project_root && mode_number == pb::AgentMode::Multitask as i32 {
-        mode_number = pb::AgentMode::Agent as i32;
-    }
-    let checkpoint_mode = if request.subagent_type_name.is_some() {
-        Mode::Subagent
-    } else {
-        mode_from_proto(mode_number)?
-    };
     let mut model = model::requested_model(request)?;
-    let subagent_model_overrides = model::overrides(request)?;
+    let mut subagent_model_overrides = model::overrides(request)?;
     if starts_turn && !background_completion && request.subagent_type_name.is_none() {
         let catalog = store.cursor_model_catalog().await?;
-        let mut selected = vec![model.model_id.as_str()];
+        let mut selected = Vec::new();
         selected.extend(
             request
                 .selected_subagent_models
@@ -212,10 +201,16 @@ pub(crate) async fn prepare(
                 .iter()
                 .map(|model| model.model_id.as_str()),
         );
-        if let Some((_, crate::model::SubagentModelOverride::Explicit(spec))) =
-            subagent_model_overrides.first()
-        {
-            selected.push(&spec.model_id);
+        if !subagent_model_overrides.contains_key("explore") {
+            if let Some(id) = super::explore::select(store, &model.model_id, &selected).await? {
+                subagent_model_overrides.insert("explore".into(), SubagentModel::Automatic(id));
+            }
+        }
+        selected.push(&model.model_id);
+        for selection in subagent_model_overrides.values() {
+            if let SubagentModel::Model { id, .. } = selection {
+                selected.push(id);
+            }
         }
         for id in selected {
             if catalog
@@ -236,11 +231,148 @@ pub(crate) async fn prepare(
     }
     model.supports_image_generation = supports_image_generation;
     let dynamic = context::dynamic_mcp(request, &request_context)?;
-    let subagents_disabled = subagent_model_overrides
-        .first()
-        .is_some_and(|(_, selection)| {
-            matches!(selection, crate::model::SubagentModelOverride::Disabled)
-        });
+    let mut pending_tool_round = if starts_turn || compacting {
+        None
+    } else {
+        decode_pending_assistant(request)?
+    };
+    let had_pending = pending_tool_round.is_some();
+    let mut interrupted_head = None;
+    let proposed_base_checkpoint_id = match base_messages.as_mut() {
+        Some(messages) if !messages.is_empty() => {
+            validate_prompt_root(messages)?;
+            messages.retain(|message| {
+                !(message.role == Role::System && message.origin == Origin::Prompt)
+            });
+            let recovered = match pending_tool_round.as_mut() {
+                Some(pending) => {
+                    checkpoint
+                        .recover_pending(&conversation_id, messages, pending)
+                        .await?
+                }
+                None if explicit_resume || (starts_turn && input_id.is_some()) => {
+                    interrupted_head = checkpoint
+                        .recover_stopped_turn(&conversation_id, messages)
+                        .await?;
+                    interrupted_head
+                }
+                None => None,
+            };
+            match recovered {
+                Some(id) => id,
+                None => {
+                    checkpoint
+                        .import_history(&conversation_id, messages)
+                        .await?
+                }
+            }
+        }
+        Some(_)
+            if pending_tool_round
+                .as_ref()
+                .is_some_and(|round| round.calls.is_empty()) =>
+        {
+            return Err(Error::Protocol(
+                "pending final answer has no history".into(),
+            ))
+        }
+        Some(_) => store.ensure_conversation(&conversation_id).await?,
+        None => match local_head {
+            Some(head) => head,
+            None => store.ensure_conversation(&conversation_id).await?,
+        },
+    };
+    let (base_checkpoint_id, retry) = match input_id.as_deref() {
+        Some(input_id) => {
+            let imported = request
+                .conversation_state
+                .as_ref()
+                .filter(|state| {
+                    interrupted_head.is_none() && !state.root_prompt_messages_json.is_empty()
+                })
+                .map(Message::encode_to_vec);
+            store
+                .anchor_input(
+                    &conversation_id,
+                    input_id,
+                    proposed_base_checkpoint_id,
+                    imported.as_deref(),
+                )
+                .await?
+        }
+        None => (proposed_base_checkpoint_id, false),
+    };
+    // A retry may carry another branch's mode, or use a newer local head.
+    // Resolve inherited mode before compiling both the prompt and execution policy.
+    if base_checkpoint_id != proposed_base_checkpoint_id
+        && turn_user
+            .as_ref()
+            .is_some_and(|user| user.mode == pb::AgentMode::Unspecified as i32)
+    {
+        if let Some(original) = saved_mode(store, base_checkpoint_id).await? {
+            mode_number = inherited_mode(mode_number, original);
+        }
+    }
+    let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+    let has_context_snapshot = context::request_context(request).is_some()
+        || request
+            .action
+            .as_ref()
+            .is_some_and(|action| action.request_context_parts.is_some());
+    if !has_context_snapshot && !background_completion {
+        request_context.custom_subagents_info_complete = Some(false);
+    }
+    let retry_context = match input_id.as_deref() {
+        Some(input) if retry && request_context.custom_subagents_info_complete == Some(false) => {
+            store
+                .input_context(
+                    &conversation_id,
+                    base_checkpoint_id,
+                    proposed_base_checkpoint_id,
+                    input,
+                )
+                .await?
+        }
+        _ => None,
+    };
+    let previous_roles = match retry_context
+        .as_ref()
+        .or_else(|| {
+            context_history
+                .iter()
+                .rev()
+                .find(|m| crate::model::is_context(m))
+        })
+        .map(|m| &m.content)
+    {
+        Some(MessageContent::Parts { subagent_roles, .. }) => subagent_roles.as_slice(),
+        _ => &[],
+    };
+    super::subagents::resolve(
+        &mut request_context,
+        previous_roles,
+        request.subagent_type_name.as_deref(),
+    );
+    let mut exec = exec_context(
+        request,
+        &request_context,
+        &conversation_id,
+        &model.model_id,
+        subagent_model_overrides,
+    );
+    exec.project_root = project_root;
+    exec.refresh_readonly_roles(&request_context);
+    if request
+        .subagent_type_name
+        .as_deref()
+        .is_some_and(|role| exec.readonly_role(role))
+    {
+        mode_number = pb::AgentMode::Ask as i32;
+    }
+    if project_root && mode_number == pb::AgentMode::Multitask as i32 {
+        mode_number = pb::AgentMode::Agent as i32;
+    }
+    let checkpoint_mode = prompt_mode(mode_number, request.subagent_type_name.as_deref())?;
     let mut checkpoint_prompt = compiler.prompt_spec(
         checkpoint_mode,
         &model,
@@ -253,39 +385,21 @@ pub(crate) async fn prepare(
     if project_root {
         compiler.enable_project_messages(&mut checkpoint_prompt)?;
     }
-    if subagents_disabled {
-        checkpoint_prompt.tools.retain(|tool| tool.name != "Task");
-    }
     let prompt = if compacting {
-        compiler.prompt_spec(Mode::Compaction, &model, &[], false)?
+        let settings = store.compaction_settings().await?;
+        compiler.compaction_prompt(&model, &settings.auto_compaction_prompt_file)?
     } else {
         checkpoint_prompt.clone()
     };
-    let proposed_base_checkpoint_id = match base_messages.as_mut() {
-        Some(messages) if !messages.is_empty() => {
-            validate_prompt_root(messages)?;
-            messages.retain(|message| {
-                !(message.role == Role::System && message.origin == Origin::Prompt)
-            });
-            store.import_checkpoint(&conversation_id, messages).await?
-        }
-        Some(_) => store.ensure_conversation(&conversation_id).await?,
-        None => match local_head {
-            Some(head) => head,
-            None => store.ensure_conversation(&conversation_id).await?,
-        },
-    };
-    let base_checkpoint_id = match input_id.as_deref() {
-        Some(input_id) => {
-            store
-                .anchor_input(&conversation_id, input_id, proposed_base_checkpoint_id)
-                .await?
-        }
-        None => proposed_base_checkpoint_id,
-    };
     // Compare context against the selected input anchor, including when Cursor
     // omits its checkpoint and the conversation continues from the local head.
-    let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+    if base_checkpoint_id != proposed_base_checkpoint_id && request.conversation_state.is_some() {
+        checkpoint.select_input_branch(base_checkpoint_id).await?;
+    } else if interrupted_head == Some(base_checkpoint_id) {
+        checkpoint
+            .restore_local_presentation(base_checkpoint_id)
+            .await?;
+    }
     let mut local_model_names: std::collections::BTreeMap<String, String> = store
         .models()
         .await?
@@ -302,8 +416,13 @@ pub(crate) async fn prepare(
     );
     let context_projection = super::ContextProjection {
         debug_mode: checkpoint_mode == Mode::Debug,
-        subagent_models: model::subagent_model_context(request, &local_model_names),
+        subagent_models: model::subagent_model_context(
+            request,
+            &local_model_names,
+            &exec.subagent_models,
+        ),
         subagent_type: request.subagent_type_name.clone(),
+        roles: super::subagents::snapshot(&request_context),
         project_root,
     };
     let additional_context = context_projection.additional(&request_context);
@@ -364,41 +483,18 @@ pub(crate) async fn prepare(
         }
         _ => None,
     };
-    let pending_tool_round = if explicit_resume {
-        match request
-            .conversation_state
-            .as_ref()
-            .map(|state| state.pending_tool_calls.as_slice())
-            .unwrap_or_default()
-        {
-            [] => None,
-            [pending] => Some(messages::decode_pending(pending)?),
-            pending => {
-                return Err(Error::Protocol(format!(
-                    "Cursor resume contains {} pending assistant messages",
-                    pending.len()
-                )))
-            }
-        }
-    } else {
-        None
-    };
-    let has_context_snapshot = context::request_context(request).is_some()
-        || request
-            .action
-            .as_ref()
-            .is_some_and(|action| action.request_context_parts.is_some());
     let resume_context = if explicit_resume && !compacting && !background_completion {
         Some(break_messages::compile_resume_messages(
             request_id,
             &additional_context,
             has_context_snapshot.then_some(&request_context),
             &context_history,
-            pending_tool_round.is_some(),
+            had_pending,
         )?)
     } else {
         None
     };
+    let mut turn_users: Vec<_> = turn_user.into_iter().collect();
     let mut initial_messages = if compacting {
         let mut messages = if has_context_snapshot {
             break_messages::compile_request_context(
@@ -446,8 +542,7 @@ pub(crate) async fn prepare(
             unreachable!()
         };
         let mut messages = Vec::new();
-        let mut texts = Vec::new();
-        for projection in insert_messages::project(action, mode_number)? {
+        for mut projection in insert_messages::project(action, mode_number)? {
             let event_id = projection.turn_user.message_id.clone();
             let (message, text) = match store
                 .message(&conversation_id, &format!("runtime:{event_id}"))
@@ -469,14 +564,12 @@ pub(crate) async fn prepare(
                 }
             };
             messages.push(message);
-            texts.push(text);
-        }
-        if let Some(user) = turn_user.as_mut() {
-            user.text = texts.join("\n\n");
+            projection.turn_user.text = text;
+            turn_users.push(projection.turn_user);
         }
         messages
     } else {
-        match (turn_user.clone(), event_id) {
+        match (turn_users.first(), event_id) {
             (Some(user), Some(event_id)) => {
                 let runtime = match existing_runtime {
                     Some(message) => message,
@@ -484,7 +577,7 @@ pub(crate) async fn prepare(
                         break_messages::compile(
                             event_id,
                             checkpoint_mode,
-                            &user,
+                            user,
                             &request_context,
                             &action_context,
                             compiler,
@@ -507,31 +600,25 @@ pub(crate) async fn prepare(
             }
         }
     };
+    // Matching the runtime message advances the canonical prefix. The client
+    // still needs the presentation before that turn, which it will append once.
+    let input_base = base_checkpoint_id;
     let (base_checkpoint_id, reused) = store
         .match_checkpoint_prefix(&conversation_id, base_checkpoint_id, &initial_messages)
         .await?;
     initial_messages.drain(..reused);
+    if background_completion {
+        turn_users.drain(..reused);
+    }
     let action = if compacting {
         RunAction::Compact
     } else if starts_turn {
         RunAction::Start
     } else {
         RunAction::Resume {
-            pending_tool_round: match pending_tool_round {
-                Some(round) => Some(round),
-                None => decode_pending_tool_round(request)?,
-            },
+            pending_tool_round: pending_tool_round.filter(|round| !round.calls.is_empty()),
         }
     };
-    let mut exec = exec_context(
-        request,
-        &request_context,
-        &conversation_id,
-        &model.model_id,
-        subagents_disabled,
-        &subagent_model_overrides,
-    );
-    exec.project_root = project_root;
     if supports_image_generation {
         exec.image_directory = super::super::tools::image_generation::workspace(
             request_context.env.as_ref(),
@@ -543,14 +630,15 @@ pub(crate) async fn prepare(
         &model.model_id,
         mode_number,
     );
-    exec.plan = (mode_number == pb::AgentMode::Plan as i32)
-        .then(|| PlanEdits::new(request_context.env.as_ref()));
+    exec.edits = EditPolicy::new(mode_number, request_context.env.as_ref());
     Ok((
         PreparedRun {
             run_id,
             cursor_request_id: Some(request_id.into()),
             conversation_id,
-            kind: RunKind::Root,
+            kind: super::fork::parent(store, parent, request)
+                .await?
+                .unwrap_or(RunKind::Root),
             model,
             prompt,
             initial_messages,
@@ -559,8 +647,13 @@ pub(crate) async fn prepare(
         },
         CursorRunContext {
             request_id: request_id.into(),
+            presentation_base: if input_id.is_some() {
+                input_base
+            } else {
+                base_checkpoint_id
+            },
             mode: mode_number,
-            turn_user,
+            turn_users,
             exec,
             dynamic_tools: dynamic
                 .into_iter()
@@ -576,7 +669,7 @@ pub(crate) async fn prepare(
 }
 
 fn runtime_message_text(message: &CanonicalMessage) -> Result<String> {
-    let MessageContent::Parts { parts } = &message.content else {
+    let MessageContent::Parts { parts, .. } = &message.content else {
         return Err(Error::Protocol(
             "stored runtime message does not contain parts".into(),
         ));
@@ -600,7 +693,7 @@ fn validate_prompt_root(messages: &[CanonicalMessage]) -> Result<()> {
             prompts.len()
         )));
     };
-    let MessageContent::Parts { parts } = &prompt.content else {
+    let MessageContent::Parts { parts, .. } = &prompt.content else {
         return Err(Error::Protocol(
             "Cursor system prompt root is not textual content".into(),
         ));
@@ -618,17 +711,43 @@ pub(crate) fn execution_run_id(request_id: &str) -> RunId {
     RunId::new(format!("{request_id}:{}", &execution_id[..8]))
 }
 
-// Some Cursor subagent inputs omit the user ID. The incoming checkpoint
-// identifies the input position: retries share it, while a later turn (even
-// with identical text) has a different position. user_event_id adds semantic
-// content identity; volatile transport IDs and checkpoint maps stay excluded.
-fn subagent_input_id(request: &pb::AgentRunRequest) -> Result<String> {
+// Anchor an idless child by both its client position and its actual instruction.
+// The position alone is empty on a fresh connection. Text alone would collapse
+// an intentionally repeated instruction after the next checkpoint.
+fn subagent_input_id(
+    request: &pb::AgentRunRequest,
+    user: &pb::UserMessage,
+    action_context: &str,
+) -> Result<String> {
     let state = request.conversation_state.as_ref();
     let empty = Vec::new();
+    let images = user
+        .selected_context
+        .iter()
+        .flat_map(|s| &s.selected_images)
+        .map(|image| {
+            use pb::selected_image::DataOrBlobId;
+            let id = match image.data_or_blob_id.as_ref() {
+                Some(DataOrBlobId::Data(bytes)) => BlobId::digest(bytes),
+                Some(DataOrBlobId::BlobId(id)) => BlobId::from_bytes(id)?,
+                Some(DataOrBlobId::BlobIdWithData(value)) => BlobId::from_bytes(&value.blob_id)?,
+                None => {
+                    return Err(Error::Protocol(
+                        "selected image is missing data_or_blob_id".into(),
+                    ))
+                }
+            };
+            Ok((image.mime_type.trim(), id.to_base64()))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
+        hooks::append(user.text.clone(), &user.hook_additional_contexts),
+        action_context,
+        context::selected_context(user),
+        images,
     ))?;
     Ok(format!(
         "subagent-input:{}",
@@ -636,7 +755,7 @@ fn subagent_input_id(request: &pb::AgentRunRequest) -> Result<String> {
     ))
 }
 
-fn decode_pending_tool_round(
+fn decode_pending_assistant(
     request: &pb::AgentRunRequest,
 ) -> Result<Option<crate::model::RecoveredToolRound>> {
     match request
@@ -652,6 +771,30 @@ fn decode_pending_tool_round(
             pending.len()
         ))),
     }
+}
+
+/// Inherited or in-flight messages cannot widen file access. Only a new
+/// explicit request (including plan approval) establishes a fresh policy.
+pub(crate) fn inherited_mode(current: i32, preferred: i32) -> i32 {
+    use pb::AgentMode::{Ask, Plan, Unspecified};
+    match (
+        pb::AgentMode::try_from(current),
+        pb::AgentMode::try_from(preferred),
+    ) {
+        (_, Ok(Unspecified)) => current,
+        (Ok(Ask), _) | (_, Ok(Ask)) => Ask as i32,
+        (Ok(Plan), _) | (_, Ok(Plan)) => Plan as i32,
+        _ => preferred,
+    }
+}
+
+async fn saved_mode(store: &Store, id: crate::model::CheckpointId) -> Result<Option<i32>> {
+    Ok(store
+        .cursor_checkpoint(id)
+        .await?
+        .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
+        .transpose()?
+        .and_then(|state| state.mode))
 }
 
 fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<ActionProjection> {
@@ -690,6 +833,8 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                 user.mode
             };
             let mut user = user.clone();
+            let action_context =
+                break_messages::user_action_context(&action.prepend_user_messages, &user);
             if user.message_id.is_empty() {
                 if request
                     .subagent_type_name
@@ -700,7 +845,7 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                         "Cursor user message action has no message_id".into(),
                     ));
                 }
-                user.message_id = subagent_input_id(request)?;
+                user.message_id = subagent_input_id(request, &user, &action_context)?;
             }
             if compacting {
                 let hook_context = action
@@ -729,28 +874,11 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                     explicit_resume: false,
                 });
             }
-            let mut context = action
-                .prepend_user_messages
-                .iter()
-                .map(|message| {
-                    hooks::append(
-                        message.text.trim().into(),
-                        &message.hook_additional_contexts,
-                    )
-                })
-                .filter(|text| !text.is_empty())
-                .collect::<Vec<_>>();
-            context.extend(
-                user.subagent_system_reminder
-                    .iter()
-                    .filter(|text| !text.is_empty())
-                    .cloned(),
-            );
             let input_id = format!("cursor:user:{}", user.message_id);
             Ok(ActionProjection {
                 mode,
                 turn_user: Some(user.clone()),
-                action_context: context.join("\n\n"),
+                action_context,
                 event_id: None,
                 input_id: Some(input_id),
                 starts_turn: true,
@@ -760,23 +888,13 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
             })
         }
         pb::conversation_action::Action::BackgroundTaskCompletionAction(action) => {
-            let projections = insert_messages::project(action, mode)?;
-            let turn_user = projections.first().map(|first| {
-                let mut user = first.turn_user.clone();
-                user.message_id = projections
-                    .iter()
-                    .map(|projection| projection.turn_user.message_id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(":");
-                user
-            });
             Ok(ActionProjection {
                 mode,
                 action_context: String::new(),
                 event_id: None,
                 input_id: None,
-                starts_turn: turn_user.is_some(),
-                turn_user,
+                starts_turn: !insert_messages::project(action, mode)?.is_empty(),
+                turn_user: None,
                 compacting: false,
                 background_completion: true,
                 explicit_resume: false,
@@ -875,7 +993,11 @@ fn execute_plan(action: &pb::ExecutePlanAction) -> Result<ActionProjection> {
     })
 }
 
-pub(super) fn mode_from_proto(mode: i32) -> Result<Mode> {
+/// The Task role belongs to the run, independently of the current edit policy.
+pub(crate) fn prompt_mode(mode: i32, subagent: Option<&str>) -> Result<Mode> {
+    if subagent.is_some() {
+        return Ok(Mode::Subagent);
+    }
     let mode = pb::AgentMode::try_from(mode)
         .map_err(|_| Error::Protocol(format!("unknown Cursor agent mode: {mode}")))?;
     match mode {
@@ -896,22 +1018,12 @@ fn exec_context(
     request_context: &pb::RequestContext,
     conversation_id: &ConversationId,
     model_id: &str,
-    subagents_disabled: bool,
-    overrides: &[(
-        crate::model::SubagentKind,
-        crate::model::SubagentModelOverride,
-    )],
+    subagent_models: BTreeMap<String, SubagentModel>,
 ) -> ExecContext {
-    let subagent_model = overrides.first().map(|(_, value)| match value {
-        crate::model::SubagentModelOverride::Explicit(model) => {
-            SubagentModel::Model(model.model_id.clone())
-        }
-        crate::model::SubagentModelOverride::Inherit => SubagentModel::Model(model_id.into()),
-        crate::model::SubagentModelOverride::Disabled => SubagentModel::Disabled,
-    });
     ExecContext {
         auto_review: None,
-        plan: None,
+        edits: Default::default(),
+        readonly_subagents: Default::default(),
         image_directory: None,
         project_root: false,
         conversation_id: conversation_id.to_string(),
@@ -921,9 +1033,19 @@ fn exec_context(
             .clone()
             .unwrap_or_else(|| conversation_id.to_string()),
         default_subagent_model: model_id.into(),
-        subagent_model,
-        allow_subagents: request.subagent_type_name.is_none() && !subagents_disabled,
-        subagents_disabled,
+        model_parameters: request
+            .selected_subagent_models
+            .iter()
+            .map(|model| (model.model_id.clone(), model.parameters.clone()))
+            .chain(
+                request
+                    .requested_model
+                    .iter()
+                    .map(|model| (model_id.to_owned(), model.parameters.clone())),
+            )
+            .collect(),
+        subagent_models,
+        allow_subagents: request.subagent_type_name.is_none(),
         terminals_folder: request_context
             .env
             .as_ref()

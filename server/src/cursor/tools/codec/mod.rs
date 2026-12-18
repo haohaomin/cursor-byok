@@ -1,5 +1,6 @@
 //! Encodes and decodes Cursor Tool wire messages.
 
+mod interrupted;
 mod query;
 mod render;
 mod request;
@@ -11,12 +12,15 @@ use crate::{
     Error, Result,
 };
 
+pub(crate) use interrupted::interrupted_results;
 pub use query::tool_query;
 pub(crate) use render::{create_plan_partial, edit_content_delta, edit_path_partial, task_partial};
 pub use render::{dynamic_mcp_placeholder, render_dynamic_mcp, tool_completed};
 pub use request::{abort, mcp_request, mcp_state_request, request};
-pub(crate) use request::{edit_read_request, json_object_to_prost, mcp_meta_request};
-pub use response::{client_event, stream_closed, ClientExecEvent};
+pub(crate) use request::{
+    edit_read_request, json_object_to_prost, mcp_meta_args, mcp_meta_request,
+};
+pub use response::{client_event, exec_ended, ClientExecEvent};
 
 use render::{
     render_tool_call as render_builtin_tool_call, tool_placeholder as builtin_tool_placeholder,

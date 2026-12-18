@@ -1,4 +1,4 @@
-//! The real Google discovery module must not replace stored models on failure.
+//! Google discovery, persistence, and model tests through the embedded Deno modules.
 use super::{auth_retry_tests::stop_workers, *};
 use serde_json::json;
 
@@ -10,10 +10,36 @@ async fn fixture(mode: &str) -> (tempfile::TempDir, PluginRegistry) {
         r#"
 import { defineProviderPlugin } from "cursor-byok:plugin";
 import { antigravityModels } from "./google/models.ts";
+import { antigravityProvider } from "./google/provider.ts";
+const catalog = {
+  "gemini-3.1-pro-high": { maxOutputTokens: 16384 },
+  "claude-opus-4-6-thinking": { maxOutputTokens: 8192 },
+};
 export default defineProviderPlugin({
   providers: [{
     id: "catalog", displayName: "Catalog", providerType: "test", resourceType: "account",
-    invoke: async () => ({ status: "completed" }),
+    invoke: (input, output, context) => antigravityProvider.invoke(input, output, {
+      ...context, network: {
+        fetch: async (url) => {
+          if (!url.endsWith(":loadCodeAssist")) throw new Error("unexpected metadata request");
+          return { status: 200, headers: {}, body: JSON.stringify({ cloudaicompanionProject: "project" }) };
+        },
+        stream: async (_url, init) => {
+          const { project, model, request } = JSON.parse(init.body);
+          const limit = request.generationConfig.maxOutputTokens;
+          const valid = project === "project" && model === input.model.id &&
+            limit === catalog[model]?.maxOutputTokens;
+          const text = model + "/" + limit;
+          const response = { candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] };
+          return {
+            status: valid ? 200 : 400, headers: {},
+            lines: (async function* () {
+              yield valid ? "data: " + JSON.stringify({ response }) : "INVALID_ARGUMENT";
+            })(),
+          };
+        },
+      },
+    }),
     models: { list: (input, context) => antigravityModels.list(input, {
       ...context, network: {
         fetch: async (_url, init) => {
@@ -21,7 +47,7 @@ export default defineProviderPlugin({
           const mode = input.resource.privateData.mode;
           return { status: mode === "failure" ? 503 : 200, headers: {},
             body: mode === "malformed" ? "invalid JSON" : JSON.stringify({ models:
-              mode === "empty" ? {} : { retained: { maxOutputTokens: 1234 }, added: {} }
+              mode === "inference" ? catalog : mode === "empty" ? {} : { retained: { maxOutputTokens: 1234 }, added: {} }
             }) };
         },
         stream: () => { throw new Error("unexpected inference"); },
@@ -105,4 +131,53 @@ async fn google_successful_discovery_replaces_catalog_and_preserves_disabled_mod
     assert_eq!(models[0]["max_output_tokens"], 1234);
     assert_eq!(models[1]["id"], "added");
     assert_eq!(models[1]["enabled"], true);
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_model_test_uses_the_discovered_id_limit_and_account_project() {
+    use crate::{control::ControlService, provider::ProviderRouter};
+
+    let (_root, registry) = fixture("inference").await;
+    let store = registry.inner.store.clone();
+    let clients = registry.inner.clients.clone();
+    let provider = ProviderRouter::new(
+        store.clone(),
+        registry.clone(),
+        clients.clone(),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+    );
+    let service = ControlService::new(
+        store,
+        Arc::new(provider),
+        registry.inner.runtime.clone(),
+        registry.clone(),
+        clients,
+    )
+    .unwrap();
+    assert_eq!(
+        service
+            .plugin_sync_models("dev.refresh", "catalog")
+            .await
+            .unwrap(),
+        2
+    );
+    for (id, limit) in [
+        ("gemini-3.1-pro-high", 16_384),
+        ("claude-opus-4-6-thinking", 8192),
+    ] {
+        let hash = format!("plugin:dev.refresh/catalog/{id}");
+        let response = service.test_model(&hash, id).await.unwrap();
+        assert_eq!(response.output, format!("{id}/{limit}"));
+        let accounts = registry
+            .inner
+            .state
+            .resources("dev.refresh", "account")
+            .await
+            .unwrap();
+        assert_eq!(accounts[0].private_data["projectId"], "project");
+        assert_eq!(accounts[0].private_data["mode"], "inference");
+    }
+    stop_workers(&registry).await;
 }

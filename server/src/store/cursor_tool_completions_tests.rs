@@ -5,7 +5,7 @@ use crate::model::{
 };
 
 #[tokio::test]
-async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_selected_branch() {
+async fn upgrade_preserves_edits_and_only_recovers_committed_tools_on_the_selected_branch() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("edits.db");
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -21,7 +21,7 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
     let all = sqlx::migrate!("./migrations");
     sqlx::migrate::Migrator {
         migrations: std::borrow::Cow::Owned(
-            all.iter().filter(|m| m.version <= 17).cloned().collect(),
+            all.iter().filter(|m| m.version <= 21).cloned().collect(),
         ),
         ..sqlx::migrate::Migrator::DEFAULT
     }
@@ -80,34 +80,40 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
     )
     .await
     .unwrap();
+    // Exercise the previous schema with a real owned edit, not just empty tables.
+    sqlx::query("INSERT INTO cursor_edit_completions (round_id, call_id, request_id, tool_call, user_message, file_change) VALUES ('round', 'committed', 'request', x'010203', x'0405', 'full file snapshots')")
+        .execute(old.pool()).await.unwrap();
     let before = old.tool_round(&round).await.unwrap();
     old.pool.close().await;
     let url = format!("sqlite://{}", path.display());
     let store = Store::connect(&url).await.unwrap();
     assert_eq!(store.tool_round(&round).await.unwrap(), before);
-    let value = CursorEditCompletion {
+    let value = CursorToolCompletion {
         request_id: "request".into(),
         tool_call: vec![1, 2, 3],
         user_message: vec![4, 5],
-        file_change: "full file snapshots".into(),
+        leading_steps: vec![6, 7],
+        file_change: None,
     };
-    for id in ["committed", "uncommitted"] {
-        store
-            .save_cursor_edit_completion(&run, id, &value)
-            .await
-            .unwrap();
-    }
+    store
+        .save_cursor_tool_completion(&run, "uncommitted", &value)
+        .await
+        .unwrap();
+    let value = CursorToolCompletion {
+        file_change: Some("full file snapshots".into()),
+        ..value
+    };
     assert!(store
-        .cursor_edit_completions(root)
+        .cursor_tool_completions(root)
         .await
         .unwrap()
         .is_empty());
     assert!(store
-        .save_cursor_edit_completion(&run, "committed", &value)
+        .save_cursor_tool_completion(&run, "committed", &value)
         .await
         .is_err());
     assert!(store
-        .save_cursor_edit_completion(&RunId::new("unowned"), "committed", &value)
+        .save_cursor_tool_completion(&RunId::new("unowned"), "committed", &value)
         .await
         .is_err());
     let committed = store
@@ -115,12 +121,12 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
             &conversation,
             &run,
             &round,
-            &ToolResult {
+            crate::store::ToolSettlement::Completed(&ToolResult {
                 call_id: "committed".into(),
                 content: "success".into(),
                 is_error: false,
                 image: None,
-            },
+            }),
         )
         .await
         .unwrap()
@@ -139,29 +145,30 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
         .await
         .unwrap();
     assert!(store
-        .cursor_edit_completions(branch)
+        .cursor_tool_completions(branch)
         .await
         .unwrap()
         .is_empty());
     assert!(store
-        .cursor_edit_completions(root)
+        .cursor_tool_completions(root)
         .await
         .unwrap()
         .is_empty());
-    let result = store.cursor_edit_completions(committed).await.unwrap();
+    let result = store.cursor_tool_completions(committed).await.unwrap();
     assert_eq!(result.len(), 1);
+    assert!(result[0].leading_steps.is_empty());
     assert_eq!(result[0].file_change, value.file_change);
     assert_eq!(result[0].tool_call, value.tool_call);
     assert_eq!(result[0].user_message, value.user_message);
-    assert!(sqlx::query("INSERT INTO cursor_edit_completions (round_id, call_id, request_id, tool_call, user_message, file_change) VALUES ('missing', 'missing', 'request', x'01', x'02', '{}')").execute(store.pool()).await.is_err());
+    assert!(sqlx::query("INSERT INTO cursor_tool_completions (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change) VALUES ('missing', 'missing', 'request', x'01', x'02', x'', '{}')").execute(store.pool()).await.is_err());
     assert!(
-        sqlx::query("UPDATE cursor_edit_completions SET request_id = ''")
+        sqlx::query("UPDATE cursor_tool_completions SET request_id = ''")
             .execute(store.pool())
             .await
             .is_err()
     );
     assert!(
-        sqlx::query("UPDATE cursor_edit_completions SET file_change = NULL")
+        sqlx::query("UPDATE cursor_tool_completions SET leading_steps = NULL")
             .execute(store.pool())
             .await
             .is_err()
@@ -174,7 +181,7 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
     );
     assert_eq!(
         reopened
-            .cursor_edit_completions(committed)
+            .cursor_tool_completions(committed)
             .await
             .unwrap()
             .len(),
@@ -185,7 +192,7 @@ async fn upgrade_preserves_calls_and_only_recovers_committed_edits_on_the_select
         .execute(reopened.pool())
         .await
         .unwrap();
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cursor_edit_completions")
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cursor_tool_completions")
         .fetch_one(reopened.pool())
         .await
         .unwrap();

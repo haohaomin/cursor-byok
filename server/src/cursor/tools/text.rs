@@ -12,3 +12,14 @@ pub(super) fn js_whitespace(c: char) -> bool {
                 | '\u{feff}'
     )
 }
+
+// Count a possible empty final line. Some clients omit it from total_lines.
+pub(super) fn missing_lines(text: &str, reported: i32) -> bool {
+    reported > 1
+        && text
+            .match_indices(['\r', '\n'])
+            .filter(|(i, _)| !text[*i..].starts_with("\r\n"))
+            .count()
+            + 1
+            < reported as usize
+}

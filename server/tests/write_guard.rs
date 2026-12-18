@@ -8,7 +8,7 @@ use cursor_server::{
             ToolBatchState, ToolDispatcher,
         },
     },
-    model::ToolCall,
+    model::{ToolCall, ToolResult},
 };
 use prost::Message;
 use serde_json::{json, Value};
@@ -59,7 +59,7 @@ fn model_reads_delegate_view_tracking_including_partial_reads() {
     }
 }
 
-async fn edit(name: &str, args: Value, before: &str) -> (CursorToolRuntime, pb::ExecServerMessage) {
+async fn start(name: &str, args: Value) -> (CursorToolRuntime, pb::ExecServerMessage) {
     let runtime = CursorToolRuntime::default();
     let call = invocation(name, args);
     let started = ToolDispatcher::new(runtime.clone())
@@ -67,6 +67,7 @@ async fn edit(name: &str, args: Value, before: &str) -> (CursorToolRuntime, pb::
             &[call],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &HashSet::new(),
                 started: &HashSet::new(),
                 response_text: "",
@@ -92,6 +93,11 @@ async fn edit(name: &str, args: Value, before: &str) -> (CursorToolRuntime, pb::
         "a hidden read must not acknowledge external changes for the model"
     );
     assert_eq!(flags(&read).refuse_unread_changes, None);
+    (runtime, read)
+}
+
+async fn edit(name: &str, args: Value, before: &str) -> (CursorToolRuntime, pb::ExecServerMessage) {
+    let (runtime, read) = start(name, args).await;
     let Some(pb::exec_server_message::Message::ReadArgs(read_args)) = &read.message else {
         panic!("read args")
     };
@@ -209,5 +215,381 @@ fn unrelated_tools_do_not_modify_file_view_tracking() {
         let wire =
             exec(codec::request(1, &invocation(name, args), &ExecContext::default()).unwrap());
         assert_eq!(flags(&wire), FileViewContract::default());
+    }
+}
+
+fn read_reply(id: u32, reply: pb::ReadSuccess) -> pb::ExecClientMessage {
+    pb::ExecClientMessage {
+        id,
+        message: Some(pb::exec_client_message::Message::ReadResult(
+            pb::ReadResult {
+                result: Some(pb::read_result::Result::Success(reply)),
+            },
+        )),
+        ..Default::default()
+    }
+}
+
+fn text_reply(text: &str, applied: bool) -> pb::ReadSuccess {
+    pb::ReadSuccess {
+        path: "/remote/shared.md".into(),
+        total_lines: 4,
+        range_applied: applied,
+        output: Some(pb::read_success::Output::Content(text.into())),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn undeclared_partial_content_never_becomes_an_edit_baseline() {
+    for (tool, args, body) in [
+        (
+            "StrReplace",
+            json!({"path":"/remote/shared.md", "old_string":"old", "new_string":"new"}),
+            "old",
+        ),
+        (
+            "Write",
+            json!({"path":"/remote/shared.md", "contents":"new"}),
+            "",
+        ),
+        (
+            "EditNotebook",
+            json!({"target_notebook":"/remote/shared.ipynb","cell_idx":0,"old_string":"old","new_string":"new"}),
+            r#"{"cells":[{"cell_type":"code","source":["old"]}]}"#,
+        ),
+    ] {
+        let (runtime, read) = start(tool, args).await;
+        let codec::ClientExecEvent::Completed(completion) =
+            codec::client_event(&read_reply(read.id, text_reply(body, false)), &runtime)
+                .await
+                .unwrap()
+        else {
+            panic!("{tool} issued a write despite an incomplete baseline");
+        };
+        assert!(completion.result().is_error);
+        assert!(completion.result().content.contains("partial"));
+    }
+}
+
+#[tokio::test]
+async fn undeclared_partial_read_never_claims_a_complete_file() {
+    for body in ["old", "", "one\r\ntwo\r\n"] {
+        assert_incomplete_read(json!({}), text_reply(body, false)).await;
+    }
+}
+
+#[tokio::test]
+async fn short_client_windows_never_claim_the_full_requested_range() {
+    for (args, text) in [
+        (json!({"offset":2,"limit":2}), "old"),
+        (json!({"offset":-3}), "one\r\ntwo"),
+        (json!({"offset":3,"limit":20}), ""),
+        (json!({}), "old"),
+    ] {
+        assert_incomplete_read(args, text_reply(text, true)).await;
+    }
+}
+
+async fn assert_incomplete_read(mut args: Value, reply: pb::ReadSuccess) {
+    args["path"] = json!("/remote/shared.md");
+    let call = invocation("Read", args);
+    let runtime = CursorToolRuntime::default();
+    let id = runtime
+        .reserve_exec(&call, &ExecContext::default())
+        .await
+        .unwrap();
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::client_event(&read_reply(id, reply), &runtime)
+            .await
+            .unwrap()
+    else {
+        panic!("missing read result");
+    };
+    assert!(completion.result().is_error);
+    assert!(!completion.result().content.contains("old"));
+    let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
+        panic!("missing read card")
+    };
+    assert!(matches!(
+        card.result.as_ref().unwrap().result,
+        Some(pb::read_tool_result::Result::Error(_))
+    ));
+}
+
+#[tokio::test]
+async fn edit_baselines_allow_complete_lines_and_omitted_counts() {
+    for (body, lines) in [
+        ("one\r\ntwo\r\nold\r\n", 4),
+        ("one\rtwo\rold\r", 4),
+        ("one\ntwo\nold\n", 3),
+        ("old", 0),
+    ] {
+        let (runtime, read) = start(
+            "StrReplace",
+            json!({"path":"/remote/shared.md", "old_string":"old", "new_string":"new"}),
+        )
+        .await;
+        let mut reply = text_reply(body, false);
+        reply.total_lines = lines;
+        let event = codec::client_event(&read_reply(read.id, reply), &runtime)
+            .await
+            .unwrap();
+        assert!(matches!(event, codec::ClientExecEvent::Message(_)));
+    }
+}
+
+#[tokio::test]
+async fn partial_edit_baseline_never_triggers_a_whole_file_write() {
+    let (runtime, read) = start(
+        "StrReplace",
+        json!({
+            "path":"/remote/shared.md", "old_string":"old", "new_string":"new"
+        }),
+    )
+    .await;
+    let result = read_reply(read.id, text_reply("old", true));
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::client_event(&result, &runtime).await.unwrap()
+    else {
+        panic!("must not issue a write using a partial file");
+    };
+    assert!(completion.result().is_error);
+    assert!(completion.result().content.contains("partial"));
+}
+
+#[tokio::test]
+async fn redacted_read_cannot_be_used_as_an_edit_baseline() {
+    for (name, args, before) in [
+        (
+            "StrReplace",
+            json!({"path":"/remote/shared.md","old_string":"old","new_string":"new"}),
+            "old\n[REDACTED]",
+        ),
+        (
+            "Write",
+            json!({"path":"/remote/shared.md","contents":"new"}),
+            "old",
+        ),
+        (
+            "EditNotebook",
+            json!({"target_notebook":"/remote/shared.ipynb","cell_idx":0,"old_string":"old","new_string":"new"}),
+            r#"{"cells":[{"cell_type":"code","source":["old"]}]}"#,
+        ),
+    ] {
+        let (runtime, read) = start(name, args).await;
+        let mut response = read_reply(read.id, text_reply(before, false));
+        let Some(pb::exec_client_message::Message::ReadResult(result)) = response.message else {
+            unreachable!()
+        };
+        response.message = Some(pb::exec_client_message::Message::RedactedReadResult(result));
+        let codec::ClientExecEvent::Completed(completion) =
+            codec::client_event(&response, &runtime).await.unwrap()
+        else {
+            panic!("{name} must not write from a redacted baseline")
+        };
+        assert!(completion.result().is_error);
+        assert!(completion.result().content.contains("redacted"));
+        assert!(!completion.result().content.contains("[REDACTED]"));
+        assert!(matches!(
+            codec::client_event(&response, &runtime).await.unwrap(),
+            codec::ClientExecEvent::Pending
+        ));
+    }
+}
+
+async fn read_card(mut args: Value, reply: pb::ReadSuccess) -> (ToolResult, pb::ReadToolSuccess) {
+    args["path"] = json!("/remote/shared.md");
+    let call = invocation("Read", args);
+    let runtime = CursorToolRuntime::default();
+    let id = runtime
+        .reserve_exec(&call, &ExecContext::default())
+        .await
+        .unwrap();
+    let message = read_reply(id, reply);
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::client_event(&message, &runtime).await.unwrap()
+    else {
+        panic!("missing read result")
+    };
+    let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
+        panic!("missing read card")
+    };
+    let Some(pb::read_tool_result::Result::Success(success)) =
+        &card.result.as_ref().unwrap().result
+    else {
+        panic!("read failed: {:?}", completion.result())
+    };
+    (completion.result().clone(), success.clone())
+}
+
+#[tokio::test]
+async fn client_truncated_text_requests_a_smaller_read_instead_of_returning_a_prefix() {
+    for (text, ranged) in [("incomplete", false), ("", false), ("partial", true)] {
+        let args = if ranged {
+            json!({"offset":2,"limit":1})
+        } else {
+            json!({})
+        };
+        let (result, card) = read_card(
+            args,
+            pb::ReadSuccess {
+                truncated: true,
+                file_size: 400000,
+                ..text_reply(text, ranged)
+            },
+        )
+        .await;
+        assert!(result.is_error, "unexpected success: {}", result.content);
+        assert!(result.content.contains("offset") && result.content.contains("limit"));
+        assert!(card.exceeded_limit && !card.is_empty);
+        assert_eq!(card.file_size, 400000);
+        assert_eq!(
+            card.output,
+            Some(pb::read_tool_success::Output::Content(String::new()))
+        );
+    }
+}
+
+#[tokio::test]
+async fn client_truncated_binary_cannot_become_an_image_or_a_successful_byte_count() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(1, 1)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    for output in [Some(pb::read_success::Output::Data(png.into_inner())), None] {
+        let (result, card) = read_card(
+            json!({}),
+            pb::ReadSuccess {
+                truncated: true,
+                file_size: 9000000,
+                output,
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(result.is_error, "unexpected success: {}", result.content);
+        assert!(result.content.contains("truncated"));
+        assert!(card.exceeded_limit && !card.is_empty);
+        assert!(!matches!(
+            card.output,
+            Some(pb::read_tool_success::Output::Data(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn empty_file_is_reported_even_when_an_offset_was_requested() {
+    for args in [json!({}), json!({"offset":5,"limit":1})] {
+        let (result, card) = read_card(
+            args,
+            pb::ReadSuccess {
+                total_lines: 1,
+                output: Some(pb::read_success::Output::Content(String::new())),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert!(!result.is_error);
+        assert_eq!(result.content, "File is empty.");
+        assert!(card.is_empty && !card.exceeded_limit);
+        assert_eq!(card.total_lines, 0);
+        assert!(card.read_range.is_none());
+    }
+}
+
+#[tokio::test]
+async fn read_selects_the_same_lines_for_the_model_and_card_exactly_once() {
+    let full = "one\n二\nthree\nfour";
+    for (args, reply, applied, expected, start_line, end_line) in [
+        (
+            json!({"offset":2,"limit":2}),
+            full,
+            false,
+            "二\nthree",
+            2,
+            3,
+        ),
+        (
+            json!({"offset":2,"limit":2}),
+            "二\nthree",
+            true,
+            "二\nthree",
+            2,
+            3,
+        ),
+        (json!({"offset":-2}), full, false, "three\nfour", 3, 4),
+        (json!({"limit":1}), full, false, "one", 1, 1),
+        (json!({"offset":-10,"limit":1}), full, false, "one", 1, 1),
+        (json!({"offset":-1,"limit":5}), full, false, "four", 4, 4),
+        (json!({"offset":0,"limit":1}), full, false, "one", 1, 1),
+        (json!({"offset":-1}), "one\n二\nthree\n", false, "", 4, 4),
+        (json!({"offset":-1}), "", true, "", 4, 4),
+        (
+            json!({"offset":3,"limit":20}),
+            full,
+            false,
+            "three\nfour",
+            3,
+            4,
+        ),
+    ] {
+        let (result, success) = read_card(args, text_reply(reply, applied)).await;
+        assert!(!result.is_error);
+        assert_eq!(result.content, expected);
+        assert!(!success.is_empty, "a blank line is not an empty file");
+        assert_eq!(
+            success.read_range,
+            Some(pb::ReadRange {
+                start_line,
+                end_line
+            })
+        );
+        assert_eq!(
+            success.output,
+            Some(pb::read_tool_success::Output::Content(expected.into()))
+        );
+    }
+}
+
+#[tokio::test]
+async fn beyond_end_offset_is_a_tool_error_instead_of_returning_the_entire_file() {
+    let call = invocation("Read", json!({"path":"/remote/shared.md","offset":5}));
+    let runtime = CursorToolRuntime::default();
+    let id = runtime
+        .reserve_exec(&call, &ExecContext::default())
+        .await
+        .unwrap();
+    let codec::ClientExecEvent::Completed(completion) = codec::client_event(
+        &read_reply(id, text_reply("one\n二\nthree\nfour", false)),
+        &runtime,
+    )
+    .await
+    .unwrap() else {
+        panic!("missing read result")
+    };
+    assert!(completion.result().is_error);
+    assert!(completion.result().content.contains("beyond file length"));
+    let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
+        panic!("missing read card")
+    };
+    assert!(matches!(
+        card.result.as_ref().unwrap().result,
+        Some(pb::read_tool_result::Result::Error(_))
+    ));
+}
+
+#[test]
+fn read_does_not_wrap_or_silently_drop_invalid_ranges() {
+    for mut args in [
+        json!({"limit":-1}),
+        json!({"limit":0}),
+        json!({"limit":1.5}),
+        json!({"offset":4294967297_i64}),
+        json!({"limit":2147483648_i64}),
+    ] {
+        args["path"] = json!("/remote/shared.md");
+        let call = invocation("Read", args);
+        assert!(codec::request(1, &call, &ExecContext::default()).is_err());
     }
 }

@@ -1,114 +1,74 @@
 //! Resolves Cursor model selections to configured provider models.
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
-    model::{
-        parse_token_count, ModelLatency, ModelSpec, ReasoningSpec, SubagentKind,
-        SubagentModelOverride,
-    },
+    cursor::tools::runtime::{subagent_key, SubagentModel},
+    model::{parse_token_count, ModelLatency, ModelSpec},
     Error, Result,
 };
+use std::collections::BTreeMap;
 
 pub fn requested_model(request: &pb::AgentRunRequest) -> Result<ModelSpec> {
-    let details = request.model_details.as_ref();
-    let model = if let Some(requested) = request.requested_model.as_ref() {
-        from_requested(requested, details)?
-    } else if let Some(model_id) = details
-        .map(|model| model.model_id.as_str())
-        .filter(|model| !model.is_empty())
-    {
-        ModelSpec {
-            inherit_model_options: true,
-            system_prompt: None,
-            model_id: model_id.into(),
-            display_name: details
-                .map(|model| model.display_name.clone())
-                .filter(|name| !name.is_empty()),
-            reasoning: ReasoningSpec {
-                enabled: details.is_some_and(|model| model.thinking_details.is_some()),
-                effort: None,
-            },
-            latency: ModelLatency::Standard,
-            max_output_tokens: None,
-            context_window_tokens: None,
-            supports_image_generation: false,
-            strip_images: false,
-            extra_params: serde_json::json!({}),
-        }
-    } else {
-        return Err(Error::Protocol("Cursor Run does not select a model".into()));
-    };
-    Ok(model)
-}
-
-pub fn overrides(
-    request: &pb::AgentRunRequest,
-) -> Result<Vec<(SubagentKind, SubagentModelOverride)>> {
-    request
-        .subagent_model_overrides
-        .iter()
-        .map(|value| {
-            use pb::subagent_model_override::Selection;
-            let kind = subagent_kind(&value.subagent_type);
-            let selection = match value.selection.as_ref() {
-                Some(Selection::Model(model)) => {
-                    if model.model_id == "default" {
-                        SubagentModelOverride::Inherit
-                    } else {
-                        SubagentModelOverride::Explicit(from_requested(model, None)?)
-                    }
-                }
-                Some(Selection::Inherit(true)) => SubagentModelOverride::Inherit,
-                Some(Selection::Disabled(true)) => SubagentModelOverride::Disabled,
-                None | Some(Selection::Inherit(false) | Selection::Disabled(false)) => {
-                    return Err(Error::Protocol(format!(
-                        "Cursor subagent model override {} has no active selection",
-                        value.subagent_type
-                    )))
-                }
-            };
-            Ok((kind, selection))
-        })
-        .collect()
-}
-
-pub fn subagent_kind(value: &str) -> SubagentKind {
-    if value == "generalPurpose" {
-        SubagentKind::GeneralPurpose
-    } else {
-        SubagentKind::Named(value.into())
+    let id = request
+        .selected_model_id()
+        .ok_or_else(|| Error::Protocol("Cursor Run does not select a model".into()))?;
+    let mut spec = ModelSpec::new(id);
+    if let Some(details) = request.model_details.as_ref() {
+        spec.display_name =
+            (!details.display_name.is_empty()).then(|| details.display_name.clone());
+        spec.reasoning.enabled = details.thinking_details.is_some();
     }
+    if let Some(requested) = request.requested_model.as_ref() {
+        apply_parameters(&mut spec, requested)?;
+    }
+    Ok(spec)
 }
 
-fn from_requested(
-    model: &pb::RequestedModel,
-    details: Option<&pb::ModelDetails>,
-) -> Result<ModelSpec> {
-    let mut spec = ModelSpec {
-        inherit_model_options: true,
-        system_prompt: None,
-        model_id: model.model_id.clone(),
-        display_name: details
-            .map(|model| model.display_name.clone())
-            .filter(|name| !name.is_empty()),
-        reasoning: ReasoningSpec {
-            enabled: model.max_mode
-                || details.is_some_and(|model| model.thinking_details.is_some()),
-            effort: None,
-        },
-        latency: ModelLatency::Standard,
-        max_output_tokens: None,
-        context_window_tokens: None,
-        supports_image_generation: false,
-        strip_images: false,
-        extra_params: serde_json::json!({}),
-    };
+pub fn overrides(request: &pb::AgentRunRequest) -> Result<BTreeMap<String, SubagentModel>> {
+    use pb::subagent_model_override::Selection;
+    let mut overrides = BTreeMap::new();
+    for value in &request.subagent_model_overrides {
+        let kind = subagent_key(&value.subagent_type);
+        let selection = match value.selection.as_ref() {
+            Some(Selection::Model(model)) if model.model_id == "default" => SubagentModel::Inherit,
+            Some(Selection::Model(model)) if !model.model_id.is_empty() => {
+                apply_parameters(&mut ModelSpec::new(&model.model_id), model)?;
+                SubagentModel::Model {
+                    id: model.model_id.clone(),
+                    parameters: model.parameters.clone(),
+                }
+            }
+            Some(Selection::Inherit(true)) => SubagentModel::Inherit,
+            Some(Selection::Disabled(true)) => SubagentModel::Disabled,
+            _ => {
+                return Err(Error::Protocol(format!(
+                    "Cursor subagent model override {kind} has no active selection"
+                )))
+            }
+        };
+        if overrides.insert(kind.to_owned(), selection).is_some() {
+            return Err(Error::Protocol(format!(
+                "duplicate Cursor subagent model override for {kind}"
+            )));
+        }
+    }
+    Ok(overrides)
+}
+
+fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<()> {
+    spec.reasoning.enabled |= model.max_mode;
     for parameter in &model.parameters {
         match parameter.id.as_str() {
             "effort" | "reasoning" => {
                 let effort = parameter.value.trim();
-                spec.reasoning.effort =
-                    (effort != "none" && !effort.is_empty()).then(|| effort.to_string());
-                spec.reasoning.enabled |= spec.reasoning.effort.is_some();
+                if effort.eq_ignore_ascii_case("disabled") || effort == "none" {
+                    // Treat an explicit off selection as no reasoning. OpenAI-
+                    // compatible endpoints accept "none", not "disabled".
+                    spec.reasoning.effort = Some("none".into());
+                    spec.reasoning.enabled = false;
+                } else if !effort.is_empty() {
+                    spec.reasoning.effort = Some(effort.into());
+                    spec.reasoning.enabled = true;
+                }
             }
             "thinking" => spec.reasoning.enabled |= parse_bool(parameter)?,
             "fast" => {
@@ -128,7 +88,7 @@ fn from_requested(
             _ => {}
         }
     }
-    Ok(spec)
+    Ok(())
 }
 
 fn parse_bool(parameter: &pb::requested_model::ModelParameterValue) -> Result<bool> {
@@ -146,7 +106,8 @@ fn parse_bool(parameter: &pb::requested_model::ModelParameterValue) -> Result<bo
 /// Keep the Task schema stable when the client's selected models change.
 pub(super) fn subagent_model_context(
     request: &pb::AgentRunRequest,
-    local_model_names: &std::collections::BTreeMap<String, String>,
+    local_model_names: &BTreeMap<String, String>,
+    overrides: &BTreeMap<String, SubagentModel>,
 ) -> String {
     let mut models = std::collections::BTreeMap::<&str, &str>::new();
     for model in &request.selected_subagent_models {
@@ -175,44 +136,80 @@ pub(super) fn subagent_model_context(
             *name = local_name;
         }
     }
-    // Match exec_context: the first override supplies the default Task model.
-    // Do not advertise per-type routing that the runtime does not implement.
-    let configured = match request
-        .subagent_model_overrides
-        .first()
-        .and_then(|value| value.selection.as_ref())
-    {
-        Some(pb::subagent_model_override::Selection::Model(model))
-            if model.model_id != "default" =>
-        {
-            serde_json::json!({
-                "mode":"configured", "model_id":model.model_id,
-                "display_name": local_model_names.get(&model.model_id).map(String::as_str)
-                    .or_else(|| models.get(model.model_id.as_str()).copied()).unwrap_or_default()
-            })
-        }
-        Some(pb::subagent_model_override::Selection::Model(_))
-        | Some(pb::subagent_model_override::Selection::Inherit(true)) => {
-            serde_json::json!({"mode":"inherit_parent"})
-        }
-        Some(pb::subagent_model_override::Selection::Disabled(true)) => {
-            serde_json::json!({"mode":"disabled"})
-        }
-        _ => serde_json::json!({"mode":"no_override"}),
-    };
-    let data = serde_json::json!({"client_selected_models":models, "cursor_setting":configured});
+    let mut configured = BTreeMap::new();
+    for (kind, selection) in overrides {
+        let setting = match selection {
+            SubagentModel::Automatic(id) => serde_json::json!({"mode":"automatic","model_id":id}),
+            SubagentModel::Model { id, .. } => serde_json::json!({
+                "mode":"configured", "model_id":id,
+                "display_name":local_model_names.get(id).map(String::as_str)
+                    .or_else(|| models.get(id.as_str()).copied()).unwrap_or_default()
+            }),
+            SubagentModel::Inherit => serde_json::json!({"mode":"inherit_parent"}),
+            SubagentModel::Disabled => serde_json::json!({"mode":"disabled"}),
+        };
+        configured.insert(kind, setting);
+    }
+    let data =
+        serde_json::json!({"client_selected_models":models, "cursor_settings_by_type":configured});
     // Escape markup delimiters in client labels without serializing credential fields.
     let data = data
         .to_string()
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    format!("<subagent_models>\nCursor-supplied model IDs mapped to display names (local BYOK names resolve local IDs), and the effective Cursor subagent setting. An empty map means no model list was supplied, not that subagents are unavailable. An empty display name means the label is unknown, not that the model is unavailable. When the user names a model, match its display name and pass the corresponding map key as Task.model, never a guessed ID or display name. Use inherit by default. For a new subagent, an explicit Task.model takes precedence over the Cursor setting. If Task.model is omitted or inherit, use the configured Cursor model, or the parent model for inherit_parent/no_override. The disabled setting always prevents launching subagents. A different configured model is a default, not a conflict; honor the user's explicitly requested model without silently substituting another model. This latest selection policy supersedes older model-selection instructions in the conversation.\n{data}\n</subagent_models>")
+    format!("<subagent_models>\nCursor-supplied model IDs mapped to display names (local BYOK names resolve local IDs), and effective settings keyed by subagent_type. An empty map means no model list was supplied, not that subagents are unavailable. An empty display name means the label is unknown, not that the model is unavailable. When the user names a model, match its display name and pass the corresponding map key as Task.model, never a guessed ID or display name. Use inherit by default. For a new subagent, an explicit Task.model takes precedence over the Cursor setting. If Task.model is omitted or inherit, use the setting for that type only (default type generalPurpose). Automatic selects a lower-priced model for a new Explore task only. An absent entry or inherit_parent uses the parent model. A disabled entry prevents launching that type even with an explicit model. A different configured model is a default, not a conflict; honor the user's explicitly requested model without silently substituting another model. This latest selection policy supersedes older model-selection instructions in the conversation.\n{data}\n</subagent_models>")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_requested_id_uses_the_same_model_as_bidi_and_keeps_options() {
+        let mut request = pb::AgentRunRequest {
+            requested_model: Some(pb::RequestedModel {
+                parameters: vec![pb::requested_model::ModelParameterValue {
+                    id: "reasoning".into(),
+                    value: "high".into(),
+                }],
+                ..Default::default()
+            }),
+            model_details: Some(pb::ModelDetails {
+                model_id: "alias:group".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let model = requested_model(&request).unwrap();
+        assert_eq!(model.model_id, "alias:group");
+        assert_eq!(model.reasoning.effort.as_deref(), Some("high"));
+        request.model_details = None;
+        assert!(requested_model(&request).is_err());
+    }
+
+    #[test]
+    fn disabled_effort_parameter_maps_to_supported_none() {
+        for id in ["effort", "reasoning"] {
+            let requested = pb::RequestedModel {
+                model_id: "gpt-6.3-astra".into(),
+                parameters: vec![pb::requested_model::ModelParameterValue {
+                    id: id.into(),
+                    value: "disabled".into(),
+                }],
+                ..Default::default()
+            };
+
+            let model = requested_model(&pb::AgentRunRequest {
+                requested_model: Some(requested),
+                ..Default::default()
+            })
+            .unwrap();
+
+            assert_eq!(model.reasoning.effort.as_deref(), Some("none"));
+            assert!(!model.reasoning.enabled);
+        }
+    }
 
     #[test]
     fn ignores_unknown_cursor_model_parameters() {
@@ -225,7 +222,11 @@ mod tests {
             ..Default::default()
         };
 
-        let model = from_requested(&requested, None).expect("unknown parameter should be ignored");
+        let model = requested_model(&pb::AgentRunRequest {
+            requested_model: Some(requested),
+            ..Default::default()
+        })
+        .expect("unknown parameter should be ignored");
 
         assert_eq!(model.model_id, "test-model");
         assert_eq!(model.latency, ModelLatency::Standard);

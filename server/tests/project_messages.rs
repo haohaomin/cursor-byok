@@ -485,6 +485,7 @@ async fn resume_and_background_completion_preserve_project_messages_with_or_with
                             reason: pb::BackgroundTaskCompletionReason::TaskFinished as i32,
                             ..Default::default()
                         }],
+                        ..Default::default()
                     },
                 )
             } else {

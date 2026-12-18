@@ -1,14 +1,9 @@
 //! Maps request IDs to active transport handles.
 
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-};
+use std::{collections::HashMap, sync::Arc};
 
-use tokio::sync::{mpsc, Mutex, Notify};
+use parking_lot::Mutex;
+use tokio::sync::{mpsc, Notify};
 
 use crate::{
     cursor::{
@@ -30,9 +25,8 @@ pub struct TransportRegistry {
 }
 
 struct RegistryInner {
-    local: Mutex<HashMap<String, LocalTransport>>,
-    next_local_generation: AtomicU64,
-    upstream: Mutex<HashMap<String, u64>>,
+    routes: Mutex<Routes>,
+    shutdown: tokio_util::sync::CancellationToken,
     route_changed: Notify,
     store: Store,
     traces: CursorTraceService,
@@ -40,15 +34,31 @@ struct RegistryInner {
     conversations: ConversationRegistry,
 }
 
+// Claim either destination under one lock. Never hold it over network I/O.
+#[derive(Default)]
+struct Routes {
+    local: HashMap<String, LocalTransport>,
+    upstream: HashMap<String, UpstreamRoute>,
+    generation: u64,
+}
+
+struct UpstreamRoute {
+    generation: u64,
+    // Zero after any initial upload succeeds. Later retries cannot undo it.
+    pending_uploads: usize,
+    streams: usize,
+}
+
 #[derive(Clone)]
 struct LocalTransport {
     generation: u64,
+    duplex: bool,
     handle: TransportHandle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportRoute {
-    Local,
+    Local(u64),
     Upstream(u64),
 }
 
@@ -111,9 +121,8 @@ impl TransportRegistry {
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
-                local: Mutex::new(HashMap::new()),
-                next_local_generation: AtomicU64::new(1),
-                upstream: Mutex::new(HashMap::new()),
+                routes: Mutex::default(),
+                shutdown: Default::default(),
                 route_changed: Notify::new(),
                 traces: CursorTraceService::new(store.clone()),
                 conversations: ConversationRegistry::new(
@@ -157,30 +166,55 @@ impl TransportRegistry {
         request_id: &str,
         replace_closing: bool,
     ) -> Result<TransportHandle> {
-        let mut local = self.inner.local.lock().await;
-        if let Some(transport) = local.get(request_id) {
+        self.open_local(request_id, false, replace_closing)
+    }
+
+    pub(crate) fn open_duplex(&self, request_id: &str) -> Result<TransportHandle> {
+        self.open_local(request_id, true, true)
+    }
+
+    fn open_local(
+        &self,
+        request_id: &str,
+        duplex: bool,
+        replace_closing: bool,
+    ) -> Result<TransportHandle> {
+        let mut routes = self.inner.routes.lock();
+        if self.inner.shutdown.is_cancelled() {
+            return Err(crate::Error::Cancelled);
+        }
+        if routes.upstream.contains_key(request_id) {
+            return Err(crate::Error::Protocol(
+                "request already routed to Cursor".into(),
+            ));
+        }
+        if let Some(transport) = routes.local.get(request_id) {
             if transport.handle.accepting_appends() || !replace_closing {
+                // A direct Run owns its sequence numbers and response exclusively.
+                if duplex || transport.duplex {
+                    return Err(crate::Error::Protocol(
+                        "request ID already bound to an active stream".into(),
+                    ));
+                }
                 return Ok(transport.handle.clone());
             }
         }
-        local.remove(request_id);
         let (commands, receiver) = mpsc::channel(128);
         let output = Arc::new(OutputHub::default());
         let trace = self.inner.traces.recorder(request_id);
         trace.resume();
         let handle = TransportHandle::new(request_id.into(), commands, output, trace);
-        let generation = self
-            .inner
-            .next_local_generation
-            .fetch_add(1, Ordering::Relaxed);
-        local.insert(
+        routes.generation += 1;
+        let generation = routes.generation;
+        routes.local.insert(
             request_id.into(),
             LocalTransport {
                 generation,
+                duplex,
                 handle: handle.clone(),
             },
         );
-        drop(local);
+        drop(routes);
         self.inner.route_changed.notify_waiters();
         self.inner
             .conversations
@@ -192,12 +226,13 @@ impl TransportRegistry {
         tokio::spawn(async move {
             lifecycle.wait_transport_closed().await;
             if let Some(registry) = registry.upgrade() {
-                let mut local = registry.local.lock().await;
-                if local
+                let mut routes = registry.routes.lock();
+                if routes
+                    .local
                     .get(&request_id)
                     .is_some_and(|transport| transport.generation == generation)
                 {
-                    local.remove(&request_id);
+                    routes.local.remove(&request_id);
                 }
             }
         });
@@ -206,54 +241,177 @@ impl TransportRegistry {
 
     pub async fn local(&self, request_id: &str) -> Option<TransportHandle> {
         self.inner
-            .local
+            .routes
             .lock()
-            .await
+            .local
             .get(request_id)
             .map(|transport| transport.handle.clone())
     }
 
-    pub async fn mark_upstream(&self, request_id: &str) {
-        let mut upstream = self.inner.upstream.lock().await;
-        let generation = upstream.get(request_id).copied().unwrap_or_default() + 1;
-        upstream.insert(request_id.into(), generation);
-        drop(upstream);
+    pub(crate) fn local_at(&self, request_id: &str, generation: u64) -> Result<TransportHandle> {
+        self.inner
+            .routes
+            .lock()
+            .local
+            .get(request_id)
+            .filter(|route| route.generation == generation && !route.duplex)
+            .map(|route| route.handle.clone())
+            .ok_or_else(|| crate::Error::RunNotFound(request_id.into()))
+    }
+
+    pub fn mark_upstream(&self, request_id: &str) -> Result<u64> {
+        let mut routes = self.inner.routes.lock();
+        if self.inner.shutdown.is_cancelled() {
+            return Err(crate::Error::Cancelled);
+        }
+        if routes.local.contains_key(request_id) {
+            return Err(crate::Error::Protocol(
+                "request already routed to BYOK".into(),
+            ));
+        }
+        if let Some(route) = routes.upstream.get_mut(request_id) {
+            if route.pending_uploads > 0 {
+                route.pending_uploads += 1;
+            }
+            return Ok(route.generation);
+        }
+        // A late drop from an old stream must never match a newly reused ID.
+        routes.generation += 1;
+        let generation = routes.generation;
+        routes.upstream.insert(
+            request_id.into(),
+            UpstreamRoute {
+                generation,
+                streams: 0,
+                pending_uploads: 1,
+            },
+        );
+        drop(routes);
         self.inner.route_changed.notify_waiters();
+        Ok(generation)
     }
 
-    pub async fn upstream(&self, request_id: &str) -> bool {
-        self.inner.upstream.lock().await.contains_key(request_id)
+    pub fn upstream(&self, request_id: &str) -> bool {
+        self.inner.routes.lock().upstream.contains_key(request_id)
     }
 
-    pub async fn wait_route(&self, request_id: &str) -> TransportRoute {
+    pub(crate) fn route(&self, request_id: &str) -> Option<TransportRoute> {
+        let routes = self.inner.routes.lock();
+        if let Some(route) = routes.local.get(request_id) {
+            return Some(TransportRoute::Local(route.generation));
+        }
+        routes
+            .upstream
+            .get(request_id)
+            .map(|route| TransportRoute::Upstream(route.generation))
+    }
+
+    pub async fn wait_route(&self, request_id: &str) -> Result<TransportRoute> {
         loop {
             let changed = self.inner.route_changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
-            if self.inner.local.lock().await.contains_key(request_id) {
-                return TransportRoute::Local;
+            if self.inner.shutdown.is_cancelled() {
+                return Err(crate::Error::Cancelled);
             }
-            if let Some(generation) = self.inner.upstream.lock().await.get(request_id).copied() {
-                return TransportRoute::Upstream(generation);
+            if let Some(route) = self.route(request_id) {
+                return Ok(route);
             }
             changed.await;
         }
     }
 
-    pub fn finish_upstream(&self, request_id: String, generation: u64) {
-        let registry = self.clone();
+    pub(crate) fn subscribe_upstream(&self, request_id: &str, generation: u64) -> Result<()> {
+        let mut routes = self.inner.routes.lock();
+        let route = routes
+            .upstream
+            .get_mut(request_id)
+            .filter(|route| route.generation == generation)
+            .ok_or_else(|| crate::Error::RunNotFound(request_id.into()))?;
+        route.streams += 1;
+        Ok(())
+    }
+
+    // Arm the deadline only after a successful initial upload. A stream may
+    // already have subscribed while the upload was in flight.
+    pub(crate) fn accept_upstream(
+        &self,
+        request_id: &str,
+        generation: u64,
+        delay: std::time::Duration,
+    ) {
+        {
+            let mut routes = self.inner.routes.lock();
+            let Some(route) = routes
+                .upstream
+                .get_mut(request_id)
+                .filter(|route| route.generation == generation && route.pending_uploads > 0)
+            else {
+                return;
+            };
+            route.pending_uploads = 0;
+            if route.streams > 0 {
+                return;
+            }
+        }
+        let registry = Arc::downgrade(&self.inner);
+        let id = request_id.to_owned();
         tokio::spawn(async move {
-            let mut upstream = registry.inner.upstream.lock().await;
-            if upstream.get(&request_id) == Some(&generation) {
-                upstream.remove(&request_id);
+            tokio::time::sleep(delay).await;
+            if let Some(inner) = registry.upgrade() {
+                let mut routes = inner.routes.lock();
+                if routes
+                    .upstream
+                    .get(&id)
+                    .is_some_and(|route| route.generation == generation && route.streams == 0)
+                {
+                    routes.upstream.remove(&id);
+                }
             }
         });
     }
 
+    pub fn reject_upstream(&self, request_id: &str, generation: u64) {
+        let mut routes = self.inner.routes.lock();
+        if let Some(route) = routes
+            .upstream
+            .get_mut(request_id)
+            .filter(|route| route.generation == generation && route.pending_uploads > 0)
+        {
+            route.pending_uploads -= 1;
+            if route.pending_uploads == 0 {
+                routes.upstream.remove(request_id);
+            }
+        }
+    }
+
+    pub(crate) fn unsubscribe_upstream(&self, request_id: &str, generation: u64) {
+        let mut routes = self.inner.routes.lock();
+        if let Some(route) = routes
+            .upstream
+            .get_mut(request_id)
+            .filter(|route| route.generation == generation)
+        {
+            route.streams -= 1;
+            if route.streams == 0 {
+                routes.upstream.remove(request_id);
+            }
+        }
+    }
+
+    pub(crate) async fn wait_for_shutdown(&self) {
+        self.inner.shutdown.cancelled().await;
+    }
+
     pub async fn shutdown(&self) {
+        self.inner.shutdown.cancel();
+        self.inner.route_changed.notify_waiters();
         self.inner.conversations.shutdown().await;
-        let handles = std::mem::take(&mut *self.inner.local.lock().await);
-        self.inner.upstream.lock().await.clear();
+        let handles = {
+            let mut routes = self.inner.routes.lock();
+            routes.upstream.clear();
+            std::mem::take(&mut routes.local)
+        };
         for transport in handles.into_values() {
             transport.handle.disconnect().await;
             let _ = tokio::time::timeout(

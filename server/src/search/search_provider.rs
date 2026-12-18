@@ -160,7 +160,7 @@ pub(crate) async fn execute(
     .map_err(|error| error.to_string())
 }
 
-async fn engine(store: Option<Store>) -> Result<Arc<SearchEngine>> {
+pub(crate) async fn engine(store: Option<Store>) -> Result<Arc<SearchEngine>> {
     ENGINE
         .get_or_try_init(|| async move {
             let builder = match store {

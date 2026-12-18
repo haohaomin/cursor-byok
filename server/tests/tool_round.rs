@@ -3,6 +3,12 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "tool_round/mcp.rs"]
+mod mcp;
+#[path = "tool_round/read_image.rs"]
+mod read_image;
+#[path = "tool_round/task.rs"]
+mod task;
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -43,22 +49,97 @@ fn call(id: &str, name: &str) -> ToolCall {
     }
 }
 
+#[tokio::test]
+async fn todo_batch_reports_the_final_result_without_an_output_rewrite() {
+    let dispatcher = ToolDispatcher::new(CursorToolRuntime::default());
+    let mut calls = Vec::new();
+    for (index, (id, args)) in [
+        (
+            "create",
+            json!({"merge":false, "todos":[
+                {"id":"a","status":"completed","content":"Keep"},
+                {"id":"b","status":"pending","content":"Finish"}
+            ]}),
+        ),
+        (
+            "invalid",
+            json!({"merge":true, "todos":[
+                {"id":"a","status":"cancelled"},
+                {"id":"new","status":"done"}
+            ]}),
+        ),
+        (
+            "correct",
+            json!({"merge":true, "todos":[{"id":"b","status":"completed"}]}),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut invocation = call(id, "TodoWrite");
+        invocation.index = index;
+        invocation.arguments_text = args.to_string();
+        invocation.arguments = args;
+        calls.push(invocation);
+    }
+    let batch = dispatcher
+        .start_batch(
+            &calls,
+            ToolBatchState {
+                goal_state: None,
+                todo_state: None,
+                completed: &HashSet::new(),
+                started: &HashSet::new(),
+                response_text: "",
+                response_thinking: "",
+            },
+            &[],
+            &BTreeMap::new(),
+            &exec_context(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(batch.len(), 3);
+    let results = batch
+        .iter()
+        .map(|d| d.completion.as_ref().unwrap())
+        .collect::<Vec<_>>();
+    assert!(!results[0].result().is_error);
+    assert!(results[1].result().is_error);
+    assert!(!results[2].result().is_error);
+    let Some(pb::tool_call::Tool::UpdateTodosToolCall(card)) = &results[2].tool_call().tool else {
+        panic!("expected a todo card")
+    };
+    let Some(pb::update_todos_result::Result::Success(state)) =
+        &card.result.as_ref().unwrap().result
+    else {
+        panic!("expected a corrected list")
+    };
+    assert_eq!(state.todos.len(), 2);
+    assert_eq!(state.todos[1].content, "Finish");
+    assert!(state
+        .todos
+        .iter()
+        .all(|t| t.status == pb::TodoStatus::Completed as i32));
+}
+
 fn exec_context() -> ExecContext {
     ExecContext {
         auto_review: None,
-        plan: None,
+        edits: Default::default(),
+        readonly_subagents: Default::default(),
         image_directory: None,
         project_root: false,
         conversation_id: "conversation".into(),
         root_conversation_id: "conversation".into(),
         agent_session_id: None,
         default_subagent_model: "model".into(),
-        subagent_model: None,
+        model_parameters: Default::default(),
+        subagent_models: Default::default(),
         terminals_folder: "/tmp/terminals".into(),
         workspace_paths: Vec::new(),
         admin_command_denylist: Vec::new(),
         allow_subagents: true,
-        subagents_disabled: false,
         mcp_routes: std::collections::HashMap::new(),
     }
 }
@@ -72,6 +153,7 @@ fn mcp_context(server: &str, provider: &str, tool: &str) -> ExecContext {
             provider_identifier: provider.into(),
             tool_name: tool.into(),
             description: "fixture MCP tool".into(),
+            required_arguments: vec![],
         },
     );
     context
@@ -189,6 +271,7 @@ async fn dynamic_mcp_uses_one_definition_for_stream_ui_exec_and_result() {
             &[invocation],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &HashSet::new(),
                 started: &HashSet::new(),
                 response_text: "",
@@ -267,6 +350,7 @@ async fn call_mcp_tool_uses_the_request_descriptor_and_returns_client_errors_to_
             &[invocation],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &completed,
                 started: &started,
                 response_text: "",
@@ -337,6 +421,7 @@ async fn mcp_auth_uses_the_cursor_auth_interaction_without_a_tool_definition() {
             &[auth],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &completed,
                 started: &started,
                 response_text: "",
@@ -402,6 +487,7 @@ async fn unknown_mcp_descriptor_returns_a_tool_error_without_client_discovery() 
             &[invocation],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &completed,
                 started: &started,
                 response_text: "",
@@ -429,6 +515,7 @@ async fn invalid_tool_arguments_complete_as_tool_errors() {
     let started = HashSet::new();
     let state = || ToolBatchState {
         goal_state: None,
+        todo_state: None,
         completed: &completed,
         started: &started,
         response_text: "",
@@ -488,6 +575,7 @@ async fn invalid_web_fetch_paging_completes_without_reserving_approval() {
                 &[invocation],
                 ToolBatchState {
                     goal_state: None,
+                    todo_state: None,
                     completed: &HashSet::new(),
                     started: &HashSet::new(),
                     response_text: "",
@@ -520,6 +608,7 @@ async fn issue300_retired_await_shell_returns_immediately_for_both_id_types() {
                 &[invocation],
                 ToolBatchState {
                     goal_state: None,
+                    todo_state: None,
                     completed: &HashSet::new(),
                     started: &HashSet::new(),
                     response_text: "",
@@ -668,14 +757,14 @@ async fn shell_uses_background_timeout_and_preserves_stream_identity() {
     .unwrap();
     assert!(matches!(completion, codec::ClientExecEvent::Pending));
     let codec::ClientExecEvent::Completed(completion) =
-        codec::stream_closed(id, &pending).await.unwrap()
+        codec::exec_ended(id, None, &pending).await.unwrap()
     else {
         panic!("expected background completion")
     };
     assert_eq!(
         completion.result().content,
         (
-            "shell running in background shell_id=42 pid=1234 terminals_folder=/tmp/terminals\nServing HTTP on port 8000\n"
+            "shell running in background shell_id=42 pid=1234 terminals_folder=/tmp/terminals\noutput_file_path=/tmp/terminals/42.txt\nServing HTTP on port 8000\n"
         )
     );
     let Some(pb::tool_call::Tool::ShellToolCall(tool)) = &completion.tool_call().tool else {
@@ -754,7 +843,7 @@ async fn exec_stream_close_without_a_terminal_result_becomes_a_tool_error() {
     let id = pending.reserve_exec(&shell, &exec_context()).await.unwrap();
 
     let codec::ClientExecEvent::Completed(completion) =
-        codec::stream_closed(id, &pending).await.unwrap()
+        codec::exec_ended(id, None, &pending).await.unwrap()
     else {
         panic!("a running Exec should complete when its stream closes");
     };
@@ -775,7 +864,7 @@ async fn exec_stream_close_without_a_terminal_result_becomes_a_tool_error() {
     ));
     assert!(pending.exec_call(id).await.is_none());
     assert!(matches!(
-        codec::stream_closed(id, &pending).await.unwrap(),
+        codec::exec_ended(id, None, &pending).await.unwrap(),
         codec::ClientExecEvent::Pending
     ));
 }
@@ -1563,30 +1652,65 @@ fn kv_ack(id: u32) -> pb::AgentClientMessage {
 #[tokio::test]
 async fn task_model_priority_is_preserved_in_cursor_execution_messages() {
     use cursor_server::cursor::tools::runtime::SubagentModel;
-    for (explicit, configured, expected) in [
+    let configured = || {
+        Some(SubagentModel::Model {
+            id: "configured-hash".into(),
+            parameters: vec![],
+        })
+    };
+    let automatic = || Some(SubagentModel::Automatic("cheaper-hash".into()));
+    for (kind, explicit, selection, expected) in [
         (
+            "generalPurpose",
             Some("requested-hash"),
-            Some("configured-hash"),
+            configured(),
             "requested-hash",
         ),
-        (Some("requested-hash"), Some("parent"), "requested-hash"),
-        (Some("inherit"), Some("configured-hash"), "configured-hash"),
-        (None, Some("configured-hash"), "configured-hash"),
-        (Some("requested-hash"), None, "requested-hash"),
         (
+            "generalPurpose",
+            Some("requested-hash"),
+            Some(SubagentModel::Inherit),
+            "requested-hash",
+        ),
+        (
+            "generalPurpose",
+            Some("inherit"),
+            configured(),
+            "configured-hash",
+        ),
+        ("generalPurpose", None, configured(), "configured-hash"),
+        (
+            "generalPurpose",
+            Some("requested-hash"),
+            None,
+            "requested-hash",
+        ),
+        (
+            "generalPurpose",
             Some("unknown-hash"),
-            Some("configured-hash"),
+            configured(),
             "unknown-hash",
         ),
-        (Some("inherit"), None, "parent"),
-        (None, None, "parent"),
+        ("generalPurpose", Some("inherit"), None, "parent"),
+        ("generalPurpose", None, None, "parent"),
+        ("explore", None, automatic(), "cheaper-hash"),
+        ("explore", Some("inherit"), automatic(), "cheaper-hash"),
+        (
+            "explore",
+            Some("requested-hash"),
+            automatic(),
+            "requested-hash",
+        ),
     ] {
         let dispatcher = ToolDispatcher::new(CursorToolRuntime::default());
         let mut context = exec_context();
         context.default_subagent_model = "parent".into();
-        context.subagent_model = configured.map(|id| SubagentModel::Model(id.into()));
+        if let Some(selection) = selection {
+            context.subagent_models.insert(kind.into(), selection);
+        }
         let mut task = call("priority-test", "Task");
-        task.arguments = json!({"description":"Read README", "prompt":"Read README", "subagent_type":"generalPurpose"});
+        task.arguments =
+            json!({"description":"Read README", "prompt":"Read README", "subagent_type":kind});
         if let Some(model) = explicit {
             task.arguments["model"] = json!(model);
         }
@@ -1595,6 +1719,7 @@ async fn task_model_priority_is_preserved_in_cursor_execution_messages() {
                 &[task],
                 ToolBatchState {
                     goal_state: None,
+                    todo_state: None,
                     completed: &HashSet::new(),
                     started: &HashSet::new(),
                     response_text: "",
@@ -1621,7 +1746,8 @@ async fn task_model_priority_is_preserved_in_cursor_execution_messages() {
             .expect("Task must dispatch to Cursor");
         assert_eq!(
             args.model_id, expected,
-            "explicit={explicit:?}, configured={configured:?}"
+            "kind={kind}, explicit={explicit:?}, settings={:?}",
+            context.subagent_models
         );
     }
 }
@@ -1629,21 +1755,20 @@ async fn task_model_priority_is_preserved_in_cursor_execution_messages() {
 #[tokio::test]
 async fn explicit_task_model_cannot_bypass_disabled_subagents() {
     use cursor_server::cursor::tools::runtime::SubagentModel;
-    for disabled_via_flag in [false, true] {
+    for kind in ["generalPurpose", "explore"] {
         let dispatcher = ToolDispatcher::new(CursorToolRuntime::default());
         let mut context = exec_context();
-        context.subagents_disabled = disabled_via_flag;
-        if !disabled_via_flag {
-            context.subagent_model = Some(SubagentModel::Disabled);
-        }
+        context
+            .subagent_models
+            .insert(kind.into(), SubagentModel::Disabled);
         let mut task = call("disabled-task", "Task");
-        task.arguments =
-            json!({"description":"Read README", "prompt":"Read README", "model":"requested-hash"});
+        task.arguments = json!({"description":"Read README", "prompt":"Read README", "model":"requested-hash","subagent_type":kind});
         let dispatched = dispatcher
             .start_batch(
                 &[task],
                 ToolBatchState {
                     goal_state: None,
+                    todo_state: None,
                     completed: &HashSet::new(),
                     started: &HashSet::new(),
                     response_text: "",

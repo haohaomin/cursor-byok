@@ -76,6 +76,8 @@ function isQuotaText(value: string): boolean {
 }
 
 function isQuotaHttpError(error: HttpError): boolean {
+  // Validation errors can echo arbitrary input, including quota keywords.
+  if (error.status === 400 || error.status === 422) return false;
   return error.status === 429 || isQuotaText(error.body);
 }
 

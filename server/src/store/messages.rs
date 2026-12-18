@@ -26,6 +26,32 @@ impl Store {
             .transpose()
     }
 
+    /// Follow only this branch through compaction boundaries. Delivery needs
+    /// event identities, never the archived payloads or model history.
+    pub(crate) async fn archived_runtime_events(
+        &self,
+        checkpoint: crate::model::CheckpointId,
+    ) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as(
+            "WITH RECURSIVE lineage(id, archived) AS (
+                 SELECT ?, 0
+                 UNION ALL
+                 SELECT COALESCE(c.compacted_from_checkpoint_id, c.parent_checkpoint_id),
+                        l.archived OR c.compacted_from_checkpoint_id IS NOT NULL
+                 FROM lineage l JOIN conversation_checkpoints c ON c.checkpoint_id = l.id
+                 WHERE c.parent_checkpoint_id IS NOT NULL
+             )
+             SELECT m.message_id, m.runtime_event_id
+             FROM lineage l CROSS JOIN checkpoint_messages cm ON cm.checkpoint_id = l.id
+             JOIN messages m ON m.conversation_id = cm.conversation_id AND m.message_id = cm.message_id
+             WHERE l.archived AND m.origin = 'runtime' AND m.role = 'user'
+               AND m.runtime_event_id IS NOT NULL",
+        )
+        .bind(checkpoint.0)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub(crate) async fn put_message_tx(
         tx: &mut Transaction<'_, Sqlite>,
         conversation_id: &ConversationId,

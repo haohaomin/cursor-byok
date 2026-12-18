@@ -1,0 +1,235 @@
+use super::*;
+
+async fn discover(session: &mut Session, result: pb::mcp_state_exec_result::Result) {
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    assert!(matches!(
+        exec.message,
+        Some(pb::exec_server_message::Message::McpStateExecArgs(_))
+    ));
+    session
+        .send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                pb::ExecClientMessage {
+                    id: exec.id,
+                    exec_id: exec.exec_id,
+                    message: Some(pb::exec_client_message::Message::McpStateExecResult(
+                        pb::McpStateExecResult {
+                            result: Some(result),
+                        },
+                    )),
+                    ..Default::default()
+                },
+            )),
+        })
+        .await;
+}
+
+fn repository() -> pb::McpStateServer {
+    pb::McpStateServer {
+        server_identifier: "repo-server".into(),
+        server_name: "Display name".into(),
+        tools: vec![pb::McpToolDefinition {
+            name: "client_route_42".into(),
+            provider_identifier: "new-provider".into(),
+            tool_name: "search".into(),
+            description: "Newly authenticated search".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn refreshed_mcp_route_is_reviewed_and_executed_in_the_same_run() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    mcp_context(action(&mut req).request_context.as_mut().unwrap(), false);
+    provider.push(tool(
+        "discover",
+        "GetMcpTools",
+        json!({"server":"repo-server"}),
+    ));
+    let payload = json!({"filters":[{"active":true}],"query":"status"});
+    provider.push(tool(
+        "search",
+        "CallMcpTool",
+        json!({"server":"repo-server","toolName":"search","arguments":payload}),
+    ));
+    provider.push(allow());
+    provider.push(finish());
+    let mut session = Session::start(provider.clone(), req).await;
+    discover(
+        &mut session,
+        pb::mcp_state_exec_result::Result::Success(pb::McpStateSuccess {
+            servers: vec![repository()],
+        }),
+    )
+    .await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    let Some(pb::exec_server_message::Message::McpArgs(args)) = exec.message else {
+        panic!()
+    };
+    assert!(args.skip_approval);
+    assert_eq!(args.name, "client_route_42");
+    assert_eq!(args.provider_identifier, "new-provider");
+    assert_eq!(args.tool_name, "search");
+    assert_eq!(args.server_identifier, "repo-server");
+    let input = review_input_at(&provider, 2);
+    assert_eq!(input["action"]["provider"], "new-provider");
+    assert_eq!(input["action"]["arguments"], payload);
+    assert_eq!(input["tool_description"], "Newly authenticated search");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn mcp_filtered_refresh_preserves_unmatched_tools_and_excludes_other_servers() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    mcp_context(action(&mut req).request_context.as_mut().unwrap(), false);
+    provider.push(tool(
+        "discover",
+        "GetMcpTools",
+        json!({"server":"repo-server","pattern":"^search$"}),
+    ));
+    provider.push(tool(
+        "other",
+        "CallMcpTool",
+        json!({"server":"other","toolName":"search"}),
+    ));
+    provider.push(tool(
+        "hidden",
+        "CallMcpTool",
+        json!({"server":"repo-server","toolName":"hidden"}),
+    ));
+    provider.push(tool(
+        "kept",
+        "CallMcpTool",
+        json!({"server":"repo-server","toolName":"lookup"}),
+    ));
+    provider.push(allow());
+    let mut session = Session::start(provider.clone(), req).await;
+    let mut repo = repository();
+    repo.tools.push(pb::McpToolDefinition {
+        tool_name: "hidden".into(),
+        ..repo.tools[0].clone()
+    });
+    let other = pb::McpStateServer {
+        server_identifier: "other".into(),
+        ..repository()
+    };
+    discover(
+        &mut session,
+        pb::mcp_state_exec_result::Result::Success(pb::McpStateSuccess {
+            servers: vec![repo, other],
+        }),
+    )
+    .await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    let Some(pb::exec_server_message::Message::McpArgs(args)) = exec.message else {
+        panic!()
+    };
+    assert_eq!(args.tool_call_id, "kept");
+    assert_eq!(args.provider_identifier, "repo-provider");
+    assert_eq!(review_input_at(&provider, 4)["action"]["tool"], "lookup");
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn mcp_discovery_only_replaces_the_requested_tool_on_success() {
+    use pb::mcp_state_exec_result::Result as State;
+    for result in [
+        State::Rejected(pb::McpStateRejected {
+            reason: "rejected".into(),
+        }),
+        State::Error(pb::McpStateError {
+            error: "offline".into(),
+        }),
+        State::Success(pb::McpStateSuccess {
+            servers: vec![repository()],
+        }),
+    ] {
+        let removed = matches!(result, State::Success(_));
+        let provider = fake_provider::FakeProvider::default();
+        let mut req = request();
+        mcp_context(action(&mut req).request_context.as_mut().unwrap(), false);
+        provider.push(tool(
+            "discover",
+            "GetMcpTools",
+            json!({"server":"repo-server","toolName":"lookup"}),
+        ));
+        provider.push(tool(
+            "old",
+            "CallMcpTool",
+            json!({"server":"repo-server","toolName":"lookup"}),
+        ));
+        if removed {
+            provider.push(tool(
+                "unrequested",
+                "CallMcpTool",
+                json!({"server":"repo-server","toolName":"search"}),
+            ));
+            provider.push(finish());
+        } else {
+            provider.push(allow());
+        }
+        let mut session = Session::start(provider.clone(), req).await;
+        discover(&mut session, result).await;
+        if removed {
+            session.ended().await;
+            assert_eq!(provider.requests().len(), 4);
+            assert_eq!(
+                session
+                    .messages
+                    .iter()
+                    .filter(|msg| matches!(msg, Server::ExecServerMessage(_)))
+                    .count(),
+                1
+            );
+        } else {
+            let Server::ExecServerMessage(exec) = session.execution().await else {
+                panic!()
+            };
+            assert_eq!(exec.exec_id, "old");
+            session.disconnect().await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn mcp_inline_schema_requires_keys_before_approval() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    let context = action(&mut req).request_context.as_mut().unwrap();
+    mcp_context(context, false);
+    context
+        .mcp_meta_tool_options
+        .as_mut()
+        .unwrap()
+        .mcp_descriptors[0]
+        .tools[0]
+        .input_schema_json = Some(r#"{"type":"object","required":["query"]}"#.into());
+    for (id, args) in [("empty", json!({})), ("valid", json!({"query":false}))] {
+        provider.push(tool(
+            id,
+            "CallMcpTool",
+            json!({"server":"repo-server","toolName":"lookup","arguments":args}),
+        ));
+    }
+    provider.push(allow());
+    let mut session = Session::start(provider.clone(), req).await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    assert_eq!(exec.exec_id, "valid");
+    assert_eq!(
+        review_input_at(&provider, 2)["action"]["arguments"]["query"],
+        false
+    );
+    session.disconnect().await;
+}

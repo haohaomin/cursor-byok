@@ -46,6 +46,27 @@ pub(super) fn running(
     })
 }
 
+fn transcript_length(message: pb::exec_client_message::Message) -> u64 {
+    let pb::exec_client_message::Message::ReadResult(pb::ReadResult {
+        result: Some(pb::read_result::Result::Success(value)),
+    }) = message
+    else {
+        return 0;
+    };
+    // Transcript metadata is sufficient even if the client omitted the body.
+    // Shell completion, in contrast, needs the entire footer.
+    if value.file_size > 0 {
+        return value.file_size as u64;
+    }
+    match value.output {
+        Some(pb::read_success::Output::Content(text)) => text.encode_utf16().count() as u64,
+        Some(pb::read_success::Output::Data(bytes)) => {
+            String::from_utf8_lossy(&bytes).encode_utf16().count() as u64
+        }
+        None => 0,
+    }
+}
+
 pub(super) async fn subagent(
     wait: &Wait,
     response: std::result::Result<pb::exec_client_message::Message, String>,
@@ -54,9 +75,9 @@ pub(super) async fn subagent(
         return Err("Expected SubagentAwaitResult from Cursor".into());
     };
     use pb::subagent_await_result::Result;
-    let (_id, path, done) = match result.result {
-        Some(Result::Complete(value)) => (value.agent_id, value.transcript_path, true),
-        Some(Result::StillRunning(value)) => (value.agent_id, value.transcript_path, false),
+    let (path, done) = match result.result {
+        Some(Result::Complete(value)) => (value.transcript_path, true),
+        Some(Result::StillRunning(value)) => (value.transcript_path, false),
         Some(Result::NotFound(value)) => {
             return Err(format!("Subagent not found: {}", value.agent_id))
         }
@@ -64,18 +85,16 @@ pub(super) async fn subagent(
         None => return Err("Cursor returned an empty SubagentAwaitResult".into()),
     };
     let path = path.unwrap_or_default();
-    let length = if path.is_empty() {
+    let length = if path.is_empty() || wait.steer.is_cancelled() {
         0
     } else {
         match wait.read(&path).await {
             Ok((message, response)) => {
                 wait.queue(message).await;
-                match super::receive(response)
-                    .await
-                    .and_then(super::shell::read_output)
-                {
-                    Ok((_, length)) => length,
-                    Err(_) => 0,
+                tokio::select! {
+                    biased;
+                    result = wait.receive(response) => result.map(transcript_length).unwrap_or_default(),
+                    _ = wait.steer.cancelled() => 0,
                 }
             }
             Err(_) => 0,

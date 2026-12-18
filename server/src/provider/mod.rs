@@ -81,51 +81,39 @@ fn map_sse_error(
 
 fn provider_event_error(label: &str, value: &serde_json::Value) -> Option<crate::Error> {
     let kind = value.get("type").and_then(serde_json::Value::as_str);
-    let direct_error = value.get("error").filter(|error| !error.is_null());
-    if !matches!(kind, Some("error" | "response.failed")) && direct_error.is_none() {
+    let error = value.get("error").filter(|e| !e.is_null()).or_else(|| {
+        kind.filter(|name| name.starts_with("response."))?;
+        value.pointer("/response/error").filter(|e| !e.is_null())
+    });
+    if !matches!(kind, Some("error" | "response.failed")) && error.is_none() {
         return None;
     }
-
     let message = value
         .get("message")
         .and_then(serde_json::Value::as_str)
-        .or_else(|| {
-            value
-                .pointer("/error/message")
-                .and_then(serde_json::Value::as_str)
-        })
-        .or_else(|| {
-            value
-                .pointer("/response/error/message")
-                .and_then(serde_json::Value::as_str)
-        })
-        .or_else(|| direct_error.and_then(serde_json::Value::as_str))
-        .or_else(|| {
-            value
-                .pointer("/response/error")
-                .and_then(serde_json::Value::as_str)
-        })
+        .or_else(|| error?.get("message")?.as_str())
+        .or_else(|| error?.as_str())
         .unwrap_or("provider returned an error event without a message");
 
-    let error = value
-        .get("error")
-        .or_else(|| value.pointer("/response/error"));
     let code = error
-        .and_then(|error| error.get("code").or_else(|| error.get("type")))
+        .and_then(|e| e.get("code"))
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| value.get("code").and_then(serde_json::Value::as_str));
+    let category = error
+        .and_then(|e| e.get("type"))
         .and_then(serde_json::Value::as_str);
-    let status = match code {
-        Some("rate_limit_error" | "rate_limit_exceeded" | "insufficient_quota") => Some(429),
-        Some("overloaded_error" | "server_error" | "api_error") => Some(503),
-        Some("authentication_error") => Some(401),
-        Some("permission_error") => Some(403),
-        Some("invalid_request_error" | "context_length_exceeded") => Some(400),
-        _ => None,
-    };
-    let message = format!("{label} error: {message}");
-    Some(match status {
-        Some(status) => failure::ProviderFailure::http(status, message, None).into(),
-        None => crate::Error::Provider(message),
-    })
+    let status = value
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|s| (400..=599).contains(s))
+        .map(|s| s as u16);
+    Some(failure::stream_error(
+        status,
+        code,
+        category,
+        format!("{label} error: {message}"),
+        None,
+    ))
 }
 
 fn merge_extra_params(body: &mut serde_json::Value, extra: &serde_json::Value) -> Result<()> {
@@ -247,7 +235,12 @@ mod tests {
     fn successful_provider_events_are_not_errors() {
         assert!(provider_event_error(
             "OpenAI Responses",
-            &serde_json::json!({"type": "response.completed", "error": null})
+            &serde_json::json!({"type": "response.completed", "error": null, "response": {"error": null}})
+        )
+        .is_none());
+        assert!(provider_event_error(
+            "OpenAI Chat",
+            &serde_json::json!({"response":{"error":"custom metadata"}})
         )
         .is_none());
     }

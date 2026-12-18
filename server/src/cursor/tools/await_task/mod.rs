@@ -12,9 +12,10 @@ use std::{
     time::Duration,
 };
 use tokio::{sync::oneshot, time::Instant};
+use tokio_util::sync::CancellationToken;
 
 use super::{
-    runtime::{now_ms, CursorToolRuntime, ExecContext},
+    runtime::{now_ms, CursorToolRuntime, ExecContext, Worker},
     tool_call_dispatch::ToolStart,
     tool_call_result::ToolResultSender,
 };
@@ -103,7 +104,15 @@ pub(crate) fn arguments(call: &ToolCall) -> Result<Arguments> {
     Ok(args)
 }
 
-type Response = oneshot::Receiver<std::result::Result<pb::exec_client_message::Message, String>>;
+// block_until_ms controls the observation. Even a zero-wait status check
+// needs one client round trip. Bound that separately from the requested wait.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct Response {
+    id: u32,
+    deadline: Instant,
+    receiver: oneshot::Receiver<std::result::Result<pb::exec_client_message::Message, String>>,
+}
 
 struct Wait {
     call: ToolCall,
@@ -111,6 +120,7 @@ struct Wait {
     args: Arguments,
     runtime: CursorToolRuntime,
     cancelled: Arc<AtomicBool>,
+    steer: CancellationToken,
     started_ms: u64,
     started: Instant,
 }
@@ -124,11 +134,15 @@ impl Wait {
             .runtime
             .reserve_await(&self.call, &self.context, &self.cancelled)
             .await?;
-        let exec_id = match &message {
-            pb::exec_server_message::Message::ReadArgs(_) => {
-                format!("await-read-{}-{id}", self.call.call_id)
-            }
-            _ => self.call.call_id.clone(),
+        let (exec_id, budget) = match &message {
+            pb::exec_server_message::Message::SubagentAwaitArgs(args) => (
+                self.call.call_id.clone(),
+                Duration::from_millis(u64::from(args.timeout_ms)) + CLIENT_TIMEOUT,
+            ),
+            _ => (
+                format!("await-read-{}-{id}", self.call.call_id),
+                CLIENT_TIMEOUT,
+            ),
         };
         Ok((
             pb::AgentServerMessage {
@@ -143,7 +157,11 @@ impl Wait {
                 )),
                 ..Default::default()
             },
-            response,
+            Response {
+                id,
+                deadline: Instant::now() + budget,
+                receiver: response,
+            },
         ))
     }
 
@@ -164,14 +182,23 @@ impl Wait {
         };
         self.runtime.queue_exec(exec.id, message).await;
     }
-}
 
-async fn receive(
-    response: Response,
-) -> std::result::Result<pb::exec_client_message::Message, String> {
-    response
-        .await
-        .map_err(|_| "Await client execution was cancelled".to_string())?
+    async fn receive(
+        &self,
+        response: Response,
+    ) -> std::result::Result<pb::exec_client_message::Message, String> {
+        match tokio::time::timeout_at(response.deadline, response.receiver).await {
+            Ok(result) => result.map_err(|_| "Await client execution was cancelled".to_string())?,
+            Err(_) => {
+                // Expire just this observer. next_message skips its queued reads.
+                self.runtime.discard_exec(response.id).await;
+                Err(format!(
+                    "Await timed out waiting for Cursor to report task {}",
+                    self.args.task_id
+                ))
+            }
+        }
+    }
 }
 
 pub(super) async fn start(
@@ -181,10 +208,7 @@ pub(super) async fn start(
     context: &ExecContext,
 ) -> Result<ToolStart> {
     let args = arguments(call)?;
-    if !args.task_id.is_empty()
-        && !args.is_shell()
-        && (context.subagents_disabled || !context.allow_subagents)
-    {
+    if !args.task_id.is_empty() && !args.is_shell() && !context.allow_subagents {
         return Err(Error::Protocol(
             "Subagent waiting is unavailable in this context".into(),
         ));
@@ -200,6 +224,7 @@ pub(super) async fn start(
         args,
         runtime: runtime.clone(),
         cancelled: cancelled.clone(),
+        steer: CancellationToken::new(),
         started_ms: now_ms(),
         started: Instant::now(),
     };
@@ -223,15 +248,27 @@ pub(super) async fn start(
         None => (Vec::new(), None),
     };
     let sender = results.clone();
-    let worker = tokio::spawn(async move {
+    let steer = wait.steer.clone();
+    let task = tokio::spawn(async move {
         let result = if let Some(shell) = shell {
-            shell
-                .run(&wait, response.expect("Shell read response"))
-                .await
+            tokio::select! {
+                biased;
+                result = shell.run(&wait, response.expect("Shell read response")) => result,
+                _ = wait.steer.cancelled() => return,
+            }
         } else if let Some(response) = response {
-            output::subagent(&wait, receive(response).await).await
+            let status = tokio::select! {
+                biased;
+                result = wait.receive(response) => result,
+                _ = wait.steer.cancelled() => return,
+            };
+            output::subagent(&wait, status).await
         } else {
-            tokio::time::sleep(Duration::from_millis(u64::from(wait.args.wait_ms))).await;
+            tokio::select! {
+                biased;
+                _ = wait.steer.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_millis(u64::from(wait.args.wait_ms))) => {}
+            }
             Ok(output::complete(
                 &wait.args.task_id,
                 u64::from(wait.args.wait_ms),
@@ -248,7 +285,7 @@ pub(super) async fn start(
             .await;
     });
     runtime
-        .attach_worker(&call.call_id, &cancelled, worker.abort_handle())
+        .attach_worker(&call.call_id, &cancelled, Worker::Await { steer, task })
         .await;
     Ok(ToolStart {
         messages,

@@ -1,5 +1,9 @@
 # 浏览器回归
 
+## 发现模型和批量添加
+
+打开使用隔离数据目录的本机管理端，工作目录为 `apps/desktop`。使用 `playwright-cli run-code --filename tests/browser/model-discovery.check.js` 运行。脚本在独立浏览器上下文中模拟 CA 状态和目录响应。验证改显示名保留列表，换地址清空列表，换密钥或关闭重开后忽略旧响应。还会截获保存请求，检查逐字输入的完整名称、手填名称与备注，以及批量添加时每个模型的默认值。不会保存模型或安装证书。实际重复写入和事务回滚由 `server/tests/external_api.rs` 覆盖。
+
 ## MCP 网关
 
 在 `apps/desktop` 启动 `npm run dev -- --port 1434 --host 127.0.0.1`，然后运行：
@@ -22,7 +26,9 @@ playwright-cli --session compaction run-code --filename tests/browser/compaction
 playwright-cli --session compaction close
 ```
 
-真实 React 页面加合成管理响应，覆盖默认值、固定值保存、独立字段 PATCH、非法值、失败草稿重试、清空恢复自动值、取消、820×558 布局、中英文和页面返回十组流程。不调用模型，不代表原生 Cursor/Tauri 验收。
+真实 React 页面与合成管理响应覆盖 17 组场景，包含默认值、固定值、独立字段 PATCH、非法值、草稿重试、恢复、取消、820×558 布局、中英文和页面返回。文件选择覆盖目录刷新、文件移走、列表失败、清空与重新保存。浏览器隐藏打开目录按钮，模拟桌面环境验证无路径 POST 及失败重试。不会打开实际文件管理器或调用模型。
+
+[独立服务回放](../../../../docs/history/issues/reproductions/pr131_prompt_files.py)另行核对手动、自动压缩收到的提示词。
 
 ## 插件账号管理
 

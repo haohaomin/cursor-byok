@@ -62,6 +62,9 @@ impl Store {
         // new trace chunks and conversation writes resume only after maintenance.
         let _write = self.writes.lock().await;
         let mut transaction = self.pool.begin().await?;
+        sqlx::query("DELETE FROM generated_images")
+            .execute(&mut *transaction)
+            .await?;
         match scope {
             StatisticsStorageScope::Details => {
                 Self::clear_detail_storage_tx(&mut transaction).await?;

@@ -61,7 +61,7 @@ async fn assert_context(runtime: &CursorToolRuntime, message: pb::ExecClientMess
         codec::ClientExecEvent::Pending
     ));
     let codec::ClientExecEvent::Completed(completion) =
-        codec::stream_closed(id, runtime).await.unwrap()
+        codec::exec_ended(id, None, runtime).await.unwrap()
     else {
         panic!("completion");
     };
@@ -153,7 +153,7 @@ async fn shell_keeps_tail_context_until_stream_close() {
     .await
     .unwrap();
     let codec::ClientExecEvent::Completed(completion) =
-        codec::stream_closed(id, &runtime).await.unwrap()
+        codec::exec_ended(id, None, &runtime).await.unwrap()
     else {
         panic!("completion at stream close");
     };
@@ -163,7 +163,7 @@ async fn shell_keeps_tail_context_until_stream_close() {
         vec![hook()]
     );
     assert!(matches!(
-        codec::stream_closed(id, &runtime).await.unwrap(),
+        codec::exec_ended(id, None, &runtime).await.unwrap(),
         codec::ClientExecEvent::Pending
     ));
 }
@@ -186,7 +186,7 @@ async fn duplicate_contexts_and_terminals_are_delivered_once() {
     ));
     codec::client_event(&message, &runtime).await.unwrap();
     let codec::ClientExecEvent::Completed(completion) =
-        codec::stream_closed(id, &runtime).await.unwrap()
+        codec::exec_ended(id, None, &runtime).await.unwrap()
     else {
         panic!("completion")
     };
@@ -226,7 +226,7 @@ async fn context_survives_stream_error_but_not_cancellation() {
         if cancel {
             runtime.interrupt_for_message().await;
         }
-        let event = codec::stream_closed(id, &runtime).await.unwrap();
+        let event = codec::exec_ended(id, None, &runtime).await.unwrap();
         if cancel {
             assert!(matches!(event, codec::ClientExecEvent::Pending));
         } else {
@@ -316,6 +316,7 @@ async fn edit_read_context_survives_write_and_read_failure() {
                 &[call],
                 ToolBatchState {
                     goal_state: None,
+                    todo_state: None,
                     completed: &HashSet::new(),
                     started: &HashSet::new(),
                     response_text: "",
@@ -433,4 +434,28 @@ async fn hook_wrapper_is_neutralized_and_bounded_separately_from_full_output() {
     assert!(content.contains("[truncated: Hook context"));
     assert!(!content.contains('\u{fffd}'));
     assert!(content.len() < 97 * 1024);
+}
+
+#[tokio::test]
+async fn throw_after_exit_keeps_shell_result_and_hook_once() {
+    let (runtime, id) = shell().await;
+    let mut message = exit(id);
+    message.hook_additional_contexts = vec![hook()];
+    codec::client_event(&message, &runtime).await.unwrap();
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::exec_ended(id, Some("late failure"), &runtime)
+            .await
+            .unwrap()
+    else {
+        panic!("missing exit")
+    };
+    assert!(!completion.result().is_error);
+    assert_eq!(
+        completion.tool_call().hook_additional_contexts,
+        vec![hook()]
+    );
+    assert!(matches!(
+        codec::exec_ended(id, None, &runtime).await.unwrap(),
+        codec::ClientExecEvent::Pending
+    ));
 }

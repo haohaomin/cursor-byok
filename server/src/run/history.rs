@@ -8,7 +8,8 @@ use crate::model::{ContentPart, ProjectedContent, ProjectedMessage, Role};
 /// Anthropic refuses it outright: "This model does not support assistant
 /// message prefill. The conversation must end with a user message." The
 /// appended message is provider-visible only; it is never persisted, so the
-/// committed checkpoint stays an exact prefix of the next turn.
+/// compaction instruction does not become part of the compacted history.
+/// Ordinary continuation prompts are persisted by the run engine.
 pub(super) fn user_terminated(
     mut history: Vec<ProjectedMessage>,
     message_id: &str,

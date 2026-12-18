@@ -344,12 +344,12 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
                     .arguments
                     .get("offset")
                     .and_then(Value::as_i64)
-                    .map(|value| value as i32),
+                    .and_then(|value| i32::try_from(value).ok()),
                 limit: call
                     .arguments
                     .get("limit")
                     .and_then(Value::as_i64)
-                    .map(|value| value as i32),
+                    .and_then(|value| i32::try_from(value).ok()),
                 include_line_numbers: call
                     .arguments
                     .get("include_line_numbers")
@@ -562,15 +562,15 @@ fn is_mcp_auth(call: &ToolCall) -> bool {
 
 fn subagent_type(name: &str) -> pb::SubagentType {
     use pb::subagent_type::Type;
-    let r#type = match name.to_ascii_lowercase().as_str() {
-        "" | "generalpurpose" => Type::Unspecified(pb::SubagentTypeUnspecified {}),
+    let r#type = match super::super::runtime::subagent_key(name) {
+        "generalPurpose" => Type::Unspecified(pb::SubagentTypeUnspecified {}),
         "explore" => Type::Explore(pb::SubagentTypeExplore {}),
-        "browser-use" | "browseruse" => Type::BrowserUse(pb::SubagentTypeBrowserUse {}),
+        "browser-use" => Type::BrowserUse(pb::SubagentTypeBrowserUse {}),
         "shell" => Type::Shell(pb::SubagentTypeShell {}),
         "bash" => Type::Bash(pb::SubagentTypeBash {}),
         "debug" => Type::Debug(pb::SubagentTypeDebug {}),
-        "cursor-guide" | "cursorguide" => Type::CursorGuide(pb::SubagentTypeCursorGuide {}),
-        "computer-use" | "computeruse" => Type::ComputerUse(pb::SubagentTypeComputerUse {}),
+        "cursor-guide" => Type::CursorGuide(pb::SubagentTypeCursorGuide {}),
+        "computer-use" => Type::ComputerUse(pb::SubagentTypeComputerUse {}),
         _ => Type::Custom(pb::SubagentTypeCustom { name: name.into() }),
     };
     pb::SubagentType {

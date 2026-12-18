@@ -48,6 +48,15 @@ use prost::Message;
 
 #[tokio::test]
 async fn summarize_replaces_model_history_and_preserves_cursor_history() {
+    check_summary_history(true).await;
+}
+
+#[tokio::test]
+async fn summarize_without_client_state_archives_the_last_published_roots() {
+    check_summary_history(false).await;
+}
+
+async fn check_summary_history(client_state: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&ModelConfigInput {
@@ -127,12 +136,15 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
     let old_roots = first_state.root_prompt_messages_json.clone();
     assert!(old_roots.len() >= 3);
 
-    let compacted = run(
-        &registry,
-        "compact",
-        summary_request("conversation", &model.model_hash, first_state),
-    )
-    .await;
+    let mut summary = summary_request("conversation", &model.model_hash, first_state);
+    if !client_state {
+        let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut summary.message
+        else {
+            unreachable!();
+        };
+        request.conversation_state = None;
+    }
+    let compacted = run(&registry, "compact", summary).await;
     assert_eq!(compacted.summary_started, 1);
     assert_eq!(compacted.summary, "Durable summary");
     assert_eq!(compacted.summary_completed, 1);
@@ -158,6 +170,11 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
     assert_eq!(archive.summary, "Durable summary");
     assert_eq!(archive.window_tail, 0);
     assert_eq!(archive.summarized_messages, old_roots[1..]);
+    if !client_state {
+        for key in &archive.summarized_messages {
+            assert_eq!(compacted.blobs[key], first.blobs[key]);
+        }
+    }
     assert_eq!(
         archive.summary_message,
         *compacted_state.root_prompt_messages_json.last().unwrap()
@@ -173,7 +190,7 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
     assert_eq!(stored[1].role, Role::User);
     assert!(matches!(
         &stored[1].content,
-        MessageContent::Parts { parts }
+        MessageContent::Parts { parts, .. }
             if matches!(parts.as_slice(), [ContentPart::Text { text }]
                 if text == "<conversation_summary>\nDurable summary\n</conversation_summary>")
     ));

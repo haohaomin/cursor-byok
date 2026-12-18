@@ -1,6 +1,4 @@
 //! Executes bounded summary calls and commits only the final complete summary.
-use std::collections::HashSet;
-
 use super::*;
 use crate::run::compaction;
 
@@ -10,11 +8,67 @@ use crate::run::compaction;
 /// the original history.
 const MAX_COMPACTION_BATCH_RETRIES: u32 = 3;
 
-/// The resolved model and reserve are fixed for one Run, including its retries.
+/// A successful segment resets only the batch limit. Repeatedly shrinking
+/// later segments can otherwise turn one summary into many tiny requests.
+const MAX_COMPACTION_TOTAL_RETRIES: u32 = 6;
+
+/// The resolved model, timeout and token budgets are fixed for one Run.
 pub(super) struct CompactionRun<'a> {
     pub prepared: &'a PreparedRun,
     pub model_run: &'a crate::model::ModelRunState,
-    pub reserve: Option<u64>,
+    pub settings: crate::store::CompactionSettings,
+}
+
+impl CompactionRun<'_> {
+    /// Ask the adapter for state the summarizer cannot reconstruct from the
+    /// transcript alone. Keep it inside the replacement, before unanswered inputs.
+    pub(super) async fn retain_context(
+        &self,
+        client: &RunPort,
+        cancellation: &CancellationToken,
+        replacement: &mut Vec<CanonicalMessage>,
+    ) -> Result<(), RunOutcome> {
+        let (reply, state) = tokio::sync::oneshot::channel();
+        emit(client, RunEvent::CompactionContext(reply))
+            .await
+            .map_err(|_| client_failure())?;
+        let text = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(RunOutcome::Cancelled),
+            state = state => state.ok().flatten(),
+        };
+        let Some(text) = text else { return Ok(()) };
+        if crate::model::estimate_text_tokens(&text) > self.settings.auto_compaction_output_tokens {
+            return Ok(());
+        }
+        let index = replacement
+            .iter()
+            .position(CanonicalMessage::is_summary)
+            .expect("compaction replacement includes a summary");
+        let event_id = format!("compaction-context:{}", replacement[index].message_id);
+        let mut message = CanonicalMessage::text(
+            format!("runtime:{event_id}"),
+            Role::User,
+            Origin::Runtime,
+            text,
+        );
+        message.runtime_event_id = Some(event_id);
+        replacement.insert(index, message);
+        let projected = project_history(self.prepared, replacement)
+            .map_err(|e| RunOutcome::Failed(e.into()))?;
+        if compaction::validate_compacted(
+            self.prepared,
+            &projected,
+            self.model_run,
+            self.settings.auto_compaction_reserve_tokens,
+        )
+        .is_err()
+        {
+            // Optional context may never displace the user's input or prevent compaction.
+            replacement.remove(index);
+        }
+        Ok(())
+    }
 }
 
 impl RunEngine {
@@ -28,20 +82,19 @@ impl RunEngine {
     ) -> std::result::Result<(crate::model::CheckpointId, Option<Usage>), RunOutcome> {
         let prepared = run.prepared;
         let model_run = run.model_run;
-        let current_ids = prepared
-            .initial_messages
-            .iter()
-            .map(|message| message.message_id.as_str())
-            .collect::<HashSet<_>>();
-        let (compactable, retained_request_context) = compaction::partition(messages, &current_ids);
+        let compaction::Partition {
+            history: compactable,
+            context,
+            current,
+        } = compaction::partition(messages, &prepared.initial_messages);
         if compactable.is_empty() {
-            let projected = crate::model::project_messages(messages)
+            let projected = project_history(prepared, messages)
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
             let message = compaction::validate_compacted(
                 prepared,
                 &projected,
                 model_run,
-                run.reserve,
+                run.settings.auto_compaction_reserve_tokens,
             )
             .err()
             .unwrap_or_else(|| {
@@ -62,19 +115,9 @@ impl RunEngine {
         }
         let mut batches = compaction::Batches::new(history, prepared.model.strip_images)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
-        let compaction_settings = match self.store.compaction_settings().await {
-            Ok(settings) => settings,
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    "failed to load compaction settings; using defaults"
-                );
-                crate::store::CompactionSettings::default()
-            }
-        };
-        let compaction_deadline =
-            Duration::from_secs(compaction_settings.auto_compaction_timeout_secs);
-        let output_cap = compaction_settings
+        let compaction_deadline = Duration::from_secs(run.settings.auto_compaction_timeout_secs);
+        let output_cap = run
+            .settings
             .auto_compaction_output_tokens
             .min(prepared.model.max_output_tokens.unwrap_or(u64::MAX));
         let mut model = prepared.model.clone();
@@ -89,9 +132,15 @@ impl RunEngine {
                     .as_deref()
                     .unwrap_or(&prepared.model.model_id),
             )),
-            None => {
-                compaction::instructions(self.compaction_prompt_path.as_deref(), &prepared.model)
-            }
+            // Pick the file once per summary. A later switch cannot change
+            // instructions between batches or while retrying a rejected batch.
+            None => self.store.compaction_settings().await.and_then(|settings| {
+                let path = crate::config::compaction::selected(
+                    self.compaction_prompts_dir.as_deref(),
+                    &settings.auto_compaction_prompt_file,
+                )?;
+                compaction::instructions(path.as_deref(), &prepared.model)
+            }),
         };
         let prompt = instructions
             .map(|instructions| crate::model::PromptSpec {
@@ -107,6 +156,7 @@ impl RunEngine {
         let summary_run = Arc::new(model_run.auxiliary());
         let mut call_state = Arc::new(crate::model::ModelCallState::auxiliary(summary_run.clone()));
         let mut batch_retries = 0u32;
+        let mut total_retries = 0u32;
         let mut transcript_limit = None;
         let summary_window = model
             .context_window_tokens
@@ -189,7 +239,7 @@ impl RunEngine {
                                 break_messages = Some(messages);
                                 break cycle.await;
                             }
-                            Some(RunCommand::Cancel) => {
+                            Some(RunCommand::Cancel(_)) => {
                                 cycle_cancellation.cancel();
                                 let _ = cycle.await;
                                 return Err(RunOutcome::Cancelled);
@@ -263,16 +313,19 @@ impl RunEngine {
                     "automatic summary was truncated, empty, or requested tools".into(),
                 ),
             };
-            if (compaction::is_context_overflow(&format!("{failure:?}")) || truncated)
+            if (compaction::context_rejected(&failure) || truncated)
                 && batch_retries < MAX_COMPACTION_BATCH_RETRIES
+                && total_retries < MAX_COMPACTION_TOTAL_RETRIES
             {
                 batch_retries += 1;
+                total_retries += 1;
                 transcript_limit = Some(compaction::transcript_tokens(&history) / 2);
                 batches.rewind(history);
                 tracing::warn!(
                     transcript_limit,
                     truncated,
                     retry = batch_retries,
+                    total_retries,
                     "compaction batch exceeded provider context or its output cap; retrying smaller batch"
                 );
                 continue;
@@ -283,11 +336,30 @@ impl RunEngine {
             );
             break Err(failure);
         };
-        let summary = match summary_result {
-            Ok(summary) => summary,
+        let validated = summary_result.and_then(|summary| {
+            let provider_call_index = last_call_index.expect("compaction produced a summary");
+            let key = format!("auto:{}:{provider_call_index}", prepared.run_id);
+            let summary_message = CanonicalMessage::summary(&key, &summary);
+            let replacement = context
+                .into_iter()
+                .chain(std::iter::once(summary_message))
+                .chain(current)
+                .collect::<Vec<_>>();
+            let projected = project_history(prepared, &replacement)?;
+            compaction::validate_compacted(
+                prepared,
+                &projected,
+                model_run,
+                run.settings.auto_compaction_reserve_tokens,
+            )
+            .map_err(RunFailure::Protocol)?;
+            Ok((summary, replacement))
+        });
+        let (summary, mut replacement) = match validated {
+            Ok(validated) => validated,
             Err(failure) => {
                 // Incoming messages belong to the conversation even if summarization
-                // failed. No partial summary has been committed at this point.
+                // or replacement validation failed. No partial summary has been committed at this point.
                 client.phase.begin_finalizing();
                 pending_insertions.extend(crate::run::messages::drain_accepted(client)?);
                 crate::run::messages::append_batches(
@@ -302,43 +374,8 @@ impl RunEngine {
                 return Err(RunOutcome::Failed(failure));
             }
         };
-        let provider_call_index = last_call_index.expect("compaction produced a summary");
-        let event_id = format!("summary:auto:{}:{provider_call_index}", prepared.run_id);
-        let summary_message = CanonicalMessage {
-            message_id: format!("runtime:{event_id}"),
-            role: Role::User,
-            origin: Origin::Runtime,
-            content: MessageContent::Parts {
-                parts: vec![crate::model::ContentPart::Text {
-                    text: format!("<conversation_summary>\n{summary}\n</conversation_summary>"),
-                }],
-            },
-            runtime_event_id: Some(event_id),
-        };
-        let mut replacement = retained_request_context.into_iter().collect::<Vec<_>>();
-        replacement.push(summary_message);
-        // `initial_messages` belongs to the Run that triggered compaction. A
-        // live injection may have installed a newer request context before
-        // compaction started; retaining both would reintroduce the
-        // stale startup environment on the next model request. The retained
-        // context above is the authoritative latest snapshot.
-        let has_retained_request_context = replacement
-            .iter()
-            .any(|message| message.message_id.starts_with("request-context:"));
-        replacement.extend(
-            prepared
-                .initial_messages
-                .iter()
-                .filter(|message| {
-                    !has_retained_request_context
-                        || !message.message_id.starts_with("request-context:")
-                })
-                .cloned(),
-        );
-        let projected_replacement = crate::model::project_messages(&replacement)
-            .map_err(|error| RunOutcome::Failed(error.into()))?;
-        compaction::validate_compacted(prepared, &projected_replacement, model_run, run.reserve)
-            .map_err(|message| RunOutcome::Failed(RunFailure::Protocol(message)))?;
+        run.retain_context(client, cancellation, &mut replacement)
+            .await?;
         let mut checkpoint = self
             .store
             .replace_checkpoint(

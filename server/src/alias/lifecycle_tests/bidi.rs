@@ -1,0 +1,214 @@
+//! A pending official request must not receive or block local model-group turns.
+use super::*;
+use crate::{
+    api::cursor::{proxy::CursorProxy, router_with_proxy},
+    cursor::{protocol::proto::aiserver::v1 as ai, services::knowledge::KnowledgeService},
+};
+use axum::http::Request;
+use tokio::sync::Notify;
+use tower::ServiceExt;
+
+const PATH: &str = "/aiserver.v1.BidiService/BidiAppend";
+
+fn append(id: &str, model: &str) -> Request<Body> {
+    let payload = ai::BidiAppendRequest {
+        request_id: Some(ai::BidiRequestId {
+            request_id: id.into(),
+        }),
+        data_binary: Client::run_request(id, &format!("{id}-conversation"), model).encode_to_vec(),
+        ..Default::default()
+    };
+    Request::post(PATH)
+        .header(header::CONTENT_TYPE, "application/proto")
+        .body(Body::from(payload.encode_to_vec()))
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pending_official_request_and_model_group_use_separate_routes() {
+    let f = Fixture::new(false).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = CursorProxy::test_upstream(
+        NetworkClients::new(f.store.clone()),
+        listener.local_addr().unwrap(),
+    );
+    let app = router_with_proxy(
+        f.registry.clone(),
+        proxy,
+        KnowledgeService::with_root(f._directory.path().join("rules")).unwrap(),
+    );
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (started, ready) = (entered.clone(), release.clone());
+    let upstream = Router::new().route(
+        PATH,
+        post(move |body: Bytes| async move {
+            let req = ai::BidiAppendRequest::decode(body).unwrap();
+            if req.request_id.unwrap().request_id != "official" {
+                return StatusCode::BAD_REQUEST;
+            }
+            started.notify_one();
+            ready.notified().await;
+            StatusCode::ACCEPTED
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let official = tokio::spawn(app.clone().oneshot(append("official", "official-model")));
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+    assert!(f.registry.upstream("official"));
+    let response = app
+        .clone()
+        .oneshot(append("group", &f.alias_id))
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "group reached the official upstream"
+    );
+    assert!(!f.registry.upstream("group"));
+    let mut client = f.client("group").await;
+    client.seq = 1;
+    let exec = client.read_exec().await;
+    let result = client.finish_read(exec).await;
+    assert!(!official.is_finished());
+    let stale = app.oneshot(append("stale", "alias:deleted")).await.unwrap();
+    assert_eq!(stale.status(), StatusCode::OK);
+    assert!(!f.registry.upstream("stale"));
+    release.notify_one();
+    assert_eq!(
+        official.await.unwrap().unwrap().status(),
+        StatusCode::ACCEPTED
+    );
+    server.abort();
+    assert_no_switch(&f, &client, result).await;
+}
+
+#[tokio::test]
+async fn rejected_cancelled_and_unread_official_requests_release_their_routes() {
+    let f = Fixture::new(false).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = CursorProxy::test_upstream(
+        NetworkClients::new(f.store.clone()),
+        listener.local_addr().unwrap(),
+    );
+    let app = router_with_proxy(
+        f.registry.clone(),
+        proxy,
+        KnowledgeService::with_root(f._directory.path().join("rules")).unwrap(),
+    );
+    let entered = Arc::new(Notify::new());
+    let ready = entered.clone();
+    const RUN: &str = "/agent.v1.AgentService/RunSSE";
+    let upstream = Router::new()
+        .route(
+            PATH,
+            post(move |body: Bytes| async move {
+                let req = ai::BidiAppendRequest::decode(body).unwrap();
+                match req.request_id.unwrap().request_id.as_str() {
+                    "reject" => StatusCode::BAD_REQUEST,
+                    "cancel" => {
+                        ready.notify_one();
+                        std::future::pending().await
+                    }
+                    _ => StatusCode::OK,
+                }
+            }),
+        )
+        .route(
+            RUN,
+            post(|body: Bytes| async move {
+                // Only the downstream response is left unread. The upstream
+                // must consume the upload before the next pooled request.
+                let request = pb::BidiRequestId::decode(body).unwrap();
+                assert_eq!(request.request_id, "unread");
+                "unread response"
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let rejected = app
+        .clone()
+        .oneshot(append("reject", "official-model"))
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    assert!(!f.registry.upstream("reject"));
+    let cancelled = tokio::spawn(app.clone().oneshot(append("cancel", "official-model")));
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+    assert!(f.registry.upstream("cancel"));
+    cancelled.abort();
+    assert!(cancelled.await.unwrap_err().is_cancelled());
+    assert!(!f.registry.upstream("cancel"));
+
+    let abandoned = app
+        .clone()
+        .oneshot(append("abandoned", "official-model"))
+        .await
+        .unwrap();
+    assert_eq!(abandoned.status(), StatusCode::OK);
+    assert!(f.registry.upstream("abandoned"));
+
+    let accepted = app
+        .clone()
+        .oneshot(append("unread", "official-model"))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert!(f.registry.upstream("unread"));
+    let sse = || {
+        Request::post(RUN)
+            .header(header::CONTENT_TYPE, "application/proto")
+            .body(Body::from(
+                pb::BidiRequestId {
+                    request_id: "unread".into(),
+                }
+                .encode_to_vec(),
+            ))
+            .unwrap()
+    };
+    let duplicate = app.clone().oneshot(sse()).await.unwrap();
+    assert_eq!(duplicate.status(), StatusCode::OK);
+    let response = app.clone().oneshot(sse()).await.unwrap();
+    let active = f.registry.wait_route("unread").await.unwrap();
+    let retry = app
+        .clone()
+        .oneshot(append("unread", "official-model"))
+        .await
+        .unwrap();
+    assert_eq!(retry.status(), StatusCode::OK);
+    assert_eq!(
+        active,
+        f.registry.wait_route("unread").await.unwrap(),
+        "a retried upload detached the active stream"
+    );
+    let conflict = app.oneshot(append("unread", &f.alias_id)).await.unwrap();
+    assert_eq!(conflict.status(), StatusCode::BAD_REQUEST);
+    assert!(f.registry.local("unread").await.is_none());
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(f.registry.upstream("unread"));
+    tokio::time::timeout(Duration::from_secs(35), async {
+        while f.registry.upstream("abandoned") {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("accepted request never subscribed to RunSSE retained its route");
+    assert!(
+        f.registry.upstream("unread"),
+        "active response lost its route"
+    );
+    drop(duplicate);
+    assert!(
+        f.registry.upstream("unread"),
+        "a second live stream still owns the route"
+    );
+    drop(response);
+    assert!(!f.registry.upstream("unread"));
+    assert!(f.fake.calls.lock().unwrap().is_empty());
+    server.abort();
+    f.registry.shutdown().await;
+}

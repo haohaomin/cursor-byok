@@ -62,6 +62,73 @@ async fn todo_completion_recovers_compacted_state_without_client_checkpoint() {
     exercise_todos(Resume::CompactedHistory).await;
 }
 
+#[tokio::test]
+async fn invalid_todo_edits_do_not_commit_or_interrupt_the_next_correction() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let create = json!({"merge": false, "todos": [
+        {"id":"a","content":"Keep","status":"completed"},
+        {"id":"b","content":"Finish","status":"pending","dependencies":["a"]}
+    ]});
+    let invalid = [
+        json!({"merge":true,"todos":[{"id":"unknown","status":"completed"}]}),
+        json!({"merge":true,"todos":[{"id":"b","status":"done"}]}),
+        json!({"merge":false,"todos":[{"id":"b","status":"completed"}]}),
+        json!({}),
+        json!({"merge":"yes","todos":[]}),
+        json!({"merge":false,"todos":[
+            {"id":"a","status":"completed","content":"First"},
+            {"id":"a","status":"pending","content":"Duplicate"}
+        ]}),
+        json!({"merge":true,"todos":[{"id":"b","status":"completed"},{"id":"a","content":null}]}),
+        json!({"merge":true,"todos":[{"id":"b","dependencies":[3]}]}),
+    ];
+    provider.push(todo_call("create", &create));
+    for (i, edit) in invalid.iter().enumerate() {
+        provider.push(todo_call(&format!("bad{i}"), edit));
+    }
+    provider.push(todo_call(
+        "correct",
+        &json!({"merge":true,"todos":[{"id":"b","status":"completed"}]}),
+    ));
+    provider.push(finished());
+    let (cards, checkpoint) = run_todos(
+        &registry(store.clone(), &provider),
+        "repair",
+        None,
+        "continue",
+    )
+    .await;
+    assert_eq!(cards.len(), invalid.len() + 2);
+    assert_eq!(checkpoint.todos.len(), 2);
+    assert_eq!(provider.requests().len(), cards.len() + 1);
+    let history = store
+        .load_current_messages(&ConversationId::new("todos-conversation"))
+        .await
+        .unwrap();
+    for (i, card) in cards[1..=invalid.len()].iter().enumerate() {
+        let Some(pb::update_todos_result::Result::Error(error)) =
+            &card.result.as_ref().unwrap().result
+        else {
+            panic!("invalid edit {i} appeared successful");
+        };
+        assert!(error.error.contains("TodoWrite"));
+        assert!(history.iter().any(|message| matches!(&message.content,
+            MessageContent::ToolResult(r) if r.call_id == format!("bad{i}") && r.is_error && r.content == error.error
+        )));
+    }
+    let last = cards.last().unwrap();
+    assert_eq!(last.args.as_ref().unwrap().todos, success(&cards[0]).todos);
+    let completed = success(last);
+    assert_eq!(completed.todos.len(), 2);
+    assert!(completed
+        .todos
+        .iter()
+        .all(|t| t.status == pb::TodoStatus::Completed as i32));
+    assert_eq!(completed.todos[1].dependencies, ["a"]);
+    assert_eq!(completed.todos[1].content, "Finish");
+}
+
 enum Resume {
     Checkpoint,
     StoredHistory,
@@ -228,6 +295,7 @@ async fn run_todos(
     };
     run.conversation_id = Some("todos-conversation".into());
     run.run_id = Some(id.into());
+    let mut cache = cache::Cache::from_state(checkpoint.as_ref());
     run.conversation_state = checkpoint;
     let Some(pb::conversation_action::Action::UserMessageAction(action)) =
         run.action.as_mut().unwrap().action.as_mut()
@@ -261,9 +329,14 @@ async fn run_todos(
         let message = pb::AgentServerMessage::decode(payload).unwrap();
         match message.message {
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                cache.check(id, &state);
                 checkpoint = Some(state)
             }
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+                    panic!("expected KV SET")
+                };
+                cache.put(args);
                 handle
                     .command(TransportCommand::Append {
                         seqno,

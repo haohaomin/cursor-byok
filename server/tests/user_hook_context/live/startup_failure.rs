@@ -36,6 +36,7 @@ async fn exercise(fail_claim: bool) {
                     target_run_id: None,
                     messages: vec![message],
                     delivery: MessageDelivery::InsertMessages,
+                    turn_users: Vec::new(),
                 },
             )
             .await,

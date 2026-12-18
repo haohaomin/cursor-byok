@@ -75,6 +75,8 @@ async fn check_reasoning(endpoint: &'static str) {
     // replace its explicit High selection; no client-side inheritance is simulated.
     for (index, (child, requested, configured, fast, expected)) in [
         (false, Some("max"), "low", None, Some("max")),
+        (false, Some("disabled"), "high", None, Some("none")),
+        (true, Some("disabled"), "high", Some(false), Some("none")),
         (true, Some("high"), "low", None, Some("high")),
         (true, Some("max"), "low", None, Some("max")),
         (true, None, "medium", None, Some("medium")),

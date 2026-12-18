@@ -352,3 +352,137 @@ async fn foreign_streams_and_mismatched_terminal_ids_are_rejected() {
         );
     }
 }
+
+#[tokio::test]
+async fn wrong_argument_item_discards_the_incremental_socket_and_retries_full_input() {
+    let server = scripted_server(|number, round, _| {
+        if number != 0 || round != 1 {
+            return reply(number, round);
+        }
+        events([
+            json!({"type":"response.created","response":{"id":"resp_bad"}}),
+            json!({"type":"response.output_item.added","output_index":0,
+                   "item":{"type":"function_call","id":"fc_one","call_id":"call_one","name":"Read"}}),
+            json!({"type":"response.function_call_arguments.delta","output_index":0,
+                   "item_id":"fc_two","delta":"{\"path\":\"other.txt\"}"}),
+            json!({"type":"response.completed","response":{"id":"resp_bad","output":[]}}),
+        ])
+    }).await;
+    assert_full_retry(server, "item_id").await;
+}
+
+#[tokio::test]
+async fn rejected_tool_completions_drop_the_socket_and_replay_full_history() {
+    for (arguments, response) in [
+        ("", json!({"status":"completed"})),
+        ("{}", json!({"status":"failed"})),
+        (
+            "{}",
+            json!({"status":"completed","error":{"message":"interrupted"}}),
+        ),
+    ] {
+        let server = scripted_server(move |number, round, _| {
+            if number != 0 || round != 1 {
+                return reply(number, round);
+            }
+            let mut body = response.clone();
+            body["id"] = json!("resp_bad");
+            events([
+                json!({"type":"response.created","response":{"id":"resp_bad"}}),
+                json!({"type":"response.output_item.added","output_index":0,
+                    "item":{"type":"function_call","call_id":"bad","name":"Write","arguments":arguments}}),
+                json!({"type":"response.completed","response":body}),
+            ])
+        }).await;
+        assert_full_retry(server, "OpenAI Responses").await;
+    }
+}
+
+async fn assert_full_retry(mut server: Server, reason: &str) {
+    let run = Arc::default();
+    let provider = provider(&server.url);
+    let first = user("u1", "hello");
+    collect(
+        &provider,
+        invocation(Arc::clone(&run), 0, vec![first.clone()]),
+    )
+    .await;
+    let history = vec![first, assistant("reply-0-0"), user("u2", "continue")];
+    let error = failure(&provider, invocation(Arc::clone(&run), 1, history.clone())).await;
+    assert!(error.contains(reason), "{error}");
+    collect(&provider, invocation(run, 2, history)).await;
+    let original = server.frames.recv().await.unwrap();
+    let partial = server.frames.recv().await.unwrap();
+    let retry = server.frames.recv().await.unwrap();
+    assert_eq!(partial["previous_response_id"], "resp_0_0");
+    assert_eq!(partial["input"].as_array().unwrap().len(), 1);
+    assert_eq!(server.accepted.load(Ordering::SeqCst), 2);
+    assert!(retry.get("previous_response_id").is_none());
+    assert_eq!(retry["input"].as_array().unwrap().len(), 3);
+    assert_eq!(retry["input"][0], original["input"][0]);
+    assert_eq!(retry["input"][2], partial["input"][0]);
+    assert!(!retry.to_string().contains("other.txt"));
+}
+
+#[tokio::test]
+async fn invalid_snapshot_tools_do_not_commit_the_websocket() {
+    let item = json!({"type":"function_call","call_id":"call_1","name":"Read","arguments":"{}"});
+    for (field, bad) in [
+        ("type", "message"),
+        ("call_id", "call_2"),
+        ("name", "TodoWrite"),
+        ("arguments", "{\"extra\":1}"),
+        ("status", "incomplete"),
+    ] {
+        let original = item.clone();
+        let mut changed = item.clone();
+        changed[field] = json!(bad);
+        let mut server = scripted_server(move |number, round, _| {
+            if number != 0 || round != 0 { return reply(number,round); }
+            events([
+                json!({"type":"response.created","response":{"id":"resp_bad"}}),
+                json!({"type":"response.output_item.done","output_index":0,"item":original}),
+                json!({"type":"response.completed","response":{"id":"resp_bad","output":[changed]}}),
+            ])
+        }).await;
+        let run = Arc::default();
+        let provider = provider(&server.url);
+        let error = failure(
+            &provider,
+            invocation(Arc::clone(&run), 0, vec![user("u", "read")]),
+        )
+        .await;
+        assert!(error.contains("OpenAI Responses"), "{field}: {error}");
+        collect(&provider, invocation(run, 1, vec![user("v", "retry")])).await;
+        server.frames.recv().await.unwrap();
+        let next = server.frames.recv().await.unwrap();
+        assert_eq!(server.accepted.load(Ordering::SeqCst), 2);
+        assert!(next.get("previous_response_id").is_none());
+    }
+}
+
+#[tokio::test]
+async fn snapshot_unfinished_tool_followed_by_incomplete_is_length_not_retryable_error() {
+    use cursor_server::provider::FinishReason;
+    let server = scripted_server(|_, _, _| {
+        events([
+            json!({"type":"response.created","response":{"id":"resp_cut"}}),
+            json!({"type":"response.output_item.done","output_index":0,"item":{
+                "type":"function_call","call_id":"partial","name":"Read","status":"incomplete","arguments":"{"}}),
+            json!({"type":"response.incomplete","response":{"id":"resp_cut","status":"incomplete",
+                "incomplete_details":{"reason":"max_output_tokens"}}}),
+        ])
+    }).await;
+    let result = collect(
+        &provider(&server.url),
+        invocation(Arc::default(), 0, vec![user("u", "read")]),
+    )
+    .await;
+    assert!(matches!(
+        result.last(),
+        Some(ModelEvent::Done(FinishReason::Length))
+    ));
+    assert!(!result
+        .iter()
+        .any(|event| matches!(event, ModelEvent::ToolCallStart { .. })));
+}

@@ -6,7 +6,10 @@ use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    cursor::{prompting::PromptCompiler, transport::TransportHandle},
+    cursor::{
+        prompting::PromptCompiler, protocol::proto::agent::v1 as pb,
+        services::blob_sync::BlobSynchronizer, transport::TransportHandle,
+    },
     model::{ConversationId, RunId},
     provider::Provider,
     run::{CommandResult, RunHandle},
@@ -130,32 +133,44 @@ impl ConversationRegistry {
         &self,
         handle: &TransportHandle,
         conversation_id: &str,
+        sync: &BlobSynchronizer,
+        supplied: Option<&pb::ConversationStateStructure>,
+        selected: Option<&pb::ConversationStateStructure>,
     ) -> crate::Result<()> {
-        use crate::cursor::protocol::proto::agent::v1 as pb;
         use prost::Message;
-        let current = self.inner.current.lock().await;
         let id = ConversationId::new(conversation_id);
-        // Hold activation until the synchronous emit completes. A status-only
-        // transport must never overwrite a live Run's streaming presentation.
-        if current.contains_key(&id) {
+        if self.inner.current.lock().await.contains_key(&id) {
             return Ok(());
         }
         let store = &self.inner.dependencies.store;
-        if let Some(conversation) = store.conversation(&id).await? {
-            if let Some(bytes) = store
-                .cursor_checkpoint(conversation.current_checkpoint_id)
-                .await?
-            {
-                handle.emit(&pb::AgentServerMessage {
-                    message: Some(
-                        pb::agent_server_message::Message::ConversationCheckpointUpdate(
-                            pb::ConversationStateStructure::decode(bytes.as_slice())?,
-                        ),
-                    ),
-                    ..Default::default()
-                })?;
-            }
+        let Some(conversation) = store.conversation(&id).await? else {
+            return Ok(());
+        };
+        let checkpoint = conversation.current_checkpoint_id;
+        let Some(bytes) = store.cursor_checkpoint(checkpoint).await? else {
+            return Ok(());
+        };
+        let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+        // An authorized goal reply must never switch to a different snapshot.
+        if selected.is_some_and(|expected| expected != &state) {
+            return Ok(());
         }
+        // A client may withhold acknowledgements. Never hold activation across IO to Cursor.
+        crate::cursor::checkpoint::publish_missing(store, sync, supplied, &state).await?;
+        let current = self.inner.current.lock().await;
+        if current.contains_key(&id)
+            || store
+                .conversation(&id)
+                .await?
+                .is_none_or(|head| head.current_checkpoint_id != checkpoint)
+            || store.cursor_checkpoint(checkpoint).await?.as_ref() != Some(&bytes)
+        {
+            return Ok(());
+        }
+        handle.emit(&pb::AgentServerMessage {
+            message: Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)),
+            ..Default::default()
+        })?;
         Ok(())
     }
 
@@ -454,6 +469,21 @@ impl ConversationRegistry {
         }
         *owned = inherited;
         batches
+    }
+
+    // The active owner retains the batch until the commit barrier is acknowledged.
+    pub(super) async fn background_user(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        event_id: &str,
+    ) -> Option<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        let current = self.inner.current.lock().await;
+        let active = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)?;
+        let user = active.pending.lock().background_user(event_id);
+        user
     }
 
     pub(crate) async fn confirm_initial_messages(

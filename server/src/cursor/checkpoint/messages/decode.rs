@@ -43,7 +43,7 @@ pub fn decode(data: &[u8], internal_id: String) -> Result<CanonicalMessage> {
         Role::User if is_prompt_context => Origin::Prompt,
         Role::User => Origin::User,
     };
-    let runtime_event_id = wire_id.strip_prefix("runtime:").map(str::to_string);
+    let runtime_event_id = crate::cursor::protocol::input_ids::runtime_event_id(&wire_id);
     let content = match role {
         Role::Assistant => decode_assistant(&value, &internal_id)?,
         Role::Tool => MessageContent::ToolResult(decode_tool_result(&value)?),
@@ -88,11 +88,8 @@ pub fn decode_pending(value: &str) -> Result<RecoveredToolRound> {
             "Cursor pending message is not an assistant message".into(),
         ));
     };
-    if tool_calls.is_empty() {
-        return Err(Error::Protocol(
-            "Cursor resume contains a pending assistant without tool calls".into(),
-        ));
-    }
+    // The final checkpoint stages an assistant with no tools. The recovery
+    // layer verifies this answer against the committed conversation.
     let model_call_id = wire
         .pointer("/providerOptions/cursor/modelProviderMessageId")
         .and_then(Value::as_str)
@@ -129,6 +126,7 @@ pub fn decode_pending(value: &str) -> Result<RecoveredToolRound> {
         },
         calls,
         started_at_ms,
+        source_round: None,
     })
 }
 
@@ -136,6 +134,7 @@ fn decode_text(value: &Value) -> Result<MessageContent> {
     let content = value.get("content").unwrap_or(&Value::Null);
     if let Some(text) = content.as_str() {
         return Ok(MessageContent::Parts {
+            subagent_roles: Vec::new(),
             parts: vec![ContentPart::Text { text: text.into() }],
         });
     }
@@ -165,7 +164,10 @@ fn decode_text(value: &Value) -> Result<MessageContent> {
             )),
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(MessageContent::Parts { parts })
+    Ok(MessageContent::Parts {
+        parts,
+        subagent_roles: Vec::new(),
+    })
 }
 
 fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> {

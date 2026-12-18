@@ -27,12 +27,15 @@ use crate::{
             codec, compat,
             runtime::CursorToolRuntime,
             stream::ToolCallStream,
-            tool_call_result::{project_todo_completion, ToolCompletion, ToolResultReceiver},
+            tool_call_result::{cancelled, ToolCompletion, ToolResultReceiver},
             ToolBatchState, ToolDispatcher,
         },
     },
     model::{ConversationId, ToolCall, ToolRoundId, Usage},
-    run::{CommandResult, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome, RunSession},
+    run::{
+        CommandResult, CommitBarrier, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome,
+        RunSession,
+    },
     store::{Store, ToolRoundStatus},
     Error, Result,
 };
@@ -44,7 +47,8 @@ pub struct ConversationOutput {
     handle: TransportHandle,
     store: Store,
     context: CursorRunContext,
-    auto_review_mode: i32,
+    // May lead the committed mode while the next user message is queued.
+    queued_mode: i32,
     core: RunSession,
     run: RunHandle,
     registry: ConversationRegistry,
@@ -59,18 +63,22 @@ pub struct ConversationOutput {
     context_sync: RequestContextSynchronizer,
     inputs: super::inputs::Inputs,
     superseded: CancellationToken,
+    user_stop: std::sync::Arc<super::UserStop>,
 }
 
 struct InjectionState<'a> {
     active_round: Option<&'a ToolRoundId>,
     active_tool_calls: &'a HashSet<String>,
-    completions: &'a HashMap<String, ToolCompletion>,
+    completions: &'a mut HashMap<String, ToolCompletion>,
+    ready: &'a mut VecDeque<ToolCompletion>,
+    leading_steps: &'a mut Vec<u8>,
     interrupted_rounds: &'a mut HashSet<ToolRoundId>,
     interrupted_tool_calls: &'a mut HashSet<String>,
 }
 
 pub(crate) struct ConversationOutputDependencies {
     pub superseded: CancellationToken,
+    pub user_stop: std::sync::Arc<super::UserStop>,
     pub tools: ToolDispatcher,
     pub results: ToolResultReceiver,
     pub checkpoint: CheckpointBuilder,
@@ -96,7 +104,7 @@ impl ConversationOutput {
         Self {
             handle,
             store,
-            auto_review_mode: context.mode,
+            queued_mode: context.mode,
             context,
             core,
             run,
@@ -112,10 +120,14 @@ impl ConversationOutput {
             context_sync: runtime.context_sync,
             inputs: runtime.inputs,
             superseded: runtime.superseded,
+            user_stop: runtime.user_stop,
         }
     }
 
-    pub async fn run(mut self) -> Result<(RunFinish, CursorRunContext)> {
+    pub async fn run(
+        mut self,
+        follow_up_id: Option<String>,
+    ) -> Result<(RunFinish, CursorRunContext)> {
         let superseded = self.superseded.clone();
         let result = tokio::select! {
             biased;
@@ -125,31 +137,13 @@ impl ConversationOutput {
                 self.abort_execs().await;
                 Ok(RunFinish::Transport(TransportFinish::Cancelled))
             }
-            result = self.run_inner() => result,
+            // The output loop owns the protocol messages for an entire tool round.
+            result = Box::pin(self.run_inner(follow_up_id)) => result,
         };
         // Close admission before draining so an input racing finalization cannot
         // be accepted into a receiver that will never process it.
         self.runtime_actions.close();
-        while let Ok(action) = self.runtime_actions.try_recv() {
-            let id = match action {
-                RuntimeAction::Inject(action, _) => action.injection_id,
-                RuntimeAction::UserMessage(action, _) => format!(
-                    "user-message:{}",
-                    action
-                        .user_message
-                        .map(|user| user.message_id)
-                        .unwrap_or_default()
-                ),
-            };
-            if !self.inputs.contains(&id) {
-                self.inputs.reject(id.clone());
-                let _ = self.handle.emit(&events::context_injection_rejected(
-                    id,
-                    "The target Run ended before accepting this input; submit it in a new turn"
-                        .into(),
-                ));
-            }
-        }
+        self.reject_pending_inputs();
         if let Err(error) = &result {
             if !self.superseded.is_cancelled() {
                 self.abort_execs().await;
@@ -181,8 +175,15 @@ impl ConversationOutput {
         result.map(|finish| (finish, self.context))
     }
 
-    async fn run_inner(&mut self) -> Result<RunFinish> {
-        // Read checkpoint todo blobs only when this Run actually completes a TodoWrite.
+    fn reject_pending_inputs(&mut self) {
+        while let Ok(action) = self.runtime_actions.try_recv() {
+            self.inputs
+                .reject_unaccepted(&self.handle, action, &self.context.turn_users);
+        }
+    }
+
+    async fn run_inner(&mut self, follow_up_id: Option<String>) -> Result<RunFinish> {
+        // Read checkpoint todos only for a TodoWrite or a successful summary.
         let mut todo_state = None;
         if self.context.compacting {
             self.handle.emit(&events::summary_started())?;
@@ -211,7 +212,9 @@ impl ConversationOutput {
         let mut context_tokens = None::<u64>;
         let mut ready = VecDeque::new();
         let mut presentation = StepBuffer::default();
+        let mut leading_steps = Vec::new();
         let mut narration = NarrationBuffer::default();
+        let mut stopping = false;
 
         loop {
             if self.superseded.is_cancelled() {
@@ -219,7 +222,9 @@ impl ConversationOutput {
                 self.abort_execs().await;
                 return Ok(RunFinish::Transport(TransportFinish::Cancelled));
             }
-            let input = if let Ok(action) = self.runtime_actions.try_recv() {
+            let input = if !stopping && self.user_stop.signal.is_cancelled() {
+                Input::Stop
+            } else if let Ok(action) = self.runtime_actions.try_recv() {
                 Input::RuntimeAction(Some(Box::new(action)))
             } else if let Some(completion) = ready.pop_front() {
                 Input::Completion(completion)
@@ -231,6 +236,7 @@ impl ConversationOutput {
                         self.abort_execs().await;
                         return Ok(RunFinish::Transport(TransportFinish::Cancelled));
                     }
+                    _ = self.user_stop.signal.cancelled(), if !stopping => Input::Stop,
                     action = self.runtime_actions.recv() => Input::RuntimeAction(action.map(Box::new)),
                     event = self.core.events.recv() => Input::Event(event),
                     completion = self.results.recv() => Input::CompletionResult(completion),
@@ -239,6 +245,33 @@ impl ConversationOutput {
                 }
             };
             match input {
+                Input::Stop => {
+                    stopping = true;
+                    // Stop closes admission in the transport. Reject only actions still in
+                    // the queue, leaving in-flight context loads to their cancellation path.
+                    self.reject_pending_inputs();
+                    let resolutions = self.user_stop.resolutions.lock().take();
+                    ready.extend(
+                        codec::interrupted_results(
+                            &self.tool_runtime,
+                            &active_tool_calls,
+                            resolutions,
+                        )
+                        .await?,
+                    );
+                    // Await may have a complete status and an outstanding metadata read.
+                    // Finish that observation, then submit results before RunCommand::Cancel.
+                    self.interrupt_execs().await;
+                    self.drain_received(
+                        &mut ready,
+                        &mut completions,
+                        &interrupted_tool_calls,
+                        &mut leading_steps,
+                    )
+                    .await?;
+                    self.abort_execs().await;
+                    self.run.stop_by_user();
+                }
                 Input::ToolMessage(message) => {
                     self.handle.emit(&message)?;
                 }
@@ -248,7 +281,12 @@ impl ConversationOutput {
                 }
                 Input::Completion(completion) => {
                     if let Some(completion) = self
-                        .forward_completion(completion, &mut completions, &interrupted_tool_calls)
+                        .forward_completion(
+                            completion,
+                            &mut completions,
+                            &interrupted_tool_calls,
+                            &mut leading_steps,
+                        )
                         .await?
                     {
                         ready.push_back(completion);
@@ -256,7 +294,12 @@ impl ConversationOutput {
                 }
                 Input::CompletionResult(Some(result)) => {
                     if let Some(completion) = self
-                        .forward_completion(result?, &mut completions, &interrupted_tool_calls)
+                        .forward_completion(
+                            result?,
+                            &mut completions,
+                            &interrupted_tool_calls,
+                            &mut leading_steps,
+                        )
                         .await?
                     {
                         ready.push_back(completion);
@@ -269,17 +312,21 @@ impl ConversationOutput {
                     let state = InjectionState {
                         active_round: active_round.as_ref(),
                         active_tool_calls: &active_tool_calls,
-                        completions: &completions,
+                        completions: &mut completions,
+                        ready: &mut ready,
+                        leading_steps: &mut leading_steps,
                         interrupted_rounds: &mut interrupted_rounds,
                         interrupted_tool_calls: &mut interrupted_tool_calls,
                     };
                     let cancelled = self.run.cancellation();
+                    let stop_requested = self.user_stop.signal.clone();
                     let superseded = self.superseded.clone();
                     // Context hydration can request missing blobs from Cursor.
                     // Cancellation must keep processing the Run's final events.
                     tokio::select! {
                         biased;
                         _ = cancelled.cancelled() => continue,
+                        _ = stop_requested.cancelled() => continue,
                         _ = superseded.cancelled() => continue,
                         result = async {
                             match *action {
@@ -309,6 +356,14 @@ impl ConversationOutput {
                             })
                             .await
                             .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
+                    }
+                    RunEvent::CompactionContext(reply) => {
+                        let context = self.checkpoint.compaction_context(todo_state.as_ref()).await
+                            .unwrap_or_else(|error| {
+                                tracing::warn!(%error, "omitting unavailable checklist from summary");
+                                None
+                            });
+                        let _ = reply.send(context);
                     }
                     RunEvent::AutoCompactionStarted => {
                         self.handle.emit(&events::summary_started())?;
@@ -503,7 +558,10 @@ impl ConversationOutput {
                         // ToolRoundStarted event reaches this session. In that case the
                         // accepted injection is still pending delivery and this round must be
                         // detached without starting any root tools.
-                        if interrupted_rounds.contains(&round_id) || self.inputs.has_pending() {
+                        if stopping
+                            || interrupted_rounds.contains(&round_id)
+                            || self.inputs.has_pending()
+                        {
                             interrupted_rounds.insert(round_id.clone());
                             interrupted_tool_calls.extend(active_tool_calls.iter().cloned());
                             continue;
@@ -515,6 +573,16 @@ impl ConversationOutput {
                             ))
                             .await?;
                         let goal_state = self.checkpoint.record_goals(&messages)?;
+                        if todo_state.is_none()
+                            && round_calls.iter().any(|call| {
+                                crate::cursor::tools::is_todo_write(call)
+                                    && call.argument_error.is_none()
+                                    && !completed.contains(&call.call_id)
+                                    && !self.context.dynamic_tools.contains_key(&call.name)
+                            })
+                        {
+                            todo_state = Some(self.checkpoint.todo_state(&messages).await?);
+                        }
                         for dispatched in self
                             .tools
                             .start_batch(
@@ -525,6 +593,7 @@ impl ConversationOutput {
                                     response_text: &response_text,
                                     response_thinking: &response_thinking,
                                     goal_state,
+                                    todo_state: todo_state.as_mut(),
                                 },
                                 &messages,
                                 &self.context.dynamic_tools,
@@ -547,9 +616,16 @@ impl ConversationOutput {
                         streams.clear();
                     }
                     RunEvent::MessagesCommitted(state) => {
+                        let initial = match &state.cause {
+                            CommitCause::InitialMessages => true,
+                            CommitCause::ToolRoundStarted(id) => {
+                                *id == ToolRoundId::resume(self.run.run_id())
+                            }
+                            _ => false,
+                        };
                         let completion_ids = match &state.cause {
                             CommitCause::RuntimeEvent { event_id } => vec![event_id.clone()],
-                            CommitCause::InitialMessages => self
+                            _ if initial => self
                                 .store
                                 .load_checkpoint_messages(state.checkpoint_id)
                                 .await?
@@ -558,7 +634,18 @@ impl ConversationOutput {
                                 .collect(),
                             _ => Vec::new(),
                         };
-                        if matches!(&state.cause, CommitCause::InitialMessages) {
+                        if initial {
+                            for user in &self.context.turn_users {
+                                if follow_up_id.as_ref() == Some(&user.message_id)
+                                    || user.simulated_msg_reason
+                                        == Some(
+                                            pb::SimulatedMsgReason::BackgroundTaskCompletion as i32,
+                                        )
+                                {
+                                    self.handle
+                                        .emit(&events::user_message_appended(user.clone()))?;
+                                }
+                            }
                             self.registry
                                 .confirm_initial_messages(
                                     &ConversationId::new(&self.context.exec.conversation_id),
@@ -576,7 +663,24 @@ impl ConversationOutput {
                             }
                         }
 
-                        if matches!(&state.cause, CommitCause::RuntimeEvent { .. }) {
+                        if let CommitCause::RuntimeEvent { event_id } = &state.cause {
+                            if event_id.starts_with("background-completed:") {
+                                if let Some(mut user) = self
+                                    .registry
+                                    .background_user(
+                                        &ConversationId::new(&self.context.exec.conversation_id),
+                                        self.run.run_id(),
+                                        event_id,
+                                    )
+                                    .await
+                                {
+                                    user.mode = self.context.mode;
+                                    self.handle
+                                        .emit(&events::user_message_appended(user.clone()))?;
+                                    self.checkpoint.set_presentation_user(user.clone());
+                                    presentation.start_next_turn(user);
+                                }
+                            }
                             response_text.clear();
                             response_thinking.clear();
                             calls.clear();
@@ -594,7 +698,15 @@ impl ConversationOutput {
                             let injection_id = event_id
                                 .strip_prefix("inject-context:")
                                 .unwrap_or(event_id.as_str());
-                            self.confirm_input(injection_id)?;
+                            // Initial batches were already projected by generation startup.
+                            // A live commit opens a turn only after the preceding steps.
+                            if let Some(user) = self.confirm_input(injection_id)? {
+                                if matches!(&state.cause, CommitCause::RuntimeEvent { .. }) {
+                                    self.context.mode = user.mode;
+                                    self.checkpoint.set_presentation_user(user.clone());
+                                    presentation.start_next_turn(user);
+                                }
+                            }
                         }
                         if let CommitCause::ToolRoundStarted(round_id) = &state.cause {
                             active_round = Some(round_id.clone());
@@ -620,48 +732,21 @@ impl ConversationOutput {
                                     ))
                                 })?;
                             if !synthetic {
-                                let mut completion = completions.remove(call_id).ok_or_else(|| {
+                                let completion = completions.remove(call_id).ok_or_else(|| {
                                     Error::Protocol(format!(
                                         "core committed a tool result without typed Cursor state: {call_id}"
                                     ))
                                 })?;
-                                if matches!(
-                                    completion.tool_call().tool,
-                                    Some(pb::tool_call::Tool::UpdateTodosToolCall(_))
-                                ) {
-                                    if todo_state.is_none() {
-                                        let parent = self
-                                            .store
-                                            .checkpoint_parent(state.checkpoint_id)
-                                            .await?
-                                            .ok_or_else(|| {
-                                                Error::Protocol(
-                                                    "tool result checkpoint has no parent".into(),
-                                                )
-                                            })?;
-                                        let messages =
-                                            self.store.load_checkpoint_messages(parent).await?;
-                                        todo_state =
-                                            Some(self.checkpoint.todo_state(&messages).await?);
-                                    }
-                                    project_todo_completion(
-                                        call,
-                                        &mut completion,
-                                        todo_state.as_mut().expect("todo state loaded"),
-                                    );
-                                }
                                 self.handle
                                     .emit(&codec::tool_completed(call, &completion))?;
                                 presentation.tool_completed(&completion);
                             }
                             completed.insert(call_id.clone());
                             // The store may already include later results whose live
-                            // completion events are still queued. Wait for every card.
+                            // completion events are still queued. Wait for every dispatched
+                            // card, excluding children settled in the claim transaction.
                             tool_round_settled = snapshot.status == ToolRoundStatus::Settled
-                                && snapshot
-                                    .calls
-                                    .iter()
-                                    .all(|call| completed.contains(&call.call_id));
+                                && active_tool_calls.is_subset(&completed);
                             if tool_round_settled {
                                 narration.tools_finished(&self.handle, &mut presentation)?;
                             }
@@ -673,13 +758,12 @@ impl ConversationOutput {
                                     Error::Store("cancelled tool round disappeared".into())
                                 })?;
                             for call in &snapshot.calls {
-                                if completed.contains(&call.call_id) {
+                                if !active_tool_calls.contains(&call.call_id)
+                                    || completed.contains(&call.call_id)
+                                {
                                     continue;
                                 }
-                                let completion = compat::failure_with_message(
-                                    call,
-                                    crate::run::interruption::CANCELLED_TOOL_MESSAGE.into(),
-                                );
+                                let completion = cancelled(call);
                                 self.handle
                                     .emit(&codec::tool_completed(call, &completion))?;
                                 presentation.tool_completed(&completion);
@@ -777,6 +861,24 @@ impl ConversationOutput {
                                 }
                             }
                         } else if let CommitCause::ToolRoundStarted(round_id) = &state.cause {
+                            // The staged turn may never be acknowledged. Keep the exact
+                            // pre-tool narration until the first result is submitted.
+                            let pending = presentation.take();
+                            leading_steps.clear();
+                            for step in &pending.steps {
+                                if matches!(
+                                    step.message,
+                                    Some(
+                                        pb::conversation_step::Message::AssistantMessage(_)
+                                            | pb::conversation_step::Message::ThinkingMessage(_)
+                                    )
+                                ) {
+                                    prost::Message::encode_length_delimited(
+                                        step,
+                                        &mut leading_steps,
+                                    )?;
+                                }
+                            }
                             worker
                                 .jobs
                                 .send(CheckpointJob {
@@ -784,9 +886,12 @@ impl ConversationOutput {
                                         round_id: round_id.clone(),
                                         stable_checkpoint_id: state.checkpoint_id,
                                     },
-                                    presentation: presentation.take(),
+                                    presentation: pending,
                                     context_tokens,
-                                    ready: None,
+                                    ready: match state.barrier {
+                                        CommitBarrier::BeforeContinue(ready) => Some(ready),
+                                        CommitBarrier::None => None,
+                                    },
                                 })
                                 .await
                                 .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
@@ -811,6 +916,11 @@ impl ConversationOutput {
                                 .await
                                 .map_err(|_| Error::Protocol("checkpoint worker stopped".into()))?
                                 .map_err(Error::Protocol);
+                            // Stop can arrive while Cursor is acknowledging the settled
+                            // checkpoint. Prevent a new model request at the barrier.
+                            if !stopping && self.user_stop.signal.is_cancelled() {
+                                self.run.stop_by_user();
+                            }
                             match result {
                                 Ok(()) => state.barrier.complete(Ok(())),
                                 Err(error) => {
@@ -897,6 +1007,13 @@ impl ConversationOutput {
                                 let checkpoints = final_checkpoint.take().ok_or_else(|| {
                                     Error::Protocol("Completed without final state".into())
                                 })?;
+                                // Initial user messages do not pass through the live input
+                                // queue. Remember them before Cursor can replay an action
+                                // in response to TurnEnded on this same transport.
+                                for user in &self.context.turn_users {
+                                    self.inputs
+                                        .mark_seen(format!("user-message:{}", user.message_id));
+                                }
                                 // The Cursor interaction stays open while detached Tasks
                                 // still owe results, even when this model Run is finished.
                                 if !self.tasks.has_pending() {
@@ -959,11 +1076,39 @@ impl ConversationOutput {
         }
     }
 
+    async fn drain_received(
+        &mut self,
+        ready: &mut VecDeque<ToolCompletion>,
+        completions: &mut HashMap<String, ToolCompletion>,
+        interrupted_tool_calls: &HashSet<String>,
+        leading_steps: &mut Vec<u8>,
+    ) -> Result<()> {
+        while let Some(completion) = ready
+            .pop_front()
+            .map(Ok)
+            .or_else(|| self.results.try_recv())
+        {
+            if let Some(next) = self
+                .forward_completion(
+                    completion?,
+                    completions,
+                    interrupted_tool_calls,
+                    leading_steps,
+                )
+                .await?
+            {
+                ready.push_back(next);
+            }
+        }
+        Ok(())
+    }
+
     async fn forward_completion(
-        &self,
+        &mut self,
         mut completion: ToolCompletion,
         completions: &mut HashMap<String, ToolCompletion>,
         interrupted_tool_calls: &HashSet<String>,
+        leading_steps: &mut Vec<u8>,
     ) -> Result<Option<ToolCompletion>> {
         if !self.tasks.accept_foreground(&completion, &self.handle) {
             return Ok(None);
@@ -976,10 +1121,30 @@ impl ConversationOutput {
         if interrupted_tool_calls.contains(&completion.result().call_id) {
             return Ok(None);
         }
-        if let Some(image) = completion.take_image() {
-            let blob_id = self.store.put_blob(&image.data, &[]).await?;
+        let mut original = None;
+        if let Some(mut image) = completion.take_image() {
+            original = image.original.take();
+            // Read cards carry only a blob ID. Cursor must have the bytes before
+            // the tool can finish. GenerateImage keeps its bounded preview inline.
+            let blob_id = if matches!(
+                completion.tool_call().tool,
+                Some(pb::tool_call::Tool::ReadToolCall(_))
+            ) {
+                let cancellation = self.run.cancellation();
+                tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => return Ok(None),
+                    result = self.blob_sync.persist_until(&image.data, &[], Some(&self.user_stop.signal)) => match result {
+                        Err(Error::Cancelled) if self.user_stop.signal.is_cancelled() => return Ok(None),
+                        result => result?,
+                    },
+                }
+            } else {
+                self.store.put_blob(&image.data, &[]).await?
+            };
             completion.persist_image(&blob_id, &image)?;
         }
+        let refresh = completion.mcp_refresh.take();
         let result = completion.result();
         if result.call_id.is_empty() {
             return Err(Error::Protocol("tool result call_id is empty".into()));
@@ -990,17 +1155,30 @@ impl ConversationOutput {
                 result.call_id
             )));
         }
-        if let Some(change) = &completion.file_change {
+        // Keep the native result for client executions and asynchronous waits.
+        if completion.file_change.is_some()
+            || ((completion.exec_id.is_some()
+                || matches!(
+                    completion.tool_call().tool,
+                    Some(pb::tool_call::Tool::AwaitToolCall(_))
+                ))
+                && self.checkpoint.has_presentation_turn())
+        {
             let user = self.checkpoint.presentation_user(self.context.mode).await?;
             self.store
-                .save_cursor_edit_completion(
+                .save_cursor_tool_completion(
                     self.run.run_id(),
                     &result.call_id,
-                    &crate::store::CursorEditCompletion {
+                    &crate::store::CursorToolCompletion {
                         request_id: self.context.request_id.clone(),
                         tool_call: prost::Message::encode_to_vec(completion.tool_call()),
                         user_message: prost::Message::encode_to_vec(&user),
-                        file_change: serde_json::to_string(change)?,
+                        leading_steps: std::mem::take(leading_steps),
+                        file_change: completion
+                            .file_change
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?,
                     },
                 )
                 .await?;
@@ -1013,7 +1191,23 @@ impl ConversationOutput {
         )? {
             return Ok(None);
         }
+        if let Some(refresh) = refresh {
+            refresh.apply(&mut self.context.exec);
+        }
+        if let Some((mime, data)) = original {
+            if let Err(error) = self
+                .store
+                .save_generated_image(&self.context.exec.conversation_id, &mime, &data)
+                .await
+            {
+                // The client has already saved the file and the tool result was accepted.
+                tracing::warn!(%error, "could not retain generated image for download");
+            }
+        }
         completions.insert(result.call_id.clone(), completion.clone());
+        if self.user_stop.signal.is_cancelled() {
+            return Ok(None);
+        }
         let Some(dispatched) = self.tools.continue_after(&result.call_id).await? else {
             return Ok(None);
         };
@@ -1044,6 +1238,7 @@ impl ConversationOutput {
 }
 
 enum Input {
+    Stop,
     ToolMessage(Box<pb::AgentServerMessage>),
     Event(Option<RunEvent>),
     Completion(ToolCompletion),
@@ -1056,6 +1251,7 @@ fn cursor_error(failure: RunFailure) -> Error {
     match failure {
         RunFailure::Protocol(message) => Error::Protocol(message),
         RunFailure::Provider(message) => Error::Provider(message),
+        RunFailure::Upstream(error) => Error::Upstream(error),
         RunFailure::ProviderAccount(message) => {
             Error::ProviderAccount(crate::provider::failure::ProviderFailure::account(message))
         }
@@ -1106,17 +1302,21 @@ pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<(
     };
     let stream_error = match error {
         Error::Provider(_)
+        | Error::Upstream(_)
         | Error::ProviderAccount(_)
         | Error::ProviderRefusal(_)
         | Error::Http(_) => {
             let refused = matches!(error, Error::ProviderRefusal(_));
-            let terminal = refused || matches!(error, Error::ProviderAccount(_));
+            let terminal = refused
+                || matches!(error, Error::ProviderAccount(_))
+                || matches!(error, Error::Provider(message) if crate::provider::failure::rejected_request(message))
+                || matches!(error, Error::Upstream(failure) if !failure.is_retryable());
             let detail = ai::ErrorDetails {
                 error: ai::error_details::Error::ProviderError as i32,
                 details: Some(ai::CustomErrorDetails {
                     title: if refused { "Provider Refusal" } else { "Provider Error" }.into(),
                     detail: error.to_string(),
-                    allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown: Some(true),
+                    allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown: Some(false),
                     is_retryable: Some(!terminal),
                     show_request_id: Some(true),
                     should_show_immediate_error: Some(terminal),

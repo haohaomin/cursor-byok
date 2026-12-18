@@ -11,6 +11,7 @@ import { useAppApiSettings } from "./useAppApiSettings";
 import { useImageGenerationSettings } from "./useImageGenerationSettings";
 import { ImageGenerationSettingsCard } from "./ImageGenerationSettingsCard";
 import { ExternalApiSettingsCard } from "./ExternalApiSettingsCard";
+import { ExploreSettingsCard } from "./ExploreSettingsCard";
 import { PricingSettingsCard } from "./PricingSettingsCard";
 import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
@@ -28,6 +29,7 @@ import styles from "./SettingsPage.module.scss";
 
 function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
   return {
+    promptFile: settings.auto_compaction_prompt_file,
     timeoutSecs: String(settings.auto_compaction_timeout_secs),
     outputTokens: String(settings.auto_compaction_output_tokens),
     reserveTokens: settings.auto_compaction_reserve_tokens === null ? "" : String(settings.auto_compaction_reserve_tokens),
@@ -57,7 +59,7 @@ export function SettingsPage() {
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
-  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ timeoutSecs: "", outputTokens: "", reserveTokens: "" });
+  const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [editingCompaction, setEditingCompaction] = useState(false);
   const [savingCompaction, setSavingCompaction] = useState(false);
   useEffect(() => {
@@ -206,6 +208,7 @@ export function SettingsPage() {
     try {
       setSavingCompaction(true);
       const changes: Partial<CompactionSettings> = {};
+      if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
       if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
       if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
       if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
@@ -222,8 +225,8 @@ export function SettingsPage() {
   };
   const clearTitle = clearScope === "all" ? t("确定要清理全部统计数据吗？") : t("确定要清理详细记录吗？");
   const clearDescription = clearScope === "all"
-    ? t("所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
-    : t("仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。");
+    ? t("所有调用汇总、详细内容、追踪记录和生图原图副本都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。")
+    : t("删除请求、响应、追踪附件和生图原图副本，保留调用汇总、统计指标和配置。");
   const content = (
     <div className={styles.page}>
       <ImageGenerationSettingsCard {...imageGeneration} />
@@ -300,6 +303,7 @@ export function SettingsPage() {
       <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
+      <ExploreSettingsCard />
       <PricingSettingsCard />
       <AppLifecycleSettingsCard />
       <LegacyModelImport>{({ busy, previewing, open }) => <TitledCard title={t("导入")}>

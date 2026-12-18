@@ -42,6 +42,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     assert_eq!(
         before,
         CompactionSettings {
+            auto_compaction_prompt_file: String::new(),
             auto_compaction_reserve_tokens: Some(150_000),
             auto_compaction_timeout_secs: 600,
             auto_compaction_output_tokens: 24_000
@@ -51,6 +52,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     for invalid in [0, 1_000_001, u64::MAX] {
         assert!(store
             .set_compaction_settings(CompactionSettingsUpdate {
+                auto_compaction_prompt_file: None,
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(8192),
                 auto_compaction_reserve_tokens: Some(Some(invalid)),
@@ -69,6 +71,7 @@ async fn compaction_reserve_persists_independently_and_resets_without_rewriting_
     assert_eq!(
         reset,
         CompactionSettings {
+            auto_compaction_prompt_file: String::new(),
             auto_compaction_reserve_tokens: None,
             ..before
         }
@@ -96,6 +99,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
     let (_directory, store) = fixtures::temp_store().await;
     let before = store
         .set_compaction_settings(CompactionSettingsUpdate {
+            auto_compaction_prompt_file: None,
             auto_compaction_timeout_secs: Some(600),
             auto_compaction_output_tokens: Some(8192),
             auto_compaction_reserve_tokens: Some(Some(150_000)),
@@ -107,6 +111,7 @@ async fn compaction_reserve_write_or_reset_failure_rolls_back_the_entire_patch()
     for reserve in [Some(200_000), None] {
         assert!(store
             .set_compaction_settings(CompactionSettingsUpdate {
+                auto_compaction_prompt_file: None,
                 auto_compaction_timeout_secs: Some(900),
                 auto_compaction_output_tokens: Some(24_000),
                 auto_compaction_reserve_tokens: Some(reserve),

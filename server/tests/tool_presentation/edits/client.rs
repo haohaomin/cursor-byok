@@ -92,6 +92,7 @@ async fn run(
         unreachable!()
     };
     run.run_id = Some(id.into());
+    let mut cache = cache::Cache::from_state(state.as_ref());
     run.conversation_state = state;
     let Some(pb::conversation_action::Action::UserMessageAction(action)) =
         run.action.as_mut().unwrap().action.as_mut()
@@ -100,6 +101,10 @@ async fn run(
     };
     action.user_message.as_mut().unwrap().message_id = id.into();
     action.user_message.as_mut().unwrap().text = text.into();
+    let resume = run
+        .conversation_state
+        .as_ref()
+        .is_some_and(|state| !state.pending_tool_calls.is_empty());
     if disconnect != Disconnect::Never {
         action.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
             folders: vec![pb::SelectedFolder {
@@ -116,6 +121,11 @@ async fn run(
             ..Default::default()
         });
     }
+    if resume {
+        run.action.as_mut().unwrap().action = Some(pb::conversation_action::Action::ResumeAction(
+            Default::default(),
+        ));
+    }
     let handle = registry.get_or_create(id).await.unwrap();
     let mut output = handle.subscribe();
     handle
@@ -128,6 +138,8 @@ async fn run(
     let mut seqno = 1;
     let mut edits = Vec::new();
     let mut checkpoint = None;
+    let mut deferred_write = None;
+    let mut resumed_reads = 0;
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(10), output.recv())
             .await
@@ -141,7 +153,21 @@ async fn run(
         let server = pb::AgentServerMessage::decode(payload).unwrap();
         let reply = match server.message {
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                cache.check(id, &state);
+                let staged = !state.pending_tool_calls.is_empty();
                 checkpoint = Some(state);
+                if staged {
+                    if let Some(reply) = deferred_write.take() {
+                        handle
+                            .command(TransportCommand::Append {
+                                seqno,
+                                message: reply,
+                            })
+                            .await
+                            .unwrap();
+                        seqno += 1;
+                    }
+                }
                 None
             }
             Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
@@ -169,10 +195,10 @@ async fn run(
                         .unwrap();
                     return (edits, checkpoint.expect("pre-edit checkpoint"));
                 }
-                assert!(matches!(
-                    kv.message,
-                    Some(pb::kv_server_message::Message::SetBlobArgs(_))
-                ));
+                let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+                    panic!("expected KV SET");
+                };
+                cache.put(args);
                 Some(pb::agent_client_message::Message::KvClientMessage(
                     pb::KvClientMessage {
                         id: kv.id,
@@ -186,9 +212,14 @@ async fn run(
                 let result = match exec.message.unwrap() {
                     pb::exec_server_message::Message::ReadArgs(args) => {
                         if args.path == "/isolated/pending.txt" {
-                            continue;
+                            if !resume {
+                                continue;
+                            }
+                            resumed_reads += 1;
+                            assert_eq!(resumed_reads, 1);
+                        } else {
+                            assert_eq!(args.path, PATH);
                         }
-                        assert_eq!(args.path, PATH);
                         let result = match file.before {
                             Some(before) => pb::read_result::Result::Success(pb::ReadSuccess {
                                 output: Some(pb::read_success::Output::Content(before.into())),
@@ -204,6 +235,7 @@ async fn run(
                         })
                     }
                     pb::exec_server_message::Message::WriteArgs(args) => {
+                        assert!(!resume, "a committed Write must not be repeated");
                         assert_eq!(args.path, PATH);
                         assert!(args.return_file_content_after_write);
                         assert_eq!(args.file_text, file.requested);
@@ -257,6 +289,23 @@ async fn run(
             _ => None,
         };
         if let Some(message) = reply {
+            if disconnect != Disconnect::Never
+                && matches!(
+                    &message,
+                    pb::agent_client_message::Message::ExecClientMessage(pb::ExecClientMessage {
+                        message: Some(pb::exec_client_message::Message::WriteResult(_)),
+                        ..
+                    })
+                )
+                && checkpoint
+                    .as_ref()
+                    .is_none_or(|s| s.pending_tool_calls.is_empty())
+            {
+                deferred_write = Some(Box::new(pb::AgentClientMessage {
+                    message: Some(message),
+                }));
+                continue;
+            }
             handle
                 .command(TransportCommand::Append {
                     seqno,
@@ -271,8 +320,8 @@ async fn run(
     }
 }
 
-/// Cancel while recovery is awaiting a file blob ACK, before a new Run starts.
-pub(super) async fn cancel_recovery(registry: &TransportRegistry) {
+/// Stop exactly at the requested ACK, even if the selected branch has older turns.
+pub(super) async fn cancel_recovery(registry: &TransportRegistry, target: &[u8]) {
     let mut request = client_run();
     let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
         unreachable!()
@@ -285,52 +334,5 @@ pub(super) async fn cancel_recovery(registry: &TransportRegistry) {
         unreachable!()
     };
     action.user_message.as_mut().unwrap().message_id = "cancel-recovery".into();
-    let handle = registry.get_or_create("cancel-recovery").await.unwrap();
-    let mut output = handle.subscribe();
-    handle
-        .command(TransportCommand::Append {
-            seqno: 0,
-            message: Box::new(request),
-        })
-        .await
-        .unwrap();
-    let mut cancelled = false;
-    loop {
-        let frame = tokio::time::timeout(Duration::from_secs(5), output.recv())
-            .await
-            .expect("recovery cancellation must not wait for a KV ACK")
-            .unwrap();
-        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
-        if flags & connect::END_STREAM_FLAG != 0 {
-            assert!(cancelled);
-            let error: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-            assert_eq!(error["error"]["code"], "canceled");
-            return;
-        }
-        let server = pb::AgentServerMessage::decode(payload).unwrap();
-        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server.message {
-            assert!(!cancelled, "do not send more blobs after cancellation");
-            let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
-                panic!("recovery file blob")
-            };
-            assert_eq!(args.blob_data, BEFORE.as_bytes());
-            cancelled = true;
-            handle
-                .command(TransportCommand::Append {
-                    seqno: 1,
-                    message: Box::new(pb::AgentClientMessage {
-                        message: Some(pb::agent_client_message::Message::ConversationAction(
-                            pb::ConversationAction {
-                                action: Some(pb::conversation_action::Action::CancelAction(
-                                    pb::CancelAction::default(),
-                                )),
-                                ..Default::default()
-                            },
-                        )),
-                    }),
-                })
-                .await
-                .unwrap();
-        }
-    }
+    crate::cancel_at_blob(registry, request, target).await;
 }

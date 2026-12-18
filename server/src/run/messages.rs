@@ -3,9 +3,8 @@
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    model::{CanonicalMessage, CheckpointId, Origin, PreparedRun, Role},
+    model::{is_context, message_additions, CanonicalMessage, CheckpointId, PreparedRun},
     store::Store,
-    Error,
 };
 
 use super::{
@@ -79,7 +78,7 @@ pub(super) fn drain_accepted(client: &mut RunPort) -> Result<Vec<MessageBatch>, 
             Ok(RunCommand::InsertMessages(batch) | RunCommand::BreakMessages(batch)) => {
                 messages.push(batch);
             }
-            Ok(RunCommand::Cancel) => return Err(RunOutcome::Cancelled),
+            Ok(RunCommand::Cancel(_)) => return Err(RunOutcome::Cancelled),
             Ok(RunCommand::ToolResult(_)) => {}
             Err(tokio::sync::mpsc::error::TryRecvError::Empty) => return Ok(messages),
             Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
@@ -97,7 +96,7 @@ pub(super) async fn append(
     messages: &[CanonicalMessage],
 ) -> crate::Result<(CheckpointId, Vec<CanonicalMessage>)> {
     let history = store.load_checkpoint_messages(checkpoint).await?;
-    let additions = additions(history, messages)?;
+    let additions = message_additions(history, messages)?;
     if additions.is_empty() {
         return Ok((checkpoint, additions));
     }
@@ -110,54 +109,4 @@ pub(super) async fn append(
         )
         .await?;
     Ok((next, additions))
-}
-
-fn is_context(message: &CanonicalMessage) -> bool {
-    message.message_id.starts_with("request-context:")
-        && message.origin == Origin::Prompt
-        && message.role == Role::User
-}
-
-fn additions(
-    mut history: Vec<CanonicalMessage>,
-    messages: &[CanonicalMessage],
-) -> crate::Result<Vec<CanonicalMessage>> {
-    let mut additions = Vec::new();
-    for message in messages {
-        if let Some(existing) = history.iter().find(|previous| {
-            previous.message_id == message.message_id
-                || message.runtime_event_id.is_some()
-                    && previous.runtime_event_id == message.runtime_event_id
-        }) {
-            if existing != message {
-                return Err(Error::Store(format!(
-                    "message id or runtime event reused with different content: {}",
-                    message.message_id
-                )));
-            }
-            continue;
-        }
-        if is_context(message) {
-            let owner = message
-                .message_id
-                .strip_prefix("request-context:")
-                .expect("context prefix");
-            // If this context was originally identical and omitted, a delayed
-            // replay of its user event must not resurrect it after a newer one.
-            if history
-                .iter()
-                .any(|previous| previous.runtime_event_id.as_deref() == Some(owner))
-                || history
-                    .iter()
-                    .rev()
-                    .find(|previous| is_context(previous))
-                    .is_some_and(|previous| previous.content == message.content)
-            {
-                continue;
-            }
-        }
-        history.push(message.clone());
-        additions.push(message.clone());
-    }
-    Ok(additions)
 }

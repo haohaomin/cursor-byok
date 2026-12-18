@@ -175,12 +175,16 @@ impl Provider for OpenAiChatProvider {
                     final_usage = Some(openai_usage(usage));
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
-                // Usage-only trailers have no choices. A completed review must
-                // never accept more output or a replacement finish reason.
-                if require_explicit_completion && finish.is_some() {
+                let delta = choice.get("delta").unwrap_or(&Value::Null);
+                // Preserve truncation even when a proxy appends a stop. Usage
+                // is collected above, and approval still rejects extra choices.
+                if !require_explicit_completion && finish == Some(FinishReason::Length) {
+                    continue;
+                }
+                if finish.is_some() && (require_explicit_completion || !tools.is_empty()
+                    || delta.get("tool_calls").and_then(Value::as_array).is_some_and(|calls| !calls.is_empty())) {
                     Err(Error::Provider("OpenAI Chat received a choice after its finish reason".into()))?;
                 }
-                let delta = choice.get("delta").unwrap_or(&Value::Null);
                 if let Some(reasoning_delta) = delta.get("reasoning_content").and_then(Value::as_str)
                     .or_else(|| delta.get("reasoning").and_then(Value::as_str)) {
                     // An explicit empty string is native replay data; null or
@@ -203,10 +207,13 @@ impl Provider for OpenAiChatProvider {
                         let function = tool.get("function").unwrap_or(&Value::Null);
                         let name = function.get("name").and_then(Value::as_str);
                         let arguments = function.get("arguments").and_then(Value::as_str);
-                        for event in update_chat_tool(index, id, name, arguments, &mut tools) { yield event; }
+                        for event in update_chat_tool(index, id, name, arguments, &mut tools)? { yield event; }
                     }
                 }
                 if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
+                    if reason == "content_filter" && !tools.is_empty() {
+                        Err(Error::ProviderRefusal("OpenAI Chat filtered a tool call".into()))?;
+                    }
                     explicit_normal_stop = reason == "stop";
                     finish = Some(map_finish(reason, !tools.is_empty()));
                 }
@@ -215,6 +222,7 @@ impl Provider for OpenAiChatProvider {
             if text_open { yield ModelEvent::TextEnd; }
             for (index, tool) in &mut tools {
                 if !tool.started {
+                    if finish == Some(FinishReason::Length) { continue; }
                     if tool.name.is_empty() {
                         Err(Error::Provider("OpenAI Chat tool call is missing name".into()))?;
                     }
@@ -441,20 +449,36 @@ fn update_chat_tool(
     name: Option<&str>,
     arguments: Option<&str>,
     tools: &mut BTreeMap<usize, ChatToolState>,
-) -> Vec<ModelEvent> {
+) -> Result<Vec<ModelEvent>> {
     let tool = tools.entry(index).or_default();
-    if let Some(call_id) = call_id {
-        merge_chat_fragment(&mut tool.call_id, call_id);
-    }
-    if let Some(name) = name {
-        merge_chat_fragment(&mut tool.name, name);
+    // A start event fixes the identity for execution and all later replay.
+    // Header-only chunks may still carry fragments before arguments begin.
+    if tool.started {
+        if call_id.is_some_and(|id| !id.is_empty() && id != tool.call_id)
+            || name.is_some_and(|name| !name.is_empty() && name != tool.name)
+        {
+            return Err(Error::Provider(
+                "OpenAI Chat changed tool identity after start".into(),
+            ));
+        }
+    } else {
+        if let Some(call_id) = call_id {
+            merge_chat_fragment(&mut tool.call_id, call_id);
+        }
+        if let Some(name) = name {
+            merge_chat_fragment(&mut tool.name, name);
+        }
     }
     if let Some(arguments) = arguments {
         tool.arguments.push_str(arguments);
     }
 
     let mut events = Vec::new();
-    if !tool.started && !tool.call_id.is_empty() && !tool.name.is_empty() {
+    if !tool.started
+        && !tool.call_id.is_empty()
+        && !tool.name.is_empty()
+        && !tool.arguments.is_empty()
+    {
         tool.started = true;
         events.push(ModelEvent::ToolCallStart {
             index,
@@ -467,7 +491,7 @@ fn update_chat_tool(
         tool.emitted_arguments = tool.arguments.len();
         events.push(ModelEvent::ToolCallArgumentsDelta { index, delta });
     }
-    events
+    Ok(events)
 }
 
 fn merge_chat_fragment(target: &mut String, fragment: &str) {
@@ -527,6 +551,17 @@ mod tests {
     fn a_truncated_response_stays_truncated_even_with_tool_calls() {
         assert_eq!(map_finish("length", true), FinishReason::Length);
         assert_eq!(map_finish("length", false), FinishReason::Length);
+    }
+
+    #[test]
+    fn explicit_none_reasoning_effort_is_sent_to_openai_chat() {
+        let mut body = json!({});
+        let mut model = crate::model::ModelSpec::new("gpt-6.3-astra");
+        model.reasoning.effort = Some("none".into());
+
+        apply_model(&mut body, &model).expect("model fields apply");
+
+        assert_eq!(body["reasoning_effort"], "none");
     }
 
     #[test]

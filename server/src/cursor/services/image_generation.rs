@@ -2,7 +2,9 @@
 use crate::{
     api::cursor::proxy::{self, CursorProxy},
     cursor::protocol::{connect, proto::aiserver::v1 as ai},
-    local_app, Error, Result,
+    local_app,
+    store::ImageGenerationSettings,
+    Error, Result,
 };
 use axum::{
     body::{to_bytes, Body},
@@ -25,7 +27,7 @@ pub struct OfficialImages(Arc<Session>);
 
 struct Session {
     proxy: CursorProxy,
-    enabled: bool,
+    settings: ImageGenerationSettings,
     headers: HeaderMap,
     model: OnceCell<ai::GetDefaultModelResponse>,
 }
@@ -39,7 +41,7 @@ impl OfficialImages {
     pub(crate) fn from_request(
         proxy: CursorProxy,
         headers: &HeaderMap,
-        enabled: bool,
+        settings: ImageGenerationSettings,
     ) -> Option<Self> {
         if local_app::request_uses_local_cursor_token(headers) {
             return None;
@@ -69,14 +71,22 @@ impl OfficialImages {
         }
         Some(Self(Arc::new(Session {
             proxy,
-            enabled,
+            settings,
             headers: forwarded,
             model: OnceCell::new(),
         })))
     }
 
     pub(crate) fn enabled(&self) -> bool {
-        self.0.enabled
+        self.0.settings.enabled
+    }
+
+    pub(crate) fn keep_originals(&self) -> bool {
+        self.0.settings.keep_originals
+    }
+
+    pub(crate) fn output_directory(&self) -> &str {
+        &self.0.settings.output_directory
     }
 
     pub(crate) fn same_identity(&self, other: &Self) -> bool {
@@ -133,7 +143,7 @@ impl OfficialImages {
         references: Vec<ai::GenerateImageReferenceImage>,
         aspect_ratio: Option<String>,
     ) -> Result<GeneratedImage> {
-        if !self.0.enabled {
+        if !self.0.settings.enabled {
             return Err(Error::Protocol(
                 "Official image generation is disabled".into(),
             ));

@@ -98,13 +98,14 @@ let harnessStatus: CursorHarnessStatus = {
 let detailed = true;
 let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
+let cheaperExplore = false;
 let pricing: TokenPricingSettings = {
   input_per_million: 5,
   output_per_million: 25,
   cache_read_per_million: 0.5,
   cache_write_per_million: 6.25,
 };
-let imageGenerationSettings: ImageGenerationSettings = { enabled: false };
+let imageGenerationSettings: ImageGenerationSettings = { enabled: false, output_directory: "assets", keep_originals: false };
 let appApiSettings: AppApiSettings = { enabled: false, auth_required: false, auth_method: "bearer", has_api_key: false };
 let externalApiSettings: ExternalApiSettings = { enabled: false, api_key: "" };
 let proxySettings: ProxySettings = {
@@ -117,7 +118,7 @@ let proxySettings: ProxySettings = {
 let tabSettings: TabSettings = { mode: "public", address: "" };
 let cursorPrompts: CursorPromptSettings = { enabled: false, common_prefix: "", modes: {} };
 const promptDefaults = Object.fromEntries(["agent", "ask", "plan", "debug", "multitask", "subagent", "compaction"].map(mode => [mode, `Demo ${mode} instructions {{FAKE_MODEL_NAME}}`]));
-let compactionSettings: CompactionSettings = { auto_compaction_timeout_secs: 180, auto_compaction_output_tokens: 16384, auto_compaction_reserve_tokens: null };
+let compactionSettings: CompactionSettings = { auto_compaction_prompt_file: "", auto_compaction_timeout_secs: 180, auto_compaction_output_tokens: 16384, auto_compaction_reserve_tokens: null };
 let modelPricing: ModelTokenPricing[] = [{
   model_hash: "mock-gpt",
   input_per_million: 1.5,
@@ -164,6 +165,7 @@ export function installDemoApi() {
     }
     if (path === "/overview") return json(createOverview(url.searchParams));
     if (path === "/llm-calls") return json(calls);
+    if (path.startsWith("/llm-calls/") && path.endsWith("/images")) return json([]);
     if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
     if (path === "/harness/cursor/status") return json(harnessStatus);
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
@@ -186,6 +188,10 @@ export function installDemoApi() {
     if (path === "/settings/ports") {
       portSettings = body as typeof portSettings;
       return json(portSettings);
+    }
+    if (path === "/settings/cheaper-explore") {
+      if (method === "PUT") cheaperExplore = body === true;
+      return json(cheaperExplore);
     }
     if (path === "/settings/pricing" && method === "GET") return json(pricing);
     if (path === "/settings/pricing") {
@@ -231,6 +237,8 @@ export function installDemoApi() {
       if (method === "PUT") cursorPrompts = body as CursorPromptSettings;
       return json({ settings: cursorPrompts, defaults: promptDefaults, max_document_bytes: 65536 });
     }
+    if (path === "/settings/compaction/prompt-files") return json({ directory: "~/.cursor-byok-v3/prompts", files: ["brief.md", "debug.md", "tasks.md"] });
+    if (path === "/desktop/compaction-prompts/open") return new Response(null, { status: 204 });
     if (path === "/settings/compaction" && method === "GET") return json(compactionSettings);
     if (path === "/settings/compaction" && method === "PATCH") {
       compactionSettings = { ...compactionSettings, ...body as Partial<CompactionSettings> };

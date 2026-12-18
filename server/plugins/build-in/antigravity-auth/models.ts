@@ -79,7 +79,7 @@ export const antigravityModels: ModelSupport = {
     if (!resource) throw new Error("Add a Google account before syncing models");
     const data = accountData(resource);
     // Discovery only sends a project actually stored on this account.
-    const projectId = text(object(resource.privateData)?.projectId);
+    const projectId = data.projectId;
     const payloads = projectId ? [{ project: projectId }, {}] : [{}];
     let lastError = new Error("Google model discovery failed");
 

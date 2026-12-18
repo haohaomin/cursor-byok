@@ -1,6 +1,6 @@
 //! Provides the request-scoped input, subscription, and terminal interface.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use tokio::sync::mpsc;
@@ -10,7 +10,7 @@ use crate::{
     cursor::{
         conversation::TransportCommand,
         protocol::{connect, message_ids::MessageIds, proto::agent::v1 as pb},
-        services::observability::CursorTraceRecorder,
+        services::{image_generation::OfficialImages, observability::CursorTraceRecorder},
     },
     Error, Result,
 };
@@ -23,20 +23,25 @@ pub struct TransportParent {
     pub tool_call_id: Option<String>,
 }
 
+#[derive(Default)]
+struct Bindings {
+    conversation_id: Option<String>,
+    parent: Option<TransportParent>,
+    // No Run yet, or a Run with its original optional image session.
+    images: Option<Option<OfficialImages>>,
+}
+
 #[derive(Clone)]
 pub struct TransportHandle {
     request_id: String,
     message_ids: MessageIds,
     commands: mpsc::Sender<TransportCommand>,
     output: Arc<OutputHub>,
-    conversation_id: Arc<OnceLock<String>>,
-    parent: Arc<Mutex<Option<TransportParent>>>,
+    bindings: Arc<Mutex<Bindings>>,
     latest_checkpoint: Arc<Mutex<Option<pb::ConversationStateStructure>>>,
     trace: CursorTraceRecorder,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
-    official_images:
-        Arc<OnceLock<Option<crate::cursor::services::image_generation::OfficialImages>>>,
 }
 
 impl TransportHandle {
@@ -51,40 +56,105 @@ impl TransportHandle {
             message_ids: MessageIds::default(),
             commands,
             output,
-            conversation_id: Arc::new(OnceLock::new()),
-            parent: Arc::new(Mutex::new(None)),
+            bindings: Arc::default(),
             latest_checkpoint: Arc::new(Mutex::new(None)),
             trace,
             lifecycle: TransportLifecycle::new(),
             disconnect: CancellationToken::new(),
-            official_images: Arc::new(OnceLock::new()),
         }
     }
 
-    pub(crate) fn bind_official_images(
-        &self,
-        images: Option<crate::cursor::services::image_generation::OfficialImages>,
+    pub(crate) fn validate_ids(
+        conversation_id: Option<&str>,
+        parent: Option<&TransportParent>,
     ) -> Result<()> {
-        let current = self.official_images.get_or_init(|| images.clone());
-        let matches = match (current, &images) {
-            (Some(a), Some(b)) => a.same_identity(b),
-            (None, None) => true,
-            _ => false,
-        };
-        if !matches {
+        if conversation_id.is_some_and(str::is_empty) {
+            return Err(Error::Protocol("Cursor conversation id is required".into()));
+        }
+        if parent.is_some_and(|p| {
+            (p.request_id.is_none() && p.tool_call_id.is_none())
+                || p.request_id.as_ref().is_some_and(String::is_empty)
+                || p.tool_call_id.as_ref().is_some_and(String::is_empty)
+        }) {
             return Err(Error::Protocol(
-                "Cursor image identity cannot change within a transport".into(),
+                "Cursor parent ids must not be empty".into(),
             ));
         }
         Ok(())
     }
 
-    pub(crate) fn official_images(
+    // Check all identities under one lock before enriching any of them. A
+    // rejected append must not claim a missing field on a live transport.
+    pub(crate) fn bind_append(
         &self,
-    ) -> Option<crate::cursor::services::image_generation::OfficialImages> {
-        self.official_images
-            .get()
-            .cloned()
+        conversation_id: Option<&str>,
+        parent: Option<TransportParent>,
+        images: Option<Option<OfficialImages>>,
+    ) -> Result<()> {
+        if conversation_id.is_none() && parent.is_none() && images.is_none() {
+            return Ok(());
+        }
+        Self::validate_ids(conversation_id, parent.as_ref())?;
+        let mut bound = self.bindings.lock().expect("transport bindings");
+        if bound
+            .conversation_id
+            .as_deref()
+            .zip(conversation_id)
+            .is_some_and(|(a, b)| a != b)
+        {
+            return Err(Error::Protocol(format!(
+                "conflicting conversation ids for request {}",
+                self.request_id
+            )));
+        }
+        if let (Some(current), Some(next)) = (&bound.parent, &parent) {
+            let conflicts = |a: &Option<String>, b: &Option<String>| {
+                a.as_ref().zip(b.as_ref()).is_some_and(|(a, b)| a != b)
+            };
+            if conflicts(&current.request_id, &next.request_id)
+                || conflicts(&current.tool_call_id, &next.tool_call_id)
+            {
+                return Err(Error::Protocol(format!(
+                    "conflicting parent ids for request {}",
+                    self.request_id
+                )));
+            }
+        }
+        if let (Some(current), Some(next)) = (&bound.images, &images) {
+            let same = match (current, next) {
+                (Some(a), Some(b)) => a.same_identity(b),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                return Err(Error::Protocol(
+                    "Cursor image identity cannot change within a transport".into(),
+                ));
+            }
+        }
+        if let Some(id) = conversation_id {
+            bound.conversation_id.get_or_insert_with(|| id.into());
+        }
+        if let Some(next) = parent {
+            if let Some(current) = &mut bound.parent {
+                current.request_id = current.request_id.take().or(next.request_id);
+                current.tool_call_id = current.tool_call_id.take().or(next.tool_call_id);
+            } else {
+                bound.parent = Some(next);
+            }
+        }
+        if bound.images.is_none() {
+            bound.images = images;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn official_images(&self) -> Option<OfficialImages> {
+        self.bindings
+            .lock()
+            .expect("transport bindings")
+            .images
+            .clone()
             .flatten()
             .filter(|images| images.enabled())
     }
@@ -98,66 +168,27 @@ impl TransportHandle {
     }
 
     pub fn set_conversation_id(&self, conversation_id: &str) -> Result<()> {
-        if conversation_id.is_empty() {
-            return Err(Error::Protocol("Cursor conversation id is required".into()));
-        }
-        if self
-            .conversation_id
-            .get()
-            .is_some_and(|current| current != conversation_id)
-        {
-            return Err(Error::Protocol(format!(
-                "conflicting conversation ids for request {}",
-                self.request_id
-            )));
-        }
-        let _ = self.conversation_id.set(conversation_id.into());
-        Ok(())
+        self.bind_append(Some(conversation_id), None, None)
     }
 
-    pub fn conversation_id(&self) -> Option<&str> {
-        self.conversation_id.get().map(String::as_str)
+    pub fn conversation_id(&self) -> Option<String> {
+        self.bindings
+            .lock()
+            .expect("transport bindings")
+            .conversation_id
+            .clone()
     }
 
     pub fn set_parent(&self, parent: TransportParent) -> Result<()> {
-        if (parent.request_id.is_none() && parent.tool_call_id.is_none())
-            || parent.request_id.as_ref().is_some_and(String::is_empty)
-            || parent.tool_call_id.as_ref().is_some_and(String::is_empty)
-        {
-            return Err(Error::Protocol(
-                "Cursor parent ids must not be empty".into(),
-            ));
-        }
-        let mut stored = self.parent.lock().expect("parent metadata lock");
-        if let Some(current) = stored.as_mut() {
-            // Headers can arrive independently; enrich missing fields without
-            // allowing an existing association to be changed or cleared.
-            if current
-                .request_id
-                .as_ref()
-                .zip(parent.request_id.as_ref())
-                .is_some_and(|(a, b)| a != b)
-                || current
-                    .tool_call_id
-                    .as_ref()
-                    .zip(parent.tool_call_id.as_ref())
-                    .is_some_and(|(a, b)| a != b)
-            {
-                return Err(Error::Protocol(format!(
-                    "conflicting parent ids for request {}",
-                    self.request_id
-                )));
-            }
-            current.request_id = current.request_id.take().or(parent.request_id);
-            current.tool_call_id = current.tool_call_id.take().or(parent.tool_call_id);
-        } else {
-            *stored = Some(parent);
-        }
-        Ok(())
+        self.bind_append(None, Some(parent), None)
     }
 
     pub fn parent(&self) -> Option<TransportParent> {
-        self.parent.lock().expect("parent metadata lock").clone()
+        self.bindings
+            .lock()
+            .expect("transport bindings")
+            .parent
+            .clone()
     }
 
     pub async fn command(&self, command: TransportCommand) -> Result<()> {
@@ -169,6 +200,28 @@ impl TransportHandle {
 
     pub async fn disconnect(&self) {
         let _ = self.commands.send(TransportCommand::Disconnect).await;
+    }
+
+    pub(crate) fn attach_stream(&self) -> Result<()> {
+        self.lifecycle
+            .attach_stream()
+            .then_some(())
+            .ok_or_else(|| Error::RunNotFound(self.request_id.clone()))
+    }
+
+    pub(crate) fn detach_stream(&self, completed: bool) {
+        if self.lifecycle.detach_stream() && !completed {
+            let commands = self.commands.clone();
+            tokio::spawn(async move {
+                let _ = commands
+                    .send(TransportCommand::DisconnectIfUnsubscribed)
+                    .await;
+            });
+        }
+    }
+
+    pub(crate) fn disconnect_if_unsubscribed(&self) -> bool {
+        self.lifecycle.disconnect_if_unsubscribed()
     }
 
     pub fn subscribe(&self) -> tokio::sync::mpsc::UnboundedReceiver<Bytes> {

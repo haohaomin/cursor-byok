@@ -195,6 +195,63 @@ impl IndexRepository {
         })
     }
 
+    pub fn snapshot_is_current(&self, snapshot: &IndexSnapshot) -> bool {
+        snapshot.validate().is_ok()
+            && snapshot.model_id == self.embedder.id()
+            && snapshot.dimensions == self.embedder.dimensions()
+            && snapshot.desired_chunk_bytes == self.config.desired_chunk_bytes
+    }
+
+    /// Index uploaded bodies, reusing vectors only when source bytes and model agree.
+    pub fn prepare_snapshot(
+        &self,
+        files: &[SnapshotFile],
+        previous: Option<IndexSnapshot>,
+    ) -> Result<IndexSnapshot> {
+        use sha2::{Digest, Sha256};
+        SnapshotFile::validate_all(files, self.config.max_file_bytes)?;
+        let mut old = previous
+            .filter(|index| self.snapshot_is_current(index))
+            .map(|index| {
+                index
+                    .files
+                    .into_iter()
+                    .map(|file| (file.path.clone(), file))
+                    .collect::<HashMap<_, _>>()
+            })
+            .unwrap_or_default();
+        let mut indexed = Vec::new();
+        for file in files {
+            let Some(kind) = content_type_for_path(Path::new(&file.relative_path)) else {
+                continue;
+            };
+            let digest = Sha256::digest(&file.bytes);
+            let stamp = FileStamp {
+                modified_ns: u128::from_le_bytes(digest[..16].try_into().expect("digest length")),
+                size: file.bytes.len() as u64,
+            };
+            if let Some(cached) = old
+                .remove(&file.relative_path)
+                .filter(|cached| cached.stamp == stamp)
+            {
+                indexed.push(cached);
+            } else if let Some(file) =
+                self.index_file(&file.relative_path, &file.bytes, stamp, kind)?
+            {
+                indexed.push(file);
+            }
+        }
+        Ok(IndexSnapshot {
+            format_version: INDEX_FORMAT_VERSION,
+            source_identity: "uploaded snapshot".into(),
+            model_id: self.embedder.id().into(),
+            dimensions: self.embedder.dimensions(),
+            desired_chunk_bytes: self.config.desired_chunk_bytes,
+            content: vec![ContentType::Code, ContentType::Docs, ContentType::Config],
+            files: indexed,
+        })
+    }
+
     fn index_file(
         &self,
         path: &str,
@@ -314,6 +371,44 @@ mod tests {
                 .map(|text| vec![text.len() as f32, 1.0])
                 .collect())
         }
+    }
+
+    #[test]
+    fn uploaded_snapshots_reuse_only_matching_source_and_valid_model() {
+        let cache = tempfile::tempdir().unwrap();
+        let embedder = Arc::new(CountingEmbedder(AtomicUsize::new(0)));
+        let repository = IndexRepository::new(SembleConfig::new(cache.path()), embedder.clone());
+        let files = vec![SnapshotFile {
+            relative_path: "lib.rs".into(),
+            bytes: b"fn one() {}".to_vec(),
+        }];
+        let first = repository.prepare_snapshot(&files, None).unwrap();
+        let count = embedder.0.load(Ordering::SeqCst);
+        assert!(count > 0);
+        let same = repository.prepare_snapshot(&files, Some(first)).unwrap();
+        assert_eq!(embedder.0.load(Ordering::SeqCst), count);
+        let changed = vec![SnapshotFile {
+            relative_path: "lib.rs".into(),
+            bytes: b"fn two() {}".to_vec(),
+        }];
+        let mut updated = repository.prepare_snapshot(&changed, Some(same)).unwrap();
+        assert!(embedder.0.load(Ordering::SeqCst) > count);
+        let count = embedder.0.load(Ordering::SeqCst);
+        updated.model_id = "other-model".into();
+        let mut updated = repository
+            .prepare_snapshot(&changed, Some(updated))
+            .unwrap();
+        assert!(embedder.0.load(Ordering::SeqCst) > count);
+        let count = embedder.0.load(Ordering::SeqCst);
+        updated.files[0].vectors.clear();
+        let updated = repository
+            .prepare_snapshot(&changed, Some(updated))
+            .unwrap();
+        updated.validate().unwrap();
+        assert!(embedder.0.load(Ordering::SeqCst) > count);
+        let empty = repository.prepare_snapshot(&[], Some(updated)).unwrap();
+        assert!(empty.files.is_empty());
+        empty.validate().unwrap();
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Observe terminal files through the client that owns the workspace.
-use super::{output, receive, Arguments, ExecContext, Response, Wait};
+use super::{output, Arguments, ExecContext, Response, Wait};
 use crate::{cursor::protocol::proto::agent::v1 as pb, Error, Result};
 use regex::Regex;
 use std::{sync::OnceLock, time::Duration};
@@ -29,10 +29,9 @@ impl Shell {
             })
             .transpose()?;
         Ok(Self {
-            path: format!(
-                "{}/{}.txt",
-                context.terminals_folder.trim_end_matches(['/', '\\']),
-                args.task_id
+            path: crate::cursor::tools::runtime::terminal_file_path(
+                &context.terminals_folder,
+                &args.task_id,
             ),
             pattern,
         })
@@ -45,8 +44,8 @@ impl Shell {
     ) -> std::result::Result<pb::await_success::AwaitResult, String> {
         let mut running_snapshot = None::<(u64, Instant)>;
         loop {
-            let (text, length) = read_output(receive(response).await?)?;
-            let observed = terminal_output(&text);
+            let (text, length) = read_output(wait.receive(response).await?)?;
+            let observed = terminal_output(&text, &self.path)?;
             if let Some(age) = observed.running_ms {
                 if running_snapshot.is_none_or(|(previous, _)| previous != age) {
                     running_snapshot = Some((age, Instant::now()));
@@ -125,11 +124,10 @@ pub(super) fn read_output(
     use pb::read_result::Result;
     match result.result {
         Some(Result::Success(value)) => {
+            const INCOMPLETE: &str =
+                "Terminal output was truncated; cannot determine the complete task state";
             if value.truncated || value.range_applied {
-                return Err(
-                    "Terminal output was truncated; cannot determine the complete task state"
-                        .into(),
-                );
+                return Err(INCOMPLETE.into());
             }
             let text = match value.output {
                 Some(pb::read_success::Output::Content(text)) => text,
@@ -137,6 +135,9 @@ pub(super) fn read_output(
                     .map_err(|_| "Terminal output is not UTF-8".to_string())?,
                 None => return Err("Cursor did not return terminal file contents".into()),
             };
+            if crate::cursor::tools::text::missing_lines(&text, value.total_lines) {
+                return Err(INCOMPLETE.into());
+            }
             let length = u64::try_from(value.file_size)
                 .ok()
                 .filter(|n| *n > 0)
@@ -160,7 +161,7 @@ struct Terminal<'a> {
     started_at_ms: Option<i64>,
 }
 
-fn terminal_output(text: &str) -> Terminal<'_> {
+fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Terminal<'a>, String> {
     let mut state = Terminal {
         body: text,
         completed: false,
@@ -173,8 +174,14 @@ fn terminal_output(text: &str) -> Terminal<'_> {
     let header = HEADER.get_or_init(|| {
         Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---(?:\r?\n|\z)").expect("valid terminal header regex")
     });
+    let mut status = None;
     if let Some(capture) = header.captures(text) {
-        for line in capture[1].lines() {
+        let (full_header, [metadata]) = capture.extract();
+        state.body = &text[full_header.len()..];
+        for line in metadata.lines() {
+            if let Some(value) = line.strip_prefix("status:") {
+                status = Some(value.trim());
+            }
             if let Some(age) = line.strip_prefix("running_for_ms:") {
                 state.running_ms = age
                     .trim()
@@ -189,13 +196,28 @@ fn terminal_output(text: &str) -> Terminal<'_> {
             }
         }
     }
+    // Cursor appends the footer before changing the header. Until then
+    // even a complete-looking exit record can be ordinary process output.
+    if status == Some("running") {
+        return Ok(state);
+    }
     // Parse completion on the original file. Stripping its header first can
     // consume the opening newline of a footer for a task with no stdout.
-    let footer = text
-        .trim_end()
-        .strip_suffix("\n---")
-        .and_then(|text| text.rsplit_once("\n---\n"));
-    if let Some((_, footer)) = footer {
+    let footer = terminal_footer(text).filter(|(_, fields)| {
+        // On EOF or abort without an exit event Cursor changes the header
+        // but writes no footer. A dated terminal's real exit record has an
+        // end time, unlike ordinary stdout or a previous task's output.
+        let (Some("failed" | "aborted"), Some(start)) = (status, state.started_at_ms) else {
+            return true;
+        };
+        fields
+            .lines()
+            .last()
+            .and_then(|line| line.strip_prefix("ended_at:"))
+            .and_then(|end| chrono::DateTime::parse_from_rfc3339(end.trim()).ok())
+            .is_some_and(|end| end.timestamp_millis() >= start)
+    });
+    if let Some((prefix, footer)) = footer {
         for line in footer.lines() {
             if let Some(code) = line.strip_prefix("exit_code:") {
                 state.completed = true;
@@ -208,18 +230,32 @@ fn terminal_output(text: &str) -> Terminal<'_> {
         if !state.completed {
             state.runtime_ms = None;
         }
-    }
-    if let Some(header) = text.strip_prefix("---\n") {
-        if let Some((_, output)) = header.split_once("\n---\n") {
-            state.body = output;
-        }
-    }
-    if let Some((prefix, _)) = footer {
         let body_start = text.len() - state.body.len();
         state.body = text.get(body_start..prefix.len()).unwrap_or_default();
     }
-    // Without a footer, trailing whitespace belongs to the process output.
-    state
+    // Cursor can also write "exit_code: unknown" after failure or cancellation.
+    // Only a numeric exit code gives a failed command a usable result.
+    if state.exit_code.is_none() {
+        match status {
+            Some(end @ ("failed" | "aborted")) => {
+                return Err(format!(
+                    "Shell task {end} without an exit code. Output: {path}"
+                ));
+            }
+            Some("succeeded") => state.completed = true,
+            _ => {}
+        }
+    }
+    Ok(state)
+}
+
+fn terminal_footer(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim_end().strip_suffix("\n---")?;
+    let (prefix, tail) = text.rsplit_once("\n---")?;
+    let footer = tail
+        .strip_prefix("\r\n")
+        .or_else(|| tail.strip_prefix('\n'))?;
+    Some((prefix.strip_suffix('\r').unwrap_or(prefix), footer))
 }
 
 fn bounded_match(value: &str) -> String {

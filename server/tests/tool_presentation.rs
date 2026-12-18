@@ -1,4 +1,6 @@
 //! Exercises live Cursor ordering and checkpoint replay without a desktop client.
+#[path = "support/checkpoint_cache.rs"]
+mod cache;
 #[path = "tool_presentation/edits.rs"]
 mod edits;
 #[path = "support/fake_provider.rs"]
@@ -73,16 +75,91 @@ async fn issue301_single_line_cjk_json_survives_live_card_and_replay() {
         assert!((8192..text.len())
             .step_by(8192)
             .any(|i| !text.is_char_boundary(i)));
-        exercise_with_stdout("success", 1, Some(&text)).await;
+        let mut chunks = Vec::new();
+        let mut offset = 0;
+        while offset < text.len() {
+            let mut end = (offset + 8192).min(text.len());
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            chunks.push(&text.as_bytes()[offset..end]);
+            offset = end;
+        }
+        exercise_with_stdout("success", 1, Some(&text), &chunks).await;
         println!("issue301 bytes={} live_delta=complete final_card=nonempty replay=matching provider=nonempty", text.len());
     }
 }
 
-async fn exercise(outcome: &str, count: usize) {
-    exercise_with_stdout(outcome, count, None).await;
+#[tokio::test]
+async fn issue301_malformed_http_stdout_reaches_live_card_replay_and_model() {
+    let chunks: &[&[u8]] = &[
+        "ISSUE301_HEAD中文终端测试🙂".as_bytes(),
+        b"before-\xff-after",
+        "末尾 ISSUE301_TAIL".as_bytes(),
+    ];
+    let expected = "ISSUE301_HEAD中文终端测试🙂before-�-after末尾 ISSUE301_TAIL";
+    exercise_with_stdout("success", 1, Some(expected), chunks).await;
 }
 
-async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>) {
+async fn post_stdout(app: &axum::Router, seqno: i64, exec_id: u32, chunk: &[u8]) {
+    use axum::{
+        body::Body,
+        http::{header, Request, StatusCode},
+    };
+    use cursor_server::cursor::protocol::proto::aiserver::v1 as ai;
+    use tower::ServiceExt;
+
+    // Keep the generated protobuf envelope and replace only the string's raw
+    // bytes. This allows malformed input without changing any length prefix.
+    let data = "x".repeat(chunk.len());
+    let message = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ExecClientMessage(
+            pb::ExecClientMessage {
+                id: exec_id,
+                message: Some(pb::exec_client_message::Message::ShellStream(
+                    pb::ShellStream {
+                        event: Some(pb::shell_stream::Event::Stdout(pb::ShellStreamStdout {
+                            data: data.clone(),
+                        })),
+                    },
+                )),
+                ..Default::default()
+            },
+        )),
+    };
+    let mut data_binary = message.encode_to_vec();
+    assert!(data_binary.ends_with(data.as_bytes()));
+    let start = data_binary.len() - chunk.len();
+    data_binary[start..].copy_from_slice(chunk);
+    if std::str::from_utf8(chunk).is_err() {
+        assert!(pb::AgentClientMessage::decode(data_binary.as_slice()).is_err());
+    }
+    let request = ai::BidiAppendRequest {
+        request_id: Some(ai::BidiRequestId {
+            request_id: "presentation-request".into(),
+        }),
+        append_seqno: seqno,
+        data_binary,
+        ..Default::default()
+    };
+    let response = app
+        .clone()
+        .oneshot(
+            Request::post("/aiserver.v1.BidiService/BidiAppend")
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(request.encode_to_vec()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+async fn exercise(outcome: &str, count: usize) {
+    exercise_with_stdout(outcome, count, None, &[]).await;
+}
+
+async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>, chunks: &[&[u8]]) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut events = vec![
@@ -201,44 +278,15 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                     exec.message,
                     Some(pb::exec_server_message::Message::ShellStreamArgs(_))
                 ));
-                if let Some(text) = stdout {
-                    // Cursor sends protobuf strings: split only on valid UTF-8 boundaries.
-                    // This fixture does not test Cursor's raw byte decoding.
-                    let mut offset = 0;
-                    while offset < text.len() {
-                        let mut end = (offset + 8192).min(text.len());
-                        while !text.is_char_boundary(end) {
-                            end -= 1;
-                        }
-                        let message = pb::AgentClientMessage {
-                            message: Some(pb::agent_client_message::Message::ExecClientMessage(
-                                pb::ExecClientMessage {
-                                    id: exec.id,
-                                    message: Some(pb::exec_client_message::Message::ShellStream(
-                                        pb::ShellStream {
-                                            event: Some(pb::shell_stream::Event::Stdout(
-                                                pb::ShellStreamStdout {
-                                                    data: text[offset..end].into(),
-                                                },
-                                            )),
-                                        },
-                                    )),
-                                    ..Default::default()
-                                },
-                            )),
-                        };
-                        let message =
-                            pb::AgentClientMessage::decode(message.encode_to_vec().as_slice())
-                                .unwrap();
-                        handle
-                            .command(TransportCommand::Append {
-                                seqno,
-                                message: Box::new(message),
-                            })
-                            .await
-                            .unwrap();
+                if !chunks.is_empty() {
+                    let router = cursor_server::api::cursor::router(
+                        registry.clone(),
+                        cursor_server::network::NetworkClients::new(store.clone()),
+                    )
+                    .unwrap();
+                    for chunk in chunks {
+                        post_stdout(&router, seqno, exec.id, chunk).await;
                         seqno += 1;
-                        offset = end;
                     }
                 }
                 if outcome == "out_of_order" {
@@ -304,7 +352,7 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                         assert!(unfinished.remove(&call.call_id));
                         completed += 1;
                         let tool = call.tool_call.unwrap().tool.unwrap();
-                        if matches!(outcome, "retry" | "cancel") {
+                        if outcome == "retry" {
                             let pb::tool_call::Tool::McpToolCall(mcp) = tool else {
                                 panic!("expected failed partial call");
                             };
@@ -331,6 +379,11 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                                 final_stdout = Some(success.stdout.clone());
                             }
                             match outcome {
+                                "cancel" => assert!(matches!(
+                                    result.result,
+                                    Some(pb::shell_result::Result::Failure(ref failure))
+                                        if failure.aborted && failure.stderr.contains("cancelled")
+                                )),
                                 "failure" => assert!(matches!(
                                     result.result,
                                     Some(pb::shell_result::Result::Failure(_))
@@ -456,6 +509,16 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>)
                         replay.push(format!("thinking:{}", m.text))
                     }
                     pb::conversation_step::Message::ToolCall(t) => {
+                        if outcome == "cancel" {
+                            let Some(pb::tool_call::Tool::ShellToolCall(shell)) = &t.tool else {
+                                panic!("expected the stopped Shell in the replay")
+                            };
+                            assert!(matches!(
+                                shell.result.as_ref().and_then(|result| result.result.as_ref()),
+                                Some(pb::shell_result::Result::Failure(failure))
+                                    if failure.aborted && failure.stderr.contains("cancelled")
+                            ));
+                        }
                         if stdout.is_some() {
                             let Some(pb::tool_call::Tool::ShellToolCall(shell)) = &t.tool else {
                                 panic!("expected replay Shell card")
@@ -511,7 +574,10 @@ fn assert_shell_stdout(original: &str, displayed: &str) {
     assert!(displayed.contains("ISSUE301_HEAD"));
     assert!(displayed.contains("ISSUE301_TAIL"));
     assert!(displayed.contains("中文终端测试🙂"));
-    assert!(!displayed.contains('\u{fffd}'));
+    assert_eq!(
+        displayed.contains('\u{fffd}'),
+        original.contains('\u{fffd}')
+    );
     if original.len() <= 16 * 1024 {
         assert_eq!(displayed, original);
     } else {
@@ -591,5 +657,80 @@ fn client_run() -> pb::AgentClientMessage {
                 ..Default::default()
             },
         )),
+    }
+}
+
+async fn cancel_at_blob(
+    registry: &TransportRegistry,
+    request: pb::AgentClientMessage,
+    target: &[u8],
+) {
+    let handle = registry.get_or_create("cancel-recovery").await.unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(request),
+        })
+        .await
+        .unwrap();
+    let mut seqno = 1;
+    let mut cancelled = false;
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), output.recv())
+            .await
+            .expect("recovery cancellation must not wait for a KV ACK")
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert!(cancelled);
+            let error: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(error["error"]["code"], "canceled");
+            return;
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        assert!(
+            !matches!(
+                server.message,
+                Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(_))
+            ),
+            "do not publish checkpoints before recovery ACK"
+        );
+        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server.message {
+            assert!(!cancelled, "do not send more blobs after cancellation");
+            let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+                panic!("expected recovery blob")
+            };
+            assert_eq!(
+                BlobId::digest(&args.blob_data).as_bytes(),
+                args.blob_id.as_slice()
+            );
+            let message = if args.blob_id == target {
+                cancelled = true;
+                pb::agent_client_message::Message::ConversationAction(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::CancelAction(
+                        pb::CancelAction::default(),
+                    )),
+                    ..Default::default()
+                })
+            } else {
+                pb::agent_client_message::Message::KvClientMessage(pb::KvClientMessage {
+                    id: kv.id,
+                    message: Some(pb::kv_client_message::Message::SetBlobResult(
+                        pb::SetBlobResult { error: None },
+                    )),
+                })
+            };
+            handle
+                .command(TransportCommand::Append {
+                    seqno,
+                    message: Box::new(pb::AgentClientMessage {
+                        message: Some(message),
+                    }),
+                })
+                .await
+                .unwrap();
+            seqno += 1;
+        }
     }
 }

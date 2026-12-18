@@ -6,6 +6,8 @@ mod fake_provider;
 mod fixtures;
 #[path = "user_hook_context/live.rs"]
 mod live;
+#[path = "user_hook_context/selections.rs"]
+mod selections;
 #[path = "user_hook_context/session.rs"]
 mod session;
 

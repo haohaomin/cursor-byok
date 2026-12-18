@@ -5,7 +5,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::{CheckpointId, PreparedRun, ToolCall, ToolResult, ToolRoundAssistant, ToolRoundId},
-    store::Store,
+    store::{Store, ToolSettlement},
 };
 
 use super::{
@@ -18,6 +18,7 @@ pub(super) struct ToolRound {
     pub assistant: ToolRoundAssistant,
     pub calls: Vec<ToolCall>,
     pub recovered_started_at_ms: Option<u64>,
+    pub staged_base: Option<CheckpointId>,
 }
 
 pub(super) async fn execute(
@@ -34,34 +35,49 @@ pub(super) async fn execute(
         assistant,
         calls,
         recovered_started_at_ms,
+        staged_base,
     } = round;
-    store
-        .create_tool_round(
-            &round_id,
-            &prepared.run_id,
-            checkpoint,
-            &assistant,
-            &calls,
-            recovered_started_at_ms,
-        )
-        .await
-        .map_err(failed)?;
+    if staged_base.is_none() {
+        store
+            .create_tool_round(
+                &round_id,
+                &prepared.run_id,
+                checkpoint,
+                &assistant,
+                &calls,
+                recovered_started_at_ms,
+            )
+            .await
+            .map_err(failed)?;
+    }
     tracing::info!(
         round_id = %round_id,
         checkpoint_id = checkpoint.0,
         calls = calls.len(),
         "tool round started"
     );
+    let (barrier, ready) = if recovered_started_at_ms.is_some() {
+        let (barrier, ready) = CommitBarrier::before_continue();
+        (barrier, Some(ready))
+    } else {
+        (CommitBarrier::None, None)
+    };
     send(
         client,
         RunEvent::MessagesCommitted(MessagesCommitted {
-            checkpoint_id: checkpoint,
+            // Restage the original batch against its pre-result prefix.
+            // Only the remaining calls below are sent for execution.
+            checkpoint_id: staged_base.unwrap_or(checkpoint),
             tool_round_version: 0,
             cause: CommitCause::ToolRoundStarted(round_id.clone()),
-            barrier: CommitBarrier::None,
+            barrier,
         }),
     )
     .await?;
+    if let Some(ready) = ready {
+        // Let the command loop below settle a stop received during publication.
+        super::engine::wait_for_state_ready(ready, &CancellationToken::new()).await?;
+    }
     send(
         client,
         RunEvent::ExecuteToolRound {
@@ -78,7 +94,10 @@ pub(super) async fn execute(
         let command = tokio::select! {
             biased;
             command = client.commands.recv() => command,
-            _ = cancellation.cancelled() => Some(RunCommand::Cancel),
+            // A stop can race the first poll of recv. Honor all earlier results
+            // and the explicit reason even if the token wakes us first.
+            _ = cancellation.cancelled() => Some(client.commands.try_recv()
+                .unwrap_or(RunCommand::Cancel(super::CancelReason::Interrupted))),
         };
         match command {
             Some(RunCommand::ToolResult(result)) => {
@@ -91,7 +110,7 @@ pub(super) async fn execute(
                         &prepared.conversation_id,
                         &prepared.run_id,
                         &round_id,
-                        &result,
+                        ToolSettlement::Completed(&result),
                     )
                     .await
                     .map_err(failed)?;
@@ -155,7 +174,7 @@ pub(super) async fn execute(
                             &prepared.conversation_id,
                             &prepared.run_id,
                             &round_id,
-                            &result,
+                            ToolSettlement::Synthetic(&result),
                         )
                         .await
                         .map_err(failed)?;
@@ -206,13 +225,18 @@ pub(super) async fn execute(
                 return Ok(checkpoint);
             }
             Some(RunCommand::InsertMessages(insertion)) => pending_insertions.push(insertion),
-            Some(RunCommand::Cancel) => {
-                super::interruption::cancel_tools(store, prepared, client, &round_id).await?;
+            Some(RunCommand::Cancel(reason)) => {
+                super::interruption::cancel_tools(store, prepared, client, &round_id, reason)
+                    .await?;
                 return Err(RunOutcome::Cancelled);
             }
             None => return Err(client_failure()),
         }
     }
+    // A user action may be queued immediately behind the final real result.
+    // The checkpoint barrier above lets the client enqueue that action before
+    // we build the next provider request.
+    pending_insertions.extend(super::messages::drain_accepted(client)?);
     checkpoint = super::messages::append_batches(
         store,
         prepared,

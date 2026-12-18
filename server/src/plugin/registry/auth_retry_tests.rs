@@ -58,34 +58,10 @@ pub(super) async fn fixture() -> (
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, source).unwrap();
     }
-    std::fs::create_dir_all(directory.join("google")).unwrap();
-    for (name, source) in [
-        (
-            "resources.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/resources.ts"),
-        ),
-        (
-            "quota_retry.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/quota_retry.ts"),
-        ),
-        (
-            "quota.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/quota.ts"),
-        ),
-        (
-            "credentials.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/credentials.ts"),
-        ),
-        (
-            "models.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/models.ts"),
-        ),
-        (
-            "google_oauth.ts",
-            include_str!("../../../plugins/build-in/antigravity-auth/google_oauth.ts"),
-        ),
-    ] {
-        std::fs::write(directory.join("google").join(name), source).unwrap();
+    for (name, source) in crate::plugin::builtin::ANTIGRAVITY_AUTH {
+        let path = directory.join("google").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
     }
     std::fs::write(
         directory.join("codex_resources.ts"),

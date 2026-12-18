@@ -1,0 +1,224 @@
+//! Per-turn attachments travel with the user message, including across a restart.
+use super::*;
+
+fn selection(line: u32) -> pb::Range {
+    pb::Range {
+        start: Some(pb::Position { line, column: 2 }),
+        end: Some(pb::Position { line, column: 6 }),
+    }
+}
+
+#[tokio::test]
+async fn selection_locations_disambiguate_identical_text_across_turns() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut first = user("first", "FIRST_HOOK");
+    first.selected_context = Some(pb::SelectedContext {
+        code_selections: vec![pb::SelectedCodeSelection {
+            content: "same".into(),
+            path: "file:///repo/index.rs".into(),
+            relative_path: Some("src/\"index\".rs".into()),
+            range: Some(selection(12)),
+        }],
+        terminal_selections: vec![pb::SelectedTerminalSelection {
+            content: "same".into(),
+            title: Some("Terminal".into()),
+            path: Some("terminals/8&9.txt".into()),
+            range: Some(selection(27)),
+        }],
+        ..Default::default()
+    });
+    let state = exchange(
+        store.clone(),
+        &provider,
+        request(first.clone()),
+        "first",
+        None,
+    )
+    .await;
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let mut second = user("second", "SECOND_HOOK");
+    second.selected_context = first.selected_context;
+    let selected = second.selected_context.as_mut().unwrap();
+    selected.code_selections[0].range = Some(selection(39));
+    selected.terminal_selections[0].path = None;
+    selected.terminal_selections[0].range = None;
+    let mut req = request(second);
+    req.conversation_state = Some(state);
+    exchange(store, &provider, req, "second", None).await;
+    let requests = provider.requests();
+    let a = runtime(&requests[0]);
+    let b = runtime(&requests[1]);
+    assert_eq!(a.matches("\nsame\n").count(), 2);
+    assert!(a.contains(r#"path="file:///repo/index.rs" relative_path="src/&quot;index&quot;.rs" range="12:2-12:6""#), "{a}");
+    assert!(a.contains(r#"title="Terminal" path="terminals/8&amp;9.txt" range="27:2-27:6""#));
+    assert!(b.contains(r#"range="39:2-39:6""#));
+    assert!(b.contains(r#"<terminal_selection title="Terminal">"#));
+    assert!(!b.contains("terminals/8"));
+    assert!(!b.contains("12:2-12:6"));
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
+#[tokio::test]
+async fn selected_subagents_reach_only_the_turn_where_they_were_attached() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut first = user("first", "FIRST_HOOK");
+    first.selected_context = Some(pb::SelectedContext {
+        selected_subagents: vec![
+            pb::SelectedSubagent {
+                name: "review\"<&".into(),
+            },
+            pb::SelectedSubagent { name: "   ".into() },
+        ],
+        ..Default::default()
+    });
+    let state = exchange(store.clone(), &provider, request(first), "first", None).await;
+    let mut req = request(user("second", "SECOND_HOOK"));
+    req.conversation_state = Some(state);
+    exchange(store, &provider, req, "second", None).await;
+    let requests = provider.requests();
+    let a = runtime(&requests[0]);
+    assert_eq!(a.matches("<selected_subagent ").count(), 1);
+    assert!(a.contains(r#"<selected_subagent name="review&quot;&lt;&amp;"/>"#));
+    assert!(!runtime(&requests[1]).contains("selected_subagent"));
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
+fn workspace_request(user: pb::UserMessage) -> pb::AgentRunRequest {
+    let mut req = request(user);
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.request_context.as_mut().unwrap().env = Some(pb::RequestContextEnv {
+        workspace_paths: vec!["/frontend".into(), "/backend".into()],
+        ..Default::default()
+    });
+    req
+}
+
+#[tokio::test]
+async fn attachments_keep_the_client_paths_of_whole_files_and_terminals() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut message = user("paths", "HOOK");
+    message.selected_context = Some(pb::SelectedContext {
+        files: ["frontend", "back&end"]
+            .map(|root| pb::SelectedFile {
+                content: "return 2;".into(),
+                path: "src/index.ts".into(),
+                relative_path: Some(format!("{root}/src/index.ts")),
+            })
+            .into(),
+        terminals: vec![pb::SelectedTerminal {
+            title: Some("Shell".into()),
+            path: Some("terminals/\"second\".txt".into()),
+            content: "build finished".into(),
+        }],
+        ..Default::default()
+    });
+    exchange(store, &provider, workspace_request(message), "paths", None).await;
+    let body = runtime(&provider.requests()[0]);
+    assert!(
+        body.contains(r#"<file path="src/index.ts" relative_path="frontend/src/index.ts">"#),
+        "{body}"
+    );
+    assert!(body.contains(r#"relative_path="back&amp;end/src/index.ts""#));
+    assert!(body.contains(r#"<terminal title="Shell" path="terminals/&quot;second&quot;.txt">"#));
+    assert_eq!(body.matches("return 2;").count(), 2);
+}
+
+#[tokio::test]
+async fn attachments_keep_selected_folders_in_live_input_only_across_resume() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut live = user("folder", "LIVE");
+    live.selected_context = Some(pb::SelectedContext {
+        folders: vec![
+            pb::SelectedFolder {
+                path: "/backend/src".into(),
+                relative_path: Some("backend/src".into()),
+                directory_tree: Some(pb::LsDirectoryTreeNode {
+                    abs_path: "/backend/src".into(),
+                    children_were_processed: true,
+                    children_dirs: vec![pb::LsDirectoryTreeNode {
+                        abs_path: "/backend/src/api".into(),
+                        children_were_processed: true,
+                        children_files: vec![pb::ls_directory_tree_node::File {
+                            name: "handler.ts".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+            },
+            pb::SelectedFolder {
+                path: "/frontend/a&b".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    let state = exchange(
+        store.clone(),
+        &provider,
+        workspace_request(user("initial", "START")),
+        "initial",
+        workspace_request(live).action,
+    )
+    .await;
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let mut next = workspace_request(user("next", "NEXT"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "next", None).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let body = runtime(&requests[1]);
+    assert!(
+        body.contains(r#"<folder path="/backend/src" relative_path="backend/src">"#),
+        "{body}"
+    );
+    assert!(body.contains("api/\n  - handler.ts"), "{body}");
+    assert!(body.contains(r#"<folder path="/frontend/a&amp;b"/>"#));
+    for request in [&requests[0], &requests[2]] {
+        assert!(!runtime(request).contains("<folder "));
+    }
+    for pair in requests.windows(2) {
+        assert_eq!(pair[0].prompt, pair[1].prompt);
+        assert!(pair[1].history.starts_with(&pair[0].history));
+    }
+    assert_eq!(
+        requests[2]
+            .history
+            .iter()
+            .map(text)
+            .filter(|t| t.contains("handler.ts"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        requests[2]
+            .history
+            .iter()
+            .filter(|m| m.message_id.starts_with("request-context:"))
+            .count(),
+        1
+    );
+}

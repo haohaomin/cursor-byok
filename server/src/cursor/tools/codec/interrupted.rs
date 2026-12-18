@@ -1,0 +1,223 @@
+//! Results attached to a live stop or follow-up belong to existing executions.
+//! The preceding Background*Action only reports a local UI handoff.
+use std::collections::HashSet;
+
+use crate::{
+    cursor::{
+        protocol::proto::agent::v1 as pb,
+        tools::{
+            runtime::{CursorToolRuntime, PendingExec},
+            tool_call_result::{self, ToolCompletion},
+        },
+    },
+    model::ToolResult,
+    Error, Result,
+};
+use pb::interrupted_pending_tool_call_resolution::Resolution;
+
+pub(crate) async fn interrupted_results(
+    runtime: &CursorToolRuntime,
+    active: &HashSet<String>,
+    resolutions: Option<pb::InterruptedPendingToolCallResolutions>,
+) -> Result<Vec<ToolCompletion>> {
+    let mut results = Vec::new();
+    for (id, mut entry, result) in runtime.take_interrupt_results(active, resolutions).await {
+        let hooks = std::mem::take(&mut entry.hook_additional_contexts);
+        let mut completion = match result {
+            Resolution::ShellResult(result) => shell(entry, result)?,
+            Resolution::TaskResult(result) => background_task(entry, result)?,
+        };
+        completion.exec_id = Some(id);
+        results.push(completion.with_hook_additional_contexts(hooks));
+    }
+    Ok(results)
+}
+
+fn shell(entry: PendingExec, mut result: pb::ShellResult) -> Result<ToolCompletion> {
+    if let Some(pb::shell_result::Result::Success(value)) = &result.result {
+        if value.shell_id.is_some()
+            && value.background_reason() != pb::ShellBackgroundReason::Unspecified
+        {
+            result.is_background = Some(true);
+        }
+        if result.is_background == Some(true)
+            && result.terminals_folder.is_none()
+            && !entry.context.terminals_folder.is_empty()
+        {
+            result.terminals_folder = Some(entry.context.terminals_folder.clone());
+        }
+    }
+    tool_call_result::from_exec(
+        entry,
+        &pb::exec_client_message::Message::ShellResult(result),
+    )
+}
+
+fn background_task(entry: PendingExec, result: pb::TaskResult) -> Result<ToolCompletion> {
+    // Cursor's native handoff can acknowledge backgrounding without an agent ID.
+    let Some(pb::task_result::Result::Success(success)) = result.result else {
+        return Err(Error::Protocol(
+            "missing background task acknowledgement".into(),
+        ));
+    };
+    let Some(pb::tool_call::Tool::TaskToolCall(mut tool)) =
+        super::render_tool_call(&entry.call, false)?.tool
+    else {
+        return Err(Error::Protocol("expected a Task execution".into()));
+    };
+    let mut content = "Task moved to the background. Its final result is still pending.".to_owned();
+    let id = success.agent_id.filter(|id| !id.trim().is_empty());
+    if let Some(id) = &id {
+        content.push_str(&format!("\nSubagent ID: {id}"));
+    }
+    tool.result = Some(pb::TaskResult {
+        result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+            is_background: true,
+            background_reason: success.background_reason,
+            agent_id: id,
+            ..Default::default()
+        })),
+    });
+    Ok(ToolCompletion::new(
+        &entry.call,
+        entry.started_at_ms,
+        ToolResult {
+            call_id: entry.call.call_id.clone(),
+            content,
+            is_error: false,
+            image: None,
+        },
+        pb::tool_call::Tool::TaskToolCall(tool),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{cursor::tools::runtime::ExecContext, model::ToolCall};
+
+    fn call(name: &str, id: &str) -> ToolCall {
+        let arguments =
+            serde_json::json!({"command":"printf sample","description":"Review","prompt":"Check"});
+        ToolCall {
+            index: 0,
+            call_id: id.into(),
+            model_call_id: "m".into(),
+            name: name.into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            argument_error: None,
+        }
+    }
+
+    fn receipt(id: &str, result: Resolution) -> pb::InterruptedPendingToolCallResolution {
+        pb::InterruptedPendingToolCallResolution {
+            tool_call_id: id.to_owned(),
+            resolution: Some(result),
+        }
+    }
+
+    #[tokio::test]
+    async fn receipt_requires_a_unique_active_execution_and_matching_type() {
+        let runtime = CursorToolRuntime::default();
+        for (name, id) in [
+            ("Task", "reused"),
+            ("Task", "reused"),
+            ("Task", "other"),
+            ("Read", "wrong"),
+            ("Task", "real"),
+        ] {
+            runtime
+                .reserve_exec(&call(name, id), &ExecContext::default())
+                .await
+                .unwrap();
+        }
+        let task = Resolution::TaskResult(pb::TaskResult {
+            result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                agent_id: Some("one-child".into()),
+                is_background: true,
+                background_reason: pb::SubagentBackgroundReason::UserRequest as i32,
+                ..Default::default()
+            })),
+        });
+        let active = HashSet::from(["reused".into(), "wrong".into(), "real".into()]);
+        let resolutions = pb::InterruptedPendingToolCallResolutions {
+            resolutions: ["reused", "other", "wrong", "real", "real"]
+                .map(|id| receipt(id, task.clone()))
+                .to_vec(),
+        };
+        let results = interrupted_results(&runtime, &active, Some(resolutions.clone()))
+            .await
+            .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].result().call_id, "real");
+        assert!(results[0]
+            .result()
+            .content
+            .contains("Subagent ID: one-child"));
+        assert!(interrupted_results(&runtime, &active, Some(resolutions))
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(runtime.running_exec_ids().await.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn terminal_shell_keeps_stream_and_hook_before_close_with_matching_receipt() {
+        let runtime = CursorToolRuntime::default();
+        let id = runtime
+            .reserve_exec(&call("Shell", "terminal"), &ExecContext::default())
+            .await
+            .unwrap();
+        runtime.append_stdout(id, "earlier").await;
+        runtime
+            .finish_shell_stream(id, |entry| {
+                let (stdout, stderr, combined) = entry.take_shell_output();
+                pb::ShellResult {
+                    result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                        stdout,
+                        stderr,
+                        interleaved_output: Some(combined),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                }
+            })
+            .await;
+        runtime
+            .append_hook_additional_contexts(
+                id,
+                &[pb::HookAdditionalContext {
+                    hook_event_name: "afterShellExecution".into(),
+                    content: "hook-value".into(),
+                }],
+            )
+            .await;
+        let active = HashSet::from(["terminal".into()]);
+        assert!(interrupted_results(&runtime, &active, None)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(runtime.running_exec_ids().await.len(), 1);
+        let supplied = Resolution::ShellResult(pb::ShellResult {
+            result: Some(pb::shell_result::Result::Failure(pb::ShellFailure {
+                exit_code: 1,
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        let receipts = pb::InterruptedPendingToolCallResolutions {
+            resolutions: vec![receipt("terminal", supplied)],
+        };
+        let replies = interrupted_results(&runtime, &active, Some(receipts))
+            .await
+            .unwrap();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].exec_id, Some(id));
+        let result = replies[0].result();
+        assert!(!result.is_error);
+        assert_eq!(result.content.matches("earlier").count(), 1);
+        assert_eq!(result.content.matches("hook-value").count(), 1);
+        assert!(runtime.drain_running().await.is_empty());
+    }
+}

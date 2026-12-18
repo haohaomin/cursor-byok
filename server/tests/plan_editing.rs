@@ -373,6 +373,73 @@ async fn write_and_notebook_rejections_use_edit_cards_without_execution() {
 }
 
 #[tokio::test]
+async fn ask_rejects_document_edits_before_any_hidden_read() {
+    for (name, arguments) in [
+        (
+            "Write",
+            json!({"path":"/workspace/plan.md","contents":"text"}),
+        ),
+        (
+            "StrReplace",
+            json!({"path":"/workspace/plan.md","old_string":"before","new_string":"after"}),
+        ),
+        (
+            "EditNotebook",
+            json!({"target_notebook":"/workspace/test.ipynb","cell_idx":0,"cell_language":"python","new_cell_source":"x","is_new_cell":false}),
+        ),
+    ] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let (execs, requests, cards, state) = exchange(
+            store,
+            FakeProvider::default(),
+            request(pb::AgentMode::Ask, "user"),
+            "ask-edit",
+            name,
+            arguments,
+        )
+        .await;
+        assert!(execs.is_empty(), "{name} reached the client");
+        assert!(state.file_states_v2.is_empty());
+        assert!(requests[1].history.iter().any(|m| matches!(&m.content, ProjectedContent::ToolResult(r) if r.is_error && r.content.contains("Ask mode"))));
+        let Some(pb::tool_call::Tool::EditToolCall(card)) = &cards[0].tool else {
+            panic!("expected an edit card")
+        };
+        assert!(matches!(
+            card.result.as_ref().unwrap().result,
+            Some(pb::edit_result::Result::Error(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn ask_and_plan_reject_delete_with_a_native_card() {
+    for mode in [pb::AgentMode::Ask, pb::AgentMode::Plan] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let (execs, requests, cards, state) = exchange(
+            store,
+            FakeProvider::default(),
+            request(mode, "user"),
+            "blocked-delete",
+            "Delete",
+            json!({"path":"/workspace/plan.md"}),
+        )
+        .await;
+        assert!(execs.is_empty());
+        assert!(state.file_states_v2.is_empty());
+        let Some(pb::tool_call::Tool::DeleteToolCall(card)) = &cards[0].tool else {
+            panic!("expected a Delete card")
+        };
+        let Some(pb::delete_result::Result::PermissionDenied(denial)) =
+            &card.result.as_ref().unwrap().result
+        else {
+            panic!("expected a mode restriction")
+        };
+        assert_eq!(denial.path, "/workspace/plan.md");
+        assert!(requests[1].history.iter().any(|m| matches!(&m.content, ProjectedContent::ToolResult(r) if r.is_error && r.content == denial.client_visible_error)));
+    }
+}
+
+#[tokio::test]
 async fn plan_write_preserves_a_remote_windows_file_uri() {
     let (_directory, store) = fixtures::temp_store().await;
     let path = "file:///C:/Users/test/.cursor/plans/existing%20plan.md";
@@ -446,6 +513,63 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
             assert!(requests[2].history.starts_with(&requests[1].history));
         }
         assert!(requests[3].history.starts_with(&requests[2].history));
+    }
+}
+
+#[tokio::test]
+async fn retried_input_inherits_plan_from_its_own_branch() {
+    retry_branch(false, pb::AgentMode::Unspecified).await;
+}
+
+#[tokio::test]
+async fn retried_input_ignores_a_later_local_switch_to_agent() {
+    retry_branch(true, pb::AgentMode::Unspecified).await;
+}
+
+#[tokio::test]
+async fn explicit_agent_on_a_retried_input_overrides_inherited_plan() {
+    retry_branch(false, pb::AgentMode::Agent).await;
+}
+
+async fn retry_branch(omit_state: bool, retry_mode: pb::AgentMode) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let run = |req, id| {
+        exchange(
+            store.clone(),
+            provider.clone(),
+            req,
+            id,
+            "StrReplace",
+            json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
+        )
+    };
+    let (_, _, _, plan) = run(request(pb::AgentMode::Plan, "seed"), "seed").await;
+    let mut original = request(pb::AgentMode::Unspecified, "same-input");
+    original.conversation_state = Some(plan);
+    let (execs, _, _, before) = run(original, "before").await;
+    assert!(execs.is_empty());
+    assert_eq!(before.mode, Some(pb::AgentMode::Plan as i32));
+    let (execs, _, _, agent) = run(request(pb::AgentMode::Agent, "different"), "switch").await;
+    assert_eq!(execs.len(), 2);
+    assert_eq!(agent.mode, Some(pb::AgentMode::Agent as i32));
+    let mut retry = request(retry_mode, "same-input");
+    retry.conversation_state = (!omit_state).then_some(agent);
+    let (execs, requests, _, after) = run(retry, "retry").await;
+    let explicit = retry_mode == pb::AgentMode::Agent;
+    assert_eq!(execs.len(), if explicit { 2 } else { 0 });
+    assert_eq!(
+        after.mode,
+        if explicit {
+            Some(retry_mode as i32)
+        } else {
+            before.mode
+        }
+    );
+    assert_eq!(after.turns.len(), before.turns.len());
+    if !explicit {
+        assert_eq!(requests[2].prompt, requests[6].prompt);
+        assert_eq!(requests[2].history, requests[6].history);
     }
 }
 

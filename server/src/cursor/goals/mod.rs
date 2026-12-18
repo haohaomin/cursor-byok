@@ -11,7 +11,7 @@ use crate::{
     Result,
 };
 
-pub(crate) use action::prepare_action;
+pub(crate) use action::{prepare_action, GoalAction};
 pub(crate) use admission::{GoalAdmissions, GoalGuard};
 pub(crate) use tools::{execute, is_goal_tool};
 

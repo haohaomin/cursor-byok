@@ -10,6 +10,7 @@ use crate::model::{CheckpointId, ToolCall, ToolRoundId, Usage};
 pub enum RunFailure {
     Protocol(String),
     Provider(String),
+    Upstream(crate::provider::failure::ProviderFailure),
     ProviderAccount(String),
     ProviderRefusal(String),
     Store(String),
@@ -20,7 +21,10 @@ impl RunFailure {
     pub fn category(&self) -> &'static str {
         match self {
             Self::Protocol(_) => "protocol",
-            Self::Provider(_) | Self::ProviderAccount(_) | Self::ProviderRefusal(_) => "provider",
+            Self::Provider(_)
+            | Self::Upstream(_)
+            | Self::ProviderAccount(_)
+            | Self::ProviderRefusal(_) => "provider",
             Self::Store(_) => "store",
             Self::Client(_) => "client",
         }
@@ -33,7 +37,7 @@ impl From<crate::Error> for RunFailure {
         match error {
             Error::Protocol(message) | Error::Config(message) => Self::Protocol(message),
             Error::Provider(message) => Self::Provider(message),
-            Error::Upstream(failure) => Self::Provider(failure.message),
+            Error::Upstream(failure) => Self::Upstream(failure),
             Error::ProviderAccount(failure) => Self::ProviderAccount(failure.message),
             Error::ProviderRefusal(message) => Self::ProviderRefusal(message),
             Error::Store(message) => Self::Store(message),
@@ -110,6 +114,8 @@ pub struct MessagesCommitted {
 pub enum RunEvent {
     /// Selected group source, emitted before any visible output or checkpoint.
     ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
+    /// Optional adapter state for the new history, before committing a summary.
+    CompactionContext(oneshot::Sender<Option<String>>),
     AutoCompactionStarted,
     AutoCompactionCompleted,
     CycleInterrupted,

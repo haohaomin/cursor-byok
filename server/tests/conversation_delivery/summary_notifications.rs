@@ -100,10 +100,10 @@ async fn completion_during_summary(command: bool, cancelled: bool, subagent: boo
             shell_completion_run(state)
         }
     };
+    let mut cache = cache::Cache::from_state(Some(&initial));
     let notification = completion_request(initial);
-    let completion = tokio::spawn(async move {
-        drive_completion_end(&handle, notification, false).await;
-    });
+    let completion =
+        tokio::spawn(async move { drive_completion_end(&handle, notification, false).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), queued.notified())
         .await
         .expect("completion reached the active summary");
@@ -121,7 +121,7 @@ async fn completion_during_summary(command: bool, cancelled: bool, subagent: boo
         ready.notify_one();
     }
     summarizing.await.unwrap();
-    completion.await.unwrap();
+    cache.check_updates("follow-up after summary", &completion.await.unwrap());
     let requests = provider.requests();
     assert_eq!(
         requests.len(),
@@ -164,7 +164,7 @@ async fn completion_during_summary(command: bool, cancelled: bool, subagent: boo
     registry.shutdown().await;
 }
 
-struct SummaryQueueSignal(Arc<tokio::sync::Notify>);
+pub(super) struct SummaryQueueSignal(pub(super) Arc<tokio::sync::Notify>);
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for SummaryQueueSignal {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {

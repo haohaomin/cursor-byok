@@ -44,6 +44,7 @@ async fn start(arguments: Value) -> cursor_server::cursor::tools::DispatchedTool
                 response_text: "",
                 response_thinking: "",
                 goal_state: None,
+                todo_state: None,
             },
             &[],
             &BTreeMap::new(),
@@ -120,6 +121,22 @@ async fn await_without_an_id_starts_a_timer_without_client_execution() {
 
 #[tokio::test]
 async fn await_round_completes_through_transport_and_keeps_provider_history_prefix() {
+    for kind in ["shell", "subagent", "sleep", "interrupt"] {
+        check_await_round(kind).await;
+    }
+}
+
+#[tokio::test]
+async fn transcript_throw_preserves_completed_await_through_transport() {
+    check_await_round("transcript_throw").await;
+}
+
+#[tokio::test]
+async fn observer_throw_returns_a_single_typed_await_error() {
+    check_await_round("observer_throw").await;
+}
+
+async fn check_await_round(kind: &str) {
     use cursor_server::{
         cursor::{
             prompting::PromptCompiler, protocol::connect, TransportCommand, TransportRegistry,
@@ -129,111 +146,130 @@ async fn await_round_completes_through_transport_and_keeps_provider_history_pref
     };
     use prost::Message;
     use std::{sync::Arc, time::Duration};
-    for kind in ["shell", "subagent", "sleep", "interrupt"] {
-        let (_directory, store) = fixtures::temp_store().await;
-        let provider = fake_provider::FakeProvider::default();
-        let args = match kind {
-            "shell" => json!({"task_id":"23","block_until_ms":1000}),
-            "subagent" => json!({"task_id":"child","block_until_ms":0}),
-            "interrupt" => json!({"block_until_ms":10000}),
-            _ => json!({"block_until_ms":5}),
-        };
-        provider.push(vec![
-            ModelEvent::Start {
-                model_call_id: "model-await".into(),
-            },
-            ModelEvent::ToolCallStart {
-                index: 0,
-                call_id: "wait-once".into(),
-                name: "Await".into(),
-            },
-            ModelEvent::ToolCallArgumentsDelta {
-                index: 0,
-                delta: args.to_string(),
-            },
-            ModelEvent::ToolCallEnd { index: 0 },
-            ModelEvent::Done(FinishReason::ToolUse),
-        ]);
-        provider.push(vec![
-            ModelEvent::Start {
-                model_call_id: "model-after-await".into(),
-            },
-            ModelEvent::TextStart,
-            ModelEvent::TextDelta("observed completion".into()),
-            ModelEvent::TextEnd,
-            ModelEvent::Done(FinishReason::Stop),
-        ]);
-        let registry = TransportRegistry::new(
-            store.clone(),
-            Arc::new(provider.clone()),
-            PromptCompiler::new(PromptAssets::embedded().unwrap()),
-        );
-        let handle = registry.get_or_create("await-transport").await.unwrap();
-        let mut output = handle.subscribe();
-        let request = pb::AgentClientMessage {
-            message: Some(pb::agent_client_message::Message::RunRequest(
-                pb::AgentRunRequest {
-                    conversation_id: Some("await-conversation".into()),
-                    run_id: Some("await-transport".into()),
-                    requested_model: Some(pb::RequestedModel {
-                        model_id: "test-model".into(),
-                        ..Default::default()
-                    }),
-                    action: Some(pb::ConversationAction {
-                        action: Some(pb::conversation_action::Action::UserMessageAction(
-                            pb::UserMessageAction {
-                                user_message: Some(pb::UserMessage {
-                                    text: "wait for existing work".into(),
-                                    message_id: "user".into(),
-                                    mode: pb::AgentMode::Agent as i32,
-                                    ..Default::default()
-                                }),
-                                request_context: Some(pb::RequestContext {
-                                    env: Some(pb::RequestContextEnv {
-                                        terminals_folder: "/client/terminals".into(),
-                                        ..Default::default()
-                                    }),
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let args = match kind {
+        "shell" => json!({"task_id":"23","block_until_ms":1000}),
+        "subagent" | "transcript_throw" | "observer_throw" => {
+            json!({"task_id":"child","block_until_ms":0})
+        }
+        "interrupt" => json!({"block_until_ms":10000}),
+        _ => json!({"block_until_ms":5}),
+    };
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "model-await".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "wait-once".into(),
+            name: "Await".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: args.to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "model-after-await".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("observed completion".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("await-transport").await.unwrap();
+    let mut output = handle.subscribe();
+    let request = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                conversation_id: Some("await-conversation".into()),
+                run_id: Some("await-transport".into()),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "test-model".into(),
+                    ..Default::default()
+                }),
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                text: "wait for existing work".into(),
+                                message_id: "user".into(),
+                                mode: pb::AgentMode::Agent as i32,
+                                ..Default::default()
+                            }),
+                            request_context: Some(pb::RequestContext {
+                                env: Some(pb::RequestContextEnv {
+                                    terminals_folder: "/client/terminals".into(),
                                     ..Default::default()
                                 }),
                                 ..Default::default()
-                            },
-                        )),
-                        ..Default::default()
-                    }),
+                            }),
+                            ..Default::default()
+                        },
+                    )),
                     ..Default::default()
-                },
-            )),
-        };
-        handle
-            .command(TransportCommand::Append {
-                seqno: 0,
-                message: Box::new(request),
-            })
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(request),
+        })
+        .await
+        .unwrap();
+    let mut seqno = 1;
+    let mut reads = 0;
+    let mut completed_cards = 0;
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), output.recv())
             .await
+            .expect("Await transport must finish")
             .unwrap();
-        let mut seqno = 1;
-        let mut reads = 0;
-        let mut completed_cards = 0;
-        loop {
-            let frame = tokio::time::timeout(Duration::from_secs(5), output.recv())
-                .await
-                .expect("Await transport must finish")
-                .unwrap();
-            let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
-            if flags & connect::END_STREAM_FLAG != 0 {
-                break;
-            }
-            let server = pb::AgentServerMessage::decode(payload).unwrap();
-            let reply = match server.message {
-                Some(pb::agent_server_message::Message::KvServerMessage(kv)) => Some(
-                    pb::agent_client_message::Message::KvClientMessage(pb::KvClientMessage {
-                        id: kv.id,
-                        message: Some(pb::kv_client_message::Message::SetBlobResult(
-                            pb::SetBlobResult { error: None },
-                        )),
-                    }),
-                ),
-                Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break;
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        let reply = match server.message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => Some(
+                pb::agent_client_message::Message::KvClientMessage(pb::KvClientMessage {
+                    id: kv.id,
+                    message: Some(pb::kv_client_message::Message::SetBlobResult(
+                        pb::SetBlobResult { error: None },
+                    )),
+                }),
+            ),
+            Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                let is_read = matches!(
+                    exec.message,
+                    Some(pb::exec_server_message::Message::ReadArgs(_))
+                );
+                if (kind == "transcript_throw" && is_read) || kind == "observer_throw" {
+                    reads += usize::from(is_read);
+                    Some(pb::agent_client_message::Message::ExecClientControlMessage(
+                        pb::ExecClientControlMessage {
+                            message: Some(pb::exec_client_control_message::Message::Throw(
+                                pb::ExecClientThrow {
+                                    id: exec.id,
+                                    error: "observer disconnected".into(),
+                                    ..Default::default()
+                                },
+                            )),
+                        },
+                    ))
+                } else {
                     let message = match exec.message {
                         Some(pb::exec_server_message::Message::ReadArgs(args)) => {
                             reads += 1;
@@ -252,7 +288,7 @@ async fn await_round_completes_through_transport_and_keeps_provider_history_pref
                             })
                         }
                         Some(pb::exec_server_message::Message::SubagentAwaitArgs(args)) => {
-                            assert_eq!(kind, "subagent");
+                            assert!(matches!(kind, "subagent" | "transcript_throw"));
                             assert_eq!(args.agent_id, "child");
                             pb::exec_client_message::Message::SubagentAwaitResult(
                                 pb::SubagentAwaitResult {
@@ -277,105 +313,117 @@ async fn await_round_completes_through_transport_and_keeps_provider_history_pref
                         },
                     ))
                 }
-                Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
-                    if kind == "interrupt"
-                        && matches!(
-                            update.message,
-                            Some(pb::interaction_update::Message::ToolCallStarted(_))
-                        )
-                    {
-                        Some(pb::agent_client_message::Message::ConversationAction(
-                            pb::ConversationAction {
-                                action: Some(pb::conversation_action::Action::UserMessageAction(
-                                    pb::UserMessageAction {
-                                        user_message: Some(pb::UserMessage {
-                                            text: "new input releases waiting".into(),
-                                            message_id: "new-user".into(),
-                                            mode: pb::AgentMode::Agent as i32,
-                                            ..Default::default()
-                                        }),
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if kind == "interrupt"
+                    && matches!(
+                        update.message,
+                        Some(pb::interaction_update::Message::ToolCallStarted(_))
+                    )
+                {
+                    Some(pb::agent_client_message::Message::ConversationAction(
+                        pb::ConversationAction {
+                            action: Some(pb::conversation_action::Action::UserMessageAction(
+                                pb::UserMessageAction {
+                                    user_message: Some(pb::UserMessage {
+                                        text: "new input releases waiting".into(),
+                                        message_id: "new-user".into(),
+                                        mode: pb::AgentMode::Agent as i32,
                                         ..Default::default()
-                                    },
-                                )),
-                                ..Default::default()
-                            },
-                        ))
-                    } else {
-                        if let Some(pb::interaction_update::Message::ToolCallCompleted(completed)) =
-                            update.message
-                        {
-                            let tool = completed.tool_call.unwrap();
-                            let Some(pb::tool_call::Tool::AwaitToolCall(await_call)) = tool.tool
-                            else {
-                                panic!("Await card missing")
-                            };
-                            if kind != "interrupt" {
-                                assert!(matches!(
-                                    await_call.result.unwrap().result,
-                                    Some(pb::await_result::Result::Success(_))
-                                ));
-                            }
-                            completed_cards += 1;
+                                    }),
+                                    ..Default::default()
+                                },
+                            )),
+                            ..Default::default()
+                        },
+                    ))
+                } else {
+                    if let Some(pb::interaction_update::Message::ToolCallCompleted(completed)) =
+                        update.message
+                    {
+                        let tool = completed.tool_call.unwrap();
+                        let Some(pb::tool_call::Tool::AwaitToolCall(await_call)) = tool.tool else {
+                            panic!("Await card missing")
+                        };
+                        if kind == "observer_throw" {
+                            assert!(matches!(
+                                await_call.result.unwrap().result,
+                                Some(pb::await_result::Result::Error(_))
+                            ));
+                        } else if kind != "interrupt" {
+                            assert!(matches!(
+                                await_call.result.unwrap().result,
+                                Some(pb::await_result::Result::Success(_))
+                            ));
                         }
-                        None
+                        completed_cards += 1;
                     }
+                    None
                 }
-                _ => None,
-            };
-            if let Some(message) = reply {
-                handle
-                    .command(TransportCommand::Append {
-                        seqno,
-                        message: Box::new(pb::AgentClientMessage {
-                            message: Some(message),
-                        }),
-                    })
-                    .await
-                    .unwrap();
-                seqno += 1;
             }
+            _ => None,
+        };
+        if let Some(message) = reply {
+            handle
+                .command(TransportCommand::Append {
+                    seqno,
+                    message: Box::new(pb::AgentClientMessage {
+                        message: Some(message),
+                    }),
+                })
+                .await
+                .unwrap();
+            seqno += 1;
         }
-        if kind != "interrupt" {
-            assert_eq!(completed_cards, 1, "{kind}");
+    }
+    if kind != "interrupt" {
+        assert_eq!(completed_cards, 1, "{kind}");
+    }
+    assert_eq!(
+        reads,
+        match kind {
+            "shell" => 2,
+            "subagent" | "transcript_throw" => 1,
+            _ => 0,
         }
-        assert_eq!(
-            reads,
-            match kind {
-                "shell" => 2,
-                "subagent" => 1,
-                _ => 0,
-            }
-        );
-        let requests = provider.requests();
-        assert_eq!(requests.len(), 2);
-        assert_eq!(
-            serde_json::to_value(&requests[0].history).unwrap(),
-            serde_json::to_value(&requests[1].history[..requests[0].history.len()]).unwrap()
-        );
-        assert_eq!(
-            requests[0].prompt.instructions,
-            requests[1].prompt.instructions
-        );
-        let messages = store
-            .load_current_messages(&ConversationId::new("await-conversation"))
-            .await
-            .unwrap();
-        let results = messages
-            .iter()
-            .filter_map(|m| match &m.content {
-                MessageContent::ToolResult(result) => Some(result),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(results.len(), 1);
-        if kind == "interrupt" {
-            assert!(results[0].is_error);
-            assert!(serde_json::to_string(&requests[1].history)
-                .unwrap()
-                .contains("new input releases waiting"));
-        } else {
-            assert!(!results[0].is_error);
-            assert!(results[0].content.contains("completed"));
+    );
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        serde_json::to_value(&requests[0].history).unwrap(),
+        serde_json::to_value(&requests[1].history[..requests[0].history.len()]).unwrap()
+    );
+    assert_eq!(
+        requests[0].prompt.instructions,
+        requests[1].prompt.instructions
+    );
+    let messages = store
+        .load_current_messages(&ConversationId::new("await-conversation"))
+        .await
+        .unwrap();
+    let results = messages
+        .iter()
+        .filter_map(|m| match &m.content {
+            MessageContent::ToolResult(result) => Some(result),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(results.len(), 1);
+    if kind == "observer_throw" {
+        assert!(results[0].is_error);
+        assert!(results[0].content.contains("observer disconnected"));
+    } else if kind == "interrupt" {
+        assert!(results[0].is_error);
+        assert!(serde_json::to_string(&requests[1].history)
+            .unwrap()
+            .contains("new input releases waiting"));
+    } else {
+        assert!(!results[0].is_error);
+        assert!(results[0].content.contains("completed"));
+        if kind == "transcript_throw" {
+            let result: Value = serde_json::from_str(&results[0].content).unwrap();
+            assert_eq!(result["output_length"], 0);
+            assert_eq!(result["output_file_path"], "/client/child.jsonl");
         }
     }
 }

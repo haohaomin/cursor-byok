@@ -186,7 +186,7 @@ fn whitespace_closing_tags_survive_context_updates_and_checkpoint_recovery() {
         let message = compile_request_context(event, "", &context, &history)
             .unwrap()
             .expect("changed content must append a new context");
-        let MessageContent::Parts { parts } = &message.content else {
+        let MessageContent::Parts { parts, .. } = &message.content else {
             panic!("expected request-context text");
         };
         assert!(parts

@@ -64,12 +64,24 @@ pub(super) fn validate_reserve(prepared: &PreparedRun, reserve: Option<u64>) -> 
     Ok(())
 }
 
-/// Whether a provider failure means the prompt did not fit.
-///
-/// Providers report this as a plain 400 with prose, so there is nothing
-/// structured to match on. Anthropic says "prompt is too long"; OpenAI-style
-/// gateways use `context_length_exceeded` or "maximum context length".
-pub(super) fn is_context_overflow(message: &str) -> bool {
+/// Only input rejections can justify replacing history. A quota or
+/// authentication failure may echo an unrelated context error in its text.
+pub(super) fn context_rejected(failure: &super::RunFailure) -> bool {
+    use super::RunFailure;
+    use crate::provider::failure::FailureKind;
+    match failure {
+        RunFailure::Upstream(error) => match error.kind {
+            FailureKind::ContextOverflow => true,
+            FailureKind::Request => is_context_overflow(&error.message),
+            _ => false,
+        },
+        RunFailure::Provider(message) => is_context_overflow(message),
+        _ => false,
+    }
+}
+
+// Some gateways and plain HTTP 400 responses provide only a description.
+fn is_context_overflow(message: &str) -> bool {
     let lowered = message.to_ascii_lowercase();
     lowered.contains("prompt is too long")
         || lowered.contains("context window exceeded")
@@ -172,27 +184,46 @@ pub(super) fn validate_compacted(
     ))
 }
 
-pub(super) fn partition(
-    messages: &[CanonicalMessage],
-    current_ids: &HashSet<&str>,
-) -> (Vec<CanonicalMessage>, Option<CanonicalMessage>) {
-    let latest_request_context = messages
+pub(super) struct Partition {
+    pub history: Vec<CanonicalMessage>,
+    pub context: Option<CanonicalMessage>,
+    pub current: Vec<CanonicalMessage>,
+}
+
+pub(super) fn partition(messages: &[CanonicalMessage], initial: &[CanonicalMessage]) -> Partition {
+    use crate::model::{is_context, Origin, Role};
+    let initial_ids = initial
         .iter()
-        .rposition(|message| message.message_id.starts_with("request-context:"));
-    let compactable = messages
+        .map(|m| m.message_id.as_str())
+        .collect::<HashSet<_>>();
+    let latest_context = messages.iter().rposition(is_context);
+    // A live correction can arrive after tool settlement, immediately before
+    // preflight or a provider refusal. It has no answer yet. Keep the entire
+    // consecutive input group, not just the Run's original request.
+    let unanswered = messages
         .iter()
-        .enumerate()
-        .filter(|(index, message)| {
-            Some(*index) != latest_request_context
-                && !current_ids.contains(message.message_id.as_str())
-        })
-        .map(|(_, message)| message.clone())
-        .collect();
-    let retained = latest_request_context
-        .and_then(|index| messages.get(index))
-        .filter(|message| !current_ids.contains(message.message_id.as_str()))
-        .cloned();
-    (compactable, retained)
+        .rposition(|m| m.role != Role::User || m.is_summary())
+        .map_or(0, |index| index + 1);
+    let mut partition = Partition {
+        history: Vec::new(),
+        context: None,
+        current: Vec::new(),
+    };
+    for (index, message) in messages.iter().enumerate() {
+        if initial_ids.contains(message.message_id.as_str()) {
+            // Never restore a startup context superseded during this Run.
+            if !is_context(message) || Some(index) == latest_context {
+                partition.current.push(message.clone());
+            }
+        } else if Some(index) == latest_context {
+            partition.context = Some(message.clone());
+        } else if index >= unanswered && message.origin == Origin::Runtime {
+            partition.current.push(message.clone());
+        } else {
+            partition.history.push(message.clone());
+        }
+    }
+    partition
 }
 
 #[cfg(test)]
@@ -202,6 +233,49 @@ mod tests {
         project_messages, CheckpointId, ConversationId, ModelSpec, Origin, PromptSpec, Role,
         RunAction, RunId, RunKind,
     };
+
+    fn input(event_id: &str) -> CanonicalMessage {
+        let mut message = CanonicalMessage::text(
+            format!("runtime:{event_id}"),
+            Role::User,
+            Origin::Runtime,
+            event_id,
+        );
+        message.runtime_event_id = Some(event_id.to_owned());
+        message
+    }
+
+    #[test]
+    fn repeated_compaction_summarizes_only_the_old_digest_before_unanswered_inputs() {
+        let messages = [
+            input("summary:auto:run:1"),
+            input("cursor:user:start:digest"),
+            input("user-message:correction"),
+            input("inject-context:final"),
+        ];
+        let resumed = partition(&messages, &[]);
+        assert_eq!(resumed.history, messages[..1]);
+        assert_eq!(resumed.current, messages[1..]);
+        assert!(resumed.context.is_none());
+
+        let first_run = partition(&messages, &messages[1..2]);
+        assert_eq!(first_run.history, resumed.history);
+        assert_eq!(first_run.current, resumed.current);
+        assert!(partition(&messages[1..], &[]).history.is_empty());
+    }
+
+    #[test]
+    fn compaction_keeps_new_input_after_answer_without_replaying_old_corrections() {
+        let messages = [
+            input("user-message:earlier"),
+            CanonicalMessage::text("answer", Role::Assistant, Origin::Assistant, "done"),
+            input("user-message:later"),
+            input("background-completed:worker"),
+        ];
+        let selected = partition(&messages, &[]);
+        assert_eq!(selected.history, messages[..2]);
+        assert_eq!(selected.current, messages[2..]);
+    }
 
     #[test]
     fn custom_instructions_trigger_compaction_and_invalidate_old_usage() {
@@ -367,6 +441,43 @@ mod tests {
         }
         request.model.context_window_tokens = None;
         assert_eq!(input_budget(&request, None), None);
+    }
+
+    #[test]
+    fn structured_overflow_compacts_without_cooling_or_overriding_transport_errors() {
+        use crate::provider::failure::{failover_kind, stream_error, FailureKind};
+        for code in [
+            "context_length_exceeded",
+            "model_context_window_exceeded",
+            "model_max_prompt_tokens_exceeded",
+        ] {
+            for status in [None, Some(400), Some(413), Some(422)] {
+                let error = stream_error(
+                    status,
+                    Some(code),
+                    Some("invalid_request_error"),
+                    "rejected".into(),
+                    None,
+                );
+                assert_eq!(failover_kind(&error), None);
+                assert!(context_rejected(&error.into()));
+            }
+        }
+        for (status, expected) in [
+            (401, FailureKind::Authorization),
+            (429, FailureKind::RateLimit),
+            (503, FailureKind::Transient),
+        ] {
+            let error = stream_error(
+                Some(status),
+                Some("context_length_exceeded"),
+                None,
+                "prompt is too long".into(),
+                None,
+            );
+            assert_eq!(failover_kind(&error), Some(expected));
+            assert!(!context_rejected(&error.into()));
+        }
     }
 
     #[test]

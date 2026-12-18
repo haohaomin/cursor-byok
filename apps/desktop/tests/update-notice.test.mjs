@@ -16,7 +16,7 @@ before(async () => {
     configFile: false,
     root: fileURLToPath(new URL("../", import.meta.url)),
     optimizeDeps: { noDiscovery: true, include: [] },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     appType: "custom",
     plugins: [{
       name: "fake-native-updater",

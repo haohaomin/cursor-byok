@@ -468,7 +468,10 @@ mod tests {
             assert_eq!(checksum_after, checksum_before);
             assert_eq!(
                 versions,
-                vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+                historical
+                    .iter()
+                    .map(|migration| migration.version)
+                    .collect::<Vec<_>>()
             );
             assert_eq!(checkpoint_table_exists, 1);
             assert_eq!(argument_error_column_exists, 1);
@@ -483,6 +486,35 @@ mod tests {
             sidecar_path(database, "-wal"),
             PathBuf::from(r"C:\Users\Test User\cursor-byok.db-wal")
         );
+    }
+
+    #[tokio::test]
+    async fn generated_images_upgrade_preserves_previous_conversations() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let previous = Migrator {
+            migrations: Cow::Owned(
+                ALL_MIGRATIONS
+                    .iter()
+                    .filter(|migration| migration.version <= 20)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        };
+        previous.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO conversations (conversation_id, updated_at_ms) VALUES ('existing', 123)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run(&pool, Path::new("images-upgrade.db")).await.unwrap();
+        assert_eq!(sqlx::query_as::<_,(i64,i64)>("SELECT updated_at_ms, (SELECT COUNT(*) FROM generated_images) FROM conversations WHERE conversation_id = 'existing'")
+            .fetch_one(&pool).await.unwrap(), (123,0));
     }
 
     #[tokio::test]

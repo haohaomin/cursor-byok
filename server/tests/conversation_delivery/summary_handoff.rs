@@ -3,25 +3,53 @@ use super::*;
 
 #[tokio::test]
 async fn replacement_summary_keeps_shell_completion_for_followup() {
-    replacement_summary(false, false).await;
+    replacement_summary(Replacement::Native, false).await;
 }
 
 #[tokio::test]
 async fn cancelled_replacement_summary_keeps_shell_completion_for_followup() {
-    replacement_summary(true, false).await;
+    replacement_summary(Replacement::Cancelled, false).await;
 }
 
 #[tokio::test]
 async fn replacement_summary_keeps_subagent_completion_for_followup() {
-    replacement_summary(false, true).await;
+    replacement_summary(Replacement::Native, true).await;
 }
 
 #[tokio::test]
 async fn cancelled_replacement_summary_keeps_subagent_completion_for_followup() {
-    replacement_summary(true, true).await;
+    replacement_summary(Replacement::Cancelled, true).await;
 }
 
-async fn replacement_summary(cancelled: bool, subagent: bool) {
+#[tokio::test]
+async fn replacement_command_keeps_shell_completion_for_followup() {
+    replacement_summary(Replacement::Command, false).await;
+}
+
+#[tokio::test]
+async fn replacement_command_keeps_subagent_completion_for_followup() {
+    replacement_summary(Replacement::Command, true).await;
+}
+
+#[tokio::test]
+async fn rejected_replacement_summary_keeps_shell_completion_for_followup() {
+    replacement_summary(Replacement::Rejected, false).await;
+}
+
+#[tokio::test]
+async fn rejected_replacement_summary_keeps_subagent_completion_for_followup() {
+    replacement_summary(Replacement::Rejected, true).await;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Replacement {
+    Native,
+    Command,
+    Cancelled,
+    Rejected,
+}
+
+async fn replacement_summary(replacement: Replacement, subagent: bool) {
     use tracing_subscriber::prelude::*;
     let queued = Arc::new(tokio::sync::Notify::new());
     let subscriber = tracing_subscriber::registry().with(SummaryQueueSignal(queued.clone()));
@@ -30,7 +58,18 @@ async fn replacement_summary(cancelled: bool, subagent: bool) {
     let provider = fake_provider::FakeProvider::default();
     provider.push(stop_response("initial", "WAITING_FOR_BACKGROUND"));
     let _first_ready = provider.push_gated(stop_response("first-summary", "SUPERSEDED_SUMMARY"));
-    let second_ready = provider.push_gated(stop_response("second-summary", "REPLACEMENT_SUMMARY"));
+    let second_ready = if replacement == Replacement::Rejected {
+        provider.push_gated_results(vec![Err(
+            cursor_server::provider::failure::ProviderFailure::http(
+                400,
+                "rejected summary request".into(),
+                None,
+            )
+            .into(),
+        )])
+    } else {
+        provider.push_gated(stop_response("second-summary", "REPLACEMENT_SUMMARY"))
+    };
     provider.push(stop_response("followup", "BACKGROUND_HANDLED"));
     let registry = TransportRegistry::new(
         store.clone(),
@@ -91,10 +130,34 @@ async fn replacement_summary(cancelled: bool, subagent: bool) {
         .get_or_create("replacement-summary-second")
         .await
         .unwrap();
-    let request = summary_request();
+    let mut request = summary_request();
+    if replacement == Replacement::Command {
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+            unreachable!()
+        };
+        run.action.as_mut().unwrap().action = Some(
+            pb::conversation_action::Action::UserMessageAction(pb::UserMessageAction {
+                user_message: Some(pb::UserMessage {
+                    text: "/summarize".into(),
+                    message_id: "replacement-command".into(),
+                    mode: pb::AgentMode::Agent as i32,
+                    ..Default::default()
+                }),
+                request_context: Some(pb::RequestContext::default()),
+                ..Default::default()
+            }),
+        );
+    }
+    let expected_error = match replacement {
+        Replacement::Native | Replacement::Command => None,
+        Replacement::Cancelled => Some("canceled"),
+        Replacement::Rejected => Some("unavailable"),
+    };
     let second_handle = handle.clone();
     let second =
-        tokio::spawn(async move { drive_completion_end(&handle, request, cancelled).await });
+        tokio::spawn(
+            async move { drive_completion_expecting(&handle, request, expected_error).await },
+        );
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         while provider.requests().len() < 3 {
             tokio::task::yield_now().await;
@@ -104,7 +167,7 @@ async fn replacement_summary(cancelled: bool, subagent: bool) {
     .unwrap();
     first.await.unwrap();
     let second_input = serde_json::to_string(&provider.requests()[2].history).unwrap();
-    if cancelled {
+    if replacement == Replacement::Cancelled {
         second_handle
             .command(TransportCommand::Disconnect)
             .await
@@ -113,7 +176,9 @@ async fn replacement_summary(cancelled: bool, subagent: bool) {
         second_ready.notify_one();
     }
     second.await.unwrap();
-    completion.await.unwrap();
+    let updates = completion.await.unwrap();
+    cache::Cache::from_state(Some(&initial))
+        .check_updates("follow-up after replacement summary", &updates);
     let requests = provider.requests();
     let completion_id = if subagent {
         "task_id: finished-child"
@@ -132,11 +197,14 @@ async fn replacement_summary(cancelled: bool, subagent: bool) {
     let followup = serde_json::to_string(&requests[3].history).unwrap();
     assert_eq!(
         followup.contains("REPLACEMENT_SUMMARY"),
-        !cancelled,
+        expected_error.is_none(),
         "followup={followup}"
     );
-    assert_eq!(followup.contains("WAITING_FOR_BACKGROUND"), cancelled);
-    if cancelled {
+    assert_eq!(
+        followup.contains("WAITING_FOR_BACKGROUND"),
+        expected_error.is_some()
+    );
+    if expected_error.is_some() {
         assert!(requests[3].history.starts_with(&requests[0].history));
     }
     assert!(!followup.contains("SUPERSEDED_SUMMARY"));

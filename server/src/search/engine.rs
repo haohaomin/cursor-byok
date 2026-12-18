@@ -94,15 +94,12 @@ impl HtmlEngine {
             .timeout(Duration::from_secs(12))
             .send()
             .await
-            .map_err(|error| format!("request failed: {error}"))?;
+            .map_err(request_error)?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status()));
         }
         let response_url = response.url().clone();
-        let body = response
-            .text()
-            .await
-            .map_err(|error| format!("response failed: {error}"))?;
+        let body = response.text().await.map_err(|_| "response read failed")?;
         self.parse(&body, &response_url)
     }
 
@@ -172,14 +169,14 @@ impl JsonEngine {
             .timeout(Duration::from_secs(12))
             .send()
             .await
-            .map_err(|error| format!("request failed: {error}"))?;
+            .map_err(request_error)?;
         if !response.status().is_success() {
             return Err(format!("HTTP {}", response.status()));
         }
         let body = response
             .json::<Value>()
             .await
-            .map_err(|error| format!("response failed: {error}"))?;
+            .map_err(|_| "invalid JSON response")?;
         let items = body
             .pointer(self.items)
             .and_then(Value::as_array)
@@ -241,6 +238,19 @@ impl From<JsonEngine> for SearchEngine {
     fn from(value: JsonEngine) -> Self {
         Self::Json(value)
     }
+}
+
+// These errors are included in the tool result. A reqwest error may contain
+// the entire search URL, so expose only the failure category.
+fn request_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "request timed out"
+    } else if error.is_connect() {
+        "connection failed"
+    } else {
+        "request failed"
+    }
+    .into()
 }
 
 fn selector(value: &str) -> Result<Selector, String> {

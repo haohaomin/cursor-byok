@@ -35,11 +35,18 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/plugins/{id}/resources/...` | 对应管理方法 | 资源管理；可能触发供应商请求 |
 | `/settings/app-api` | GET / PUT | 查询 / 修改本接口设置 |
 | `/settings/compaction` | GET / PATCH | 查询 / 修改压缩配置 |
+| `/settings/compaction/prompt-files` | GET | 开发版返回本机提示词目录 `directory` 和文件名数组 `files` |
 | `/harness/cursor/status` | GET | 查询 Cursor 接入状态 |
 
 完整路由见 [管理接口实现](../server/src/control/mod.rs)。该入口不包含桌面专用 IPC 或窗口操作。自定义插件安装仍须通过原生目录选择取得安装授权，应用 API 密钥不能替代该授权。
 
 v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。行为与统计口径见 [模型组说明](model-groups.md)。
+
+## 压缩提示词文件
+
+开发版通过 `PATCH /settings/compaction` 设置 `{"auto_compaction_prompt_file":"tasks.md"}`。传空字符串清空选择，省略字段保持原值。`null`、路径和保留设备名无效。同一请求中的任一设置校验失败时，其他设置也不会写入。
+
+目录接口按名称最多列出 256 个可选文件名，包含目录内仍有效的已选文件，不返回内容。保存时校验名称，压缩时读取文件。手动摘要、自动压缩及模式编辑器的优先级见[文件说明](compaction-prompts.md)。打开文件夹仅限桌面端。
 
 ## 自动压缩预留空间
 

@@ -5,6 +5,8 @@ mod disconnect;
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "issue172_repro/fork.rs"]
+mod fork;
 #[path = "issue172_repro/handoff.rs"]
 mod handoff;
 #[path = "issue172_repro/http_recovery.rs"]
@@ -16,25 +18,54 @@ use cursor_server::{
     cursor::{
         prompting::{PromptAssets, PromptCompiler},
         protocol::{connect, proto::agent::v1 as pb},
-        TransportCommand, TransportRegistry,
+        TransportCommand, TransportHandle, TransportRegistry,
     },
     provider::{FinishReason, ModelEvent},
     Error,
 };
+use pb::agent_server_message::Message as Frame;
 use prost::Message;
 use std::{sync::Arc, time::Duration};
 
 #[derive(Clone, Copy, Debug)]
 enum Scenario {
     ManualPartial,
+    StaleFollowUp,
+    StaleResume,
+    OtherTurn,
     ProviderFailure,
     ManualPendingTool,
-    ManualMixedTools,
+    ManualMixedTools(MixedInput),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum MixedInput {
+    Settled,
+    StaleResume,
+    FollowUp,
+    SplitFollowUp,
+    ChangedBatch,
+    ChangedTurn,
 }
 
 #[tokio::test]
 async fn manual_cancel_then_followup_preserves_visible_text_and_completed_results() {
     reproduce(Scenario::ManualPartial).await;
+}
+
+#[tokio::test]
+async fn stale_pre_stop_checkpoint_keeps_partial_text_on_followup() {
+    reproduce(Scenario::StaleFollowUp).await;
+}
+
+#[tokio::test]
+async fn stale_pre_stop_checkpoint_keeps_partial_text_on_resume() {
+    reproduce(Scenario::StaleResume).await;
+}
+
+#[tokio::test]
+async fn different_turn_cannot_inherit_partial_text_from_matching_roots() {
+    reproduce(Scenario::OtherTurn).await;
 }
 
 #[tokio::test]
@@ -49,7 +80,32 @@ async fn manual_cancel_during_tool_then_resume_preserves_completed_work() {
 
 #[tokio::test]
 async fn cancelling_a_partial_tool_batch_preserves_success_and_cancels_only_pending_calls() {
-    reproduce(Scenario::ManualMixedTools).await;
+    reproduce(Scenario::ManualMixedTools(MixedInput::Settled)).await;
+}
+
+#[tokio::test]
+async fn stale_pending_batch_cannot_restart_a_manually_stopped_call() {
+    reproduce(Scenario::ManualMixedTools(MixedInput::StaleResume)).await;
+}
+
+#[tokio::test]
+async fn followup_with_stale_batch_keeps_completed_and_cancelled_reads() {
+    reproduce(Scenario::ManualMixedTools(MixedInput::FollowUp)).await;
+}
+
+#[tokio::test]
+async fn followup_after_stopping_a_resumed_batch_keeps_both_runs_results() {
+    reproduce(Scenario::ManualMixedTools(MixedInput::SplitFollowUp)).await;
+}
+
+#[tokio::test]
+async fn changed_pending_arguments_cannot_import_stopped_tool_results() {
+    reproduce(Scenario::ManualMixedTools(MixedInput::ChangedBatch)).await;
+}
+
+#[tokio::test]
+async fn changed_user_turn_cannot_import_stopped_tool_results() {
+    reproduce(Scenario::ManualMixedTools(MixedInput::ChangedTurn)).await;
 }
 
 fn text_and_read() -> Vec<ModelEvent> {
@@ -101,7 +157,10 @@ async fn reproduce(scenario: Scenario) {
         ModelEvent::TextDelta("VISIBLE_BEFORE_STOP_172".into()),
     ];
     match scenario {
-        Scenario::ManualPartial => provider.push_events_then_pending(partial),
+        Scenario::ManualPartial
+        | Scenario::StaleFollowUp
+        | Scenario::StaleResume
+        | Scenario::OtherTurn => provider.push_events_then_pending(partial),
         Scenario::ProviderFailure => {
             let mut events = partial.into_iter().map(Ok).collect::<Vec<_>>();
             events.push(Err(Error::Provider(
@@ -125,9 +184,9 @@ async fn reproduce(scenario: Scenario) {
                 ));
             }
         }
-        Scenario::ManualPendingTool | Scenario::ManualMixedTools => {
+        Scenario::ManualPendingTool | Scenario::ManualMixedTools(_) => {
             let mut events = partial;
-            if matches!(scenario, Scenario::ManualMixedTools) {
+            if matches!(scenario, Scenario::ManualMixedTools(_)) {
                 events.extend([
                     ModelEvent::ToolCallStart {
                         index: 0,
@@ -168,20 +227,31 @@ async fn reproduce(scenario: Scenario) {
         ModelEvent::Done(FinishReason::Stop),
     ]);
     let registry = TransportRegistry::new(
-        store,
+        store.clone(),
         Arc::new(provider.clone()),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
-    let first = registry.get_or_create("first-run").await.unwrap();
+    let mut first = registry.get_or_create("first-run").await.unwrap();
     let mut output = first.subscribe();
     let mut seq = 0;
     send(&first, &mut seq, start_request()).await;
     let mut checkpoint = None;
+    let mut first_turn = None;
+    let freeze = matches!(
+        scenario,
+        Scenario::StaleFollowUp | Scenario::StaleResume | Scenario::OtherTurn
+    );
+    let stale_batch = matches!(scenario, Scenario::ManualMixedTools(input) if !matches!(input, MixedInput::Settled));
     let mut saw_visible_text = false;
     let mut cancellation_sent = false;
     let mut completed_reads = 0;
     let mut mixed_waiting = false;
     let mut mixed_completed = false;
+    let split = matches!(
+        scenario,
+        Scenario::ManualMixedTools(MixedInput::SplitFollowUp)
+    );
+    let mut resumed_batch = false;
     loop {
         let frame = tokio::time::timeout(Duration::from_secs(55), output.recv())
             .await
@@ -197,19 +267,29 @@ async fn reproduce(scenario: Scenario) {
                 acknowledge(&first, &mut seq, kv.id).await
             }
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
-                checkpoint = Some(state)
+                if first_turn.is_none() {
+                    first_turn = state.turns.first().cloned();
+                }
+                if stale_batch {
+                    if !resumed_batch && completed_reads > 0 && !state.pending_tool_calls.is_empty()
+                    {
+                        checkpoint = Some(state);
+                    }
+                } else if !freeze || !saw_visible_text {
+                    checkpoint = Some(state)
+                }
             }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
                 if completed_reads == 0
-                    || (matches!(scenario, Scenario::ManualMixedTools) && completed_reads == 1)
+                    || (matches!(scenario, Scenario::ManualMixedTools(_)) && completed_reads == 1)
                 {
                     send(&first, &mut seq, read_result(exec.id)).await;
                     completed_reads += 1;
                 } else if matches!(
                     scenario,
-                    Scenario::ManualPendingTool | Scenario::ManualMixedTools
+                    Scenario::ManualPendingTool | Scenario::ManualMixedTools(_)
                 ) {
-                    if matches!(scenario, Scenario::ManualMixedTools) {
+                    if matches!(scenario, Scenario::ManualMixedTools(_)) {
                         mixed_waiting = true;
                     } else {
                         send_cancel(&first, &mut seq).await;
@@ -228,7 +308,9 @@ async fn reproduce(scenario: Scenario) {
                 if let Some(pb::interaction_update::Message::TextDelta(text)) = update.message {
                     if text.text.contains("VISIBLE_BEFORE_STOP_172") {
                         saw_visible_text = true;
-                        if matches!(scenario, Scenario::ManualPartial) && !cancellation_sent {
+                        if (matches!(scenario, Scenario::ManualPartial) || freeze)
+                            && !cancellation_sent
+                        {
                             send_cancel(&first, &mut seq).await;
                             cancellation_sent = true;
                         }
@@ -240,6 +322,20 @@ async fn reproduce(scenario: Scenario) {
         // Define completion at the server's published acknowledgement, rather
         // than racing cancellation against an in-flight tool result.
         if mixed_waiting && mixed_completed && !cancellation_sent {
+            if split && !resumed_batch {
+                let Some(state) = &checkpoint else { continue };
+                if !state.pending_tool_calls[0].contains("waiting-read") {
+                    continue;
+                }
+                first.disconnect().await;
+                first = registry.get_or_create("remaining-read").await.unwrap();
+                output = first.subscribe();
+                seq = 0;
+                resumed_batch = true;
+                mixed_waiting = false;
+                send(&first, &mut seq, resume_with_context(state.clone())).await;
+                continue;
+            }
             send_cancel(&first, &mut seq).await;
             cancellation_sent = true;
         }
@@ -250,7 +346,7 @@ async fn reproduce(scenario: Scenario) {
     );
     assert_eq!(
         completed_reads,
-        if matches!(scenario, Scenario::ManualMixedTools) {
+        if matches!(scenario, Scenario::ManualMixedTools(_)) {
             2
         } else {
             1
@@ -261,8 +357,69 @@ async fn reproduce(scenario: Scenario) {
         !matches!(scenario, Scenario::ProviderFailure)
     );
     let before_resume_calls = provider.requests().len();
-    let mut resume = resume_request(checkpoint.expect("client received checkpoint"));
-    if matches!(scenario, Scenario::ManualPartial) {
+    let mut state = checkpoint.expect("client received checkpoint");
+    if stale_batch {
+        assert!(state.pending_tool_calls[0].contains("waiting-read"));
+    }
+    if freeze {
+        assert!(state.pending_tool_calls.is_empty());
+        assert_eq!(state.turns.len(), 1);
+    }
+    if matches!(scenario, Scenario::OtherTurn) {
+        // An actual earlier turn of this conversation, with the same user
+        // but without the completed Read, must not match on roots alone.
+        let earlier = first_turn.unwrap();
+        assert_ne!(state.turns[0], earlier);
+        state.turns[0] = earlier;
+    }
+    if matches!(
+        scenario,
+        Scenario::ManualMixedTools(MixedInput::ChangedBatch)
+    ) {
+        let raw = &mut state.pending_tool_calls[0];
+        assert!(raw.contains("/tmp/pending"));
+        *raw = raw.replace("/tmp/pending", "/tmp/other");
+    }
+    if matches!(
+        scenario,
+        Scenario::ManualMixedTools(MixedInput::ChangedTurn)
+    ) {
+        let user = pb::UserMessage {
+            text: "other input".into(),
+            ..Default::default()
+        };
+        let user_id = store.put_blob(&user.encode_to_vec(), &[]).await.unwrap();
+        let turn = pb::ConversationTurnStructure {
+            turn: Some(
+                pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                    pb::AgentConversationTurnStructure {
+                        user_message: user_id.as_bytes().to_vec(),
+                        request_id: Some("first-run".into()),
+                        ..Default::default()
+                    },
+                ),
+            ),
+        };
+        state.turns[0] = store
+            .put_blob(&turn.encode_to_vec(), &[])
+            .await
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+    }
+    let mut resume = resume_request(state);
+    if matches!(
+        scenario,
+        Scenario::ManualPartial
+            | Scenario::StaleFollowUp
+            | Scenario::OtherTurn
+            | Scenario::ManualMixedTools(
+                MixedInput::FollowUp
+                    | MixedInput::SplitFollowUp
+                    | MixedInput::ChangedBatch
+                    | MixedInput::ChangedTurn
+            )
+    ) {
         let Some(pb::agent_client_message::Message::RunRequest(request)) = resume.message.as_mut()
         else {
             unreachable!()
@@ -301,6 +458,7 @@ async fn reproduce(scenario: Scenario) {
                 acknowledge(&resumed, &mut seq, kv.id).await
             }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
+                assert!(!stale_batch, "manually stopped call replayed: {exec:?}");
                 replayed_tools += 1;
                 send(&resumed, &mut seq, read_result(exec.id)).await;
             }
@@ -323,11 +481,26 @@ async fn reproduce(scenario: Scenario) {
         "completed provider content must remain an exact prefix"
     );
     let history = serde_json::to_string(recovered).unwrap();
+    if matches!(
+        scenario,
+        Scenario::OtherTurn
+            | Scenario::ManualMixedTools(MixedInput::ChangedTurn | MixedInput::ChangedBatch)
+    ) {
+        assert!(!history.contains("waiting-read"));
+        assert!(!history.contains("completed-in-batch"));
+        assert!(history.contains("READ_RESULT_172"));
+        assert!(!history.contains("VISIBLE_BEFORE_STOP_172"));
+        registry.shutdown().await;
+        return;
+    }
     assert_eq!(
         history.matches("VISIBLE_BEFORE_STOP_172").count(),
         1,
         "visible text must be saved once"
     );
+    if split {
+        assert_eq!(history.matches("RECOVERY_SNAPSHOT").count(), 1);
+    }
     if matches!(scenario, Scenario::ProviderFailure) {
         assert_eq!(history.matches("SECOND_RETRY_TEXT_172").count(), 1);
         assert!(
@@ -345,7 +518,7 @@ async fn reproduce(scenario: Scenario) {
     }
     if matches!(
         scenario,
-        Scenario::ManualPendingTool | Scenario::ManualMixedTools
+        Scenario::ManualPendingTool | Scenario::ManualMixedTools(_)
     ) {
         use cursor_server::model::ProjectedContent;
         let results = recovered
@@ -365,7 +538,7 @@ async fn reproduce(scenario: Scenario) {
             "cancelled tools must not execute again on resume"
         );
     }
-    if matches!(scenario, Scenario::ManualMixedTools) {
+    if matches!(scenario, Scenario::ManualMixedTools(_)) {
         use cursor_server::model::ProjectedContent;
         let result = recovered
             .iter()
@@ -444,6 +617,51 @@ fn start_request() -> pb::AgentClientMessage {
             },
         )),
     }
+}
+
+async fn receive(
+    stream: &mut tokio::sync::mpsc::UnboundedReceiver<bytes::Bytes>,
+    handle: &TransportHandle,
+    seq: &mut i64,
+) -> Option<Frame> {
+    loop {
+        let bytes = tokio::time::timeout(Duration::from_secs(10), stream.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&bytes).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
+                serde_json::json!({})
+            );
+            return None;
+        }
+        match pb::AgentServerMessage::decode(payload)
+            .unwrap()
+            .message
+            .unwrap()
+        {
+            Frame::KvServerMessage(kv) => acknowledge(handle, seq, kv.id).await,
+            frame => return Some(frame),
+        }
+    }
+}
+
+fn resume_with_context(state: pb::ConversationStateStructure) -> pb::AgentClientMessage {
+    let mut request = resume_request(state);
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+        unreachable!()
+    };
+    run.action.as_mut().unwrap().action = Some(pb::conversation_action::Action::ResumeAction(
+        pb::ResumeAction {
+            request_context: Some(pb::RequestContext {
+                hooks_additional_context: Some("RECOVERY_SNAPSHOT".into()),
+                ..Default::default()
+            }),
+        },
+    ));
+    request
 }
 
 fn resume_request(state: pb::ConversationStateStructure) -> pb::AgentClientMessage {

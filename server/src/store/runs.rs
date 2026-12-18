@@ -1,4 +1,6 @@
 //! Persists Run ownership, status, and provider call progress.
+mod recovery;
+
 use sqlx::Row;
 
 use crate::{
@@ -33,6 +35,8 @@ pub struct ClaimedRun {
     pub conversation_id: ConversationId,
     pub head_checkpoint_id: CheckpointId,
     pub replaced_run_id: Option<RunId>,
+    pub(crate) recovered_task_ids: Vec<String>,
+    pub(crate) staged_resume_base: Option<CheckpointId>,
 }
 
 impl Store {
@@ -63,6 +67,8 @@ impl Store {
                 .bind(prepared.conversation_id.as_str())
                 .fetch_one(&mut *tx)
                 .await?;
+        let mut recovery = Self::recover_started_tasks(&mut tx, prepared).await?;
+        let head = recovery.head;
         if let Some(replaced) = replaced.as_deref() {
             if replaced != prepared.run_id.as_str() {
                 sqlx::query(
@@ -98,8 +104,8 @@ impl Store {
         .bind(prepared.run_id.as_str())
         .bind(prepared.cursor_request_id.as_deref())
         .bind(prepared.conversation_id.as_str())
-        .bind(prepared.base_checkpoint_id.0)
-        .bind(prepared.base_checkpoint_id.0)
+        .bind(head.0)
+        .bind(head.0)
         .bind(parent_run_id)
         .bind(parent_tool_call_id)
         .bind(run_kind)
@@ -114,21 +120,42 @@ impl Store {
              SET current_checkpoint_id = ?, active_run_id = ?, updated_at_ms = ?
              WHERE conversation_id = ?",
         )
-        .bind(prepared.base_checkpoint_id.0)
+        .bind(head.0)
         .bind(prepared.run_id.as_str())
         .bind(now)
         .bind(prepared.conversation_id.as_str())
         .execute(&mut *tx)
         .await?;
+        let staged_resume_base = recovery.settle_late_children(&mut tx, prepared).await?;
         tx.commit().await?;
         Ok(ClaimedRun {
+            recovered_task_ids: recovery.ids,
+            staged_resume_base,
             run_id: prepared.run_id.clone(),
             conversation_id: prepared.conversation_id.clone(),
-            head_checkpoint_id: prepared.base_checkpoint_id,
+            head_checkpoint_id: recovery.head,
             replaced_run_id: replaced
                 .filter(|run| run != prepared.run_id.as_str())
                 .map(RunId),
         })
+    }
+
+    pub(crate) async fn stopped_head(
+        &self,
+        conversation: &ConversationId,
+    ) -> Result<Option<(RunId, CheckpointId)>> {
+        let row = sqlx::query_as::<_, (String, i64)>(
+            "SELECT r.run_id, r.head_checkpoint_id
+             FROM conversations c JOIN runs r ON r.conversation_id = c.conversation_id
+             WHERE c.conversation_id = ? AND c.active_run_id IS NULL
+               AND r.head_checkpoint_id = c.current_checkpoint_id
+               AND r.status IN ('cancelled', 'failed')
+             ORDER BY r.rowid DESC LIMIT 1",
+        )
+        .bind(conversation.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(run, head)| (RunId::new(run), CheckpointId(head))))
     }
 
     pub async fn active_run_for_cursor_request(
@@ -274,3 +301,7 @@ fn run_kind_columns(kind: &RunKind) -> (Option<&str>, Option<&str>, &'static str
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "runs_tests.rs"]
+mod tests;

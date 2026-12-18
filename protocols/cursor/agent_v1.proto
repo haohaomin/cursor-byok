@@ -107,6 +107,7 @@ message AgentConversationTurnStructure {
   optional string encrypted_model = 4;
   optional uint32 dynamic_tool_count = 5;
   repeated uint32 send_message_step_indices = 6;
+  repeated SubagentDispatchStep subagent_dispatch_steps = 8;
 }
 
 // Copied from: local:agent.v1.AgentHostBackgroundWork (var: aRd)
@@ -881,6 +882,8 @@ message BackgroundTaskCompletion {
 // Copied from: local:agent.v1.BackgroundTaskCompletionAction (var: tvs)
 message BackgroundTaskCompletionAction {
   repeated BackgroundTaskCompletion completions = 1;
+  optional string system_reminder = 2;
+  RequestContext request_context = 3;
 }
 
 // Copied from: local:agent.v1.BackgroundTaskCompletionReason (var: lfn)
@@ -7389,6 +7392,7 @@ message SubagentArgs {
   optional bool direct_meta_parent_child_subagent = 18;
   SubagentExecutionEnvironment environment = 19;
   optional string cloud_base_branch = 20;
+  repeated RequestedModel.ModelParameterValue model_parameters = 21;
   oneof credentials {
     ApiKeyCredentials api_key_credentials = 10;
     AzureCredentials azure_credentials = 11;
@@ -7452,6 +7456,23 @@ message SubagentCredentials {
     AzureCredentials azure_credentials = 2;
     BedrockCredentials bedrock_credentials = 3;
   }
+}
+
+// Copied from: local:agent.v1.SubagentDispatchStep (var: upl)
+message SubagentDispatchStep {
+  uint32 step_index = 1;
+  string tool_call_id = 2;
+  SubagentDispatchTool tool = 3;
+  bool backgrounded = 4;
+}
+
+// Copied from: local:agent.v1.SubagentDispatchTool (var: gIt)
+enum SubagentDispatchTool {
+  SUBAGENT_DISPATCH_TOOL_UNSPECIFIED = 0;
+  SUBAGENT_DISPATCH_TOOL_TASK = 1;
+  SUBAGENT_DISPATCH_TOOL_CREATE_AGENT = 2;
+  SUBAGENT_DISPATCH_TOOL_SEND_TO_AGENT = 3;
+  SUBAGENT_DISPATCH_TOOL_CREATE_PROJECT = 4;
 }
 
 // Copied from: local:agent.v1.SubagentError (var: WLt)
@@ -8343,6 +8364,7 @@ message UserMessage {
     optional string url = 4;
     optional SubscriptionSource subscription_source = 5;
     optional SubscriptionEventDisplay subscription_event_display = 6;
+    optional string tool_call_id = 8;
   }
 
   string text = 1;
@@ -8366,6 +8388,7 @@ message UserMessage {
   repeated HookAdditionalContext hook_additional_contexts = 21;
   optional CustomModeIntent custom_mode_intent = 22;
   optional ProjectDetails project_details = 23;
+  optional bool turn_steer = 24;
 }
 
 // Copied from: local:agent.v1.UserMessageAction (var: ohe)
@@ -8605,6 +8628,7 @@ message WriteArgs {
   bytes file_bytes = 5;
   optional string encoding_hint = 6;
   bool plan_mode = 7;
+  bool confine_to_workspace = 8;
 }
 
 // Copied from: local:agent.v1.WriteBinaryFileRequest (var: sCf)

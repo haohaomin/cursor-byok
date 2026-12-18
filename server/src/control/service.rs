@@ -3,6 +3,7 @@ mod aliases;
 mod channels;
 pub use channels::ChannelDiscovery;
 mod discovery;
+pub(super) mod gallery;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -922,6 +923,14 @@ impl ControlService {
         self.store.set_commit_settings(settings).await
     }
 
+    pub(super) async fn cheaper_explore(&self) -> Result<bool> {
+        self.store.cheaper_explore().await
+    }
+
+    pub(super) async fn set_cheaper_explore(&self, enabled: bool) -> Result<()> {
+        self.store.set_cheaper_explore(enabled).await
+    }
+
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {
         self.store.pricing_settings().await
     }
@@ -979,8 +988,8 @@ fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
             request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE".into(),
             model_id: model_id.clone(),
             display_name: model_id,
-            reasoning_effort: None,
-            fast: None,
+            reasoning_effort: trace.reasoning_effort.clone(),
+            fast: trace.fast,
             status: trace.status.clone(),
             finish_reason: None,
             created_at_ms: trace.received_at_ms,

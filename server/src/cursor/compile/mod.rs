@@ -5,6 +5,8 @@ mod agent_stores;
 mod break_messages;
 mod context;
 mod context_projection;
+mod explore;
+mod fork;
 mod hooks;
 mod images;
 mod insert_messages;
@@ -18,7 +20,7 @@ pub(crate) use context::hydrate_runtime;
 pub(crate) use context_projection::ContextProjection;
 pub use run::*;
 
-pub(crate) use insert_messages::task_completion;
+pub(crate) use insert_messages::{background_task_id, task_completion};
 
 #[cfg(test)]
 mod subagent_models_tests;

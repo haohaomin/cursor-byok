@@ -9,6 +9,7 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
             auto_compaction_reserve_tokens: Some(Some(150_000)),
+            auto_compaction_prompt_file: Some("compaction.md".into()),
             ..Default::default()
         })
         .await
@@ -25,9 +26,9 @@ async fn unreadable_runtime_prompt_preserves_history_and_recovers_after_correcti
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
-        PromptCompiler::with_compaction_prompt_path(
+        PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
+            directory.path().to_owned(),
         ),
     );
     let first = run(
@@ -108,6 +109,7 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
             auto_compaction_reserve_tokens: Some(Some(150_000)),
+            auto_compaction_prompt_file: Some("compaction.md".into()),
             ..Default::default()
         })
         .await
@@ -129,9 +131,9 @@ async fn manual_and_automatic_compaction_reload_the_same_prompt_source() {
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(provider.clone()),
-        PromptCompiler::with_compaction_prompt_path(
+        PromptCompiler::with_compaction_prompts_dir(
             PromptAssets::embedded().unwrap(),
-            path.clone(),
+            directory.path().to_owned(),
         ),
     );
     let first = run(
@@ -267,6 +269,13 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
     )
     .await;
     let conversation_id = ConversationId::new("queued-prompt-error");
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some("compaction.md".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     let mut spec = ModelSpec::new(&model.model_hash);
     spec.context_window_tokens = Some(100_000);
     let prepared = PreparedRun {
@@ -298,9 +307,13 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         let store = store.clone();
         let provider = provider.clone();
         async move {
-            RunEngine::new(store, Arc::new(provider), Some(path))
-                .run(prepared, port, cancellation)
-                .await
+            RunEngine::new(
+                store,
+                Arc::new(provider),
+                Some(path.parent().unwrap().to_owned()),
+            )
+            .run(prepared, port, cancellation)
+            .await
         }
     });
     let late_handle = handle.clone();
@@ -345,4 +358,132 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         1
     );
     assert!(!retained.contains("<conversation_summary>"));
+}
+
+#[tokio::test]
+async fn switching_prompt_files_keeps_inflight_settings_and_resets_to_builtin() {
+    switch_prompt_file(true).await;
+}
+
+#[tokio::test]
+async fn switching_prompt_before_automatic_compaction_affects_that_summary() {
+    switch_prompt_file(false).await;
+}
+
+async fn switch_prompt_file(during_summary: bool) {
+    let (directory, store) = fixtures::temp_store().await;
+    for (file, text) in [
+        ("compaction.md", "UNSELECTED"),
+        ("one.md", "FIRST_FILE"),
+        ("two.md", "SECOND_FILE"),
+    ] {
+        std::fs::write(directory.path().join(file), text).unwrap();
+    }
+    let select = |file: &str| {
+        store.set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_prompt_file: Some(file.into()),
+            ..Default::default()
+        })
+    };
+    select("one.md").await.unwrap();
+    let model = store
+        .create_model(&windowed_model("prompt-files", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("answer", 100, 10));
+    let overflow = cursor_server::Error::Provider("context_length_exceeded".into());
+    let summary = text_response("automatic summary", 100, 10);
+    let (ready, at_request) = if during_summary {
+        provider.push_error(overflow);
+        (provider.push_gated(summary), 3)
+    } else {
+        let ready = provider.push_gated_results(vec![Err(overflow)]);
+        provider.push(summary);
+        (ready, 2)
+    };
+    for answer in ["continued", "manual summary", "builtin summary"] {
+        provider.push(text_response(answer, 100, 10));
+    }
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::with_compaction_prompts_dir(
+            PromptAssets::embedded().unwrap(),
+            directory.path().to_owned(),
+        ),
+    );
+    let seed = run(
+        &registry,
+        "files-1",
+        user_request("files", "u1", "seed", &model.model_hash, None),
+    )
+    .await;
+    let request = user_request(
+        "files",
+        "u2",
+        "continue",
+        &model.model_hash,
+        seed.checkpoints.last().cloned(),
+    );
+    let switch = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while provider.requests().len() < at_request {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        select("two.md").await.unwrap();
+        ready.notify_one();
+    };
+    let (automatic, ()) = tokio::join!(run(&registry, "files-2", request), switch);
+    assert_eq!(automatic.summary_completed, 1);
+    let manual = run(
+        &registry,
+        "files-3",
+        summary_request(
+            "files",
+            &model.model_hash,
+            automatic.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert_eq!(manual.summary_completed, 1);
+    select("").await.unwrap();
+    let reset = run(
+        &registry,
+        "files-4",
+        summary_request(
+            "files",
+            &model.model_hash,
+            manual.checkpoints.last().unwrap().clone(),
+        ),
+    )
+    .await;
+    assert_eq!(reset.summary_completed, 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 6);
+    let expected_file = if during_summary {
+        "FIRST_FILE"
+    } else {
+        "SECOND_FILE"
+    };
+    assert!(requests[2]
+        .prompt
+        .instructions
+        .starts_with(&format!("{expected_file}\n\n")));
+    assert_eq!(requests[4].prompt.instructions, "SECOND_FILE");
+    let expected = PromptCompiler::new(PromptAssets::embedded().unwrap())
+        .prompt_spec(
+            cursor_server::cursor::prompting::Mode::Compaction,
+            &requests[5].model,
+            &[],
+            false,
+        )
+        .unwrap();
+    assert_eq!(requests[5].prompt.instructions, expected.instructions);
+    assert!(requests
+        .iter()
+        .all(|r| !r.prompt.instructions.contains("UNSELECTED")));
 }

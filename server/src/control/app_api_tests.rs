@@ -25,6 +25,131 @@ impl Provider for NoProvider {
 }
 
 #[tokio::test]
+async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() {
+    use crate::api::cursor::{proxy::CursorProxy, router_with_proxy};
+    use crate::cursor::{
+        prompting::{PromptAssets, PromptCompiler},
+        protocol::proto::{agent::v1 as pb, aiserver::v1 as ai},
+        services::knowledge::KnowledgeService,
+        transport::TransportRegistry,
+    };
+    use prost::Message;
+    use std::time::Duration;
+    let fixture = fixture().await;
+    let store = &fixture.store;
+    store.set_detailed_logging(true).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = CursorProxy::test_upstream(
+        NetworkClients::new(store.clone()),
+        listener.local_addr().unwrap(),
+    );
+    let peer = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            Router::new().fallback(|body: axum::body::Bytes| async move { body }),
+        )
+        .await
+        .unwrap();
+    });
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let router = router_with_proxy(
+        registry.clone(),
+        proxy,
+        KnowledgeService::with_root(fixture._directory.path().join("rules")).unwrap(),
+    );
+    let list = "/__byok-api__/api/llm-calls";
+    for (id, parameters, effort, fast) in [
+        (
+            "explicit",
+            vec![("effort", "high"), ("fast", "true")],
+            json!("high"),
+            json!(true),
+        ),
+        (
+            "off",
+            vec![("reasoning", "none"), ("fast", "false")],
+            json!("none"),
+            json!(false),
+        ),
+        ("absent", vec![], Value::Null, Value::Null),
+        (
+            "unknown",
+            vec![("fast", "auto"), ("effort", "  ")],
+            Value::Null,
+            Value::Null,
+        ),
+    ] {
+        let run = pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::RunRequest(
+                pb::AgentRunRequest {
+                    requested_model: Some(pb::RequestedModel {
+                        model_id: "grok-4.6".into(),
+                        parameters: parameters
+                            .into_iter()
+                            .map(|(id, value)| pb::requested_model::ModelParameterValue {
+                                id: id.into(),
+                                value: value.into(),
+                            })
+                            .collect(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+        };
+        let body = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: id.into(),
+            }),
+            data_binary: run.encode_to_vec(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let response = router
+            .clone()
+            .oneshot(
+                Request::post("/aiserver.v1.BidiService/BidiAppend")
+                    .header(header::CONTENT_TYPE, "application/proto")
+                    .body(Body::from(body.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(to_bytes(response.into_body(), 65536).await.unwrap(), body);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while store.cursor_trace_artifacts(id).await.unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let call_id = format!("cursor:{id}");
+        let (status, calls) = fixture.get(list, HeaderMap::new()).await;
+        assert_eq!(status, StatusCode::OK);
+        let row = calls
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["call_id"] == call_id)
+            .unwrap();
+        let (status, detail) = fixture
+            .get(&format!("{list}/{call_id}"), HeaderMap::new())
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(row, &detail["call"]);
+        assert_eq!(row["reasoning_effort"], effort);
+        assert_eq!(row["fast"], fast);
+    }
+    peer.abort();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn model_groups_round_trip_through_management_routes_and_keep_api_authorization() {
     let fixture = fixture().await;
     let prefix = "/__byok-api__/api/aliases";
@@ -627,4 +752,161 @@ async fn cursor_prompt_editor_validates_documents_and_persists_exact_bytes() {
         .await
         .is_err());
     assert_eq!(reopened.cursor_prompt_settings().await.unwrap(), disabled);
+}
+
+#[tokio::test]
+async fn generated_images_are_scoped_to_one_conversation_and_cleared_with_details() {
+    use crate::model::{NewLlmCall, ProviderType};
+    use std::io::Read;
+    let f = fixture().await;
+    let store = &f.store;
+    for id in ["first", "other"] {
+        sqlx::query("INSERT INTO conversations(conversation_id, updated_at_ms) VALUES (?, 1)")
+            .bind(id)
+            .execute(store.pool())
+            .await
+            .unwrap();
+    }
+    for (call, conversation) in [("a", "first"), ("b", "other"), ("c", "first")] {
+        store
+            .start_llm_call(&NewLlmCall {
+                alias: None,
+                call_id: call.into(),
+                run_id: call.into(),
+                conversation_id: conversation.into(),
+                provider_call_index: 0,
+                model_hash: "fixture".into(),
+                provider_type: ProviderType::OpenAiChat,
+                provider_url: "https://example.invalid".into(),
+                request_type: ProviderType::OpenAiChat,
+                request_url: "https://example.invalid".into(),
+                model_id: "fixture".into(),
+                display_name: "Fixture".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 1,
+                tool_count: 1,
+                detailed: false,
+            })
+            .await
+            .unwrap();
+    }
+    assert!(store
+        .save_generated_image("missing", "image/png", b"1")
+        .await
+        .is_err());
+    assert!(store
+        .save_generated_image("first", "text/html", b"1")
+        .await
+        .is_err());
+    assert!(store
+        .save_generated_image("first", "image/png", b"")
+        .await
+        .is_err());
+    store
+        .save_generated_image("first", "image/png", b"one")
+        .await
+        .unwrap();
+    store
+        .save_generated_image("other", "image/gif", b"other")
+        .await
+        .unwrap();
+    store
+        .save_generated_image("first", "image/jpeg", b"two")
+        .await
+        .unwrap();
+    let root = "/__byok-api__/api/llm-calls";
+    for (call, expected) in [
+        ("a", json!([1, 3])),
+        ("b", json!([2])),
+        ("c", json!([1, 3])),
+    ] {
+        assert_eq!(
+            f.get(&format!("{root}/{call}/images"), HeaderMap::new())
+                .await,
+            (StatusCode::OK, expected)
+        );
+    }
+    f.configure(json!({"enabled": true, "auth_required": false, "auth_method": "bearer"}))
+        .await;
+    for path in [
+        format!("{root}/a/images/2"),
+        format!("{root}/missing/images.zip"),
+        format!("{APP}/llm-calls/a/images"),
+    ] {
+        assert_eq!(
+            f.get(&path, HeaderMap::new()).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    let download = |suffix: &str| {
+        f.router.clone().oneshot(
+            Request::get(format!("{root}/a/images{suffix}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let photo = download("/3").await.unwrap();
+    assert_eq!(photo.headers()[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(photo.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        &to_bytes(photo.into_body(), 1024).await.unwrap()[..],
+        b"two"
+    );
+    let archive = download(".zip").await.unwrap();
+    assert_eq!(archive.headers()[header::CONTENT_TYPE], "application/zip");
+    let bytes = to_bytes(archive.into_body(), 4096).await.unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(zip.len(), 2);
+    for (name, contents) in [("image-0001.png", "one"), ("image-0002.jpg", "two")] {
+        let mut actual = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut actual)
+            .unwrap();
+        assert_eq!(actual, contents);
+    }
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(
+        download(".zip").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        download("/1").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    store
+        .save_generated_image("first", "image/png", b"fresh")
+        .await
+        .unwrap();
+    assert_eq!(
+        download("/1").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    store.clear_all_statistics_storage().await.unwrap();
+    assert!(store.generated_image_ids("first").await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn cheaper_explore_defaults_off_and_changes_only_on_valid_updates() {
+    let f = fixture().await;
+    let path = "/__byok-api__/api/settings/cheaper-explore";
+    assert_eq!(
+        f.get(path, HeaderMap::new()).await,
+        (StatusCode::OK, json!(false))
+    );
+    assert_eq!(
+        send(&f.router, "PUT", path, HeaderMap::new(), json!(true)).await,
+        (StatusCode::OK, json!(true))
+    );
+    assert!(
+        !send(&f.router, "PUT", path, HeaderMap::new(), json!("false"))
+            .await
+            .0
+            .is_success()
+    );
+    assert_eq!(
+        f.get(path, HeaderMap::new()).await,
+        (StatusCode::OK, json!(true))
+    );
 }

@@ -251,6 +251,18 @@ async fn check_post_compaction_failure(partial_progress: bool) {
     );
     let state = failed.checkpoints.last().unwrap().clone();
     assert_eq!(state.self_summary_count, 1);
+    let archive_id = state.summary_archive.as_ref().unwrap();
+    let archive =
+        pb::ConversationSummaryArchive::decode(failed.blobs[archive_id].as_slice()).unwrap();
+    let summary_root: serde_json::Value =
+        serde_json::from_slice(&failed.blobs[&archive.summary_message]).unwrap();
+    assert!(summary_root["id"]
+        .as_str()
+        .unwrap()
+        .starts_with("runtime:summary:auto:"));
+    assert!(summary_root["content"]
+        .to_string()
+        .contains("durable automatic summary"));
     assert!(
         failed.compacted_before_summary_completed,
         "automatic compaction must publish its checkpoint before reporting completion"
@@ -313,4 +325,332 @@ async fn check_post_compaction_failure(partial_progress: bool) {
     );
     assert!(recovered.contains("durable automatic summary"));
     assert!(!recovered.contains(&"h".repeat(2_000)));
+}
+
+#[tokio::test]
+async fn compaction_shares_retries_across_batches_and_resets_on_resume() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("mixed-retries", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    let original = "ORIGINAL_ANSWER".repeat(28_000);
+    provider.push(text_response(&original, 150_000, 100_000));
+    let mut truncated = text_response("PARTIAL_SUMMARY", 100, 16_384);
+    *truncated.last_mut().unwrap() = ModelEvent::Done(FinishReason::Length);
+    // No batch reaches three retries. Only the cumulative budget can stop
+    // the seventh rejection before consuming the response queued for resume.
+    for _ in 0..3 {
+        provider.push_error(cursor_server::Error::Provider(
+            "context_length_exceeded".into(),
+        ));
+        provider.push(truncated.clone());
+        provider.push(text_response("INTERMEDIATE_SUMMARY", 100, 20));
+    }
+    provider.push(truncated.clone());
+    provider.push(truncated);
+    for _ in 0..16 {
+        provider.push(text_response("DURABLE_SUMMARY", 100, 20));
+    }
+    let registry = new_registry(store.clone(), &provider);
+    let first = run(
+        &registry,
+        "mixed-first",
+        user_request("mixed", "u1", "ORIGINAL_GOAL", &model.model_hash, None),
+    )
+    .await;
+    let failed = run(
+        &registry,
+        "mixed-second",
+        user_request(
+            "mixed",
+            "u2",
+            "CURRENT_REQUEST",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert!(matches!(failed.end_stream, EndStream::Failure { .. }));
+    assert_eq!((failed.summary_started, failed.summary_completed), (1, 0));
+    assert_eq!(provider.requests().len(), 1 + 10);
+    let retained = serde_json::to_string(
+        &store
+            .load_current_messages(&ConversationId::new("mixed"))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    for expected in ["ORIGINAL_GOAL", &original, "CURRENT_REQUEST"] {
+        assert_eq!(retained.matches(expected).count(), 1);
+    }
+    assert!(!retained.contains("PARTIAL_SUMMARY") && !retained.contains("INTERMEDIATE_SUMMARY"));
+
+    let resumed = run(
+        &registry,
+        "mixed-resume",
+        request(
+            "mixed",
+            &model.model_hash,
+            failed.checkpoints.last().cloned(),
+            pb::conversation_action::Action::ResumeAction(pb::ResumeAction::default()),
+        ),
+    )
+    .await;
+    assert!(
+        matches!(resumed.end_stream, EndStream::Success {}),
+        "{:?}",
+        resumed.end_stream
+    );
+    assert_eq!(resumed.summary_completed, 1);
+    let calls = provider.requests();
+    assert!(calls[11].prompt.tools.is_empty() && calls[12].prompt.tools.is_empty());
+    assert!(!calls.last().unwrap().prompt.tools.is_empty());
+}
+
+#[tokio::test]
+async fn overflow_uses_the_claimed_output_cap_until_the_next_run() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("cap-snapshot", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    let registry = new_registry(store.clone(), &provider);
+    let set_cap = |cap| {
+        store.set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_output_tokens: Some(cap),
+            ..Default::default()
+        })
+    };
+    set_cap(4096).await.unwrap();
+    provider.push(text_response("first response", 500, 10));
+    let first = run(
+        &registry,
+        "caps-1",
+        user_request("caps", "u1", "start", &model.model_hash, None),
+    )
+    .await;
+    let overflow = || cursor_server::Error::Provider("context_length_exceeded".into());
+    let release = provider.push_gated_results(vec![Err(overflow())]);
+    provider.push(text_response("first summary", 200, 20));
+    provider.push(text_response("first continuation", 500, 10));
+    let change = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while provider.requests().len() < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        set_cap(2048).await.unwrap();
+        release.notify_one();
+    };
+    let request = user_request(
+        "caps",
+        "u2",
+        "continue",
+        &model.model_hash,
+        first.checkpoints.last().cloned(),
+    );
+    let (second, ()) = tokio::join!(run(&registry, "caps-2", request), change);
+    assert_eq!(second.summary_completed, 1);
+    provider.push_error(overflow());
+    provider.push(text_response("second summary", 200, 20));
+    provider.push(text_response("second continuation", 500, 10));
+    let third = run(
+        &registry,
+        "caps-3",
+        user_request(
+            "caps",
+            "u3",
+            "again",
+            &model.model_hash,
+            second.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert_eq!(third.summary_completed, 1);
+    let caps = provider
+        .requests()
+        .iter()
+        .filter(|request| request.prompt.tools.is_empty())
+        .map(|request| request.model.max_output_tokens)
+        .collect::<Vec<_>>();
+    assert_eq!(caps, [Some(4096), Some(2048)]);
+}
+
+#[tokio::test]
+async fn missing_cursor_summary_after_commit_recovers_the_archive_and_prior_turns() {
+    check_unpublished_summary(false).await;
+}
+
+#[tokio::test]
+async fn worker_notification_cannot_replace_an_unpublished_summary_with_a_card_only() {
+    check_unpublished_summary(true).await;
+}
+
+async fn check_unpublished_summary(notify: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("commit-gap", Some(100_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("before the commit", 100, 20));
+    provider.push(text_response("saved digest", 100, 20));
+    provider.push(text_response("after restart", 100, 20));
+    let registry = new_registry(store.clone(), &provider);
+    let initial = run(
+        &registry,
+        "before",
+        user_request("gap", "initial", "inspect this", &model.model_hash, None),
+    )
+    .await;
+    let source = initial.checkpoints.last().unwrap();
+    // Fail only the native projection, after the model's replacement is durable.
+    sqlx::query(
+        "CREATE TRIGGER fail_projection BEFORE INSERT ON cursor_checkpoints
+         WHEN (SELECT compacted_from_checkpoint_id FROM conversation_checkpoints
+               WHERE checkpoint_id = NEW.checkpoint_id) IS NOT NULL
+         BEGIN SELECT RAISE(ABORT, 'projection interrupted'); END",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let failed = run(
+        &registry,
+        "summarize",
+        summary_request("gap", &model.model_hash, source.clone()),
+    )
+    .await;
+    assert!(matches!(failed.end_stream, EndStream::Failure { .. }));
+    registry.shutdown().await;
+    sqlx::query("DROP TRIGGER fail_projection")
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let restarted = new_registry(store, &provider);
+    if notify {
+        let notice = request(
+            "gap",
+            &model.model_hash,
+            None,
+            pb::conversation_action::Action::BackgroundTaskCompletionAction(
+                pb::BackgroundTaskCompletionAction {
+                    completions: vec![pb::BackgroundTaskCompletion {
+                        task_id: "child".into(),
+                        tool_call_id: Some("task".into()),
+                        kind: pb::BackgroundTaskKind::Subagent as i32,
+                        status: pb::BackgroundTaskStatus::Success as i32,
+                        reason: pb::BackgroundTaskCompletionReason::TaskFinished as i32,
+                        record_only: true,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ),
+        );
+        let idle = run(&restarted, "worker", notice).await;
+        let snapshot = idle.checkpoints.last().unwrap();
+        assert_eq!(
+            snapshot.subagent_runs_by_parent_tool_call_id["task"].status(),
+            pb::SubagentRunStatus::Success
+        );
+        assert_eq!(snapshot.self_summary_count, 1);
+        assert!(snapshot.turns.starts_with(&source.turns));
+        assert_eq!(provider.requests().len(), 2);
+    }
+    let after = run(
+        &restarted,
+        "after",
+        user_request("gap", "later", "continue", &model.model_hash, None),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let history = serde_json::to_string(&requests[2].history).unwrap();
+    assert!(history.contains("saved digest") && !history.contains("before the commit"));
+    let state = after.checkpoints.last().unwrap();
+    assert!(state.turns.starts_with(&source.turns));
+    assert_eq!(state.self_summary_count, 1);
+    assert_eq!(state.summary_archives.len(), 1);
+    let archive =
+        pb::ConversationSummaryArchive::decode(after.blobs[&state.summary_archives[0]].as_slice())
+            .unwrap();
+    assert_eq!(archive.summary, "saved digest");
+    assert_eq!(
+        archive.summarized_messages,
+        source.root_prompt_messages_json[1..]
+    );
+    assert!(state
+        .root_prompt_messages_json
+        .contains(&archive.summary_message));
+    assert!(archive
+        .summarized_messages
+        .iter()
+        .all(|id| after.blobs.contains_key(id)));
+    restarted.shutdown().await;
+}
+
+#[tokio::test]
+async fn compacted_plan_is_available_to_both_existing_and_fresh_clients() {
+    for supplied in [true, false] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        for text in ["first reply", "summary without the plan", "continued"] {
+            provider.push(text_response(text, 100, 10));
+        }
+        let registry = new_registry(store.clone(), &provider);
+        let start = run(
+            &registry,
+            "start",
+            user_request("plan", "start", "draft", "test-model", None),
+        )
+        .await;
+        let mut state = start.checkpoints.last().unwrap().clone();
+        let bytes = pb::ConversationPlan {
+            plan: "draft plan".into(),
+        }
+        .encode_to_vec();
+        let plan = store
+            .put_blob(&bytes, &[])
+            .await
+            .unwrap()
+            .as_bytes()
+            .to_vec();
+        state.plan = Some(plan.clone());
+        let compacted = run(
+            &registry,
+            "summary",
+            summary_request("plan", "test-model", state),
+        )
+        .await;
+        let compacted = compacted.checkpoints.last().unwrap();
+        assert!(compacted.summary.is_some());
+        assert_eq!(compacted.plan.as_ref(), Some(&plan));
+        registry.shutdown().await;
+        let reopened = new_registry(store, &provider);
+        let after = run(
+            &reopened,
+            "after",
+            user_request(
+                "plan",
+                "after",
+                "continue",
+                "test-model",
+                supplied.then(|| compacted.clone()),
+            ),
+        )
+        .await;
+        assert_eq!(
+            after.checkpoints.last().unwrap().plan.as_ref(),
+            Some(&plan),
+            "supplied={supplied}"
+        );
+        assert_eq!(after.blobs.get(&plan), (!supplied).then_some(&bytes));
+        reopened.shutdown().await;
+    }
 }

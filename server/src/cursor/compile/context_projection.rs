@@ -7,10 +7,16 @@ pub(crate) struct ContextProjection {
     pub debug_mode: bool,
     pub subagent_models: String,
     pub subagent_type: Option<String>,
+    pub(super) roles: Vec<crate::model::SubagentRole>,
     pub project_root: bool,
 }
 
 impl ContextProjection {
+    pub(crate) fn update_roles(&mut self, context: &mut pb::RequestContext) {
+        super::subagents::resolve(context, &self.roles, self.subagent_type.as_deref());
+        self.roles = super::subagents::snapshot(context);
+    }
+
     pub(super) fn additional(&self, context: &pb::RequestContext) -> String {
         [
             if self.debug_mode || context.debug_mode_config.is_some() {

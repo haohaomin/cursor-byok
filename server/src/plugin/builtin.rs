@@ -116,7 +116,7 @@ const GROK_AUTH: &[(&str, &str)] = &[
     ),
 ];
 
-const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
+pub(super) const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
     (
         "plugin.json",
         include_str!(concat!(

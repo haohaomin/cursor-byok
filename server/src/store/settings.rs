@@ -4,6 +4,7 @@ pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod compaction;
 mod cursor_prompts;
+mod explore;
 mod image_generation;
 mod mcp;
 mod theme;

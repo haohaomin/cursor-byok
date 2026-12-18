@@ -9,8 +9,17 @@ use crate::{
 use prost::Message;
 
 impl CheckpointBuilder {
+    pub(crate) fn set_presentation_user(&mut self, user: pb::UserMessage) {
+        self.turn_users.clear();
+        self.turn_users.push(user);
+    }
+
+    pub(crate) fn has_presentation_turn(&self) -> bool {
+        !self.turn_users.is_empty() || !self.base.turns.is_empty()
+    }
+
     pub(crate) async fn presentation_user(&self, mode: i32) -> Result<pb::UserMessage> {
-        if let Some(mut user) = self.turn_user.clone() {
+        if let Some(mut user) = self.turn_users.last().cloned() {
             user.mode = mode;
             return Ok(user);
         }
@@ -18,7 +27,7 @@ impl CheckpointBuilder {
             .base
             .turns
             .last()
-            .ok_or_else(|| Error::Protocol("edit completion has no current turn".into()))?;
+            .ok_or_else(|| Error::Protocol("tool completion has no current turn".into()))?;
         let data = self
             .sync
             .get(&BlobId::from_bytes(raw)?)
@@ -27,7 +36,7 @@ impl CheckpointBuilder {
         let wrapper = pb::ConversationTurnStructure::decode(data.as_slice())?;
         let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = wrapper.turn
         else {
-            return Err(Error::Protocol("edit completion has no agent turn".into()));
+            return Err(Error::Protocol("tool completion has no agent turn".into()));
         };
         let data = self
             .sync
@@ -37,12 +46,14 @@ impl CheckpointBuilder {
         Ok(pb::UserMessage::decode(data.as_slice())?)
     }
 
-    pub(super) async fn restore_completed_edits(&mut self, checkpoint: CheckpointId) -> Result<()> {
-        let completions = self.store.cursor_edit_completions(checkpoint).await?;
+    pub(super) async fn restore_completed_tools(&mut self, checkpoint: CheckpointId) -> Result<()> {
+        let completions = self.store.cursor_tool_completions(checkpoint).await?;
         if completions.is_empty() {
             return Ok(());
         }
-        self.restore_unknown_file_baselines().await?;
+        if completions.iter().any(|c| c.file_change.is_some()) {
+            self.restore_unknown_file_baselines().await?;
+        }
         let mut turns = Vec::new();
         let mut users = Vec::new();
         for raw in &self.base.turns {
@@ -99,6 +110,20 @@ impl CheckpointBuilder {
             else {
                 return Err(Error::Store("completed tool has no agent turn".into()));
             };
+            let step = pb::ConversationStep {
+                message: Some(pb::conversation_step::Message::ToolCall(tool.clone())),
+            };
+            let encoded = step.encode_to_vec();
+            let step_id = BlobId::digest(&encoded);
+            if turn
+                .steps
+                .iter()
+                .any(|id| id.as_slice() == step_id.as_bytes())
+            {
+                continue;
+            }
+            // Protobuf maps may re-encode differently. Compare decoded values
+            // only when the exact step hash isn't already in the turn.
             let mut present = false;
             for raw in &turn.steps {
                 let data = self
@@ -116,20 +141,46 @@ impl CheckpointBuilder {
             if present {
                 continue;
             }
-            let change: FileChange = serde_json::from_str(&completion.file_change)?;
-            let edges = super::files::record(
-                &self.sync,
-                &mut self.base.file_states_v2,
-                self.unknown_file_baselines
-                    .as_mut()
-                    .expect("file history restored"),
-                &change,
-            )
-            .await?;
-            let step = pb::ConversationStep {
-                message: Some(pb::conversation_step::Message::ToolCall(tool)),
+            let mut leading = completion.leading_steps.as_slice();
+            let mut steps = Vec::new();
+            while !leading.is_empty() {
+                let step = pb::ConversationStep::decode_length_delimited(&mut leading)?;
+                steps.push(step.encode_to_vec());
+            }
+            // A partially acknowledged turn may already contain this narration.
+            let ids = steps
+                .iter()
+                .map(|bytes| BlobId::digest(bytes).as_bytes().to_vec())
+                .collect::<Vec<_>>();
+            if !turn.steps.ends_with(&ids) {
+                for bytes in steps {
+                    let id = self.sync.persist(&bytes, &[]).await?;
+                    turn.steps.push(id.as_bytes().to_vec());
+                }
+            }
+            let mut edges = if let Some(change) = completion.file_change {
+                let change: FileChange = serde_json::from_str(&change)?;
+                super::files::record(
+                    &self.sync,
+                    &mut self.base.file_states_v2,
+                    self.unknown_file_baselines
+                        .as_mut()
+                        .expect("file history restored"),
+                    &change,
+                )
+                .await?
+            } else {
+                Vec::new()
             };
-            let id = self.sync.persist(&step.encode_to_vec(), &edges).await?;
+            if let Some(edge) = super::turns::read_image_edge(&tool)? {
+                // A replacement transport may not have received the original image.
+                self.sync.publish_stored(&edge.child).await?;
+                edges.push(edge);
+            }
+            super::turns::record_tool_index(turn, &tool)?;
+            super::steps::record_read_path(&mut self.base.read_paths, &tool);
+            self.record_background_subagent(&tool);
+            let id = self.sync.persist(&encoded, &edges).await?;
             turn.steps.push(id.as_bytes().to_vec());
             changed.insert(index);
         }

@@ -9,7 +9,22 @@ use cursor_server::{
 async fn automatic_compaction_retains_only_the_latest_live_context() {
     let (_directory, store) = fixtures::temp_store().await;
     let conversation_id = ConversationId::new("live-compaction-context");
-    let base_checkpoint_id = store.ensure_conversation(&conversation_id).await.unwrap();
+    // A completed turn is compactable even when every subsequent input is still unanswered.
+    let base_checkpoint_id = store
+        .import_checkpoint(
+            &conversation_id,
+            &[
+                fixtures::user("previous", "EARLIER_GOAL"),
+                CanonicalMessage::text(
+                    "previous-reply",
+                    Role::Assistant,
+                    Origin::Assistant,
+                    "EARLIER_REPLY",
+                ),
+            ],
+        )
+        .await
+        .unwrap();
     let context = |id: &str, text: &str| {
         CanonicalMessage::text(
             format!("request-context:{id}"),
@@ -102,7 +117,13 @@ async fn automatic_compaction_retains_only_the_latest_live_context() {
     events.await.unwrap();
     let requests = provider.requests();
     assert_eq!(requests.len(), 4);
+    let summary = serde_json::to_string(&requests[2].history).unwrap();
+    assert!(summary.contains("EARLIER_GOAL"));
+    assert!(!summary.contains("NEW_REQUEST"));
     let continued = &requests[3].history;
+    let text = serde_json::to_string(continued).unwrap();
+    assert_eq!(text.matches("NEW_REQUEST").count(), 1);
+    assert!(text.find("ORIGINAL_GOAL").unwrap() < text.find("NEW_REQUEST").unwrap());
     let contexts = continued
         .iter()
         .filter(|m| m.message_id.starts_with("request-context:"))

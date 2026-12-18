@@ -291,7 +291,12 @@ mod tests {
         );
         assert!(
             crate::cursor::services::image_generation::OfficialImages::from_request(
-                proxy, &headers, true
+                proxy,
+                &headers,
+                crate::store::ImageGenerationSettings {
+                    enabled: true,
+                    ..Default::default()
+                }
             )
             .is_none()
         );

@@ -1,4 +1,6 @@
 //! Keep later appends attached to the route selected by the initial upload.
+#[path = "bidi_startup/agent_run.rs"]
+mod agent_run;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]
@@ -32,15 +34,35 @@ use tower::ServiceExt;
 const BIDI: &str = "/aiserver.v1.BidiService/BidiAppend";
 
 fn append(message: pb::AgentClientMessage, seqno: i64) -> Vec<u8> {
+    append_payload(message.encode_to_vec(), seqno, "overtaken-upload")
+}
+
+fn append_payload(data_binary: Vec<u8>, seqno: i64, request_id: &str) -> Vec<u8> {
     ai::BidiAppendRequest {
         request_id: Some(ai::BidiRequestId {
-            request_id: "overtaken-upload".into(),
+            request_id: request_id.into(),
         }),
         append_seqno: seqno,
-        data_binary: message.encode_to_vec(),
+        data_binary,
         ..Default::default()
     }
     .encode_to_vec()
+}
+
+fn wire_field(number: u32, value: &[u8]) -> Vec<u8> {
+    let mut field = Vec::new();
+    write_varint(((number as u64) << 3) | 2, &mut field);
+    write_varint(value.len() as u64, &mut field);
+    field.extend_from_slice(value);
+    field
+}
+
+fn write_varint(mut value: u64, output: &mut Vec<u8>) {
+    while value >= 0x80 {
+        output.push((value as u8) | 0x80);
+        value >>= 7;
+    }
+    output.push(value as u8);
 }
 
 async fn setup() -> (
@@ -72,6 +94,32 @@ fn heartbeat(seqno: i64) -> Request<Body> {
             seqno,
         )))
         .unwrap()
+}
+
+#[tokio::test]
+async fn negative_local_sequence_cannot_publish_an_unusable_route() {
+    let (_directory, registry, provider, router) = setup().await;
+    let run = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                conversation_id: Some("never-runs".into()),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "plugin:test/provider/model".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    let request = Request::post(BIDI)
+        .header(header::CONTENT_TYPE, "application/proto")
+        .body(Body::from(append(run, -1)))
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(registry.local("overtaken-upload").await.is_none());
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
 }
 
 #[tokio::test]
@@ -280,6 +328,74 @@ async fn initial_append_without_model_is_rejected_immediately() {
 }
 
 #[tokio::test]
+async fn bidi_http_accepts_shell_output_with_invalid_utf8() {
+    let (_directory, registry, provider, router) = setup().await;
+    provider.push_pending();
+    let run = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                conversation_id: Some("invalid-shell-utf8-http".into()),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "plugin:test/provider/model".into(),
+                    ..Default::default()
+                }),
+                action: Some(pb::ConversationAction {
+                    action: Some(pb::conversation_action::Action::UserMessageAction(
+                        pb::UserMessageAction {
+                            user_message: Some(pb::UserMessage {
+                                text: "Keep the session open for the shell stream.".into(),
+                                message_id: "initial-message".into(),
+                                mode: pb::AgentMode::Agent as i32,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        },
+                    )),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    let initial = router
+        .clone()
+        .oneshot(
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(append_payload(
+                    run.encode_to_vec(),
+                    0,
+                    "invalid-shell-utf8-http",
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(initial.status(), StatusCode::OK);
+
+    let stdout = wire_field(1, b"before-\xe4\xb8\xad-\xff-after");
+    let shell_stream = wire_field(1, &stdout);
+    let exec_message = wire_field(14, &shell_stream);
+    let payload = wire_field(2, &exec_message);
+    let response = router
+        .oneshot(
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(append_payload(
+                    payload,
+                    1,
+                    "invalid-shell-utf8-http",
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(registry.local("invalid-shell-utf8-http").await.is_some());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn later_append_waits_for_matching_upstream_route() {
     let (_directory, registry, provider, router) = setup().await;
     let mut request = heartbeat(1);
@@ -294,13 +410,13 @@ async fn later_append_waits_for_matching_upstream_route() {
             .await
             .is_err()
     );
-    registry.mark_upstream("unrelated-request").await;
+    registry.mark_upstream("unrelated-request").unwrap();
     assert!(
         tokio::time::timeout(Duration::from_millis(100), &mut response)
             .await
             .is_err()
     );
-    registry.mark_upstream("overtaken-upload").await;
+    registry.mark_upstream("overtaken-upload").unwrap();
     let response = tokio::time::timeout(Duration::from_secs(2), response)
         .await
         .unwrap()
@@ -316,16 +432,22 @@ async fn later_append_waits_for_matching_upstream_route() {
 #[tokio::test]
 async fn orphan_followup_times_out_without_creating_a_transport() {
     let (_directory, registry, provider, router) = setup().await;
-    let response = tokio::time::timeout(Duration::from_secs(35), router.oneshot(heartbeat(1)))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let body = to_bytes(response.into_body(), 4096).await.unwrap();
-    assert!(String::from_utf8_lossy(&body)
-        .contains("timed out waiting for the initial BidiAppend model selection"));
+    let (append, stream) = tokio::time::timeout(Duration::from_secs(35), async {
+        tokio::join!(
+            router.clone().oneshot(heartbeat(1)),
+            router.oneshot(run_sse("overtaken-upload"))
+        )
+    })
+    .await
+    .unwrap();
+    for response in [append.unwrap(), stream.unwrap()] {
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert!(String::from_utf8_lossy(&body)
+            .contains("timed out waiting for the initial BidiAppend model selection"));
+    }
     assert!(registry.local("overtaken-upload").await.is_none());
-    assert!(!registry.upstream("overtaken-upload").await);
+    assert!(!registry.upstream("overtaken-upload"));
     assert!(provider.requests().is_empty());
     registry.shutdown().await;
 }
@@ -340,7 +462,7 @@ async fn cancelled_wait_does_not_create_or_replay_a_transport() {
             .is_err()
     );
     drop(waiting);
-    registry.mark_upstream("overtaken-upload").await;
+    registry.mark_upstream("overtaken-upload").unwrap();
     let mut next = heartbeat(1);
     next.headers_mut().insert(
         "x-server-upstream-url",
@@ -354,5 +476,126 @@ async fn cancelled_wait_does_not_create_or_replay_a_transport() {
     assert!(String::from_utf8_lossy(&body).contains("upstream URL must target a Cursor HTTPS host"));
     assert!(registry.local("overtaken-upload").await.is_none());
     assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+fn run_sse(id: &str) -> Request<Body> {
+    Request::post("/agent.v1.AgentService/RunSSE")
+        .header(header::CONTENT_TYPE, "application/proto")
+        .header("x-server-upstream-url", "http://invalid.example")
+        .body(Body::from(
+            pb::BidiRequestId {
+                request_id: id.into(),
+            }
+            .encode_to_vec(),
+        ))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn run_sse_rejects_empty_id_without_waiting_for_an_append() {
+    let (_dir, registry, _, app) = setup().await;
+    let response = tokio::time::timeout(Duration::from_secs(1), app.oneshot(run_sse("")))
+        .await
+        .expect("empty ID waited indefinitely")
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn orphan_run_sse_stops_waiting_at_shutdown() {
+    let (_dir, registry, _, app) = setup().await;
+    let mut pending = Box::pin(app.oneshot(run_sse("no-append")));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), &mut pending)
+            .await
+            .is_err()
+    );
+    registry.shutdown().await;
+    let response = tokio::time::timeout(Duration::from_secs(1), pending)
+        .await
+        .expect("shutdown left an orphan stream waiting")
+        .unwrap();
+    assert!(!response.status().is_success());
+    assert!(registry.local("no-append").await.is_none());
+}
+
+#[tokio::test]
+async fn failed_run_sse_dispatch_releases_the_official_route() {
+    let (_dir, registry, _, app) = setup().await;
+    registry.mark_upstream("dispatch-error").unwrap();
+    let response = app.oneshot(run_sse("dispatch-error")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(!registry.upstream("dispatch-error"));
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn dropped_unpolled_run_sse_body_disconnects_the_local_transport() {
+    let (_dir, registry, _, app) = setup().await;
+    let _handle = registry.get_or_create("dropped").await.unwrap();
+    let response = app.oneshot(run_sse("dropped")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    drop(response);
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while registry.local("dropped").await.is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("dropped response retained its transport");
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn replacing_an_http_stream_does_not_disconnect_its_live_replacement() {
+    let (_dir, registry, _, app) = setup().await;
+    let handle = registry.get_or_create("shared").await.unwrap();
+    let first = app.clone().oneshot(run_sse("shared")).await.unwrap();
+    let second = app.oneshot(run_sse("shared")).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(second.status(), StatusCode::OK);
+    let mut observer = handle.subscribe();
+    drop(first);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), observer.recv())
+            .await
+            .is_err(),
+        "the first stream disconnected the shared transport"
+    );
+    let frame = connect::encode_message(&pb::AgentServerMessage::default()).unwrap();
+    assert!(handle.emit_frame(frame.clone()));
+    let mut remaining = second.into_body().into_data_stream();
+    assert_eq!(remaining.next().await.unwrap().unwrap(), frame);
+    drop(remaining);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while registry.local("shared").await.is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("last HTTP stream should release the connection");
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn dropping_after_the_terminal_frame_does_not_issue_a_disconnect() {
+    let (_dir, registry, _, app) = setup().await;
+    let handle = registry.get_or_create("terminal").await.unwrap();
+    let response = app.oneshot(run_sse("terminal")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body().into_data_stream();
+    let end = connect::encode_end_stream();
+    assert!(handle.emit_frame(end.clone()));
+    assert_eq!(body.next().await.unwrap().unwrap(), end);
+    drop(body);
+    let mut observer = handle.subscribe();
+    assert_eq!(observer.recv().await.unwrap(), end);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(150), observer.recv())
+            .await
+            .is_err()
+    );
     registry.shutdown().await;
 }

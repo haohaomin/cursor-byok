@@ -125,3 +125,185 @@ async fn reset_does_not_wait_for_a_paused_model_stream() {
     assert!(matches!(stream.next().await, Some(Err(Error::Cancelled))));
     drop(stream);
 }
+
+async fn chat_tool_cycle(
+    reason: &str,
+    name: &str,
+) -> Result<crate::run::ModelCycleResult, Box<crate::run::ModelCycleFailure>> {
+    let (_root, registry, source) = fixture().await;
+    std::fs::write(
+        source.join("main.ts"),
+        r#"import { defineProviderPlugin } from "cursor-byok:plugin";
+import { requestError } from "cursor-byok:provider";
+import { streamOpenAiChat } from "cursor-byok:protocol/openai-chat";
+
+export default defineProviderPlugin({ providers: [{
+  id: "test", displayName: "Chat", providerType: "openai",
+  async invoke(input, output, context) {
+    async function* lines() {
+      const tool = { index: 0, id: "call_bg", function: { name: "TOOL_NAME", arguments: "{}" } };
+      yield "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] });
+      const finish_reason = "FINISH";
+      yield "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason }] });
+      if (finish_reason !== "stop") yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+      yield 'data: {"choices":[],"usage":{"total_tokens":9}}';
+      yield "data: [DONE]";
+    }
+    const network = { stream: async () => ({ status: 200, headers: {}, lines: lines() }) };
+    try {
+      await streamOpenAiChat({ url: "https://example.invalid", model: input.model.id,
+        request: input.request }, output, { ...context, network });
+      return { status: "completed" };
+    } catch (error) {
+      return requestError(error);
+    }
+  },
+}] });
+"#
+        .replace("FINISH", reason)
+        .replace("TOOL_NAME", name),
+    )
+    .unwrap();
+    install(&registry, &source, false).await;
+    let (stream, cancellation) = held_model_stream(&registry).await;
+    let (sender, _receiver) = tokio::sync::mpsc::channel(16);
+    let cycle =
+        crate::run::consume_model_cycle(stream, &sender, &cancellation, &Default::default()).await;
+    registry.reset().await.unwrap();
+    cycle
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn chat_plugin_tool_errors_do_not_retry_or_revive_filtered_or_truncated_calls() {
+    for (reason, name) in [
+        ("content_filter", "Task"),
+        ("length", "Task"),
+        ("length", ""),
+    ] {
+        let failure = chat_tool_cycle(reason, name).await.unwrap_err();
+        assert!(!failure.retryable, "{reason}: {failure:?}");
+        if reason == "length" {
+            assert_eq!(
+                failure.finish_reason,
+                Some(crate::provider::FinishReason::Length)
+            );
+            assert_eq!(failure.usage.unwrap().total_tokens, Some(9));
+        } else {
+            assert!(matches!(
+                failure.failure,
+                crate::run::RunFailure::ProviderRefusal(_)
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn chat_plugin_tool_followed_by_stop_reaches_the_host_model_cycle() {
+    let cycle = chat_tool_cycle("stop", "Task").await.unwrap();
+    assert_eq!(cycle.finish_reason, crate::provider::FinishReason::ToolUse);
+    assert_eq!(cycle.usage.unwrap().total_tokens, Some(9));
+    assert_eq!(cycle.calls.len(), 1);
+    assert_eq!(cycle.calls[0].call_id, "call_bg");
+    assert_eq!(cycle.calls[0].name, "Task");
+    assert_eq!(cycle.calls[0].arguments, json!({}));
+}
+
+async fn sdk_stream_failure(
+    protocol: &str,
+    event: serde_json::Value,
+) -> Box<crate::run::ModelCycleFailure> {
+    let (_root, registry, source) = fixture().await;
+    let function = if protocol == "chat" {
+        "streamOpenAiChat"
+    } else {
+        "streamOpenAiResponses"
+    };
+    std::fs::write(
+        source.join("main.ts"),
+        r#"import { defineProviderPlugin } from "cursor-byok:plugin";
+import { requestError } from "cursor-byok:provider";
+import { FUNCTION } from "cursor-byok:protocol/openai-PROTOCOL";
+export default defineProviderPlugin({ providers: [{
+  id: "test", displayName: "Stream", providerType: "openai",
+  async invoke(input, output, context) {
+    async function* lines() {
+      yield "data: " + JSON.stringify(EVENT);
+      yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+      yield "data: [DONE]";
+    }
+    const network = { stream: async () => ({ status: 200, headers: {}, lines: lines() }) };
+    try {
+      await FUNCTION({ url: "https://example.invalid", model: input.model.id,
+        request: input.request }, output, { ...context, network });
+      return { status: "completed" };
+    } catch (error) { return requestError(error); }
+  },
+}] });
+"#
+        .replace("FUNCTION", function)
+        .replace("PROTOCOL", protocol)
+        .replace("EVENT", &event.to_string()),
+    )
+    .unwrap();
+    install(&registry, &source, false).await;
+    let (stream, cancellation) = held_model_stream(&registry).await;
+    let (sender, _receiver) = tokio::sync::mpsc::channel(16);
+    let cycle =
+        crate::run::consume_model_cycle(stream, &sender, &cancellation, &Default::default()).await;
+    registry.reset().await.unwrap();
+    cycle.unwrap_err()
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn structured_stream_error_chat_rejects_invalid_request_even_before_stop() {
+    for event in [
+        json!({"type":"error","status":400,"code":"server_error","message":"503 busy"}),
+        json!({"type":"error","code":"invalid_request_error","message":"503 busy"}),
+        json!({"error":{"type":"invalid_request_error","code":null,"message":"503 busy"}}),
+    ] {
+        let failure = sdk_stream_failure("chat", event).await;
+        assert!(!failure.retryable, "{failure:?}");
+        assert!(
+            matches!(failure.failure, crate::run::RunFailure::Upstream(ref f) if f.kind == crate::provider::failure::FailureKind::Request)
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn structured_stream_error_responses_keeps_failover_category_without_raw_response() {
+    let event = json!({"type":"response.failed","response":{"instructions":"PRIVATE_FIXTURE","error":{"code":"rate_limit_exceeded","message":"try later"}}});
+    let failure = sdk_stream_failure("responses", event).await;
+    assert!(failure.retryable);
+    assert!(!format!("{failure:?}").contains("PRIVATE_FIXTURE"));
+    assert!(
+        matches!(failure.failure, crate::run::RunFailure::Upstream(ref f) if f.kind == crate::provider::failure::FailureKind::RateLimit && f.message.contains("try later"))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn structured_stream_error_retains_context_overflow_without_echoing_the_envelope() {
+    use crate::provider::failure::FailureKind;
+    for (protocol, event) in [
+        (
+            "chat",
+            json!({"status":400,"error":{"code":"context_length_exceeded", "type":"invalid_request_error","message":"rejected"}}),
+        ),
+        (
+            "responses",
+            json!({"type":"response.failed","response":{"instructions":"PRIVATE_FIXTURE","error":{"code":"context_length_exceeded","message":"rejected"}}}),
+        ),
+    ] {
+        let failure = sdk_stream_failure(protocol, event).await;
+        assert!(!failure.retryable, "{failure:?}");
+        assert!(!format!("{failure:?}").contains("PRIVATE_FIXTURE"));
+        assert!(
+            matches!(failure.failure, crate::run::RunFailure::Upstream(ref f)
+            if f.kind == FailureKind::ContextOverflow && f.message.contains("rejected"))
+        );
+    }
+}

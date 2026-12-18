@@ -58,6 +58,7 @@ fn image_blob_persistence_preserves_hook_context() {
         argument_error: None,
     };
     let image = ToolImage {
+        original: None,
         data: vec![1, 2, 3],
         mime_type: "image/png".into(),
         path: "/client/image.png".into(),

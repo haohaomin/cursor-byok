@@ -1,72 +1,6 @@
 //! Renders command execution output for Cursor.
-use serde_json::Value;
 
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
-
-pub(super) fn read(result: &pb::ReadResult, call: &ToolCall) -> Result<pb::ReadToolResult> {
-    use pb::{read_result::Result as Input, read_tool_result::Result as Output};
-    let result = match result.result.as_ref() {
-        Some(Input::Success(success)) => Output::Success(pb::ReadToolSuccess {
-            is_empty: match success.output.as_ref() {
-                Some(pb::read_success::Output::Content(content)) => content.is_empty(),
-                Some(pb::read_success::Output::Data(data)) => data.is_empty(),
-                None => true,
-            },
-            exceeded_limit: success.truncated,
-            total_lines: success.total_lines.max(0) as u32,
-            file_size: success.file_size.max(0).min(u32::MAX as i64) as u32,
-            path: success.path.clone(),
-            read_range: read_range(call),
-            include_line_numbers: call
-                .arguments
-                .get("include_line_numbers")
-                .and_then(Value::as_bool),
-            output: success.output.as_ref().map(|output| match output {
-                pb::read_success::Output::Content(content) => {
-                    pb::read_tool_success::Output::Content(content.clone())
-                }
-                pb::read_success::Output::Data(data) => {
-                    pb::read_tool_success::Output::Data(data.clone())
-                }
-            }),
-            ..Default::default()
-        }),
-        Some(Input::Error(value)) => error_read(&value.error),
-        Some(Input::Rejected(value)) => error_read(&value.reason),
-        Some(Input::FileNotFound(value)) => error_read(&format!("file not found: {}", value.path)),
-        Some(Input::PermissionDenied(value)) => {
-            error_read(&format!("permission denied: {}", value.path))
-        }
-        Some(Input::InvalidFile(value)) => error_read(&value.reason),
-        None => return Err(missing("read")),
-    };
-    Ok(pb::ReadToolResult {
-        result: Some(result),
-    })
-}
-
-fn error_read(message: &str) -> pb::read_tool_result::Result {
-    pb::read_tool_result::Result::Error(pb::ReadToolError {
-        error_message: message.into(),
-    })
-}
-
-fn read_range(call: &ToolCall) -> Option<pb::ReadRange> {
-    let start_line = call
-        .arguments
-        .get("offset")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as u32;
-    let limit = call
-        .arguments
-        .get("limit")
-        .and_then(Value::as_u64)
-        .map(|value| value as u32)?;
-    Some(pb::ReadRange {
-        start_line,
-        end_line: start_line.saturating_add(limit),
-    })
-}
 
 pub(super) fn write(result: &pb::WriteResult) -> Result<pb::EditResult> {
     use pb::{edit_result::Result as Output, write_result::Result as Input};
@@ -184,7 +118,7 @@ fn mcp_error(message: &str) -> pb::mcp_tool_result::Result {
 
 pub(super) fn task(
     result: &pb::SubagentResult,
-    call: &crate::model::ToolCall,
+    call: &ToolCall,
     started_at_ms: u64,
 ) -> Result<pb::TaskResult> {
     use pb::{subagent_result::Result as Input, task_result::Result as Output};
@@ -219,26 +153,33 @@ pub(super) fn task(
     })
 }
 
-pub(super) fn glob(result: &pb::GrepResult) -> Result<pb::GlobToolResult> {
+pub(super) fn glob(result: &pb::GrepResult, args: &pb::GlobToolArgs) -> Result<pb::GlobToolResult> {
     use pb::{glob_tool_result::Result as Output, grep_result::Result as Input};
     let result = match result.result.as_ref() {
         Some(Input::Success(success)) => {
-            let files = success
-                .active_editor_result
-                .iter()
-                .chain(success.workspace_results.values())
-                .find_map(|result| match result.result.as_ref() {
-                    Some(pb::grep_union_result::Result::Files(files)) => Some(files),
-                    _ => None,
-                });
-            Output::Success(pb::GlobToolSuccess {
-                pattern: success.pattern.clone(),
+            let mut page = pb::GlobToolSuccess {
+                pattern: args.glob_pattern.clone(),
                 path: success.path.clone(),
-                files: files.map(|value| value.files.clone()).unwrap_or_default(),
-                total_files: files.map_or(0, |value| value.total_files),
-                client_truncated: files.is_some_and(|value| value.client_truncated),
-                ripgrep_truncated: files.is_some_and(|value| value.ripgrep_truncated),
-            })
+                ..Default::default()
+            };
+            for (root, scope) in super::grep::scopes(success) {
+                let Some(pb::grep_union_result::Result::Files(files)) = &scope.result else {
+                    continue;
+                };
+                let shown = i32::try_from(files.files.len()).unwrap_or(i32::MAX);
+                page.total_files = page
+                    .total_files
+                    .saturating_add(files.total_files.max(shown));
+                page.client_truncated |= files.client_truncated;
+                page.ripgrep_truncated |= files.ripgrep_truncated;
+                page.files.extend(
+                    files
+                        .files
+                        .iter()
+                        .map(|file| glob_path(root, &success.path, file)),
+                );
+            }
+            Output::Success(page)
         }
         Some(Input::Error(value)) => Output::Error(pb::GlobToolError {
             error: value.error.clone(),
@@ -248,6 +189,22 @@ pub(super) fn glob(result: &pb::GrepResult) -> Result<pb::GlobToolResult> {
     Ok(pb::GlobToolResult {
         result: Some(result),
     })
+}
+
+// Paths belong to the client, which may use a different OS. A Glob card
+// already displays the search directory, so omit it from matching children.
+fn glob_path(root: Option<&str>, search: &str, file: &str) -> String {
+    let Some(root) = root.filter(|_| !search.is_empty()) else {
+        return file.to_owned();
+    };
+    let root = typed_path::Utf8TypedPath::derive(root);
+    let directory = root.join(search).normalize();
+    let full = root.join(file).normalize();
+    match full.strip_prefix(directory.as_str()) {
+        Ok(relative) if relative.as_str().is_empty() => full.file_name().unwrap_or(file).to_owned(),
+        Ok(relative) => relative.as_str().to_owned(),
+        Err(_) => file.to_owned(),
+    }
 }
 
 fn missing(name: &str) -> Error {

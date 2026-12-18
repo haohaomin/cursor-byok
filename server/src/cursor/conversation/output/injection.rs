@@ -4,7 +4,10 @@ use super::{
     MessageDelivery,
 };
 use crate::{
-    cursor::compile::{compile_injection, compile_user_message_action, hydrate_runtime},
+    cursor::compile::{
+        compile_injection, compile_user_message_action, hydrate_runtime, inherited_mode,
+        prompt_mode,
+    },
     Error, Result,
 };
 
@@ -15,7 +18,7 @@ impl ConversationOutput {
         parts: Option<pb::RequestContextPartReferences>,
         state: InjectionState<'_>,
     ) -> Result<()> {
-        let user_message = action.user_message.clone().ok_or_else(|| {
+        let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
         let injection_id = format!("user-message:{}", user_message.message_id);
@@ -23,32 +26,44 @@ impl ConversationOutput {
         // input. Persistence deduplication is too late: queue_injection aborts
         // active tools before the runtime message reaches the Store.
         if !user_message.message_id.is_empty()
-            && (self.inputs.contains(&injection_id)
+            && (self.inputs.contains_user(&user_message.message_id)
                 || self
                     .context
-                    .turn_user
-                    .as_ref()
-                    .is_some_and(|initial| initial.message_id == user_message.message_id))
+                    .turn_users
+                    .iter()
+                    .any(|initial| initial.message_id == user_message.message_id))
         {
             return Ok(());
         }
-        if self
-            .confirm_persisted_input(&injection_id, &injection_id, Some(user_message.clone()))
-            .await?
-        {
-            return Ok(());
+        if self.inputs.saved_user(&user_message.message_id) {
+            // Cursor removes an ordinary message from its retry list only on
+            // UserMessageAppended. This receipt does not create a checkpoint turn.
+            return self.confirm_persisted_input(injection_id, Some(user_message.clone()));
         }
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())
             .await?;
+        user_message.mode = self.live_mode(user_message.mode, action.request_context.as_ref());
+        let user_message = user_message.clone();
         let message = compile_user_message_action(
             &action,
-            self.context.mode,
+            prompt_mode(
+                user_message.mode,
+                self.context.context_projection.subagent_type.as_deref(),
+            )?,
             &self.compiler,
             &self.blob_sync,
         )
         .await?;
         self.refresh_execution_context(action.request_context.as_ref(), user_message.mode);
+        state.ready.extend(
+            super::codec::interrupted_results(
+                &self.tool_runtime,
+                state.active_tool_calls,
+                action.interrupted_pending_tool_call_resolutions,
+            )
+            .await?,
+        );
         self.queue_injection(
             injection_id,
             Some(user_message),
@@ -82,24 +97,35 @@ impl ConversationOutput {
                 action.injection_id.clone(),
                 reason,
             ))?;
-            self.inputs.reject(action.injection_id);
+            self.inputs.mark_seen(action.injection_id);
             return Ok(());
         }
-        let user_message = match action.payload.as_ref() {
+        let mut user_message = match action.payload.as_ref() {
             Some(pb::inject_context_action::Payload::UserContext(context)) => {
-                context.user_message.clone()
+                context.user_message.clone().map(|mut user| {
+                    user.turn_steer = Some(true);
+                    user
+                })
             }
             _ => None,
         };
-        if self
-            .confirm_persisted_input(
-                &action.injection_id,
-                &format!("inject-context:{}", action.injection_id),
-                user_message.clone(),
-            )
-            .await?
-        {
-            return Ok(());
+        if let Some(user) = &user_message {
+            let original = format!("user-message:{}", user.message_id);
+            if !user.message_id.is_empty() && self.inputs.contains(&original) {
+                let id = action.injection_id;
+                if self.inputs.attach_acknowledgement(&original, id.clone()) {
+                    self.handle.emit(&events::context_injection_queued(id))?;
+                } else {
+                    return self.confirm_persisted_input(id, None);
+                }
+                return Ok(());
+            }
+        }
+        if self.inputs.saved_injection(
+            &action.injection_id,
+            user_message.as_ref().map(|user| user.message_id.as_str()),
+        ) {
+            return self.confirm_persisted_input(action.injection_id, None);
         }
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_mut()
@@ -107,19 +133,27 @@ impl ConversationOutput {
             context.request_context = self
                 .hydrate_live_context(context.request_context.as_ref(), parts.as_ref())
                 .await?;
+            if let Some(user) = user_message.as_mut() {
+                user.mode = self.live_mode(user.mode, context.request_context.as_ref());
+            }
         }
-        let message =
-            compile_injection(&action, self.context.mode, &self.compiler, &self.blob_sync).await?;
+        let mode = user_message
+            .as_ref()
+            .map_or(self.queued_mode, |user| user.mode);
+        let message = compile_injection(
+            &action,
+            prompt_mode(
+                mode,
+                self.context.context_projection.subagent_type.as_deref(),
+            )?,
+            &self.compiler,
+            &self.blob_sync,
+        )
+        .await?;
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_ref()
         {
-            self.refresh_execution_context(
-                context.request_context.as_ref(),
-                context
-                    .user_message
-                    .as_ref()
-                    .map_or(self.context.mode, |user| user.mode),
-            );
+            self.refresh_execution_context(context.request_context.as_ref(), mode);
         }
         self.queue_injection(
             action.injection_id,
@@ -137,69 +171,86 @@ impl ConversationOutput {
     }
 
     async fn hydrate_live_context(
-        &self,
+        &mut self,
         inline: Option<&pb::RequestContext>,
         parts: Option<&pb::RequestContextPartReferences>,
     ) -> Result<Option<pb::RequestContext>> {
-        hydrate_runtime(
+        let mut context = hydrate_runtime(
             inline,
             parts,
             &self.context.exec.conversation_id,
             &self.context_sync,
             self.registry.dependencies().local_rules_dir.as_deref(),
         )
-        .await
-    }
-
-    async fn confirm_persisted_input(
-        &mut self,
-        id: &str,
-        event_id: &str,
-        user_message: Option<pb::UserMessage>,
-    ) -> Result<bool> {
-        let history = self
-            .store
-            .load_current_messages(&ConversationId::new(&self.context.exec.conversation_id))
-            .await?;
-        if !history
-            .iter()
-            .any(|message| message.runtime_event_id.as_deref() == Some(event_id))
-        {
-            return Ok(false);
+        .await?;
+        if let Some(snapshot) = context.as_mut() {
+            self.context.context_projection.update_roles(snapshot);
         }
-        // Transport memory can be new while the exact input is already durable.
-        // Reconcile before interrupting tools or the provider, or recompiling a
-        // timestamp. A retry must not start another model invocation.
-        self.inputs.queue(id.to_owned(), user_message);
-        self.confirm_input(id)?;
-        Ok(true)
+        Ok(context)
     }
 
-    pub(super) fn confirm_input(&self, id: &str) -> Result<()> {
-        if let Some(pending) = self.inputs.take(id) {
-            let delivered_at_ms =
-                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64;
+    fn confirm_persisted_input(&self, id: String, user: Option<pb::UserMessage>) -> Result<()> {
+        if self.inputs.mark_seen(id.clone()) {
             self.handle.emit(&events::context_injection_delivered(
-                id.to_owned(),
-                pending.delivery_batch_id,
-                delivered_at_ms,
+                id.clone(),
+                id,
+                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64,
             ))?;
-            if let Some(user_message) = pending.user_message {
-                self.handle
-                    .emit(&events::user_message_appended(user_message))?;
+            if let Some(user) = user {
+                self.handle.emit(&events::user_message_appended(user))?;
             }
         }
         Ok(())
     }
 
-    fn refresh_execution_context(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
-        if mode != pb::AgentMode::Unspecified as i32 {
-            self.auto_review_mode = mode;
+    pub(super) fn confirm_input(&self, id: &str) -> Result<Option<pb::UserMessage>> {
+        if let Some(pending) = self.inputs.take(id) {
+            let delivered_at_ms =
+                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64;
+            for acknowledgement in pending.acknowledgements {
+                self.handle.emit(&events::context_injection_delivered(
+                    acknowledgement,
+                    id.to_owned(),
+                    delivered_at_ms,
+                ))?;
+            }
+            if let Some(user_message) = pending.user_message {
+                self.handle
+                    .emit(&events::user_message_appended(user_message.clone()))?;
+                return Ok(Some(user_message));
+            }
         }
+        Ok(None)
+    }
+
+    fn live_mode(&mut self, requested: i32, context: Option<&pb::RequestContext>) -> i32 {
+        if let Some(context) = context {
+            self.context.exec.refresh_readonly_roles(context);
+        }
+        if self
+            .context
+            .context_projection
+            .subagent_type
+            .as_deref()
+            .is_some_and(|role| self.context.exec.readonly_role(role))
+        {
+            return pb::AgentMode::Ask as i32;
+        }
+        inherited_mode(self.queued_mode, requested)
+    }
+
+    fn refresh_execution_context(&mut self, context: Option<&pb::RequestContext>, mode: i32) {
+        if mode != self.queued_mode || context.is_some() {
+            self.context.exec.edits = crate::cursor::tools::runtime::EditPolicy::new(
+                mode,
+                context.and_then(|c| c.env.as_ref()),
+            );
+        }
+        self.queued_mode = mode;
         if self.tools.supports_image_generation() {
             self.context.exec.image_directory = crate::cursor::tools::image_generation::workspace(
                 context.and_then(|context| context.env.as_ref()),
-                self.auto_review_mode,
+                mode,
             );
         }
         if let Some(context) = context {
@@ -212,9 +263,6 @@ impl ConversationOutput {
             self.context.exec.terminals_folder = env
                 .map(|env| env.terminals_folder.clone())
                 .unwrap_or_default();
-            if self.context.exec.plan.is_some() {
-                self.context.exec.plan = Some(crate::cursor::tools::runtime::PlanEdits::new(env));
-            }
             self.context.exec.admin_command_denylist = context.admin_command_denylist.clone();
         }
         // Missing current configuration never inherits a previous auto-approval.
@@ -222,7 +270,7 @@ impl ConversationOutput {
             crate::cursor::tools::auto_review::AutoReviewContext::from_request(
                 context,
                 &self.context.exec.default_subagent_model,
-                self.auto_review_mode,
+                mode,
             )
         });
     }
@@ -248,12 +296,18 @@ impl ConversationOutput {
         messages.push(message);
         let detached_results = state
             .active_round
-            .map(|round| (round.clone(), self.tasks.detach(round)));
-        // Results decoded before detach are still owned here. Transfer them before
-        // the foreground run can finish and drop its receiver.
-        while let Some(result) = self.results.try_recv() {
-            self.tasks.accept_foreground(&result?, &self.handle);
-        }
+            .map(|round| (round.clone(), self.tasks.detach(round, state.ready)));
+        // Stop pending work and clear deferred edits before accepting results.
+        // Task replies route to the detached owner. Other already-decoded replies
+        // still belong to this round and must precede the steering command.
+        self.interrupt_execs().await;
+        self.drain_received(
+            state.ready,
+            state.completions,
+            state.interrupted_tool_calls,
+            state.leading_steps,
+        )
+        .await?;
         state.interrupted_tool_calls.extend(
             state
                 .active_tool_calls
@@ -264,7 +318,6 @@ impl ConversationOutput {
         if let Some(round_id) = state.active_round {
             state.interrupted_rounds.insert(round_id.clone());
         }
-        self.interrupt_execs().await;
         let conversation_id = ConversationId::new(&self.context.exec.conversation_id);
         let receipt = self
             .registry
@@ -275,6 +328,7 @@ impl ConversationOutput {
                     target_run_id: Some(self.run.run_id().clone()),
                     messages,
                     delivery: MessageDelivery::BreakMessages,
+                    turn_users: user_message.iter().cloned().collect(),
                 },
                 detached_results,
             )

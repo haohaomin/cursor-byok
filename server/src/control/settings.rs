@@ -16,6 +16,18 @@ use crate::store::{
 
 use super::{ControlService, ObservabilitySettings};
 
+pub async fn get_cheaper_explore(State(service): State<ControlService>) -> Result<Json<bool>> {
+    Ok(Json(service.cheaper_explore().await?))
+}
+
+pub async fn set_cheaper_explore(
+    State(service): State<ControlService>,
+    Json(enabled): Json<bool>,
+) -> Result<Json<bool>> {
+    service.set_cheaper_explore(enabled).await?;
+    Ok(Json(enabled))
+}
+
 pub async fn get_image_generation(
     State(service): State<ControlService>,
 ) -> Result<Json<crate::store::ImageGenerationSettings>> {
@@ -119,6 +131,30 @@ pub async fn update_tab(
     Json(settings): Json<TabSettings>,
 ) -> Result<Json<TabSettings>> {
     Ok(Json(service.set_tab_settings(settings).await?))
+}
+
+#[derive(Serialize)]
+pub struct PromptFiles {
+    directory: String,
+    files: Vec<String>,
+}
+
+pub async fn compaction_prompt_files(
+    State(service): State<ControlService>,
+) -> Result<Json<PromptFiles>> {
+    let selected = service
+        .compaction_settings()
+        .await?
+        .auto_compaction_prompt_file;
+    tokio::task::spawn_blocking(move || {
+        let root = crate::config::compaction::directory()?;
+        Ok(Json(PromptFiles {
+            files: crate::config::compaction::list(&root, &selected)?,
+            directory: root.display().to_string(),
+        }))
+    })
+    .await
+    .map_err(|error| crate::Error::Config(error.to_string()))?
 }
 
 pub async fn get_compaction(

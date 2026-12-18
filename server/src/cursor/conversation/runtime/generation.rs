@@ -7,6 +7,7 @@ use crate::{
             background, Activation, CompiledMessages, ConversationOutput,
             ConversationOutputDependencies, MessageDelivery,
         },
+        goals::GoalAction,
     },
     run::RunEngine,
 };
@@ -90,6 +91,10 @@ pub(super) fn spawn_run_request(
             } else {
                 None
             };
+            let supplied = generation.request.conversation_state.as_ref();
+            let publish_idle = |selected| registry.publish_idle_checkpoint(
+                &handle, reserved_conversation_id.as_str(), &blob_sync, supplied, selected,
+            );
             let _completion_guard = if continuation.is_none() {
                 match registry
                     .admit_background(handle.request_id(), &mut request)
@@ -103,18 +108,13 @@ pub(super) fn spawn_run_request(
                                 background::Admission::Ignored | background::Admission::Duplicate,
                             ) => {
                                 if crate::cursor::checkpoint::subagents::has_updates(&request) {
-                                    match registry
-                                        .publish_idle_checkpoint(
-                                            &handle,
-                                            request
-                                                .conversation_id
-                                                .as_deref()
-                                                .unwrap_or(handle.request_id()),
-                                        )
-                                        .await
-                                    {
-                                        Ok(()) => TransportFinish::Acknowledged,
-                                        Err(error) => TransportFinish::Failed(error),
+                                    tokio::select! {
+                                        biased;
+                                        _ = generation.superseded.cancelled() => return,
+                                        result = publish_idle(None) => match result {
+                                            Ok(()) => TransportFinish::Acknowledged,
+                                            Err(error) => TransportFinish::Failed(error),
+                                        },
                                     }
                                 } else {
                                     TransportFinish::Acknowledged
@@ -136,25 +136,26 @@ pub(super) fn spawn_run_request(
                 None
             };
             let background_request = _completion_guard.is_some();
-            if continuation.is_none() {
-                match crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await
-                {
-                    Ok(None) => {}
+            let restore_goal = if continuation.is_none() {
+                match crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await {
+                    Ok(GoalAction::Run { restore }) => restore,
                     result => {
-                        let finish = match result {
-                            Ok(Some(state)) => {
-                                let _ = handle.emit(&pb::AgentServerMessage {
-                                message: Some(
-                                    pb::agent_server_message::Message::ConversationCheckpointUpdate(
-                                        state,
-                                    ),
-                                ),
+                        let reply = match result {
+                            Ok(GoalAction::Reply(state)) => handle.emit(&pb::AgentServerMessage {
+                                message: Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(*state)),
                                 ..Default::default()
-                            });
-                                TransportFinish::Acknowledged
-                            }
+                            }),
+                            Ok(GoalAction::PublishStored(state)) => tokio::select! {
+                                biased;
+                                _ = generation.superseded.cancelled() => return,
+                                result = publish_idle(Some(&state)) => result,
+                            },
+                            Err(error) => Err(error),
+                            _ => unreachable!(),
+                        };
+                        let finish = match reply {
+                            Ok(_) => TransportFinish::Acknowledged,
                             Err(error) => TransportFinish::Failed(error),
-                            Ok(None) => unreachable!(),
                         };
                         let _ = handle
                             .command(TransportCommand::RunFinished {
@@ -165,7 +166,9 @@ pub(super) fn spawn_run_request(
                         return;
                     }
                 }
-            }
+            } else {
+                false
+            };
             if !background_request {
                 *generation.run.lock() = Some(run_handle.clone());
                 if !registry
@@ -212,7 +215,7 @@ pub(super) fn spawn_run_request(
                 prepared.action = crate::model::RunAction::Resume {
                     pending_tool_round: None,
                 };
-                context.turn_user = None;
+                context.turn_users.clear();
                 context.background_completion = false;
                 context.compacting = false;
                 dependencies
@@ -221,6 +224,7 @@ pub(super) fn spawn_run_request(
                     .await
                     .map(|checkpoint| {
                         prepared.base_checkpoint_id = checkpoint;
+                        context.presentation_base = checkpoint;
                         (prepared, context)
                     })
             } else {
@@ -232,10 +236,11 @@ pub(super) fn spawn_run_request(
                         handle.request_id(),
                         &request,
                         compile::PrepareDependencies {
+                            parent: if generation.start == GenerationStart::Request { handle.parent() } else { None },
                             supports_image_generation: generation.tools.supports_image_generation(),
                             compiler: &dependencies.compiler,
                             store: &dependencies.store,
-                            checkpoint: &checkpoint,
+                            checkpoint: &mut checkpoint,
                             blob_sync: &blob_sync,
                             context_sync: &context_sync,
                             local_rules_dir: dependencies.local_rules_dir.as_deref(),
@@ -246,15 +251,24 @@ pub(super) fn spawn_run_request(
             // Recover before spawning the checkpoint worker so omitted client state
             // cannot erase compacted todos or the project's sent-message turns.
             let prepared = match prepared {
+                Ok(prepared) if restore_goal => tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                    result = crate::cursor::checkpoint::publish_missing(
+                        &dependencies.store, &blob_sync, supplied,
+                        request.conversation_state.as_ref().expect("selected goal checkpoint"),
+                    ) => result.map(|()| prepared),
+                },
                 Ok(prepared) if request.conversation_state.is_none() => tokio::select! {
                     biased;
                     _ = generation.superseded.cancelled() => return,
                     _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
-                    result = checkpoint.restore_local_presentation(prepared.0.base_checkpoint_id) => result.map(|()| prepared),
+                    result = checkpoint.restore_local_presentation(prepared.1.presentation_base) => result.map(|()| prepared),
                 },
                 result => result,
             };
-            let (mut prepared, context) = match prepared {
+            let (mut prepared, mut context) = match prepared {
                 Ok(prepared) => prepared,
                 Err(error) => {
                     if generation.superseded.is_cancelled() {
@@ -306,6 +320,7 @@ pub(super) fn spawn_run_request(
                             target_run_id: None,
                             messages: prepared.initial_messages.clone(),
                             delivery: MessageDelivery::BackgroundCompletion,
+                            turn_users: std::mem::take(&mut context.turn_users),
                         },
                     )
                     .await
@@ -372,20 +387,38 @@ pub(super) fn spawn_run_request(
                 .inherit_pending(&prepared.conversation_id, &prepared.run_id)
                 .await;
             if !pending.is_empty() {
-                let (base, state) = match background::pending_base_checkpoint(
-                    &dependencies.store,
-                    &prepared.conversation_id,
-                    prepared.base_checkpoint_id,
-                    request.conversation_state.as_ref(),
-                )
-                .await
-                {
+                let inherited = async {
+                    let (base, state) = background::pending_base_checkpoint(
+                        &dependencies.store,
+                        &prepared.conversation_id,
+                        prepared.base_checkpoint_id,
+                        request.conversation_state.as_ref(),
+                    ).await?;
+                    if let Some(local) = &state {
+                        crate::cursor::checkpoint::publish_missing(
+                            &dependencies.store, &blob_sync, supplied, local,
+                        ).await?;
+                    }
+                    Ok((base, state))
+                };
+                let inherited = tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                    result = inherited => result,
+                };
+                let (base, state) = match inherited {
                     Ok(base) => base,
                     Err(error) => {
+                        let finish = if matches!(error, crate::Error::Cancelled) {
+                            TransportFinish::Cancelled
+                        } else {
+                            TransportFinish::Failed(error)
+                        };
                         let _ = handle
                             .command(TransportCommand::RunFinished {
                                 generation: generation.id,
-                                finish: RunFinish::Transport(TransportFinish::Failed(error)),
+                                finish: RunFinish::Transport(finish),
                             })
                             .await;
                         return;
@@ -401,22 +434,44 @@ pub(super) fn spawn_run_request(
                     );
                 }
             }
-            match dependencies
-                .store
-                .load_checkpoint_messages(prepared.base_checkpoint_id)
-                .await
-            {
-                Ok(messages) => checkpoint.seed_goals(&messages),
-                Err(error) => {
-                    let _ = handle
-                        .command(TransportCommand::RunFinished {
-                            generation: generation.id,
-                            finish: RunFinish::Transport(TransportFinish::Failed(error)),
-                        })
-                        .await;
-                    return;
-                }
+            let restored = async {
+                let base = prepared.base_checkpoint_id;
+                let store = &dependencies.store;
+                let messages = store.load_checkpoint_messages(base).await?;
+                // A compacted branch still owns acknowledgements for inputs
+                // that have left the model's active history.
+                let archived = if messages.iter().any(crate::model::CanonicalMessage::is_summary) {
+                    store.archived_runtime_events(base).await?
+                } else {
+                    Vec::new()
+                };
+                checkpoint.seed_goals(&messages);
+                generation.inputs.restore(&messages, &archived);
+                crate::Result::Ok(())
+            }.await;
+            if let Err(error) = restored {
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish: RunFinish::Transport(TransportFinish::Failed(error)),
+                    })
+                    .await;
+                return;
             }
+            // A promoted action still belongs to Cursor's unprocessed list.
+            // Capture only its own user, before prepending inherited batches.
+            let follow_up_id = if generation.start == GenerationStart::FollowUp && !context.compacting {
+                context.turn_users.first().map(|user| user.message_id.clone())
+            } else {
+                None
+            };
+            // Inherited batches precede this Run's own input. A background
+            // request also takes this path when it acquires an idle parent.
+            let mut turn_users = pending.iter()
+                .flat_map(|batch| batch.turn_users.iter().cloned())
+                .collect::<Vec<_>>();
+            turn_users.append(&mut context.turn_users);
+            context.turn_users = turn_users;
             checkpoint.set_project_root(context.exec.project_root);
             checkpoint.set_system_prompt(prepared.model.system_prompt.clone());
             checkpoint.configure(
@@ -425,7 +480,7 @@ pub(super) fn spawn_run_request(
                 context.checkpoint_prompt.instructions.clone(),
                 context.checkpoint_prompt.tools.clone(),
                 context.dynamic_tools.keys().cloned().collect(),
-                context.turn_user.clone(),
+                context.turn_users.clone(),
             );
             if generation.superseded.is_cancelled() {
                 return;
@@ -453,7 +508,7 @@ pub(super) fn spawn_run_request(
             let engine = RunEngine::new(
                 dependencies.store.clone(),
                 dependencies.provider.clone(),
-                dependencies.compiler.compaction_prompt_path(),
+                dependencies.compiler.compaction_prompts_dir(),
             )
             .with_compaction_prompt_override(context.compaction_prompt_override.clone());
             let core_run =
@@ -467,6 +522,7 @@ pub(super) fn spawn_run_request(
                 registry.clone(),
                 ConversationOutputDependencies {
                     superseded,
+                    user_stop: generation.user_stop.clone(),
                     tools: generation.tools.clone(),
                     results,
                     runtime_actions,
@@ -479,7 +535,7 @@ pub(super) fn spawn_run_request(
                     inputs: generation.inputs.clone(),
                 },
             );
-            let mut finish = match output.run().await {
+            let mut finish = match output.run(follow_up_id).await {
                 Ok((finish, context)) => {
                     // Internal continuations inherit the latest native execution
                     // restrictions, not the snapshot from the original Run start.

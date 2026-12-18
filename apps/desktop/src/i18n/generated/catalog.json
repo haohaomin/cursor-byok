@@ -26,6 +26,18 @@
         }
       ]
     },
+    "00f0d79ef3bfc240": {
+      "source": "下载全部原图 (ZIP)",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 45,
+          "column": 82
+        }
+      ]
+    },
     "01f3e69a5a9b2c9b": {
       "source": "访问模型服务所需的密钥。",
       "kind": "text",
@@ -91,17 +103,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 61,
+          "line": 64,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 68,
+          "line": 71,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 93,
+          "line": 100,
           "column": 20
         }
       ]
@@ -133,7 +145,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 38,
+          "line": 40,
           "column": 98
         },
         {
@@ -148,7 +160,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
+          "line": 254,
           "column": 82
         },
         {
@@ -192,7 +204,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 186,
+          "line": 207,
           "column": 27
         }
       ]
@@ -216,7 +228,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 79,
+          "line": 84,
           "column": 54
         }
       ]
@@ -252,7 +264,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 47,
+          "line": 50,
           "column": 21
         }
       ]
@@ -297,7 +309,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 425,
+          "line": 447,
           "column": 73
         }
       ]
@@ -309,7 +321,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 216,
+          "line": 219,
           "column": 15
         }
       ]
@@ -377,7 +389,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 437,
+          "line": 459,
           "column": 89
         }
       ]
@@ -486,12 +498,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 330,
+          "line": 351,
           "column": 87
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 330,
+          "line": 351,
           "column": 131
         }
       ]
@@ -503,12 +515,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 28,
+          "line": 29,
           "column": 61
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 46,
           "column": 42
         },
         {
@@ -547,7 +559,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 124,
+          "line": 126,
           "column": 38
         }
       ]
@@ -559,7 +571,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 43,
+          "line": 44,
           "column": 6
         },
         {
@@ -576,7 +588,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 358,
+          "line": 363,
           "column": 26
         }
       ]
@@ -790,7 +802,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 436,
+          "line": 458,
           "column": 36
         }
       ]
@@ -814,7 +826,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 383,
           "column": 59
         }
       ]
@@ -945,7 +957,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 55,
+          "line": 56,
           "column": 6
         }
       ]
@@ -967,17 +979,17 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 391,
           "column": 40
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 391,
           "column": 140
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
+          "line": 409,
           "column": 74
         }
       ]
@@ -1051,7 +1063,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 26,
+          "line": 27,
           "column": 11
         }
       ]
@@ -1158,7 +1170,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 396,
+          "line": 417,
           "column": 52
         }
       ]
@@ -1170,7 +1182,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 362,
+          "line": 367,
           "column": 131
         }
       ]
@@ -1187,15 +1199,15 @@
         }
       ]
     },
-    "1c4c128970fd9a84": {
-      "source": "使用 Cursor 3.21.16 或更新版本，通过 Remote SSH 连接目标主机。",
+    "1c4346a0abc32671": {
+      "source": "远程 HTTP MCP 或扩展的可选 settings.json 配置",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 28,
-          "column": 14
+          "line": 41,
+          "column": 63
         }
       ]
     },
@@ -1220,17 +1232,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 94,
+          "line": 96,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 256,
+          "line": 259,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 283,
+          "line": 286,
           "column": 58
         }
       ]
@@ -1259,7 +1271,7 @@
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 51,
+          "line": 52,
           "column": 6
         },
         {
@@ -1450,7 +1462,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 430,
+          "line": 452,
           "column": 89
         }
       ]
@@ -1462,7 +1474,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 333,
+          "line": 337,
           "column": 43
         }
       ]
@@ -1486,7 +1498,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 149,
+          "line": 151,
           "column": 15
         }
       ]
@@ -1515,7 +1527,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 385,
+          "line": 390,
           "column": 24
         }
       ]
@@ -1620,7 +1632,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 361,
+          "line": 382,
           "column": 30
         }
       ]
@@ -1660,8 +1672,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 346,
+          "line": 367,
           "column": 67
+        }
+      ]
+    },
+    "28720b5f059ce4a1": {
+      "source": "恢复内置提示词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 66,
+          "column": 90
         }
       ]
     },
@@ -1698,7 +1722,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 53,
+          "line": 55,
           "column": 43
         }
       ]
@@ -1734,7 +1758,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 410,
+          "line": 431,
           "column": 73
         }
       ]
@@ -1751,7 +1775,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 429,
+          "line": 451,
           "column": 186
         }
       ]
@@ -1780,12 +1804,12 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 378,
+          "line": 399,
           "column": 20
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 396,
+          "line": 417,
           "column": 76
         },
         {
@@ -1810,7 +1834,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 34,
+          "line": 36,
           "column": 66
         },
         {
@@ -1825,12 +1849,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 247,
+          "line": 250,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 377,
+          "line": 382,
           "column": 22
         },
         {
@@ -1862,7 +1886,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 377,
+          "line": 398,
           "column": 14
         }
       ]
@@ -1943,7 +1967,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 46,
           "column": 6
         },
         {
@@ -1988,7 +2012,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 443,
+          "line": 465,
           "column": 70
         }
       ]
@@ -2000,7 +2024,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 173,
+          "line": 175,
           "column": 15
         }
       ]
@@ -2024,7 +2048,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 24,
+          "line": 25,
           "column": 6
         }
       ]
@@ -2068,7 +2092,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 396,
+          "line": 417,
           "column": 99
         },
         {
@@ -2165,6 +2189,18 @@
         }
       ]
     },
+    "31181c1a668f1272": {
+      "source": "图片保存目录",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 24,
+          "column": 25
+        }
+      ]
+    },
     "32896fdaaaa4c106": {
       "source": "账号已保存，模型目录已同步。",
       "kind": "text",
@@ -2184,7 +2220,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 30,
+          "line": 31,
           "column": 14
         }
       ]
@@ -2208,7 +2244,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 62,
+          "line": 65,
           "column": 21
         }
       ]
@@ -2251,7 +2287,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 312,
+          "line": 316,
           "column": 27
         }
       ]
@@ -2275,7 +2311,7 @@
       "refs": [
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 10,
+          "line": 13,
           "column": 29
         }
       ]
@@ -2300,18 +2336,6 @@
         {
           "file": "shared/ui/ConfirmDialog.tsx",
           "line": 4,
-          "column": 123
-        }
-      ]
-    },
-    "37125ef2e1d707cb": {
-      "source": "服务器地址或完整请求 URL、API Key、模型名称、显示名称和备注不能为空",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 428,
           "column": 123
         }
       ]
@@ -2355,7 +2379,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 34,
+          "line": 35,
           "column": 14
         }
       ]
@@ -2367,7 +2391,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 387,
+          "line": 392,
           "column": 42
         }
       ]
@@ -2379,7 +2403,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 359,
+          "line": 380,
           "column": 26
         },
         {
@@ -2396,7 +2420,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 62,
+          "line": 63,
           "column": 32
         }
       ]
@@ -2425,7 +2449,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
+          "line": 72,
           "column": 39
         }
       ]
@@ -2437,7 +2461,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 369,
+          "line": 374,
           "column": 14
         }
       ]
@@ -2466,7 +2490,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 312,
+          "line": 316,
           "column": 39
         }
       ]
@@ -2478,7 +2502,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 203,
+          "line": 205,
           "column": 15
         }
       ]
@@ -2529,6 +2553,18 @@
         }
       ]
     },
+    "3baa36f0b3757999": {
+      "source": "请输入有效的工作区相对目录，不能包含空目录名、上级目录或系统保留名称。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 37,
+          "column": 13
+        }
+      ]
+    },
     "3c94b4c75940c178": {
       "source": "输入 Token",
       "kind": "text",
@@ -2538,6 +2574,18 @@
           "file": "features/home/charts/TokenTrendChart.tsx",
           "line": 16,
           "column": 15
+        }
+      ]
+    },
+    "3cd84f0613d47b59": {
+      "source": "重载窗口后若仍连不上，请检查远端生效的 http.proxy 和扩展宿主的 HTTPS_PROXY、HTTP_PROXY。关闭本机代理配置后，这些地址仍可能生效。请仅在远端移除失效地址或改用远端可达的代理，保留本机 BYOK 设置。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 42,
+          "column": 11
         }
       ]
     },
@@ -2562,12 +2610,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 319,
+          "line": 323,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 331,
+          "line": 335,
           "column": 26
         }
       ]
@@ -2627,7 +2675,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 362,
+          "line": 383,
           "column": 45
         }
       ]
@@ -2649,12 +2697,12 @@
         },
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 24,
-          "column": 70
+          "line": 25,
+          "column": 82
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "line": 414,
           "column": 80
         },
         {
@@ -2688,7 +2736,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 226,
           "column": 66
         }
       ]
@@ -2741,7 +2789,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 363,
+          "line": 384,
           "column": 32
         }
       ]
@@ -2753,12 +2801,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 64,
+          "line": 65,
           "column": 39
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 71,
+          "line": 72,
           "column": 68
         }
       ]
@@ -2804,6 +2852,18 @@
         }
       ]
     },
+    "45ef0eed70ac550d": {
+      "source": "无法加载原图，请重新打开对话图片。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 63,
+          "column": 30
+        }
+      ]
+    },
     "461d6a57900c2ed7": {
       "source": "连通性测试失败：{error}",
       "kind": "template",
@@ -2813,7 +2873,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 195,
+          "line": 216,
           "column": 27
         }
       ]
@@ -2868,6 +2928,18 @@
         }
       ]
     },
+    "47d1d39d6a9d7cd9": {
+      "source": "删除请求、响应、追踪附件和生图原图副本，保留调用汇总、统计指标和配置。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 229,
+          "column": 7
+        }
+      ]
+    },
     "484092c739e4a3f9": {
       "source": "跟随系统主题",
       "kind": "text",
@@ -2875,7 +2947,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 353,
+          "line": 358,
           "column": 34
         }
       ]
@@ -2969,6 +3041,11 @@
           "column": 22
         },
         {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 23,
+          "column": 54
+        },
+        {
           "file": "features/mcp/McpGatewayPage.tsx",
           "line": 42,
           "column": 42
@@ -2980,17 +3057,22 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 90,
+          "line": 93,
+          "column": 109
+        },
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 97,
           "column": 175
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 94,
+          "line": 101,
           "column": 102
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 98,
+          "line": 105,
           "column": 103
         },
         {
@@ -3054,7 +3136,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 429,
+          "line": 451,
           "column": 34
         }
       ]
@@ -3081,20 +3163,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
-          "column": 761
-        }
-      ]
-    },
-    "49e77bcb6f58d67a": {
-      "source": "审批后，描述和参考图片会发送给 Cursor；生成的图片由 Cursor 保存到当前工作区的 assets 目录。设置在下次发起 Agent 请求时生效。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 16,
-          "column": 17
+          "line": 409,
+          "column": 764
         }
       ]
     },
@@ -3298,7 +3368,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 232,
+          "line": 253,
           "column": 13
         }
       ]
@@ -3346,7 +3416,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 32,
+          "line": 33,
           "column": 63
         }
       ]
@@ -3382,7 +3452,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 248,
           "column": 26
         }
       ]
@@ -3423,7 +3493,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 257,
+          "line": 278,
           "column": 47
         }
       ]
@@ -3459,7 +3529,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 370,
+          "line": 391,
           "column": 52
         }
       ]
@@ -3493,7 +3563,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 429,
+          "line": 451,
           "column": 83
         }
       ]
@@ -3505,7 +3575,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 305,
+          "line": 309,
           "column": 78
         }
       ]
@@ -3531,6 +3601,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 212,
           "column": 69
+        }
+      ]
+    },
+    "58cba991e6a221db": {
+      "source": "手动和自动压缩共用。已在模式编辑器中覆盖压缩提示词时，优先使用编辑器内容。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 57,
+          "column": 15
         }
       ]
     },
@@ -3575,7 +3657,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 309,
+          "line": 313,
           "column": 21
         }
       ]
@@ -3706,20 +3788,8 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 41,
+          "line": 43,
           "column": 29
-        }
-      ]
-    },
-    "5e65b1856f89461d": {
-      "source": "always 让远程 Agent 的模型请求经过本机 Cursor，再交给本机 BYOK。文件和终端工具仍在远程工作区执行。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 37,
-          "column": 11
         }
       ]
     },
@@ -3891,7 +3961,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 59,
+          "line": 60,
           "column": 29
         }
       ]
@@ -3906,7 +3976,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 288,
+          "line": 309,
           "column": 15
         }
       ]
@@ -3956,7 +4026,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 29,
+          "line": 30,
           "column": 6
         },
         {
@@ -4038,7 +4108,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 715,
+          "line": 721,
           "column": 43
         }
       ]
@@ -4129,7 +4199,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 44,
+          "line": 45,
           "column": 6
         },
         {
@@ -4233,8 +4303,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 124,
+          "line": 126,
           "column": 55
+        }
+      ]
+    },
+    "682190c6b45c24eb": {
+      "source": "在 Remote SSH 和 WSL 中使用 BYOK",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 25,
+          "column": 36
         }
       ]
     },
@@ -4366,7 +4448,7 @@
       "refs": [
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 15,
+          "line": 18,
           "column": 17
         }
       ]
@@ -4535,12 +4617,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 323,
+          "line": 321,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 330,
+          "line": 328,
           "column": 25
         }
       ]
@@ -4552,8 +4634,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 235,
+          "line": 238,
           "column": 16
+        }
+      ]
+    },
+    "73f4b69d49851216": {
+      "source": "相对于客户端工作区，例如 design/icons。默认保存在 assets。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 38,
+          "column": 13
         }
       ]
     },
@@ -4569,6 +4663,18 @@
         }
       ]
     },
+    "74de43ae45785b4d": {
+      "source": "此对话暂无可下载的原图。请在官方生图设置中开启保留原图，再发起新的生图请求。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 25,
+          "column": 6
+        }
+      ]
+    },
     "75650e37c1d3472f": {
       "source": "自定义系统提示词不能超过 {limit} UTF-8 字节",
       "kind": "template",
@@ -4578,7 +4684,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 427,
+          "line": 449,
           "column": 86
         },
         {
@@ -4636,7 +4742,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 344,
+          "line": 348,
           "column": 26
         }
       ]
@@ -4682,7 +4788,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 710,
+          "line": 716,
           "column": 43
         }
       ]
@@ -4720,7 +4826,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 378,
+          "line": 383,
           "column": 23
         }
       ]
@@ -4761,7 +4867,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 423,
+          "line": 445,
           "column": 67
         }
       ]
@@ -4775,7 +4881,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 73,
+          "line": 65,
           "column": 21
         }
       ]
@@ -4787,7 +4893,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 167,
+          "line": 169,
           "column": 83
         }
       ]
@@ -4882,6 +4988,18 @@
         }
       ]
     },
+    "80b2eea379c5f410": {
+      "source": "无法复制，请手动选中并复制下方的 Agent 路由配置。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 19,
+          "column": 15
+        }
+      ]
+    },
     "80b95db7f6b8ecca": {
       "source": "执行全部 {count} 个账号，已完成 {done}，失败 {failed}",
       "kind": "template",
@@ -4905,7 +5023,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 619,
+          "line": 625,
           "column": 21
         }
       ]
@@ -4917,7 +5035,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 360,
+          "line": 381,
           "column": 76
         }
       ]
@@ -4934,15 +5052,15 @@
         }
       ]
     },
-    "835fea04879ef7c3": {
-      "source": "远程配置已复制",
+    "8390e1261b5489e1": {
+      "source": "仅对新建的 Explore 任务生效。Cursor 的明确设置和手动指定的模型优先，普通文件搜索不受影响。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 16,
-          "column": 15
+          "file": "features/settings/ExploreSettingsCard.tsx",
+          "line": 37,
+          "column": 17
         }
       ]
     },
@@ -4956,7 +5074,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 230,
+          "line": 251,
           "column": 11
         }
       ]
@@ -5113,12 +5231,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 15,
+          "line": 16,
           "column": 56
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 16,
+          "line": 17,
           "column": 50
         },
         {
@@ -5188,7 +5306,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 271,
+          "line": 292,
           "column": 15
         }
       ]
@@ -5291,7 +5409,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 308,
+          "line": 312,
           "column": 22
         }
       ]
@@ -5303,7 +5421,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 15,
+          "line": 16,
           "column": 6
         },
         {
@@ -5320,12 +5438,12 @@
       "refs": [
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 14,
+          "line": 17,
           "column": 18
         },
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 18,
+          "line": 21,
           "column": 22
         }
       ]
@@ -5399,7 +5517,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 444,
+          "line": 466,
           "column": 87
         }
       ]
@@ -5481,15 +5599,15 @@
         }
       ]
     },
-    "92156a483d4ba248": {
-      "source": "仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。",
+    "92681bae40488f9f": {
+      "source": "批准后，描述和参考图片会发送给 Cursor。设置在下次发起 Agent 请求时生效。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 226,
-          "column": 7
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 19,
+          "column": 17
         }
       ]
     },
@@ -5588,8 +5706,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 396,
+          "line": 417,
           "column": 250
+        }
+      ]
+    },
+    "947b23be20ed247e": {
+      "source": "如果远程 HTTP MCP 或扩展连接 127.0.0.1 失败，可在该主机的远程设置中关闭本机代理配置，避免远端进程把本机代理地址当作自己的回环地址。此项只影响远程窗口，不会关闭本机 BYOK 接管。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 40,
+          "column": 11
         }
       ]
     },
@@ -5602,6 +5732,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 299,
           "column": 20
+        }
+      ]
+    },
+    "959ed3470f4fb703": {
+      "source": "开启后可在调用详情中浏览同一对话的图片并批量下载。原图占用服务端磁盘，关闭后已有副本仍会保留，清理详细记录可删除副本。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 44,
+          "column": 17
         }
       ]
     },
@@ -5634,7 +5776,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 53,
+          "line": 55,
           "column": 61
         }
       ]
@@ -5812,7 +5954,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 27,
+          "line": 28,
           "column": 6
         },
         {
@@ -5853,7 +5995,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 195,
           "column": 15
         }
       ]
@@ -5877,7 +6019,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 198,
+          "line": 200,
           "column": 15
         }
       ]
@@ -5896,6 +6038,23 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 325,
           "column": 9
+        }
+      ]
+    },
+    "9e20b9050ce67036": {
+      "source": "为 Explore 自动选择单价更低的模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ExploreSettingsCard.tsx",
+          "line": 36,
+          "column": 18
+        },
+        {
+          "file": "features/settings/ExploreSettingsCard.tsx",
+          "line": 40,
+          "column": 22
         }
       ]
     },
@@ -5968,7 +6127,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 136,
+          "line": 158,
           "column": 49
         }
       ]
@@ -5999,7 +6158,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 316,
+          "line": 320,
           "column": 26
         }
       ]
@@ -6035,7 +6194,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 87,
+          "line": 89,
           "column": 34
         }
       ]
@@ -6061,7 +6220,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 241,
+          "line": 262,
           "column": 22
         }
       ]
@@ -6131,8 +6290,8 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
-          "column": 461
+          "line": 409,
+          "column": 464
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
@@ -6151,7 +6310,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 35,
+          "line": 37,
           "column": 103
         },
         {
@@ -6161,8 +6320,8 @@
         },
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 11,
-          "column": 85
+          "line": 14,
+          "column": 96
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
@@ -6176,7 +6335,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 251,
           "column": 133
         },
         {
@@ -6236,8 +6395,32 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 67,
+          "line": 68,
           "column": 44
+        }
+      ]
+    },
+    "a3f20b4ec12c2b7e": {
+      "source": "所有调用汇总、详细内容、追踪记录和生图原图副本都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 228,
+          "column": 7
+        }
+      ]
+    },
+    "a4469eba188bd6b4": {
+      "source": "在编辑器设置中选择当前 SSH 主机或 WSL 发行版的远程设置，将 cursorAgentHost.remoteInferenceRoute 设为 always。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 30,
+          "column": 14
         }
       ]
     },
@@ -6262,8 +6445,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 169,
+          "line": 190,
           "column": 15
+        }
+      ]
+    },
+    "a544540c50c9aca7": {
+      "source": "列表中没有所选文件。文件缺失时会使用内置提示词。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 60,
+          "column": 87
         }
       ]
     },
@@ -6341,8 +6536,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
-          "column": 773
+          "line": 409,
+          "column": 776
         }
       ]
     },
@@ -6353,7 +6548,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 353,
+          "line": 358,
           "column": 72
         }
       ]
@@ -6408,6 +6603,18 @@
           "file": "features/home/metrics/ModelUsageDialog.tsx",
           "line": 19,
           "column": 26
+        }
+      ]
+    },
+    "a7d85c5994e1c142": {
+      "source": "在 Cursor 3.21.16 或更新版本中连接 SSH 主机或打开 WSL 项目。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 29,
+          "column": 14
         }
       ]
     },
@@ -6468,7 +6675,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 26,
+          "line": 27,
           "column": 6
         },
         {
@@ -6490,7 +6697,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 353,
+          "line": 358,
           "column": 82
         }
       ]
@@ -6544,7 +6751,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 212,
-          "column": 118
+          "column": 149
         }
       ]
     },
@@ -6555,7 +6762,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 687,
+          "line": 693,
           "column": 43
         }
       ]
@@ -6591,7 +6798,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 366,
+          "line": 387,
           "column": 51
         }
       ]
@@ -6775,7 +6982,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 21,
+          "line": 22,
           "column": 6
         }
       ]
@@ -6787,7 +6994,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 364,
+          "line": 385,
           "column": 32
         }
       ]
@@ -6825,12 +7032,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 28,
+          "line": 29,
           "column": 52
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 45,
+          "line": 46,
           "column": 33
         },
         {
@@ -6890,7 +7097,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 226,
           "column": 45
         }
       ]
@@ -6902,7 +7109,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 38,
+          "line": 39,
           "column": 11
         }
       ]
@@ -6940,8 +7147,42 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 361,
+          "line": 366,
           "column": 22
+        }
+      ]
+    },
+    "b7ad2b91da93fdfc": {
+      "source": "Agent 路由配置已复制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 17,
+          "column": 15
+        }
+      ]
+    },
+    "b8436cae115898c4": {
+      "source": "压缩提示词文件",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 56,
+          "column": 16
+        },
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 63,
+          "column": 58
+        },
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 92,
+          "column": 20
         }
       ]
     },
@@ -6964,7 +7205,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "line": 414,
           "column": 103
         }
       ]
@@ -6988,7 +7229,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 16,
+          "line": 17,
           "column": 6
         },
         {
@@ -7040,7 +7281,7 @@
         {
           "file": "features/models/CursorModelEditor.tsx",
           "line": 211,
-          "column": 99
+          "column": 130
         }
       ]
     },
@@ -7080,7 +7321,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 233,
+          "line": 254,
           "column": 13
         }
       ]
@@ -7092,12 +7333,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 77,
+          "line": 82,
           "column": 62
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 82,
+          "line": 87,
           "column": 20
         }
       ]
@@ -7112,20 +7353,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 362,
+          "line": 367,
           "column": 31
-        }
-      ]
-    },
-    "bb98759a6c4712f5": {
-      "source": "复制远程配置",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 24,
-          "column": 139
         }
       ]
     },
@@ -7150,6 +7379,35 @@
           "file": "features/models/channels/ChannelEditor.tsx",
           "line": 21,
           "column": 23
+        }
+      ]
+    },
+    "bcab74d91e41c2f5": {
+      "source": "在 BYOK 服务端保留原图",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 43,
+          "column": 18
+        },
+        {
+          "file": "features/settings/ImageGenerationSettingsCard.tsx",
+          "line": 46,
+          "column": 22
+        }
+      ]
+    },
+    "bcf200709dbc7ff4": {
+      "source": "上一张",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 42,
+          "column": 83
         }
       ]
     },
@@ -7186,12 +7444,12 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 53,
+          "line": 56,
           "column": 26
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 90,
+          "line": 97,
           "column": 105
         }
       ]
@@ -7233,6 +7491,18 @@
           "file": "features/home/metrics/CacheHitRateChart.tsx",
           "line": 58,
           "column": 62
+        }
+      ]
+    },
+    "c068e016efd64a5f": {
+      "source": "搜索子代理",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ExploreSettingsCard.tsx",
+          "line": 33,
+          "column": 29
         }
       ]
     },
@@ -7286,12 +7556,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 66,
+          "line": 67,
           "column": 14
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 66,
+          "line": 67,
           "column": 51
         }
       ]
@@ -7317,6 +7587,18 @@
           "file": "features/aliases/AliasesPage.tsx",
           "line": 61,
           "column": 63
+        }
+      ]
+    },
+    "c4ad5afdac236da0": {
+      "source": "复制 Agent 路由配置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 25,
+          "column": 151
         }
       ]
     },
@@ -7356,17 +7638,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 46,
+          "line": 49,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 54,
+          "line": 57,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 89,
+          "line": 96,
           "column": 20
         }
       ]
@@ -7402,7 +7684,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
+          "line": 409,
           "column": 62
         }
       ]
@@ -7443,6 +7725,18 @@
           "file": "features/calls/CallDetailsPage.tsx",
           "line": 29,
           "column": 26
+        }
+      ]
+    },
+    "c8ee897fc3309ab4": {
+      "source": "仅比较同一渠道内由 Cursor 提供且设有模型级定价的模型。输入或输出至少一项更低，其余单价均不高于父模型时才切换。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/ExploreSettingsCard.tsx",
+          "line": 38,
+          "column": 17
         }
       ]
     },
@@ -7501,7 +7795,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 689,
+          "line": 695,
           "column": 86
         }
       ]
@@ -7614,7 +7908,7 @@
       "refs": [
         {
           "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 35,
+          "line": 36,
           "column": 14
         }
       ]
@@ -7655,12 +7949,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
+          "line": 66,
           "column": 14
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 65,
+          "line": 66,
           "column": 51
         }
       ]
@@ -7672,7 +7966,7 @@
       "refs": [
         {
           "file": "features/settings/useImageGenerationSettings.ts",
-          "line": 31,
+          "line": 40,
           "column": 17
         }
       ]
@@ -7684,12 +7978,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 233,
+          "line": 236,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 239,
+          "line": 242,
           "column": 20
         }
       ]
@@ -7701,20 +7995,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 270,
+          "line": 273,
           "column": 21
-        }
-      ]
-    },
-    "d036b6c60893d968": {
-      "source": "Remote SSH 指南",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 365,
-          "column": 29
         }
       ]
     },
@@ -7727,6 +8009,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 38,
           "column": 30
+        }
+      ]
+    },
+    "d0d397133198e7f9": {
+      "source": "请填写服务器地址或完整请求 URL、API Key 和模型名称",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 450,
+          "column": 77
         }
       ]
     },
@@ -7761,20 +8055,20 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 408,
+          "line": 429,
           "column": 87
         }
       ]
     },
-    "d1a3d72618d1ed27": {
-      "source": "所有调用汇总、详细内容和追踪记录都会被删除。模型配置、CA 和应用设置不会受到影响，此操作无法撤销。",
+    "d181404b1f98a4fd": {
+      "source": "普通远程窗口中，always 让 Agent 的模型请求经过本机 Cursor。文件和终端工具仍在远程工作区执行。Private Inference 会忽略此选项。WSL 尚未实机验证。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/SettingsPage.tsx",
-          "line": 225,
-          "column": 7
+          "file": "features/models/CursorRemoteGuide.tsx",
+          "line": 38,
+          "column": 11
         }
       ]
     },
@@ -7785,7 +8079,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 76,
+          "line": 79,
           "column": 21
         }
       ]
@@ -7867,8 +8161,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 388,
-          "column": 733
+          "line": 409,
+          "column": 736
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -7932,6 +8226,18 @@
           "file": "shared/ui/FormControls.tsx",
           "line": 15,
           "column": 95
+        }
+      ]
+    },
+    "d5379be187cedc58": {
+      "source": "SSH / WSL 指南",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 386,
+          "column": 29
         }
       ]
     },
@@ -8000,7 +8306,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 386,
+          "line": 407,
           "column": 11
         }
       ]
@@ -8076,7 +8382,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 394,
+          "line": 415,
           "column": 47
         }
       ]
@@ -8136,6 +8442,18 @@
           "file": "features/models/LegacyModelImport.tsx",
           "line": 81,
           "column": 56
+        }
+      ]
+    },
+    "dcd4eb0273699416": {
+      "source": "下一张",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 44,
+          "column": 82
         }
       ]
     },
@@ -8271,7 +8589,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 397,
+          "line": 402,
           "column": 30
         },
         {
@@ -8288,12 +8606,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 69,
+          "line": 70,
           "column": 33
         },
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 72,
+          "line": 73,
           "column": 32
         }
       ]
@@ -8396,7 +8714,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 19,
+          "line": 20,
           "column": 6
         }
       ]
@@ -8408,7 +8726,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 253,
+          "line": 274,
           "column": 26
         }
       ]
@@ -8475,6 +8793,23 @@
         }
       ]
     },
+    "e266c6a0bbfae1cc": {
+      "source": "内置默认提示词",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 51,
+          "column": 25
+        },
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 93,
+          "column": 94
+        }
+      ]
+    },
     "e2ebc59779f012ed": {
       "source": "生成模型",
       "kind": "text",
@@ -8530,18 +8865,6 @@
           "file": "features/mcp/McpGatewayPage.tsx",
           "line": 56,
           "column": 122
-        }
-      ]
-    },
-    "e39d8093a3e5e55b": {
-      "source": "Remote SSH 使用指南",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 24,
-          "column": 36
         }
       ]
     },
@@ -8639,7 +8962,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 100,
+          "line": 102,
           "column": 17
         }
       ]
@@ -8663,7 +8986,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 283,
+          "line": 304,
           "column": 25
         }
       ]
@@ -8694,6 +9017,28 @@
         }
       ]
     },
+    "e726494e49d437b4": {
+      "source": "对话图片",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/calls/CallDetails.tsx",
+          "line": 79,
+          "column": 29
+        },
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 34,
+          "column": 58
+        },
+        {
+          "file": "features/calls/ConversationImages.tsx",
+          "line": 65,
+          "column": 18
+        }
+      ]
+    },
     "e75e8b4e5c971227": {
       "source": "下移",
       "kind": "text",
@@ -8718,24 +9063,12 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 33,
+          "line": 34,
           "column": 6
         },
         {
           "file": "features/calls/CallTable.tsx",
           "line": 88,
-          "column": 15
-        }
-      ]
-    },
-    "e7ea9f1572d2369a": {
-      "source": "无法复制，请手动选中并复制下方配置。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 18,
           "column": 15
         }
       ]
@@ -8776,6 +9109,18 @@
           "file": "features/models/CursorGates.tsx",
           "line": 20,
           "column": 33
+        }
+      ]
+    },
+    "e84e1996330fa300": {
+      "source": "无法刷新文件列表，请检查提示词目录。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 59,
+          "column": 37
         }
       ]
     },
@@ -8834,7 +9179,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 230,
+          "line": 233,
           "column": 26
         }
       ]
@@ -8858,7 +9203,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 22,
+          "line": 23,
           "column": 6
         }
       ]
@@ -8882,7 +9227,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 394,
+          "line": 415,
           "column": 77
         }
       ]
@@ -8906,12 +9251,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 330,
+          "line": 351,
           "column": 74
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 330,
+          "line": 351,
           "column": 118
         }
       ]
@@ -8923,17 +9268,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 75,
+          "line": 78,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 82,
+          "line": 85,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 97,
+          "line": 104,
           "column": 20
         }
       ]
@@ -8976,7 +9321,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 360,
+          "line": 381,
           "column": 64
         }
       ]
@@ -9000,7 +9345,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 393,
+          "line": 414,
           "column": 53
         }
       ]
@@ -9024,7 +9369,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 289,
+          "line": 292,
           "column": 16
         }
       ]
@@ -9048,12 +9393,12 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 406,
+          "line": 427,
           "column": 60
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 409,
+          "line": 430,
           "column": 110
         }
       ]
@@ -9174,7 +9519,7 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 139,
+          "line": 161,
           "column": 15
         }
       ]
@@ -9198,7 +9543,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 23,
+          "line": 24,
           "column": 6
         }
       ]
@@ -9328,7 +9673,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 320,
+          "line": 324,
           "column": 21
         }
       ]
@@ -9443,7 +9788,7 @@
       "refs": [
         {
           "file": "features/calls/CallDetails.tsx",
-          "line": 73,
+          "line": 74,
           "column": 44
         }
       ]
@@ -9479,7 +9824,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 257,
+          "line": 260,
           "column": 21
         }
       ]
@@ -9612,20 +9957,8 @@
       "refs": [
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 379,
+          "line": 400,
           "column": 21
-        }
-      ]
-    },
-    "fc6b160dbf6a189b": {
-      "source": "打开编辑器设置，选择“远程 [SSH: 主机]”，搜索 cursorAgentHost.remoteInferenceRoute，并将值设为 always。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/models/CursorRemoteGuide.tsx",
-          "line": 29,
-          "column": 14
         }
       ]
     },
@@ -9655,6 +9988,18 @@
           "file": "shared/ui/Select.tsx",
           "line": 143,
           "column": 90
+        }
+      ]
+    },
+    "fcf8b4bff0df782d": {
+      "source": "打开文件夹",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CompactionPromptFile.tsx",
+          "line": 65,
+          "column": 110
         }
       ]
     },
@@ -9783,7 +10128,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 388,
+          "line": 393,
           "column": 38
         }
       ]
@@ -9800,7 +10145,7 @@
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
-          "line": 347,
+          "line": 368,
           "column": 142
         }
       ]
@@ -9822,7 +10167,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 35,
+          "line": 37,
           "column": 91
         },
         {
@@ -9832,8 +10177,8 @@
         },
         {
           "file": "features/settings/ImageGenerationSettingsCard.tsx",
-          "line": 11,
-          "column": 73
+          "line": 14,
+          "column": 84
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
@@ -9847,7 +10192,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 248,
+          "line": 251,
           "column": 121
         },
         {
@@ -9876,17 +10221,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 95,
+          "line": 97,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 269,
+          "line": 272,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 284,
+          "line": 287,
           "column": 58
         }
       ]

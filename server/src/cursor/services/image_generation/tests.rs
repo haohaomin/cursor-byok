@@ -46,7 +46,10 @@ async fn server(status: StatusCode, body: Vec<u8>, slow: bool) -> Server {
     let client = OfficialImages::from_request(
         CursorProxy::test_upstream(crate::network::NetworkClients::new(store), address),
         &headers,
-        true,
+        crate::store::ImageGenerationSettings {
+            enabled: true,
+            ..Default::default()
+        },
     )
     .unwrap();
     client
