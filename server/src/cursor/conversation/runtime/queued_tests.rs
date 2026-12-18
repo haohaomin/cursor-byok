@@ -71,10 +71,16 @@ async fn admitted_gap_during_idle_close_allows_the_missing_append() {
     delayed_follow_up(Delay::Both).await;
 }
 
+#[tokio::test]
+async fn disconnect_after_turn_ended_preserves_success() {
+    delayed_follow_up(Delay::Disconnect).await;
+}
+
 enum Delay {
     Admission,
     Sequence,
     Both,
+    Disconnect,
 }
 
 async fn delayed_follow_up(delay: Delay) {
@@ -151,7 +157,12 @@ async fn delayed_follow_up(delay: Delay) {
                 }
                 Some(pb::interaction_update::Message::TurnEnded(_)) => {
                     turns += 1;
-                    if turns == 1 && matches!(delay, Delay::Sequence) {
+                    if matches!(delay, Delay::Disconnect) {
+                        handle
+                            .command(TransportCommand::DisconnectIfUnsubscribed)
+                            .await
+                            .unwrap();
+                    } else if turns == 1 && matches!(delay, Delay::Sequence) {
                         append(seqno + 1, Client::ConversationAction(action("late-input")))
                             .await
                             .unwrap();
@@ -205,9 +216,15 @@ async fn delayed_follow_up(delay: Delay) {
             _ => {}
         }
     }
-    assert_eq!(confirmed, ["late-input"]);
-    assert_eq!(turns, 2);
-    assert_eq!(text, "first-outputsecond-output");
+    if matches!(delay, Delay::Disconnect) {
+        assert!(confirmed.is_empty());
+        assert_eq!(turns, 1);
+        assert_eq!(text, "first-output");
+    } else {
+        assert_eq!(confirmed, ["late-input"]);
+        assert_eq!(turns, 2);
+        assert_eq!(text, "first-outputsecond-output");
+    }
 }
 
 #[tokio::test]
@@ -254,4 +271,55 @@ async fn missing_first_sequence_times_out_despite_later_appends() {
             .contains("sequence 0"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn disconnect_while_initializing_reports_cancellation() {
+    let registry = TransportRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(Echo),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    for (id, disconnect) in [
+        ("shutdown-during-preparation", TransportCommand::Disconnect),
+        (
+            "disconnect-during-preparation",
+            TransportCommand::DisconnectIfUnsubscribed,
+        ),
+    ] {
+        let handle = registry.get_or_create(id).await.unwrap();
+        let mut output = handle.subscribe();
+        // Queue both on the current-thread scheduler before the Run task starts.
+        handle
+            .command(TransportCommand::Append {
+                seqno: 0,
+                message: Box::new(pb::AgentClientMessage {
+                    message: Some(pb::agent_client_message::Message::RunRequest(
+                        pb::AgentRunRequest {
+                            conversation_id: Some(id.into()),
+                            requested_model: Some(pb::RequestedModel {
+                                model_id: "test".into(),
+                                ..Default::default()
+                            }),
+                            action: Some(action("first-input")),
+                            ..Default::default()
+                        },
+                    )),
+                }),
+            })
+            .await
+            .unwrap();
+        handle.command(disconnect).await.unwrap();
+
+        let frame = tokio::time::timeout(Duration::from_secs(1), output.recv())
+            .await
+            .expect("disconnect should terminate the stream")
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags, connect::END_STREAM_FLAG);
+        let end: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(end["error"]["code"], "canceled", "{id} got {end}");
+        assert!(output.recv().await.is_none());
+    }
+    registry.shutdown().await;
 }

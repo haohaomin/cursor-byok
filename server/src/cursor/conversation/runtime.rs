@@ -297,15 +297,16 @@ impl ConversationRuntime {
                         continue
                     }
                     TransportCommand::Disconnect | TransportCommand::DisconnectIfUnsubscribed => {
-                        disconnect(&handle, current.as_ref()).await;
+                        // A generation without a RunHandle may still be preparing.
+                        // Read its state before disconnect itself can end the Run.
                         let turn_completed = waiting_for_action
                             || current.as_ref().is_some_and(|generation| {
-                                generation
-                                    .run
-                                    .lock()
-                                    .as_ref()
-                                    .is_none_or(|run| run.phase() != RunPhase::Running)
+                                generation.run.lock().as_ref().map_or_else(
+                                    || generation.finished.is_cancelled(),
+                                    |run| run.phase() != RunPhase::Running,
+                                )
                             });
+                        disconnect(&handle, current.as_ref()).await;
                         if turn_completed {
                             super::finish_success(&handle);
                         } else {
