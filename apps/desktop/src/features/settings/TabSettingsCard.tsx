@@ -9,6 +9,8 @@ import styles from "./TabSettingsCard.module.scss";
 
 export function TabSettingsCard({
   settings,
+  readFailed,
+  onRetry,
   draft,
   editing,
   saving,
@@ -18,6 +20,8 @@ export function TabSettingsCard({
   onSave,
 }: {
   settings: TabSettings | null;
+  readFailed: boolean;
+  onRetry: () => void;
   draft: TabSettings;
   editing: boolean;
   saving: boolean;
@@ -36,6 +40,8 @@ export function TabSettingsCard({
       <Button size="small" disabled={saving} onClick={onCancel}>{t("取消")}</Button>
       <Button variant="primary" size="small" disabled={saving} onClick={onSave}>{saving ? t("保存中…") : t("保存")}</Button>
     </div>
+  ) : !settings && readFailed ? (
+    <Button size="small" onClick={onRetry}>{t("重试")}</Button>
   ) : (
     <button type="button" className={styles.headerAction} disabled={!settings} onClick={onEdit}>{t("编辑")}</button>
   );
@@ -80,7 +86,9 @@ export function TabSettingsCard({
       </> : <>
         <div className={styles.row}>
           <strong>{t("TAB 选择")}</strong>
-          <span className={styles.value}>{settings ? modeLabel(settings.mode) : t("加载中…")}</span>
+          <span className={styles.value} role={!settings ? "status" : undefined}>
+            {settings ? modeLabel(settings.mode) : readFailed ? t("来源不可用") : t("加载中…")}
+          </span>
         </div>
         {settings?.mode === "custom" && <div className={styles.row}>
           <strong>{t("TAB 服务地址")}</strong>

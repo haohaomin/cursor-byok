@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CompactionSettings, type PortSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
@@ -58,6 +58,8 @@ export function SettingsPage() {
   const [savingProxy, setSavingProxy] = useState(false);
   const proxySavePending = useRef(false);
   const [tabSettings, setTabSettings] = useState<TabSettings | null>(null);
+  const [tabReadFailed, setTabReadFailed] = useState(false);
+  const tabRead = useRef<symbol | null>(null);
   const [tabDraft, setTabDraft] = useState<TabSettings>({ mode: "public", address: "" });
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
@@ -73,15 +75,33 @@ export function SettingsPage() {
       setOutboundProxy(next);
       setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
     }).catch(report);
-    void api.tabSettings().then((next) => {
-      setTabSettings(next);
-      setTabDraft(next);
-    }).catch(report);
     void api.compactionSettings().then((next) => {
       setCompaction(next);
       setCompactionDraft(compactionDraftOf(next));
     }).catch(report);
   }, [message]);
+  const readTabSettings = useCallback(async () => {
+    if (tabRead.current !== null) return;
+    const request = Symbol();
+    tabRead.current = request;
+    setTabReadFailed(false);
+    try {
+      const next = await api.tabSettings();
+      if (tabRead.current !== request) return;
+      setTabSettings(next);
+      setTabDraft(next);
+    } catch (cause: unknown) {
+      if (tabRead.current !== request) return;
+      setTabReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (tabRead.current === request) tabRead.current = null;
+    }
+  }, [message]);
+  useEffect(() => {
+    void readTabSettings();
+    return () => { tabRead.current = null; };
+  }, [readTabSettings]);
   const parsePort = (value: string, label: string) => {
     const port = Number(value);
     if (value.trim() === "" || !Number.isInteger(port) || port < 0 || port > 65_535) {
@@ -317,7 +337,9 @@ export function SettingsPage() {
       <ExternalApiSettingsCard servicePort={ports.service_port} />
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
-      <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
+      <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
+        draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
+        onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
