@@ -15,6 +15,7 @@ import styles from "./McpGateway.module.scss";
 
 export function McpGatewayPage() {
   const state = useMcpGateway();
+  const loading = state.settings === null && state.reading;
   const message = useMessage();
   const [editing, setEditing] = useState<{ input: McpBackendInput; hasToken: boolean } | null>(null);
   const [deleting, setDeleting] = useState<McpBackend | null>(null);
@@ -48,8 +49,8 @@ export function McpGatewayPage() {
   const sections = [{ key: "help", estimatedHeight: 90, content: <div className={styles.help}>
     <p>{t("把多个 HTTP MCP 后端接入一个本机网关。客户端只加载两个工具，按后端名称查看目录并调用。")}</p>
     <p className={styles.hint}>{t("仅支持 Streamable HTTP 和可选 Bearer 令牌；不启动本地命令，不代替后端 OAuth 登录。")}</p>
-    {state.error && !deleteError && <p className={styles.error} role="alert">{state.error}</p>}
-    {!state.settings ? <p role="status">{t("加载中…")}</p> : state.settings.backends.length === 0 ? <p role="status">{t("还没有 MCP 后端")}</p> : null}
+    {state.error && !deleteError && !loading && <p className={styles.error} role="alert">{state.error}</p>}
+    {loading ? <p role="status">{t("加载中…")}</p> : state.settings?.backends.length === 0 ? <p role="status">{t("还没有 MCP 后端")}</p> : null}
   </div> }, ...(state.settings?.backends ?? []).map((backend) => ({ key: backend.id, estimatedHeight: 96, content: <Card className={styles.card}>
     <div className={styles.row}>
       <strong className={styles.name}>{backend.name}</strong>
