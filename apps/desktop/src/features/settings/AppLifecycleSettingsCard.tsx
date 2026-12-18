@@ -198,7 +198,7 @@ export function AppLifecycleSettingsCard() {
       <div>
         <strong>{t("软件更新")}</strong>
         {availableVersion && <small>{t("版本 {version} 可以安装", { version: availableVersion })}</small>}
-        {version.phase === "error" ? (
+        {!native ? <small>{t("网页管理界面未提供版本号")}</small> : version.phase === "error" ? (
           <small role="alert">{t("当前版本 {version}", { version: t("来源不可用") })}</small>
         ) : !availableVersion && (
           <small>{t("当前版本 {version}", { version: version.phase === "ready" ? version.value : "…" })}</small>
