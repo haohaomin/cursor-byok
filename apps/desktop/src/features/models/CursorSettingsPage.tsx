@@ -45,6 +45,7 @@ export function CursorSettingsPage() {
   useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
   const [caCommand, setCaCommand] = useState<string | null>(null);
+  const [caCopyStatus, setCaCopyStatus] = useState<"pending" | "copied" | "manual">("pending");
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
   const [confirmDisableTakeover, setConfirmDisableTakeover] = useState(false);
@@ -67,12 +68,21 @@ export function CursorSettingsPage() {
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
   useEffect(() => {
-    if (caCommand) void api.copyCursorText(caCommand);
+    if (!caCommand) return;
+    let active = true;
+    void api.copyCursorText(caCommand).then(
+      () => { if (active) setCaCopyStatus("copied"); },
+      () => { if (active) setCaCopyStatus("manual"); },
+    );
+    return () => { active = false; };
   }, [caCommand]);
 
   const initializeCa = async () => {
     const status = await appStore.initializeCursorCa();
-    if (status?.ca === "untrusted" && status.ca_install_command) setCaCommand(status.ca_install_command);
+    if (status?.ca === "untrusted" && status.ca_install_command) {
+      setCaCopyStatus("pending");
+      setCaCommand(status.ca_install_command);
+    }
   };
   const rememberModelEditorOpener = (originalHash?: string) => {
     const active = document.activeElement;
@@ -445,8 +455,14 @@ export function CursorSettingsPage() {
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
-    <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => setCaCommand(null)} onConfirm={openCaTerminal}>
-      <div className={styles.editor}><strong>{t("需要授权安装证书")}</strong><span>{t("安装命令已自动复制。点击“打开终端”，将命令粘贴到终端中执行，并按提示输入密码。")}</span><pre className={styles.command}>{caCommand}</pre></div>
+    <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
+      <div className={styles.editor}>
+        <strong>{t("需要授权安装证书")}</strong>
+        <span role="status">{caCopyStatus === "copied"
+          ? t("安装命令已自动复制。点击“打开终端”，将命令粘贴到终端中执行，并按提示输入密码。")
+          : caCopyStatus === "manual" ? t("请手动复制下方文本。") : t("加载中…")}</span>
+        <pre className={styles.command}>{caCommand}</pre>
+      </div>
     </ConfirmDialog>
     <ConfirmDialog open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></ConfirmDialog>
   </>;

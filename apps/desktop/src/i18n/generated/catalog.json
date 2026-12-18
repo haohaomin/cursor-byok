@@ -8709,6 +8709,18 @@
         }
       ]
     },
+    "df82a0a43ffa58c2": {
+      "source": "请手动复制下方文本。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 463,
+          "column": 41
+        }
+      ]
+    },
     "df8b71c74d9b8478": {
       "source": "响应流",
       "kind": "text",

@@ -601,6 +601,7 @@
   "df03939d5757786c": "Remove images from this text model's conversation history; the original conversation data is preserved.",
   "df1baa9f706d970b": "To add",
   "df3d58c7d84b85f2": "Settings",
+  "df82a0a43ffa58c2": "Copy the text below manually.",
   "df8b71c74d9b8478": "Response stream",
   "dfab20b22d033af4": "Uses the current account by default. When enabled, switches to another available account only before the model starts responding.",
   "dfb802238b38fbd4": "Enabled",
