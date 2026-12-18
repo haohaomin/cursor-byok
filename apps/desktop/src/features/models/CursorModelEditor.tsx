@@ -68,20 +68,34 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   channelName?: string;
 }) {
   const modelCombobox = useRef<ComboboxHandle>(null);
+  const protocolPreferences = useRef<Partial<Record<ModelType, { baseUrl: string; modelId: string; setting: string | null }>>>({});
   const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
   useEffect(() => {
     setSelectedDiscoveredModels(modelOptions.length > 1 ? [...modelOptions] : []);
   }, [modelOptions]);
   const setModel = (patch: Partial<ModelInput>) => onChange({ ...draft, model: { ...draft.model, ...patch } });
   const setType = (type: ModelType) => {
+    const previousType = draft.model.type;
+    if (type === previousType) return;
+    // Remember inactive fields only inside this editor, not in the payload
+    // for the other protocol or a different connection/model.
+    const baseUrl = trimTrailingSlash(draft.model.base_url.trim());
+    const modelId = draft.model.model_id.trim();
+    protocolPreferences.current[previousType] = {
+      baseUrl, modelId,
+      setting: previousType === "openai" ? draft.model.openai_endpoint : draft.model.anthropic_thinking_effort,
+    };
     // 切换协议类型时，若当前地址命中某预设的另一协议端点，自动换到该预设对应协议的端点，
     // 避免出现「类型是 Anthropic、URL 却是 OpenAI chat/completions」的错配
-    const other: ModelType = type === "anthropic" ? "openai" : "anthropic";
     const preset = modelPresets.find((candidate) => {
-      const endpoint = presetEndpoint(candidate, other);
-      return endpoint && trimTrailingSlash(endpoint.baseUrl) === trimTrailingSlash(draft.model.base_url.trim());
+      const endpoint = presetEndpoint(candidate, previousType);
+      return endpoint && trimTrailingSlash(endpoint.baseUrl) === baseUrl;
     });
     const endpoint = preset ? presetEndpoint(preset, type) : null;
+    const remembered = protocolPreferences.current[type];
+    const nextBaseUrl = trimTrailingSlash(endpoint?.baseUrl ?? baseUrl);
+    const restored = remembered && remembered.baseUrl === nextBaseUrl && remembered.modelId === modelId
+      ? remembered.setting : undefined;
     onChange({
       ...draft,
       providerId: `builtin/${type}`,
@@ -94,8 +108,9 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
           custom_headers_enabled: endpoint.customHeaders !== null,
           custom_headers: endpoint.customHeaders ? { ...endpoint.customHeaders } : {},
         } : {}),
-        openai_endpoint: type === "openai" ? (endpoint?.openaiEndpoint || draft.model.openai_endpoint || "/v1/responses") : "",
-        anthropic_thinking_effort: type === "anthropic" ? draft.model.anthropic_thinking_effort || "xhigh" : null,
+        openai_endpoint: type === "openai" ? (restored || endpoint?.openaiEndpoint || draft.model.openai_endpoint || "/v1/responses") : "",
+        anthropic_thinking_effort: type === "anthropic"
+          ? (restored === undefined ? draft.model.anthropic_thinking_effort ?? "xhigh" : restored) : null,
       },
       customHeadersText: endpoint?.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
     });

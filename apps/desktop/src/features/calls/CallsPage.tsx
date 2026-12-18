@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { CallTable } from "./CallTable";
+import { useManualRefreshRevision } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import styles from "./CallsPage.module.scss";
@@ -8,8 +10,11 @@ const CALL_REFRESH_INTERVAL_MS = 2_000;
 
 export function CallsPage() {
   const { calls } = useAppStore();
+  const { active } = useKeepAliveContext();
+  const manualRefreshRevision = useManualRefreshRevision();
 
   useEffect(() => {
+    if (!active) return;
     let disposed = false;
     const refreshCalls = () => {
       if (!disposed && document.visibilityState === "visible") {
@@ -27,8 +32,14 @@ export function CallsPage() {
       window.removeEventListener("focus", refreshCalls);
       document.removeEventListener("visibilitychange", refreshCalls);
     };
-  }, []);
+  }, [active]);
 
-  const content = <div className={styles.page}><CallTable calls={calls} onDetails={(call) => void appStore.openCallDetails(call.call_id)} /></div>;
+  // Leaving this log view ends the reading session; do not pin stale rows across
+  // navigation (including a visit to Settings to clear logs).
+  const content = <div className={styles.page}>{active && <CallTable
+    calls={calls}
+    historyScope={`recent-calls:${manualRefreshRevision}`}
+    onDetails={(call) => void appStore.openCallDetails(call.call_id)}
+  />}</div>;
   return <PageContent fixed title={t("调用")} contentClassName={styles.pageContent} sections={[{ key: "calls", estimatedHeight: 720, content }]} />;
 }

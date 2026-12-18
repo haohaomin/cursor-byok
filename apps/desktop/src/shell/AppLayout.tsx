@@ -34,6 +34,7 @@ export function AppLayout() {
   const location = useLocation();
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
+  const [manualRefreshRevision, setManualRefreshRevision] = useState(0);
   const [confirmTutorial, setConfirmTutorial] = useState(false);
   const [tutorialRead, setTutorialRead] = useState(() => {
     try {
@@ -68,6 +69,11 @@ export function AppLayout() {
       })
       .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
   }, [message]);
+
+  const refresh = () => {
+    if (location.pathname === "/calls") setManualRefreshRevision((revision) => revision + 1);
+    void appStore.refresh();
+  };
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
@@ -128,13 +134,13 @@ export function AppLayout() {
       <div className={styles.actionRegion}>
         <Card className={styles.actions}>
           <div ref={setLeftActionTarget} className={styles.pageActions} />
-          {location.pathname !== "/" && location.pathname !== "/mcp" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={() => void appStore.refresh()}>
+          {location.pathname !== "/" && location.pathname !== "/mcp" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={refresh}>
             <Icon className={busy ? controls.spin : ""} icon={refreshIcon} size="1.1em" />
           </button></TooltipTrigger>}
           <div ref={setRightActionTarget} className={styles.pageActions} />
         </Card>
       </div>
-      <PageActionsTarget.Provider value={{ left: leftActionTarget, right: rightActionTarget }}>
+      <PageActionsTarget.Provider value={{ left: leftActionTarget, right: rightActionTarget, manualRefreshRevision }}>
         <KeepAliveRouteOutlet
           activeCacheKey={location.pathname}
           include={keptAlivePages}

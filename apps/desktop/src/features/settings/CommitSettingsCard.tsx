@@ -84,8 +84,15 @@ export function CommitSettingsCard() {
         }
       }
     }
-    for (const alias of aliases.filter((alias) => alias.enabled)) {
-      options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
+    const modelHashes = new Set(models.map((model) => model.model_hash));
+    for (const alias of aliases) {
+      const hasTarget = alias.targets.some(({ enabled, source }) => enabled && (source.type === "api"
+        ? source.model_hash !== null && modelHashes.has(source.model_hash)
+        // Keep the server's structural compatibility for plugin members.
+        : typeof source.model_id === "string"));
+      if (alias.enabled && hasTarget) {
+        options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
+      }
     }
     return options;
   }, [locale, models, plugins, aliases]);

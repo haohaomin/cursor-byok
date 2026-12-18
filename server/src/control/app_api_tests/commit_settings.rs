@@ -214,6 +214,124 @@ async fn commit_patch_accepts_enabled_aliases_but_not_disabled_ones() {
 }
 
 #[tokio::test]
+async fn commit_patch_rejects_an_empty_group_without_replacing_the_saved_selection() {
+    let fixture = fixture().await;
+    let gone = create_model(&fixture, "Removing the last live source").await;
+    let remaining = create_model(&fixture, "Another configured source").await;
+    let api_target = |hash: &str| json!({"source":{"type":"api","model_hash":hash},"enabled":true});
+    let only = fixture
+        .store
+        .create_alias(
+            &serde_json::from_value(json!({
+                "display_name":"One source",
+                "enabled":true,
+                "targets":[api_target(&gone)]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let mixed = fixture
+        .store
+        .create_alias(
+            &serde_json::from_value(json!({
+                "display_name":"One source survives",
+                "enabled":true,
+                "targets":[api_target(&gone),api_target(&remaining)]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    let (status, before) = patch(
+        &fixture,
+        json!({"model_id":only.id,"prompt":"keep this custom text"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+
+    let (status, _) = send(
+        &fixture.router,
+        "DELETE",
+        &format!("{MODELS}/{gone}"),
+        HeaderMap::new(),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let retained = fixture.store.alias(&only.id).await.unwrap().unwrap();
+    assert!(retained.config.enabled);
+    assert_eq!(retained.config.targets[0].id, only.config.targets[0].id);
+    assert_eq!(
+        retained.config.targets[0].source,
+        crate::alias::AliasSource::Api { model_hash: None }
+    );
+
+    // Even attempting to save the same unavailable selection must not replace
+    // related fields. Unrelated edits and an explicitly selected direct mode
+    // still work; losing the final source never redirects on its own.
+    let (status, blocked) = patch(
+        &fixture,
+        json!({"model_id":only.id,"prompt":"must not save"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(blocked["code"], "commit_model_unavailable");
+    let config = fixture.store.commit_settings().await.unwrap();
+    assert_eq!(config.model_id, only.id);
+    assert_eq!(config.prompt, "keep this custom text");
+    let (status, prompt_only) = patch(&fixture, json!({"prompt":"changed independently"})).await;
+    assert_eq!(status, StatusCode::OK, "{prompt_only}");
+    assert_eq!(prompt_only["model_id"], only.id);
+    assert_eq!(prompt_only["prompt"], "changed independently");
+
+    let (status, direct) = patch(&fixture, json!({"model_id":""})).await;
+    assert_eq!(status, StatusCode::OK, "{direct}");
+    assert_eq!(direct["model_id"], "");
+    let (status, blocked) = patch(&fixture, json!({"model_id":only.id})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert!(fixture.store.commit_settings().await.unwrap().is_direct());
+
+    // A group with one removed target is still usable if another is enabled.
+    let (status, surviving) = patch(&fixture, json!({"model_id":mixed.id})).await;
+    assert_eq!(status, StatusCode::OK, "{surviving}");
+    assert_eq!(surviving["model_id"], mixed.id);
+    let mut disabled = fixture
+        .store
+        .alias(&mixed.id)
+        .await
+        .unwrap()
+        .unwrap()
+        .config;
+    disabled.targets[1].enabled = false;
+    fixture
+        .store
+        .update_alias(&mixed.id, &disabled)
+        .await
+        .unwrap();
+    let (status, blocked) = patch(&fixture, json!({"model_id":mixed.id})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(
+        fixture.store.commit_settings().await.unwrap().model_id,
+        mixed.id
+    );
+
+    let mut repaired = retained.config;
+    repaired
+        .targets
+        .push(serde_json::from_value(api_target(&remaining)).unwrap());
+    let saved_alias = fixture
+        .store
+        .update_alias(&only.id, &repaired)
+        .await
+        .unwrap();
+    assert_eq!(saved_alias.config.targets[0].id, only.config.targets[0].id);
+    let (status, repaired_view) = patch(&fixture, json!({"model_id":only.id})).await;
+    assert_eq!(status, StatusCode::OK, "{repaired_view}");
+    assert_eq!(repaired_view["model_id"], only.id);
+}
+
+#[tokio::test]
 async fn commit_patch_accepts_catalog_models_without_starting_the_plugin_runtime() {
     let fixture = fixture().await;
     let root = fixture._directory.path();

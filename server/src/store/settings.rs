@@ -765,7 +765,24 @@ impl Store {
                 verified_plugin_model_id == Some(model_id)
             } else {
                 let sql = if model_id.starts_with(crate::alias::ALIAS_ID_PREFIX) {
-                    "SELECT EXISTS(SELECT 1 FROM model_aliases WHERE alias_id = ? AND enabled)"
+                    // A retained member without an API source (or a disabled
+                    // member) is not a selectable target. Keep trusting an
+                    // enabled plugin candidate structurally: checking live
+                    // plugin availability is outside this settings transaction.
+                    "SELECT EXISTS (
+                         SELECT 1 FROM model_aliases AS group_config
+                         WHERE group_config.alias_id = ? AND group_config.enabled
+                         AND EXISTS (
+                             SELECT 1 FROM model_alias_targets AS target
+                             WHERE target.alias_id = group_config.alias_id AND target.enabled
+                               AND ((target.source_type = 'api' AND EXISTS (
+                                       SELECT 1 FROM model_configs AS model
+                                       WHERE model.model_hash = target.model_hash
+                                    ))
+                                    OR (target.source_type = 'plugin'
+                                        AND target.plugin_model_id IS NOT NULL))
+                         )
+                     )"
                 } else {
                     "SELECT EXISTS(SELECT 1 FROM model_configs WHERE model_hash = ?)"
                 };

@@ -9,7 +9,7 @@ import styles from "./CallTable.module.scss";
 const value = (input: string | number | null) => input ?? "-";
 const milliseconds = (input: number | null) => input == null ? "-" : `${input} ms`;
 
-export function CallTable({ calls, onDetails }: { calls: LlmCall[]; onDetails: (call: LlmCall) => void }) {
+export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]; historyScope: string; onDetails: (call: LlmCall) => void }) {
   const columns: DataTableColumn<LlmCall>[] = [
     {
       key: "status",
@@ -201,5 +201,5 @@ export function CallTable({ calls, onDetails }: { calls: LlmCall[]; onDetails: (
       ),
     },
   ];
-  return <DataTable rows={calls} columns={columns} rowKey={(call) => call.call_id} minWidth={4180} />;
+  return <DataTable rows={calls} columns={columns} rowKey={(call) => call.call_id} historyScope={historyScope} minWidth={4180} />;
 }
