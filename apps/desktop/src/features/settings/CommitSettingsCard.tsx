@@ -22,6 +22,9 @@ export function CommitSettingsCard() {
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
+  const [loadPhase, setLoadPhase] = useState<"loading" | "ready" | "failed">("loading");
+  const [readAttempt, setReadAttempt] = useState(0);
+  const retryingRead = useRef(false);
   const [modelDraft, setModelDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
@@ -33,29 +36,45 @@ export function CommitSettingsCard() {
 
   useEffect(() => {
     let active = true;
+    setLoadPhase("loading");
     void (async () => {
       // If this page was reactivated mid-save, read again after the write settles.
       await saveRequest.current?.catch(() => undefined);
       if (!active) return;
       const revision = saveRevision.current;
       const current = () => active && revision === saveRevision.current;
+      let didLoad = false;
       try {
         const loaded = await api.commitSettings(locale);
         if (!current()) return;
+        didLoad = true;
         setView(loaded);
+        setLoadPhase("ready");
         const promptLocale = commitPromptLocale(locale);
         if (!loaded.prompt.trim() && loaded.prompt_locale !== promptLocale) {
           const saved = await api.patchCommitSettings({ prompt_locale: promptLocale }, locale);
           if (current()) setView(saved);
         }
       } catch (cause) {
-        if (current()) message(errorText(cause));
+        if (current()) {
+          if (!didLoad) setLoadPhase("failed");
+          message(errorText(cause));
+        }
+      } finally {
+        if (active) retryingRead.current = false;
       }
     })();
     return () => {
       active = false;
     };
-  }, [locale, message]);
+  }, [locale, message, readAttempt]);
+
+  const retryRead = () => {
+    if (view || loadPhase !== "failed" || retryingRead.current) return;
+    retryingRead.current = true;
+    setLoadPhase("loading");
+    setReadAttempt((attempt) => attempt + 1);
+  };
 
   const modelOptions = useMemo(() => {
     const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
@@ -184,7 +203,7 @@ export function CommitSettingsCard() {
 
   const selectedModelLabel = view
     ? modelOptions.find((option) => option.value === view.model_id)?.label ?? unavailableLabel
-    : t("加载中…");
+    : loadPhase === "failed" ? t("来源不可用") : t("加载中…");
   const action = editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={savingModel} onClick={cancelModelEdit}>{t("取消")}</Button>
@@ -194,6 +213,7 @@ export function CommitSettingsCard() {
     </div>
   ) : (
     <div className={styles.actionGroup}>
+      {!view && loadPhase === "failed" && <Button size="small" onClick={retryRead}>{t("重试")}</Button>}
       <button type="button" className={styles.textButton} disabled={!view} onClick={openPrompt}>
         {t("提示词设置")}
       </button>
