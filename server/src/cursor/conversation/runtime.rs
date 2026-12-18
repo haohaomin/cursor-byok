@@ -10,12 +10,12 @@ use crate::{
         protocol::{events, proto::agent::v1 as pb},
         services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
         tools::{
-            codec, compat,
+            codec,
             runtime::CursorToolRuntime,
             tool_call_result::{tool_result_channel, ToolResultReceiver, ToolResultSender},
             ClientToolEvent, ToolDispatcher,
         },
-        transport::{OrderedInbox, TransportHandle},
+        transport::{OrderedInbox, TransportHandle, APPEND_WAIT},
     },
     run::{CommandResult, RunHandle, RunPhase},
 };
@@ -25,17 +25,34 @@ use super::{
 };
 
 mod generation;
+#[cfg(test)]
+mod queued_tests;
 use generation::spawn_run_request;
 
 pub struct ConversationRuntime;
 
+#[derive(Default)]
+pub(crate) struct UserStop {
+    pub signal: CancellationToken,
+    pub resolutions: parking_lot::Mutex<Option<pb::InterruptedPendingToolCallResolutions>>,
+}
+
 const CONTINUATION_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GenerationStart {
+    Request,
+    FollowUp,
+    Continuation,
+}
 
 #[derive(Clone)]
 struct RunGeneration {
+    start: GenerationStart,
     id: u64,
     request: pb::AgentRunRequest,
     superseded: CancellationToken,
+    user_stop: Arc<UserStop>,
     finished: CancellationToken,
     run: Arc<parking_lot::Mutex<Option<RunHandle>>>,
     results: ToolResultSender,
@@ -46,6 +63,84 @@ struct RunGeneration {
     inputs: super::inputs::Inputs,
     prepared:
         Arc<parking_lot::Mutex<Option<(crate::model::PreparedRun, compile::CursorRunContext)>>>,
+}
+
+impl RunGeneration {
+    fn reject_stopped_input(&self, handle: &TransportHandle, action: pb::ConversationAction) {
+        use pb::conversation_action::Action;
+        let input = match action.action {
+            Some(Action::UserMessageAction(user)) => {
+                compile::RuntimeAction::UserMessage(user, None)
+            }
+            Some(Action::InjectContextAction(injection)) => {
+                compile::RuntimeAction::Inject(injection, None)
+            }
+            _ => return,
+        };
+        let prepared = self.prepared.lock();
+        let initial = prepared
+            .as_ref()
+            .map(|(_, context)| context.turn_users.as_slice())
+            .unwrap_or_default();
+        self.inputs.reject_unaccepted(handle, input, initial);
+    }
+
+    // Only a fresh message without a live receiver needs to start another turn.
+    fn handles_user_message(
+        &self,
+        handle: &TransportHandle,
+        action: pb::UserMessageAction,
+        parts: Option<pb::RequestContextPartReferences>,
+    ) -> bool {
+        if action.user_message.as_ref().is_some_and(|user| {
+            !user.message_id.is_empty() && self.inputs.contains_user(&user.message_id)
+        }) {
+            return true;
+        }
+        let saved = action
+            .user_message
+            .as_ref()
+            .filter(|user| self.inputs.saved_user(&user.message_id))
+            .cloned();
+        if self.accepts_user_message()
+            && self
+                .runtime_actions
+                .send(compile::RuntimeAction::UserMessage(action, parts))
+                .is_ok()
+        {
+            return true;
+        }
+        // After TurnEnded the manager still needs to clear a replay from its
+        // unprocessed list. The receipt alone must not start another turn.
+        let Some(user) = saved else {
+            return false;
+        };
+        if self
+            .inputs
+            .mark_seen(format!("user-message:{}", user.message_id))
+        {
+            let _ = handle.emit(&events::user_message_appended(user));
+        }
+        true
+    }
+
+    fn accepts_user_message(&self) -> bool {
+        if let Some(run) = self.run.lock().as_ref() {
+            return run.phase() == RunPhase::Running;
+        }
+        // Explicit resumes must restore their checkpoint and context before a
+        // queued input is checked for replay. Like ordinary turns they already
+        // own an action channel, even while waiting for their predecessor.
+        // Background and internal continuations can acknowledge without running.
+        !self.superseded.is_cancelled()
+            && self.prepared.lock().is_none()
+            && matches!(
+                self.request.action.as_ref().and_then(|action| action.action.as_ref()),
+                Some(action @ (pb::conversation_action::Action::UserMessageAction(_)
+                    | pb::conversation_action::Action::ResumeAction(_)))
+                    if !compile::is_compaction(action)
+            )
+    }
 }
 
 struct TransportActorGuard(TransportHandle);
@@ -76,7 +171,8 @@ impl ConversationRuntime {
                 RequestContextSynchronizer::new(handle.clone(), dependencies.store.clone());
             let mut current = None::<RunGeneration>;
             let mut next_generation = 1_u64;
-            let mut pending_finish = None::<(u64, TransportFinish)>;
+            let mut pending_finish = None::<(Option<u64>, TransportFinish)>;
+            let mut prewarm_deadline = None;
             let mut draining = false;
             let mut waiting_for_action = false;
             let mut continuation_needed = false;
@@ -100,7 +196,7 @@ impl ConversationRuntime {
                             &mut current,
                             &mut next_generation,
                             request,
-                            true,
+                            GenerationStart::Continuation,
                         )
                         .await;
                     }
@@ -128,6 +224,34 @@ impl ConversationRuntime {
                             }
                         }
                     }
+                } else if let Some((sequence, deadline)) = inbox.gap() {
+                    // Buffered appends are already admitted. Wait for ordering
+                    // even after TurnEnded, without extending a gap on heartbeat.
+                    tokio::select! {
+                        biased;
+                        _ = tokio::time::sleep_until(deadline) => {
+                            disconnect(&handle, current.as_ref()).await;
+                            let error = crate::Error::Protocol(format!(
+                                "timed out waiting for BidiAppend sequence {sequence}"
+                            ));
+                            let _ = super::finish_failed(&handle, &error);
+                            break;
+                        }
+                        command = receiver.recv() => command.unwrap_or(TransportCommand::Disconnect),
+                    }
+                } else if let Some(deadline) = prewarm_deadline {
+                    // A prewarm reserves a route, never a model turn. Drain any Run
+                    // already admitted at expiry, without renewing on heartbeats.
+                    tokio::select! {
+                        biased;
+                        _ = tokio::time::sleep_until(deadline) => {
+                            handle.begin_close();
+                            pending_finish = Some((None, TransportFinish::Success));
+                            draining = true;
+                            continue;
+                        }
+                        command = receiver.recv() => command.unwrap_or(TransportCommand::Disconnect),
+                    }
                 } else if waiting_for_action {
                     tokio::select! {
                         command = receiver.recv() => match command {
@@ -144,7 +268,7 @@ impl ConversationRuntime {
                                 break;
                             };
                             handle.begin_close();
-                            pending_finish = Some((generation.id, TransportFinish::Success));
+                            pending_finish = Some((Some(generation.id), TransportFinish::Success));
                             draining = true;
                             waiting_for_action = false;
                             continue;
@@ -167,18 +291,13 @@ impl ConversationRuntime {
                     }
                 };
                 match command {
-                    TransportCommand::Disconnect => {
-                        handle.mark_disconnected();
-                        if let Some(generation) = current.as_ref() {
-                            generation.tasks.cancel();
-                            generation.superseded.cancel();
-                            if let Some(run) = generation.run.lock().clone() {
-                                run.cancel();
-                            }
-                            for message in generation.tool_runtime.drain_running().await {
-                                let _ = handle.emit(&message);
-                            }
-                        }
+                    TransportCommand::DisconnectIfUnsubscribed
+                        if !handle.disconnect_if_unsubscribed() =>
+                    {
+                        continue
+                    }
+                    TransportCommand::Disconnect | TransportCommand::DisconnectIfUnsubscribed => {
+                        disconnect(&handle, current.as_ref()).await;
                         let turn_completed = waiting_for_action
                             || current.as_ref().is_some_and(|generation| {
                                 generation
@@ -269,18 +388,55 @@ impl ConversationRuntime {
                                 }
                                 waiting_for_action = false;
                                 handle.begin_close();
-                                pending_finish = Some((generation, finish));
+                                pending_finish = Some((Some(generation), finish));
                                 draining = true;
                             }
                         }
                     }
                     TransportCommand::Append { seqno, message } => {
-                        for (_seqno, message) in inbox.push(seqno, *message) {
+                        let ready = inbox.push(seqno, *message);
+                        // An append admitted before idle close may land here
+                        // before the earlier packet. Keep admission open for it.
+                        if inbox.gap().is_some()
+                            && matches!(pending_finish, Some((_, TransportFinish::Success)))
+                        {
+                            handle.reopen();
+                            pending_finish = None;
+                            draining = false;
+                            waiting_for_action = true;
+                        }
+                        for (_seqno, message) in ready {
                             {
+                                // Keep checkpoint receipts flowing while the output owner settles
+                                // earlier replies. Later tool replies cannot cross a manual stop.
+                                if let Some(stopped) = current
+                                    .as_ref()
+                                    .filter(|g| g.user_stop.signal.is_cancelled())
+                                {
+                                    use pb::agent_client_message::Message;
+                                    match message.message {
+                                        Some(
+                                            Message::KvClientMessage(_) | Message::RunRequest(_),
+                                        ) => {}
+                                        Some(Message::ConversationAction(action)) => {
+                                            stopped.reject_stopped_input(&handle, action);
+                                            continue;
+                                        }
+                                        _ => continue,
+                                    }
+                                }
                                 match message.message {
+                                    Some(pb::agent_client_message::Message::PrewarmRequest(_))
+                                        if current.is_none() =>
+                                    {
+                                        prewarm_deadline.get_or_insert_with(|| {
+                                            tokio::time::Instant::now() + APPEND_WAIT
+                                        });
+                                    }
                                     Some(pb::agent_client_message::Message::RunRequest(
                                         request,
                                     )) => {
+                                        prewarm_deadline = None;
                                         waiting_for_action = false;
                                         continuation_needed = false;
                                         if draining {
@@ -313,7 +469,7 @@ impl ConversationRuntime {
                                             &mut current,
                                             &mut next_generation,
                                             request,
-                                            false,
+                                            GenerationStart::Request,
                                         )
                                         .await;
                                     }
@@ -361,43 +517,13 @@ impl ConversationRuntime {
                                         ),
                                     ) => {
                                         use pb::exec_client_control_message::Message;
-                                        match message.message {
+                                        let (id, failure) = match message.message {
                                             Some(Message::StreamClose(close)) => {
                                                 if context_sync.handle_stream_close(close.id).await
                                                 {
                                                     continue;
                                                 }
-                                                let Some(generation) = current.as_ref() else {
-                                                    continue;
-                                                };
-                                                match codec::stream_closed(
-                                                    close.id,
-                                                    &generation.tool_runtime,
-                                                )
-                                                .await
-                                                {
-                                                    Ok(codec::ClientExecEvent::Completed(
-                                                        mut completion,
-                                                    )) => {
-                                                        completion.exec_id = Some(close.id);
-                                                        generation.tasks.receive(
-                                                            *completion,
-                                                            &generation.results,
-                                                            &handle,
-                                                        );
-                                                    }
-                                                    Ok(codec::ClientExecEvent::Messages(
-                                                        messages,
-                                                    )) => {
-                                                        for message in messages {
-                                                            let _ = handle.emit(&message);
-                                                        }
-                                                    }
-                                                    Ok(_) => {}
-                                                    Err(error) => {
-                                                        generation.results.send_error(error)
-                                                    }
-                                                }
+                                                (close.id, None)
                                             }
                                             Some(Message::Throw(throw)) => {
                                                 if context_sync
@@ -412,43 +538,37 @@ impl ConversationRuntime {
                                                 {
                                                     continue;
                                                 }
-                                                let Some(generation) = current.as_ref() else {
-                                                    continue;
-                                                };
-                                                if generation
-                                                    .tool_runtime
-                                                    .is_interrupted(throw.id)
-                                                    .await
-                                                {
-                                                    generation
-                                                        .tool_runtime
-                                                        .discard_exec(throw.id)
-                                                        .await;
-                                                    continue;
-                                                }
-                                                match generation
-                                                    .tool_runtime
-                                                    .take_exec(throw.id)
-                                                    .await
-                                                {
-                                                    Some(pending) => {
-                                                        let mut completion = compat::failure_with_message(
-                                                            &pending.call,
-                                                            format!(
-                                                                "Exec {} failed: {}",
-                                                                pending.call.call_id, throw.error
-                                                            ),
-                                                        ).with_hook_additional_contexts(pending.hook_additional_contexts);
-                                                        completion.exec_id = Some(throw.id);
-                                                        generation.tasks.receive(completion, &generation.results, &handle);
-                                                    },
-                                                    None => tracing::warn!(
-                                                        id = throw.id,
-                                                        "ignoring failure for unknown tool execution"
-                                                    ),
+                                                (throw.id, Some(throw.error))
+                                            }
+                                            Some(Message::Heartbeat(_)) | None => continue,
+                                        };
+                                        let Some(generation) = current.as_ref() else {
+                                            continue;
+                                        };
+                                        match codec::exec_ended(
+                                            id,
+                                            failure.as_deref(),
+                                            &generation.tool_runtime,
+                                        )
+                                        .await
+                                        {
+                                            Ok(codec::ClientExecEvent::Completed(
+                                                mut completion,
+                                            )) => {
+                                                completion.exec_id = Some(id);
+                                                generation.tasks.receive(
+                                                    *completion,
+                                                    &generation.results,
+                                                    &handle,
+                                                );
+                                            }
+                                            Ok(codec::ClientExecEvent::Messages(messages)) => {
+                                                for message in messages {
+                                                    let _ = handle.emit(&message);
                                                 }
                                             }
-                                            Some(Message::Heartbeat(_)) | None => {}
+                                            Ok(_) => {}
+                                            Err(error) => generation.results.send_error(error),
                                         }
                                     }
                                     Some(
@@ -494,8 +614,7 @@ impl ConversationRuntime {
                                     //
                                     // The remaining unimplemented Action variants are
                                     // ShellCommandAction, StartPlanAction,
-                                    // AsyncAskQuestionCompletionAction, BackgroundShellAction,
-                                    // BackgroundSubagentAction,
+                                    // AsyncAskQuestionCompletionAction,
                                     // SubscriptionNotificationAction and GoalContinuationAction.
                                     // Variants whose wire behavior is not captured yet need evidence
                                     // before assigning semantics. Every unsupported runtime Action must
@@ -510,26 +629,33 @@ impl ConversationRuntime {
                                                 action,
                                             ),
                                         ) => {
-                                            let delivered_to_active_run =
-                                                current.as_ref().is_some_and(|generation| {
-                                                    generation.run.lock().as_ref().is_some_and(
-                                                        |run| run.phase() == RunPhase::Running,
-                                                    ) && generation
-                                                        .runtime_actions
-                                                        .send(compile::RuntimeAction::UserMessage(
-                                                            action.clone(),
-                                                            conversation_action
-                                                                .request_context_parts
-                                                                .clone(),
-                                                        ))
-                                                        .is_ok()
-                                                });
-                                            if delivered_to_active_run {
-                                                continue;
-                                            }
                                             let Some(previous) = current.as_ref() else {
                                                 continue;
                                             };
+                                            if previous.tasks.is_cancelled()
+                                                || previous.handles_user_message(
+                                                    &handle,
+                                                    action,
+                                                    conversation_action
+                                                        .request_context_parts
+                                                        .clone(),
+                                                )
+                                            {
+                                                continue;
+                                            }
+                                            if draining {
+                                                // This append was admitted before idle close.
+                                                // Only a successful idle finish can be withdrawn.
+                                                if !matches!(
+                                                    pending_finish,
+                                                    Some((_, TransportFinish::Success))
+                                                ) {
+                                                    continue;
+                                                }
+                                                handle.reopen();
+                                                draining = false;
+                                                pending_finish = None;
+                                            }
                                             let mut request = previous.request.clone();
                                             request.action = Some(conversation_action);
                                             request.pre_fetched_blobs.clear();
@@ -545,27 +671,45 @@ impl ConversationRuntime {
                                                 &mut current,
                                                 &mut next_generation,
                                                 request,
-                                                false,
+                                                GenerationStart::FollowUp,
                                             )
                                             .await;
                                         }
-                                        Some(pb::conversation_action::Action::CancelAction(_)) => {
+                                        Some(
+                                            pb::conversation_action::Action::BackgroundShellAction(_)
+                                            | pb::conversation_action::Action::BackgroundSubagentAction(_),
+                                        ) => {
+                                            // The local executor already accepted the handoff. The ID
+                                            // alone is not a result. Wait for the exec or interruption.
+                                            continue;
+                                        }
+                                        Some(pb::conversation_action::Action::CancelAction(action)) => {
                                             continuation_needed = false;
                                             if let Some(generation) = current.as_ref() {
-                                                generation.tasks.cancel();
                                                 if let Some(run) = generation.run.lock().clone() {
-                                                    run.cancel();
+                                                    if run.phase() == RunPhase::Running
+                                                        && generation.prepared.lock().is_some()
+                                                    {
+                                                        // Only the output owner can submit already decoded
+                                                        // completions before cancelling the core tool round.
+                                                        *generation.user_stop.resolutions.lock() =
+                                                            action.interrupted_pending_tool_call_resolutions;
+                                                        generation.user_stop.signal.cancel();
+                                                        continue;
+                                                    }
+                                                    run.stop_by_user();
                                                 } else if !waiting_for_action {
                                                     // Cancellation also owns the preparation window
                                                     // before a continuation publishes its RunHandle.
                                                     generation.superseded.cancel();
                                                     handle.begin_close();
                                                     pending_finish = Some((
-                                                        generation.id,
+                                                        Some(generation.id),
                                                         TransportFinish::Cancelled,
                                                     ));
                                                     draining = true;
                                                 }
+                                                generation.tasks.cancel();
                                                 for message in
                                                     generation.tool_runtime.drain_running().await
                                                 {
@@ -600,7 +744,7 @@ impl ConversationRuntime {
                                                 ))
                                                 .is_err()
                                             {
-                                                generation.inputs.reject(injection_id.clone());
+                                                generation.inputs.mark_seen(injection_id.clone());
                                                 let _ = handle
                                                     .emit(&events::context_injection_rejected(
                                                     injection_id,
@@ -657,6 +801,13 @@ impl ConversationRuntime {
                     }
                 }
             }
+            // The stream is already closed. Keep the transport alive until the
+            // interrupted Run has persisted its final tool settlements. Closing
+            // the inbox also wakes a sender racing disconnect on a full channel.
+            receiver.close();
+            if let Some(generation) = current.filter(|g| g.superseded.is_cancelled()) {
+                generation.finished.cancelled().await;
+            }
         });
     }
 }
@@ -672,7 +823,7 @@ async fn start_generation(
     current: &mut Option<RunGeneration>,
     next_generation: &mut u64,
     request: pb::AgentRunRequest,
-    continuation: bool,
+    start: GenerationStart,
 ) {
     let mut retained = None;
     // Queued messages belong to this transport's conversation, including when
@@ -682,7 +833,7 @@ async fn start_generation(
         .map(|previous| previous.inputs.clone())
         .unwrap_or_default();
     let previous_finished = if let Some(previous) = current.take() {
-        if continuation {
+        if start == GenerationStart::Continuation {
             retained = Some((
                 previous.tool_runtime.clone(),
                 previous.tasks.clone(),
@@ -721,9 +872,11 @@ async fn start_generation(
     .with_auto_review(dependencies.provider.clone())
     .with_image_generation(handle.official_images(), blob_sync.clone());
     let generation = RunGeneration {
+        start,
         id: *next_generation,
         request: request.clone(),
         superseded: CancellationToken::new(),
+        user_stop: Arc::default(),
         finished: CancellationToken::new(),
         run: Arc::new(parking_lot::Mutex::new(None)),
         results,
@@ -750,18 +903,30 @@ async fn start_generation(
     );
 }
 
+async fn disconnect(handle: &TransportHandle, current: Option<&RunGeneration>) {
+    handle.begin_close();
+    handle.mark_disconnected();
+    if let Some(generation) = current {
+        generation.tasks.cancel();
+        generation.superseded.cancel();
+        if let Some(run) = generation.run.lock().clone() {
+            run.cancel();
+        }
+        for message in generation.tool_runtime.drain_running().await {
+            let _ = handle.emit(&message);
+        }
+    }
+}
+
 fn finish_pending(
     handle: &TransportHandle,
     current: &Option<RunGeneration>,
-    pending: Option<(u64, TransportFinish)>,
+    pending: Option<(Option<u64>, TransportFinish)>,
 ) {
     let Some((generation, finish)) = pending else {
         return;
     };
-    if current
-        .as_ref()
-        .is_some_and(|current| current.id == generation)
-    {
+    if current.as_ref().map(|current| current.id) == generation {
         finish_transport(handle, finish);
     }
 }

@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::model::{CanonicalMessage, RunId, ToolResult, ToolRoundId};
 
-use super::{CommandResult, MessageBatch, RunCommand};
+use super::{CancelReason, CommandResult, MessageBatch, RunCommand};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunPhase {
@@ -171,8 +171,17 @@ impl RunHandle {
     }
 
     pub fn cancel(&self) {
+        self.request_cancel(CancelReason::Interrupted);
+    }
+
+    pub(crate) fn stop_by_user(&self) {
+        self.request_cancel(CancelReason::UserStop);
+    }
+
+    fn request_cancel(&self, reason: CancelReason) {
+        // Publish the ordered command before waking any cancellation waiter.
+        let _ = self.commands.send(RunCommand::Cancel(reason));
         self.cancellation.cancel();
-        let _ = self.commands.send(RunCommand::Cancel);
     }
 
     pub fn cancellation(&self) -> CancellationToken {

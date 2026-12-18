@@ -5,7 +5,7 @@ use parking_lot::Mutex;
 use prost::Message;
 
 use crate::{
-    cursor::{compile, protocol::proto::agent::v1 as pb},
+    cursor::{checkpoint::messages, compile, protocol::proto::agent::v1 as pb},
     model::{project_messages, CheckpointId, ConversationId},
     store::{BlobId, Store},
     Result,
@@ -27,38 +27,60 @@ pub(super) async fn pending_base_checkpoint(
         .transpose()?;
     let incoming = project_messages(&store.load_checkpoint_messages(prepared).await?)?;
     let local = project_messages(&store.load_checkpoint_messages(current).await?)?;
-    // Imported assistant/tool IDs differ. An incoming prefix can use the local
-    // canonical IDs; a newer upstream history must still be imported intact.
-    let local_extends_incoming = local.len() >= incoming.len()
-        && incoming
-            .iter()
-            .zip(&local)
-            .all(|(a, b)| a.role == b.role && a.content == b.content);
-    let mut summarized = false;
-    if let (Some(incoming), Some(current)) = (incoming_state, state.as_ref()) {
+    if messages::matches_prefix(&local, &incoming) {
+        return Ok((current, state));
+    }
+    if let (Some(incoming), Some(latest)) = (incoming_state, state.as_ref()) {
         let roots = incoming
             .root_prompt_messages_json
-            .iter()
-            .skip(1)
-            .cloned()
-            .collect::<Vec<_>>();
+            .get(1..)
+            .unwrap_or_default();
         // Compaction deliberately replaces a prefix. Its archived roots prove
         // whether a late notification refers to that replaced history.
-        for archive_id in &current.summary_archives {
+        for archive_id in &latest.summary_archives {
             if let Some(bytes) = store.get_blob(&BlobId::from_bytes(archive_id)?).await? {
                 let archive = pb::ConversationSummaryArchive::decode(bytes.as_slice())?;
-                if archive.summarized_messages.starts_with(&roots) {
-                    summarized = true;
-                    break;
+                if archived_prefix(store, &archive.summarized_messages, roots).await? {
+                    return Ok((current, state));
                 }
             }
         }
     }
-    if local_extends_incoming || summarized {
-        Ok((current, state))
-    } else {
-        Ok((prepared, None))
+    Ok((prepared, None))
+}
+
+// Different encoders can serialize one root differently. Compare the full
+// objects, including message IDs and provider metadata, never just the text.
+async fn archived_prefix(
+    store: &Store,
+    archived: &[Vec<u8>],
+    incoming: &[Vec<u8>],
+) -> Result<bool> {
+    if incoming.is_empty() || incoming.len() > archived.len() {
+        return Ok(false);
     }
+    for (saved, supplied) in archived.iter().zip(incoming) {
+        if saved == supplied {
+            continue;
+        }
+        let Some(old) = store.get_blob(&BlobId::from_bytes(saved)?).await? else {
+            return Ok(false);
+        };
+        let Some(new) = store.get_blob(&BlobId::from_bytes(supplied)?).await? else {
+            return Ok(false);
+        };
+        type Object = serde_json::Map<String, serde_json::Value>;
+        let (Ok(old), Ok(new)) = (
+            serde_json::from_slice::<Object>(&old),
+            serde_json::from_slice::<Object>(&new),
+        ) else {
+            return Ok(false);
+        };
+        if old != new {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 #[derive(Clone, Default)]

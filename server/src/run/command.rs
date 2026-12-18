@@ -28,10 +28,16 @@ impl MessageBatch {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CancelReason {
+    UserStop,
+    Interrupted,
+}
+
 #[derive(Debug)]
 pub enum RunCommand {
     ToolResult(ToolResult),
     InsertMessages(MessageBatch),
     BreakMessages(MessageBatch),
-    Cancel,
+    Cancel(CancelReason),
 }

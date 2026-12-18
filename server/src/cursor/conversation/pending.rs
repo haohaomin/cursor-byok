@@ -24,6 +24,18 @@ impl PendingMessages {
         true
     }
 
+    pub(super) fn background_user(
+        &self,
+        event_id: &str,
+    ) -> Option<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        self.queued
+            .iter()
+            .filter(|batch| batch.delivery == super::MessageDelivery::BackgroundCompletion)
+            .flat_map(|batch| &batch.turn_users)
+            .find(|user| user.message_id == event_id)
+            .cloned()
+    }
+
     pub fn remove(&mut self, event_id: &str) {
         if self.event_ids.remove(event_id) {
             self.queued.retain(|batch| batch.event_id != event_id);

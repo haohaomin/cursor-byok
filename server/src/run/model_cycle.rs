@@ -107,14 +107,7 @@ pub async fn consume_model_cycle(
         let event = match next {
             Ok(event) => event,
             Err(error) => {
-                let terminal = matches!(&error, crate::Error::Config(_))
-                    || matches!(
-                        &error, crate::Error::Upstream(failure) if matches!(failure.kind,
-                            crate::provider::failure::FailureKind::Request
-                            | crate::provider::failure::FailureKind::Authorization
-                            | crate::provider::failure::FailureKind::Exhausted)
-                    );
-                return Err(if terminal {
+                return Err(if matches!(&error, crate::Error::Config(_)) {
                     terminal_failure(error.into(), text, reasoning, usage)
                 } else {
                     failure(error.into(), text, reasoning, usage)
@@ -198,6 +191,16 @@ pub async fn consume_model_cycle(
                 call_id,
                 name,
             } => {
+                if call_id.trim().is_empty() || name.trim().is_empty() {
+                    return Err(failure(
+                        RunFailure::Protocol(
+                            "provider emitted an empty tool call_id or name".into(),
+                        ),
+                        text,
+                        reasoning,
+                        usage,
+                    ));
+                }
                 let name = normalize_tool_name(&name);
                 let Some(model_call_id) = model_call_id.as_ref() else {
                     return Err(failure(
@@ -412,8 +415,8 @@ fn failure(
 ) -> Box<ModelCycleFailure> {
     let retryable = match &failure {
         RunFailure::Protocol(_) => true,
-        RunFailure::Provider(message) if is_rejected_request(message) => false,
-        RunFailure::Provider(_) => true,
+        RunFailure::Upstream(error) => error.is_retryable(),
+        RunFailure::Provider(message) => !crate::provider::failure::rejected_request(message),
         RunFailure::ProviderAccount(_)
         | RunFailure::ProviderRefusal(_)
         | RunFailure::Store(_)
@@ -426,21 +429,6 @@ fn failure(
         usage,
         retryable,
         finish_reason: None,
-    })
-}
-
-/// A rejected request (wrong key, unknown model, malformed or oversized body)
-/// fails identically every time, so retrying it only delays the error the user
-/// needs to see. Provider failures are formatted as `<label> <status>: <body>`,
-/// so only the head before the body is inspected. 408 and 425 are timing
-/// failures and stay retryable.
-fn is_rejected_request(message: &str) -> bool {
-    let head = message.split_once(": ").map_or(message, |(head, _)| head);
-    head.split_whitespace().any(|token| {
-        token.len() == 3
-            && token.starts_with('4')
-            && token.bytes().all(|byte| byte.is_ascii_digit())
-            && !matches!(token, "408" | "425" | "429")
     })
 }
 
@@ -468,6 +456,31 @@ mod tests {
         provider::{FinishReason, ModelEvent},
     };
     use tokio_stream::wrappers::ReceiverStream;
+
+    #[tokio::test]
+    async fn empty_tool_identity_is_rejected_before_any_client_event() {
+        for (id, name) in [("", "Read"), ("   ", "Read"), ("x", " ")] {
+            let stream = Box::pin(tokio_stream::iter([
+                Ok(ModelEvent::Start {
+                    model_call_id: "call".into(),
+                }),
+                Ok(ModelEvent::ToolCallStart {
+                    index: 0,
+                    call_id: id.into(),
+                    name: name.into(),
+                }),
+                Ok(ModelEvent::ToolCallEnd { index: 0 }),
+                Ok(ModelEvent::Done(FinishReason::ToolUse)),
+            ]));
+            let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+            let failure =
+                consume_model_cycle(stream, &tx, &CancellationToken::new(), &Default::default())
+                    .await
+                    .unwrap_err();
+            assert!(matches!(failure.failure, RunFailure::Protocol(_)));
+            assert!(rx.try_recv().is_err());
+        }
+    }
 
     #[tokio::test]
     async fn provider_tool_names_are_normalized_when_received() {
@@ -549,6 +562,24 @@ mod tests {
     }
 
     #[test]
+    fn structured_status_takes_precedence_over_error_text() {
+        for status in [400, 401, 403, 408, 425, 429, 502] {
+            let error = crate::provider::failure::ProviderFailure::http(
+                status,
+                "gateway 400: untrusted text".into(),
+                None,
+            );
+            let result = failure(
+                crate::Error::Upstream(error).into(),
+                String::new(),
+                String::new(),
+                None,
+            );
+            assert_eq!(result.retryable, matches!(status, 408 | 425 | 429 | 502));
+        }
+    }
+
+    #[test]
     fn other_provider_errors_are_retryable() {
         let result = failure(
             RunFailure::Provider("Anthropic 502 Bad Gateway".into()),
@@ -564,6 +595,29 @@ mod tests {
             None,
         );
         assert!(timeout.retryable);
+    }
+
+    #[test]
+    fn only_rejected_statuses_in_the_provider_header_stop_retries() {
+        for (message, retryable) in [
+            ("Plugin rejected (HTTP 403): no permission", false),
+            ("插件请求被拒绝（HTTP 401）", false),
+            ("Chat (400): bad request", false),
+            ("Plugin (HTTP 408)", true),
+            ("Plugin (HTTP 425)", true),
+            ("Plugin （HTTP 429）", true),
+            ("Gateway (HTTP 502): upstream returned (HTTP 403)", true),
+            ("Gateway failed after 401ms", true),
+            ("Gateway version v401", true),
+        ] {
+            let result = failure(
+                RunFailure::Provider(message.into()),
+                String::new(),
+                String::new(),
+                None,
+            );
+            assert_eq!(result.retryable, retryable, "{message}");
+        }
     }
 
     #[test]
