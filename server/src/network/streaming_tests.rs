@@ -28,10 +28,66 @@ enum ResponseLifetime {
 
 enum ClientKind {
     Cursor,
+    OfficialRun,
     Shared,
+    CustomTab,
+}
+
+async fn relay_router(
+    store: Store,
+    proxy: crate::api::cursor::proxy::CursorProxy,
+    base: Option<String>,
+    root: &std::path::Path,
+) -> axum::Router {
+    use crate::{
+        cursor::{
+            prompting::{PromptAssets, PromptCompiler},
+            services::knowledge::KnowledgeService,
+            transport::TransportRegistry,
+        },
+        model::ModelInvocation,
+        provider::{Provider, ProviderStream},
+        store::{TabMode, TabSettings},
+    };
+
+    struct NoProvider;
+    impl Provider for NoProvider {
+        fn stream(
+            &self,
+            _: ModelInvocation,
+            _: tokio_util::sync::CancellationToken,
+        ) -> ProviderStream {
+            panic!("relayed calls must not invoke an Agent model")
+        }
+    }
+    if let Some(base) = base {
+        store
+            .set_tab_settings(TabSettings {
+                mode: TabMode::Custom,
+                address: base,
+            })
+            .await
+            .unwrap();
+    }
+    let assets =
+        PromptAssets::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompt/cursor"))
+            .unwrap();
+    let registry = TransportRegistry::new(store, Arc::new(NoProvider), PromptCompiler::new(assets));
+    crate::api::cursor::router_with_proxy(
+        registry,
+        proxy,
+        KnowledgeService::with_root(root.join("rules")).unwrap(),
+    )
 }
 
 async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: ClientKind) -> Version {
+    let tab = matches!(kind, ClientKind::CustomTab);
+    let run = matches!(kind, ClientKind::OfficialRun);
+    let host = if tab {
+        "tab.example.test"
+    } else {
+        "api2.cursor.sh"
+    };
     let ca_key = KeyPair::generate().unwrap();
     let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
     ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -42,10 +98,10 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
     let ca = ca_params.self_signed(&ca_key).unwrap();
     let issuer = rcgen::Issuer::from_ca_cert_pem(&ca.pem(), ca_key).unwrap();
     let leaf_key = KeyPair::generate().unwrap();
-    let mut leaf_params = CertificateParams::new(vec!["api2.cursor.sh".into()]).unwrap();
+    let mut leaf_params = CertificateParams::new(vec![host.into()]).unwrap();
     leaf_params
         .distinguished_name
-        .push(DnType::CommonName, "api2.cursor.sh");
+        .push(DnType::CommonName, host);
     leaf_params.use_authority_key_identifier_extension = true;
     let leaf = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
     let mut tls = ServerConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
@@ -73,7 +129,13 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
             .await
             .unwrap();
         let service = service_fn(move |request: Request<hudsucker::hyper::body::Incoming>| {
-            versions.send(request.version()).unwrap();
+            versions
+                .send((
+                    request.version(),
+                    request.uri().clone(),
+                    request.headers().clone(),
+                ))
+                .unwrap();
             async move {
                 Ok::<_, Infallible>(Response::new(Body::from_stream(
                     Body::new(request.into_body()).into_data_stream(),
@@ -95,37 +157,86 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
     clients.refresh_proxy_config().await;
     // Use the production builder. Only trust and DNS are isolated to this test endpoint.
     let builder = match kind {
-        ClientKind::Cursor => cursor_client_builder(&store).await.unwrap(),
+        ClientKind::Cursor | ClientKind::CustomTab | ClientKind::OfficialRun => {
+            cursor_client_builder(&store).await.unwrap()
+        }
         ClientKind::Shared => client_builder(&store).await.unwrap(),
     };
     let client = builder
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .add_root_certificate(reqwest::Certificate::from_pem(ca.pem().as_bytes()).unwrap())
-        .resolve("api2.cursor.sh", address)
+        .resolve(host, address)
         .build()
         .unwrap();
     clients.cache.write().await.cursor = Some(client);
     let proxy = crate::api::cursor::proxy::CursorProxy::cursor(clients);
     let (upload, chunks) =
         tokio::sync::mpsc::channel::<std::result::Result<bytes::Bytes, std::io::Error>>(2);
-    upload
-        .send(Ok(bytes::Bytes::from_static(b"first")))
-        .await
-        .unwrap();
+    let first = if run {
+        use crate::cursor::protocol::{connect, proto::agent::v1 as pb};
+        let msg = pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::RunRequest(
+                pb::AgentRunRequest {
+                    requested_model: Some(pb::RequestedModel {
+                        model_id: "official-model".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            )),
+        };
+        let mut raw = connect::encode_message(&msg).unwrap().to_vec();
+        // Unknown field in the initial message plus read-ahead in the same HTTP chunk.
+        raw.extend_from_slice(&[0x98, 0x06, 0x01]);
+        let size = (raw.len() - 5) as u32;
+        raw[1..5].copy_from_slice(&size.to_be_bytes());
+        raw.extend_from_slice(b"read-ahead");
+        bytes::Bytes::from(raw)
+    } else {
+        bytes::Bytes::from_static(b"first")
+    };
+    upload.send(Ok(first.clone())).await.unwrap();
     let request = Request::builder()
         .method("POST")
-        .uri("/duplex-probe")
+        .uri(if tab {
+            "/aiserver.v1.AiService/StreamCpp?cursor=a%2Fb"
+        } else if run {
+            "/agent.v1.AgentService/Run"
+        } else {
+            "/duplex-probe"
+        })
+        .header("content-type", "application/connect+proto")
+        .header("authorization", "Bearer synthetic-tab-token")
         .header(
             crate::api::cursor::proxy::UPSTREAM_URL_HEADER,
-            format!("https://api2.cursor.sh:{}/duplex-probe", address.port()),
+            if tab {
+                "http://127.0.0.1:1/unused".into()
+            } else if run {
+                format!(
+                    "https://api2.cursor.sh:{}/agent.v1.AgentService/Run",
+                    address.port()
+                )
+            } else {
+                format!("https://api2.cursor.sh:{}/duplex-probe", address.port())
+            },
         )
         .body(Body::from_stream(ReceiverStream::new(chunks)))
         .unwrap();
     let result = tokio::time::timeout(Duration::from_secs(5), async {
-        let response = crate::api::cursor::proxy::forward(Extension(proxy), request)
-            .await
-            .unwrap();
+        let response = if tab || run {
+            use tower::ServiceExt;
+            let base = format!("https://{host}:{}/custom/tab/", address.port());
+            relay_router(store, proxy, tab.then_some(base), directory.path())
+                .await
+                .oneshot(request)
+                .await
+                .unwrap()
+        } else {
+            crate::api::cursor::proxy::forward(Extension(proxy), request)
+                .await
+                .unwrap()
+        };
         assert_eq!(response.status(), 200);
         if matches!(lifetime, ResponseLifetime::DropBeforeRead) {
             drop(response);
@@ -133,7 +244,11 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
             return;
         }
         let mut response = response.into_body().into_data_stream();
-        assert_eq!(response.next().await.unwrap().unwrap(), "first");
+        let mut received = Vec::new();
+        while received.len() < first.len() {
+            received.extend_from_slice(&response.next().await.unwrap().unwrap());
+        }
+        assert_eq!(received, first);
         if matches!(lifetime, ResponseLifetime::DropAfterRead) {
             drop(response);
             upload.closed().await;
@@ -152,7 +267,36 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
     .await;
     server.abort();
     assert!(result.is_ok(), "Cursor relay stopped duplex progress");
-    observed.try_recv().unwrap()
+    let (version, uri, headers) = observed.try_recv().unwrap();
+    if run {
+        assert_eq!(uri.path(), "/agent.v1.AgentService/Run");
+        assert_eq!(headers["authorization"], "Bearer synthetic-tab-token");
+        assert!(!headers.contains_key(crate::api::cursor::proxy::UPSTREAM_URL_HEADER));
+    }
+    if tab {
+        assert_eq!(
+            uri.path_and_query().unwrap().as_str(),
+            "/custom/tab/aiserver.v1.AiService/StreamCpp?cursor=a%2Fb"
+        );
+        assert_eq!(headers["authorization"], "Bearer synthetic-tab-token");
+        assert!(!headers.contains_key(crate::api::cursor::proxy::UPSTREAM_URL_HEADER));
+        if version == Version::HTTP_2 {
+            assert_eq!(uri.host(), Some(host));
+        } else {
+            assert_eq!(headers["host"], format!("{host}:{}", address.port()));
+        }
+    }
+    version
+}
+
+#[tokio::test]
+async fn official_agent_run_preserves_initial_bytes_and_live_upload_over_http2() {
+    for lifetime in [ResponseLifetime::Complete, ResponseLifetime::DropAfterRead] {
+        assert_eq!(
+            relay_exchange(b"h2", lifetime, ClientKind::OfficialRun).await,
+            Version::HTTP_2
+        );
+    }
 }
 
 #[tokio::test]
@@ -192,5 +336,31 @@ async fn non_cursor_shared_clients_keep_http1_even_when_upstream_advertises_http
     assert_eq!(
         relay_exchange(b"h2", ResponseLifetime::Complete, ClientKind::Shared).await,
         Version::HTTP_11
+    );
+}
+
+#[tokio::test]
+async fn custom_tab_https_preserves_streaming_and_the_saved_base_path() {
+    for (alpn, version) in [
+        (b"h2".as_slice(), Version::HTTP_2),
+        (b"http/1.1", Version::HTTP_11),
+    ] {
+        assert_eq!(
+            relay_exchange(alpn, ResponseLifetime::Complete, ClientKind::CustomTab).await,
+            version
+        );
+    }
+}
+
+#[tokio::test]
+async fn custom_tab_https_releases_an_unfinished_upload_on_disconnect() {
+    assert_eq!(
+        relay_exchange(
+            b"h2",
+            ResponseLifetime::DropAfterRead,
+            ClientKind::CustomTab
+        )
+        .await,
+        Version::HTTP_2
     );
 }

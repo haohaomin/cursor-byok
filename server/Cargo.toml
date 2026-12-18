@@ -27,8 +27,10 @@ encoding_rs = "0.8"
 eventsource-stream = "0.2"
 futures-util = "0.3"
 hex = "0.4"
+globset = "0.4"
 hudsucker = { version = "0.25", features = ["http2"] }
 http-body-util = "0.1"
+hyper-tls = "0.6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 include_dir = "0.7"
 json5 = "0.4"
@@ -56,10 +58,12 @@ thiserror = "2"
 tempfile = "3"
 time = "0.3"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "signal", "sync", "time", "net"] }
+tokio-native-tls = "0.3"
 tokio-stream = { version = "0.1", features = ["sync"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors", "decompression-gzip", "fs"] }
 typed-path = "0.13.0"
 url = "2"
@@ -72,12 +76,15 @@ prost-build = "0.13"
 protoc-bin-vendored = "3"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = "0.26"
-tower = { version = "0.5", features = ["util"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 system-configuration = "0.7"
