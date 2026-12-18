@@ -20,6 +20,16 @@ export type ActionMenuItem =
       type: "text";
     };
 
+type MenuEdge = "first" | "last";
+
+function availableActions(menu: HTMLElement | null) {
+  return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
+}
+
+function focusMenuEdge(menu: HTMLElement | null, edge: MenuEdge) {
+  availableActions(menu).at(edge === "first" ? 0 : -1)?.focus({ preventScroll: true });
+}
+
 /** 触发器 + 动作列表的下拉菜单,用于容纳卡片上的次要操作。 */
 export function ActionMenu({ label, items, disabled }: {
   label: string;
@@ -29,6 +39,7 @@ export function ActionMenu({ label, items, disabled }: {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
+  const focusOnOpen = useRef<MenuEdge | null>(null);
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0 });
 
@@ -39,6 +50,12 @@ export function ActionMenu({ label, items, disabled }: {
         placement: "bottom-end",
         middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 })],
       }).then(({ x, y }) => setPosition({ left: x, top: y })));
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open || !focusOnOpen.current) return;
+    focusMenuEdge(menu.current, focusOnOpen.current);
+    focusOnOpen.current = null;
   }, [open]);
 
   useEffect(() => {
@@ -65,9 +82,26 @@ export function ActionMenu({ label, items, disabled }: {
       aria-haspopup="menu"
       aria-controls={open ? menuId : undefined}
       aria-expanded={open}
-      onClick={() => setOpen((current) => !current)}
+      onClick={(event) => {
+        // Native keyboard or assistive activation has no click count.
+        if (!open) focusOnOpen.current = event.detail === 0 ? "first" : null;
+        setOpen(!open);
+      }}
       onKeyDown={(event) => {
-        if (event.key === "Escape") close();
+        if (event.key === "Escape" && open) {
+          close();
+        } else if (event.key === "Tab" && open) {
+          setOpen(false);
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const edge = event.key === "ArrowDown" ? "first" : "last";
+          if (open) {
+            focusMenuEdge(menu.current, edge);
+          } else {
+            focusOnOpen.current = edge;
+            setOpen(true);
+          }
+        }
       }}
     >
       {label}
@@ -84,6 +118,19 @@ export function ActionMenu({ label, items, disabled }: {
           if (event.key === "Escape") {
             event.preventDefault();
             close();
+          } else if (event.key === "Tab") {
+            // Continue the browser's normal tab order from the trigger, not the portal.
+            trigger.current?.focus({ preventScroll: true });
+            setOpen(false);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const actions = availableActions(event.currentTarget);
+            if (!actions.length) return;
+            const index = actions.findIndex((action) => action === event.target);
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            const next = index < 0 ? (step === 1 ? 0 : actions.length - 1)
+              : (index + step + actions.length) % actions.length;
+            actions[next]?.focus({ preventScroll: true });
           }
         }}
       >
@@ -96,6 +143,7 @@ export function ActionMenu({ label, items, disabled }: {
             key={item.id}
             type="button"
             role="menuitem"
+            tabIndex={-1}
             disabled={item.disabled}
             onClick={() => {
               setOpen(false);
