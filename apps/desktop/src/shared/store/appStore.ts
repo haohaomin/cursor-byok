@@ -77,6 +77,8 @@ let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
 let aliasRevision = 0;
+let callsRevision = 0;
+let publishedCallsRevision = 0;
 
 const listeners = new Set<() => void>();
 
@@ -123,9 +125,8 @@ export const appStore = {
     const aliasRevisionAtStart = aliasRevision;
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
+      const [models, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
         api.models(),
-        api.calls(),
         api.overview(),
         api.observability(),
         api.ports(),
@@ -144,13 +145,15 @@ export const appStore = {
         api.aliasMetrics(),
         api.aliasSettings(),
         api.channels(),
+        // Both the global and polling paths publish through one ordering gate.
+        appStore.refreshCalls(),
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
         update({
-          models, calls, overview, modelChannels,
+          models, overview, modelChannels,
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
           detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
           ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
@@ -346,10 +349,19 @@ export const appStore = {
   },
 
   async refreshCalls() {
+    const revision = ++callsRevision;
     try {
-      update({ calls: await api.calls() });
+      const calls = await api.calls();
+      // Faster polling than the server can respond must not starve the table.
+      // Publish progress until a newer snapshot actually arrives.
+      if (revision > publishedCallsRevision) {
+        publishedCallsRevision = revision;
+        update({ calls });
+      }
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === callsRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
     }
   },
 
