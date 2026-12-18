@@ -12,7 +12,7 @@ import { Icon } from "../shared/ui/Icon";
 import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { flatColorAboutIcon, flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSalesPerformanceIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { useMessage } from "../shared/ui/message";
-import { VirtualList } from "../shared/virtual/VirtualList";
+import { ScrollArea } from "../shared/scrollable/ScrollArea";
 import { appStore, useAppStore } from "../shared/store/appStore";
 import { useUpdateStore } from "../shared/store/updateStore";
 import styles from "./AppLayout.module.scss";
@@ -78,45 +78,42 @@ export function AppLayout() {
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
       <nav className={styles.navigation} aria-label={t("主菜单")}>
-        <VirtualList
-          items={menuItems}
-          itemKey={(item) => item.kind === "group" ? `group-${item.label}` : item.kind === "external" ? `external-${item.id}` : item.path}
-          estimatedItemHeight={36}
-          itemGap={3}
-          className={`${styles.navigationList} scroll-shadow-bottom`}
-        >
-          {(item) => item.kind === "group"
-          ? <div className={styles.navigationGroup} key={`group-${item.label}`}>{item.label}</div>
-          : item.kind === "external"
-          ? <div className={styles.navigationRow} key={item.id}>
-            <button
-              type="button"
-              aria-label={`${item.label}${tutorialRead ? "" : `，${t("未读")}`}`}
-              onClick={() => setConfirmTutorial(true)}
-            >
-              {typeof item.icon === "string"
-                ? <Icon src={item.icon} size="1.3em" />
-                : <Icon icon={item.icon} size="1.3em" />}
-              <span>{item.label}</span>
-              {!tutorialRead && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
-            </button>
-          </div>
-          : <div className={styles.navigationRow} key={item.path}>
-            <NavLink to={item.path} end={item.path === "/"}>
-              {typeof item.icon === "string"
-                ? <Icon src={item.icon} size="1.3em" />
-                : <Icon icon={item.icon} size="1.3em" />}
-              <span>{item.label}</span>
-              {item.path === "/harness/cursor" && cursorHarness && <span
-                className={styles.menuStatusTag}
-                data-taken={cursorHarness.settings_applied || undefined}
+        {/* Keep every navigation target mounted for Tab and Shift+Tab. */}
+        <ScrollArea className={`${styles.navigationList} scroll-shadow-bottom`} scrollbarSize={7}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            {menuItems.map((item) => item.kind === "group"
+            ? <div className={styles.navigationGroup} key={`group-${item.label}`}>{item.label}</div>
+            : item.kind === "external"
+            ? <div className={styles.navigationRow} key={item.id}>
+              <button
+                type="button"
+                aria-label={`${item.label}${tutorialRead ? "" : `，${t("未读")}`}`}
+                onClick={() => setConfirmTutorial(true)}
               >
-                {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
-              </span>}
-              {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
-            </NavLink>
-          </div>}
-        </VirtualList>
+                {typeof item.icon === "string"
+                  ? <Icon src={item.icon} size="1.3em" />
+                  : <Icon icon={item.icon} size="1.3em" />}
+                <span>{item.label}</span>
+                {!tutorialRead && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
+              </button>
+            </div>
+            : <div className={styles.navigationRow} key={item.path}>
+              <NavLink to={item.path} end={item.path === "/"}>
+                {typeof item.icon === "string"
+                  ? <Icon src={item.icon} size="1.3em" />
+                  : <Icon icon={item.icon} size="1.3em" />}
+                <span>{item.label}</span>
+                {item.path === "/harness/cursor" && cursorHarness && <span
+                  className={styles.menuStatusTag}
+                  data-taken={cursorHarness.settings_applied || undefined}
+                >
+                  {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
+                </span>}
+                {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
+              </NavLink>
+            </div>)}
+          </div>
+        </ScrollArea>
       </nav>
     </Card>
     <ConfirmDialog
