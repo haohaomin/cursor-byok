@@ -103,11 +103,12 @@ function applyEditorTheme(monaco: MonacoApi) {
   monaco.editor.setTheme("cursor-byok");
 }
 
-export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, detail = false, ariaLabel }: {
+export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, showFormatButton = true, detail = false, ariaLabel }: {
   value: string;
   onChange?: (value: string) => void;
   readOnly?: boolean;
   autoFormat?: boolean;
+  showFormatButton?: boolean;
   detail?: boolean;
   ariaLabel: string;
 }) {
@@ -224,9 +225,9 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   }, [ariaLabel, readOnly]);
 
   return <div ref={rootRef} className={[styles.root, detail && styles.detail].filter(Boolean).join(" ")}>
-    <div className={styles.toolbar}>
+    {showFormatButton && <div className={styles.toolbar}>
       <button type="button" className={styles.formatButton} onClick={format}>{t("格式化")}</button>
-    </div>
+    </div>}
     <div ref={hostRef} className={styles.host} />
   </div>;
 }

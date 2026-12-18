@@ -1,4 +1,6 @@
+import { useMemo, useState } from "react";
 import type { CallDetail } from "../../shared/api";
+import { Checkbox } from "../../shared/ui/Checkbox";
 import { JsonEditor } from "../../shared/ui/JsonEditor";
 import { Tabs, type TabItem } from "../../shared/ui/Tabs";
 import { ConversationImages } from "./ConversationImages";
@@ -6,6 +8,33 @@ import styles from "./CallDetails.module.scss";
 
 const show = (value: string | number | null) => value ?? "-";
 const timing = (value: number | null) => value == null ? "-" : `${value} ms`;
+
+function formatResponseText(raw: string): string | null {
+  try {
+    const pretty = JSON.stringify(JSON.parse(raw), null, 2);
+    // Only presentation whitespace may change: preserve every string and number token.
+    const withoutLayout = (text: string) => text.replace(/"(?:\\[\s\S]|[^"\\])*"|[ \t\r\n]+/g, (token) => token[0] === '"' ? token : "");
+    if (withoutLayout(raw) !== withoutLayout(pretty)) return null;
+    const value = raw.includes("\r\n") && !raw.replaceAll("\r\n", "").includes("\n")
+      ? pretty.replaceAll("\n", "\r\n")
+      : pretty;
+    return value === raw ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+function ResponseStream({ raw, chunkCount, byteCount }: { raw: string; chunkCount: number; byteCount: number }) {
+  const pretty = useMemo(() => formatResponseText(raw), [raw]);
+  const [showFormatted, setShowFormatted] = useState(false);
+  const formatted = showFormatted && pretty !== null;
+  return <>
+    <div className={styles.meta}>{t("分块数")}：{chunkCount} · {t("字节数")}：{byteCount}</div>
+    <Checkbox label={t("格式化")} checked={formatted} disabled={pretty === null} onChange={setShowFormatted} />
+    <JsonEditor ariaLabel={t("响应流")} value={formatted ? pretty : raw}
+      readOnly detail autoFormat={false} showFormatButton={false} />
+  </>;
+}
 
 export function CallDetails({ detail }: { detail: CallDetail }) {
   const { call, request, response_chunks: chunks, cursor_trace: cursorTrace } = detail;
@@ -68,10 +97,9 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
       </> : <div className={styles.empty}>{t("未记录请求内容，请开启详细记录后重试。")}</div>}
     </section> },
     { value: "response", focusPanel: chunks.length === 0, label: t("响应流"), content: <section>
-      {chunks.length > 0 ? <>
-        <div className={styles.meta}>{t("分块数")}：{chunks.length} · {t("字节数")}：{responseBytes}</div>
-        <JsonEditor ariaLabel={t("响应流")} value={responseBody} readOnly detail />
-      </> : <div className={styles.empty}>{t("未记录响应内容，请开启详细记录后重试。")}</div>}
+      {chunks.length > 0
+        ? <ResponseStream key={call.call_id} raw={responseBody} chunkCount={chunks.length} byteCount={responseBytes} />
+        : <div className={styles.empty}>{t("未记录响应内容，请开启详细记录后重试。")}</div>}
     </section> },
   ];
 

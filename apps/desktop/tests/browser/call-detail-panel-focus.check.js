@@ -2,6 +2,7 @@ async page => {
   const check = (test, why) => { if (!test) throw new Error(why); };
   const parent = new URL("/__byok-api__/tests/browser/model-json-drafts.html#/harness/cursor", page.url()).href;
   const emptyId = "fixture-focustabs-empty", populatedId = "fixture-focustabs-populated";
+  const rawId = "fixture-focustabs-raw";
   const panel = (label) => page.getByRole("tabpanel", { name: label, exact: true });
   const tab = (label) => page.getByRole("tab", { name: label, exact: true });
   const hasFocus = (locator) => locator.evaluate((node) => node === document.activeElement);
@@ -27,7 +28,7 @@ async page => {
   await page.route(syntheticImage, fakeImage);
   await page.goto(parent);
   await page.getByText("Synthetic JSON fixture model", { exact: true }).waitFor();
-  await page.evaluate(({ emptyId, populatedId }) => {
+  await page.evaluate(({ emptyId, populatedId, rawId }) => {
     const previous = window.fetch;
     const prefix = "/__byok-api__/api/llm-calls/";
     const reads = window.fixtureDetailPaneReads = [];
@@ -38,7 +39,7 @@ async page => {
       const suffix = url.pathname.slice(prefix.length);
       reads.push(suffix);
       if (suffix === emptyId + "/images") return Promise.resolve(Response.json([1, 2]));
-      if (suffix !== emptyId && suffix !== populatedId) throw new Error("Unexpected fixture detail URL");
+      if (suffix !== emptyId && suffix !== populatedId && suffix !== rawId) throw new Error("Unexpected fixture detail URL");
       const sample = {
         call_id: suffix, run_id: "fixture", conversation_id: "fixture", call_kind: "provider_llm", route: "local_byok", provider_call_index: 1,
         display_name: "Keyboard Details " + suffix, model_id: "fixture", model_hash: null, provider_type: "fixture", provider_url: "",
@@ -48,13 +49,14 @@ async page => {
         tool_count: 0, detailed: false, error_kind: "fixture",
         error_message: Array.from({ length: 32 }, (_, i) => "Synthetic line " + i).join("\n"), alias: null,
       };
-      const populated = suffix === populatedId;
+      const populated = suffix === populatedId || suffix === rawId;
+      const data = suffix === rawId ? 'event: sample\ndata: {"sequence":9007199254740993}\n\n' : '{"sample":23}';
       return Promise.resolve(Response.json({
         call: sample, request: populated ? { headers: {}, body: { fixture: "request" }, byte_count: 8 } : null,
-        response_chunks: populated ? [{ seq: 0, received_offset_ms: 0, data: "fake", byte_count: 4 }] : [], cursor_trace: null,
+        response_chunks: populated ? [{ seq: 0, received_offset_ms: 0, data, byte_count: new TextEncoder().encode(data).length }] : [], cursor_trace: null,
       }));
     };
-  }, { emptyId, populatedId });
+  }, { emptyId, populatedId, rawId });
   const open = async (id) => {
     await page.evaluate((id) => { location.hash = "#/calls/" + id; }, id);
     await page.getByRole("heading", { name: "Keyboard Details " + id, exact: true }).waitFor();
@@ -106,19 +108,34 @@ async page => {
     check(await tab("对话图片").getAttribute("aria-selected") === "true", "Gallery arrows must not change tabs");
 
     await open(populatedId);
-    for (const label of ["请求", "响应流"]) {
-      await tab(label).click();
-      const content = panel(label);
-      const format = content.getByRole("button", { name: "格式化", exact: true }).first();
-      await format.waitFor();
-      check(await content.getAttribute("tabindex") === null, "Populated editor must not gain a wrapper tab stop");
+    await tab("请求").click();
+    const request = panel("请求");
+    const originalFormat = request.getByRole("button", { name: "格式化", exact: true }).first();
+    await originalFormat.waitFor();
+    check(await request.getAttribute("tabindex") === null, "Populated request must not gain a wrapper tab stop");
+    await page.keyboard.press("Tab");
+    check(await hasFocus(originalFormat), "The existing request editor control must remain the next Tab stop");
+
+    for (const [id, canFormat] of [[populatedId, true], [rawId, false]]) {
+      if (!canFormat) await open(id);
+      await tab("响应流").click();
+      const response = panel("响应流");
+      const formatter = response.getByRole("checkbox", { name: "格式化", exact: true });
+      const editor = response.locator(".monaco-editor");
+      await editor.waitFor();
+      check(await response.getAttribute("tabindex") === null, "Populated response must not gain a wrapper tab stop");
+      check(await formatter.isEnabled() === canFormat, "Only losslessly formattable responses should offer formatting");
       await page.keyboard.press("Tab");
-      check(await hasFocus(format), "Existing editor control must remain the next Tab stop");
+      if (canFormat) {
+        check(await hasFocus(formatter), "A usable formatter should be the next Tab stop");
+      } else {
+        check(await editor.evaluate(el => el.contains(document.activeElement)), "A disabled formatter should leave the response editor as the next Tab stop");
+      }
     }
     const reads = await page.evaluate(() => [...window.fixtureDetailPaneReads]);
-    check(JSON.stringify(reads) === JSON.stringify([emptyId, emptyId + "/images", populatedId]), "Only synthetic fixture reads are allowed");
+    check(JSON.stringify(reads) === JSON.stringify([emptyId, emptyId + "/images", populatedId, rawId]), "Only synthetic fixture reads are allowed");
     return { passed: true, metadataScroll: [before.top, after.top], textPanels: 3, existingGalleryFocus: true,
-      populatedEditors: 2, imageReads, reads };
+      populatedEditors: 3, imageReads, reads };
   } finally {
     await page.unroute(syntheticImage, fakeImage);
   }
