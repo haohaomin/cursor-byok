@@ -68,11 +68,34 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   channelName?: string;
 }) {
   const modelCombobox = useRef<ComboboxHandle>(null);
+  const editorFocusRevision = useRef(0);
+  const [completedDiscovery, setCompletedDiscovery] = useState<{
+    trigger: HTMLButtonElement;
+    focusRevision: number;
+  } | null>(null);
+  const [deferredOptions, setDeferredOptions] = useState<string[] | null>(null);
+  const canOpenDiscovery = deferredOptions === modelOptions && modelOptions.length > 0;
   const protocolPreferences = useRef<Partial<Record<ModelType, { baseUrl: string; modelId: string; setting: string | null }>>>({});
   const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
   useEffect(() => {
     setSelectedDiscoveredModels(modelOptions.length > 1 ? [...modelOptions] : []);
   }, [modelOptions]);
+  useEffect(() => {
+    if (deferredOptions && deferredOptions !== modelOptions) setDeferredOptions(null);
+  }, [deferredOptions, modelOptions]);
+  useEffect(() => {
+    if (!completedDiscovery || discovering) return;
+    setCompletedDiscovery(null);
+    if (modelOptions.length === 0) return;
+    const { trigger, focusRevision } = completedDiscovery;
+    const { activeElement, body } = trigger.ownerDocument;
+    // Disabling the clicked button can move focus to body even if the user waits.
+    if (editorFocusRevision.current === focusRevision && (activeElement === trigger || activeElement === body)) {
+      modelCombobox.current?.openAll();
+    } else {
+      setDeferredOptions(modelOptions);
+    }
+  }, [completedDiscovery, discovering, modelOptions]);
   const setModel = (patch: Partial<ModelInput>) => onChange({ ...draft, model: { ...draft.model, ...patch } });
   const setType = (type: ModelType) => {
     const previousType = draft.model.type;
@@ -130,8 +153,14 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
     label: model_id,
     group: t("已发现模型"),
   }));
-  const discoverModels = async () => {
-    if (await onDiscover()) modelCombobox.current?.openAll();
+  const discoverModels = async (trigger: HTMLButtonElement) => {
+    setDeferredOptions(null);
+    if (canOpenDiscovery) {
+      modelCombobox.current?.openAll();
+      return;
+    }
+    const focusRevision = editorFocusRevision.current;
+    if (await onDiscover()) setCompletedDiscovery({ trigger, focusRevision });
   };
   const applyPreset = (preset: ModelPreset) => {
     const endpoint = presetEndpoint(preset, draft.model.type);
@@ -188,7 +217,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
     if (providerId === "builtin/anthropic") setType("anthropic");
   };
 
-  return <div className={styles.editor}>
+  return <div className={styles.editor} onFocusCapture={() => { editorFocusRevision.current++; }}>
     {channelName ? <p>{t("连接设置由渠道「{name}」统一管理。", { name: channelName })}</p> : <CursorPresetChips type={draft.model.type} baseUrl={draft.model.base_url} onPick={applyPreset} />}
     <div className={styles.grid}>
       {!channelName && <>
@@ -205,7 +234,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       <FormField label="API Key" hint={t("访问模型服务所需的密钥。")}> <SecretTextInput placeholder="sk-xxxxxx" autoComplete="off" value={draft.model.api_key} onChange={(event) => setModel({ api_key: event.target.value })} /></FormField>
 
       </>}
-      <FormField label={t("模型名称")} hint={t("可以直接输入模型标识，也可以读取接口返回的模型列表。")}><Combobox ref={modelCombobox} value={draft.model.model_id} options={combinedOptions} placeholder="gpt-5" append={<Button className={styles.discoverButton} disabled={discovering || !canDiscover} onClick={() => void discoverModels()}>{discovering ? t("获取中…") : t("获取模型")}</Button>} onChange={(model_id) => setModel({ model_id })} /></FormField>
+      <FormField label={t("模型名称")} hint={t("可以直接输入模型标识，也可以读取接口返回的模型列表。")}><Combobox ref={modelCombobox} value={draft.model.model_id} options={combinedOptions} placeholder="gpt-5" append={<Button className={styles.discoverButton} disabled={discovering || !canDiscover} aria-label={canOpenDiscovery ? `${t("打开模型列表")}: ${t("已发现模型")}` : undefined} onClick={(event) => void discoverModels(event.currentTarget)}>{discovering ? t("获取中…") : canOpenDiscovery ? t("已发现模型") : t("获取模型")}</Button>} onChange={(model_id) => setModel({ model_id })} /></FormField>
       {onBatchAdd && batchOptions.length > 1 && <div className={`${styles.fullWidth} ${styles.batchModels}`}>
         <ModelSelect
           label={t("选择要添加的模型")}
