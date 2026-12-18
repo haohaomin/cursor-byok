@@ -20,7 +20,7 @@ export function AliasesPage() {
   const { locale } = useI18n();
   const { models, plugins } = useAppStore();
   const state = useAliases();
-  const tests = useAliasTests();
+  const tests = useAliasTests(state.aliases);
   const [editing, setEditing] = useState<{ id: string | null; input: AliasInput } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
@@ -54,7 +54,7 @@ export function AliasesPage() {
     <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${options.find((option) => option.value === sourceId(target.source))?.label || t("来源不可用")}`).join(" → ")}</p>
     {alias.description && <small>{alias.description}</small>}
     {state.aliasMetricsStatus === "ready" && state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
-    <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.running.has(alias.id)} />
+    <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.testing.has(alias.id)} />
   </div></Card> }))];
   return <>
     <PageActions><Button disabled={state.busy || !state.settings} onClick={() => setSettingsOpen(true)}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } })}>{t("新建模型组")}</Button></PageActions>
