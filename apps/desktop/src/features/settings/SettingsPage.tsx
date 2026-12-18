@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type CompactionSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
+import { api, type CompactionSettings, type PortSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
@@ -45,7 +45,7 @@ export function SettingsPage() {
   const message = useMessage();
   const [proxyPort, setProxyPort] = useState(String(ports.proxy_port));
   const [servicePort, setServicePort] = useState(String(ports.service_port));
-  const [editingPorts, setEditingPorts] = useState(false);
+  const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
   const [storage, setStorage] = useState<StatisticsStorage | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -82,11 +82,6 @@ export function SettingsPage() {
       setCompactionDraft(compactionDraftOf(next));
     }).catch(report);
   }, [message]);
-  useEffect(() => {
-    setProxyPort(String(ports.proxy_port));
-    setServicePort(String(ports.service_port));
-  }, [ports.proxy_port, ports.service_port]);
-
   const parsePort = (value: string, label: string) => {
     const port = Number(value);
     if (value.trim() === "" || !Number.isInteger(port) || port < 0 || port > 65_535) {
@@ -95,14 +90,24 @@ export function SettingsPage() {
     return port;
   };
   const savePorts = async () => {
+    if (!portEditBase) return;
     try {
+      const proxy = parsePort(proxyPort, t("代理端口"));
+      const service = parsePort(servicePort, t("服务端口"));
+      const proxyChanged = proxy !== portEditBase.proxy_port;
+      const serviceChanged = service !== portEditBase.service_port;
+      if (!proxyChanged && !serviceChanged) {
+        setPortEditBase(null);
+        return;
+      }
+      // The draft stays tied to its starting values; preserve newer reads for untouched fields.
       const next = {
-        proxy_port: parsePort(proxyPort, t("代理端口")),
-        service_port: parsePort(servicePort, t("服务端口")),
+        proxy_port: proxyChanged ? proxy : ports.proxy_port,
+        service_port: serviceChanged ? service : ports.service_port,
       };
       setSavingPorts(true);
       if (await appStore.updatePorts(next)) {
-        setEditingPorts(false);
+        setPortEditBase(null);
         message(t("端口设置已保存，重启软件后生效"), { duration: 4_000 });
       }
     } catch (cause) {
@@ -114,13 +119,9 @@ export function SettingsPage() {
   const editPorts = () => {
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
-    setEditingPorts(true);
+    setPortEditBase(ports);
   };
-  const cancelPortEdit = () => {
-    setProxyPort(String(ports.proxy_port));
-    setServicePort(String(ports.service_port));
-    setEditingPorts(false);
-  };
+  const cancelPortEdit = () => setPortEditBase(null);
   const clearStorage = async () => {
     if (clearingScope.current !== null) return;
     const scope = clearScope;
@@ -260,7 +261,7 @@ export function SettingsPage() {
           />
         </div>
       </TitledCard>
-      <TitledCard title={t("端口设置")} action={editingPorts ? (
+      <TitledCard title={t("端口设置")} action={portEditBase ? (
         <div className={styles.cardActions}>
           <Button size="small" disabled={savingPorts} onClick={cancelPortEdit}>{t("取消")}</Button>
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
@@ -270,7 +271,7 @@ export function SettingsPage() {
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
-            {editingPorts ? <><FormField
+            {portEditBase ? <><FormField
               label={t("代理端口")}
               hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
