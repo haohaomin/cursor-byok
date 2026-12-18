@@ -32,8 +32,14 @@ window.fetch = (input, options) => {
   });
 };
 
+// Constant, credential-free group snapshots for the original cancel handshake tests.
+const fixtures = ["alpha", "beta"].map((id) => ({
+  id, display_name: id, description: "", enabled: true, sticky: true, return_mode: "new_sessions" as const,
+  sort_order: 0, created_at_ms: 0, updated_at_ms: 0, targets: [],
+}));
+
 function Probe() {
-  const { running, results, test, cancel } = useAliasTests();
+  const { running, results, test, cancel } = useAliasTests(fixtures);
   return <> {["alpha", "beta"].map((alias) => <section key={alias} aria-label={alias}>
     <button onClick={() => void test(alias)}>Test {alias}</button>
     <button onClick={() => void cancel(alias)}>Cancel {alias}</button>
