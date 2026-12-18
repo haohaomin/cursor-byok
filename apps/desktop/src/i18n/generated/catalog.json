@@ -2247,6 +2247,18 @@
         }
       ]
     },
+    "3168b7d5234d5f50": {
+      "source": "网页管理界面未提供版本号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 201,
+          "column": 28
+        }
+      ]
+    },
     "32896fdaaaa4c106": {
       "source": "账号已保存，模型目录已同步。",
       "kind": "text",

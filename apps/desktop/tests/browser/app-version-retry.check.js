@@ -90,9 +90,9 @@ async page => {
   details.available = available;
 
   await visit("web");
-  await version("dev").waitFor();
+  await page.getByText("网页管理界面未提供版本号", { exact: true }).waitFor();
   const browser = await read();
-  cases["web retains dev with no native current-version call"] = browser.reads === 0
+  cases["web reports no version without a native current-version call"] = browser.reads === 0
     && browser.updateChecks === 0 && !browser.unhandled.length && await checks.isDisabled()
     && !await alert.isVisible() && !await retry.isVisible();
   details.browser = browser;

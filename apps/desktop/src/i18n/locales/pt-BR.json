@@ -143,6 +143,7 @@
   "303c30f301514250": "Pesquisar recursos",
   "3069bdd08fa50a1a": "A chave deve conter caracteres ASCII visíveis, sem espaços.",
   "31181c1a668f1272": "Pasta de imagens geradas",
+  "3168b7d5234d5f50": "A interface web não informa a versão.",
   "32896fdaaaa4c106": "Conta salva e catálogo de modelos sincronizado.",
   "32cc3d89013df557": "Como alternativa, adicione a configuração abaixo ao settings.json remoto deste host, preservando as demais configurações.",
   "33381bbddb73c52e": "Backends remotos exigem HTTPS; HTTP só é permitido para endereços de loopback.",
