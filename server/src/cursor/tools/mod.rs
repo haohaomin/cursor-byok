@@ -57,11 +57,16 @@ pub struct ToolBatchState<'a> {
     pub response_text: &'a str,
     pub response_thinking: &'a str,
     pub goal_state: Option<pb::GoalState>,
+    pub todo_state: Option<&'a mut serde_json::Value>,
 }
 
 pub enum ClientToolEvent {
     Completed(Box<ToolCompletion>),
     Pending,
+}
+
+pub(crate) fn is_todo_write(call: &ToolCall) -> bool {
+    tool_call_dispatch::normalized(&call.name) == "todowrite"
 }
 
 impl ToolDispatcher {
@@ -128,6 +133,8 @@ impl ToolDispatcher {
             + usize::from(!state.response_text.is_empty())
             + 1;
         let mut dispatched = Vec::new();
+        let mut empty = serde_json::Value::Null;
+        let todo_state = state.todo_state.unwrap_or(&mut empty);
         let mut goal_state = state.goal_state;
         if let Some(goal) = goal_state.as_mut() {
             goal.idle_continuations_without_tool_calls = 0;
@@ -142,16 +149,25 @@ impl ToolDispatcher {
                 dispatched.push(validation_failure(call, error.clone()));
                 continue;
             }
-            if !dynamic_mcp.contains_key(&call.name) && super::goals::is_goal_tool(&call.name) {
-                dispatched.push(DispatchedTool {
-                    messages: if publish_started {
-                        vec![codec::tool_started(call, None)?]
-                    } else {
-                        Vec::new()
-                    },
-                    completion: Some(super::goals::execute(call, context, &mut goal_state)?),
-                });
-                continue;
+            if !dynamic_mcp.contains_key(&call.name) {
+                let completion = if is_todo_write(call) {
+                    Some(tool_call_result::todo_write(call, todo_state))
+                } else if super::goals::is_goal_tool(&call.name) {
+                    Some(super::goals::execute(call, context, &mut goal_state)?)
+                } else {
+                    None
+                };
+                if completion.is_some() {
+                    dispatched.push(DispatchedTool {
+                        messages: if publish_started {
+                            vec![codec::tool_started(call, None)?]
+                        } else {
+                            Vec::new()
+                        },
+                        completion,
+                    });
+                    continue;
+                }
             }
             let edit_path = if dynamic_mcp.contains_key(&call.name) {
                 None

@@ -105,6 +105,7 @@ async fn collection_publishes_a_distinct_terminal_card_before_requesting_approva
             &[call()],
             ToolBatchState {
                 goal_state: None,
+                todo_state: None,
                 completed: &HashSet::new(),
                 started: &HashSet::new(),
                 response_text: "",
@@ -317,7 +318,7 @@ async fn every_interruption_closes_collection_cards_without_a_synthetic_model_re
         assert_eq!(completed_card(&messages[1]).call_id, shell_call_id(&exec));
         assert!(runtime.running_exec_ids().await.is_empty());
         assert!(matches!(
-            codec::stream_closed(exec.id, &runtime).await.unwrap(),
+            codec::exec_ended(exec.id, None, &runtime).await.unwrap(),
             ClientExecEvent::Pending
         ));
         assert!(receiver.try_recv().is_none());
@@ -326,7 +327,7 @@ async fn every_interruption_closes_collection_cards_without_a_synthetic_model_re
 
 #[tokio::test]
 async fn permission_denial_and_stream_close_complete_only_the_original_tool() {
-    for closed in [false, true] {
+    for mode in ["denied", "closed", "throw"] {
         let runtime = CursorToolRuntime::default();
         let (sender, mut receiver) = tool_result_channel();
         let exec = unwrap_exec(
@@ -334,11 +335,15 @@ async fn permission_denial_and_stream_close_complete_only_the_original_tool() {
                 .await
                 .unwrap(),
         );
-        if closed {
-            assert!(matches!(
-                codec::stream_closed(exec.id, &runtime).await.unwrap(),
-                ClientExecEvent::Messages(_)
-            ));
+        if mode != "denied" {
+            let error = (mode == "throw").then_some("collector failed");
+            let ClientExecEvent::Messages(cards) =
+                codec::exec_ended(exec.id, error, &runtime).await.unwrap()
+            else {
+                panic!("missing terminal card")
+            };
+            assert_eq!(cards.len(), 1);
+            assert_eq!(completed_card(&cards[0]).call_id, shell_call_id(&exec));
         } else {
             let denied = pb::ExecClientMessage {
                 id: exec.id,

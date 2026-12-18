@@ -15,13 +15,11 @@ pub(super) async fn start(
     call: &ToolCall,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    if let Some(plan) = &context.plan {
-        if let Err(error) = plan.validate(&edit::path(call)?) {
-            return Ok(ToolStart {
-                messages: Vec::new(),
-                completion: Some(tool_call_result::edit_failure(call, now_ms(), error)?),
-            });
-        }
+    if let Err(error) = context.edits.validate(&edit::path(call)?) {
+        return Ok(ToolStart {
+            messages: Vec::new(),
+            completion: Some(tool_call_result::edit_failure(call, now_ms(), error)?),
+        });
     }
     let id = runtime.reserve_edit_read(call, context).await?;
     Ok(ToolStart {

@@ -10,11 +10,17 @@ use crate::{
     Result,
 };
 
-/// Some(checkpoint) acknowledges a wakeup without starting another model Run.
+/// Only the locally selected state may cause the server to send stored bytes.
+pub(crate) enum GoalAction {
+    Run { restore: bool },
+    Reply(Box<pb::ConversationStateStructure>),
+    PublishStored(Box<pb::ConversationStateStructure>),
+}
+
 pub(crate) async fn prepare_action(
     request: &mut pb::AgentRunRequest,
     store: &Store,
-) -> Result<Option<pb::ConversationStateStructure>> {
+) -> Result<GoalAction> {
     let continuation = matches!(
         request
             .action
@@ -23,7 +29,13 @@ pub(crate) async fn prepare_action(
         Some(pb::conversation_action::Action::GoalContinuationAction(_))
     );
     let Some(conversation_id) = request.conversation_id.as_deref() else {
-        return Ok(continuation.then(|| request.conversation_state.clone().unwrap_or_default()));
+        return Ok(if continuation {
+            GoalAction::Reply(Box::new(
+                request.conversation_state.clone().unwrap_or_default(),
+            ))
+        } else {
+            GoalAction::Run { restore: false }
+        });
     };
     let checkpoint_id = store
         .ensure_conversation(&ConversationId::new(conversation_id))
@@ -33,14 +45,25 @@ pub(crate) async fn prepare_action(
         .await?
         .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
         .transpose()?;
-    if request.conversation_state.is_none()
-        && stored
-            .as_ref()
-            .is_some_and(|state| state.goal_state.is_some())
-    {
+    let persisted_goal = stored.as_ref().and_then(|state| state.goal_state.as_ref());
+    let authorized = request.subagent_type_name.is_none()
+        && persisted_goal
+            .is_none_or(|goal| owns(goal, conversation_id, request.agent_session_id.as_deref()));
+    let omitted = request.conversation_state.is_none() && persisted_goal.is_some();
+    if omitted {
         request.conversation_state = stored.clone();
     }
+    let mut restored = omitted && authorized;
     if !continuation {
+        if let (Some(latest), Some(incoming)) =
+            (stored.as_ref(), request.conversation_state.as_mut())
+        {
+            if authorized && would_revive_goal(store, latest, incoming).await? {
+                // Retain the selected history without converting an old pause
+                // into a new automatic continuation on the next user turn.
+                incoming.goal_state.clone_from(&latest.goal_state);
+            }
+        }
         if real_user_message(request) && request.subagent_type_name.is_none() {
             if let Some(goal) = request
                 .conversation_state
@@ -56,7 +79,7 @@ pub(crate) async fn prepare_action(
                 accrue(goal, now_ms(), true);
             }
         }
-        return Ok(None);
+        return Ok(GoalAction::Run { restore: restored });
     }
     let mut state = request.conversation_state.clone().unwrap_or_default();
     crate::cursor::checkpoint::subagents::refresh(store, checkpoint_id, &mut state).await?;
@@ -65,13 +88,8 @@ pub(crate) async fn prepare_action(
     }
     // Goal actions belong to the root and to the persisted owner. Incoming
     // metadata cannot transfer that ownership, including a fieldless clear.
-    if request.subagent_type_name.is_some()
-        || stored
-            .as_ref()
-            .and_then(|state| state.goal_state.as_ref())
-            .is_some_and(|goal| !owns(goal, conversation_id, request.agent_session_id.as_deref()))
-    {
-        return Ok(Some(stored.unwrap_or(state)));
+    if !authorized {
+        return Ok(GoalAction::Reply(Box::new(stored.unwrap_or(state))));
     }
     let Some(mut goal) = state.goal_state.clone() else {
         // Cursor's Clear action removes the optional goal field entirely.
@@ -81,7 +99,7 @@ pub(crate) async fn prepare_action(
             if state.root_prompt_messages_json != latest.root_prompt_messages_json
                 || state.self_summary_count != latest.self_summary_count
             {
-                return Ok(Some(latest));
+                return Ok(GoalAction::PublishStored(Box::new(latest)));
             }
             if latest.goal_state.as_ref().is_some_and(|goal| {
                 owns(goal, conversation_id, request.agent_session_id.as_deref())
@@ -90,14 +108,14 @@ pub(crate) async fn prepare_action(
                 crate::cursor::checkpoint::subagents::save(store, checkpoint_id, &mut latest)
                     .await?;
             }
-            return Ok(Some(latest));
+            return Ok(GoalAction::PublishStored(Box::new(latest)));
         }
-        return Ok(Some(state));
+        return Ok(GoalAction::Reply(Box::new(state)));
     };
     if Uuid::parse_str(&goal.goal_id).is_err()
         || !owns(&goal, conversation_id, request.agent_session_id.as_deref())
     {
-        return Ok(Some(state));
+        return Ok(GoalAction::Reply(Box::new(state)));
     }
     if let Some(latest) = stored.as_ref() {
         let stale = match latest.goal_state.as_ref() {
@@ -116,8 +134,8 @@ pub(crate) async fn prepare_action(
                         })
             }
         };
-        if stale {
-            return Ok(stored);
+        if stale || would_revive_goal(store, latest, &state).await? {
+            return Ok(GoalAction::PublishStored(Box::new(latest.clone())));
         }
     }
     if goal.status == pb::GoalStatus::Active as i32
@@ -126,7 +144,11 @@ pub(crate) async fn prepare_action(
             .iter()
             .any(|pending| pending_blocks_continuation(pending))
     {
-        return Ok(Some(state));
+        return Ok(if restored {
+            GoalAction::PublishStored(Box::new(state))
+        } else {
+            GoalAction::Reply(Box::new(state))
+        });
     }
     // Notifications may carry the checkpoint from before a later user turn or
     // compaction. Continue from its proven descendant, never rewind that work.
@@ -151,6 +173,7 @@ pub(crate) async fn prepare_action(
                     }
                 }
             }
+            restored = true;
             state = latest.clone();
         }
     }
@@ -163,7 +186,11 @@ pub(crate) async fn prepare_action(
         accrue(&mut goal, now_ms(), false);
         state.goal_state = Some(goal);
         crate::cursor::checkpoint::subagents::save(store, checkpoint_id, &mut state).await?;
-        return Ok(Some(state));
+        return Ok(if restored {
+            GoalAction::PublishStored(Box::new(state))
+        } else {
+            GoalAction::Reply(Box::new(state))
+        });
     }
     goal.continuation_count = goal.continuation_count.saturating_add(1);
     goal.idle_continuations_without_tool_calls += 1;
@@ -187,7 +214,31 @@ pub(crate) async fn prepare_action(
     );
     state.goal_state = Some(goal);
     request.conversation_state = Some(state);
-    Ok(None)
+    Ok(GoalAction::Run { restore: restored })
+}
+
+async fn would_revive_goal(
+    store: &Store,
+    latest: &pb::ConversationStateStructure,
+    incoming: &pb::ConversationStateStructure,
+) -> Result<bool> {
+    let Some(goal) = incoming.goal_state.as_ref() else {
+        return Ok(false);
+    };
+    if !matches!(
+        goal.status(),
+        pb::GoalStatus::Active | pb::GoalStatus::Paused
+    ) {
+        return Ok(false);
+    }
+    let ended = latest.goal_state.as_ref().is_none_or(|saved| {
+        saved.goal_id == goal.goal_id
+            && matches!(
+                saved.status(),
+                pb::GoalStatus::Complete | pb::GoalStatus::Cleared
+            )
+    });
+    Ok(ended && extends_history(store, latest, incoming).await?)
 }
 
 fn real_user_message(request: &pb::AgentRunRequest) -> bool {

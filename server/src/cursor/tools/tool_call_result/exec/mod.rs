@@ -1,6 +1,7 @@
 //! Coordinates command execution Tool results.
 mod grep;
 mod output;
+mod read;
 mod render;
 
 use crate::{
@@ -16,7 +17,7 @@ use crate::cursor::tools::{
 };
 
 pub(crate) fn from_exec(
-    pending: PendingExec,
+    mut pending: PendingExec,
     wire_result: &pb::exec_client_message::Message,
 ) -> Result<ToolCompletion> {
     use pb::{exec_client_message::Message, tool_call::Tool};
@@ -25,19 +26,14 @@ pub(crate) fn from_exec(
         Message::ShellResult(_) | Message::MiniSweAgentBashResult(_)
     )
     .then(|| wire_result.clone());
-    if let Some(message) = gated_shell.as_mut() {
-        gate::exec_message(message);
+    if let Some(Message::ShellResult(shell) | Message::MiniSweAgentBashResult(shell)) =
+        gated_shell.as_mut()
+    {
+        output::restore_shell_streams(&mut pending, shell);
+        gate::gate_shell_result(shell);
     }
     let wire_result = gated_shell.as_ref().unwrap_or(wire_result);
-    if let Message::McpStateExecResult(result) = wire_result {
-        return mcp_state::complete(pending, result);
-    }
     let call = &pending.call;
-    let read_image = read_image(wire_result);
-    let (mut content, is_error) = output::output(wire_result, call)?;
-    if let Some(image) = &read_image {
-        content = format!("Read image file: {}", image.path);
-    }
     let mut rendered = match &pending.stage {
         ExecStage::DynamicMcp(definition) => {
             interaction::render_dynamic_mcp(call, definition, false)
@@ -65,16 +61,37 @@ pub(crate) fn from_exec(
             tool.result = Some(result.clone());
         }
         (Some(Tool::GlobToolCall(tool)), Message::GrepResult(result)) => {
-            tool.result = Some(render::glob(result)?);
+            let args = tool
+                .args
+                .as_ref()
+                .ok_or_else(|| Error::Protocol("Glob requires arguments".into()))?;
+            tool.result = Some(render::glob(result, args)?);
         }
         (Some(Tool::ReadToolCall(tool)), Message::ReadResult(result))
         | (Some(Tool::ReadToolCall(tool)), Message::RedactedReadResult(result)) => {
-            tool.result = Some(render::read(result, call)?);
+            let args = tool
+                .args
+                .as_ref()
+                .ok_or_else(|| Error::Protocol("Read requires arguments".into()))?;
+            tool.result = Some(read::render(result, args)?);
         }
         (Some(Tool::ReadLintsToolCall(tool)), Message::DiagnosticsResult(result)) => {
             tool.result = Some(render::diagnostics(result)?);
         }
+        (Some(Tool::GetMcpToolsToolCall(tool)), Message::McpStateExecResult(result)) => {
+            let ExecStage::McpState(pattern) = pending.stage else {
+                return Err(Error::Protocol("unexpected MCP state result".into()));
+            };
+            let args = tool
+                .args
+                .take()
+                .ok_or_else(|| Error::Protocol("GetMcpTools requires arguments".into()))?;
+            return mcp_state::complete(call, pending.started_at_ms, args, pattern, result);
+        }
         (Some(Tool::McpToolCall(tool)), Message::McpResult(result)) => {
+            if matches!(pending.stage, ExecStage::Direct) {
+                tool.args = Some(interaction::mcp_meta_args(call, &pending.context)?);
+            }
             tool.result = Some(render::mcp(result)?);
         }
         (Some(Tool::ReadMcpResourceToolCall(tool)), Message::ReadMcpResourceExecResult(result)) => {
@@ -111,6 +128,13 @@ pub(crate) fn from_exec(
     let tool = rendered.tool.ok_or_else(|| {
         Error::Protocol(format!("tool {} has no Cursor representation", call.name))
     })?;
+    let ((mut content, is_error), read_image) = match &tool {
+        Tool::ReadToolCall(read) => (output::read(read)?, read_image(read)),
+        _ => (output::output(wire_result, call)?, None),
+    };
+    if let Some(image) = &read_image {
+        content = format!("Read image file: {}", image.path);
+    }
     let mut completion = ToolCompletion::new(
         call,
         pending.started_at_ms,
@@ -127,19 +151,16 @@ pub(crate) fn from_exec(
     Ok(completion)
 }
 
-fn read_image(message: &pb::exec_client_message::Message) -> Option<ToolImage> {
-    use pb::{exec_client_message::Message, read_result::Result, read_success::Output};
-    let result = match message {
-        Message::ReadResult(result) | Message::RedactedReadResult(result) => result,
-        _ => return None,
-    };
-    let Result::Success(success) = result.result.as_ref()? else {
+fn read_image(read: &pb::ReadToolCall) -> Option<ToolImage> {
+    let pb::read_tool_result::Result::Success(success) = read.result.as_ref()?.result.as_ref()?
+    else {
         return None;
     };
-    let Output::Data(data) = success.output.as_ref()? else {
+    let pb::read_tool_success::Output::Data(data) = success.output.as_ref()? else {
         return None;
     };
     Some(ToolImage {
+        original: None,
         mime_type: image_mime_type(data)?.into(),
         data: data.clone(),
         path: success.path.clone(),
@@ -169,14 +190,32 @@ pub(crate) fn edit_failure(
     started_at_ms: u64,
     error: String,
 ) -> Result<ToolCompletion> {
-    let mut rendered = interaction::render_tool_call(call, false)?;
-    let Some(pb::tool_call::Tool::EditToolCall(mut tool)) = rendered.tool.take() else {
-        return Err(Error::Protocol(format!(
-            "{} is not an edit tool",
-            call.name
-        )));
+    use pb::tool_call::Tool;
+    let path = edit::path(call)?;
+    let tool = match interaction::render_tool_call(call, false)?.tool {
+        Some(Tool::EditToolCall(mut tool)) => {
+            tool.result = Some(edit::failure(path, error.clone()));
+            Tool::EditToolCall(tool)
+        }
+        Some(Tool::DeleteToolCall(mut tool)) => {
+            tool.result = Some(pb::DeleteResult {
+                result: Some(pb::delete_result::Result::PermissionDenied(
+                    pb::DeletePermissionDenied {
+                        path,
+                        client_visible_error: error.clone(),
+                        is_readonly: true,
+                    },
+                )),
+            });
+            Tool::DeleteToolCall(tool)
+        }
+        _ => {
+            return Err(Error::Protocol(format!(
+                "{} is not an edit tool",
+                call.name
+            )))
+        }
     };
-    tool.result = Some(edit::failure(edit::path(call)?, error.clone()));
     Ok(ToolCompletion::new(
         call,
         started_at_ms,
@@ -186,6 +225,6 @@ pub(crate) fn edit_failure(
             is_error: true,
             image: None,
         },
-        pb::tool_call::Tool::EditToolCall(tool),
+        tool,
     ))
 }
