@@ -143,10 +143,16 @@ export default defineProviderPlugin({ providers: [{
     async function* lines() {
       const tool = { index: 0, id: "call_bg", function: { name: "TOOL_NAME", arguments: "{}" } };
       yield "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] });
+      yield "";
       const finish_reason = "FINISH";
       yield "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason }] });
-      if (finish_reason !== "stop") yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+      yield "";
+      if (finish_reason !== "stop") {
+        yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+        yield "";
+      }
       yield 'data: {"choices":[],"usage":{"total_tokens":9}}';
+      yield "";
       yield "data: [DONE]";
     }
     const network = { stream: async () => ({ status: 200, headers: {}, lines: lines() }) };
@@ -230,7 +236,9 @@ export default defineProviderPlugin({ providers: [{
   async invoke(input, output, context) {
     async function* lines() {
       yield "data: " + JSON.stringify(EVENT);
+      yield "";
       yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+      yield "";
       yield "data: [DONE]";
     }
     const network = { stream: async () => ({ status: 200, headers: {}, lines: lines() }) };
