@@ -9,12 +9,17 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   cache_write_per_million: 6.25,
 };
 
+type AliasReadStatus = "unknown" | "ready" | "unavailable";
+
 export type AppSnapshot = {
   models: Model[];
   modelChannels: ModelChannelCatalog;
   aliases: Alias[];
-  aliasMetrics: AliasMetrics[];
   aliasSettings: AliasSettings | null;
+  aliasConfigStatus: AliasReadStatus;
+  aliasMetrics: AliasMetrics[];
+  aliasMetricsStatus: AliasReadStatus;
+  aliasMetricsError: string | null;
   calls: LlmCall[];
   overview: Overview;
   detailed: boolean;
@@ -40,8 +45,11 @@ let snapshot: AppSnapshot = {
   models: [],
   modelChannels: { channels: [], selection: { mode: "all" } },
   aliases: [],
-  aliasMetrics: [],
   aliasSettings: null,
+  aliasConfigStatus: "unknown",
+  aliasMetrics: [],
+  aliasMetricsStatus: "unknown",
+  aliasMetricsError: null,
   calls: [],
   overview: {
     metrics: {
@@ -80,6 +88,9 @@ let publishedPluginRuntimeRead = 0;
 let refreshRevision = 0;
 let modelCatalogRevision = 0;
 let aliasRevision = 0;
+let aliasConfigReadRevision = 0;
+let aliasConfigPublishedRevision = 0;
+let aliasMetricsReadRevision = 0;
 let portsRevision = 0;
 let pricingRevision = 0;
 let callsRevision = 0;
@@ -148,6 +159,40 @@ async function perform(task: () => Promise<void>) {
   }
 }
 
+function readAliasConfiguration() {
+  const revision = ++aliasConfigReadRevision;
+  const savedRevision = aliasRevision;
+  // An earlier read may contribute progress, but may not overwrite a newer
+  // confirmed configuration, explicit failure or already-saved user edit.
+  const canPublish = () => revision > aliasConfigPublishedRevision && savedRevision === aliasRevision;
+  const result = Promise.all([api.aliases(), api.aliasSettings()]).catch((cause) => {
+    if (!canPublish()) return null;
+    aliasConfigPublishedRevision = revision;
+    update({ aliasConfigStatus: "unavailable" });
+    throw cause;
+  });
+  const accept = (received: Awaited<typeof result>): Partial<AppSnapshot> => {
+    if (!received || !canPublish()) return {};
+    aliasConfigPublishedRevision = revision;
+    const [aliases, aliasSettings] = received;
+    return { aliases, aliasSettings, aliasConfigStatus: "ready" };
+  };
+  return { result, accept };
+}
+
+async function refreshAliasStatistics() {
+  const revision = ++aliasMetricsReadRevision;
+  try {
+    const aliasMetrics = await api.aliasMetrics();
+    if (revision === aliasMetricsReadRevision) update({ aliasMetrics, aliasMetricsStatus: "ready", aliasMetricsError: null });
+  } catch (cause) {
+    if (revision === aliasMetricsReadRevision) update({
+      aliasMetricsStatus: "unavailable",
+      aliasMetricsError: cause instanceof Error ? cause.message : String(cause),
+    });
+  }
+}
+
 export const appStore = {
   subscribe(listener: () => void) {
     listeners.add(listener);
@@ -166,9 +211,10 @@ export const appStore = {
   },
 
   async refreshAliases() {
-    const revision = ++aliasRevision;
-    const [aliases, aliasMetrics, aliasSettings] = await Promise.all([api.aliases(), api.aliasMetrics(), api.aliasSettings()]);
-    if (revision === aliasRevision) update({ aliases, aliasMetrics, aliasSettings });
+    void refreshAliasStatistics();
+    const configuration = readAliasConfiguration();
+    const changes = configuration.accept(await configuration.result);
+    if (changes.aliasConfigStatus) update(changes);
   },
 
   async refresh() {
@@ -176,12 +222,14 @@ export const appStore = {
     const modelCatalogRevisionAtStart = modelCatalogRevision;
     const pluginRevisionAtStart = pluginRevision;
     const pluginRuntimeRequest = ++pluginRuntimeReadRevision;
-    const aliasRevisionAtStart = aliasRevision;
     const portsRevisionAtStart = portsRevision;
     const pricingRevisionAtStart = pricingRevision;
     update({ busy: true, error: null });
+    // Optional model-group statistics must not gate configuration or global refresh.
+    void refreshAliasStatistics();
     try {
-      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
+      const configuration = readAliasConfiguration();
+      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
         api.models(),
         api.overview(),
         api.observability(),
@@ -197,10 +245,8 @@ export const appStore = {
           }
           return null;
         }),
-        api.aliases(),
-        api.aliasMetrics(),
-        api.aliasSettings(),
         api.channels(),
+        configuration.result,
         // Both the global and polling paths publish through one ordering gate.
         appStore.refreshCalls(),
         // Publish plugin reads independently: an unrelated API failure must not
@@ -211,7 +257,7 @@ export const appStore = {
         update({
           overview,
           ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
-          ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
+          ...configuration.accept(aliasConfiguration),
           detailed: settings.detailed, cursorHarness,
           ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
           ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),

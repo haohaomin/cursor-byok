@@ -10,7 +10,10 @@ export function aliasInput(alias: Alias): AliasInput {
 }
 
 export function useAliases() {
-  const { aliases, aliasMetrics: metrics, aliasSettings: settings } = useAppStore();
+  const {
+    aliases, aliasConfigStatus, aliasMetrics: metrics, aliasMetricsStatus,
+    aliasMetricsError, aliasSettings: settings,
+  } = useAppStore();
   const { active } = useKeepAliveContext();
   const revision = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -34,7 +37,7 @@ export function useAliases() {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false; }
     finally { setBusy(false); }
   };
-  return { aliases, settings, metrics, loading, busy, error, refresh,
+  return { aliases, settings, metrics, aliasConfigStatus, aliasMetricsStatus, aliasMetricsError, loading, busy, error, refresh,
     saveSettings: (changes: AliasSettingsPatch) => mutate(async () => { appStore.updateAliasSettings(await api.patchAliasSettings(changes)); }),
     save: (id: string | null, input: AliasInput) => mutate(async () => {
       const saved = id ? await api.updateAlias(id, input) : await api.createAlias(input);
