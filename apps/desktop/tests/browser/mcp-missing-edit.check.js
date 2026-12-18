@@ -4,7 +4,7 @@ async page => {
   const editor = page.getByRole("dialog",{name:"编辑 MCP 后端",exact:true});
   const creator = page.getByRole("dialog",{name:"添加 MCP 后端",exact:true});
   const rowA = page.getByText("Fixture backend A",{exact:true});
-  const editA = rowA.locator("..").getByRole("button",{name:"编辑",exact:true});
+  const editA = rowA.locator("..").getByRole("button",{name:"编辑 MCP 后端: Fixture backend A",exact:true});
   const save = dialog => dialog.getByRole("button",{name:"保存",exact:true});
   const name = dialog => dialog.getByRole("textbox",{name:"后端名称",exact:true});
   const snapshot = () => page.evaluate(() => ({

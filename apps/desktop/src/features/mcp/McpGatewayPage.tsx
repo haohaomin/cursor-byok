@@ -54,7 +54,7 @@ export function McpGatewayPage() {
     <div className={styles.row}>
       <strong className={styles.name}>{backend.name}</strong>
       <Switch label={t("启用后端")} checked={backend.enabled} disabled={state.busy} onChange={(enabled) => void state.saveBackend({ ...backendInput(backend), enabled })} />
-      <Button size="small" disabled={state.busy} onClick={() => setEditing({ input: backendInput(backend), hasToken: backend.has_token })}>{t("编辑")}</Button>
+      <Button size="small" aria-label={`${t("编辑 MCP 后端")}: ${backend.name}`} disabled={state.busy} onClick={() => setEditing({ input: backendInput(backend), hasToken: backend.has_token })}>{t("编辑")}</Button>
       <Button size="small" disabled={state.busy} onClick={() => { setDeleteAttempted(false); setDeleting(backend); }}>{t("删除")}</Button>
     </div>
     <div className={styles.url}>{backend.url}</div>
