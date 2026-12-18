@@ -41,6 +41,10 @@ export function useMcpGateway() {
   return { settings, error, busy, refresh, test,
     saveBackend: (input: McpBackendInput) => {
       const next = snapshot();
+      if (input.id && !next.backends.some((backend) => backend.id === input.id)) {
+        setError(t("该 MCP 后端已不存在，未保存修改。"));
+        return Promise.resolve(false);
+      }
       next.backends = input.id ? next.backends.map((b) => b.id === input.id ? input : b) : [...next.backends, input];
       return save(next);
     },

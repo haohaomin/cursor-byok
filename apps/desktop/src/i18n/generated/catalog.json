@@ -9887,6 +9887,18 @@
         }
       ]
     },
+    "f8c6ff430d0b474a": {
+      "source": "该 MCP 后端已不存在，未保存修改。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/mcp/useMcpGateway.ts",
+          "line": 45,
+          "column": 17
+        }
+      ]
+    },
     "f90d119c2f9a1899": {
       "source": "到期时间未知",
       "kind": "text",
