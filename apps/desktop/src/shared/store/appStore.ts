@@ -443,7 +443,8 @@ export const appStore = {
       return true;
     } catch (cause) {
       update({
-        models: previous,
+        // Do not roll back a catalog that replaced our optimistic order.
+        ...(snapshot.models === reordered ? { models: previous } : {}),
         error: cause instanceof Error ? cause.message : String(cause),
       });
       return false;
