@@ -326,6 +326,9 @@ impl Provider for OpenAiResponsesProvider {
                             tool.ended = true;
                             yield ModelEvent::ToolCallEnd { index: *index };
                         }
+                        if let Some(usage) = value.pointer("/response/usage").filter(|usage| usage.is_object()) {
+                            yield ModelEvent::Usage(responses_usage(usage));
+                        }
                         terminal = true;
                         source.complete(None);
                         yield ModelEvent::Done(FinishReason::Length);
