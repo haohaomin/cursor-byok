@@ -124,7 +124,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
         },
       };
       showTooltip(anchor, undefined, <div className={styles.tooltipContent}>
-        <strong>{extra.date}</strong>
+        <strong>{extra.date} UTC</strong>
         <span>{t("Token 用量：{tokens}", { tokens: tokenFormatter.format(extra.tokens) })}</span>
       </div>);
     };

@@ -135,3 +135,13 @@ playwright-cli --session pricing close
 在本地 Vite 服务器打开 `tests/browser/commit-stale-write.html#/settings`，运行 `commit-stale-write.check.js`。
 
 使用实际界面编辑一个合成模型的显示名，回到缓存的设置页时挂起读取。验证修改提示词不会恢复旧模型 ID，迟到的读取不会盖过已保存的提示；另验证只改模型保留另一窗口的新提示、不可用选择不回退直连、仅同步默认语言不覆盖并发的自定义提示。不会连接供应商或触发模型推理。
+
+## 年度 Token 用量日历
+
+在本地 Vite 打开 tests/browser/annual-usage.html#/。用 Playwright 打开前设置
+浏览器时区 America/Los_Angeles 和固定时钟 2026-12-18T00:00:00.000Z，
+再执行 annual-usage.check.js。第二个可选参数是截图记录函数。
+
+夹具使用真实 React 与画布、完全合成的统计响应。它覆盖 90 天前的记录和真正的 0、
+模型过滤、UTC 午夜排除、独立加载与重试、拒绝不足 365 天的响应、及旧请求乱序返回。
+主统计无需重取，且测试不会访问账户、实际用量或供应商。

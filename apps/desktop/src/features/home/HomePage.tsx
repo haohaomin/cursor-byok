@@ -7,6 +7,7 @@ import { HomeMetrics } from "./metrics/HomeMetrics";
 import { PageContent } from "../../shell/layout/PageContent";
 import type { VirtualPageSection } from "../../shell/layout/VirtualPage";
 import { OverviewTimeRangeFilter, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { annualUsageDays, annualUsageRange, type AnnualUsageDay, type AnnualUsageRange } from "./overview/annualUsage";
 import { presetRange, type OverviewRangePreset, type TimeRange } from "./overview/presetRange";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -22,24 +23,8 @@ import styles from "./HomePage.module.scss";
 type OverviewRequest = TimeRange & { modelHashes: string[] };
 type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | { error: string });
 
-const CALENDAR_DAYS = 365;
-const DAY_MS = 24 * 60 * 60_000;
-
-function contributionCalendarData(overview: Overview, endMs: number) {
-  const tokensByDate = new Map<string, number>();
-  for (const bucket of overview.token_usage_series) {
-    const date = new Date(bucket.bucket_start_ms).toISOString().slice(0, 10);
-    const tokens = bucket.input_tokens + bucket.cache_read_tokens + bucket.cache_write_tokens + bucket.output_tokens;
-    tokensByDate.set(date, (tokensByDate.get(date) ?? 0) + tokens);
-  }
-  const lastDay = new Date(Math.max(0, endMs - 1));
-  lastDay.setUTCHours(0, 0, 0, 0);
-  const firstDayMs = lastDay.getTime() - (CALENDAR_DAYS - 1) * DAY_MS;
-  return Array.from({ length: CALENDAR_DAYS }, (_, offset) => {
-    const date = new Date(firstDayMs + offset * DAY_MS).toISOString().slice(0, 10);
-    return { date, tokens: tokensByDate.get(date) ?? 0 };
-  });
-}
+type CalendarRequest = AnnualUsageRange & { modelHashes: string[] };
+type CalendarResult = { request: CalendarRequest } & ({ days: AnnualUsageDay[] } | { error: string | null });
 
 export function HomePage() {
   const { overview: globalOverview, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
@@ -55,6 +40,8 @@ export function HomePage() {
   const [appliedModels, setAppliedModels] = useState<string[]>([]);
   const [rangeResult, setRangeResult] = useState<OverviewResult | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [calendarVersion, setCalendarVersion] = useState(0);
+  const [calendarResult, setCalendarResult] = useState<CalendarResult | null>(null);
   // Global refreshes invalidate the range query but never supply its data.
   const request = useMemo(() => {
     const range = preset === "custom" ? customRange : presetRange(preset);
@@ -73,6 +60,27 @@ export function HomePage() {
     return () => { active = false; };
   }, [request]);
 
+  const calendarEndMs = request?.endMs;
+  const calendarRequest = useMemo(() => {
+    if (calendarEndMs === undefined) return null;
+    const range = annualUsageRange(calendarEndMs);
+    return range && { ...range, modelHashes: appliedModels };
+  }, [calendarEndMs, appliedModels, globalOverview, refreshVersion, calendarVersion]);
+
+  useEffect(() => {
+    if (!calendarRequest) return;
+    let active = true;
+    void api.overview(calendarRequest).then((overview) => {
+      if (!active) return;
+      const days = annualUsageDays(overview, calendarRequest);
+      setCalendarResult(days ? { request: calendarRequest, days } : { request: calendarRequest, error: null });
+    }).catch((cause: unknown) => {
+      if (active) setCalendarResult({ request: calendarRequest, error: cause instanceof Error ? cause.message : String(cause) });
+    });
+    return () => { active = false; };
+  }, [calendarRequest]);
+
+  const calendar = calendarResult?.request === calendarRequest ? calendarResult : null;
   const result = rangeResult?.request === request ? rangeResult : null;
   const rangeBusy = request !== null && result === null;
   const rangeError = result && "error" in result ? result.error : null;
@@ -177,7 +185,20 @@ export function HomePage() {
     {
       key: "activity",
       estimatedHeight: 106,
-      content: <ContributionCalendarChart data={contributionCalendarData(filteredOverview, request.endMs)} />,
+      content: calendar && "days" in calendar
+        ? <ContributionCalendarChart data={calendar.days} />
+        : <Card as="section" aria-label={t("过去一年的 Token 用量")} className={styles.status}>
+          {!calendarRequest
+            ? <span role="alert">{t("年度用量数据不完整")}</span>
+            : calendar && "error" in calendar
+            ? <>
+              <span role="alert">{calendar.error === null
+                ? t("年度用量数据不完整")
+                : t("无法加载年度用量：{error}", { error: calendar.error })}</span>
+              <button type="button" className={controls.secondary} onClick={() => setCalendarVersion((version) => version + 1)}>{t("重试")}</button>
+            </>
+            : <span role="status">{t("正在加载…")}</span>}
+        </Card>,
     },
   ] : [{
     key: "overview-status",

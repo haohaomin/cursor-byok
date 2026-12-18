@@ -376,7 +376,12 @@ function createOverview(params: URLSearchParams): Overview {
   const granularity = duration <= 2 * 60 * 60_000 ? "minute" : duration <= 2 * 86_400_000 ? "hour" : "day";
   const step = granularity === "minute" ? 60_000 : granularity === "hour" ? 3_600_000 : 86_400_000;
   const count = granularity === "minute" ? Math.min(60, Math.max(10, Math.ceil(duration / step))) : granularity === "hour" ? Math.min(24, Math.max(8, Math.ceil(duration / step))) : Math.min(365, Math.max(7, Math.ceil(duration / step)));
-  const series = createSeries(count, step, Number.isFinite(end) && end > 0 ? end : FIXED_NOW);
+  const requestedEnd = Number.isFinite(end) && end > 0 ? end : FIXED_NOW;
+  // Match the server's aligned UTC buckets for the separate annual calendar request.
+  const bucketEnd = step === 86_400_000 && params.get("bucket_ms") === String(step)
+    ? Math.ceil(requestedEnd / step) * step
+    : requestedEnd;
+  const series = createSeries(count, step, bucketEnd);
   const llmCalls = Math.max(12, Math.round(count * 5.4));
 
   const split = (value: number, index: number) => Math.floor(value / models.length) + (index < value % models.length ? 1 : 0);
