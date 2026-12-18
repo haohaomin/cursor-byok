@@ -29,6 +29,10 @@ export function ConfirmDialog({ id, open, title, children, busy, wide, returnFoc
     submitLabel={confirmLabel}
     onClose={onCancel}
     onSubmit={onConfirm}
+    onSubmitKeyDown={(event) => {
+      // Holding Enter to open the dialog must not also confirm it.
+      if (event.key === "Enter" && event.repeat) event.preventDefault();
+    }}
   >
     <div id={contentId}>{children}</div>
   </Modal>;
