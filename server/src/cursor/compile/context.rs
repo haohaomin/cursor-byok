@@ -306,9 +306,13 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
         )
     }));
     sections.extend(transcripts);
-    let skill_contents = context
+    // A hidden skill is not a model-visible replacement for a rule.
+    let visible_skills = context
         .agent_skills
         .iter()
+        .filter(|skill| !skill.disable_model_invocation);
+    let skill_contents = visible_skills
+        .clone()
         .map(|skill| skill.content.as_str())
         .filter(|content| !content.is_empty())
         .collect::<HashSet<_>>();
@@ -330,10 +334,7 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
         )
     }));
     sections.extend(rules::section(rules));
-    let skills = context
-        .agent_skills
-        .iter()
-        .filter(|skill| !skill.disable_model_invocation)
+    let skills = visible_skills
         .map(|skill| {
             format!(
                 "<agent_skill fullPath=\"{}\">{}</agent_skill>",
@@ -492,9 +493,11 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
 }
 
 fn is_skill_rule(rule: &pb::CursorRule) -> bool {
-    Path::new(&rule.full_path)
-        .file_name()
-        .and_then(|name| name.to_str())
+    // The client path can use a different platform's separators.
+    rule.full_path
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
         .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
 }
 
