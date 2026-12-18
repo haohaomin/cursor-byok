@@ -316,11 +316,7 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
         .rules
         .iter()
         .chain(context.non_file_rules.iter())
-        .filter(|rule| {
-            !rule.content.trim().is_empty()
-                && !is_skill_rule(rule)
-                && !skill_contents.contains(rule.content.as_str())
-        })
+        .filter(|rule| !rule.content.trim().is_empty() && !is_skill_rule(rule, &skill_contents))
         .map(rules::compile)
         .collect::<Vec<_>>();
     rules.extend(context.cloud_rule.iter().map(|rule| {
@@ -491,11 +487,17 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
         .collect()
 }
 
-fn is_skill_rule(rule: &pb::CursorRule) -> bool {
-    Path::new(&rule.full_path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
+fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool {
+    // Client paths can use a different separator from the server. An AGENTS.md
+    // file has its own directory scope even if a skill shares its text.
+    let name = rule
+        .full_path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    name.eq_ignore_ascii_case("SKILL.md")
+        || (!name.eq_ignore_ascii_case("AGENTS.md")
+            && skill_contents.contains(rule.content.as_str()))
 }
 
 fn selection_path(attribute: &str, path: Option<&str>) -> String {

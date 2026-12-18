@@ -229,6 +229,11 @@ fn empty_and_skill_rules_stay_excluded_while_plain_rules_keep_their_content() {
                     content: "skill body".into(),
                     ..Default::default()
                 },
+                pb::CursorRule {
+                    full_path: r"C:\repo\backend\skill.md".into(),
+                    content: "Windows skill body".into(),
+                    ..Default::default()
+                },
             ],
             non_file_rules: vec![pb::CursorRule {
                 content: "A plain user rule.".into(),
@@ -245,6 +250,36 @@ fn empty_and_skill_rules_stay_excluded_while_plain_rules_keep_their_content() {
     assert!(rendered.contains("<user_rule>\nA cloud rule.\n</user_rule>"));
     assert_eq!(rendered.matches("<user_rule>").count(), 2);
     assert!(context::compile_context(&pb::RequestContext::default(), "2026-10-14").is_empty());
+}
+
+#[test]
+fn matching_skill_body_does_not_hide_a_directory_rule() {
+    let path = r"C:\repo\frontend\AGENTS.md";
+    let content = "Prefer the local component library.";
+    let context = pb::RequestContext {
+        rules: vec![
+            pb::CursorRule {
+                full_path: path.into(),
+                content: content.into(),
+                ..Default::default()
+            },
+            pb::CursorRule {
+                content: content.into(),
+                ..Default::default()
+            },
+        ],
+        agent_skills: vec![pb::AgentSkill {
+            full_path: r"C:\repo\backend\SKILL.md".into(),
+            content: content.into(),
+            disable_model_invocation: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let rendered = context::compile_context(&context, "2026-12-18");
+    assert!(rendered.contains(path));
+    assert_eq!(rendered.matches(content).count(), 1);
+    assert!(!rendered.contains("backend"));
 }
 
 #[test]
