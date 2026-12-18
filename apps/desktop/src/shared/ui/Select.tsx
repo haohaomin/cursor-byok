@@ -15,9 +15,12 @@ export function Select({ value, options, disabled, ariaLabel, onChange }: { valu
   const listApi = useRef<VirtualListApi | null>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // An open menu can receive a fresh catalog; a numeric position can then
+  // refer to an unrelated option.
+  const [activeValue, setActiveValue] = useState<string | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
   const selected = options.find((option) => option.value === value);
+  const activeIndex = options.findIndex((option) => option.value === activeValue);
   const expanded = open && !disabled;
 
   useLayoutEffect(() => {
@@ -28,8 +31,8 @@ export function Select({ value, options, disabled, ariaLabel, onChange }: { valu
     }).then(({ x, y }) => setPosition((current) => ({ ...current, left: x, top: y }))));
   }, [expanded]);
   useEffect(() => {
-    if (expanded && active >= 0) listApi.current?.scrollToIndex(active);
-  }, [active, expanded]);
+    if (expanded && activeIndex >= 0) listApi.current?.scrollToIndex(activeIndex);
+  }, [activeIndex, expanded]);
   useEffect(() => {
     if (!open) return;
     if (disabled) {
@@ -43,20 +46,27 @@ export function Select({ value, options, disabled, ariaLabel, onChange }: { valu
 
   const move = (step: number) => {
     if (!options.length) return;
+    const current = open ? activeValue : value;
+    const index = options.findIndex((option) => option.value === current);
+    const next = index < 0 ? (step < 0 ? options.length - 1 : 0) : (index + step + options.length) % options.length;
+    setActiveValue(options[next].value);
     setOpen(true);
-    setActive((index) => (index + step + options.length) % options.length);
   };
   const choose = (option: SelectOption) => { onChange(option.value); setOpen(false); button.current?.focus(); };
   return <>
-    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActive(Math.max(0, options.findIndex((option) => option.value === value))); }} onKeyDown={(event) => {
+    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActiveValue(selected?.value ?? options[0]?.value ?? null); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open) { event.preventDefault(); choose(options[active]); }
+      if (event.key === "Enter" && open) {
+        event.preventDefault();
+        const highlighted = options[activeIndex];
+        if (highlighted) choose(highlighted);
+      }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }}><span className={styles.optionContent}>{(selected?.icon || selected?.iconSrc) && <Icon icon={selected.icon} src={selected.iconSrc} />}<span>{selected?.label ?? value}</span></span><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, expanded && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
     {expanded && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }} style={{ left: position.left, top: position.top, width: position.width }}>
-      <VirtualList items={options} itemKey="value" estimatedItemHeight={30} onReady={(api) => { listApi.current = api; api.scrollToIndex(active); }} style={{ height: Math.min(options.length * 30, Math.max(30, position.maxHeight - 8)) }}>
-        {(option, index) => <button type="button" role="option" aria-selected={option.value === value} data-active={index === active || undefined} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
+      <VirtualList items={options} itemKey="value" estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (activeIndex >= 0) api.scrollToIndex(activeIndex); }} style={{ height: Math.min(options.length * 30, Math.max(30, position.maxHeight - 8)) }}>
+        {(option) => <button type="button" role="option" aria-selected={option.value === value} data-active={option.value === activeValue || undefined} onMouseEnter={() => setActiveValue(option.value)} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
       </VirtualList>
     </div>, document.body)}
   </>;
