@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Direct guide focus fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement as h, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { initializeI18n } from "../../src/i18n/store";
+      import { CursorRemoteGuide } from "../../src/features/models/CursorRemoteGuide";
+      import "../../src/styles/globals.scss";
+
+      initializeI18n();
+      function Probe() {
+        const [open, setOpen] = useState(false);
+        return h("div", null,
+          h("button", { type: "button", onClick: () => setOpen(true) }, "Direct fixture launcher"),
+          h("button", { type: "button" }, "After direct fixture"),
+          h(CursorRemoteGuide, { open, onClose: () => setOpen(false) }),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(Probe));
+    </script>
+  </body>
+</html>

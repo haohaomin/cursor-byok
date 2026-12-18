@@ -50,6 +50,19 @@ export function CursorSettingsPage() {
   const [deleting, setDeleting] = useState<Model | null>(null);
   const [confirmDisableTakeover, setConfirmDisableTakeover] = useState(false);
   const [remoteGuideOpen, setRemoteGuideOpen] = useState(false);
+  const moreMenuButton = useRef<HTMLButtonElement>(null);
+  const remoteGuideOpener = useRef<HTMLButtonElement>(null);
+  const openRemoteGuide = () => {
+    remoteGuideOpener.current = moreMenuButton.current;
+    setRemoteGuideOpen(true);
+  };
+  const returnRemoteGuideFocus = () => {
+    const button = remoteGuideOpener.current;
+    // A route change can remove the toolbar or mount a different trigger.
+    return button === moreMenuButton.current && button?.isConnected && !button.disabled && button.getClientRects().length > 0
+      ? button
+      : null;
+  };
   const [testingModelHashes, setTestingModelHashes] = useState<Set<string>>(() => new Set());
   const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
@@ -421,13 +434,13 @@ export function CursorSettingsPage() {
           if (file) void importBackup(file);
         }}
       />
-      <ActionMenu label={t("更多")} items={[
+      <ActionMenu label={t("更多")} triggerRef={moreMenuButton} items={[
         { id: "measure", label: channelControls.measuringAll ? t("测速中…") : t("全部目录测速"), disabled: cursorBusy || backupBusy || channelControls.measuringAll || modelChannels.channels.length === 0, onSelect: () => void channelControls.measureAll() },
         { id: "move", label: t("移动模型"), disabled: cursorBusy || backupBusy || models.length === 0, onSelect: () => channelControls.move() },
         { id: "test", label: batchTesting ? t("取消全部测试") : t("一键测试"), disabled: cursorBusy || backupBusy || testTargets.length === 0 || (!batchTesting && testingModelHashes.size > 0), onSelect: () => void (batchTesting ? cancelAllModelTests() : testAllModels()) },
         { id: "export", label: t("导出配置"), disabled: backupBusy || cursorBusy || (models.length === 0 && modelChannels.channels.length === 0), onSelect: () => void exportBackup() },
         { id: "import", label: t("导入配置"), disabled: backupBusy || cursorBusy, onSelect: () => backupInput.current?.click() },
-        { id: "ssh", label: t("SSH / WSL 指南"), onSelect: () => setRemoteGuideOpen(true) },
+        { id: "ssh", label: t("SSH / WSL 指南"), onSelect: openRemoteGuide },
         { id: "backup-info", type: "text", label: t("备份渠道、内置模型和发布范围；导出文件包含 API Key，请妥善保管") },
       ]} />
       <OpenCursorButton />
@@ -436,7 +449,7 @@ export function CursorSettingsPage() {
     </PageActions>
     <PageContent title="Cursor" sections={caReady && (models.length > 0 || pluginModels.length > 0 || modelChannels.channels.length > 0) ? channelSections : [{ key: "cursor-settings", estimatedHeight: 380, content }]} />
     {channelControls.dialogs}
-    <CursorRemoteGuide open={remoteGuideOpen} onClose={() => setRemoteGuideOpen(false)} />
+    <CursorRemoteGuide open={remoteGuideOpen} onClose={() => setRemoteGuideOpen(false)} returnFocus={returnRemoteGuideFocus} />
     <ConfirmDialog
       open={confirmDisableTakeover}
       title={t("关闭接管Cursor？")}

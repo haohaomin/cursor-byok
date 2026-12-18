@@ -7,7 +7,7 @@ import styles from "./CursorRemoteGuide.module.scss";
 const remoteSettings = '{\n  "cursorAgentHost.remoteInferenceRoute": "always"\n}';
 const remoteHttpSettings = '{\n  "http.useLocalProxyConfiguration": false\n}';
 
-export function CursorRemoteGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CursorRemoteGuide({ open, onClose, returnFocus }: { open: boolean; onClose: () => void; returnFocus?: () => HTMLElement | null }) {
   const message = useMessage();
   const [copying, setCopying] = useState(false);
   const manualCopyHint = t("无法复制，请手动选中并复制下方的 Agent 路由配置。");
@@ -34,7 +34,7 @@ export function CursorRemoteGuide({ open, onClose }: { open: boolean; onClose: (
     }
   };
 
-  return <Modal open={open} title={t("在 Remote SSH 和 WSL 中使用 BYOK")} closeLabel={t("关闭")} onClose={onClose} onSubmit={() => void copy()} submitLabel={t("复制 Agent 路由配置")} submitDisabled={copying}>
+  return <Modal open={open} title={t("在 Remote SSH 和 WSL 中使用 BYOK")} closeLabel={t("关闭")} onClose={onClose} returnFocus={returnFocus} onSubmit={() => void copy()} submitLabel={t("复制 Agent 路由配置")} submitDisabled={copying}>
     <div className={styles.guide}>
       <p>{t("先在本机开启 Cursor 接管，并确认所选 BYOK 模型可用。本页的接管状态只表示本机配置，远程主机需要单独设置。")}</p>
       <ol>
