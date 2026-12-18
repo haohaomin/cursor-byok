@@ -16,6 +16,7 @@ export type VirtualListProps<TItem> = {
   itemGap?: number;
   estimatedItemHeight?: number;
   scrollbarInsetTop?: CSSProperties["top"];
+  keyboardScrollLabel?: string;
   onReady?: (api: VirtualListApi) => void;
 };
 
@@ -31,6 +32,7 @@ export function VirtualList<TItem>({
   itemGap = 0,
   estimatedItemHeight = 54,
   scrollbarInsetTop,
+  keyboardScrollLabel,
   onReady,
 }: VirtualListProps<TItem>) {
   const getKey = useCallback((item: TItem, index: number) => {
@@ -54,6 +56,7 @@ export function VirtualList<TItem>({
       itemGap={itemGap}
       scrollbarSize={7}
       scrollbarInsetTop={scrollbarInsetTop}
+      keyboardScrollLabel={keyboardScrollLabel}
       onReady={onReady}
       className={className}
       contentClassName={contentClassName}

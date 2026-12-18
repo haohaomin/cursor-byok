@@ -156,6 +156,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     minThumbSize,
     scrollbarVisibility,
     scrollbarInsetTop,
+    keyboardScrollLabel,
     className,
     contentClassName,
     style,
@@ -428,6 +429,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
       minThumbSize={minThumbSize}
       scrollbarVisibility={scrollbarVisibility}
       scrollbarInsetTop={scrollbarInsetTop}
+      keyboardScrollLabel={keyboardScrollLabel}
     >
       <div
         ref={spacerRef}

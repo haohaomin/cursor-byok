@@ -23,6 +23,7 @@ export interface ScrollAreaProps {
   className?: string
   style?: CSSProperties
   viewportClassName?: string
+  keyboardScrollLabel?: string
   contentClassName?: string
 
   children: ReactNode | ((state: ScrollAreaState) => ReactNode)
@@ -79,6 +80,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       className,
       style,
       viewportClassName,
+      keyboardScrollLabel,
       contentClassName,
       children,
       contentHeight,
@@ -140,6 +142,8 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       },
       [contentRef]
     )
+
+    const keyboardViewport = !!keyboardScrollLabel && state.isScrollable && state.viewportHeight > 0
 
     const scrollbarHidden =
       scrollbarVisibility === "hidden" ||
@@ -304,6 +308,9 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       >
         <div
           ref={setViewportRef}
+          tabIndex={keyboardViewport ? 0 : undefined}
+          role={keyboardViewport ? "region" : undefined}
+          aria-label={keyboardViewport ? keyboardScrollLabel : undefined}
           className={[styles.viewport, viewportClassName ?? ""]
             .filter(Boolean)
             .join(" ")}

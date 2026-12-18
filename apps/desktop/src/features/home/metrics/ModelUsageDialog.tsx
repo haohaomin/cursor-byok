@@ -41,7 +41,7 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
   return <Modal open={metric !== null} title={title} fullHeight scrollBody={false} closeLabel={t("关闭")} onClose={onClose}
     banner={<div className={styles.note}>{metric === "cost" ? t("按当前全局及模型级单价估算，与首页筛选条件一致。") : t("与首页当前时间和模型筛选一致。")}</div>}>
     <VirtualList items={rows} itemKey={(row) => JSON.stringify([row.model_hash, row.model_id, row.provider_type, row.provider_url])}
-      className={styles.list} itemGap={12} estimatedItemHeight={130} empty={<div className={styles.empty}>{t("暂无数据")}</div>}>
+      className={styles.list} keyboardScrollLabel={title} itemGap={12} estimatedItemHeight={130} empty={<div className={styles.empty}>{t("暂无数据")}</div>}>
       {(row) => <article className={styles.row} aria-label={row.display_name}>
         <div className={styles.heading}>
           <strong title={row.model_id}>{row.display_name}</strong>
