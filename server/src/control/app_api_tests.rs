@@ -150,6 +150,154 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
 }
 
 #[tokio::test]
+async fn provider_call_details_find_only_the_linked_cursor_trace() {
+    use crate::{
+        cursor::compile::execution_run_id,
+        model::{
+            ConversationId, ModelSpec, NewLlmCall, PreparedRun, PromptSpec, ProviderType,
+            RunAction, RunId, RunKind,
+        },
+    };
+
+    async fn claim_fixture_run(
+        store: &Store,
+        conversation: &ConversationId,
+        request_id: &str,
+    ) -> RunId {
+        let base_checkpoint_id = store.ensure_conversation(conversation).await.unwrap();
+        let run_id = execution_run_id(request_id);
+        store
+            .claim_run(&PreparedRun {
+                run_id: run_id.clone(),
+                cursor_request_id: Some(request_id.into()),
+                conversation_id: conversation.clone(),
+                kind: RunKind::Root,
+                model: ModelSpec::new("fixture-model"),
+                prompt: PromptSpec {
+                    instructions: String::new(),
+                    tools: Vec::new(),
+                },
+                initial_messages: Vec::new(),
+                action: RunAction::Start,
+                base_checkpoint_id,
+            })
+            .await
+            .unwrap();
+        run_id
+    }
+
+    let fixture = fixture().await;
+    let store = &fixture.store;
+    let conversation = ConversationId::new("fixture-conversation");
+    store.set_detailed_logging(true).await.unwrap();
+    for (request_id, trace_conversation, route) in [
+        ("fixture-request", Some(conversation.as_str()), "local_byok"),
+        ("fixture-prewarm", None, "local_byok"),
+        ("fixture-unassigned", None, "local_byok"),
+        (
+            "fixture-other",
+            Some("fixture-other-conversation"),
+            "local_byok",
+        ),
+        (
+            "fixture-official",
+            Some(conversation.as_str()),
+            "cursor_official",
+        ),
+    ] {
+        assert!(store
+            .start_cursor_trace_if_detailed(request_id, trace_conversation, route, None)
+            .await
+            .unwrap());
+        store
+            .append_cursor_trace_artifact(
+                request_id,
+                "bidi_request",
+                "cursor_client",
+                request_id.as_bytes(),
+                &json!({"message_type":"run_request"}),
+            )
+            .await
+            .unwrap();
+    }
+
+    claim_fixture_run(
+        store,
+        &ConversationId::new("fixture-earlier-conversation"),
+        "fixture-unassigned",
+    )
+    .await;
+
+    let root = "/__byok-api__/api/llm-calls";
+    for (call_id, request_id, expected) in [
+        ("first", Some("fixture-request"), Some("fixture-request")),
+        ("resumed", Some("fixture-request"), Some("fixture-request")),
+        (
+            "prewarmed",
+            Some("fixture-prewarm"),
+            Some("fixture-prewarm"),
+        ),
+        ("no-trace", Some("fixture-not-recorded"), None),
+        ("external", None, None),
+        ("other-conversation", Some("fixture-other"), None),
+        ("unassigned-trace", Some("fixture-unassigned"), None),
+        ("official", Some("fixture-official"), None),
+    ] {
+        let run_id = if let Some(request_id) = request_id {
+            claim_fixture_run(store, &conversation, request_id).await
+        } else {
+            RunId::new("external-api:fixture-call")
+        };
+        store
+            .start_llm_call(&NewLlmCall {
+                alias: None,
+                call_id: call_id.into(),
+                run_id: run_id.to_string(),
+                conversation_id: conversation.to_string(),
+                provider_call_index: 0,
+                model_hash: "fixture-model".into(),
+                provider_type: ProviderType::OpenAiResponses,
+                provider_url: "https://example.invalid".into(),
+                request_type: ProviderType::OpenAiResponses,
+                request_url: "https://example.invalid".into(),
+                model_id: "fixture-model".into(),
+                display_name: "Fixture model".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 1,
+                tool_count: 0,
+                detailed: true,
+            })
+            .await
+            .unwrap();
+        let (status, detail) = fixture
+            .get(&format!("{root}/{call_id}"), HeaderMap::new())
+            .await;
+        assert_eq!(status, StatusCode::OK, "{call_id}: {detail}");
+        assert_eq!(detail["call"]["run_id"], run_id.as_str());
+        if let Some(request_id) = expected {
+            assert_eq!(
+                detail["cursor_trace"]["trace"]["request_id"], request_id,
+                "{call_id}"
+            );
+            let artifacts = detail["cursor_trace"]["artifacts"].as_array().unwrap();
+            assert_eq!(artifacts.len(), 1, "{call_id}");
+            assert_eq!(artifacts[0]["data"], request_id, "{call_id}");
+        } else {
+            assert!(detail["cursor_trace"].is_null(), "{call_id}: {detail}");
+        }
+    }
+    let (status, detail) = fixture
+        .get(&format!("{root}/cursor:fixture-official"), HeaderMap::new())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        detail["cursor_trace"]["trace"]["request_id"],
+        "fixture-official"
+    );
+}
+
+#[tokio::test]
 async fn model_groups_round_trip_through_management_routes_and_keep_api_authorization() {
     let fixture = fixture().await;
     let prefix = "/__byok-api__/api/aliases";

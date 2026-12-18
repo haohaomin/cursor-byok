@@ -721,7 +721,10 @@ impl ControlService {
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
         if let Some(call) = self.store.llm_call(call_id).await? {
-            let cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
+            let cursor_trace = match self.store.cursor_trace_for_llm_call(call_id).await? {
+                Some(trace) => Some(self.cursor_trace_detail_from(trace).await?),
+                None => None,
+            };
             let route = call_route(&call.run_id);
             return Ok(CallDetail {
                 request: self.store.llm_call_request(call_id).await?,
@@ -748,13 +751,6 @@ impl ControlService {
             response_chunks: Vec::new(),
             cursor_trace: Some(self.cursor_trace_detail_from(trace).await?),
         })
-    }
-
-    async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {
-        let Some(trace) = self.store.cursor_trace(request_id).await? else {
-            return Ok(None);
-        };
-        Ok(Some(self.cursor_trace_detail_from(trace).await?))
     }
 
     async fn cursor_trace_detail_from(
