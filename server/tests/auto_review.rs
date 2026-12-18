@@ -3,6 +3,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "auto_review/mcp.rs"]
+mod mcp;
 
 use std::{sync::Arc, time::Duration};
 
@@ -109,8 +111,12 @@ fn action(request: &mut pb::AgentClientMessage) -> &mut pb::UserMessageAction {
     action
 }
 fn review_input(provider: &fake_provider::FakeProvider) -> Value {
+    review_input_at(provider, 1)
+}
+
+fn review_input_at(provider: &fake_provider::FakeProvider, index: usize) -> Value {
     let requests = provider.requests();
-    let ProjectedContent::Parts(parts) = &requests[1].history[0].content else {
+    let ProjectedContent::Parts(parts) = &requests[index].history[0].content else {
         panic!()
     };
     let cursor_server::model::ContentPart::Text { text } = &parts[0] else {
@@ -739,6 +745,62 @@ async fn resumed_run_uses_current_context_not_previous_auto_flag() {
             provider.requests().len(),
             if flag == Some(true) { 3 } else { 2 }
         );
+    }
+}
+
+#[tokio::test]
+async fn steering_into_a_restricted_mode_stops_file_edits_and_updates_the_checkpoint() {
+    for mode in [pb::AgentMode::Ask, pb::AgentMode::Plan] {
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(tool("previous", "Shell", json!({"command":"git status"})));
+        let gate = provider.push_gated(allow());
+        provider.push(tool(
+            "edit",
+            "Write",
+            json!({"path":"/workspace/main.rs","contents":"edited"}),
+        ));
+        provider.push(finish());
+        let mut session = Session::start(provider.clone(), request()).await;
+        while provider.requests().len() < 2 {
+            session.next().await.expect("review started");
+        }
+        let mut followup = action(&mut request()).clone();
+        let user = followup.user_message.as_mut().unwrap();
+        user.message_id = "changed-mode".into();
+        user.text = "Inspect only.".into();
+        user.mode = mode as i32;
+        session
+            .send(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ConversationAction(
+                    pb::ConversationAction {
+                        action: Some(pb::conversation_action::Action::UserMessageAction(followup)),
+                        ..Default::default()
+                    },
+                )),
+            })
+            .await;
+        while let Some(message) = session.next().await {
+            assert!(
+                !matches!(message, Server::ExecServerMessage(_)),
+                "restricted edit reached the client"
+            );
+        }
+        gate.notify_one();
+        session.no_execution();
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 4);
+        assert!(requests[3].history.iter().any(|m| matches!(&m.content, ProjectedContent::ToolResult(result) if result.call_id == "edit" && result.is_error)));
+        let saved = session
+            .messages
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                Server::ConversationCheckpointUpdate(state) => Some(state),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(saved.mode, Some(mode as i32));
+        assert!(saved.file_states_v2.is_empty());
     }
 }
 

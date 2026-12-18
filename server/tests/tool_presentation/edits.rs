@@ -2,6 +2,8 @@
 use super::*;
 use cursor_server::store::Store;
 use serde_json::json;
+#[path = "edits/anchor.rs"]
+mod anchor;
 #[path = "edits/client.rs"]
 mod client;
 use client::{run_edit, FileReply};
@@ -211,6 +213,78 @@ fn push_edit(provider: &fake_provider::FakeProvider, id: &str, name: &str, after
 }
 
 #[tokio::test]
+async fn history_diff_keeps_the_actual_change_when_line_endings_differ() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    let prefix = "unchanged line with text\n".repeat(1600);
+    let before = format!("{prefix}old value\n").replace('\n', "\r\n");
+    let after = format!("{prefix}new value\n");
+    push_edit(&provider, "endings", "Write", &after);
+    let (live, state) = run_edit(
+        &registry,
+        "endings",
+        None,
+        FileReply {
+            before: Some(&before),
+            requested: &after,
+            after: &after,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_files(&store, &state, Some(&before), Some(&after)).await;
+    assert_eq!(replay(&store, &state).await, live);
+    assert_eq!(live.len(), 1);
+    let Some(pb::edit_result::Result::Success(card)) =
+        live[0].result.as_ref().unwrap().result.as_ref()
+    else {
+        panic!("edit failed")
+    };
+    let diff = card.diff_string.as_ref().unwrap();
+    assert!(
+        diff.contains("-old value\n+new value\n") && !diff.contains("[truncated:"),
+        "actual change missing: added={:?}, removed={:?}, bytes={}, truncated={}",
+        card.lines_added,
+        card.lines_removed,
+        diff.len(),
+        diff.contains("[truncated:")
+    );
+    assert_eq!((card.lines_added, card.lines_removed), (Some(1), Some(1)));
+}
+
+#[tokio::test]
+async fn client_line_ending_conversion_keeps_original_snapshots_without_phantom_edits() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    let before = "first\n第二行\nthird\n";
+    let after = "first\r\n第二行\rthird\r\n";
+    push_edit(&provider, "format", "Write", before);
+    let (live, state) = run_edit(
+        &registry,
+        "format",
+        None,
+        FileReply {
+            before: Some(before),
+            requested: before,
+            after,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_files(&store, &state, Some(before), Some(after)).await;
+    assert_eq!(replay(&store, &state).await, live);
+    let Some(pb::edit_result::Result::Success(card)) =
+        live[0].result.as_ref().unwrap().result.as_ref()
+    else {
+        panic!("edit failed")
+    };
+    assert_eq!((card.lines_added, card.lines_removed), (Some(0), Some(0)));
+    assert_eq!(card.diff_string.as_deref(), Some(""));
+}
+
+#[tokio::test]
 async fn review_tracks_create_edit_delete_recreate_without_inventing_an_initial_file() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -274,6 +348,10 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
     };
     assert!(card.before_full_file_content.is_none());
     assert!(card.after_full_file_content.is_empty());
+    assert_eq!(
+        (card.lines_added, card.lines_removed),
+        (Some(8001), Some(8001))
+    );
     assert!(card.diff_string.as_ref().unwrap().len() < 40 * 1024);
     push_edit(&provider, "later", "Write", "last\n");
     let registry = registry(store.clone(), &provider);
@@ -408,16 +486,67 @@ async fn deleted_file_without_original_text_does_not_invent_an_empty_baseline() 
 }
 
 #[tokio::test]
+async fn cancelling_restored_review_delivery_keeps_the_settled_edit_for_retry() {
+    cancel_and_retry(false).await;
+}
+
+#[tokio::test]
+async fn cancelling_restored_turn_before_ack_retries_the_card_without_rewriting() {
+    cancel_and_retry(true).await;
+}
+
+async fn cancel_and_retry(cancel_turn: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    push_edit(&provider, "settled", "Write", AFTER);
+    let first = registry(store.clone(), &provider);
+    let (cards, saved) = run_edit(&first, "settled", None, FileReply::default()).await;
+    first.shutdown().await;
+
+    let next = registry(store.clone(), &provider);
+    let original = BlobId::digest(BEFORE.as_bytes());
+    let target: &[u8] = if cancel_turn {
+        &saved.turns[0]
+    } else {
+        original.as_bytes()
+    };
+    client::cancel_recovery(&next, target).await;
+    assert_eq!(provider.requests().len(), 2);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "retry-after-cancel".into(),
+        },
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let (edits, recovered) = run_edit(&next, "retry", None, FileReply::default()).await;
+    assert!(edits.is_empty());
+    assert_eq!(recovered.file_states_v2, saved.file_states_v2);
+    assert_eq!(replay(&store, &recovered).await, cards);
+    assert_eq!(provider.requests().len(), 3);
+    next.shutdown().await;
+}
+
+#[tokio::test]
 async fn completed_edit_survives_disconnect_before_checkpoint_blob_acknowledgement() {
-    exercise_disconnect(false).await;
+    exercise_disconnect(false, false).await;
 }
 
 #[tokio::test]
 async fn completed_edit_survives_disconnect_while_another_tool_is_pending() {
-    exercise_disconnect(true).await;
+    exercise_disconnect(true, false).await;
 }
 
-async fn exercise_disconnect(partial_batch: bool) {
+#[tokio::test]
+async fn pending_resume_recovers_write_and_review_before_blob_ack() {
+    exercise_disconnect(false, true).await;
+}
+
+#[tokio::test]
+async fn pending_resume_only_executes_the_unfinished_read_after_write() {
+    exercise_disconnect(true, true).await;
+}
+
+async fn exercise_disconnect(partial_batch: bool, pending_resume: bool) {
     let (directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     if partial_batch {
@@ -459,6 +588,7 @@ async fn exercise_disconnect(partial_batch: bool) {
     let first_registry = registry(store.clone(), &provider);
     let (completed, stale) = client::disconnect_after_edit(&first_registry, partial_batch).await;
     assert_eq!(completed.len(), 1);
+    assert_eq!(stale.pending_tool_calls.len(), 1);
     assert!(!stale.file_states_v2.contains_key(PATH));
     assert_eq!(
         provider.requests().len(),
@@ -475,7 +605,7 @@ async fn exercise_disconnect(partial_batch: bool) {
     .await
     .unwrap();
     let next_registry = registry(reopened.clone(), &provider);
-    client::cancel_recovery(&next_registry).await;
+    client::cancel_recovery(&next_registry, BlobId::digest(BEFORE.as_bytes()).as_bytes()).await;
     assert_eq!(
         provider.requests().len(),
         1,
@@ -484,7 +614,7 @@ async fn exercise_disconnect(partial_batch: bool) {
     let (repeated, recovered) = run_edit(
         &next_registry,
         "after-disconnect",
-        None,
+        pending_resume.then(|| stale.clone()),
         FileReply::default(),
     )
     .await;
@@ -494,6 +624,18 @@ async fn exercise_disconnect(partial_batch: bool) {
     );
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
+    if pending_resume && partial_batch {
+        assert_eq!(
+            requests[1]
+                .history
+                .iter()
+                .filter(|m| matches!(&m.content,
+            cursor_server::model::ProjectedContent::ToolResult(r)
+                if r.call_id == "pending-read" && !r.is_error))
+                .count(),
+            1
+        );
+    }
     assert!(
         requests[1]
             .history
@@ -506,7 +648,7 @@ async fn exercise_disconnect(partial_batch: bool) {
     );
     assert_eq!(
         recovered.turns.len(),
-        stale.turns.len() + 1,
+        stale.turns.len() + usize::from(!pending_resume),
         "recover inside the existing turn, even with protobuf map fields"
     );
     assert_files(&reopened, &recovered, Some(BEFORE), Some(AFTER)).await;

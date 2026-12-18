@@ -545,6 +545,11 @@ async fn subagent_clear_cannot_remove_the_root_goal() {
     let (_, original) = run_goal(&registry, "create-root", None, Some("Create goal")).await;
     let mut cleared = original.clone();
     cleared.goal_state = None;
+    let (_, missing) = run_goal_with_request(&registry, "child-empty", None, None, |request| {
+        request.subagent_type_name = Some("generalPurpose".into())
+    })
+    .await;
+    assert_eq!(missing.goal_state, original.goal_state);
     let (_, ignored) =
         run_goal_with_request(&registry, "child-clear", Some(cleared), None, |request| {
             request.subagent_type_name = Some("generalPurpose".into())
@@ -590,6 +595,41 @@ async fn incoming_goal_owner_cannot_replace_the_persisted_owner() {
     );
     assert_eq!(active(&recovered).continuation_count, 1);
     assert_eq!(provider.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn cancelled_stale_wakeup_releases_the_goal_before_ack() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(goal_call(
+        "create",
+        "CreateGoal",
+        json!({"objective":"Keep this goal"}),
+    ));
+    provider.push(finished());
+    provider.push(finished());
+    provider.push(finished());
+    let registry = registry(store, &provider);
+    let (_, original) = run_goal(&registry, "seed", None, Some("Start")).await;
+    let (_, advanced) = run_goal(&registry, "advance", Some(original.clone()), None).await;
+    let mut request = client_run();
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+        unreachable!()
+    };
+    run.conversation_id = Some(CONVERSATION.into());
+    run.agent_session_id = Some("goal-session".into());
+    run.conversation_state = Some(original);
+    run.action = Some(pb::ConversationAction {
+        action: Some(pb::conversation_action::Action::GoalContinuationAction(
+            pb::GoalContinuationAction {},
+        )),
+        ..Default::default()
+    });
+    cancel_at_blob(&registry, request, advanced.turns.last().unwrap()).await;
+    assert_eq!(provider.requests().len(), 3);
+    let (_, retried) = run_goal(&registry, "retry", None, None).await;
+    assert_eq!(active(&retried).continuation_count, 2);
+    assert_eq!(provider.requests().len(), 4);
 }
 
 #[tokio::test]
@@ -731,6 +771,92 @@ async fn delayed_goal_wakeup_uses_latest_progress_counters() {
     assert_eq!(provider.requests().len(), 7);
 }
 
+#[tokio::test]
+async fn delayed_pause_cannot_restart_a_finished_or_cleared_goal() {
+    for terminal in [pb::GoalStatus::Complete, pb::GoalStatus::Cleared] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        provider.push(goal_call(
+            "create",
+            "CreateGoal",
+            json!({"objective":"Done"}),
+        ));
+        provider.push(finished());
+        if terminal == pb::GoalStatus::Complete {
+            provider.push(goal_call(
+                "done",
+                "UpdateGoal",
+                json!({"status":"complete"}),
+            ));
+            provider.push(finished());
+        }
+        provider.push(finished());
+        let registry = registry(store, &provider);
+        let (_, created) = run_goal(&registry, "create", None, Some("Create goal")).await;
+        let mut delayed = created.clone();
+        delayed.goal_state.as_mut().unwrap().status = pb::GoalStatus::Paused as i32;
+        let (_, current) = if terminal == pb::GoalStatus::Complete {
+            run_goal(&registry, "done", Some(created), Some("Finish goal")).await
+        } else {
+            let mut clear = created;
+            clear.goal_state.as_mut().unwrap().status = terminal as i32;
+            run_goal(&registry, "clear", Some(clear), None).await
+        };
+        let goal = current.goal_state.as_ref().unwrap();
+        assert_eq!(goal.status, terminal as i32);
+        assert_eq!(goal.continuation_count, 0);
+        let before = provider.requests().len();
+        let (_, ignored) = run_goal(&registry, "delayed", Some(delayed), None).await;
+        assert_eq!(ignored.goal_state, current.goal_state);
+        assert_eq!(ignored.turns, current.turns);
+        let (_, later) = run_goal(&registry, "question", None, Some("Other work")).await;
+        assert_eq!(later.goal_state, current.goal_state);
+        let (_, wake) = run_goal(&registry, "wake", Some(later), None).await;
+        assert_eq!(wake.goal_state, current.goal_state);
+        assert_eq!(provider.requests().len(), before + 1);
+        registry.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_pre_summary_goal_notification_cannot_recreate_a_removed_goal() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(goal_call(
+        "create",
+        "CreateGoal",
+        json!({"objective":"Old task"}),
+    ));
+    provider.push(finished());
+    provider.push(finished());
+    provider.push(finished());
+    let registry = registry(store, &provider);
+    let (_, original) = run_goal(&registry, "create", None, Some("Create goal")).await;
+    let (_, mut compacted) = run_goal(
+        &registry,
+        "summary",
+        Some(original.clone()),
+        Some("/summarize"),
+    )
+    .await;
+    assert_eq!(compacted.self_summary_count, 1);
+    compacted.goal_state = None;
+    let (_, cleared) = run_goal(&registry, "clear", Some(compacted), None).await;
+    assert!(cleared.goal_state.is_none());
+    let (_, ignored) = run_goal(&registry, "late", Some(original.clone()), None).await;
+    assert!(ignored.goal_state.is_none());
+    assert_eq!(
+        ignored.root_prompt_messages_json,
+        cleared.root_prompt_messages_json
+    );
+    let mut stale = original;
+    stale.goal_state.as_mut().unwrap().status = pb::GoalStatus::Paused as i32;
+    let (_, later) = run_goal(&registry, "question", Some(stale), Some("New task")).await;
+    assert!(later.goal_state.is_none());
+    assert_eq!(provider.requests().len(), 4);
+    registry.shutdown().await;
+}
+
 async fn run_goal(
     registry: &TransportRegistry,
     id: &str,
@@ -773,6 +899,9 @@ async fn run_goal_with_request(
         });
     }
     configure(run);
+    let rejected =
+        run.subagent_type_name.is_some() || run.agent_session_id.as_deref() != Some("goal-session");
+    let mut cache = cache::Cache::from_state(run.conversation_state.as_ref());
     let handle = registry.get_or_create(id).await.unwrap();
     let mut output = handle.subscribe();
     handle
@@ -801,9 +930,18 @@ async fn run_goal_with_request(
         let message = pb::AgentServerMessage::decode(payload).unwrap();
         match message.message {
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                if !rejected {
+                    cache.check(id, &state);
+                    cache.check_history(id, &state);
+                }
                 checkpoint = Some(state)
             }
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                assert!(!rejected, "{id}: rejected goal received history");
+                let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+                    panic!("expected KV SET")
+                };
+                cache.put(args);
                 handle
                     .command(TransportCommand::Append {
                         seqno,

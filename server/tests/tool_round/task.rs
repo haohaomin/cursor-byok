@@ -1,0 +1,160 @@
+use super::*;
+use cursor_server::cursor::tools::runtime::SubagentModel;
+
+fn fork(resume: &str) -> ToolCall {
+    let mut task = call("branch", "Task");
+    task.arguments = json!({
+        "description": "Review", "prompt": "Check the change", "subagent_type": "explore",
+        "model": "other", "resume": resume, "run_in_background": true
+    });
+    task
+}
+
+fn args(context: &ExecContext, task: &ToolCall) -> pb::SubagentArgs {
+    let prepared = context.prepare_call(task).unwrap();
+    let wire = codec::request(1, &prepared, context)
+        .unwrap()
+        .encode_to_vec();
+    let message = pb::AgentServerMessage::decode(wire.as_slice()).unwrap();
+    let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = message.message else {
+        panic!("missing exec")
+    };
+    let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+        panic!("missing Task")
+    };
+    args
+}
+
+#[test]
+fn self_fork_uses_current_conversation_and_keeps_root_and_background() {
+    let mut context = exec_context();
+    context.root_conversation_id = "group".into();
+    for resume in ["self", " Self ", "\u{feff}SELF\n"] {
+        let branch = args(&context, &fork(resume));
+        assert_eq!(branch.fork_agent_id.as_deref(), Some("conversation"));
+        assert_eq!(branch.resume_agent_id, None);
+        assert_eq!(branch.parent_conversation_id, branch.fork_agent_id);
+        assert_eq!(branch.root_parent_conversation_id.as_deref(), Some("group"));
+        assert_eq!(branch.run_in_background, Some(true));
+        assert_eq!(branch.prompt, "Check the change");
+    }
+    let mut follow_up = fork("Self-123");
+    follow_up.arguments["interrupt"] = json!(true);
+    let existing = args(&context, &follow_up);
+    assert_eq!(existing.resume_agent_id.as_deref(), Some("Self-123"));
+    assert_eq!(existing.fork_agent_id, None);
+    assert_eq!(existing.interrupt, Some(true));
+}
+
+#[test]
+fn self_fork_keeps_the_parent_model_and_parameters_even_with_role_overrides() {
+    let mut context = exec_context();
+    let parameters = |value: &str| {
+        vec![pb::requested_model::ModelParameterValue {
+            id: "reasoning".into(),
+            value: value.into(),
+        }]
+    };
+    context
+        .model_parameters
+        .insert("model".into(), parameters("high"));
+    for id in ["search", "model"] {
+        context.subagent_models.insert(
+            "explore".into(),
+            SubagentModel::Model {
+                id: id.into(),
+                parameters: parameters("low"),
+            },
+        );
+        let mut branch = fork("self");
+        for explicit in [true, false] {
+            if !explicit {
+                branch.arguments.as_object_mut().unwrap().remove("model");
+            }
+            let wire = args(&context, &branch);
+            assert_eq!(wire.model_id, "model");
+            assert_eq!(wire.model_parameters, parameters("high"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn self_fork_rejects_cloud_and_respects_disabled_roles_without_dispatch() {
+    for cloud in [true, false] {
+        let mut context = exec_context();
+        let mut task = fork("self");
+        if cloud {
+            task.arguments["environment"] = json!("cloud");
+        } else {
+            context
+                .subagent_models
+                .insert("explore".into(), SubagentModel::Disabled);
+        }
+        let dispatcher = ToolDispatcher::new(CursorToolRuntime::default());
+        let result = dispatcher
+            .start_batch(
+                &[task],
+                ToolBatchState {
+                    goal_state: None,
+                    todo_state: None,
+                    completed: &HashSet::new(),
+                    started: &HashSet::new(),
+                    response_text: "",
+                    response_thinking: "",
+                },
+                &[],
+                &BTreeMap::new(),
+                &context,
+            )
+            .await
+            .unwrap();
+        assert!(!result[0].messages.iter().any(|m| matches!(
+            m.message,
+            Some(pb::agent_server_message::Message::ExecServerMessage(_))
+        )));
+        let completion = result[0].completion.as_ref().unwrap();
+        assert!(matches!(
+            completion.tool_call().tool,
+            Some(pb::tool_call::Tool::TaskToolCall(_))
+        ));
+        let error = completion.result();
+        assert!(error.is_error);
+        assert!(error
+            .content
+            .contains(if cloud { "cloud" } else { "disabled" }));
+    }
+}
+
+#[tokio::test]
+async fn self_fork_returns_new_child_id_for_follow_up() {
+    let pending = CursorToolRuntime::default();
+    let id = pending
+        .reserve_exec(&fork(" Self "), &exec_context())
+        .await
+        .unwrap();
+    let event = codec::client_event(
+        &pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::SubagentResult(
+                pb::SubagentResult {
+                    result: Some(pb::subagent_result::Result::Success(pb::SubagentSuccess {
+                        agent_id: "new-child".into(),
+                        final_message: Some("Done".into()),
+                        ..Default::default()
+                    })),
+                },
+            )),
+            ..Default::default()
+        },
+        &pending,
+    )
+    .await
+    .unwrap();
+    let codec::ClientExecEvent::Completed(completion) = event else {
+        panic!("expected completed Task")
+    };
+    assert_eq!(
+        completion.result().content,
+        "Subagent name: Review\nSubagent ID: new-child\n\nDone"
+    );
+}

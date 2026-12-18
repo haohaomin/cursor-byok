@@ -16,6 +16,7 @@ struct Session {
     seqno: i64,
     exec_id: u32,
     completed: usize,
+    shell_result: Option<pb::ShellResult>,
     aborted: Vec<u32>,
     checkpoint: Option<pb::ConversationStateStructure>,
     completed_hooks: Vec<pb::HookAdditionalContext>,
@@ -73,6 +74,7 @@ impl Session {
             seqno: 0,
             exec_id: 0,
             completed: 0,
+            shell_result: None,
             aborted: vec![],
             checkpoint: None,
             completed_hooks: vec![],
@@ -102,6 +104,24 @@ impl Session {
                     id: self.exec_id,
                     message: Some(pb::exec_client_message::Message::ShellStream(
                         pb::ShellStream { event: Some(event) },
+                    )),
+                    ..Default::default()
+                },
+            )),
+        })
+        .await;
+    }
+
+    async fn direct(&mut self, result: pb::shell_result::Result) {
+        self.send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                pb::ExecClientMessage {
+                    id: self.exec_id,
+                    message: Some(pb::exec_client_message::Message::ShellResult(
+                        pb::ShellResult {
+                            result: Some(result),
+                            ..Default::default()
+                        },
                     )),
                     ..Default::default()
                 },
@@ -182,13 +202,46 @@ impl Session {
                 {
                     assert_eq!(call.call_id, "approval-shell");
                     self.completed += 1;
-                    self.completed_hooks
-                        .extend(call.tool_call.unwrap().hook_additional_contexts);
+                    let card = call.tool_call.unwrap();
+                    self.completed_hooks.extend(card.hook_additional_contexts);
+                    if let Some(pb::tool_call::Tool::ShellToolCall(shell)) = card.tool {
+                        self.shell_result = shell.result;
+                    }
                 }
             }
             _ => {}
         }
         None
+    }
+
+    async fn stored_cards(&self) -> Vec<pb::ToolCall> {
+        let mut cards = Vec::new();
+        for id in &self.checkpoint.as_ref().unwrap().turns {
+            let bytes = self
+                .store
+                .get_blob(&BlobId::from_bytes(id).unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let wrapper = pb::ConversationTurnStructure::decode(bytes.as_slice()).unwrap();
+            if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+                wrapper.turn
+            {
+                for id in turn.steps {
+                    let bytes = self
+                        .store
+                        .get_blob(&BlobId::from_bytes(&id).unwrap())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                    let step = pb::ConversationStep::decode(bytes.as_slice()).unwrap();
+                    if let Some(pb::conversation_step::Message::ToolCall(call)) = step.message {
+                        cards.push(call);
+                    }
+                }
+            }
+        }
+        cards
     }
 
     async fn assert_waiting(&mut self) {
@@ -357,6 +410,7 @@ async fn shell_exec_close_after_output_is_an_error_not_a_retry() {
     session.close_exec().await;
     let results = session.finish(false).await;
     assert!(results[0].is_error);
+    assert!(results[0].content.contains("still running"));
     assert!(results[0]
         .content
         .contains("closed before returning a terminal result"));
@@ -387,6 +441,7 @@ async fn shell_output_without_start_waits_for_explicit_background_ack() {
     assert!(results[0]
         .content
         .contains("shell running in background shell_id=7"));
+    assert!(!results[0].content.contains("output_file_path="));
 }
 
 #[tokio::test]
@@ -429,32 +484,12 @@ async fn shell_tail_hook_is_durable_and_reaches_next_model_request_once() {
         .unwrap();
     assert_eq!(projected.content, results[0].content);
     assert_eq!(session.completed_hooks.len(), 1);
-    let mut stored_hooks = Vec::new();
-    for id in &session.checkpoint.as_ref().unwrap().turns {
-        let bytes = session
-            .store
-            .get_blob(&BlobId::from_bytes(id).unwrap())
-            .await
-            .unwrap()
-            .unwrap();
-        let wrapper = pb::ConversationTurnStructure::decode(bytes.as_slice()).unwrap();
-        if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
-            wrapper.turn
-        {
-            for id in turn.steps {
-                let bytes = session
-                    .store
-                    .get_blob(&BlobId::from_bytes(&id).unwrap())
-                    .await
-                    .unwrap()
-                    .unwrap();
-                let step = pb::ConversationStep::decode(bytes.as_slice()).unwrap();
-                if let Some(pb::conversation_step::Message::ToolCall(call)) = step.message {
-                    stored_hooks.extend(call.hook_additional_contexts);
-                }
-            }
-        }
-    }
+    let stored_hooks: Vec<_> = session
+        .stored_cards()
+        .await
+        .into_iter()
+        .flat_map(|card| card.hook_additional_contexts)
+        .collect();
     assert_eq!(stored_hooks, session.completed_hooks);
 }
 
@@ -492,4 +527,270 @@ async fn cancellation_during_shell_drain_discards_tail_hooks() {
         .await;
     let results = session.finish(true).await;
     assert!(!results[0].content.contains("CANCELLED_HOOK"));
+}
+
+#[tokio::test]
+async fn interleaved_stdout_and_stderr_keep_event_order_on_terminal_cards() {
+    for terminal in [
+        Event::Exit(pb::ShellStreamExit::default()),
+        Event::Exit(pb::ShellStreamExit {
+            code: 1,
+            ..Default::default()
+        }),
+        Event::Backgrounded(pb::ShellStreamBackgrounded {
+            shell_id: 7,
+            ..Default::default()
+        }),
+    ] {
+        let mut session = Session::new().await;
+        for event in [
+            Event::Stderr(pb::ShellStreamStderr {
+                data: "警告1".into(),
+            }),
+            Event::Stdout(pb::ShellStreamStdout { data: "A".into() }),
+            Event::Stderr(pb::ShellStreamStderr {
+                data: "警告2".into(),
+            }),
+            Event::Stdout(pb::ShellStreamStdout { data: "B".into() }),
+            terminal,
+        ] {
+            session.event(event).await;
+        }
+        session.close_exec().await;
+        let results = session.finish(false).await;
+        let cards = session.stored_cards().await;
+        assert_eq!(cards.len(), 1);
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("expected stored Shell card");
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let (stdout, stderr, combined) = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => (r.stdout, r.stderr, r.interleaved_output),
+            pb::shell_result::Result::Failure(r) => (r.stdout, r.stderr, r.interleaved_output),
+            other => panic!("unexpected Shell result: {other:?}"),
+        };
+        assert_eq!(stdout, "AB");
+        assert_eq!(stderr, "警告1警告2");
+        assert_eq!(combined.as_deref(), Some("警告1A警告2B"));
+        assert!(results[0].content.contains("AB"));
+        assert!(results[0]
+            .content
+            .contains("<stderr>\n警告1警告2\n</stderr>"));
+    }
+}
+
+#[tokio::test]
+async fn combined_only_shell_reply_is_visible_once_without_inventing_stdout() {
+    let combined = format!("BEGIN{}END", "中🙂".repeat(2800));
+    for failed in [false, true] {
+        let mut session = Session::new().await;
+        let result = if failed {
+            pb::shell_result::Result::Failure(pb::ShellFailure {
+                exit_code: 23,
+                interleaved_output: Some(combined.clone()),
+                ..Default::default()
+            })
+        } else {
+            pb::shell_result::Result::Success(pb::ShellSuccess {
+                interleaved_output: Some(combined.clone()),
+                ..Default::default()
+            })
+        };
+        session.direct(result.clone()).await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].is_error, failed);
+        assert_eq!(history[0].content.contains("exit code 23"), failed);
+        assert_eq!(history[0].content.matches(&combined).count(), 1);
+        assert_eq!(session.shell_result.unwrap().result, Some(result));
+    }
+}
+
+#[tokio::test]
+async fn direct_shell_status_without_text_preserves_buffered_stream_order() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Stderr(pb::ShellStreamStderr {
+            data: "warning".into(),
+        }))
+        .await;
+    session
+        .event(Event::Stdout(pb::ShellStreamStdout { data: "out".into() }))
+        .await;
+    session
+        .direct(pb::shell_result::Result::Success(
+            pb::ShellSuccess::default(),
+        ))
+        .await;
+    let history = session.finish(false).await;
+    assert_eq!(history[0].content, "out\n\n<stderr>\nwarning\n</stderr>");
+    let Some(pb::shell_result::Result::Success(saved)) = session.shell_result.unwrap().result
+    else {
+        panic!("missing success")
+    };
+    assert_eq!(saved.interleaved_output.as_deref(), Some("warningout"));
+}
+
+#[tokio::test]
+async fn shell_json_field_names_do_not_trigger_a_second_output_limit() {
+    let data = serde_json::json!([{"stdout": "中🙂".repeat(2800), "stderr": "note"}]);
+    let original = format!("{}\n", serde_json::to_string_pretty(&data).unwrap());
+    assert!((16385..32768).contains(&original.len()));
+    let mut session = Session::new().await;
+    session
+        .direct(pb::shell_result::Result::Success(pb::ShellSuccess {
+            interleaved_output: Some(original.clone()),
+            ..Default::default()
+        }))
+        .await;
+    let history = session.finish(false).await;
+    assert_eq!(history[0].content.len(), original.len());
+    assert_eq!(history[0].content, original);
+}
+
+async fn shell_location(code: u32) {
+    let mut session = Session::new().await;
+    let location = pb::OutputLocation {
+        file_path: "/client/输出/command.txt".into(),
+        size_bytes: 81921,
+        line_count: 120,
+    };
+    session
+        .event(Event::Stdout(pb::ShellStreamStdout {
+            data: "preview".into(),
+        }))
+        .await;
+    session
+        .event(Event::Exit(pb::ShellStreamExit {
+            code,
+            output_location: Some(location.clone()),
+            ..Default::default()
+        }))
+        .await;
+    session.close_exec().await;
+    let results = session.finish(false).await;
+    assert_eq!(results[0].is_error, code != 0);
+    let cards = session.stored_cards().await;
+    assert_eq!(cards.len(), 1);
+    let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+        panic!("missing Shell card");
+    };
+    assert_eq!(stored.result, session.shell_result);
+    let actual = match session.shell_result.unwrap().result.unwrap() {
+        pb::shell_result::Result::Success(r) if code == 0 => r.output_location,
+        pb::shell_result::Result::Failure(r) if code != 0 => r.output_location,
+        other => panic!("unexpected Shell result: {other:?}"),
+    };
+    assert!(
+        results[0]
+            .content
+            .lines()
+            .any(|line| line == format!("output_file_path={}", location.file_path)),
+        "{}",
+        results[0].content
+    );
+    assert_eq!(actual, Some(location));
+    assert!(results[0].content.contains("preview"));
+}
+
+#[tokio::test]
+async fn shell_success_preserves_client_output_location() {
+    shell_location(0).await;
+}
+
+#[tokio::test]
+async fn shell_failure_preserves_client_output_location() {
+    shell_location(23).await;
+}
+
+#[tokio::test]
+async fn silent_shell_failure_reports_exit_code_in_tool_text() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Exit(pb::ShellStreamExit {
+            code: 23,
+            ..Default::default()
+        }))
+        .await;
+    session.close_exec().await;
+    let results = session.finish(false).await;
+    assert!(results[0].is_error);
+    assert!(results[0].content.contains("23"), "{}", results[0].content);
+}
+
+#[tokio::test]
+async fn shell_timeout_preserves_abort_reason_and_partial_output() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Stdout(pb::ShellStreamStdout {
+            data: "before timeout".into(),
+        }))
+        .await;
+    session
+        .event(Event::Exit(pb::ShellStreamExit {
+            aborted: true,
+            abort_reason: Some(pb::ShellAbortReason::Timeout as i32),
+            ..Default::default()
+        }))
+        .await;
+    session.close_exec().await;
+    let results = session.finish(false).await;
+    assert!(results[0].is_error);
+    assert!(results[0].content.contains("before timeout"));
+    assert!(
+        results[0].content.contains("timed out"),
+        "{}",
+        results[0].content
+    );
+}
+
+#[tokio::test]
+async fn shell_throw_keeps_bounded_partial_output_in_order_on_card_and_in_history() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Stderr(pb::ShellStreamStderr {
+            data: "警告".into(),
+        }))
+        .await;
+    session
+        .event(Event::Stdout(pb::ShellStreamStdout {
+            data: format!("开始{}末尾", "中文🙂".repeat(9000)),
+        }))
+        .await;
+    session
+        .event(Event::Stderr(pb::ShellStreamStderr {
+            data: "结束".into(),
+        }))
+        .await;
+    session
+        .send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ExecClientControlMessage(
+                pb::ExecClientControlMessage {
+                    message: Some(pb::exec_client_control_message::Message::Throw(
+                        pb::ExecClientThrow {
+                            id: session.exec_id,
+                            error: "lost transport".into(),
+                            ..Default::default()
+                        },
+                    )),
+                },
+            )),
+        })
+        .await;
+    session.close_exec().await;
+    let results = session.finish(false).await;
+    let content = &results[0].content;
+    assert!(results[0].is_error && content.contains("lost transport"));
+    assert!(content.contains("警告开始") && content.ends_with("末尾结束"));
+    assert!(content.len() <= 32768 && content.contains("[truncated:"));
+    let cards = session.stored_cards().await;
+    assert_eq!(cards.len(), 1);
+    let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+        panic!("missing Shell card");
+    };
+    assert_eq!(stored.result, session.shell_result);
+    let Some(pb::shell_result::Result::SpawnError(error)) = &stored.result.as_ref().unwrap().result
+    else {
+        panic!("expected error card");
+    };
+    assert_eq!(&error.error, content);
 }
