@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 use super::ControlService;
 use crate::{
-    alias::{Alias, AliasInput, AliasSettings},
-    Result,
+    alias::{Alias, AliasInput, AliasSettings, AliasSettingsPatch},
+    Error, Result,
 };
 
 #[derive(Deserialize)]
@@ -63,6 +63,19 @@ pub async fn save_settings(
     Json(input): Json<AliasSettings>,
 ) -> Result<Json<AliasSettings>> {
     Ok(Json(service.set_alias_settings(&input).await?))
+}
+
+pub(super) async fn patch_settings(
+    State(service): State<ControlService>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<AliasSettings>> {
+    if !body.is_object() {
+        return Err(Error::Config(
+            "Model group timing changes must be a JSON object with named fields".into(),
+        ));
+    }
+    let patch: AliasSettingsPatch = serde_json::from_value(body)?;
+    Ok(Json(service.patch_alias_settings(patch).await?))
 }
 
 pub async fn metrics(

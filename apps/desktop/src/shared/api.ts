@@ -160,6 +160,25 @@ export interface AliasSettings {
   first_token_timeout_seconds: number;
 }
 
+export type AliasSettingsPatch = Partial<AliasSettings>;
+
+export const ALIAS_TIMING_RANGES = {
+  rate_limit_seconds: [1, 2_592_000],
+  transient_seconds: [1, 2_592_000],
+  authorization_seconds: [600, 2_592_000],
+  connect_timeout_seconds: [1, 86_400],
+  first_token_timeout_seconds: [1, 86_400],
+} as const satisfies Record<keyof AliasSettings, readonly [number, number]>;
+
+export function isAliasSettingsPatch(value: unknown): value is AliasSettingsPatch {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, seconds]) => {
+    if (!Object.hasOwn(ALIAS_TIMING_RANGES, key) || typeof seconds !== "number" || !Number.isInteger(seconds)) return false;
+    const [min, max] = ALIAS_TIMING_RANGES[key as keyof AliasSettings];
+    return seconds >= min && seconds <= max;
+  });
+}
+
 export type CaState = "missing" | "untrusted" | "ready" | "invalid";
 export type IntegrationState = "disabled" | "enabled" | "degraded";
 export interface CursorHarnessStatus {
@@ -671,6 +690,7 @@ export const api = {
   reorderAliases: (ids: string[]) => request<Alias[]>("/aliases/order", { method: "PUT", body: JSON.stringify({ ids }) }),
   aliasSettings: () => request<AliasSettings>("/aliases/settings"),
   setAliasSettings: (settings: AliasSettings) => request<AliasSettings>("/aliases/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  patchAliasSettings: (settings: AliasSettingsPatch) => request<AliasSettings>("/aliases/settings", { method: "PATCH", body: JSON.stringify(settings) }),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   channels: () => request<ModelChannelCatalog>("/channels"),
   createChannel: (input: ModelChannelInput) => request<ModelChannel>("/channels", { method: "POST", body: JSON.stringify(input) }),
