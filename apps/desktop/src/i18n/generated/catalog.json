@@ -1281,7 +1281,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 154,
+          "line": 141,
           "column": 85
         },
         {
@@ -1736,6 +1736,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 81,
           "column": 5
+        }
+      ]
+    },
+    "2aadfa6187d9cb77": {
+      "source": "正在加载概览…",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/HomePage.tsx",
+          "line": 191,
+          "column": 32
         }
       ]
     },
@@ -7198,6 +7210,18 @@
         }
       ]
     },
+    "b8784c8dd5636ff2": {
+      "source": "重试",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/HomePage.tsx",
+          "line": 189,
+          "column": 89
+        }
+      ]
+    },
     "b89a0e4584f27ab5": {
       "source": "打开终端",
       "kind": "text",
@@ -7408,6 +7432,20 @@
           "file": "features/calls/ConversationImages.tsx",
           "line": 42,
           "column": 83
+        }
+      ]
+    },
+    "bd6e57c781608b53": {
+      "source": "无法加载概览：{error}",
+      "kind": "template",
+      "placeholders": [
+        "error"
+      ],
+      "refs": [
+        {
+          "file": "features/home/HomePage.tsx",
+          "line": 188,
+          "column": 31
         }
       ]
     },
@@ -10104,7 +10142,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 216,
+          "line": 214,
           "column": 25
         }
       ]

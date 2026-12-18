@@ -74,3 +74,15 @@ playwright-cli --session model-groups close
 ## 渠道管理
 
 同一 Vite 开发服务器运行 `channels.html#/harness/cursor`，执行 `channels.check.js`。真实 React 页面与合成管理 HTTP 覆盖空渠道、保存失败重试、稳定 ID 选择、渠道拖动/键盘排序、目录测速无推理/无写入、测速失败重试、编辑后迟到结果丢弃、勾选添加、连接字段归属、批量推理强度、改名、版本 2 备份导出、成员移动、删除当前渠道及中英文 820×558 布局，共 16 组流程。`model-system-prompt.check.js` 同时用于既有模型编辑回归。真实供应商、Cursor 和原生桌面未连接；导入事务及模型身份变更由 Rust SQLite/HTTP 测试覆盖。截图位于 `output/playwright/pr194-channels-{zh,en}.png`。
+
+## 概览筛选失败与重试
+
+在 `apps/desktop` 启动 `npm run dev -- --port 1438 --host 127.0.0.1`，然后运行：
+
+```sh
+playwright-cli --session overview open 'http://127.0.0.1:1438/__byok-api__/tests/browser/overview.html#/'
+playwright-cli --session overview run-code --filename tests/browser/overview.check.js
+playwright-cli --session overview close
+```
+
+在真实 React 界面模拟概览响应，覆盖加载期间不误用全局用量、筛选失败、原筛选重试、迟到失败、合法空结果。不会连接真实管理服务或供应商。

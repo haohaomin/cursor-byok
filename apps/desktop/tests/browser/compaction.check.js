@@ -8,9 +8,31 @@ async page => {
   const save = () => card.getByRole('button',{name:'保存',exact:true}).click();
   const reserve = card.getByRole('textbox',{name:'自动压缩预留空间（token）',exact:true});
   const timeout = card.getByRole('textbox',{name:'自动压缩超时（秒）',exact:true});
+  const output = card.getByRole('textbox',{name:'自动压缩摘要输出上限（token）',exact:true});
   await card.getByText('自动（上下文的 10%）',{exact:true}).waitFor();
   await edit();
   check(await reserve.inputValue() === '', 'automatic reserve did not open as an empty field');
+  const beforeNumbers = await page.evaluate(() => window.compactionFixture.patches.length);
+  for (const [field, values] of [[timeout, ['30.5','-300','3e2','29','3601']], [output, ['-2048','1024.5','2e3','1023','65537']]]) {
+    const initial = await field.inputValue();
+    for (const value of values) {
+      await field.fill(value);
+      check(await field.inputValue() === value, `compaction field rewrote ${value} before saving`);
+      await save();
+      check(await field.inputValue() === value, `invalid ${value} closed the editor`);
+      check(await page.evaluate(() => window.compactionFixture.patches.length) === beforeNumbers, `invalid ${value} reached API`);
+    }
+    await field.fill(initial);
+  }
+  for (const [seconds, tokens] of [['30','1024'],['3600','65536']]) {
+    await timeout.fill(seconds);
+    await output.fill(tokens);
+    await save();
+    await card.getByText(seconds,{exact:true}).waitFor();
+    check(await page.evaluate(() => window.compactionFixture.settings.auto_compaction_timeout_secs) === Number(seconds), 'valid timeout boundary not saved');
+    check(await page.evaluate(() => window.compactionFixture.settings.auto_compaction_output_tokens) === Number(tokens), 'valid output boundary not saved');
+    await edit();
+  }
   await reserve.fill('150000');
   await save();
   await card.getByText('150000',{exact:true}).waitFor();
@@ -128,5 +150,5 @@ async page => {
   await page.getByRole('link',{name:'Overview',exact:true}).click();
   await page.getByRole('link',{name:'System settings',exact:true}).click();
   await english.getByText('1000000',{exact:true}).waitFor();
-  return {passed:true, scenarios:17, viewport:{width:820,height:558}, layout};
+  return {passed:true, scenarios:19, viewport:{width:820,height:558}, layout};
 }

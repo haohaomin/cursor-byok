@@ -8,8 +8,9 @@ use cursor_server::{
     model::{
         project_messages, CanonicalMessage, MessageContent, ModelInvocation, ModelRequest,
         ModelSpec, Origin, PromptSpec, Role, ToolCallContent, ToolDefinition, ToolResultContent,
+        Usage,
     },
-    provider::{OpenAiChatProvider, OpenAiResponsesProvider, Provider},
+    provider::{FinishReason, OpenAiChatProvider, OpenAiResponsesProvider, Provider},
     run::{consume_model_cycle, ModelCycleResult},
     store::Store,
 };
@@ -550,6 +551,58 @@ async fn responses_completed_cannot_override_a_failed_response_body() {
         .await
         .unwrap_err();
         assert!(format!("{:?}", error.failure).contains("OpenAI Responses"));
+    }
+}
+
+#[tokio::test]
+async fn responses_incomplete_keeps_reported_usage_without_retrying() {
+    let reported = json!({
+        "input_tokens": 20,
+        "input_tokens_details": {"cached_tokens": 8},
+        "output_tokens": 6,
+        "output_tokens_details": {"reasoning_tokens": 2},
+        "total_tokens": 26,
+    });
+    let expected = Usage {
+        input_tokens: Some(20),
+        context_input_tokens: Some(20),
+        output_tokens: Some(6),
+        total_tokens: Some(26),
+        cache_read_tokens: Some(8),
+        cache_write_tokens: None,
+        reasoning_tokens: Some(2),
+    };
+
+    for (usage, expected) in [
+        (Some(reported), Some(expected)),
+        (None, None),
+        (Some(Value::Null), None),
+    ] {
+        let mut response = json!({
+            "status": "incomplete",
+            "incomplete_details": {"reason": "max_output_tokens"},
+        });
+        if let Some(usage) = usage {
+            response["usage"] = usage;
+        }
+        let source = Endpoint::new(vec![
+            json!({
+                "type": "response.output_text.delta",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "partial text",
+            }),
+            json!({"type": "response.incomplete", "response": response}),
+        ])
+        .await;
+        let provider = source.provider(ProviderKind::OpenAiResponses);
+        let failure = try_cycle_model(provider.as_ref(), &[], "test")
+            .await
+            .expect_err("an incomplete response must still fail the model cycle");
+        assert_eq!(failure.partial_text, "partial text");
+        assert_eq!(failure.finish_reason, Some(FinishReason::Length));
+        assert!(!failure.retryable);
+        assert_eq!(failure.usage, expected);
     }
 }
 

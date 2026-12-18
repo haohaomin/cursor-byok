@@ -6,6 +6,7 @@ import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { CompactionSettingsCard, type CompactionDraft } from "./CompactionSettingsCard";
+import { parseCompactionInteger } from "./compactionInput";
 import { AppApiSettingsCard } from "./AppApiSettingsCard";
 import { useAppApiSettings } from "./useAppApiSettings";
 import { useImageGenerationSettings } from "./useImageGenerationSettings";
@@ -195,13 +196,13 @@ export function SettingsPage() {
       message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
       return;
     }
-    const seconds = Number(compactionDraft.timeoutSecs);
-    if (!Number.isInteger(seconds) || seconds < 30 || seconds > 3600) {
+    const seconds = parseCompactionInteger(compactionDraft.timeoutSecs, 30, 3600);
+    if (seconds === null) {
       message(t("自动压缩超时必须是 30 到 3600 之间的整数"));
       return;
     }
-    const outputTokens = Number(compactionDraft.outputTokens);
-    if (!Number.isInteger(outputTokens) || outputTokens < 1024 || outputTokens > 65536) {
+    const outputTokens = parseCompactionInteger(compactionDraft.outputTokens, 1024, 65536);
+    if (outputTokens === null) {
       message(t("自动压缩摘要输出上限必须是 1024 到 65536 之间的整数"));
       return;
     }

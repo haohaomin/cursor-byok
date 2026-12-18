@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 pub use theme::ThemePreference;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use sqlx::{Sqlite, Transaction};
 
 use crate::Result;
 
@@ -203,6 +204,28 @@ impl CommitSettings {
             trimmed
         }
     }
+}
+
+/// Built-in commit models are selected by configuration hash, so preserve the
+/// selection when the model is edited. Keep this in the model's transaction.
+pub(super) async fn rekey_commit_model(
+    transaction: &mut Transaction<'_, Sqlite>,
+    current_hash: &str,
+    next_hash: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE service_settings
+         SET value_json = json_replace(value_json, '$.model_id', ?), updated_at_ms = ?
+         WHERE setting_key = ?
+           AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.model_id') END = ?",
+    )
+    .bind(next_hash)
+    .bind(now_ms())
+    .bind(COMMIT_SETTINGS_KEY)
+    .bind(current_hash)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
