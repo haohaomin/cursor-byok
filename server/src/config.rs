@@ -57,6 +57,10 @@ pub fn v0049_config_path() -> Result<PathBuf> {
         .join(V0049_CONFIG_FILE_NAME))
 }
 
+pub(crate) fn v0049_config_label() -> String {
+    format!("~/{V0049_DATA_DIR_NAME}/{V0049_CONFIG_FILE_NAME}")
+}
+
 /// Both compaction paths share optional-file and model-placeholder semantics.
 pub(crate) fn render_compaction_prompt(
     path: Option<&std::path::Path>,

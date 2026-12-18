@@ -172,6 +172,7 @@ fn management_routes(service: ControlService) -> Router {
             "/models/import-v0049",
             get(models::preview_v0049).post(models::import_v0049),
         )
+        .route("/models/import-v0049/confirm", post(models::confirm_v0049))
         .route("/models/order", put(models::reorder))
         .route("/overview", get(overview::get))
         .route(

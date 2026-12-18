@@ -4,6 +4,8 @@ mod channels;
 pub use channels::ChannelDiscovery;
 mod discovery;
 pub(super) mod gallery;
+mod legacy_import;
+pub use legacy_import::{LegacyModelImportPreview, LegacyModelImportResult};
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -45,6 +47,7 @@ pub struct ControlService {
     clients: crate::network::NetworkClients,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
     plugin_install_authorizer: PluginInstallAuthorizer,
+    legacy_import: Arc<legacy_import::LegacyModelImport>,
 }
 
 /// One short-lived capability is issued by the native folder picker and is
@@ -96,32 +99,6 @@ impl PluginInstallAuthorizer {
 #[derive(Clone, Debug, Serialize)]
 pub struct DiscoveredModels {
     pub models: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportResult {
-    pub imported: usize,
-    pub skipped: usize,
-    pub total: usize,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportPreview {
-    pub source: String,
-    pub total: usize,
-    pub new_models: usize,
-    pub existing_models: usize,
-    pub models: Vec<LegacyModelImportPreviewItem>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportPreviewItem {
-    pub model_hash: String,
-    pub display_name: String,
-    pub model_id: String,
-    #[serde(rename = "type")]
-    pub model_type: ModelType,
-    pub existing: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -212,6 +189,9 @@ impl ControlService {
             clients,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
             plugin_install_authorizer: PluginInstallAuthorizer::default(),
+            legacy_import: Arc::new(legacy_import::LegacyModelImport::new(
+                crate::config::v0049_config_path()?,
+            )),
         })
     }
 
@@ -642,46 +622,12 @@ impl ControlService {
         .await
     }
 
-    pub async fn import_v0049_models(&self) -> Result<LegacyModelImportResult> {
-        let path = crate::config::v0049_config_path()?;
-        let outcome = self.store.import_v0049_model_config(&path).await?;
-        Ok(LegacyModelImportResult {
-            imported: outcome.imported,
-            skipped: outcome.skipped,
-            total: outcome.total,
-        })
-    }
-
     pub async fn import_model_backup(&self, backup: &crate::model::ModelBackup) -> Result<usize> {
         self.store.import_model_backup(backup).await
     }
 
     pub async fn export_model_backup(&self) -> Result<crate::model::ModelBackup> {
         self.store.export_model_backup().await
-    }
-
-    pub async fn preview_v0049_models(&self) -> Result<LegacyModelImportPreview> {
-        let path = crate::config::v0049_config_path()?;
-        let plan = self.store.preview_v0049_model_config(&path).await?;
-        let total = plan.models.len();
-        let existing_models = plan.models.iter().filter(|model| model.existing).count();
-        Ok(LegacyModelImportPreview {
-            source: path.display().to_string(),
-            total,
-            new_models: total - existing_models,
-            existing_models,
-            models: plan
-                .models
-                .into_iter()
-                .map(|model| LegacyModelImportPreviewItem {
-                    model_hash: model.model_hash,
-                    display_name: model.input.display_name,
-                    model_id: model.input.model_id,
-                    model_type: model.input.model_type,
-                    existing: model.existing,
-                })
-                .collect(),
-        })
     }
 
     pub async fn calls(&self, limit: i64) -> Result<Vec<CallSummary>> {
