@@ -27,6 +27,7 @@
   "092b520558eff5f2": "Não testado",
   "099008ea7a42ebd1": "Todos os valores de cabeçalhos personalizados devem ser strings",
   "09ebc2643631ba25": "Valor estimado",
+  "0a0120d6539d866a": "O estado do modo detalhado ainda não foi confirmado. Atualize os dados para verificar.",
   "0a98a48eaaac4175": "Testar conexão",
   "0b10f48ef988438e": "Conecte vários backends HTTP MCP por um gateway local. O cliente carrega apenas duas ferramentas para consultar e chamar por nome do backend.",
   "0b5a2d561a9e4581": "Manter o modelo bem-sucedido nesta conversa",
