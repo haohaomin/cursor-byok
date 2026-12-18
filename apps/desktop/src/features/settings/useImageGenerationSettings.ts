@@ -43,6 +43,8 @@ export function useImageGenerationSettings() {
 
   useEffect(() => {
     mounted.current = true;
+    // A retained page can resume after its save has already settled.
+    setSaving(pending.current);
     void load();
     return () => { mounted.current = false; activeRead.current = null; };
   }, [load]);

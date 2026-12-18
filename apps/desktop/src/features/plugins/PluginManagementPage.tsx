@@ -85,7 +85,7 @@ export function PluginManagementPage() {
 
   return <>
     <PageActions>
-      <PluginInstallAction disabled={resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} />
+      <PluginInstallAction disabled={installing || resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} />
       <Button disabled={installing || resetting || starting || pluginRuntime === null} onClick={() => setResetOpen(true)}>
         {t("恢复未初始化状态")}
       </Button>
