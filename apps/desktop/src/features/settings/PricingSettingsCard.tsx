@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Model, ModelTokenPricing } from "../../shared/api";
+import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
@@ -33,26 +33,36 @@ function modelPricingRows(saved: ModelTokenPricing[], models: Model[]): ModelPri
   return rows;
 }
 
+const PRICE_FIELDS = Object.keys(DEFAULT_TOKEN_PRICING) as Array<keyof TokenPricingSettings>;
+
+function hasPriceValues(rates: TokenPricingSettings | null | undefined) {
+  return rates != null && PRICE_FIELDS.every((key) => Number.isFinite(rates[key]));
+}
+
 export function PricingSettingsCard() {
-  const { pricing, modelPricing, models } = useAppStore();
+  const { pricing, modelPricing, models, busy } = useAppStore();
+  // The startup fallback is the shared object; an accepted API snapshot can have identical values.
+  const pricingReady = pricing !== DEFAULT_TOKEN_PRICING && hasPriceValues(pricing) && Array.isArray(modelPricing)
+    && modelPricing.every((entry) => hasPriceValues(entry) && typeof entry.model_hash === "string" && entry.model_hash.trim() !== "");
   const message = useMessage();
-  const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricing));
+  const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricingReady ? pricing : DEFAULT_TOKEN_PRICING));
   const [modelDrafts, setModelDrafts] = useState<Record<string, PricingDraft>>(
-    () => overrideDrafts(modelPricing),
+    () => pricingReady ? overrideDrafts(modelPricing) : {},
   );
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
-  const modelRows = modelPricingRows(modelPricing, models);
+  const modelRows = pricingReady ? modelPricingRows(modelPricing, models) : [];
 
   useEffect(() => {
-    if (!editing) {
+    if (pricingReady && !editing) {
       setDraft(toDraft(pricing));
       setModelDrafts(overrideDrafts(modelPricing));
     }
-  }, [pricing, modelPricing, editing]);
+  }, [pricingReady, pricing, modelPricing, editing]);
 
   const edit = () => {
+    if (!pricingReady) return;
     setDraft(toDraft(pricing));
     setModelDrafts(overrideDrafts(modelPricing));
     setEditing(true);
@@ -65,7 +75,7 @@ export function PricingSettingsCard() {
   };
 
   const save = async () => {
-    if (savePending.current) return;
+    if (!pricingReady || savePending.current) return;
     savePending.current = true;
     setSaving(true);
     try {
@@ -94,7 +104,7 @@ export function PricingSettingsCard() {
     });
   };
 
-  const action = editing ? (
+  const action = pricingReady && editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={saving} onClick={restoreDefault}>{t("恢复默认")}</Button>
       <Button size="small" disabled={saving} onClick={cancel}>{t("取消")}</Button>
@@ -103,14 +113,16 @@ export function PricingSettingsCard() {
       </Button>
     </div>
   ) : (
-    <button type="button" className={styles.headerAction} onClick={edit}>{t("编辑")}</button>
+    <button type="button" className={styles.headerAction} disabled={!pricingReady} onClick={edit}>{t("编辑")}</button>
   );
 
   return (
     <TitledCard title={t("Token 定价")} action={action}>
       <div className={styles.content}>
         <small>{t("用于首页价值估算的 Token 单价，单位：美元 / 百万 Token。")}</small>
-        {editing ? (
+        {!pricingReady ? (
+          <small role="status">{busy ? t("加载中…") : t("暂无数据")}</small>
+        ) : editing ? (
           <>
             <div className={styles.customFields}>
               <FormField label={t("输入价格（$/1M）")}>
