@@ -3,7 +3,7 @@
 .row, .target { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .row { flex-wrap: wrap; }
 .row > :first-child { margin-right: auto; }
-.name { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name { flex: 1; min-width: 80px; overflow-wrap: anywhere; }
 .help, .card small, .editor small, .summary { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
 .help p, .summary { margin: 0; overflow-wrap: anywhere; }
 .editor { flex: 1 1 auto; }
