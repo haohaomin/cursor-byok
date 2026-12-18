@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
-import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
+import type { Model, ModelTokenPricing } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
+import { modelOverrides, overrideDrafts, toDraft, toSettings, type PricingDraft } from "./pricingDrafts";
 import styles from "./PricingSettingsCard.module.scss";
-
-type PricingDraft = {
-  input_per_million: string;
-  output_per_million: string;
-  cache_read_per_million: string;
-  cache_write_per_million: string;
-};
 
 type ModelPricingRow = {
   model_hash: string;
@@ -20,50 +14,11 @@ type ModelPricingRow = {
   model_id: string;
 };
 
-type ModelPricingState = {
-  rows: ModelPricingRow[];
-  drafts: Record<string, PricingDraft>;
-};
-
-function toDraft(pricing: TokenPricingSettings): PricingDraft {
-  return {
-    input_per_million: String(pricing.input_per_million),
-    output_per_million: String(pricing.output_per_million),
-    cache_read_per_million: String(pricing.cache_read_per_million),
-    cache_write_per_million: String(pricing.cache_write_per_million),
-  };
-}
-
 function formatPrice(value: number) {
   return `$${value}`;
 }
 
-function parsePrice(value: string, label: string) {
-  const price = Number(value);
-  if (!Number.isFinite(price) || price < 0) {
-    throw new Error(t("{label}必须是非负数", { label }));
-  }
-  return price;
-}
-
-function toSettings(draft: PricingDraft): TokenPricingSettings {
-  return {
-    input_per_million: parsePrice(draft.input_per_million, t("输入价格")),
-    output_per_million: parsePrice(draft.output_per_million, t("输出价格")),
-    cache_read_per_million: parsePrice(draft.cache_read_per_million, t("缓存读取价格")),
-    cache_write_per_million: parsePrice(draft.cache_write_per_million, t("缓存写入价格")),
-  };
-}
-
-function samePricing(left: TokenPricingSettings, right: TokenPricingSettings) {
-  return left.input_per_million === right.input_per_million
-    && left.output_per_million === right.output_per_million
-    && left.cache_read_per_million === right.cache_read_per_million
-    && left.cache_write_per_million === right.cache_write_per_million;
-}
-
-function modelPricingState(global: TokenPricingSettings, saved: ModelTokenPricing[], models: Model[]): ModelPricingState {
-  const savedByHash = new Map(saved.map((entry) => [entry.model_hash, entry]));
+function modelPricingRows(saved: ModelTokenPricing[], models: Model[]): ModelPricingRow[] {
   const rows = models.map((model) => ({
     model_hash: model.model_hash,
     display_name: model.display_name,
@@ -75,13 +30,7 @@ function modelPricingState(global: TokenPricingSettings, saved: ModelTokenPricin
       rows.push({ model_hash: entry.model_hash, display_name: entry.model_hash, model_id: "" });
     }
   }
-  return {
-    rows,
-    drafts: Object.fromEntries(rows.map((row) => [
-      row.model_hash,
-      toDraft(savedByHash.get(row.model_hash) ?? global),
-    ])),
-  };
+  return rows;
 }
 
 export function PricingSettingsCard() {
@@ -89,28 +38,28 @@ export function PricingSettingsCard() {
   const message = useMessage();
   const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricing));
   const [modelDrafts, setModelDrafts] = useState<Record<string, PricingDraft>>(
-    () => modelPricingState(pricing, modelPricing, models).drafts,
+    () => overrideDrafts(modelPricing),
   );
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const modelRows = modelPricingState(pricing, modelPricing, models).rows;
+  const modelRows = modelPricingRows(modelPricing, models);
 
   useEffect(() => {
     if (!editing) {
       setDraft(toDraft(pricing));
-      setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+      setModelDrafts(overrideDrafts(modelPricing));
     }
-  }, [pricing, modelPricing, models, editing]);
+  }, [pricing, modelPricing, editing]);
 
   const edit = () => {
     setDraft(toDraft(pricing));
-    setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+    setModelDrafts(overrideDrafts(modelPricing));
     setEditing(true);
   };
 
   const cancel = () => {
     setDraft(toDraft(pricing));
-    setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+    setModelDrafts(overrideDrafts(modelPricing));
     setEditing(false);
   };
 
@@ -118,11 +67,9 @@ export function PricingSettingsCard() {
     try {
       setSaving(true);
       const next = toSettings(draft);
-      const modelOverrides = modelRows
-        .map((row) => ({ model_hash: row.model_hash, ...toSettings(modelDrafts[row.model_hash] ?? toDraft(next)) }))
-        .filter((entry) => !samePricing(entry, next));
+      const overrides = modelOverrides(modelDrafts, next);
       if (!await appStore.updatePricingSettings(next)) return;
-      if (!await appStore.updateModelPricingSettings(modelOverrides)) return;
+      if (!await appStore.updateModelPricingSettings(overrides)) return;
       setEditing(false);
       message(t("定价设置已保存"));
     } catch (cause) {
