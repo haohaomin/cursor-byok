@@ -150,7 +150,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 148,
+          "line": 103,
           "column": 75
         },
         {
@@ -644,12 +644,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 158,
+          "line": 113,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 237,
+          "line": 199,
           "column": 24
         }
       ]
@@ -1337,7 +1337,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 211,
+          "line": 173,
           "column": 50
         }
       ]
@@ -1448,7 +1448,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 209,
+          "line": 171,
           "column": 45
         }
       ]
@@ -1510,12 +1510,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 198,
+          "line": 153,
           "column": 25
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 255,
+          "line": 217,
           "column": 25
         }
       ]
@@ -1851,7 +1851,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 142,
+          "line": 97,
           "column": 64
         },
         {
@@ -2543,12 +2543,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 185,
+          "line": 140,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 249,
+          "line": 211,
           "column": 24
         }
       ]
@@ -2922,8 +2922,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 52,
+          "file": "features/settings/pricingDrafts.ts",
+          "line": 30,
           "column": 62
         }
       ]
@@ -3488,12 +3488,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 167,
+          "line": 122,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 241,
+          "line": 203,
           "column": 24
         }
       ]
@@ -3553,7 +3553,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 127,
+          "line": 74,
           "column": 15
         }
       ]
@@ -3741,6 +3741,18 @@
         }
       ]
     },
+    "5bb615f19367e5ea": {
+      "source": "使用全局单价",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/PricingSettingsCard.tsx",
+          "line": 167,
+          "column": 23
+        }
+      ]
+    },
     "5c55a67935af8f45": {
       "source": "全部",
       "kind": "text",
@@ -3887,7 +3899,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 212,
+          "line": 174,
           "column": 51
         }
       ]
@@ -3922,8 +3934,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 51,
+          "file": "features/settings/pricingDrafts.ts",
+          "line": 29,
           "column": 60
         }
       ]
@@ -4286,7 +4298,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 154,
+          "line": 109,
           "column": 17
         }
       ]
@@ -5171,7 +5183,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 200,
+          "line": 155,
           "column": 49
         }
       ]
@@ -6217,8 +6229,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 53,
+          "file": "features/settings/pricingDrafts.ts",
+          "line": 31,
           "column": 70
         }
       ]
@@ -6337,7 +6349,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 144,
+          "line": 99,
           "column": 31
         },
         {
@@ -7292,7 +7304,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 141,
+          "line": 96,
           "column": 72
         }
       ]
@@ -8872,12 +8884,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 197,
+          "line": 152,
           "column": 26
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 254,
+          "line": 216,
           "column": 26
         }
       ]
@@ -9329,8 +9341,8 @@
       ],
       "refs": [
         {
-          "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 44,
+          "file": "features/settings/pricingDrafts.ts",
+          "line": 22,
           "column": 21
         }
       ]
@@ -9462,12 +9474,12 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 176,
+          "line": 131,
           "column": 33
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 245,
+          "line": 207,
           "column": 24
         }
       ]
@@ -9519,7 +9531,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 257,
+          "line": 219,
           "column": 52
         }
       ]
@@ -9592,8 +9604,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 54,
+          "file": "features/settings/pricingDrafts.ts",
+          "line": 32,
           "column": 72
         }
       ]
@@ -9908,7 +9920,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 210,
+          "line": 172,
           "column": 46
         }
       ]
@@ -10130,7 +10142,7 @@
       "refs": [
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 152,
+          "line": 107,
           "column": 24
         }
       ]
@@ -10220,7 +10232,7 @@
         },
         {
           "file": "features/settings/PricingSettingsCard.tsx",
-          "line": 144,
+          "line": 99,
           "column": 19
         },
         {

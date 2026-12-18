@@ -67,7 +67,7 @@ export function PricingSettingsCard() {
     try {
       setSaving(true);
       const next = toSettings(draft);
-      const overrides = modelOverrides(modelDrafts, next);
+      const overrides = modelOverrides(modelDrafts);
       if (!await appStore.updatePricingSettings(next)) return;
       if (!await appStore.updateModelPricingSettings(overrides)) return;
       setEditing(false);
@@ -81,6 +81,14 @@ export function PricingSettingsCard() {
 
   const restoreDefault = () => {
     setDraft(toDraft(DEFAULT_TOKEN_PRICING));
+  };
+
+  const clearModelOverride = (modelHash: string) => {
+    setModelDrafts((current) => {
+      const next = { ...current };
+      delete next[modelHash];
+      return next;
+    });
   };
 
   const action = editing ? (
@@ -145,11 +153,18 @@ export function PricingSettingsCard() {
                 <small>{t("未设置覆盖的模型使用全局单价；插件模型暂不提供单独定价。")}</small>
               </div>
               {modelRows.length === 0 ? <small>{t("暂无已配置模型")}</small> : modelRows.map((row) => {
-                const rowDraft = modelDrafts[row.model_hash] ?? draft;
-                return <div className={styles.modelRow} key={row.model_hash}>
+                const explicit = Object.hasOwn(modelDrafts, row.model_hash);
+                const rowDraft = explicit ? modelDrafts[row.model_hash] : draft;
+                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={row.display_name}>
                   <div className={styles.modelIdentity}>
                     <strong title={row.model_id}>{row.display_name}</strong>
                     <code>{row.model_hash}</code>
+                    {explicit && <Button
+                      className={styles.useGlobalPrice}
+                      size="small"
+                      disabled={saving}
+                      onClick={() => clearModelOverride(row.model_hash)}
+                    >{t("使用全局单价")}</Button>}
                   </div>
                   <div className={styles.modelFields}>
                     {[

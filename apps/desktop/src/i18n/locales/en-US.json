@@ -247,6 +247,7 @@
   "5acb7d61688e3c4f": "Confirm use",
   "5aea1f2220b83409": "Model-level pricing is calculated separately for each model's token usage.",
   "5b17f59d33bde39e": "Error: {error}",
+  "5bb615f19367e5ea": "Use global pricing",
   "5c55a67935af8f45": "All",
   "5c5b410f1712a701": "Model output cost: {cost}",
   "5c62e36c152dfc7c": "Plugin runtime initialized",

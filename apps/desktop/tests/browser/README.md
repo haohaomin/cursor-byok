@@ -98,3 +98,15 @@ playwright-cli --session connection-settings close
 ```
 
 使用真实设置页面和延迟的合成管理响应，覆盖 TAB 连按 Enter、TAB/代理保存期间锁定草稿、失败后保留草稿并重试成功，以及键盘保存时关闭已打开的方式菜单。不会连接真实代理、TAB 服务或用户后端。
+
+## 模型级定价与继承
+
+在 `apps/desktop` 启动 `npm run dev -- --port 1438 --host 127.0.0.1`，再运行：
+
+```sh
+playwright-cli --session pricing open 'http://127.0.0.1:1438/__byok-api__/demo/index.html?locale=zh-CN#/settings'
+playwright-cli --session pricing run-code --filename tests/browser/pricing-inheritance.check.js
+playwright-cli --session pricing close
+```
+
+覆盖全局编辑影响继承模型、已有和新建的同价覆盖保留、显式价格不跟随之后的全局变化，以及逐行「使用全局单价」取消或保存。使用真实 React 和合成管理数据，不连接用户服务。
