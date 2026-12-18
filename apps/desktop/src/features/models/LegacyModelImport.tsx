@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEventHandler, type ReactNode, type RefObject } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, ApiRequestError, type LegacyModelImportPreview } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
@@ -12,42 +13,62 @@ type LegacyModelImportControl = {
 };
 
 export function LegacyModelImport({ children, afterImportFocusRef }: { children: (control: LegacyModelImportControl) => ReactNode; afterImportFocusRef?: RefObject<HTMLElement | null> }) {
+  const { active: pageActive } = useKeepAliveContext();
   const message = useMessage();
   const [review, setReview] = useState<LegacyModelImportPreview | "stale" | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [importing, setImporting] = useState(false);
   const requestPending = useRef(false);
+  const pendingPreview = useRef<symbol | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const previewFailed = useRef(false);
   const returnFocus = useCallback(() => trigger.current?.isConnected ? trigger.current : afterImportFocusRef?.current ?? null, [afterImportFocusRef]);
 
+  useLayoutEffect(() => {
+    setPreviewing(false);
+    return () => {
+      previewFailed.current = false;
+      // An already submitted import keeps its lock and can still finish.
+      if (pendingPreview.current === null) return;
+      pendingPreview.current = null;
+      requestPending.current = false;
+    };
+  }, [pageActive]);
+
   useEffect(() => {
     if (previewing || !previewFailed.current) return;
     previewFailed.current = false;
-    if (document.activeElement === document.body) returnFocus()?.focus();
-  }, [previewing, returnFocus]);
+    if (pageActive && document.activeElement === document.body) returnFocus()?.focus();
+  }, [pageActive, previewing, returnFocus]);
 
   const staleMessage = t("旧版配置预览已失效，请重新预览后再确认导入。");
   const stale = review === "stale";
   const preview = stale ? null : review;
 
   const readPreview = async (button?: HTMLButtonElement) => {
-    if (requestPending.current) return;
+    if (!pageActive || requestPending.current) return;
+    const request = Symbol();
+    pendingPreview.current = request;
     requestPending.current = true;
     if (button) trigger.current = button;
     setPreviewing(true);
     try {
       const next = await api.previewV0049Models();
+      if (pendingPreview.current !== request) return;
       if (typeof next.preview_ticket !== "string" || !next.preview_ticket.trim()) {
         throw new Error(staleMessage);
       }
       setReview(next);
     } catch (cause) {
+      if (pendingPreview.current !== request) return;
       if (button) previewFailed.current = true;
       message(errorText(cause));
     } finally {
-      requestPending.current = false;
-      setPreviewing(false);
+      if (pendingPreview.current === request) {
+        pendingPreview.current = null;
+        requestPending.current = false;
+        setPreviewing(false);
+      }
     }
   };
 
