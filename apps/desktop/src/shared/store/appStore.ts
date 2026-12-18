@@ -75,6 +75,8 @@ let snapshot: AppSnapshot = {
 
 let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
+let pluginRuntimeReadRevision = 0;
+let publishedPluginRuntimeRead = 0;
 let refreshRevision = 0;
 let modelCatalogRevision = 0;
 let aliasRevision = 0;
@@ -88,6 +90,23 @@ const listeners = new Set<() => void>();
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
+}
+
+function pluginRuntimeReadCanPublish(revision: number, request: number) {
+  return revision === pluginRevision && request > publishedPluginRuntimeRead;
+}
+
+function acceptPluginRuntimeRead(revision: number, request: number) {
+  if (!pluginRuntimeReadCanPublish(revision, request)) return false;
+  // A slow poll may publish while a newer one is pending, but never afterwards.
+  publishedPluginRuntimeRead = request;
+  return true;
+}
+
+function publishPluginRuntimeAction(pluginRuntime: PluginRuntimeStatus) {
+  // A confirmed action supersedes all runtime snapshots already in flight.
+  publishedPluginRuntimeRead = pluginRuntimeReadRevision;
+  update({ pluginRuntime });
 }
 
 function publishSavedModel(previousHash: string, saved: Model) {
@@ -156,6 +175,7 @@ export const appStore = {
     const refreshId = ++refreshRevision;
     const modelCatalogRevisionAtStart = modelCatalogRevision;
     const pluginRevisionAtStart = pluginRevision;
+    const pluginRuntimeRequest = ++pluginRuntimeReadRevision;
     const aliasRevisionAtStart = aliasRevision;
     const portsRevisionAtStart = portsRevision;
     const pricingRevisionAtStart = pricingRevision;
@@ -171,7 +191,8 @@ export const appStore = {
         api.pluginRuntime().catch((cause) => {
           // Runtime failures belong to the plugin lifecycle. Keep them out of
           // the aggregate catch, which also handles unrelated model/settings IO.
-          if (refreshId === refreshRevision && pluginRevisionAtStart === pluginRevision) {
+          if (refreshId === refreshRevision && pluginRuntimeRequest === pluginRuntimeReadRevision
+              && pluginRuntimeReadCanPublish(pluginRevisionAtStart, pluginRuntimeRequest)) {
             update({ error: cause instanceof Error ? cause.message : String(cause) });
           }
           return null;
@@ -194,7 +215,7 @@ export const appStore = {
           detailed: settings.detailed, cursorHarness,
           ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
           ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),
-          ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
+          ...(pluginRuntime && acceptPluginRuntimeRead(pluginRevisionAtStart, pluginRuntimeRequest) ? { pluginRuntime } : {}),
         });
       }
     } catch (cause) {
@@ -243,7 +264,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.initializePluginRuntime();
       if (revision !== pluginRevision) return null;
-      update({ pluginRuntime });
+      publishPluginRuntimeAction(pluginRuntime);
       if (pluginRuntime.state === "ready") await appStore.refreshPlugins();
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
@@ -256,10 +277,11 @@ export const appStore = {
   },
   async refreshPluginRuntime() {
     const revision = pluginRevision;
+    const request = ++pluginRuntimeReadRevision;
     try {
-      const wasReady = snapshot.pluginRuntime?.state === "ready";
       const pluginRuntime = await api.pluginRuntime();
-      if (revision !== pluginRevision) return null;
+      if (!acceptPluginRuntimeRead(revision, request)) return null;
+      const wasReady = snapshot.pluginRuntime?.state === "ready";
       update({ pluginRuntime });
       if (!wasReady && pluginRuntime.state === "ready") {
         await appStore.refreshPlugins();
@@ -267,7 +289,7 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      if (revision === pluginRevision) {
+      if (request === pluginRuntimeReadRevision && pluginRuntimeReadCanPublish(revision, request)) {
         update({ error: cause instanceof Error ? cause.message : String(cause) });
       }
       return null;
@@ -278,7 +300,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.cancelPluginRuntimeInitialization();
       if (revision !== pluginRevision) return null;
-      update({ pluginRuntime });
+      publishPluginRuntimeAction(pluginRuntime);
       return pluginRuntime;
     } catch (cause) {
       if (revision === pluginRevision) {

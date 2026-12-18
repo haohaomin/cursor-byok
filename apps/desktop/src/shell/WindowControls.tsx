@@ -17,16 +17,32 @@ export function WindowControls() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
+    let latestRead = 0;
     const updateMaximized = async () => {
-      const next = await appWindow.isMaximized();
-      if (!disposed) setMaximized(next);
+      if (disposed) return;
+      const read = ++latestRead;
+      try {
+        const next = await appWindow.isMaximized();
+        if (!disposed && read === latestRead) setMaximized(next);
+      } catch {
+        // Keep the last known state; a later resize can retry the read.
+      }
     };
 
-    void updateMaximized();
-    void appWindow.onResized(() => void updateMaximized()).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    });
+    const trackMaximized = async () => {
+      try {
+        const stop = await appWindow.onResized(() => void updateMaximized());
+        if (disposed) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+      } catch {
+        // Still ask for the current state if resize events are unavailable.
+      }
+      await updateMaximized();
+    };
+    void trackMaximized();
 
     return () => {
       disposed = true;
