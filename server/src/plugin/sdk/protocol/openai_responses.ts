@@ -263,14 +263,15 @@ function requiredIndex(value: Record<string, unknown>): number {
 
 function usageEvent(value: unknown): ModelEvent {
   const usage = record(value) ?? {};
+  const inputDetails = record(usage.input_tokens_details);
   return {
     type: "usage",
     usage: {
       inputTokens: count(usage.input_tokens),
       outputTokens: count(usage.output_tokens),
       totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(record(usage.input_tokens_details)?.cached_tokens),
-      cacheWriteTokens: null,
+      cacheReadTokens: count(inputDetails?.cached_tokens),
+      cacheWriteTokens: count(inputDetails?.cache_write_tokens),
       reasoningTokens: count(record(usage.output_tokens_details)?.reasoning_tokens),
     },
   };
