@@ -67,6 +67,18 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
   const local = normalized.match(/^(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?:[ t]+(\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?)?$/);
   if (local) return localDate(local);
 
+  // Date.parse can roll an invalid date into the next month even with an explicit timezone.
+  const zonedIso = value.match(/^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[ t]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})$/);
+  if (zonedIso) {
+    const [, yearText, monthText, dayText] = zonedIso;
+    const year = Number(yearText);
+    const month = Number(monthText);
+    const day = Number(dayText);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (day < 1 || day > (monthLengths[month - 1] ?? 0)) return null;
+  }
+
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
