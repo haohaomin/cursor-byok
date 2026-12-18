@@ -12,7 +12,7 @@ use super::{assets::runtime_expression, CursorPromptSettings, Mode, PromptAssets
 pub struct PromptCompiler {
     assets: PromptAssets,
     overrides: CursorPromptSettings,
-    compaction_prompt_path: Option<PathBuf>,
+    compaction_prompts_dir: Option<PathBuf>,
 }
 
 impl PromptCompiler {
@@ -20,15 +20,15 @@ impl PromptCompiler {
         Self {
             assets,
             overrides: CursorPromptSettings::default(),
-            compaction_prompt_path: None,
+            compaction_prompts_dir: None,
         }
     }
 
-    pub fn with_compaction_prompt_path(assets: PromptAssets, path: PathBuf) -> Self {
+    pub fn with_compaction_prompts_dir(assets: PromptAssets, path: PathBuf) -> Self {
         Self {
             assets,
             overrides: CursorPromptSettings::default(),
-            compaction_prompt_path: Some(path),
+            compaction_prompts_dir: Some(path),
         }
     }
 
@@ -40,8 +40,8 @@ impl PromptCompiler {
         })
     }
 
-    pub(crate) fn compaction_prompt_path(&self) -> Option<PathBuf> {
-        self.compaction_prompt_path.clone()
+    pub(crate) fn compaction_prompts_dir(&self) -> Option<PathBuf> {
+        self.compaction_prompts_dir.clone()
     }
 
     pub fn runtime_message(&self, mode: Mode, values: &BTreeMap<&str, String>) -> Result<String> {
@@ -73,21 +73,28 @@ impl PromptCompiler {
             .display_name
             .as_deref()
             .unwrap_or(model.model_id.as_str());
-        // Only read the existing compaction file when this snapshot does not replace it.
-        let instructions = if mode == Mode::Compaction && self.overrides.document(mode).is_none() {
-            crate::config::render_compaction_prompt(
-                self.compaction_prompt_path.as_deref(),
-                &self.assets.mode(mode).prompt,
-                fake_model_name,
-            )?
-        } else {
+        let instructions =
             self.overrides
-                .instructions(mode, &self.assets.mode(mode).prompt, fake_model_name)
-        };
+                .instructions(mode, &self.assets.mode(mode).prompt, fake_model_name);
         Ok(PromptSpec {
             instructions,
             tools,
         })
+    }
+
+    pub(crate) fn compaction_prompt(&self, model: &ModelSpec, file: &str) -> Result<PromptSpec> {
+        let mode = Mode::Compaction;
+        let mut prompt = self.prompt_spec(mode, model, &[], false)?;
+        if !file.is_empty() && self.overrides.document(mode).is_none() {
+            let path =
+                crate::config::compaction::selected(self.compaction_prompts_dir.as_deref(), file)?;
+            prompt.instructions = crate::config::render_compaction_prompt(
+                path.as_deref(),
+                &self.assets.mode(mode).prompt,
+                model.display_name.as_deref().unwrap_or(&model.model_id),
+            )?;
+        }
+        Ok(prompt)
     }
 
     fn tools(&self, mode: Mode, suppress_subagent_progress: bool) -> Vec<ToolDefinition> {
@@ -138,23 +145,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn code_citations_use_workspace_relative_paths_in_all_conversation_modes() {
+        let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
+        let model = ModelSpec::new("test-model");
+        for mode in [
+            Mode::Agent,
+            Mode::Ask,
+            Mode::Plan,
+            Mode::Debug,
+            Mode::Multitask,
+            Mode::Subagent,
+        ] {
+            let prompt = compiler.prompt_spec(mode, &model, &[], false).unwrap();
+            let (_, citing) = prompt.instructions.split_once("<citing_code>").unwrap();
+            let (rule, _) = citing.split_once("</citing_code>").unwrap();
+            assert!(rule.contains("workspace-relative path"), "{mode:?}");
+            assert!(rule.contains("startLine:endLine:filepath"), "{mode:?}");
+            assert!(
+                rule.contains("```12:15:app/components/Todo.tsx"),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
     fn compaction_prompt_override_reloads_without_affecting_other_modes() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("compaction.md");
         let assets = PromptAssets::embedded().unwrap();
-        let compiler = PromptCompiler::with_compaction_prompt_path(assets, path.clone());
+        let compiler =
+            PromptCompiler::with_compaction_prompts_dir(assets, directory.path().to_owned());
         let model = ModelSpec::new("test-model");
-        let default_compaction = compiler
-            .prompt_spec(Mode::Compaction, &model, &[], false)
-            .unwrap();
+        let default_compaction = compiler.compaction_prompt(&model, "compaction.md").unwrap();
         let default_agent = compiler
             .prompt_spec(Mode::Agent, &model, &[], false)
             .unwrap();
 
         std::fs::write(&path, "custom {{FAKE_MODEL_NAME}} summary").unwrap();
-        let custom_compaction = compiler
-            .prompt_spec(Mode::Compaction, &model, &[], false)
-            .unwrap();
+        assert_eq!(
+            compiler.compaction_prompt(&model, "").unwrap().instructions,
+            default_compaction.instructions,
+            "an unselected file must not replace the default"
+        );
+        let custom_compaction = compiler.compaction_prompt(&model, "compaction.md").unwrap();
         assert_eq!(custom_compaction.instructions, "custom test-model summary");
         assert_eq!(
             compiler
@@ -167,7 +200,7 @@ mod tests {
         std::fs::write(&path, " \n").unwrap();
         assert_eq!(
             compiler
-                .prompt_spec(Mode::Compaction, &model, &[], false)
+                .compaction_prompt(&model, "compaction.md")
                 .unwrap()
                 .instructions,
             default_compaction.instructions
