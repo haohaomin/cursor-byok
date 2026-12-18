@@ -107,6 +107,52 @@ impl SearchEngine {
         Ok(result)
     }
 
+    pub fn snapshot_is_current(&self, snapshot: &crate::index::IndexSnapshot) -> bool {
+        self.repository.snapshot_is_current(snapshot)
+    }
+
+    /// Prepare client-uploaded bodies without reading a server filesystem path.
+    pub fn prepare_snapshot(
+        &self,
+        files: &[SnapshotFile],
+        previous: Option<crate::index::IndexSnapshot>,
+    ) -> Result<crate::index::IndexSnapshot> {
+        self.repository.prepare_snapshot(files, previous)
+    }
+
+    /// Search a persisted upload index with source bodies from the same revision.
+    pub fn search_prepared_snapshot(
+        &self,
+        request: SearchRequest,
+        snapshot: crate::index::IndexSnapshot,
+        files: &[SnapshotFile],
+    ) -> Result<SearchResponse> {
+        validate_query(&request.query, request.top_k)?;
+        SnapshotFile::validate_all(files, self.config.max_file_bytes)?;
+        if !self.snapshot_is_current(&snapshot) {
+            return Err(Error::CorruptIndex(
+                "upload index model or configuration differs".into(),
+            ));
+        }
+        let mut index = LoadedIndex::from_snapshot(snapshot)?;
+        let bodies = files
+            .iter()
+            .map(|file| (file.relative_path.as_str(), file))
+            .collect::<HashMap<_, _>>();
+        for chunk in &mut index.chunks {
+            let file = bodies
+                .get(chunk.file_path.as_str())
+                .ok_or_else(|| Error::CorruptIndex("uploaded source body is missing".into()))?;
+            chunk.content = String::from_utf8_lossy(&file.bytes)
+                .lines()
+                .skip(chunk.start_line.saturating_sub(1))
+                .take(chunk.end_line.saturating_sub(chunk.start_line) + 1)
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        self.search_index(&request, &index, SnippetSource::InMemory)
+    }
+
     fn search_index(
         &self,
         request: &SearchRequest,
