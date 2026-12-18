@@ -531,6 +531,8 @@ export async function streamOpenAiResponses(
         closeThinking();
         closeText();
         endStartedTools();
+        const usage = record(record(value.response)?.usage);
+        if (usage) output.emit(usageEvent(usage));
         await completeTransport();
         terminal = true;
         output.emit({ type: "done", reason: "length" });

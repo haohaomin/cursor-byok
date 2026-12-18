@@ -632,6 +632,58 @@ Deno.test("Responses incomplete items cannot turn a truncated stream into succes
   }
 });
 
+Deno.test("Responses incomplete preserves reported usage on HTTP and WebSocket", async () => {
+  const reported = {
+    input_tokens: 20,
+    input_tokens_details: { cached_tokens: 8 },
+    output_tokens: 6,
+    output_tokens_details: { reasoning_tokens: 2 },
+    total_tokens: 26,
+  };
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (const usage of [reported, undefined, null]) {
+      const events: ModelEvent[] = [];
+      let commits = 0;
+      await snapshotStream(
+        url,
+        [
+          {
+            type: "response.output_text.delta",
+            output_index: 0,
+            content_index: 0,
+            delta: "partial",
+          },
+          {
+            type: "response.incomplete",
+            response: {
+              id: "resp",
+              status: "incomplete",
+              incomplete_details: { reason: "max_output_tokens" },
+              usage,
+            },
+          },
+        ],
+        events,
+        () => commits++,
+      );
+      const done = events.at(-1);
+      assert(done?.type === "done" && done.reason === "length");
+      assert(events.some((event) => event.type === "text-delta" && event.text === "partial"));
+      assert(commits === (url.startsWith("wss:") ? 1 : 0));
+      const usageEvents = events.filter((event) => event.type === "usage");
+      if (usage) {
+        assert(usageEvents.length === 1, "reported usage was lost");
+        assert(events.at(-2) === usageEvents[0], "usage must precede completion");
+        const counts = usageEvents[0].usage;
+        assert(counts.inputTokens === 20 && counts.outputTokens === 6 && counts.totalTokens === 26);
+        assert(counts.cacheReadTokens === 8 && counts.reasoningTokens === 2);
+      } else {
+        assert(usageEvents.length === 0, "unreported usage was fabricated");
+      }
+    }
+  }
+});
+
 Deno.test("Responses repairs each content part exactly once on HTTP and WebSocket", async () => {
   const done = (content_index: number, text: string) => ({
     type: "response.output_text.done",
