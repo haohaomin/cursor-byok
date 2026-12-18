@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::{
     CommitPromptLocale, CommitSettings, CommitSettingsPatch, CompactionSettings,
-    CompactionSettingsUpdate, DesktopSettings, ExternalApiSettings, ModelTokenPricing,
-    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope,
-    TabSettings, TokenPricingSettings, TokenPricingSnapshot,
+    CompactionSettingsUpdate, DesktopSettings, DesktopSettingsPatch, ExternalApiSettings,
+    ModelTokenPricing, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
+    StatisticsStorageScope, TabSettings, TokenPricingSettings, TokenPricingSnapshot,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -193,6 +193,19 @@ pub async fn update_desktop(
 ) -> Result<Json<DesktopSettings>> {
     service.set_desktop_settings(settings).await?;
     get_desktop(State(service)).await
+}
+
+pub(super) async fn patch_desktop(
+    State(service): State<ControlService>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<DesktopSettings>> {
+    if !body.is_object() {
+        return Err(crate::Error::Config(
+            "Desktop settings changes must be a JSON object with named fields".into(),
+        ));
+    }
+    let settings: DesktopSettingsPatch = serde_json::from_value(body)?;
+    Ok(Json(service.patch_desktop_settings(settings).await?))
 }
 
 /// Settings view for commit message generation. Empty `model_id` means 直连
