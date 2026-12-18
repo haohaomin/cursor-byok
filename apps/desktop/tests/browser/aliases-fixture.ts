@@ -17,7 +17,7 @@ window.fetch = async (input, init) => {
   const path = decodeURIComponent(url.pathname.replace("/__byok-api__/api", ""));
   const method = init?.method || "GET";
   const body = init?.body ? JSON.parse(String(init.body)) : null;
-  if (path === "/settings/commit" && method === "PUT") fixture.savedCommit = body;
+  if (path === "/settings/commit" && method === "PATCH" && typeof body?.model_id === "string") fixture.savedCommit = body;
   if (path.startsWith("/aliases")) {
     fixture.events.push(`${method} ${path}`);
     if (path === "/aliases/metrics") return Response.json(fixture.aliases.map(alias => ({ alias_id: alias.id, calls: 1, attempts: 2, switches: 1, succeeded: 1, running: 0, failed: 0 })));

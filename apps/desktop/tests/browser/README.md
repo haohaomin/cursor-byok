@@ -127,3 +127,9 @@ playwright-cli --session pricing close
 在本地 Vite 服务器打开 `tests/browser/legacy-import-review.html#/settings`，运行 `legacy-import-review.check.js`。
 
 真实 React 弹窗使用合成来源：打开预览后改名称，旧界面会导入未显示的内容；修复后过期或变更版本不能写入，重新预览不自动导入，必须再次确认。也覆盖确认失败后重新预览及无票据时不显示确认。不会读取实际旧配置或接触供应商。
+
+## Commit 模型与提示词分开保存
+
+在本地 Vite 服务器打开 `tests/browser/commit-stale-write.html#/settings`，运行 `commit-stale-write.check.js`。
+
+使用实际界面编辑一个合成模型的显示名，回到缓存的设置页时挂起读取。验证修改提示词不会恢复旧模型 ID，迟到的读取不会盖过已保存的提示；另验证只改模型保留另一窗口的新提示、不可用选择不回退直连、仅同步默认语言不覆盖并发的自定义提示。不会连接供应商或触发模型推理。

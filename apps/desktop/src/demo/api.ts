@@ -6,6 +6,8 @@ import type {
   AppApiSettingsInput,
   CallDetail,
   CompactionSettings,
+  CommitSettings,
+  CommitSettingsPatch,
   CursorHarnessStatus,
   CursorPromptSettings,
   ExternalApiSettings,
@@ -100,6 +102,7 @@ let detailed = true;
 let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
 let cheaperExplore = false;
+let commitSettings: CommitSettings = { model_id: "", prompt: "", prompt_locale: "en-US" };
 let pricing: TokenPricingSettings = {
   input_per_million: 5,
   output_per_million: 25,
@@ -269,8 +272,20 @@ export function installDemoApi() {
       modelPricing = [...(body as ModelTokenPricing[])].sort((left, right) => left.model_hash.localeCompare(right.model_hash));
       return json(modelPricing);
     }
-    if (path === "/settings/commit" && method === "GET") {
-      return json({ model_id: "", prompt: "", prompt_locale: "en-US", default_prompt: "Write a concise commit message." });
+    if (path === "/settings/commit" && (method === "GET" || method === "PATCH")) {
+      if (method === "PATCH") {
+        const patch = body as CommitSettingsPatch;
+        commitSettings = {
+          model_id: patch.model_id ?? commitSettings.model_id,
+          prompt: patch.prompt ?? commitSettings.prompt,
+          prompt_locale: patch.prompt_locale && (patch.prompt !== undefined || !commitSettings.prompt.trim())
+            ? patch.prompt_locale
+            : commitSettings.prompt_locale,
+        };
+      }
+      const language = new Headers(init?.headers).get("accept-language");
+      const default_prompt = language === "zh-CN" ? "编写简洁的提交说明。" : "Write a concise commit message.";
+      return json({ ...commitSettings, default_prompt });
     }
     if (path === "/settings/commit") {
       const next = body as { model_id?: string; prompt?: string; prompt_locale?: string };

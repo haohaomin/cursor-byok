@@ -140,7 +140,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 182,
+          "line": 194,
           "column": 10
         },
         {
@@ -177,7 +177,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 229,
+          "line": 242,
           "column": 23
         }
       ]
@@ -1087,12 +1087,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 179,
+          "line": 191,
           "column": 10
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 211,
+          "line": 223,
           "column": 16
         }
       ]
@@ -1298,7 +1298,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 90,
+          "line": 88,
           "column": 73
         },
         {
@@ -1848,12 +1848,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 171,
+          "line": 183,
           "column": 78
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 218,
+          "line": 230,
           "column": 21
         },
         {
@@ -3076,8 +3076,8 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 168,
-          "column": 8
+          "line": 180,
+          "column": 7
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
@@ -3529,7 +3529,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 189,
+          "line": 201,
           "column": 26
         }
       ]
@@ -4040,6 +4040,18 @@
           "file": "features/models/channels/useChannelControls.tsx",
           "line": 81,
           "column": 45
+        }
+      ]
+    },
+    "62320e3e75cb153f": {
+      "source": "所选模型不可用，请重新选择。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CommitSettingsCard.tsx",
+          "line": 137,
+          "column": 17
         }
       ]
     },
@@ -6336,12 +6348,12 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 173,
+          "line": 185,
           "column": 36
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 217,
+          "line": 229,
           "column": 22
         },
         {
@@ -6921,7 +6933,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 59,
+          "line": 61,
           "column": 63
         },
         {
@@ -7323,7 +7335,7 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 221,
+          "line": 233,
           "column": 14
         },
         {
@@ -8432,8 +8444,8 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 153,
-          "column": 15
+          "line": 164,
+          "column": 17
         }
       ]
     },
@@ -8769,6 +8781,18 @@
         }
       ]
     },
+    "e1035ed3a5c3a2e6": {
+      "source": "模型不可用",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/CommitSettingsCard.tsx",
+          "line": 93,
+          "column": 28
+        }
+      ]
+    },
     "e14115de7f7c5795": {
       "source": "过去一年的 Token 用量",
       "kind": "text",
@@ -8891,12 +8915,12 @@
       "refs": [
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 193,
+          "line": 205,
           "column": 24
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 201,
+          "line": 213,
           "column": 24
         }
       ]
@@ -10236,7 +10260,7 @@
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
-          "line": 173,
+          "line": 185,
           "column": 24
         },
         {

@@ -269,6 +269,8 @@ export interface CommitSettings {
   prompt_locale: CommitPromptLocale;
 }
 
+export type CommitSettingsPatch = Partial<CommitSettings>;
+
 export interface CommitSettingsView extends CommitSettings {
   default_prompt: string;
 }
@@ -776,6 +778,11 @@ export const api = {
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
+  patchCommitSettings: (patch: CommitSettingsPatch, locale: Locale) => request<CommitSettingsView>("/settings/commit", {
+    method: "PATCH",
+    headers: { "accept-language": locale },
+    body: JSON.stringify(patch),
+  }),
   cheaperExplore: () => request<boolean>("/settings/cheaper-explore"),
   setCheaperExplore: (enabled: boolean) => request<boolean>("/settings/cheaper-explore", { method: "PUT", body: JSON.stringify(enabled) }),
   tokenPricing: () => request<TokenPricingSnapshot>("/settings/token-pricing"),
