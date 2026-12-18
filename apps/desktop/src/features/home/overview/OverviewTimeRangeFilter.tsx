@@ -1,7 +1,6 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { parseTimeInput } from "../../../shared/utils/parseTimeInput";
 import controls from "../../../shared/ui/Controls.module.scss";
 import { Icon } from "../../../shared/ui/Icon";
 import { ModelSelect, type ModelSelectOption } from "../../../shared/ui/ModelSelect";
@@ -13,12 +12,13 @@ import type { OverviewRangePreset } from "./presetRange";
 
 export type QuickPreset = "four-hours" | "twenty-four-hours";
 
-export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart, customEnd, modelOptions, selectedModels, busy, onSelect, onQuickSelect, onCustomOpenChange, onCustomStartChange, onCustomEndChange, onSelectedModelsChange, onCustomApply, onRefresh }: {
+export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart, customEnd, customValid, modelOptions, selectedModels, busy, onSelect, onQuickSelect, onCustomOpenChange, onCustomStartChange, onCustomEndChange, onSelectedModelsChange, onCustomApply, onRefresh }: {
   value: OverviewRangePreset;
   quick: QuickPreset | null;
   customOpen: boolean;
   customStart: string;
   customEnd: string;
+  customValid: boolean;
   modelOptions: ModelSelectOption[];
   selectedModels: string[];
   busy: boolean;
@@ -71,9 +71,6 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [customOpen, onCustomOpenChange]);
 
-  const parsedStart = parseTimeInput(customStart);
-  const parsedEnd = parseTimeInput(customEnd);
-  const customValid = parsedStart !== null && parsedEnd !== null && parsedStart < parsedEnd;
   return <div className={styles.root} aria-label={t("概览时间范围")}>
     <div className={styles.presets}>
       {presets.map((preset) => <button

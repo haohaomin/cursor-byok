@@ -20,6 +20,13 @@ import { useI18n } from "../../i18n/store";
 import { aggregateUsageCosts, costsForMetrics } from "../../shared/utils/tokenPricing";
 import styles from "./HomePage.module.scss";
 
+type AppliedTimeText = {
+  start: string;
+  end: string;
+  exactStartMs?: number;
+  exactEndMs?: number;
+};
+
 type OverviewRequest = TimeRange & { modelHashes: string[] };
 type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | { error: string });
 
@@ -36,7 +43,7 @@ export function HomePage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
-  const [appliedTimeText, setAppliedTimeText] = useState<{ start: string; end: string } | null>(null);
+  const [appliedTimeText, setAppliedTimeText] = useState<AppliedTimeText | null>(null);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [appliedModels, setAppliedModels] = useState<string[]>([]);
   const [rangeResult, setRangeResult] = useState<OverviewResult | null>(null);
@@ -117,12 +124,23 @@ export function HomePage() {
     }
     setCustomOpen(open);
   };
+  const resolveCustomRange = () => {
+    // Shortcut text may omit seconds or refer to a repeated minute during a clock change.
+    const exactStartMs = customStart === appliedTimeText?.start ? appliedTimeText?.exactStartMs : undefined;
+    const exactEndMs = customEnd === appliedTimeText?.end ? appliedTimeText?.exactEndMs : undefined;
+    const now = new Date();
+    const startMs = exactStartMs ?? parseTimeInput(customStart, now);
+    const endMs = exactEndMs ?? parseTimeInput(customEnd, now);
+    return startMs !== null && endMs !== null && startMs < endMs
+      ? { startMs, endMs, exactStartMs, exactEndMs }
+      : null;
+  };
   const applyCustom = () => {
-    const startMs = parseTimeInput(customStart);
-    const endMs = parseTimeInput(customEnd);
-    if (startMs === null || endMs === null || startMs >= endMs) return;
+    const range = resolveCustomRange();
+    if (!range) return;
+    const { startMs, endMs, exactStartMs, exactEndMs } = range;
     setCustomRange({ startMs, endMs });
-    setAppliedTimeText({ start: customStart, end: customEnd });
+    setAppliedTimeText({ start: customStart, end: customEnd, exactStartMs, exactEndMs });
     setAppliedModels(selectedModels);
     setQuick(null);
     setPreset("custom");
@@ -131,8 +149,14 @@ export function HomePage() {
   const selectQuick = (durationMs: number) => {
     const end = new Date();
     const start = new Date(end.getTime() - durationMs);
-    setAppliedTimeText({ start: formatTimeInput(start), end: formatTimeInput(end) });
-    setCustomRange({ startMs: start.getTime(), endMs: end.getTime() });
+    const range = { startMs: start.getTime(), endMs: end.getTime() };
+    setAppliedTimeText({
+      start: formatTimeInput(start),
+      end: formatTimeInput(end),
+      exactStartMs: range.startMs,
+      exactEndMs: range.endMs,
+    });
+    setCustomRange(range);
     setAppliedModels(selectedModels);
     setQuick(durationMs === 4 * 60 * 60_000 ? "four-hours" : "twenty-four-hours");
     setPreset("custom");
@@ -224,6 +248,7 @@ export function HomePage() {
       customOpen={customOpen}
       customStart={customStart}
       customEnd={customEnd}
+      customValid={customOpen && resolveCustomRange() !== null}
       modelOptions={modelOptions}
       selectedModels={selectedModels}
       busy={busy || rangeBusy}
