@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'" />
+    <link rel="icon" href="data:," />
+    <title>Resource name layout fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement as h } from "react";
+      import { createRoot } from "react-dom/client";
+      import { PluginSettingsPanel } from "../../src/features/plugins/PluginResourcePanels.tsx";
+      import { Modal } from "../../src/shared/ui/Modal.tsx";
+      import { initializeI18n } from "../../src/i18n/store.ts";
+      import { applyTheme } from "../../src/shared/theme/theme.ts";
+      import "../../src/styles/globals.scss";
+
+      // Only presentation data is populated. The real manager renders already
+      // open, so the layout and hit targets can be observed without any click.
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      const audit = { requests: 0, activation: 0 };
+      Object.defineProperty(window, "resourceLayoutFixtureAudit", { value: audit });
+      window.fetch = async () => { audit.requests++; throw new Error("Network disabled for resource layout fixture"); };
+      document.addEventListener("click", event => { audit.activation++; event.preventDefault(); event.stopImmediatePropagation(); }, true);
+      localStorage.setItem("cursor-byok.locale", "zh-CN");
+      initializeI18n();
+      applyTheme("default-dark");
+
+      const resources = [
+        ["short", "Fixture a"],
+        ["natural", "Workspace observer programme north hemisphere deployment registry fixture"],
+        ["long", "workspaceintegrationobserverprogramsaccountsadminregistry55@team-machine.fixture.invalid"],
+      ].map(([id, displayName]) => ({
+        id, displayName, enabled: true, description: null, state: { status: "ready" },
+        metrics: [], createdAtMs: 0, automations: {},
+      }));
+      const plugin = {
+        id: "fixture.resource-layout", name: "Fixture resource layout", version: "0.0.0", author: null, icon: "",
+        providers: [],
+        resources: [{
+          type: "fixture", displayName: "Fixture resources", add: [], import: null,
+          canRefresh: false, canExport: false, canRemove: false, actions: [],
+          selection: { resourceId: "short", autoSwitch: false }, resources,
+        }],
+      };
+      const unexpected = () => { audit.activation++; throw new Error("This fixture never activates a control"); };
+      createRoot(document.getElementById("root")).render(
+        h(Modal, { fullHeight: true, open: true, title: "Fixture resource layout", onClose: unexpected, onSubmit: unexpected, submitLabel: "确定" },
+          h(PluginSettingsPanel, { plugin })),
+      );
+    </script>
+  </body>
+</html>
