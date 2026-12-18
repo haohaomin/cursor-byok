@@ -76,6 +76,69 @@ async fn model_totals_preserve_protocol_cache_and_running_call_semantics() {
 }
 
 #[tokio::test]
+async fn openai_usage_counts_reported_cache_writes_once() {
+    use crate::{model::ProviderType, provider::native_usage};
+
+    let (_dir, store) = store().await;
+    for (provider, input, details, output) in [
+        (
+            ProviderType::OpenAiChat,
+            "prompt_tokens",
+            "prompt_tokens_details",
+            "completion_tokens",
+        ),
+        (
+            ProviderType::OpenAiResponses,
+            "input_tokens",
+            "input_tokens_details",
+            "output_tokens",
+        ),
+    ] {
+        for (case, reported, expected, fresh) in [
+            ("positive", Some(json!(7_000)), Some(7_000), 1_000),
+            ("zero", Some(json!(0)), Some(0), 8_000),
+            ("absent", None, None, 8_000),
+            ("null", Some(Value::Null), None, 8_000),
+        ] {
+            let mut usage = json!({"total_tokens":12_020});
+            usage[input] = json!(12_000);
+            usage[output] = json!(20);
+            usage[details] = json!({"cached_tokens":4_000});
+            if let Some(written) = reported {
+                usage[details]["cache_write_tokens"] = written;
+            }
+            let normalized = native_usage(provider, &usage);
+            assert_eq!(
+                normalized.cache_write_tokens, expected,
+                "{provider}: {case}"
+            );
+            assert_eq!(normalized.input_tokens, Some(12_000));
+            assert_eq!(normalized.context_input_tokens, Some(12_000));
+
+            let id = format!("{provider}-{case}");
+            call(&store, &id, Some(&id), provider.as_str(), "completed", 1000).await;
+            store.record_llm_usage(&id, normalized).await.unwrap();
+            let stored: Option<i64> =
+                sqlx::query_scalar("SELECT cache_write_tokens FROM llm_calls WHERE call_id = ?")
+                    .bind(&id)
+                    .fetch_one(&store.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(stored, expected.map(|count| count as i64));
+
+            let filter = json!([id]).to_string();
+            let value = overview(&store, None, None, Some(&filter)).await;
+            let metrics = &value["metrics"];
+            assert_eq!(metrics["input_tokens"], fresh);
+            assert_eq!(metrics["cache_read_tokens"], 4_000);
+            assert_eq!(metrics["cache_write_tokens"], expected.unwrap_or_default());
+            assert_eq!(metrics["prompt_tokens"], 12_000);
+            assert_eq!(metrics["token_usage"], 12_020);
+        }
+    }
+}
+
+#[tokio::test]
 async fn model_details_share_half_open_time_and_model_filters() {
     let (_dir, store) = store().await;
     for (id, time, model) in [
