@@ -22,7 +22,7 @@ export type AppSnapshot = {
   aliasMetricsError: string | null;
   calls: LlmCall[];
   overview: Overview;
-  detailed: boolean;
+  detailed: boolean | null;
   ports: PortSettings;
   pricing: TokenPricingSettings;
   modelPricing: ModelTokenPricing[];
@@ -67,7 +67,7 @@ let snapshot: AppSnapshot = {
     token_usage_granularity: "day",
     token_usage_series: [],
   },
-  detailed: false,
+  detailed: null,
   ports: { proxy_port: 0, service_port: 0 },
   pricing: DEFAULT_TOKEN_PRICING,
   modelPricing: [],

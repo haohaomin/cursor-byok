@@ -27,6 +27,7 @@
   "092b520558eff5f2": "Not tested",
   "099008ea7a42ebd1": "All custom Header values must be strings",
   "09ebc2643631ba25": "Estimated value",
+  "0a0120d6539d866a": "Detailed mode status is unconfirmed. Refresh to check.",
   "0a98a48eaaac4175": "Test connection",
   "0b10f48ef988438e": "Connect multiple HTTP MCP backends through one local gateway. Clients load only two tools to browse and call tools by backend name.",
   "0b5a2d561a9e4581": "Keep the successful model for this conversation",

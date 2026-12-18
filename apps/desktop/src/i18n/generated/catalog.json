@@ -433,6 +433,18 @@
         }
       ]
     },
+    "0a0120d6539d866a": {
+      "source": "详细模式状态未确认，请刷新。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 258,
+          "column": 55
+        }
+      ]
+    },
     "0a98a48eaaac4175": {
       "source": "测试连接",
       "kind": "text",
@@ -1505,6 +1517,11 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 488,
           "column": 50
+        },
+        {
+          "file": "features/settings/SettingsPage.tsx",
+          "line": 258,
+          "column": 42
         }
       ]
     },
@@ -8088,13 +8105,13 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 252,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 251,
-          "column": 20
+          "line": 260,
+          "column": 30
         }
       ]
     },

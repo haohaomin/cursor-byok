@@ -38,7 +38,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 }
 
 export function SettingsPage() {
-  const { detailed, ports, theme, themeSaving } = useAppStore();
+  const { busy, detailed, ports, theme, themeSaving } = useAppStore();
   const appApi = useAppApiSettings();
   const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
@@ -254,11 +254,11 @@ export function SettingsPage() {
               {t("额外保存完整请求和流响应；默认只保存时间、状态与用量。")}
             </small>
           </div>
-          <Checkbox
-            label={t("详细模式")}
-            checked={detailed}
-            onChange={(checked) => void appStore.updateDetailed(checked)}
-          />
+          {detailed === null ? (
+            <small role="status">{busy ? t("正在加载…") : t("详细模式状态未确认，请刷新。")}</small>
+          ) : (
+            <Checkbox label={t("详细模式")} checked={detailed} onChange={(checked) => void appStore.updateDetailed(checked)} />
+          )}
         </div>
       </TitledCard>
       <TitledCard title={t("端口设置")} action={portEditBase ? (
