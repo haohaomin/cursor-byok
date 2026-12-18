@@ -47,6 +47,22 @@ fn exec(message: pb::AgentServerMessage) -> pb::ExecServerMessage {
 }
 
 #[test]
+fn write_card_distinguishes_missing_text_from_an_explicit_empty_file() {
+    for (args, expected) in [
+        (json!({"path":"a"}), None),
+        (json!({"path":"a","contents":null}), None),
+        (json!({"path":"a","contents":""}), Some("")),
+        (json!({"path":"a","content":"a\r\nb"}), Some("a\nb")),
+    ] {
+        let card = codec::render_tool_call(&invocation("Write", args), true).unwrap();
+        let Some(pb::tool_call::Tool::EditToolCall(edit)) = card.tool else {
+            panic!("expected edit card");
+        };
+        assert_eq!(edit.args.unwrap().stream_content.as_deref(), expected);
+    }
+}
+
+#[test]
 fn model_reads_delegate_view_tracking_including_partial_reads() {
     for args in [
         json!({"path":"file:///remote/shared.md"}),

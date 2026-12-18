@@ -15,7 +15,13 @@ pub(super) async fn start(
     call: &ToolCall,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    if let Err(error) = context.edits.validate(&edit::path(call)?) {
+    let validation = context.edits.validate(&edit::path(call)?).and_then(|()| {
+        if super::normalized(&call.name) == "write" {
+            edit::write_contents(call)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = validation {
         return Ok(ToolStart {
             messages: Vec::new(),
             completion: Some(tool_call_result::edit_failure(call, now_ms(), error)?),

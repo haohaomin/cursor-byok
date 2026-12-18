@@ -32,6 +32,13 @@ pub(crate) fn execution_path(call: &ToolCall) -> Result<Option<String>> {
     }
 }
 
+pub(super) fn write_contents(call: &ToolCall) -> std::result::Result<&str, String> {
+    ["contents", "content"]
+        .iter()
+        .find_map(|key| call.arguments.get(key).and_then(Value::as_str))
+        .ok_or_else(|| format!("{} is missing contents", call.name))
+}
+
 pub(crate) fn after_read(
     call: &ToolCall,
     result: &pb::ReadResult,
@@ -75,12 +82,7 @@ pub(crate) fn after_read(
     };
     let normalized_before = normalize_newlines(before.as_deref().unwrap_or_default());
     let after = match normalized(&call.name).as_str() {
-        "write" => {
-            // Claude Code 习惯的 content 作为 contents 的别名兼容。
-            normalize_newlines(
-                &string_any(call, &["contents", "content"]).map_err(|error| error.to_string())?,
-            )
-        }
+        "write" => normalize_newlines(write_contents(call)?),
         "strreplace" => replace_string(call, &normalized_before)?,
         "editnotebook" => edit_notebook(call, &normalized_before)?,
         _ => return Err(format!("{} is not an edit tool", call.name)),

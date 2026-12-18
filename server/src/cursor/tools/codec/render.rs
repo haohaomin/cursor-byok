@@ -298,12 +298,6 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
             .unwrap_or_default()
             .to_string()
     };
-    let optional_aliased = |names: &[&str]| -> Option<String> {
-        names
-            .iter()
-            .find_map(|name| call.arguments.get(name).and_then(Value::as_str))
-            .map(str::to_string)
-    };
     match output.tool.as_mut() {
         Some(pb::tool_call::Tool::ShellToolCall(tool)) => {
             tool.description = optional("description");
@@ -382,9 +376,11 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
         }
         Some(pb::tool_call::Tool::EditToolCall(tool)) => {
             let stream_content = if normalized(&call.name) == "write" {
-                optional_aliased(&["contents", "content"]).unwrap_or_default()
+                edit::write_contents(call)
+                    .ok()
+                    .map(edit::normalize_newlines)
             } else {
-                optional("new_string").unwrap_or_default()
+                Some(edit::normalize_newlines(&string("new_string")))
             };
             tool.args = Some(pb::EditArgs {
                 path: if normalized(&call.name) == "editnotebook" {
@@ -392,7 +388,7 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
                 } else {
                     aliased(&["path", "file_path", "filePath"])
                 },
-                stream_content: Some(edit::normalize_newlines(&stream_content)),
+                stream_content,
             })
         }
         Some(pb::tool_call::Tool::ReadLintsToolCall(tool)) => {

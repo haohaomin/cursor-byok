@@ -26,6 +26,9 @@ async fn pending_shell_approval_outlives_the_command_wait_and_resumes_once_on_re
     let mut seq = 1;
     let id = wait_for_exec(&handle, &mut output, &mut seq, "Shell").await;
 
+    // Drain checkpoint traffic before advancing time, so the jump does not
+    // expire SQLite pool acquisition while the tool round is being recorded.
+    assert_transport_remains_open(&handle, &mut output, &mut seq).await;
     // No start or background event: the client is still showing the approval prompt.
     tokio::time::pause();
     tokio::time::advance(std::time::Duration::from_secs(21 * 60)).await;

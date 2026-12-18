@@ -2403,11 +2403,12 @@ async fn assert_transport_remains_open(
         let Ok(Some(frame)) = tokio::time::timeout(remaining, output.recv()).await else {
             return;
         };
-        let (flags, _) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         assert_eq!(
             flags & connect::END_STREAM_FLAG,
             0,
-            "turnEnded closed the transport before the queued action arrived"
+            "transport closed before the next action: {}",
+            String::from_utf8_lossy(&payload)
         );
         acknowledge_kv(handle, append_seqno, &frame).await;
     }

@@ -430,10 +430,11 @@ async fn checkpoint_resume_keeps_old_input_out_of_the_new_user_message() {
 #[tokio::test]
 async fn streamed_write_contents_reach_cursor_unchanged() {
     write_contents(Some("首行\nsecond \"quoted\" line 🦀\n")).await;
+    write_contents(Some("")).await;
 }
 
 #[tokio::test]
-async fn missing_write_contents_returns_an_error_without_writing() {
+async fn missing_write_contents_returns_an_error_without_reading_or_writing() {
     write_contents(None).await;
 }
 
@@ -458,9 +459,9 @@ async fn write_contents(contents: Option<&str>) {
     provider.push(events);
     provider.push(response("final", None));
     let (_directory, registry, mut client) = setup(&provider).await;
-    let read_id = client.wait_for_read().await;
-    client.send(read_success(read_id)).await;
     if let Some(contents) = contents {
+        let read_id = client.wait_for_read().await;
+        client.send(read_success(read_id)).await;
         let write = client.wait_for_exec().await;
         let Some(pb::exec_server_message::Message::WriteArgs(args)) = write.message else {
             panic!("expected native Write");
