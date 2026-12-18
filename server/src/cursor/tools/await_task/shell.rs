@@ -44,7 +44,11 @@ impl Shell {
     ) -> std::result::Result<pb::await_success::AwaitResult, String> {
         let mut running_snapshot = None::<(u64, Instant)>;
         loop {
-            let (text, length) = read_output(wait.receive(response).await?)?;
+            let (text, length) = wait
+                .receive(response)
+                .await
+                .and_then(read_output)
+                .map_err(|error| format!("{error}. Terminal file: {}", self.path))?;
             let observed = terminal_output(&text, &self.path)?;
             if let Some(age) = observed.running_ms {
                 if running_snapshot.is_none_or(|(previous, _)| previous != age) {

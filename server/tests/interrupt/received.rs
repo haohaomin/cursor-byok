@@ -3,6 +3,84 @@ use super::queued::{append, follow_up};
 use super::*;
 
 #[tokio::test]
+async fn pending_shell_approval_outlives_the_command_wait_and_resumes_once_on_rejection() {
+    use cursor_server::model::ProjectedContent;
+    use pb::agent_client_message::Message;
+
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(tool_response(
+        "approval",
+        "Shell",
+        r#"{"command":"printf sample","block_until_ms":1000}"#,
+    ));
+    provider.push(text_response("done"));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("approval").await.unwrap();
+    let mut output = handle.subscribe();
+    append(&handle, 0, client_run_for("approval", "wait")).await;
+    let mut seq = 1;
+    let id = wait_for_exec(&handle, &mut output, &mut seq, "Shell").await;
+
+    // No start or background event: the client is still showing the approval prompt.
+    tokio::time::pause();
+    tokio::time::advance(std::time::Duration::from_secs(21 * 60)).await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+    assert_transport_remains_open(&handle, &mut output, &mut seq).await;
+    assert_eq!(provider.requests().len(), 1);
+
+    let rejected = pb::shell_stream::Event::Rejected(pb::ShellRejected {
+        command: "printf sample".into(),
+        reason: "declined after waiting".into(),
+        ..Default::default()
+    });
+    for message in [
+        Message::ExecClientMessage(pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::ShellStream(
+                pb::ShellStream {
+                    event: Some(rejected),
+                },
+            )),
+            ..Default::default()
+        }),
+        Message::ExecClientControlMessage(pb::ExecClientControlMessage {
+            message: Some(pb::exec_client_control_message::Message::StreamClose(
+                pb::ExecClientStreamClose { id },
+            )),
+        }),
+    ] {
+        append(
+            &handle,
+            seq,
+            pb::AgentClientMessage {
+                message: Some(message),
+            },
+        )
+        .await;
+        seq += 1;
+    }
+    wait_for_turn_ended(&handle, &mut output, &mut seq).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let results = requests[1]
+        .history
+        .iter()
+        .filter_map(|m| match &m.content {
+            ProjectedContent::ToolResult(result) => Some(result.content.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(results, ["declined after waiting"]);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn read_reply_before_steering_survives_the_same_inbox_batch() {
     received_before_action("read", false).await;
 }

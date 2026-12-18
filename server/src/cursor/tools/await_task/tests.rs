@@ -320,6 +320,10 @@ async fn incomplete_terminal_reads_cannot_establish_running_or_completed_status(
         let completion = done(&mut receiver).await;
         assert!(completion.result().is_error);
         assert!(completion.result().content.contains("truncated"));
+        assert!(completion
+            .result()
+            .content
+            .contains("/client/terminals/12.txt"));
         assert!(runtime.running_exec_ids().await.is_empty());
     }
 }
@@ -342,6 +346,10 @@ async fn truncated_shell_output_is_not_reported_as_running() {
     let completion = done(&mut receiver).await;
     assert!(completion.result().is_error);
     assert!(completion.result().content.contains("truncated"));
+    assert!(completion
+        .result()
+        .content
+        .contains("/client/terminals/12.txt"));
 }
 
 #[test]
@@ -736,6 +744,13 @@ async fn silent_observer_expires_once_without_guessing_task_state() {
         let completion = done(&mut receiver).await;
         assert!(completion.result().is_error);
         assert!(completion.result().content.contains("timed out"));
+        assert_eq!(
+            completion
+                .result()
+                .content
+                .contains("/client/terminals/12.txt"),
+            id == "12"
+        );
         assert!(runtime.running_exec_ids().await.is_empty());
         reply(&runtime, first, child_status()).await;
         assert!(runtime.drain_running().await.is_empty());
