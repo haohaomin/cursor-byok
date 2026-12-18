@@ -212,3 +212,90 @@ async fn rejected_cancelled_and_unread_official_requests_release_their_routes() 
     server.abort();
     f.registry.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn review_siblings_can_use_official_and_local_models_under_one_parent() {
+    let f = Fixture::new(false).await;
+    let local = f
+        .store
+        .models()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|model| model.model_id == "primary")
+        .unwrap();
+    let review = |id: &str, model: &str| {
+        let mut msg = Client::run_request(id, &format!("{id}-conversation"), model);
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = msg.message.as_mut() else {
+            unreachable!()
+        };
+        run.subagent_type_name = Some("generalPurpose".into());
+        let payload = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: id.into(),
+            }),
+            data_binary: msg.encode_to_vec(),
+            ..Default::default()
+        };
+        Request::post(PATH)
+            .header(header::CONTENT_TYPE, "application/proto")
+            .header("x-parent-request-id", "review")
+            .header("x-parent-agent-tool-call-id", id)
+            .body(Body::from(payload.encode_to_vec()))
+            .unwrap()
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let app = router_with_proxy(
+        f.registry.clone(),
+        CursorProxy::test_upstream(
+            NetworkClients::new(f.store.clone()),
+            listener.local_addr().unwrap(),
+        ),
+        KnowledgeService::with_root(f._directory.path().join("rules")).unwrap(),
+    );
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (started, ready) = (entered.clone(), release.clone());
+    let upstream = Router::new().route(
+        PATH,
+        post(move |headers: axum::http::HeaderMap, body: Bytes| {
+            let (started, ready) = (started.clone(), ready.clone());
+            async move {
+                let req = ai::BidiAppendRequest::decode(body).unwrap();
+                assert_eq!(req.request_id.unwrap().request_id, "remote");
+                assert_eq!(headers["x-parent-request-id"], "review");
+                assert_eq!(headers["x-parent-agent-tool-call-id"], "remote");
+                started.notify_one();
+                ready.notified().await;
+                StatusCode::ACCEPTED
+            }
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let official = tokio::spawn(app.clone().oneshot(review("remote", "official-model")));
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+    let response = app
+        .oneshot(review("local", &local.model_hash))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut client = f.client("local").await;
+    let parent = client.handle.parent().unwrap();
+    assert_eq!(parent.request_id.as_deref(), Some("review"));
+    assert_eq!(parent.tool_call_id.as_deref(), Some("local"));
+    client.seq = 1;
+    let exec = client.read_exec().await;
+    let result = client.finish_read(exec).await;
+    assert!(result.get("error").is_none(), "{result}");
+    assert_eq!(client.exec_count, 1);
+    assert!(!official.is_finished());
+    release.notify_one();
+    assert_eq!(
+        official.await.unwrap().unwrap().status(),
+        StatusCode::ACCEPTED
+    );
+    server.abort();
+    f.registry.shutdown().await;
+}
