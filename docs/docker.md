@@ -25,7 +25,7 @@ docker run --detach --name cursor-byok \
   cursor-byok:local
 ```
 
-打开 `http://127.0.0.1:3000/__byok-api__/` 配置模型及外部 API。远程服务器可通过 SSH 本地转发访问该端口。不要在同一端口启动多个实例；host 模式不需要 `-p`。Docker host 网络的支持范围见[官方说明](https://docs.docker.com/engine/network/drivers/host/)。
+打开 `http://127.0.0.1:3000/__byok-api__/` 配置模型及外部 API。远程服务器可通过 SSH 本地转发访问该端口。不要在同一端口启动多个实例；host 模式不需要 `-p`。如需改端口，例如设置 `CURSOR_LISTEN_ADDR=127.0.0.1:3100`，请通过 3100 访问。镜像的健康检查跟随容器内的监听地址及端口；请使用固定的非零端口。Docker host 网络的支持范围见[官方说明](https://docs.docker.com/engine/network/drivers/host/)。
 
 管理页中的桌面集成功能不代表容器能访问宿主机的 Cursor 安装、系统证书或桌面交互。插件运行时按现有机制准备，本轮容器验收不包括真实账号或模型调用。
 
