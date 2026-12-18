@@ -57,17 +57,17 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
   );
 
   const tabs: TabItem[] = [
-    { value: "call", label: t("调用信息"), content: <section>
+    { value: "call", focusPanel: true, label: t("调用信息"), content: <section>
       <dl className={styles.details}>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}</dl>
     </section> },
-    { value: "request", label: t("请求"), content: <section>
+    { value: "request", focusPanel: !request, label: t("请求"), content: <section>
       {request ? <>
         <div className={styles.meta}>{t("字节数")}：{request.byte_count}</div>
         <h4>{t("请求头")}</h4><JsonEditor ariaLabel={t("请求头")} value={JSON.stringify(request.headers)} readOnly />
         <h4>{t("请求体")}</h4><JsonEditor ariaLabel={t("请求体")} value={JSON.stringify(request.body)} readOnly detail />
       </> : <div className={styles.empty}>{t("未记录请求内容，请开启详细记录后重试。")}</div>}
     </section> },
-    { value: "response", label: t("响应流"), content: <section>
+    { value: "response", focusPanel: chunks.length === 0, label: t("响应流"), content: <section>
       {chunks.length > 0 ? <>
         <div className={styles.meta}>{t("分块数")}：{chunks.length} · {t("字节数")}：{responseBytes}</div>
         <JsonEditor ariaLabel={t("响应流")} value={responseBody} readOnly detail />

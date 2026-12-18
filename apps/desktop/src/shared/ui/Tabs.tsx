@@ -5,6 +5,7 @@ export type TabItem = {
   value: string;
   label: string;
   content: ReactNode;
+  focusPanel?: boolean;
 };
 
 export function Tabs({ items, defaultValue }: { items: TabItem[]; defaultValue?: string }) {
@@ -51,6 +52,7 @@ export function Tabs({ items, defaultValue }: { items: TabItem[]; defaultValue?:
       id={`${tabsId}-panel-${activeItem.value}`}
       className={styles.panel}
       role="tabpanel"
+      tabIndex={activeItem.focusPanel ? 0 : undefined}
       aria-labelledby={`${tabsId}-tab-${activeItem.value}`}
     >{activeItem.content}</div>
   </div>;
