@@ -86,3 +86,15 @@ playwright-cli --session overview close
 ```
 
 在真实 React 界面模拟概览响应，覆盖加载期间不误用全局用量、筛选失败、原筛选重试、迟到失败、合法空结果。不会连接真实管理服务或供应商。
+
+## 连接设置保存
+
+在 `apps/desktop` 启动 `npm run dev -- --port 1438 --host 127.0.0.1`，运行：
+
+```sh
+playwright-cli --session connection-settings open 'http://127.0.0.1:1438/__byok-api__/tests/browser/connection-settings.html#/settings'
+playwright-cli --session connection-settings run-code --filename tests/browser/connection-settings.check.js
+playwright-cli --session connection-settings close
+```
+
+使用真实设置页面和延迟的合成管理响应，覆盖 TAB 连按 Enter、TAB/代理保存期间锁定草稿、失败后保留草稿并重试成功，以及键盘保存时关闭已打开的方式菜单。不会连接真实代理、TAB 服务或用户后端。

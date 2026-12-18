@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type CompactionSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
@@ -55,10 +55,12 @@ export function SettingsPage() {
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
+  const proxySavePending = useRef(false);
   const [tabSettings, setTabSettings] = useState<TabSettings | null>(null);
   const [tabDraft, setTabDraft] = useState<TabSettings>({ mode: "public", address: "" });
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
+  const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [editingCompaction, setEditingCompaction] = useState(false);
@@ -143,6 +145,8 @@ export function SettingsPage() {
     setEditingProxy(false);
   };
   const saveProxy = async () => {
+    if (proxySavePending.current) return;
+    proxySavePending.current = true;
     try {
       setSavingProxy(true);
       const saved = await api.setProxySettings({ ...proxyDraft, password: proxyDraft.password || undefined });
@@ -153,6 +157,7 @@ export function SettingsPage() {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      proxySavePending.current = false;
       setSavingProxy(false);
     }
   };
@@ -166,6 +171,8 @@ export function SettingsPage() {
     setEditingTab(false);
   };
   const saveTab = async () => {
+    if (tabSavePending.current) return;
+    tabSavePending.current = true;
     try {
       if (tabDraft.mode === "custom" && !tabDraft.address.trim()) throw new Error(t("TAB 服务地址不能为空"));
       setSavingTab(true);
@@ -177,6 +184,7 @@ export function SettingsPage() {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      tabSavePending.current = false;
       setSavingTab(false);
     }
   };
