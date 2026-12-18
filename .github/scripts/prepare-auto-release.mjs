@@ -59,7 +59,11 @@ export function prepareAutoRelease({ cwd, expectedSha }) {
   const merged = new Set(git('tag', '--merged', 'HEAD').split('\n'));
   const base = tags.find(tag => merged.has(tag));
   if (!base) throw new Error('Automatic releases require an existing stable release tag on main');
-  const changes = git('diff', '--name-only', '--no-renames', `${base}..HEAD`).split('\n').filter(Boolean);
+  // Use literal NUL-delimited paths. Git's human-readable form quotes Unicode
+  // and special characters, and trimming would alter valid leading whitespace.
+  const changes = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base + '..HEAD'], {
+    cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).split('\0').filter(Boolean);
   if (!changes.some(isReleaseChange)) return skip('No application or build changes since the last release tag');
   const current = updateVersions(cwd);
   const latest = tags[0].slice(1);
