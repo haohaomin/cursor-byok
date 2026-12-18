@@ -263,6 +263,8 @@ export interface DesktopSettings {
   show_dock_icon: boolean;
 }
 
+export type DesktopSettingsPatch = Partial<DesktopSettings>;
+
 export interface CommitSettings {
   model_id: string;
   prompt: string;
@@ -776,6 +778,7 @@ export const api = {
   setThemePreference: (theme: ThemeId) => request<ThemeId>("/settings/theme", { method: "PUT", body: JSON.stringify(theme) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
+  patchDesktopSettings: (patch: DesktopSettingsPatch) => request<DesktopSettings>("/settings/desktop", { method: "PATCH", body: JSON.stringify(patch) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
   patchCommitSettings: (patch: CommitSettingsPatch, locale: Locale) => request<CommitSettingsView>("/settings/commit", {

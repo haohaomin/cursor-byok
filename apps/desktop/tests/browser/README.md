@@ -104,6 +104,8 @@ playwright-cli --session connection-settings close
 在相同的本地 Vite 服务器打开 `tests/browser/ports-settings.html#/settings`，执行 `ports-settings.check.js`。
 真实 React 页面使用延迟的合成 PUT，验证两个空端口都不能保存、显式 0 可保存、保存中禁止修改端口，以及失败后保留草稿并原样重试。不会修改或访问真实端口设置。
 
+同页运行 `ports-refresh.check.js`，覆盖先读取旧端口、随后成功保存新端口、最后前一次完整刷新结束时仍显示新端口。
+
 ## 模型级定价与继承
 
 在 `apps/desktop` 启动 `npm run dev -- --port 1438 --host 127.0.0.1`，再运行：

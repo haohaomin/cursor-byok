@@ -77,6 +77,7 @@ let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
 let aliasRevision = 0;
+let portsRevision = 0;
 let pricingRevision = 0;
 let callsRevision = 0;
 let publishedCallsRevision = 0;
@@ -124,6 +125,7 @@ export const appStore = {
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
     const aliasRevisionAtStart = aliasRevision;
+    const portsRevisionAtStart = portsRevision;
     const pricingRevisionAtStart = pricingRevision;
     update({ busy: true, error: null });
     try {
@@ -156,7 +158,8 @@ export const appStore = {
         update({
           models, overview, modelChannels,
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
-          detailed: settings.detailed, ports, cursorHarness,
+          detailed: settings.detailed, cursorHarness,
+          ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
           ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),
           ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
         });
@@ -373,7 +376,10 @@ export const appStore = {
   async updatePorts(ports: PortSettings) {
     try {
       update({ error: null });
-      update({ ports: await api.setPorts(ports) });
+      const saved = await api.setPorts(ports);
+      // A refresh already in flight must not restore ports from before this save.
+      portsRevision += 1;
+      update({ ports: saved });
       return true;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });

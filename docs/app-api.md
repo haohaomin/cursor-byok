@@ -35,6 +35,7 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/plugins/{id}/resources/...` | 对应管理方法 | 资源管理；可能触发供应商请求 |
 | `/settings/app-api` | GET / PUT | 查询 / 修改本接口设置 |
 | `/settings/compaction` | GET / PATCH | 查询 / 修改压缩配置 |
+| `/settings/desktop` | GET / PATCH | 查询桌面配置 / 仅保存编辑的启动与 Dock 偏好 |
 | `/settings/compaction/prompt-files` | GET | 开发版返回本机提示词目录 `directory` 和文件名数组 `files` |
 | `/harness/cursor/status` | GET | 查询 Cursor 接入状态 |
 
@@ -51,6 +52,10 @@ v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELE
 ## 自动压缩预留空间
 
 压缩配置的 `auto_compaction_reserve_tokens` 为整数或 `null`：`null` 表示按模型上下文的 10% 自动预留；固定值为 1–1000000 token，并另外扣除已解析的模型输出上限。PATCH 省略此字段会保留当前值，显式发送 `null` 恢复自动模式。新 Run（含 Resume）读取一次，当前 Run 的重试不受中途修改影响。固定值与输出额度占满已知窗口时，新 Run 明确报错并保留历史；可在「系统设置 → 自动压缩设置」清空预留值后重试。
+
+## 静默启动与 Dock 偏好
+
+`PATCH /settings/desktop` 接受 `{"silent_start":true}` 或 `{"show_dock_icon":false}`，也可同时提供两个布尔值。省略的字段保持原值；不接受 `null` 或未知字段。返回完整的已保存配置。多个客户端分别修改不同偏好时应使用 PATCH；原有 PUT 仍会替换整组配置。应用 API 只保存偏好，不执行原生窗口操作。
 
 ## 密钥与生效时机
 

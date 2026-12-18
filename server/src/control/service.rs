@@ -31,9 +31,9 @@ use crate::{
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
         CommitSettings, CommitSettingsPatch, CompactionSettings, CompactionSettingsUpdate,
-        DesktopSettings, ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings,
-        ProxySettingsInput, StatisticsStorage, Store, TabSettings, TokenPricingSettings,
-        TokenPricingSnapshot,
+        DesktopSettings, DesktopSettingsPatch, ExternalApiSettings, ModelTokenPricing,
+        PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, Store, TabSettings,
+        TokenPricingSettings, TokenPricingSnapshot,
     },
     Error, Result,
 };
@@ -856,6 +856,13 @@ impl ControlService {
 
     pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
         self.store.set_desktop_settings(settings).await
+    }
+
+    pub(super) async fn patch_desktop_settings(
+        &self,
+        settings: DesktopSettingsPatch,
+    ) -> Result<DesktopSettings> {
+        self.store.patch_desktop_settings(settings).await
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {

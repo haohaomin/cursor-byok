@@ -6,6 +6,8 @@ pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
 mod commit_patch_tests;
 mod compaction;
 mod cursor_prompts;
+#[cfg(test)]
+mod desktop_patch_tests;
 mod explore;
 mod image_generation;
 mod mcp;
@@ -146,6 +148,21 @@ pub struct DesktopSettings {
     pub silent_start: bool,
     #[serde(default = "default_true")]
     pub show_dock_icon: bool,
+}
+
+/// Values intentionally edited by a native or App API client. An omitted
+/// flag stays unchanged; explicit null is not a reset.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DesktopSettingsPatch {
+    #[serde(default, deserialize_with = "present_bool")]
+    pub silent_start: Option<bool>,
+    #[serde(default, deserialize_with = "present_bool")]
+    pub show_dock_icon: Option<bool>,
+}
+
+fn present_bool<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
 }
 
 impl Default for DesktopSettings {
@@ -339,6 +356,34 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
         tracing::warn!(%error, "ignoring unreadable outbound proxy settings");
         ProxySettingsSecret::default()
     })
+}
+
+async fn read_desktop_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<DesktopSettings> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(DESKTOP_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?;
+    value
+        .map(|value| serde_json::from_str(&value).map_err(Into::into))
+        .unwrap_or_else(|| Ok(DesktopSettings::default()))
+}
+
+async fn write_desktop_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: DesktopSettings,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(DESKTOP_SETTINGS_KEY)
+    .bind(serde_json::to_string(&settings)?)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 async fn read_commit_settings<'e>(
@@ -659,29 +704,30 @@ impl Store {
     }
 
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or_else(|| Ok(DesktopSettings::default()))
+        read_desktop_settings(&self.pool).await
     }
 
     pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
-        let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        write_desktop_settings(&self.pool, settings).await
+    }
+
+    pub(crate) async fn patch_desktop_settings(
+        &self,
+        patch: DesktopSettingsPatch,
+    ) -> Result<DesktopSettings> {
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_desktop_settings(&mut *tx).await?;
+        let saved = DesktopSettings {
+            silent_start: patch.silent_start.unwrap_or(current.silent_start),
+            show_dock_icon: patch.show_dock_icon.unwrap_or(current.show_dock_icon),
+        };
+        if saved != current {
+            write_desktop_settings(&mut *tx, saved).await?;
+        }
+        tx.commit().await?;
+        Ok(saved)
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {

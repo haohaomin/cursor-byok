@@ -292,7 +292,9 @@ fn management_routes(service: ControlService) -> Router {
         .route("/settings/theme.js", get(settings::theme_script))
         .route(
             "/settings/desktop",
-            get(settings::get_desktop).put(settings::update_desktop),
+            get(settings::get_desktop)
+                .put(settings::update_desktop)
+                .patch(settings::patch_desktop),
         )
         .route(
             "/settings/commit",
