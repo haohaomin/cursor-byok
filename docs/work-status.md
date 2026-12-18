@@ -1,5 +1,39 @@
 # 工作状态
 
+## 两批修复
+
+**截至 2026-12-18，两批共 38 条提交已进入 [主线 b493e620](https://github.com/haohaomin/cursor-byok/commit/b493e620)，尚未发布。** [最新安装包 v1.2.65](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65) 不含以下增量。[查看发布后全部改动](https://github.com/haohaomin/cursor-byok/compare/v1.2.65...b493e620) · [Issue 清单](issues.md) · [PR 清单](pull-requests.md)
+
+| 合入批次 | 交付内容 | 验证记录 |
+| --- | --- | --- |
+| [第一批，19 条提交](https://github.com/haohaomin/cursor-byok/compare/486a5017...a94349e1) | 接管恢复、桌面偏好、规则范围、编辑快照、实时输入与摘要期间的后台通知 | 64 个 Rust 测试目标共 1,228 项通过 |
+| [第二批，19 条提交](https://github.com/haohaomin/cursor-byok/compare/a94349e1...b493e620) | 交接分支的后续代码和测试，另修复空角色目录影响规则文本及前端测试端口冲突 | 最终代码通过 1,626 项 Rust 测试、221 项插件测试、33 项桌面端测试、24 项脚本测试和 24 个浏览器场景 |
+
+此前 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 已于 12 月 10 日合入 [b13b58f0](https://github.com/haohaomin/cursor-byok/commit/b13b58f0)，同样晚于 v1.2.65。两批验证使用不同代码版本，不能把测试数量累加。第二批在 macOS 上通过格式检查、严格 Clippy、类型检查和桌面调试构建。浏览器测试使用隔离数据与模拟响应，覆盖 17 个压缩设置场景和 7 个模型选择场景。两批主线推送均跳过 CI。此次清单更新只核对记录和代码，未重跑这些测试。
+
+### 按问题查找修复
+
+| 用户遇到的问题 | 已合入 main 的处理 | 提交与回归 |
+| --- | --- | --- |
+| #172、#174、#337、#504 插话或断线后丢字、重复执行 | 保留部分文字和成功的工具结果，已确认的输入重传不再重复追加 | [文字保留](https://github.com/haohaomin/cursor-byok/commit/905c32c7) · [交接与恢复](https://github.com/haohaomin/cursor-byok/commit/b8a918ad) · [断线测试](../server/tests/issue172_repro/) |
+| #244、#251、#477 角色切换或恢复后权限错误 | 保留挂载信息和只读约束。完整请求可以清空目录，选择规则时不会清空角色 | [Agent Store](https://github.com/haohaomin/cursor-byok/commit/40eddfb9) · [角色更新](https://github.com/haohaomin/cursor-byok/commit/2a0b53ad) · [角色测试](../server/tests/subagent_admission/custom_roles.rs) |
+| #155、#300、#327 后台完成、终端退出或目标通知错序 | 摘要交接后继续处理已收到的通知，拒绝过期的目标变更，保留子任务终态 | [后台通知](https://github.com/haohaomin/cursor-byok/commit/a94349e1) · [目标归属](https://github.com/haohaomin/cursor-byok/commit/81ec0bde) · [任务输出](https://github.com/haohaomin/cursor-byok/commit/9ac6ddbd) |
+| #296、#341、#464 重连后看不到编辑结果 | 恢复所选分支的快照和工具卡片，缺少原文时不虚构文件基线 | [编辑快照](https://github.com/haohaomin/cursor-byok/commit/54d680c0) · [中断恢复](https://github.com/haohaomin/cursor-byok/commit/95f81853) · [检查点](https://github.com/haohaomin/cursor-byok/commit/f79c69c6) |
+| #139、#214、#373、#444 压缩后任务遗漏 | 保留计划、待办和追问。支持为手动摘要和自动压缩选择提示词文件 | [上下文](https://github.com/haohaomin/cursor-byok/commit/be49bf5a) · [提示词](https://github.com/haohaomin/cursor-byok/commit/2ed641c5) · [压缩测试](../server/tests/compaction/) |
+| #55、#104、#123 规则被遮蔽、工作区或调试信息过期 | 保留同正文的全局和目录规则，实时刷新工具环境及调试配置 | [规则](https://github.com/haohaomin/cursor-byok/commit/5511bc21) · [运行环境](https://github.com/haohaomin/cursor-byok/commit/1ca5fff3) |
+| #102、#110、#126、#379、#389 工具参数缺失、截断或错误重试 | 区分拒绝、截断、上下文超限及可重试错误，校验流式参数 | [审批](https://github.com/haohaomin/cursor-byok/commit/28df766f) · [协议适配](https://github.com/haohaomin/cursor-byok/commit/fd387753) · [插件](https://github.com/haohaomin/cursor-byok/commit/8a2d30d0) |
+| #45、#111、#467 检索或代理异常 | 接入本地仓库索引，保留已成功的搜索结果，扩展外连跟随系统代理 | [索引](https://github.com/haohaomin/cursor-byok/commit/6664e666) · [检索](https://github.com/haohaomin/cursor-byok/commit/301640a0) · [代理](https://github.com/haohaomin/cursor-byok/commit/9cfc9d43) |
+| #119、#283、#371 换端口丢失偏好或退出接管覆盖设置 | 保存主题和同版本更新提醒状态，仅恢复仍由本地接管持有的设置及账号 | [提醒](https://github.com/haohaomin/cursor-byok/commit/9bca248e) · [接管](https://github.com/haohaomin/cursor-byok/commit/9dab205b) · [主题](https://github.com/haohaomin/cursor-byok/commit/a8c02b52) |
+| #99、#122、#314、#317 桌面操作异常 | 修复模型编辑与发现、退出时序，增加图片保存目录和按对话查看图片 | [桌面设置](https://github.com/haohaomin/cursor-byok/commit/fcfe41b8) · [图片](https://github.com/haohaomin/cursor-byok/commit/43e43dda) |
+
+### 仍需验收
+
+优先按 [Issue 复测表](issues.md#优先复测)验证真实客户端的后台通知、只读角色、断线恢复、回滚和长会话。个人仓库 [#131 与 #132](pull-requests.md#2026-12-18-核对结果) 仍开放。原始调查报告和交接资料仅用于追溯，交接分支中的发布工作流改动没有进入主线。
+
+## 历史交付记录
+
+以下各项保留当时的验证版本、平台和未覆盖范围。后续合入情况以上表为准。
+
 **2026-12-06 Issue #244 跨连接交接：**跨连接接管时已接受输入丢失、旧请求准备完成后反向取消新连接的两个失败场景已补修；八项新增回归、1089 项本地工作区、Clippy 和格式检查通过。PR #130 已合入 fork main（合并提交 `b13b58f`），PR 最新 Linux/macOS/Windows/Frontend/Docker 检查通过；本地验证完成，按低频策略未触发主线 CI 或发布，本轮真实 Cursor UI/外部模型未验收，#244 保持部分完成。[报告与证据](history/issues/2026-12-06-issue244-transport-handoff.md)。
 
 **2026-12-05 Issue #244 实时上下文续修：**运行中普通消息和 InjectContextAction 的完整上下文、原子交付及 Run 结束/替换已补修，包含迟到注入拒绝、重放确认和替代 Run 交付；19 项新增回归、本地 1081 项工作区与最终跨平台 CI/Docker 通过。PR #128 已合入并随 v1.2.65 发布，20 项资产、7 份签名和三个更新清单已核验。真实 Cursor UI、外部模型及跨传输交接仍待验，#244 保持部分完成。[报告与证据](history/issues/2026-12-05-issue244-live-context.md)。
