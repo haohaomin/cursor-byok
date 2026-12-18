@@ -9,6 +9,7 @@ use std::{
 };
 
 use tokio::sync::{oneshot, Mutex};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
@@ -42,6 +43,7 @@ struct PendingSet {
     blob_id: BlobId,
     sent_at: std::time::Instant,
     result: BlobSetSender,
+    stop: Option<CancellationToken>,
 }
 
 struct PendingGet {
@@ -73,8 +75,20 @@ impl BlobSynchronizer {
     }
 
     pub async fn persist(&self, data: &[u8], edges: &[BlobEdge]) -> Result<BlobId> {
+        self.persist_until(data, edges, None).await
+    }
+
+    pub(crate) async fn persist_until(
+        &self,
+        data: &[u8],
+        edges: &[BlobEdge],
+        stop: Option<&CancellationToken>,
+    ) -> Result<BlobId> {
+        if stop.is_some_and(CancellationToken::is_cancelled) {
+            return Err(Error::Cancelled);
+        }
         let id = self.inner.store.put_blob(data, edges).await?;
-        let result = self.ensure_set(&id, data).await;
+        let result = self.set_until(&id, data, stop).await;
         if let Some(trace) = self.inner.handle.trace() {
             trace.linked_blob(
                 "blob_set",
@@ -95,18 +109,49 @@ impl BlobSynchronizer {
         Ok(id)
     }
 
-    async fn ensure_set(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
+    pub(crate) async fn publish_stored(&self, blob_id: &BlobId) -> Result<()> {
+        if !self.publish_if_stored(blob_id).await? {
+            return Err(Error::Store(format!(
+                "missing stored blob {}",
+                blob_id.to_base64()
+            )));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn publish_if_stored(&self, blob_id: &BlobId) -> Result<bool> {
+        let Some(data) = self.inner.store.get_blob(blob_id).await? else {
+            return Ok(false);
+        };
+        self.ensure_set(blob_id, &data).await?;
+        Ok(true)
+    }
+
+    pub(in crate::cursor) async fn ensure_set(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
+        self.set_until(blob_id, data, None).await
+    }
+
+    async fn set_until(
+        &self,
+        blob_id: &BlobId,
+        data: &[u8],
+        stop: Option<&CancellationToken>,
+    ) -> Result<()> {
+        if stop.is_some_and(CancellationToken::is_cancelled) {
+            return Err(Error::Cancelled);
+        }
         if self.inner.acked_blobs.lock().await.contains(blob_id) {
             return Ok(());
         }
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = oneshot::channel();
+        let (sender, mut receiver) = oneshot::channel();
         self.inner.set_requests.lock().await.insert(
             id,
             PendingSet {
                 blob_id: blob_id.clone(),
                 sent_at: std::time::Instant::now(),
                 result: sender,
+                stop: stop.cloned(),
             },
         );
         if let Err(error) = self.inner.handle.emit(&pb::AgentServerMessage {
@@ -129,7 +174,12 @@ impl BlobSynchronizer {
         }
         let cancellation = self.inner.handle.disconnect_token();
         let result = tokio::select! {
-            result = receiver => result.map_err(|_| Error::Protocol("KV SET response channel closed".into()))?,
+            result = &mut receiver => result.map_err(|_| Error::Protocol("KV SET response channel closed".into()))?,
+            _ = async { if let Some(stop) = stop { stop.cancelled().await } }, if stop.is_some() => {
+                // The transport processes KV replies and stop actions in order.
+                // Check again even if the receiver was pending earlier in this poll.
+                receiver.try_recv().unwrap_or(Err(Error::Cancelled))
+            },
             _ = cancellation.cancelled() => Err(Error::Cancelled),
             _ = tokio::time::sleep(SET_TIMEOUT) => Err(Error::Protocol(format!("KV SET timed out: {}", blob_id.to_base64()))),
         };
@@ -246,7 +296,14 @@ impl BlobSynchronizer {
         match message.message {
             Some(pb::kv_client_message::Message::SetBlobResult(result)) => {
                 if let Some(pending) = self.inner.set_requests.lock().await.remove(&message.id) {
-                    if let Some(error) = result.error {
+                    if pending
+                        .stop
+                        .as_ref()
+                        .is_some_and(CancellationToken::is_cancelled)
+                    {
+                        // A late receipt must not turn a cancelled Read into a success.
+                        let _ = pending.result.send(Err(Error::Cancelled));
+                    } else if let Some(error) = result.error {
                         tracing::error!(
                             request_id = self.request_id(),
                             kv_id = message.id,

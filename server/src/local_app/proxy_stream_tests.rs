@@ -14,7 +14,10 @@ use tokio_stream::wrappers::ReceiverStream;
 
 use super::*;
 
-fn test_ca() -> (LoadedCa, RootCertStore) {
+#[path = "proxy/agent_run_tests.rs"]
+mod agent_run_tests;
+
+pub(super) fn test_ca() -> (LoadedCa, RootCertStore) {
     let key = KeyPair::generate().unwrap();
     let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);

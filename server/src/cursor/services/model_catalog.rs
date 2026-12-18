@@ -234,6 +234,7 @@ const EFFORTS: [(&str, &str); 5] = [
     ("max", "Max"),
 ];
 const DEFAULT_CONTEXT: &str = "200k";
+const DEFAULT_EFFORT: &str = "high";
 
 fn configured_context(context_window_tokens: Option<u64>) -> Option<(String, String)> {
     context_window_tokens.map(|tokens| {
@@ -269,6 +270,7 @@ pub async fn available_models(
     Extension(proxy): Extension<CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
+    let deadline = catalog_deadline(&request);
     let catalog = registry.store().cursor_model_catalog().await?;
     let models = &catalog.published;
     let plugin_models = match registry.plugins() {
@@ -296,15 +298,8 @@ pub async fn available_models(
             .chain(aliases.iter().map(|alias| alias.id.clone()))
             .collect(),
         models: available_models,
-    }
-    .encode_to_vec();
-    match proxy::forward_buffered(&proxy, request).await {
-        Ok(upstream) => merge_response(upstream, local),
-        Err(error) => {
-            tracing::warn!(%error, "Cursor AvailableModels upstream unavailable; using local catalog");
-            Ok(local_response(local))
-        }
-    }
+    };
+    Ok(catalog_response(&proxy, request, deadline, local).await)
 }
 
 pub async fn usable_models(
@@ -312,6 +307,7 @@ pub async fn usable_models(
     Extension(proxy): Extension<CursorProxy>,
     request: Request<Body>,
 ) -> Result<Response<Body>> {
+    let deadline = catalog_deadline(&request);
     let catalog = registry.store().cursor_model_catalog().await?;
     let models = &catalog.published;
     let plugin_models = match registry.plugins() {
@@ -338,15 +334,8 @@ pub async fn usable_models(
                 .map(usable_alias),
             )
             .collect(),
-    }
-    .encode_to_vec();
-    match proxy::forward_buffered(&proxy, request).await {
-        Ok(upstream) => merge_response(upstream, local),
-        Err(error) => {
-            tracing::warn!(%error, "Cursor GetUsableModels upstream unavailable; using local catalog");
-            Ok(local_response(local))
-        }
-    }
+    };
+    Ok(catalog_response(&proxy, request, deadline, local).await)
 }
 
 pub async fn default_model_for_cli(
@@ -449,26 +438,71 @@ fn default_model_nudge_response(
     }
 }
 
-fn merge_response(upstream: proxy::BufferedResponse, extra: Vec<u8>) -> Result<Response<Body>> {
-    if !upstream.status.is_success() {
-        tracing::warn!(status = %upstream.status, "Cursor model catalog upstream rejected request; using local catalog");
-        return Ok(local_response(extra));
+// Reserve time for Cursor to receive the local catalog even when the official
+// service has accepted the connection but has not sent a complete response.
+fn catalog_deadline(request: &Request<Body>) -> tokio::time::Instant {
+    let limit = std::time::Duration::from_secs(5);
+    let budget = request
+        .headers()
+        .get("connect-timeout-ms")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(std::time::Duration::from_millis)
+        .map(|duration| duration - duration / 5)
+        .unwrap_or(limit);
+    tokio::time::Instant::now() + budget.min(limit)
+}
+
+async fn catalog_response<M: Message + Default>(
+    proxy: &CursorProxy,
+    request: Request<Body>,
+    deadline: tokio::time::Instant,
+    local: M,
+) -> Response<Body> {
+    let extra = local.encode_to_vec();
+    let fetch = proxy::forward_buffered(proxy, request);
+    let result = if extra.is_empty() {
+        // With no local entries the official response is the entire catalog.
+        Ok(fetch.await)
+    } else {
+        tokio::time::timeout_at(deadline, fetch).await
+    };
+    let upstream = match result {
+        Ok(Ok(response)) if response.status == StatusCode::OK => response,
+        Ok(Ok(response)) => {
+            tracing::warn!(status = %response.status, "Cursor model catalog unavailable; using local catalog");
+            return local_response(extra);
+        }
+        Ok(Err(error)) => {
+            tracing::warn!(%error, "Cursor model catalog request failed; using local catalog");
+            return local_response(extra);
+        }
+        Err(_) => {
+            tracing::warn!("Cursor model catalog timed out; using local catalog");
+            return local_response(extra);
+        }
+    };
+    if extra.is_empty() {
+        return upstream.into_response();
     }
-    let (framed, payload) = unary_payload(&upstream.body)?;
-    let body = if framed {
-        let mut merged = BytesMut::with_capacity(5 + payload.len() + extra.len());
+    // Validate before concatenation so a truncated field cannot consume local
+    // bytes. Keep the original bytes, including unknown fields, on success.
+    let Ok((framed, payload)) = unary_payload(&upstream.body) else {
+        tracing::warn!("Invalid Cursor model catalog envelope; using local catalog");
+        return local_response(extra);
+    };
+    if M::decode(payload).is_err() {
+        tracing::warn!("Invalid Cursor model catalog payload; using local catalog");
+        return local_response(extra);
+    }
+    let mut merged = BytesMut::with_capacity(5 + payload.len() + extra.len());
+    if framed {
         merged.put_u8(0);
         merged.put_u32((payload.len() + extra.len()) as u32);
-        merged.extend_from_slice(payload);
-        merged.extend_from_slice(&extra);
-        merged.freeze()
-    } else {
-        let mut merged = BytesMut::with_capacity(payload.len() + extra.len());
-        merged.extend_from_slice(payload);
-        merged.extend_from_slice(&extra);
-        merged.freeze()
-    };
-    Ok(upstream.with_body(body))
+    }
+    merged.extend_from_slice(payload);
+    merged.extend_from_slice(&extra);
+    upstream.with_body(merged.freeze())
 }
 
 fn local_response(body: Vec<u8>) -> Response<Body> {
@@ -504,12 +538,18 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         .map(|(value, _)| value)
         .unwrap_or_else(|| DEFAULT_CONTEXT.to_owned());
     let tooltip = model_tooltip(model);
+    // Cursor submits the catalog default as an explicit choice when it has
+    // no preference. Keep that default aligned with provider configuration.
+    let effort = match model.configured_effort() {
+        Some("none") => None,
+        configured => Some(configured.unwrap_or(DEFAULT_EFFORT)),
+    };
     let variants = model_variants(
         &model.model_hash,
         &model.display_name,
         &tooltip,
         &contexts,
-        true,
+        effort,
         &default_context,
     );
     let legacy_slugs = variants
@@ -522,7 +562,7 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         supports_agent: Some(true),
         degradation_status: Some(0),
         tooltip_data: Some(tooltip.clone()),
-        supports_thinking: Some(true),
+        supports_thinking: Some(effort.is_some()),
         supports_images: Some(true),
         supports_max_mode: Some(true),
         context_token_limit: model
@@ -541,7 +581,7 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         supports_sandboxing: Some(true),
         supports_smart_mode_classifier: Some(true),
         supports_cmd_k: Some(false),
-        parameter_definitions: model_parameters(&contexts, true),
+        parameter_definitions: model_parameters(&contexts, effort.is_some()),
         variants,
         legacy_slugs,
         named_model_section_index: Some(1),
@@ -679,18 +719,12 @@ fn model_variants(
     display_name: &str,
     tooltip: &TooltipData,
     contexts: &[(String, String)],
-    thinking: bool,
+    default_effort: Option<&str>,
     default_context: &str,
 ) -> Vec<ModelVariant> {
-    // 非思考模型没有 Effort 轴,变体网格只剩 Context × Fast。
-    let efforts: &[Option<(&str, &str)>] = if thinking {
-        &[
-            Some(EFFORTS[0]),
-            Some(EFFORTS[1]),
-            Some(EFFORTS[2]),
-            Some(EFFORTS[3]),
-            Some(EFFORTS[4]),
-        ]
+    let all_efforts = EFFORTS.map(Some);
+    let efforts = if default_effort.is_some() {
+        all_efforts.as_slice()
     } else {
         &[None]
     };
@@ -698,7 +732,7 @@ fn model_variants(
     for (context, _) in contexts {
         for effort in efforts {
             for fast in [false, true] {
-                variants.push(model_variant(
+                let mut variant = model_variant(
                     name,
                     display_name,
                     tooltip,
@@ -706,7 +740,13 @@ fn model_variants(
                     *effort,
                     fast,
                     default_context,
-                ));
+                );
+                if context == default_context && !fast && effort.map(|(id, _)| id) == default_effort
+                {
+                    variant.is_default_max_config = Some(true);
+                    variant.is_default_non_max_config = Some(true);
+                }
+                variants.push(variant);
             }
         }
     }
@@ -740,8 +780,6 @@ fn model_variant(
             "{display_name} <span style=\"color: var(--cursor-text-tertiary);\">{suffix}</span>"
         )
     };
-    let is_default =
-        context == default_context && !fast && effort.is_none_or(|(effort, _)| effort == "high");
     let mut parameter_values = vec![ModelParameterValue {
         id: "context".into(),
         value: context.into(),
@@ -760,8 +798,8 @@ fn model_variant(
         parameter_values,
         display_name: display_name.clone(),
         is_max_mode: false,
-        is_default_max_config: is_default.then_some(true),
-        is_default_non_max_config: is_default.then_some(true),
+        is_default_max_config: None,
+        is_default_non_max_config: None,
         tooltip_data: Some(tooltip.clone()),
         display_name_outside_picker: Some(display_name),
         variant_string_representation: Some(match effort {
@@ -806,7 +844,7 @@ fn available_plugin_model(model: &PluginModelDescriptor) -> AvailableModel {
         &model.display_name,
         &tooltip,
         &contexts,
-        true,
+        Some(DEFAULT_EFFORT),
         DEFAULT_CONTEXT,
     );
     let legacy_slugs = variants
@@ -876,7 +914,8 @@ fn usable_model(model: &ModelConfig) -> agent::ModelDetails {
         display_model_id: model.model_hash.clone(),
         display_name: model.display_name.clone(),
         display_name_short: model.display_name.clone(),
-        thinking_details: Some(agent::ThinkingDetails::default()),
+        thinking_details: (model.configured_effort() != Some("none"))
+            .then(agent::ThinkingDetails::default),
         credentials: Some(cli_local_model_credentials()),
         ..Default::default()
     }
@@ -992,6 +1031,88 @@ mod tests {
             Some(("200k".into(), "200K".into()))
         );
         assert_eq!(context_options(Some(200_000)).len(), CONTEXTS.len());
+    }
+
+    #[test]
+    fn catalog_defaults_match_saved_effort_for_both_cursor_modes() {
+        let mut config = model();
+        config.context_window_tokens = Some(272_000);
+        for kind in [ModelType::OpenAi, ModelType::Anthropic] {
+            config.model_type = kind;
+            for (effort, _) in EFFORTS {
+                if kind == ModelType::OpenAi {
+                    config.reasoning_effort = Some(effort.into());
+                } else {
+                    config.anthropic_thinking_effort = Some(effort.into());
+                }
+                let available = available_model(&config);
+                assert_eq!(available.supports_thinking, Some(true));
+                assert!(usable_model(&config).thinking_details.is_some());
+                assert_eq!(available.variants.len(), 6 * EFFORTS.len() * 2);
+                for max_mode in [false, true] {
+                    let defaults: Vec<_> = available
+                        .variants
+                        .iter()
+                        .filter(|v| {
+                            if max_mode {
+                                v.is_default_max_config == Some(true)
+                            } else {
+                                v.is_default_non_max_config == Some(true)
+                            }
+                        })
+                        .collect();
+                    assert_eq!(defaults.len(), 1);
+                    let params: Vec<_> = defaults[0]
+                        .parameter_values
+                        .iter()
+                        .map(|p| (p.id.as_str(), p.value.as_str()))
+                        .collect();
+                    assert_eq!(
+                        params,
+                        [
+                            ("context", "272000"),
+                            ("reasoning", effort),
+                            ("fast", "false")
+                        ],
+                        "{kind:?} max_mode={max_mode}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn catalog_omitted_effort_does_not_offer_unusable_reasoning_variants() {
+        let mut config = model();
+        config.reasoning_effort = Some("none".into());
+        let available = available_model(&config);
+        assert_eq!(available.supports_thinking, Some(false));
+        assert!(usable_model(&config).thinking_details.is_none());
+        assert_eq!(
+            available
+                .parameter_definitions
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["context", "fast"]
+        );
+        assert_eq!(available.variants.len(), CONTEXTS.len() * 2);
+        assert!(available
+            .variants
+            .iter()
+            .all(|v| v.parameter_values.iter().all(|p| p.id != "reasoning")));
+        let defaults: Vec<_> = available
+            .variants
+            .iter()
+            .filter(|v| {
+                v.is_default_non_max_config == Some(true) || v.is_default_max_config == Some(true)
+            })
+            .collect();
+        assert_eq!(defaults.len(), 1);
+        assert_eq!(defaults[0].is_default_non_max_config, Some(true));
+        assert_eq!(defaults[0].is_default_max_config, Some(true));
+        assert_eq!(defaults[0].display_name, config.display_name);
+        assert_eq!(defaults[0].parameter_values[1].value, "false");
     }
 
     #[test]
