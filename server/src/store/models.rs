@@ -212,12 +212,17 @@ pub(super) async fn update_model_record(
     let input = normalize_model_input(input)?;
     let next_hash = model_hash(&input)?;
     let now = now_ms();
-    if next_hash != current_hash {
+    let rename_only = if next_hash != current_hash {
+        let mut previous = model_in(transaction, current_hash).await?.to_input();
+        previous.display_name.clone_from(&input.display_name);
         sqlx::query("UPDATE llm_calls SET model_hash = NULL WHERE model_hash = ?")
             .bind(current_hash)
             .execute(&mut **transaction)
             .await?;
-    }
+        previous == input
+    } else {
+        false
+    };
     let result = sqlx::query(
         r#"UPDATE model_configs SET
             model_hash = ?, sort_order = ?, display_name = ?, group_name = ?, model_type = ?, base_url = ?,
@@ -267,6 +272,10 @@ pub(super) async fn update_model_record(
     }
     if next_hash != current_hash {
         super::settings::rekey_commit_model(transaction, current_hash, &next_hash).await?;
+    }
+    // An unchanged upstream configuration keeps its price when only the label changes.
+    if rename_only {
+        super::settings::rekey_model_pricing(transaction, current_hash, &next_hash).await?;
     }
     Ok(next_hash)
 }
