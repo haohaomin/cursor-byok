@@ -43,7 +43,7 @@ impl ConversationOutput {
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())
             .await?;
-        user_message.mode = self.live_mode(user_message.mode, action.request_context.as_ref());
+        user_message.mode = self.live_mode(user_message.mode);
         let user_message = user_message.clone();
         let message = compile_user_message_action(
             &action,
@@ -134,7 +134,7 @@ impl ConversationOutput {
                 .hydrate_live_context(context.request_context.as_ref(), parts.as_ref())
                 .await?;
             if let Some(user) = user_message.as_mut() {
-                user.mode = self.live_mode(user.mode, context.request_context.as_ref());
+                user.mode = self.live_mode(user.mode);
             }
         }
         let mode = user_message
@@ -184,7 +184,7 @@ impl ConversationOutput {
         )
         .await?;
         if let Some(snapshot) = context.as_mut() {
-            self.context.context_projection.update_roles(snapshot);
+            self.context.update_roles(snapshot);
         }
         Ok(context)
     }
@@ -223,10 +223,7 @@ impl ConversationOutput {
         Ok(None)
     }
 
-    fn live_mode(&mut self, requested: i32, context: Option<&pb::RequestContext>) -> i32 {
-        if let Some(context) = context {
-            self.context.exec.refresh_readonly_roles(context);
-        }
+    fn live_mode(&self, requested: i32) -> i32 {
         if self
             .context
             .context_projection

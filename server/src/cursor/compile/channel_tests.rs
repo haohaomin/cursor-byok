@@ -313,7 +313,7 @@ async fn readonly_roles_survive_task_dispatch_without_changing_other_roles() {
 async fn readonly_roles_survive_an_incomplete_list_and_clear_on_a_complete_replacement() {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let mut ctx = prepare_request(&store, &role_request(None)).await.unwrap();
-    ctx.exec.refresh_readonly_roles(&pb::RequestContext {
+    ctx.update_roles(&mut pb::RequestContext {
         custom_subagents_info_complete: Some(false),
         custom_subagents: vec![pb::CustomSubagent {
             name: "new-reader".into(),
@@ -325,7 +325,7 @@ async fn readonly_roles_survive_an_incomplete_list_and_clear_on_a_complete_repla
     assert!(ctx.exec.readonly_role("Inspector"));
     assert!(ctx.exec.readonly_role("new-reader"));
     assert!(!ctx.exec.readonly_role("inspector"));
-    ctx.exec.refresh_readonly_roles(&pb::RequestContext {
+    ctx.update_roles(&mut pb::RequestContext {
         custom_subagents_info_complete: Some(true),
         ..Default::default()
     });
@@ -706,4 +706,98 @@ async fn live_image_workspace_follows_snapshots_and_mode() {
     ctx.refresh_workspace(Some(&pb::RequestContext::default()), agent, true);
     ctx.refresh_workspace(None, agent, true);
     assert!(ctx.exec.image_directory.is_none());
+}
+
+#[tokio::test]
+async fn new_custom_tasks_use_the_selected_role_model_and_its_parameters() {
+    use crate::cursor::tools::codec;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let mut req = role_request(None);
+    let alternate = pb::RequestedModel {
+        model_id: "writer".into(),
+        parameters: vec![pb::requested_model::ModelParameterValue {
+            id: "fast".into(),
+            value: "false".into(),
+        }],
+        ..Default::default()
+    };
+    req.selected_subagent_models.push(alternate.clone());
+    let Some(pb::conversation_action::Action::UserMessageAction(user)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let snapshot = user.request_context.as_mut().unwrap();
+    snapshot.custom_subagents[0].model = "writer".into();
+    snapshot.custom_subagents[1].model = "not-selected".into();
+    let mut ctx = prepare_request(&store, &req).await.unwrap();
+    let dispatch =
+        |ctx: &CursorRunContext, kind: &str, model: Option<&str>, resume: Option<&str>| {
+            let mut call = task(kind);
+            if let Some(id) = model {
+                call.arguments["model"] = id.into();
+            }
+            if let Some(id) = resume {
+                call.arguments["resume"] = id.into();
+            }
+            let prepared = ctx.exec.prepare_call(&call).unwrap();
+            let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) =
+                codec::request(1, &prepared, &ctx.exec).unwrap().message
+            else {
+                panic!("missing exec")
+            };
+            let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+                panic!("missing subagent")
+            };
+            args
+        };
+    for model in [None, Some("inherit"), Some(" INHERIT ")] {
+        let args = dispatch(&ctx, "Inspector", model, None);
+        assert_eq!(args.model_id, "writer");
+        assert_eq!(args.model_parameters, alternate.parameters);
+        assert!(args.readonly);
+    }
+    assert_eq!(dispatch(&ctx, "inspector", None, None).model_id, "parent");
+    assert_eq!(
+        dispatch(&ctx, "Inspector", Some("chosen"), None).model_id,
+        "chosen"
+    );
+    for target in ["self", "existing"] {
+        let args = dispatch(&ctx, "Inspector", None, Some(target));
+        assert_eq!(args.model_id, "parent");
+        assert!(args.model_parameters.is_empty());
+    }
+    ctx.update_roles(&mut pb::RequestContext {
+        custom_subagents_info_complete: Some(false),
+        ..Default::default()
+    });
+    assert_eq!(dispatch(&ctx, "Inspector", None, None).model_id, "writer");
+    let mut forced = pb::RequestContext {
+        custom_subagents: vec![pb::CustomSubagent {
+            name: "Inspector".into(),
+            model: "writer".into(),
+            force_default_model: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    ctx.update_roles(&mut forced);
+    assert_eq!(
+        dispatch(&ctx, "Inspector", Some("chosen"), None).model_id,
+        "writer"
+    );
+    assert!(!dispatch(&ctx, "Inspector", None, None).readonly);
+    for (setting, expected) in [("override", "override"), ("inherit", "parent")] {
+        req.subagent_model_overrides = vec![override_for("Inspector", setting)];
+        let configured = prepare_request(&store, &req).await.unwrap();
+        assert_eq!(
+            dispatch(&configured, "Inspector", None, None).model_id,
+            expected
+        );
+    }
+    req.subagent_model_overrides = vec![override_for("Inspector", "disabled")];
+    let disabled = prepare_request(&store, &req).await.unwrap();
+    assert!(disabled.exec.task_disabled(&task("Inspector")));
+    ctx.update_roles(&mut pb::RequestContext::default());
+    assert_eq!(dispatch(&ctx, "Inspector", None, None).model_id, "parent");
 }

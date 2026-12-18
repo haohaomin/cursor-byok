@@ -391,7 +391,6 @@ pub(crate) async fn prepare(
         subagent_model_overrides,
     );
     exec.project_root = project_root;
-    exec.refresh_readonly_roles(&request_context);
     if request
         .subagent_type_name
         .as_deref()
@@ -452,7 +451,6 @@ pub(crate) async fn prepare(
             &exec.subagent_models,
         ),
         subagent_type: request.subagent_type_name.clone(),
-        roles: super::subagents::snapshot(&request_context),
         project_root,
     };
     let additional_context = context_projection.additional(&request_context);
@@ -1053,7 +1051,7 @@ fn exec_context(
     ExecContext {
         auto_review: None,
         edits: Default::default(),
-        readonly_subagents: Default::default(),
+        subagent_roles: super::subagents::snapshot(request_context).into(),
         image_directory: None,
         project_root: false,
         conversation_id: conversation_id.to_string(),
@@ -1064,9 +1062,15 @@ fn exec_context(
             .unwrap_or_else(|| conversation_id.to_string()),
         default_subagent_model: model_id.into(),
         model_parameters: request
-            .selected_subagent_models
+            .selected_subagent_model_details
             .iter()
-            .map(|model| (model.model_id.clone(), model.parameters.clone()))
+            .map(|model| (model.model_id.clone(), Vec::new()))
+            .chain(
+                request
+                    .selected_subagent_models
+                    .iter()
+                    .map(|model| (model.model_id.clone(), model.parameters.clone())),
+            )
             .chain(
                 request
                     .requested_model

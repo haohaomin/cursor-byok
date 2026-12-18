@@ -150,6 +150,10 @@ pub struct SubagentRole {
     pub description: String,
     pub prompt: String,
     pub readonly: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub force_default_model: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

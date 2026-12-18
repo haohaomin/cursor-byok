@@ -127,7 +127,7 @@ fn exec_context() -> ExecContext {
     ExecContext {
         auto_review: None,
         edits: Default::default(),
-        readonly_subagents: Default::default(),
+        subagent_roles: Default::default(),
         image_directory: None,
         project_root: false,
         conversation_id: "conversation".into(),

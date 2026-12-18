@@ -107,7 +107,7 @@ pub struct ExecContext {
     pub agent_session_id: Option<String>,
     pub default_subagent_model: String,
     pub subagent_models: BTreeMap<String, SubagentModel>,
-    pub readonly_subagents: HashSet<String>,
+    pub subagent_roles: Arc<[crate::model::SubagentRole]>,
     pub model_parameters: BTreeMap<String, Vec<pb::requested_model::ModelParameterValue>>,
     pub allow_subagents: bool,
     pub terminals_folder: String,
@@ -205,25 +205,13 @@ impl<'a> TaskTarget<'a> {
 }
 
 impl ExecContext {
-    pub(crate) fn refresh_readonly_roles(&mut self, context: &pb::RequestContext) {
-        // A partial list can add restrictions but cannot revoke an omitted role.
-        if context.custom_subagents_info_complete != Some(false) {
-            self.readonly_subagents.clear();
-        }
-        self.readonly_subagents.extend(
-            context
-                .custom_subagents
-                .iter()
-                .filter(|role| {
-                    !role.name.is_empty()
-                        && role.permission_mode() == pb::CustomSubagentPermissionMode::Readonly
-                })
-                .map(|role| role.name.clone()),
-        );
-    }
-
     pub(crate) fn readonly_role(&self, kind: &str) -> bool {
-        subagent_key(kind) == "cursor-guide" || self.readonly_subagents.contains(kind)
+        subagent_key(kind) == "cursor-guide"
+            || (!kind.is_empty()
+                && self
+                    .subagent_roles
+                    .iter()
+                    .any(|r| r.name == kind && r.readonly))
     }
 
     fn task_model(&self, call: &ToolCall) -> Option<&SubagentModel> {
@@ -292,15 +280,27 @@ impl ExecContext {
             return Ok(call.clone());
         }
         let target = TaskTarget::from_call(call);
+        let role = self.subagent_roles.iter().find(|role| {
+            target == TaskTarget::New && !role.name.is_empty() && role.name == subagent_type
+        });
         let explicit = arguments
             .get("model")
             .and_then(serde_json::Value::as_str)
-            .filter(|model| *model != "inherit");
+            .map(str::trim)
+            .filter(|model| !model.eq_ignore_ascii_case("inherit"))
+            .filter(|_| !role.is_some_and(|r| r.force_default_model));
+        // A project role may select only a model supplied by this client.
+        let role_model = role.map(|r| r.model.as_str()).filter(|id| {
+            !id.is_empty()
+                && !id.eq_ignore_ascii_case("inherit")
+                && self.model_parameters.contains_key(*id)
+        });
         let model = match (target, explicit, self.task_model(call)) {
-            (TaskTarget::Fork, _, _) => &self.default_subagent_model,
+            (TaskTarget::Fork, _, _) => self.default_subagent_model.as_str(),
             (_, Some(model), _) => model,
             (TaskTarget::New, _, Some(SubagentModel::Automatic(model))) => model,
             (_, _, Some(SubagentModel::Model { id, .. })) => id,
+            (TaskTarget::New, _, None) => role_model.unwrap_or(&self.default_subagent_model),
             _ => &self.default_subagent_model,
         };
         if model.is_empty() {

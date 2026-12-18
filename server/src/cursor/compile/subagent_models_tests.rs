@@ -143,7 +143,7 @@ fn task_execution_prioritizes_explicit_model_over_cursor_default() {
     let mut context = ExecContext {
         auto_review: None,
         edits: Default::default(),
-        readonly_subagents: Default::default(),
+        subagent_roles: Default::default(),
         image_directory: None,
         project_root: false,
         conversation_id: "conversation".into(),

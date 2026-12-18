@@ -12,6 +12,8 @@ pub(super) fn snapshot(context: &pb::RequestContext) -> Vec<SubagentRole> {
             name: agent.name.clone(),
             description: agent.description.clone(),
             prompt: agent.prompt.clone(),
+            model: agent.model.clone(),
+            force_default_model: agent.force_default_model,
             readonly: agent.permission_mode() == pb::CustomSubagentPermissionMode::Readonly,
         })
         .collect()
@@ -39,6 +41,8 @@ pub(super) fn resolve(
                     name: saved.name.clone(),
                     description: saved.description.clone(),
                     prompt: saved.prompt.clone(),
+                    model: saved.model.clone(),
+                    force_default_model: saved.force_default_model,
                     permission_mode: if saved.readonly { Readonly as i32 } else { 0 },
                     ..Default::default()
                 });
