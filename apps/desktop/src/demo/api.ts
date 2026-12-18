@@ -127,6 +127,7 @@ let modelPricing: ModelTokenPricing[] = [{
   cache_read_per_million: 0.15,
   cache_write_per_million: 1.5,
 }];
+let demoLegacyPreviewTicket: string | null = null;
 let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
 
 export function installDemoApi() {
@@ -155,7 +156,16 @@ export function installDemoApi() {
     if (path === "/models/order") return json(models);
     if (path === "/models/discover") return json({ models: models.map((model) => model.model_id) });
     if (path === "/models/import-v0049" && method === "GET") {
-      return json({ source: "demo", total: 0, new_models: 0, existing_models: 0, models: [] });
+      demoLegacyPreviewTicket = crypto.randomUUID();
+      return json({ source: "demo", preview_ticket: demoLegacyPreviewTicket, total: 0, new_models: 0, existing_models: 0, models: [] });
+    }
+    if (path === "/models/import-v0049/confirm" && method === "POST") {
+      const ticket = (body as { preview_ticket?: unknown } | null)?.preview_ticket;
+      if (!demoLegacyPreviewTicket || ticket !== demoLegacyPreviewTicket) {
+        return json({ code: "legacy_import_preview_stale", message: "Refresh the demo import preview before confirming." }, 409);
+      }
+      demoLegacyPreviewTicket = null;
+      return json({ imported: 0, skipped: 0, total: 0 });
     }
     if (path === "/models/import-v0049") return json({ imported: 0, skipped: 0, total: 0 });
     if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) && method === "POST") {

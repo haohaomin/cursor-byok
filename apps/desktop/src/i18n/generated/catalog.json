@@ -7,7 +7,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 92,
+          "line": 107,
           "column": 47
         }
       ]
@@ -341,6 +341,18 @@
         }
       ]
     },
+    "088badb8c6f67385": {
+      "source": "重新预览",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/LegacyModelImport.tsx",
+          "line": 85,
+          "column": 29
+        }
+      ]
+    },
     "08f8ffdd2197232c": {
       "source": "模式提示词内容",
       "kind": "text",
@@ -615,7 +627,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 53,
+          "line": 62,
           "column": 11
         }
       ]
@@ -1315,7 +1327,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 77,
+          "line": 92,
           "column": 20
         }
       ]
@@ -1579,7 +1591,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 92,
+          "line": 107,
           "column": 33
         }
       ]
@@ -1826,7 +1838,7 @@
         },
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 70,
+          "line": 84,
           "column": 20
         },
         {
@@ -3216,8 +3228,8 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 71,
-          "column": 21
+          "line": 85,
+          "column": 41
         }
       ]
     },
@@ -4929,7 +4941,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 96,
+          "line": 111,
           "column": 41
         }
       ]
@@ -5154,7 +5166,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 66,
+          "line": 80,
           "column": 14
         }
       ]
@@ -6395,7 +6407,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 54,
+          "line": 63,
           "column": 11
         }
       ]
@@ -6979,6 +6991,18 @@
           "file": "features/aliases/AliasEditor.tsx",
           "line": 39,
           "column": 29
+        }
+      ]
+    },
+    "b24bdda86931b2b4": {
+      "source": "旧版配置预览已失效，请重新预览后再确认导入。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/LegacyModelImport.tsx",
+          "line": 30,
+          "column": 24
         }
       ]
     },
@@ -8490,7 +8514,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 81,
+          "line": 96,
           "column": 56
         }
       ]
@@ -8622,7 +8646,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 82,
+          "line": 97,
           "column": 61
         }
       ]
@@ -9181,7 +9205,7 @@
       "refs": [
         {
           "file": "features/models/LegacyModelImport.tsx",
-          "line": 83,
+          "line": 98,
           "column": 66
         }
       ]

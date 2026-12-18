@@ -73,7 +73,7 @@ export interface ModelDiscoveryInput {
 }
 
 export interface LegacyModelImportPreviewItem {
-  model_hash: string;
+  row_id: number;
   display_name: string;
   model_id: string;
   type: ModelType;
@@ -82,6 +82,7 @@ export interface LegacyModelImportPreviewItem {
 
 export interface LegacyModelImportPreview {
   source: string;
+  preview_ticket: string;
   total: number;
   new_models: number;
   existing_models: number;
@@ -619,6 +620,12 @@ const packagedDesktop = "__TAURI_INTERNALS__" in window
   || window.location.hostname === "tauri.localhost";
 const API_ROOT = "/__byok-api__/api";
 
+export class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -632,13 +639,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.text();
     let message = body;
+    let code: string | undefined;
     try {
-      const parsed = JSON.parse(body) as { message?: unknown };
-      if (typeof parsed.message === "string") message = parsed.message;
+      const parsed = JSON.parse(body) as { message?: unknown; code?: unknown } | null;
+      if (typeof parsed?.message === "string") message = parsed.message;
+      if (typeof parsed?.code === "string") code = parsed.code;
     } catch {
       // Plain-text errors are already suitable for display.
     }
-    throw new Error(message || `${response.status} ${response.statusText}`);
+    throw new ApiRequestError(message || `${response.status} ${response.statusText}`, response.status, code);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -673,8 +682,8 @@ export const api = {
   importModelBackup: (backup: ModelBackup) => request<LegacyModelImportResult>("/models/backup/import", { method: "POST", body: JSON.stringify(backup) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
   discoverModels: (input: ModelDiscoveryInput, signal?: AbortSignal) => request<{ models: string[] }>("/models/discover", { method: "POST", signal, body: JSON.stringify(input) }),
-  previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049"),
-  importV0049Models: () => request<LegacyModelImportResult>("/models/import-v0049", { method: "POST" }),
+  previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049", { cache: "no-store" }),
+  confirmV0049Models: (previewTicket: string) => request<LegacyModelImportResult>("/models/import-v0049/confirm", { method: "POST", body: JSON.stringify({ preview_ticket: previewTicket }) }),
   updateModel: (hash: string, model: ModelInput) => request<Model>(`/models/${hash}`, { method: "PUT", body: JSON.stringify(model) }),
   deleteModel: (hash: string) => request<void>(`/models/${hash}`, { method: "DELETE" }),
   testModel: (hash: string, testId: string, signal?: AbortSignal) => request<ModelConnectivityResult>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "POST", signal }),

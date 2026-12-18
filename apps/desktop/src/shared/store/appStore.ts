@@ -297,15 +297,12 @@ export const appStore = {
       return null;
     } finally { update({ cursorBusy: false }); }
   },
-  async importV0049Models() {
+  async confirmV0049Models(previewTicket: string) {
     update({ cursorBusy: true, error: null });
     try {
-      const result = await api.importV0049Models();
+      const result = await api.confirmV0049Models(previewTicket);
       await appStore.refresh();
       return result;
-    } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-      return null;
     } finally { update({ cursorBusy: false }); }
   },
   async updateCursorModel(hash: string, model: ModelInput) {
