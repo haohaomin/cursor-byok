@@ -113,16 +113,64 @@ export type ProviderResult =
   | { status: "auth-error"; message: string }
   | { status: "resource-error"; message: string; patch: ResourcePatch }
   | {
-    status: "request-error"; message: string; patch?: ResourcePatch;
-    /** Original HTTP status, never inferred from message text. */
+    status: "request-error";
+    message: string;
+    patch?: ResourcePatch;
+    /** Explicit HTTP status from the transport or error event, never inferred from text. */
     httpStatus?: number;
+    /** Keep the protocol fields separate from HTTP status and display text. */
+    streamCode?: string;
+    streamType?: string;
     /** Original Retry-After header (delta seconds or HTTP date). */
     retryAfter?: string;
     /** Preserve host transport classification without parsing message text. */
     networkError?: boolean;
+    /** The provider declined this turn. Retrying cannot complete its tool calls. */
+    refusal?: boolean;
   };
 
+export class ProviderRefusal extends Error {}
+
+export class ProviderStreamError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | undefined,
+    readonly code: string | undefined,
+    readonly category: string | undefined,
+    readonly detail: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+
+  get quotaExhausted(): boolean {
+    if (this.status !== undefined && this.status !== 429) return false;
+    const reason = this.code || this.category;
+    return reason === "insufficient_quota" || reason === "quota_exceeded" || reason === "usage_limit_reached";
+  }
+}
+
+/** Extract only the error. A failed Responses envelope may contain the whole conversation. */
+export function streamError(label: string, event: Record<string, unknown>): Error | null {
+  const failed = event.type === "response.failed";
+  const response = typeof event.type === "string" && event.type.startsWith("response.")
+    ? event.response as Record<string, unknown> | undefined
+    : undefined;
+  const raw = event.error ?? response?.error;
+  if (!failed && event.type !== "error" && raw == null) return null;
+  const detail = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const message = [event.message, detail.message, raw].find((item) => typeof item === "string") ?? "provider returned an error event without a message";
+  const code = typeof detail.code === "string" ? detail.code : typeof event.code === "string" ? event.code : undefined;
+  const category = typeof detail.type === "string" ? detail.type : undefined;
+  const description = label + " error: " + message;
+  const status = typeof event.status === "number" && Number.isInteger(event.status) && event.status >= 400 && event.status <= 599 ? event.status : undefined;
+  return status || code || category ? new ProviderStreamError(description, status, code, category, detail) : new Error(description);
+}
+
 export function requestError(error: unknown): Extract<ProviderResult, { status: "request-error" }> {
+  if (error instanceof ProviderStreamError) {
+    return { status: "request-error", message: error.message, httpStatus: error.status, streamCode: error.code, streamType: error.category };
+  }
+  if (error instanceof ProviderRefusal) return { status: "request-error", message: error.message, refusal: true };
   return { status: "request-error", message: error instanceof Error ? error.message : String(error), networkError: error instanceof NetworkError };
 }
 

@@ -117,7 +117,7 @@ async function complete(
     // Account identity has a token fingerprint fallback.
   }
 
-  let projectId = "bamboo-precept-lgxtn";
+  let projectId: string | null = null;
   let quota = null;
   try {
     const result = await queryAccountQuota(accessToken, context.network, context.signal);

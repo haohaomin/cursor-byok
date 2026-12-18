@@ -429,3 +429,92 @@ Deno.test("invoke maps quota failures to a cooling resource error", async () => 
     "cooling should carry the parsed reset time",
   );
 });
+
+Deno.test("structured stream rejection cannot cool the account based on message text", async () => {
+  const event = {
+    type: "response.failed",
+    response: {
+      instructions: "PRIVATE_FIXTURE",
+      error: { code: "invalid_prompt", message: "5-hour usage_limit_reached" },
+    },
+  };
+  const result = await codexProvider.invoke(
+    {
+      model: { id: "gpt-test", displayName: "Test" },
+      resource: snapshot({
+        accessToken: jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" } }),
+      }),
+      request: request(),
+    },
+    { emit: () => {} },
+    context({
+      stream: () => ({
+        status: 200,
+        headers: {},
+        lines: sse(["data: " + JSON.stringify(event), "data: [DONE]"]),
+      }),
+    }),
+  );
+  assert(result.status === "request-error", result.status);
+  assert(!result.message.includes("PRIVATE_FIXTURE"));
+  assert(!result.patch);
+});
+
+Deno.test("structured quota reset survives a failed response without exposing the rest of it", async () => {
+  const now = Date.now();
+  const result = await codexProvider.invoke(
+    {
+      model: { id: "gpt-test", displayName: "Test" },
+      resource: snapshot({
+        accessToken: jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" } }),
+      }),
+      request: request(),
+    },
+    { emit: () => {} },
+    context({
+      stream: () => ({
+        status: 200,
+        headers: {},
+        lines: sse([
+          'data: {"type":"response.failed","response":{"instructions":"PRIVATE_FIXTURE","error":{"code":"usage_limit_reached","reset_after_seconds":600,"message":"limit"}}}',
+        ]),
+      }),
+    }),
+  );
+  assert(result.status === "resource-error", result.status);
+  assert(!result.message.includes("PRIVATE_FIXTURE"));
+  assert(result.patch.state?.status === "cooling");
+  const retry = result.patch.state.retryAtMs;
+  assert(retry !== undefined && retry >= now + 600000 && retry <= Date.now() + 600000);
+});
+
+Deno.test("request validation must not cool the account for quota words in rejected input", async () => {
+  const token = jwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct-1" } });
+  const draft = await credentialDraft({
+    accessToken: token,
+    refreshToken: null,
+    displayName: null,
+  });
+  for (const status of [400, 422]) {
+    const result = await codexProvider.invoke(
+      {
+        model: { id: "gpt-test", displayName: "Test" },
+        resource: snapshot(draft.privateData),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        stream: () => ({
+          status,
+          headers: {},
+          lines: sse([
+            '{"error":{"type":"invalid_request_error","message":"rejected input: insufficient_quota 429"}}',
+          ]),
+        }),
+      }),
+    );
+    assert(result.status === "request-error", result.status);
+    assertEquals(result.httpStatus, status);
+    assert(!result.patch);
+  }
+});

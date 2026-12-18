@@ -76,6 +76,8 @@ Deno.test("authorization completion exchanges the code with the Core PKCE verifi
   assert(body.get("code") === "authorization-code", "authorization code must be exchanged");
   assert(body.get("code_verifier") === "core-verifier", "PKCE verifier must come from Core");
   assert(resources.length === 1, "one Google account resource must be returned");
+  const account = resources[0].privateData as Record<string, unknown>;
+  assert(!account.projectId, "a failed lookup cannot supply an account project");
   assert(
     resources[0].key === "antigravity:user@example.com",
     "the account email must be the resource key",
@@ -96,8 +98,14 @@ Deno.test("authorization cancellation during quota lookup returns no account", a
   try {
     await antigravityAuthorizationCodeOAuth.complete(
       { createdAtMs: Date.now() },
-      { code: "code", codeVerifier: "verifier", redirectUri: "http://127.0.0.1/callback" }, ctx,
+      { code: "code", codeVerifier: "verifier", redirectUri: "http://127.0.0.1/callback" },
+      ctx,
     );
-  } catch (caught) { error = caught; }
-  assert(error instanceof DOMException && error.name === "AbortError", "cancelled login returns no drafts");
+  } catch (caught) {
+    error = caught;
+  }
+  assert(
+    error instanceof DOMException && error.name === "AbortError",
+    "cancelled login returns no drafts",
+  );
 });

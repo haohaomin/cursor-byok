@@ -29,7 +29,7 @@ export const RESOURCE_TYPE = "antigravity-account";
 
 const REFRESH_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
-class AccountAuthenticationError extends Error {}
+export class AccountAuthenticationError extends Error {}
 
 async function fetchText(
   network: PluginContext["network"] | undefined,
@@ -253,7 +253,7 @@ export async function credentialDraft(credential: CredentialCandidate): Promise<
     accessToken: credential.accessToken,
     refreshToken: credential.refreshToken,
     displayName: credential.displayName ?? identity.displayName,
-    projectId: credential.projectId ?? "bamboo-precept-lgxtn",
+    projectId: text(credential.projectId),
     expiresAtMs: credential.expiresAtMs ??
       (credential.refreshToken ? Date.now() + 3500 * 1000 : null),
     quota: credential.quota ?? null,
@@ -269,7 +269,7 @@ export function accountData(resource: ResourceSnapshot): AccountData {
     accessToken,
     refreshToken: text(data?.refreshToken),
     displayName: text(data?.displayName) ?? "Antigravity account",
-    projectId: text(data?.projectId) ?? "bamboo-precept-lgxtn",
+    projectId: text(data?.projectId),
     expiresAtMs: typeof data?.expiresAtMs === "number" ? data.expiresAtMs : null,
     ...(text(data?.refreshError) ? { refreshError: text(data?.refreshError)! } : {}),
     ...(typeof data?.refreshRetryAtMs === "number"

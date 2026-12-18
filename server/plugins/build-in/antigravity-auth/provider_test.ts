@@ -6,6 +6,8 @@ import type {
 } from "cursor-byok:plugin";
 import type { LlmRequest, ModelEvent } from "cursor-byok:provider";
 import type { ResourceSnapshot } from "cursor-byok:resource";
+import cursorTools from "../../../prompt/cursor/tools.json" with { type: "json" };
+import { parseAntigravityModels } from "./models.ts";
 import { antigravityProvider, isQuotaError } from "./provider.ts";
 import { RESOURCE_TYPE } from "./resources.ts";
 
@@ -252,5 +254,232 @@ Deno.test("quota errors stop endpoint switching while temporary endpoint failure
     );
     assertEquals(result.status, expected);
     assertEquals(calls, attempts);
+  }
+});
+
+async function capturedInvocation(
+  id: string,
+  limit: number,
+  budget: number | null,
+  missingLimit = false,
+) {
+  const [model] = parseAntigravityModels({
+    models: { [id]: { displayName: "Selected model", maxOutputTokens: limit } },
+  });
+  // StoredModel serializes a missing Rust Option as JSON null.
+  if (missingLimit) Object.assign(model, { maxOutputTokens: null });
+  const calls: Array<{ model: string; tokens: number; claude: boolean }> = [];
+  const result = await antigravityProvider.invoke(
+    {
+      model,
+      resource: snapshot({ accessToken: "synthetic-access", projectId: "test-project" }),
+      request: { ...request(), maxOutputTokens: budget },
+    },
+    { emit: () => {} },
+    context({
+      stream: (_url, init) => {
+        const body = JSON.parse(init?.body ?? "");
+        calls.push({
+          model: body.model,
+          tokens: body.request.generationConfig.maxOutputTokens,
+          claude: Boolean(init?.headers?.["anthropic-beta"]),
+        });
+        return {
+          status: 200,
+          headers: {},
+          lines: sse([
+            'data: {"response":{"candidates":[{"content":{"parts":[{"text":"OK"}]},"finishReason":"STOP"}]}}',
+          ]),
+        };
+      },
+    }),
+  );
+  assertEquals(result.status, "completed");
+  assertEquals(calls.length, 1);
+  return calls[0];
+}
+
+Deno.test("discovered Google models keep their exact IDs during inference", async () => {
+  for (
+    const id of [
+      "gemini-3.1-pro-low",
+      "gemini-3.1-pro-high",
+      "gemini-pro-agent",
+      "gemini-3.1-pro",
+      "claude-opus-4-6-thinking",
+      "claude-sonnet-4-5",
+      "claude-3-5-haiku",
+      "gpt-4o-mini",
+    ]
+  ) {
+    const call = await capturedInvocation(id, 65_536, 65_536);
+    assertEquals(call.model, id);
+    assertEquals(call.claude, id.startsWith("claude"));
+  }
+});
+
+Deno.test("Google inference respects catalog and per-call output limits", async () => {
+  for (
+    const [id, limit, budget, expected] of [
+      ["claude-opus-4-6-thinking", 8192, 8192, 8192],
+      ["gemini-3.1-pro-low", 32768, 512, 512],
+      ["gemini-3.1-pro-high", 16384, null, 16384],
+      ["gemini-pro-agent", 4096, 8192, 4096],
+      ["synthetic-large", 100000, 90000, 90000],
+    ] as const
+  ) {
+    const call = await capturedInvocation(id, limit, budget);
+    assertEquals(call.tokens, expected);
+  }
+});
+
+Deno.test("missing Google project is resolved from the selected account before streaming", async () => {
+  for (const status of [200, 401, 403, 503]) {
+    const projects: string[] = [];
+    let lookups = 0;
+    const result = await antigravityProvider.invoke(
+      {
+        model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
+        resource: snapshot({ accessToken: "synthetic-access", refreshToken: "synthetic-refresh" }),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        fetch: (url, init) => {
+          lookups++;
+          assert(url.endsWith(":loadCodeAssist"));
+          assertEquals(init?.headers?.authorization, "Bearer synthetic-access");
+          return {
+            status,
+            headers: {},
+            body: JSON.stringify({ cloudaicompanionProject: "account-project" }),
+          };
+        },
+        stream: (_url, init) => {
+          projects.push(JSON.parse(init?.body ?? "").project);
+          return { status: 200, headers: {}, lines: sse(["data: [DONE]"]) };
+        },
+      }),
+    );
+    assertEquals(projects, status === 200 ? ["account-project"] : []);
+    assertEquals(lookups, status === 503 ? 3 : 1);
+    if (status === 200) {
+      assert(result.status === "completed");
+      const account = result.patch?.privateData as Record<string, unknown>;
+      assertEquals(account.projectId, "account-project");
+      assertEquals(account.refreshToken, "synthetic-refresh");
+    } else {
+      assertEquals(result.status, status === 401 ? "auth-error" : "request-error");
+    }
+  }
+});
+
+Deno.test("an unset catalog limit from the host does not become a zero token limit", async () => {
+  const call = await capturedInvocation("gemini-pro-agent", 8192, 128, true);
+  assertEquals(call.tokens, 128);
+});
+
+async function invokeLines(lines: string[]) {
+  const events: ModelEvent[] = [];
+  let attempts = 0;
+  const result = await antigravityProvider.invoke(
+    {
+      model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
+      resource: snapshot({ accessToken: "test-access", projectId: "test-project" }),
+      request: request(),
+    },
+    { emit: (event) => events.push(event) },
+    context({
+      stream: () => {
+        attempts++;
+        return { status: 200, headers: {}, lines: sse(lines) };
+      },
+    }),
+  );
+  return { result, events, attempts };
+}
+
+Deno.test("Google token limits take precedence over partial text and tool calls", async () => {
+  for (const part of [{ text: "partial" }, { functionCall: { name: "Read", args: {} } }]) {
+    for (const finishReason of ["MAX_TOKENS", "STOP"]) {
+      const candidate = { content: { parts: [part] }, finishReason };
+      const { result, events, attempts } = await invokeLines([
+        "data: " + JSON.stringify({ response: { candidates: [candidate] } }),
+      ]);
+      assertEquals(attempts, 1);
+      assertEquals(result.status, "completed");
+      const reason = finishReason === "MAX_TOKENS"
+        ? "length"
+        : "text" in part
+        ? "stop"
+        : "tool-use";
+      assertEquals(events.filter((e) => e.type === "done"), [{ type: "done", reason }]);
+    }
+  }
+});
+
+Deno.test("a partial Google response without a terminal event cannot report success", async () => {
+  const text = 'data: {"response":{"candidates":[{"content":{"parts":[{"text":"partial"}]}}]}}';
+  const { result, events, attempts } = await invokeLines([text]);
+  assertEquals(attempts, 1);
+  assertEquals(result.status, "request-error");
+  assert(events.some((e) => e.type === "text-delta"));
+  assert(!events.some((e) => e.type === "done"));
+  const complete = await invokeLines([text, "data: [DONE]"]);
+  assertEquals(complete.result.status, "completed");
+  assertEquals(complete.events.at(-1), { type: "done", reason: "stop" });
+});
+
+async function toolParameters(name: string, parameters: JsonValue) {
+  let body = "";
+  const result = await antigravityProvider.invoke(
+    {
+      model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
+      resource: snapshot({ accessToken: "test-access", projectId: "test-project" }),
+      request: { ...request(), tools: [{ name, description: "Test tool", parameters }] },
+    },
+    { emit: () => {} },
+    context({
+      stream: (_url, init) => {
+        body = init?.body ?? "";
+        return { status: 200, headers: {}, lines: sse(["data: [DONE]"]) };
+      },
+    }),
+  );
+  assertEquals(result.status, "completed");
+  const fn = JSON.parse(body).request.tools[0].functionDeclarations[0];
+  assertEquals(fn.name, name);
+  return fn.parameters;
+}
+
+Deno.test("Google preserves the built-in AskQuestion title parameter", async () => {
+  const ask = cursorTools.tools.find((tool) => tool.function.name === "AskQuestion")!.function;
+  const parameters = await toolParameters(ask.name, ask.parameters as unknown as JsonValue);
+  assertEquals(parameters.properties.title?.type, "STRING");
+  assertEquals(parameters.properties.questions.items.type, "OBJECT");
+  assertEquals(parameters.required, ["questions"]);
+});
+
+Deno.test("MCP argument names are not schema keywords in Google function declarations", async () => {
+  const names = ["title", "format", "default", "examples", "constructor", "properties"];
+  const fields = Object.fromEntries(names.map((name) => [
+    name,
+    { type: "string", title: "metadata", default: "unused" },
+  ]));
+  const parameters = await toolParameters("mcp__test__render", {
+    type: "object",
+    title: "metadata",
+    required: names,
+    properties: {
+      ...fields,
+      rows: { type: "array", items: { properties: fields, required: names } },
+    },
+  });
+  assert(!("title" in parameters));
+  for (const schema of [parameters, parameters.properties.rows.items]) {
+    assertEquals(schema.type, "OBJECT");
+    assertEquals(schema.required, names);
+    assert(!("type" in schema.properties));
+    for (const name of names) assertEquals(schema.properties[name], { type: "STRING" });
   }
 });
