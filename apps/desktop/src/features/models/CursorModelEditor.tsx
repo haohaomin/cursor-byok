@@ -309,12 +309,14 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       />}
       {draft.model.type === "openai" ? <ToggleJsonField
         label={t("OpenAI 额外参数")}
+        preserveJsonTokens
         enabled={draft.model.openai_extra_params_enabled}
         text={draft.openAIExtraParamsText}
         onEnabledChange={(openai_extra_params_enabled) => setModel({ openai_extra_params_enabled })}
         onTextChange={(openAIExtraParamsText) => onChange({ ...draft, openAIExtraParamsText })}
       /> : <ToggleJsonField
         label={t("Anthropic 额外参数")}
+        preserveJsonTokens
         enabled={draft.model.anthropic_extra_params_enabled}
         text={draft.anthropicExtraParamsText}
         onEnabledChange={(anthropic_extra_params_enabled) => setModel({ anthropic_extra_params_enabled })}
@@ -324,16 +326,17 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   </div>;
 }
 
-function ToggleJsonField({ label, enabled, text, onEnabledChange, onTextChange }: {
+function ToggleJsonField({ label, enabled, text, preserveJsonTokens, onEnabledChange, onTextChange }: {
   label: string;
   enabled: boolean;
   text: string;
+  preserveJsonTokens?: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onTextChange: (text: string) => void;
 }) {
   return <div className={`${styles.fullWidth} ${styles.jsonOption}`}>
     <label><span>{label}</span><Switch label={label} checked={enabled} onChange={onEnabledChange} /></label>
-    {enabled && <JsonEditor ariaLabel={label} value={text} onChange={onTextChange} />}
+    {enabled && <JsonEditor ariaLabel={label} value={text} onChange={onTextChange} preserveJsonTokens={preserveJsonTokens} />}
   </div>;
 }
 
