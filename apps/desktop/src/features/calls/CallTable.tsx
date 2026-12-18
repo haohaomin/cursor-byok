@@ -1,3 +1,4 @@
+import { useI18n } from "../../i18n/store";
 import type { LlmCall } from "../../shared/api";
 import controls from "../../shared/ui/Controls.module.scss";
 import { DataTable, type DataTableColumn } from "../../shared/ui/DataTable";
@@ -10,6 +11,7 @@ const value = (input: string | number | null) => input ?? "-";
 const milliseconds = (input: number | null) => input == null ? "-" : `${input} ms`;
 
 export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]; historyScope: string; onDetails: (call: LlmCall) => void }) {
+  const { locale } = useI18n();
   const columns: DataTableColumn<LlmCall>[] = [
     {
       key: "status",
@@ -40,7 +42,7 @@ export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]
     {
       key: "created_at",
       header: t("时间"),
-      render: (call) => new Date(call.created_at_ms).toLocaleString(),
+      render: (call) => new Date(call.created_at_ms).toLocaleString(locale),
     },
     {
       key: "model_id",
