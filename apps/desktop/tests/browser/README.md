@@ -151,3 +151,9 @@ playwright-cli --session pricing close
 在 `apps/desktop` 用 `npm run build` 生成标准 `dist`，在本机有 Playwright 和 Chromium 时运行 `node tests/browser/verify-editor-model-test-cancel.mjs dist candidate`。可通过 `PLAYWRIGHT_MODULE` 和 `CHROMIUM_EXECUTABLE` 指定现有安装。第二个参数改为 `baseline` 可针对修复前构建验证旧故障。
 
 脚本不启动管理服务，所有请求都由该用例拦截，仅返回合成数据。覆盖 503 后同 ID 重试、204 仅确认收到请求、原 POST 的成功/失败/取消、超时、关闭再打开与既有批量行为；不连接模型或写入实际配置，也不验证上游取消或计费。
+
+## 单选模型的键盘导航
+
+在 `apps/desktop` 用 `npm run build` 构建，运行 `node tests/browser/model-select-single-keyboard.mjs dist candidate`。可通过 `PLAYWRIGHT_MODULE`、`CHROMIUM_EXECUTABLE` 指定本机已有的 Playwright 和 Chromium。对修复前的标准产物用 `baseline` 验证原故障。
+
+只读取由脚本拦截并合成的目录，不保存设置或访问模型。覆盖短列表、跨分组和长列表尚未挂载的选项、相同标签但不同的模型、滚轮、复位焦点及既有多选行为。
