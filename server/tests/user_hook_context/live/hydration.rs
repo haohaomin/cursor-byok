@@ -47,6 +47,92 @@ async fn malformed_live_part_rejects_the_update_without_saving_partial_context()
     exercise(Reply::InvalidLength).await;
 }
 
+#[tokio::test]
+async fn live_actor_reports_explicit_empty_context_close_instead_of_timing_out() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let provider = FakeProvider::default();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("live-context-close").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut request = initial("CLOSE_BEFORE_RESULT");
+    let part = pb::RequestContextRulesPart {
+        cloud_rule: Some("local close fixture".into()),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    request.action.as_mut().unwrap().request_context_parts =
+        Some(pb::RequestContextPartReferences {
+            rules_blob_id: BlobId::digest(&part).as_bytes().to_vec(),
+            rules_byte_length: part.len() as u32,
+            ..Default::default()
+        });
+    let mut seq = 0;
+    send(
+        &handle,
+        &mut seq,
+        pb::agent_client_message::Message::RunRequest(request),
+    )
+    .await;
+
+    // Gate on the real outbound RequestContextArgs before manipulating the clock.
+    // SQLite setup and read happen at normal wall time, and the provider is never called.
+    let id = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let frame = output
+                .recv()
+                .await
+                .expect("transport closed before context read");
+            let (flags, bytes) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+            assert_eq!(flags & connect::END_STREAM_FLAG, 0);
+            if let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) =
+                pb::AgentServerMessage::decode(bytes).unwrap().message
+            {
+                assert!(matches!(
+                    exec.message,
+                    Some(pb::exec_server_message::Message::RequestContextArgs(_))
+                ));
+                break exec.id;
+            }
+        }
+    })
+    .await
+    .expect("initial context read did not start");
+    assert!(provider.requests().is_empty());
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(45)).await;
+    send_context_close(&handle, &mut seq, id).await;
+    // With no provider/SQL work after the preparation error, paused time lets
+    // the unpatched actor reach its real 60-second timer without a wall-clock wait.
+    let terminal = tokio::time::timeout(Duration::from_secs(65), async {
+        loop {
+            let frame = output
+                .recv()
+                .await
+                .expect("transport closed before EndStream");
+            let (flags, bytes) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+            if flags & connect::END_STREAM_FLAG != 0 {
+                break serde_json::from_slice::<serde_json::Value>(&bytes).unwrap();
+            }
+        }
+    })
+    .await;
+    tokio::time::resume();
+    registry.shutdown().await;
+    let terminal = terminal.expect("the actor must report a context result");
+    assert_eq!(terminal["error"]["code"], "invalid_argument", "{terminal}");
+    assert!(
+        terminal["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("stream closed before returning a result")),
+        "{terminal}"
+    );
+    assert!(provider.requests().is_empty());
+}
+
 async fn exercise(reply: Reply) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
@@ -291,7 +377,16 @@ async fn exercise(reply: Reply) {
                             content: "HYDRATED_STATIC_RULE".into(),
                             ..Default::default()
                         }];
-                        send_context(&handle, &mut seqno, exec.id, fetched).await;
+                        if matches!(reply, Reply::Context) {
+                            // Enqueue the logically later close before its result.
+                            // The real transport inbox must resolve the data first.
+                            let mut after_close = seqno + 1;
+                            send_context_close(&handle, &mut after_close, exec.id).await;
+                            send_context(&handle, &mut seqno, exec.id, fetched).await;
+                            seqno = after_close;
+                        } else {
+                            send_context(&handle, &mut seqno, exec.id, fetched).await;
+                        }
                     }
                     Reply::Cancel => {
                         cancelled_at = Some(tokio::time::Instant::now());
@@ -478,6 +573,23 @@ pub(super) async fn send(
         .await
         .unwrap();
     *seqno += 1;
+}
+
+async fn send_context_close(
+    handle: &cursor_server::cursor::TransportHandle,
+    seqno: &mut i64,
+    id: u32,
+) {
+    send(
+        handle,
+        seqno,
+        pb::agent_client_message::Message::ExecClientControlMessage(pb::ExecClientControlMessage {
+            message: Some(pb::exec_client_control_message::Message::StreamClose(
+                pb::ExecClientStreamClose { id },
+            )),
+        }),
+    )
+    .await;
 }
 
 async fn send_context(
