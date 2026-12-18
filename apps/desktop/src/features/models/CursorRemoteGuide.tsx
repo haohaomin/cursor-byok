@@ -10,13 +10,25 @@ const remoteHttpSettings = '{\n  "http.useLocalProxyConfiguration": false\n}';
 export function CursorRemoteGuide({ open, onClose }: { open: boolean; onClose: () => void }) {
   const message = useMessage();
   const [copying, setCopying] = useState(false);
+  const manualCopyHint = t("无法复制，请手动选中并复制下方的 Agent 路由配置。");
   const copy = async () => {
     setCopying(true);
     try {
-      await api.copyCursorText(remoteSettings);
+      // Match the native helper's desktop signals without changing its contract.
+      const desktop = "__TAURI_INTERNALS__" in window
+        || window.location.protocol === "tauri:"
+        || window.location.hostname === "tauri.localhost";
+      if (desktop) {
+        await api.copyCursorText(remoteSettings);
+      } else if (typeof navigator.clipboard?.writeText === "function") {
+        await navigator.clipboard.writeText(remoteSettings);
+      } else {
+        message(manualCopyHint);
+        return;
+      }
       message(t("Agent 路由配置已复制"));
     } catch {
-      message(t("无法复制，请手动选中并复制下方的 Agent 路由配置。"));
+      message(manualCopyHint);
     } finally {
       setCopying(false);
     }
