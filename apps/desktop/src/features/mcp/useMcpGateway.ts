@@ -12,16 +12,19 @@ export function useMcpGateway() {
   const message = useMessage();
   const [settings, setSettings] = useState<McpSettings | null>(null);
   const [error, setError] = useState("");
+  const [reading, setReading] = useState(true);
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const pending = useRef(false);
   const refresh = useCallback(async () => {
     if (pending.current) return;
     const current = ++revision.current;
+    setReading(true);
     try {
       const next = await api.mcpSettings();
       if (current === revision.current) { setSettings(next); setError(""); }
     } catch (cause) { if (current === revision.current) setError(String(cause)); }
+    finally { if (current === revision.current) setReading(false); }
   }, []);
   useEffect(() => { if (active) void refresh(); return () => { revision.current++; }; }, [active, refresh]);
 
@@ -38,7 +41,7 @@ export function useMcpGateway() {
     if (result.error) throw new Error(result.error);
     message(t("MCP 连接成功，共 {count} 个工具", { count: result.tools?.length ?? 0 }));
   };
-  return { settings, error, busy, refresh, test,
+  return { settings, error, reading, busy, refresh, test,
     saveBackend: (input: McpBackendInput) => {
       const next = snapshot();
       if (input.id && !next.backends.some((backend) => backend.id === input.id)) {
