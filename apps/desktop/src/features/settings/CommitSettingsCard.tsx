@@ -29,7 +29,8 @@ export function CommitSettingsCard() {
   const [editing, setEditing] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
-  const [promptDraft, setPromptDraft] = useState("");
+  // null keeps the localized built-in prompt dynamic; a string is an explicit draft.
+  const [promptDraft, setPromptDraft] = useState<string | null>(null);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const saveRequest = useRef<Promise<CommitSettingsView> | null>(null);
   const saveRevision = useRef(0);
@@ -172,7 +173,7 @@ export function CommitSettingsCard() {
 
   const openPrompt = useCallback(() => {
     if (!view) return;
-    setPromptDraft(view.prompt || view.default_prompt);
+    setPromptDraft(view.prompt || null);
     setPromptOpen(true);
   }, [view]);
 
@@ -180,9 +181,8 @@ export function CommitSettingsCard() {
     if (!view) return;
     setSavingPrompt(true);
     try {
-      const prompt = promptDraft.trim();
       const saved = await persist({
-        prompt: prompt === view.default_prompt.trim() ? "" : prompt,
+        prompt: promptDraft?.trim() ?? "",
         prompt_locale: commitPromptLocale(locale),
       });
       if (saved) {
@@ -196,10 +196,7 @@ export function CommitSettingsCard() {
     }
   }, [view, promptDraft, persist, locale, message]);
 
-  const resetPrompt = useCallback(() => {
-    if (!view) return;
-    setPromptDraft(view.default_prompt);
-  }, [view]);
+  const resetPrompt = useCallback(() => setPromptDraft(null), []);
 
   const selectedModelLabel = view
     ? modelOptions.find((option) => option.value === view.model_id)?.label ?? unavailableLabel
@@ -263,7 +260,7 @@ export function CommitSettingsCard() {
       >
         <textarea
           className={styles.promptEditor}
-          value={promptDraft}
+          value={promptDraft ?? view?.default_prompt ?? ""}
           disabled={savingPrompt}
           spellCheck={false}
           aria-label={t("提交信息提示词")}
