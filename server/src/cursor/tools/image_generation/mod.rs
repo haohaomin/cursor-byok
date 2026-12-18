@@ -40,9 +40,12 @@ pub(crate) fn workspace(env: Option<&pb::RequestContextEnv>, mode: i32) -> Optio
         return None;
     }
     let env = env?;
-    std::iter::once(env.project_folder.as_str())
+    // Cursor's project folder can hold its transcripts outside the opened workspace.
+    env.workspace_paths
+        .iter()
+        .map(String::as_str)
+        .chain([env.project_folder.as_str()])
         .chain(env.artifacts_folder.as_deref())
-        .chain(env.workspace_paths.iter().map(String::as_str))
         .find(|path| !path.trim().is_empty())
         .map(str::to_owned)
 }
@@ -185,7 +188,8 @@ impl Job {
         let args = &self.pending.call.arguments;
         let stem = files::filename(args.get("filename").and_then(serde_json::Value::as_str))?;
         // Reject invalid destinations before sending any reference or prompt to Cursor.
-        files::destination(root, &stem, "png")?;
+        let directory = self.executor.service.output_directory();
+        files::destination(root, directory, &stem, "png")?;
         let paths: Vec<String> = match args.get("reference_image_paths") {
             None => Vec::new(),
             Some(value) => serde_json::from_value(value.clone())?,
@@ -224,12 +228,18 @@ impl Job {
             .generate(description, references, aspect_ratio)
             .await?;
         let (image, _, extension) = files::decode(&generated.data, Some(&generated.mime_type))?;
-        let path = files::destination(root, &stem, extension)?;
+        let path = files::destination(root, directory, &stem, extension)?;
         let preview = files::preview(&image)?;
+        let original = self
+            .executor
+            .service
+            .keep_originals()
+            .then(|| (generated.mime_type, generated.data.clone()));
         let response = self
             .request(pb::exec_server_message::Message::WriteArgs(pb::WriteArgs {
                 path: path.clone(),
                 file_bytes: generated.data,
+                confine_to_workspace: true,
                 tool_call_id: self.pending.call.call_id.clone(),
                 ..Default::default()
             }))
@@ -266,6 +276,7 @@ impl Job {
             }
         }
         Ok(ToolImage {
+            original,
             data: preview,
             mime_type: "image/png".into(),
             path,

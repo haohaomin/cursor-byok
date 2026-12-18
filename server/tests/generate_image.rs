@@ -73,6 +73,7 @@ async fn reserved() -> (ToolDispatcher, u32) {
                 response_text: "",
                 response_thinking: "",
                 goal_state: None,
+                todo_state: None,
             },
             &[],
             &BTreeMap::new(),

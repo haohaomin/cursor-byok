@@ -57,7 +57,12 @@ impl Provider for ImageProvider {
 async fn official_image_survives_transport_checkpoint_and_preserves_the_provider_prefix() {
     let h = harness().await;
     h.store
-        .set_image_generation_settings(crate::store::ImageGenerationSettings { enabled: true })
+        .set_image_generation_settings(
+            serde_json::from_value(
+                serde_json::json!({"enabled":true,"keep_originals":true,"output_directory":"design/图标"}),
+            )
+            .unwrap(),
+        )
         .await
         .unwrap();
     let model: crate::model::ModelConfigInput = serde_json::from_value(serde_json::json!({
@@ -91,7 +96,13 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                             }),
                             request_context: Some(pb::RequestContext {
                                 env: Some(pb::RequestContextEnv {
-                                    project_folder: "/remote/project".into(),
+                                    project_folder: "/remote/.cursor/projects/example".into(),
+                                    artifacts_folder: Some("/remote/artifacts".into()),
+                                    workspace_paths: vec![
+                                        "vscode-remote://ssh-remote+host/remote/my%20project"
+                                            .into(),
+                                        "/other".into(),
+                                    ],
                                     ..Default::default()
                                 }),
                                 ..Default::default()
@@ -174,6 +185,11 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
             }
             Some(pb::agent_server_message::Message::InteractionQuery(query)) => {
                 assert!(h.hits.lock().await.is_empty());
+                // A settings change during approval only applies to the next run.
+                h.store
+                    .set_image_generation_settings(Default::default())
+                    .await
+                    .unwrap();
                 assert!(matches!(
                     query.query,
                     Some(pb::interaction_query::Query::GenerateImageRequestQuery(_))
@@ -202,7 +218,10 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                     panic!("only native image write expected")
                 };
                 assert!(image_path.is_none(), "one approved image must write once");
-                assert!(args.path.starts_with("/remote/project/assets/icon-"));
+                assert!(args
+                    .path
+                    .starts_with("/remote/my project/design/图标/icon-"));
+                assert!(args.confine_to_workspace);
                 assert_eq!(args.file_bytes, png());
                 image_path = Some(args.path.clone());
                 Some(pb::agent_client_message::Message::ExecClientMessage(
@@ -258,6 +277,19 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
         }
     }
     assert!(checkpoint);
+    let ids = h
+        .store
+        .generated_image_ids("image-conversation")
+        .await
+        .unwrap();
+    assert_eq!(ids.len(), 1);
+    let (mime, original) = h
+        .store
+        .generated_image("image-conversation", ids[0])
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/png");
+    assert_eq!(original, png());
     let card = image_card.expect("native success card");
     assert_eq!(Some(card.file_path), image_path);
     assert!(files::decode(
