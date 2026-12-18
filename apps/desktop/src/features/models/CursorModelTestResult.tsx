@@ -4,10 +4,17 @@ import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { informationOutlineIcon } from "../../shared/ui/icons";
 import styles from "./CursorModelTestResult.module.scss";
 
+export type ModelTestCancellationStatus = "cancel_pending" | "cancel_unconfirmed" | "cancel_requested";
+
 export type CursorModelTestState =
   | { status: "success"; result: ModelConnectivityResult }
   | { status: "error"; error: string }
-  | { status: "cancelled" };
+  | { status: "cancelled" }
+  | { status: ModelTestCancellationStatus };
+
+export function isModelTestCancellationState(state?: CursorModelTestState): state is { status: ModelTestCancellationStatus } {
+  return state?.status === "cancel_pending" || state?.status === "cancel_unconfirmed" || state?.status === "cancel_requested";
+}
 
 export function CursorModelTestResult({ state, testing = false, compact = false }: {
   state?: CursorModelTestState;
@@ -15,6 +22,15 @@ export function CursorModelTestResult({ state, testing = false, compact = false 
   /** 列表行内的紧凑徽标形态:未测试时不渲染,详情放入悬浮提示。 */
   compact?: boolean;
 }) {
+  if (isModelTestCancellationState(state)) {
+    const text = state.status === "cancel_pending" ? t("正在请求取消…")
+      : state.status === "cancel_unconfirmed" ? t("取消未确认，可重试")
+      : t("已请求取消，尚未确认结束");
+    return compact
+      ? <span className={`${styles.compact} ${styles.idle}`}>{text}</span>
+      : <div className={`${styles.root} ${styles.idle}`}><span className={styles.summary}>{text}</span></div>;
+  }
+
   if (testing) {
     return compact
       ? <span className={`${styles.compact} ${styles.testing}`}>{t("测试中…")}</span>
