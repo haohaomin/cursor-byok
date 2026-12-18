@@ -162,7 +162,7 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={open ? menuId : undefined} aria-expanded={open} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { setFiltering(true); onChange(event.target.value); setActive(0); if (options.length) setOpen(true); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
+      if (event.key === "Enter" && !event.nativeEvent.isComposing && open && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }} />
     <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={open} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (open) setOpen(false); else { openMenu(); input.current?.focus(); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
