@@ -377,9 +377,17 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
     [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const visible = filtered.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
+  const visiblePage = Math.min(page, pageCount);
+  const visible = filtered.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
 
   useEffect(() => setPage(1), [query]);
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+
+  const movePage = (step: -1 | 1) => {
+    setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
+  };
 
   return <FormField label={pluginText(resource.displayName, locale)}>
     <div className={styles.resourceSection}>
@@ -420,9 +428,9 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
-        <Button size="small" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>{t("上一页")}</Button>
-        <span>{t("第 {page} / {total} 页", { page: Math.min(page, pageCount), total: pageCount })}</span>
-        <Button size="small" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("下一页")}</Button>
+        <Button size="small" disabled={visiblePage <= 1} onClick={() => movePage(-1)}>{t("上一页")}</Button>
+        <span>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
+        <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
       </div>}
     </div>
   </FormField>;
