@@ -522,12 +522,15 @@ async fn orphan_run_sse_stops_waiting_at_shutdown() {
 }
 
 #[tokio::test]
-async fn failed_run_sse_dispatch_releases_the_official_route() {
+async fn failed_run_sse_dispatch_preserves_a_pending_official_upload() {
     let (_dir, registry, _, app) = setup().await;
-    registry.mark_upstream("dispatch-error").unwrap();
-    let response = app.oneshot(run_sse("dispatch-error")).await.unwrap();
+    let id = "dispatch-error";
+    let generation = registry.mark_upstream(id).unwrap();
+    let response = app.oneshot(run_sse(id)).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert!(!registry.upstream("dispatch-error"));
+    assert!(registry.upstream(id));
+    registry.reject_upstream(id, generation);
+    assert!(!registry.upstream(id));
     registry.shutdown().await;
 }
 
