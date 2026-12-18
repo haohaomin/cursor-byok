@@ -369,10 +369,12 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
 }) {
   const { locale } = useI18n();
   const [query, setQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
+  const queryText = query.trim().toLowerCase();
   const filtered = useMemo(
-    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(query.trim().toLowerCase())),
-    [resource.resources, query],
+    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(queryText)),
+    [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const visible = filtered.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
@@ -389,8 +391,10 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         </div>
         <span>{t("默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。")}</span>
       </div>}
-      {resource.resources.length > PAGE_SIZE && <div className={styles.toolbar}>
-        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      {(resource.resources.length > PAGE_SIZE || queryText.length > 0 || searchFocused) && <div className={styles.toolbar}>
+        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query}
+          onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
+          onChange={(event) => setQuery(event.target.value)} />
       </div>}
       <div className={styles.resourceList}>
         {visible.map((item) => <ResourceRow
@@ -410,7 +414,10 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
         />)}
-        {visible.length === 0 && <span className={styles.empty}>{t("还没有资源，请先添加。")}</span>}
+        {visible.length === 0 && <span className={styles.empty} role="status">{resource.resources.length === 0
+          ? t("还没有资源，请先添加。")
+          : t("筛选项：{label}，{summary}", { label: t("搜索资源"), summary: t("共 {count} 条", { count: filtered.length }) })
+        }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
         <Button size="small" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>{t("上一页")}</Button>
