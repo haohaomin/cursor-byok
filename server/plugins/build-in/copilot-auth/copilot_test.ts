@@ -717,6 +717,312 @@ Deno.test("403 with a concrete reason is a request error and keeps the account u
   assertEquals(result.patch, undefined);
 });
 
+// Give retry timers a real event-loop turn for abort delivery without waiting
+// in wall-clock time, and assert the actual requested delays.
+async function recordRetryTimers<T>(
+  run: () => Promise<T>,
+  beforeRetry?: () => void,
+): Promise<{ result: T; delays: number[] }> {
+  const original = globalThis.setTimeout;
+  const delays: number[] = [];
+  globalThis.setTimeout = ((fire: () => void, delay?: number) => {
+    delays.push(delay ?? 0);
+    if (beforeRetry) original(beforeRetry, 0);
+    return original(fire, 0);
+  }) as typeof setTimeout;
+  try {
+    return { result: await run(), delays };
+  } finally {
+    globalThis.setTimeout = original;
+  }
+}
+
+function retryResponse(status: number, retryAfter: string, body = "temporarily unavailable") {
+  return { ...streamOf(status, [body]), headers: { "retry-after": retryAfter } };
+}
+
+for (
+  const [name, model, status, retryAfter, success] of [
+    ["Chat delta-seconds", chatModel, 429, "60", CHAT_DONE],
+    ["explicit zero seconds", chatModel, 429, "0", CHAT_DONE],
+    ["obsolete RFC 850 date", chatModel, 429, "Sunday, 06-Nov-94 08:49:37 GMT", CHAT_DONE],
+    ["obsolete asctime date", chatModel, 503, "Sun Nov  6 08:49:37 1994", CHAT_DONE],
+    [
+      "Responses HTTP-date",
+      responsesModel,
+      503,
+      new Date(2_000_000_000_000).toUTCString(),
+      RESPONSES_DONE,
+    ],
+  ] as const
+) {
+  Deno.test(`Retry-After ${name} is returned without a plugin retry`, async () => {
+    let calls = 0;
+    const events: ModelEvent[] = [];
+    const { result, delays } = await recordRetryTimers(() =>
+      copilotProvider.invoke(
+        { model, resource: snapshot(account()), request: request() },
+        output(events),
+        context({
+          stream: () => ++calls === 1 ? retryResponse(status, retryAfter) : streamOf(200, success),
+        }),
+      )
+    );
+    assertEquals(calls, 1);
+    assertEquals(delays, []);
+    assertEquals(events, []);
+    assert(result.status === "request-error");
+    assertEquals(result.httpStatus, status);
+    assertEquals(result.retryAfter, retryAfter);
+  });
+}
+
+Deno.test("Retry-After absence preserves the existing bounded plugin backoff", async () => {
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: chatModel, resource: snapshot(account()), request: request() },
+      output(),
+      context({
+        stream: () =>
+          ++calls < 3 ? streamOf(503, ["temporarily unavailable"]) : streamOf(200, CHAT_DONE),
+      }),
+    )
+  );
+  assertEquals(calls, 3);
+  assertEquals(delays, [500, 1000]);
+  assertEquals(result, { status: "completed" });
+});
+
+Deno.test("Retry-After invalid values keep the existing local backoff", async () => {
+  for (
+    const header of [
+      "",
+      "  ",
+      "wait briefly",
+      "+60",
+      "-60",
+      "1.25",
+      "06/11/94",
+      "Thu, 31 Feb 2024 08:49:37 GMT",
+      "Tue, 06 Nov 1994 08:49:37 GMT",
+    ]
+  ) {
+    let calls = 0;
+    const { result, delays } = await recordRetryTimers(() =>
+      copilotProvider.invoke(
+        { model: chatModel, resource: snapshot(account()), request: request() },
+        output(),
+        context({
+          stream: () => ++calls === 1 ? retryResponse(503, header) : streamOf(200, CHAT_DONE),
+        }),
+      )
+    );
+    assertEquals({ header, calls, delays, result }, {
+      header,
+      calls: 2,
+      delays: [500],
+      result: { status: "completed" },
+    });
+  }
+});
+
+Deno.test("Retry-After does not retry a terminal request error", async () => {
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: responsesModel, resource: snapshot(account()), request: request() },
+      output(),
+      context({
+        stream: () => {
+          calls++;
+          return retryResponse(400, "60", "invalid request");
+        },
+      }),
+    )
+  );
+  assertEquals(calls, 1);
+  assertEquals(delays, []);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 400);
+  assertEquals(result.retryAfter, "60");
+});
+
+const edgeNow = 1_900_000_000_250;
+for (
+  const [name, header, delay] of [
+    ["delta-seconds", "30", 30_000],
+    ["HTTP-date", new Date(edgeNow + 1_750).toUTCString(), 1_750],
+  ] as const
+) {
+  Deno.test(`Retry-After bare 403 ${name} allows local recovery without an early retry`, async () => {
+    const originalNow = Date.now;
+    Date.now = () => edgeNow;
+    try {
+      let calls = 0;
+      const { result, delays } = await recordRetryTimers(() =>
+        copilotProvider.invoke(
+          { model: chatModel, resource: snapshot(account()), request: request() },
+          output(),
+          context({
+            stream: () =>
+              ++calls === 1 ? retryResponse(403, header, "forbidden") : streamOf(200, CHAT_DONE),
+          }),
+        )
+      );
+      assertEquals(calls, 2);
+      assertEquals(delays, [delay]);
+      assertEquals(result, { status: "completed" });
+    } finally {
+      Date.now = originalNow;
+    }
+  });
+}
+
+Deno.test("Retry-After bare 403 with an absent or invalid head keeps the old backoff", async () => {
+  for (const header of [undefined, "not a valid delay"]) {
+    let calls = 0;
+    const { result, delays } = await recordRetryTimers(() =>
+      copilotProvider.invoke(
+        { model: chatModel, resource: snapshot(account()), request: request() },
+        output(),
+        context({
+          stream: () => {
+            if (++calls > 1) return streamOf(200, CHAT_DONE);
+            return header === undefined
+              ? streamOf(403, ["forbidden"])
+              : retryResponse(403, header, "forbidden");
+          },
+        }),
+      )
+    );
+    assertEquals(calls, 2);
+    assertEquals(delays, [500]);
+    assertEquals(result, { status: "completed" });
+  }
+});
+
+Deno.test("Retry-After bare 403 above the local wait budget does not shorten the wait", async () => {
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: chatModel, resource: snapshot(account()), request: request() },
+      output(),
+      context({
+        stream: () => {
+          calls++;
+          return retryResponse(403, "61", "forbidden");
+        },
+      }),
+    )
+  );
+  assertEquals(calls, 1);
+  assertEquals(delays, []);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 403);
+  assertEquals(result.retryAfter, "61");
+});
+
+Deno.test("Retry-After does not turn a concrete 403 policy failure into a retry", async () => {
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: chatModel, resource: snapshot(account()), request: request() },
+      output(),
+      context({
+        stream: () => {
+          calls++;
+          return retryResponse(403, "2", '{"error":{"message":"Model is not enabled by policy"}}');
+        },
+      }),
+    )
+  );
+  assertEquals(calls, 1);
+  assertEquals(delays, []);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 403);
+  assertEquals(result.retryAfter, "2");
+  assertEquals(result.patch, undefined);
+});
+
+Deno.test("Retry-After bare 403 wait observes cancellation before a second attempt", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: chatModel, resource: snapshot(account()), request: request() },
+      output(),
+      {
+        ...context({
+          stream: () => {
+            calls++;
+            return retryResponse(403, "30", "forbidden");
+          },
+        }),
+        signal: controller.signal,
+      },
+    ), () => controller.abort());
+  assertEquals(calls, 1);
+  assertEquals(delays, [30_000]);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 403);
+  assertEquals(result.retryAfter, "30");
+});
+
+Deno.test("Retry-After on a premium quota response cools the account without a plugin retry", async () => {
+  let calls = 0;
+  const resetAtMs = Date.now() + 24 * 60 * 60 * 1000;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      {
+        model: chatModel,
+        resource: snapshot(
+          account({ quota: { percentRemaining: 0, unlimited: false, resetAtMs } }),
+        ),
+        request: request(),
+      },
+      output(),
+      context({
+        stream: () => {
+          calls++;
+          return retryResponse(429, "60", '{"error":{"message":"premium request quota exceeded"}}');
+        },
+      }),
+    )
+  );
+  assertEquals(calls, 1);
+  assertEquals(delays, []);
+  assert(result.status === "resource-error");
+  assertEquals(result.patch.state, {
+    status: "cooling",
+    retryAtMs: resetAtMs,
+    message: "Copilot premium requests are exhausted",
+  });
+});
+
+Deno.test("Retry-After fallback timer aborts without another plugin call", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const { result, delays } = await recordRetryTimers(() =>
+    copilotProvider.invoke(
+      { model: chatModel, resource: snapshot(account()), request: request() },
+      output(),
+      {
+        ...context({
+          stream: () => {
+            calls++;
+            return streamOf(429, ["temporarily unavailable"]);
+          },
+        }),
+        signal: controller.signal,
+      },
+    ), () => controller.abort());
+  assertEquals(calls, 1);
+  assertEquals(delays, [500]);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 429);
+});
+
 Deno.test("premium quota 429 cools the account after retries", async () => {
   let calls = 0;
   const resetAtMs = Date.now() + 7 * 24 * 60 * 60 * 1000;

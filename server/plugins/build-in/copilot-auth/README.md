@@ -30,10 +30,14 @@
 | Copilot token | 约 30 分钟有效,剩余不足 5 分钟时在调用前自动续期并写回账号                                                    |
 | 端点路由      | GPT 系走 `/responses`;Claude、Gemini 与旧模型走 `/chat/completions`;仅支持 `/v1/messages` 的模型暂不提供      |
 | 计费          | 最后一条消息是用户输入时 `x-initiator: user`(消耗 premium request);工具结果/助手续跑回合为 `agent`,不额外计费 |
-| 重试          | 408 / 425 / 429 / 5xx 与边缘节点的裸 403 最多重试 3 次;401 先重新换取 token 再重试一次                        |
+| 重试          | 没有有效的 `Retry-After` 时，408 / 425 / 429 / 5xx 和裸 403 最多尝试 3 次；401 先重新换取 token 再试一次          |
 | 额度耗尽      | 429 且提示额度不足时账号进入冷却,直到额度重置日(未知时 1 小时)                                                |
 | 上下文        | 档位由 Cursor/宿主统一提供;超出 Copilot 上限(`model_max_prompt_tokens_exceeded`)时宿主自动压缩历史后重试      |
 | 不支持        | GitHub Enterprise Server / ghe.com、Anthropic `/v1/messages` 原生协议、自动启用被策略禁用的模型               |
+
+上游返回有效的 `Retry-After` 时，408 / 425 / 429 / 5xx 的临时错误交由 Cursor 聊天宿主调度；
+没有宿主重试的调用入口则返回失败。裸 403 仍由插件恢复：在原退避和上游建议中取较长者，
+等待超过 60 秒则保留原错误、不提前重试。额度耗尽仍进入账号冷却。
 
 ## 开发
 
