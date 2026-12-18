@@ -490,15 +490,14 @@ mod tests {
     use super::*;
     use crate::model::{
         ContentPart, ModelConfigInput, ModelRequest, ModelSpec, ModelType, ProjectedContent,
-        ProjectedMessage, PromptSpec, Role, OPENAI_CHAT_ENDPOINT,
+        ProjectedMessage, PromptSpec, Role, OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT,
     };
+    use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn openai_chat_server(
         usage: Option<(u64, u64, u64)>,
     ) -> (String, tokio::task::JoinHandle<()>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
         let usage_event = usage.map_or_else(String::new, |(input, output, total)| {
             format!(
                 "data: {{\"id\":\"chatcmpl-test\",\"choices\":[],\"usage\":{{\"prompt_tokens\":{input},\"completion_tokens\":{output},\"total_tokens\":{total}}}}}\n\n"
@@ -511,6 +510,15 @@ mod tests {
             "data: [DONE]\n\n",
         ]
         .concat();
+        openai_test_server(OPENAI_CHAT_ENDPOINT, body).await
+    }
+
+    async fn openai_test_server(
+        endpoint: &str,
+        body: String,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
         let response = format!(
             "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
             body.len()
@@ -521,7 +529,7 @@ mod tests {
             let _ = socket.read(&mut request).await.unwrap();
             socket.write_all(response.as_bytes()).await.unwrap();
         });
-        (format!("http://{address}/v1/chat/completions"), task)
+        (format!("http://{address}{endpoint}"), task)
     }
 
     fn test_request(model_id: impl Into<String>) -> ModelRequest {
@@ -542,7 +550,8 @@ mod tests {
     }
 
     async fn routed_test_setup(
-        upstream_usage: Option<(u64, u64, u64)>,
+        upstream: (String, tokio::task::JoinHandle<()>),
+        endpoint: &str,
     ) -> (
         tempfile::TempDir,
         Store,
@@ -557,7 +566,7 @@ mod tests {
         ))
         .await
         .unwrap();
-        let (request_url, server) = openai_chat_server(upstream_usage).await;
+        let (request_url, server) = upstream;
         let model = store
             .create_model(&ModelConfigInput {
                 sort_order: 0,
@@ -570,7 +579,7 @@ mod tests {
                 tooltip_data: "Test Model".into(),
                 model_id: "upstream-model".into(),
                 reasoning_effort: None,
-                openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+                openai_endpoint: endpoint.into(),
                 openai_extra_params_enabled: false,
                 openai_extra_params: serde_json::json!({}),
                 custom_headers_enabled: false,
@@ -600,7 +609,9 @@ mod tests {
 
     #[tokio::test]
     async fn routed_call_emits_and_persists_estimated_usage_when_provider_omits_it() {
-        let (_directory, store, router, model_hash, server) = routed_test_setup(None).await;
+        let upstream = openai_chat_server(None).await;
+        let (_directory, store, router, model_hash, server) =
+            routed_test_setup(upstream, OPENAI_CHAT_ENDPOINT).await;
         let mut stream = router.stream(
             ModelInvocation {
                 require_explicit_completion: false,
@@ -663,8 +674,9 @@ mod tests {
             total_tokens: Some(38),
             ..Default::default()
         };
+        let upstream = openai_chat_server(Some((31, 7, 38))).await;
         let (_directory, store, router, model_hash, server) =
-            routed_test_setup(Some((31, 7, 38))).await;
+            routed_test_setup(upstream, OPENAI_CHAT_ENDPOINT).await;
         let mut stream = router.stream(
             ModelInvocation {
                 require_explicit_completion: false,
@@ -698,6 +710,88 @@ mod tests {
         assert_eq!(call.input_tokens, Some(31));
         assert_eq!(call.output_tokens, Some(7));
         assert_eq!(call.total_tokens, Some(38));
+    }
+
+    #[tokio::test]
+    async fn routed_responses_call_emits_or_estimates_reported_counts() {
+        let zero = Usage {
+            input_tokens: Some(0),
+            context_input_tokens: Some(0),
+            output_tokens: Some(0),
+            total_tokens: Some(0),
+            ..Usage::default()
+        };
+        let partial = Usage {
+            cache_read_tokens: Some(0),
+            cache_write_tokens: Some(7),
+            reasoning_tokens: Some(2),
+            ..Usage::default()
+        };
+        for (case, upstream_usage, reported) in [
+            ("absent", None, None),
+            ("null", Some(Value::Null), None),
+            ("empty", Some(json!({})), None),
+            (
+                "zero",
+                Some(json!({"input_tokens":0,"output_tokens":0,"total_tokens":0})),
+                Some(zero),
+            ),
+            (
+                "partial",
+                Some(json!({
+                    "input_tokens_details":{"cached_tokens":0,"cache_write_tokens":7},
+                    "output_tokens_details":{"reasoning_tokens":2},
+                })),
+                Some(partial),
+            ),
+        ] {
+            let mut response = json!({
+                "status":"completed",
+                "output":[{"type":"message","content":[{"type":"output_text","text":"hello"}]}],
+            });
+            if let Some(usage) = upstream_usage {
+                response["usage"] = usage;
+            }
+            let event = json!({"type":"response.completed","response":response});
+            let upstream = openai_test_server(
+                OPENAI_RESPONSES_ENDPOINT,
+                format!("event: response.completed\ndata: {event}\n\n"),
+            )
+            .await;
+            let (_directory, store, router, model_hash, server) =
+                routed_test_setup(upstream, OPENAI_RESPONSES_ENDPOINT).await;
+            let call_id = format!("responses-{case}");
+            let request = test_request(model_hash);
+            let expected = reported.unwrap_or_else(|| estimated_usage(&request));
+            let mut stream = router.stream(
+                ModelInvocation {
+                    require_explicit_completion: false,
+                    call_state: Default::default(),
+                    call_id: call_id.clone(),
+                    run_id: "run-responses-usage".into(),
+                    conversation_id: "conversation-responses-usage".into(),
+                    prompt_cache_enabled: false,
+                    provider_call_index: 0,
+                    request,
+                },
+                CancellationToken::new(),
+            );
+            let mut usages = Vec::new();
+            while let Some(event) = stream.next().await {
+                if let super::super::ModelEvent::Usage(usage) = event.unwrap() {
+                    usages.push(usage);
+                }
+            }
+            server.await.unwrap();
+            assert_eq!(usages, [expected], "{case}");
+            let call = store.llm_call(&call_id).await.unwrap().unwrap();
+            assert_eq!(call.status, "completed", "{case}");
+            assert_eq!(
+                call.usage,
+                Some(serde_json::to_value(expected).unwrap()),
+                "{case}"
+            );
+        }
     }
 
     #[test]
