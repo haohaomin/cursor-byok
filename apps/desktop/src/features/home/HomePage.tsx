@@ -36,6 +36,7 @@ export function HomePage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [appliedTimeText, setAppliedTimeText] = useState<{ start: string; end: string } | null>(null);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [appliedModels, setAppliedModels] = useState<string[]>([]);
   const [rangeResult, setRangeResult] = useState<OverviewResult | null>(null);
@@ -106,10 +107,13 @@ export function HomePage() {
       : costsForMetrics(filteredOverview.metrics, pricing),
   } : null;
   const openCustom = (open: boolean) => {
-    if (open && !customStart && !customEnd) {
+    if (open) {
+      // Draft inputs belong to this opening. Restore the last applied text
+      // rather than reformatting the range and dropping accepted seconds.
       const now = new Date();
-      setCustomEnd(formatTimeInput(now));
-      setCustomStart(formatTimeInput(new Date(now.getTime() - 60 * 60_000)));
+      setCustomStart(appliedTimeText?.start ?? formatTimeInput(new Date(now.getTime() - 60 * 60_000)));
+      setCustomEnd(appliedTimeText?.end ?? formatTimeInput(now));
+      setSelectedModels(appliedModels);
     }
     setCustomOpen(open);
   };
@@ -118,6 +122,7 @@ export function HomePage() {
     const endMs = parseTimeInput(customEnd);
     if (startMs === null || endMs === null || startMs >= endMs) return;
     setCustomRange({ startMs, endMs });
+    setAppliedTimeText({ start: customStart, end: customEnd });
     setAppliedModels(selectedModels);
     setQuick(null);
     setPreset("custom");
@@ -126,8 +131,7 @@ export function HomePage() {
   const selectQuick = (durationMs: number) => {
     const end = new Date();
     const start = new Date(end.getTime() - durationMs);
-    setCustomStart(formatTimeInput(start));
-    setCustomEnd(formatTimeInput(end));
+    setAppliedTimeText({ start: formatTimeInput(start), end: formatTimeInput(end) });
     setCustomRange({ startMs: start.getTime(), endMs: end.getTime() });
     setAppliedModels(selectedModels);
     setQuick(durationMs === 4 * 60 * 60_000 ? "four-hours" : "twenty-four-hours");
