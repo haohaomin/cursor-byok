@@ -40,10 +40,11 @@ impl App {
                 .set_port(store.port_settings().await?.service_port);
         }
         let assets = PromptAssets::embedded()?;
-        let compiler = PromptCompiler::with_compaction_prompt_path(
-            assets,
-            crate::config::compaction_prompt_path()?,
-        );
+        let prompts = crate::config::compaction::directory()?;
+        if let Err(error) = crate::config::compaction::prepare(&prompts) {
+            tracing::warn!(%error, "failed to prepare compaction prompt files");
+        }
+        let compiler = PromptCompiler::with_compaction_prompts_dir(assets, prompts);
         let plugin_runtime = PluginRuntime::managed()?;
         let clients = crate::network::NetworkClients::new(store.clone());
         let plugins = PluginRegistry::managed(

@@ -4,15 +4,40 @@ use std::{env, fs, net::SocketAddr, path::PathBuf, time::Duration};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+pub mod compaction;
 use crate::{Error, Result};
+use compaction::compaction_prompt_override_at;
 
 const DATA_DIR_NAME: &str = ".cursor-byok-v3";
 const DATABASE_FILE_NAME: &str = "cursor-byok.db";
 const V0049_DATA_DIR_NAME: &str = ".cursor-local-assistant-v2";
 const V0049_CONFIG_FILE_NAME: &str = "config.yaml";
-const COMPACTION_PROMPT_PATH: &str = "prompts/compaction.md";
+
 const DEFAULT_PROVIDER_REQUEST_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const DEFAULT_PROVIDER_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// Names in saved settings must be usable on both the server and client OS.
+pub(crate) fn valid_path_component(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || matches!(
+            stem.strip_prefix("COM")
+                .or_else(|| stem.strip_prefix("LPT")),
+            Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+        );
+    !part.is_empty()
+        && part.len() <= 255
+        && part.trim() == part
+        && !part.ends_with('.')
+        && !device
+        && !part.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
+        && !part.chars().any(char::is_control)
+}
 
 pub fn managed_data_dir() -> Result<PathBuf> {
     let home_dir = dirs::home_dir()
@@ -32,10 +57,6 @@ pub fn v0049_config_path() -> Result<PathBuf> {
         .join(V0049_CONFIG_FILE_NAME))
 }
 
-pub fn compaction_prompt_path() -> Result<PathBuf> {
-    Ok(managed_data_dir()?.join(COMPACTION_PROMPT_PATH))
-}
-
 /// Both compaction paths share optional-file and model-placeholder semantics.
 pub(crate) fn render_compaction_prompt(
     path: Option<&std::path::Path>,
@@ -50,18 +71,6 @@ pub(crate) fn render_compaction_prompt(
         .as_deref()
         .unwrap_or(default)
         .replace("{{FAKE_MODEL_NAME}}", model_name))
-}
-
-fn compaction_prompt_override_at(path: &std::path::Path) -> Result<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(prompt) if prompt.trim().is_empty() => Ok(None),
-        Ok(prompt) => Ok(Some(prompt)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(Error::Config(format!(
-            "cannot read compaction prompt at {}: {error}",
-            path.display()
-        ))),
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
