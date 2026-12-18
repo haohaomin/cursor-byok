@@ -1,4 +1,14 @@
-# Remote SSH 中使用 BYOK Agent
+# 在 Remote SSH 和 WSL 中使用 BYOK Agent
+
+## WSL 项目
+
+如果 Windows 本地项目可用，打开 WSL 后 Agent 连接失败，先确认同一个 BYOK 模型在本地可以回复。在 WSL 窗口打开编辑器设置，选择当前发行版的远程设置，记下原值，将 `cursorAgentHost.remoteInferenceRoute` 设为 `always`。执行 `Developer: Reload Window`，新建对话，用同一模型发一条短消息。要恢复原值，改回后再次重载。
+
+按发送时间查看 Windows 上的 BYOK 调用记录。没有记录时，检查 Agent Host 日志中的 `AgentService remote egress` 和具体连接错误。有记录时，核对模型和上游响应。Private Inference 远程环境会忽略该选项。这项设置针对 Agent 请求，远程扩展与 MCP 的连接需单独排查。
+
+[Cursor 社区的 WSL 排查示例](https://forum.cursor.com/t/wsl-workspaces-fail-with-getaddrinfo-ebusy-while-local-windows-workspaces-work/174072)涉及 DNS 错误。当前仅验证了路由选择，尚未在 WSL 实机验证 BYOK。
+
+## Remote SSH
 
 Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常、SSH 窗口报 `Failed to establish a socket connection to proxies: PROXY 127.0.0.1:端口`，先让远程 Agent 的模型请求经过本机 Cursor。[Cursor 官方说明](https://forum.cursor.com/t/remote-ssh-agent-stuck-on-reconnecting-after-cursor-agent-host-rollout/172620/8)
 
@@ -8,11 +18,20 @@ Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常
 4. 执行 **Developer: Reload Window**。
 5. 新建 Agent 对话，明确选择带供应商标记的 BYOK 模型，读取一个远端临时文件并运行一个无副作用的命令验证。
 
+如果原生 HTTP MCP 或远程扩展报 `connect ECONNREFUSED 127.0.0.1:18080`，先确认扩展运行在哪台机器。远端进程访问的 `127.0.0.1` 指向远端自己。**保留本机 BYOK 代理，以下操作只针对远程主机。**
+
+1. 在 **远程 [SSH: 主机]** 设置中关闭 `http.useLocalProxyConfiguration`，重载窗口，刷新 MCP 工具列表。可参考 [VS Code 远程故障排查](https://code.visualstudio.com/docs/remote/troubleshooting)。
+2. 如果仍报相同错误，检查远端生效的 `http.proxy` 和扩展宿主进程的 `HTTPS_PROXY`、`HTTP_PROXY`（包括小写形式）。关闭本机代理配置后，这些地址仍可能生效。只移除已确认失效的远端值。远端需要代理时，改用从该主机能连接的地址。
+3. 重连后分别验证 MCP 工具列表和 BYOK 模型回复。若仍失败，记录扩展运行位置、出错时间、目标主机、代理端口的监听情况及脱敏后的 MCP 日志。不要粘贴含用户名、密码或令牌的代理地址。
+
+Cursor 3.34.8 的八组代理回放验证了选择顺序，完整 SSH 与 HTTP MCP 流程仍待实机验证。
+
 也可在该主机的远程 `settings.json` 中合入以下配置，保留已有其他设置：
 
 ```json
 {
-  "cursorAgentHost.remoteInferenceRoute": "always"
+  "cursorAgentHost.remoteInferenceRoute": "always",
+  "http.useLocalProxyConfiguration": false
 }
 ```
 
@@ -33,3 +52,11 @@ Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常
 MCP、Skills、Tab、提交信息和其他模型协议尚未完成本轮远程验收，不能据此宣称所有远程能力均已支持。
 
 源码中的 Cursor 页面新增 **SSH** 指南按钮，使用相同配置步骤；该界面已随 v1.1.0 发布。v1.0.17 用户现在即可在 Cursor 中手动设置并按上述范围复测。
+
+## User 技能打开后为空
+
+在 Remote SSH 窗口中，Customize → Skills 的 **User** 分组无法单独说明文件在哪台机器上。Cursor 3.34.8 的隔离对照显示，点击工作区外的技能时，编辑器可能把相同的绝对路径交给远程主机。
+
+1. 先保留空白标签页，避免保存或覆盖文件。记录当前窗口连接的主机、技能路径和 Cursor 版本。
+2. 分别在普通本地窗口和已连接目标主机的 SSH 窗口，通过文件菜单打开同一路径的 `SKILL.md`。如果提示文件不存在，取消创建。对比两端的文件大小和内容。
+3. 如果两端内容不同，直接在含有正确文件的窗口打开它。若两端内容一致但点击仍为空，记录点击时间、编辑器日志中的文件地址及读取错误。分享日志前隐去主机名和个人目录，保留地址前缀及两次打开是否指向同一主机。
