@@ -18,7 +18,7 @@ export function toDraft(pricing: TokenPricingSettings): PricingDraft {
 
 function parsePrice(value: string, label: string) {
   const price = Number(value);
-  if (!Number.isFinite(price) || price < 0) {
+  if (value.trim() === "" || !Number.isFinite(price) || price < 0) {
     throw new Error(t("{label}必须是非负数", { label }));
   }
   return price;

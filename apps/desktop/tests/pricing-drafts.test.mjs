@@ -33,3 +33,24 @@ test("matching the global price does not turn an explicit override into inherita
   delete drafts.matches;
   assert.deepEqual(modelOverrides(drafts), [custom]);
 });
+
+test("empty and whitespace-only prices block both global pricing and model overrides", () => {
+  for (const field of Object.keys(base)) {
+    for (const blank of ["", " \t", "\u00a0\u2003\u3000"]) {
+      const draft = { ...toDraft(base), [field]: blank };
+      assert.throws(() => toSettings(draft), /必须是非负数/);
+      assert.throws(() => modelOverrides({ custom: draft }), /必须是非负数/);
+      assert.equal(draft[field], blank, "validation must not replace the draft");
+    }
+  }
+});
+
+test("an explicit zero and fractional prices still save without changing inheritance", () => {
+  const draft = { ...toDraft(base), input_per_million: "0", output_per_million: "0.125" };
+  const prices = { ...base, input_per_million: 0, output_per_million: 0.125 };
+  const drafts = { custom: draft };
+  assert.deepEqual(toSettings(draft), prices);
+  assert.deepEqual(modelOverrides(drafts), [{ model_hash: "custom", ...prices }]);
+  delete drafts.custom;
+  assert.deepEqual(modelOverrides(drafts), []);
+});
