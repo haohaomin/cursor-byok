@@ -551,6 +551,61 @@ Deno.test("responses route keeps max_output_tokens and cache key and disables st
   assert(!("service_tier" in body), "Copilot rejects service_tier");
 });
 
+Deno.test("OpenAI-compatible streams preserve reported cache writes without changing totals", async () => {
+  for (const [model, chat] of [[chatModel, true], [responsesModel, false]] as const) {
+    for (const reported of [7_000, 0, undefined, null]) {
+      const details = { cached_tokens: 4_000, cache_write_tokens: reported };
+      const frames = chat
+        ? [
+          ...CHAT_DONE.slice(0, -1),
+          "data: " + JSON.stringify({
+            choices: [],
+            usage: {
+              prompt_tokens: 12_000,
+              prompt_tokens_details: details,
+              completion_tokens: 20,
+              total_tokens: 12_020,
+            },
+          }),
+          CHAT_DONE.at(-1)!,
+        ]
+        : [
+          RESPONSES_DONE[0],
+          "data: " + JSON.stringify({
+            type: "response.completed",
+            response: {
+              status: "completed",
+              usage: {
+                input_tokens: 12_000,
+                input_tokens_details: details,
+                output_tokens: 20,
+                total_tokens: 12_020,
+              },
+            },
+          }),
+        ];
+      const events: ModelEvent[] = [];
+      const result = await copilotProvider.invoke(
+        { model, resource: snapshot(account()), request: request() },
+        output(events),
+        context({ stream: () => streamOf(200, frames) }),
+      );
+      assertEquals(result, { status: "completed" });
+      assertEquals(events.at(-1), { type: "done", reason: "stop" });
+      const event = events.find((event) => event.type === "usage");
+      assert(event);
+      assertEquals(event.usage, {
+        inputTokens: 12_000,
+        outputTokens: 20,
+        totalTokens: 12_020,
+        cacheReadTokens: 4_000,
+        cacheWriteTokens: reported ?? null,
+        reasoningTokens: null,
+      });
+    }
+  }
+});
+
 Deno.test("expired Copilot token is exchanged and written back on completion", async () => {
   let authorization = "";
   const result = await copilotProvider.invoke(

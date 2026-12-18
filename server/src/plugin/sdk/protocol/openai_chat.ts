@@ -158,14 +158,15 @@ function updateTool(
 
 function usageEvent(value: unknown): ModelEvent {
   const usage = record(value) ?? {};
+  const inputDetails = record(usage.prompt_tokens_details);
   return {
     type: "usage",
     usage: {
       inputTokens: count(usage.prompt_tokens),
       outputTokens: count(usage.completion_tokens),
       totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(record(usage.prompt_tokens_details)?.cached_tokens),
-      cacheWriteTokens: null,
+      cacheReadTokens: count(inputDetails?.cached_tokens),
+      cacheWriteTokens: count(inputDetails?.cache_write_tokens),
       reasoningTokens: count(record(usage.completion_tokens_details)?.reasoning_tokens),
     },
   };

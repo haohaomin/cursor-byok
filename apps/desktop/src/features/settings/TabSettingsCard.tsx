@@ -52,6 +52,7 @@ export function TabSettingsCard({
             <small>{t("控制 Cursor TAB 相关接口的连接方式。")}</small>
           </div>
           <div className={styles.control}><Select
+            disabled={saving}
             value={draft.mode}
             ariaLabel={t("TAB 选择")}
             options={[
@@ -68,11 +69,12 @@ export function TabSettingsCard({
             <small>{t("原接口路径会追加到此服务地址。")}</small>
           </div>
           <div className={styles.control}><TextInput
+            disabled={saving}
             value={draft.address}
             placeholder="https://tab.leokun.cn"
             aria-label={t("TAB 服务地址")}
             onChange={(event) => onDraftChange({ ...draft, address: event.target.value })}
-            onKeyDown={(event) => { if (event.key === "Enter") onSave(); }}
+            onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
           /></div>
         </div>}
       </> : <>

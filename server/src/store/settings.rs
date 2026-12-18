@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 pub use theme::ThemePreference;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Executor, Sqlite, Transaction};
 
 use crate::Result;
 
@@ -269,6 +269,64 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
         tracing::warn!(%error, "ignoring unreadable outbound proxy settings");
         ProxySettingsSecret::default()
     })
+}
+
+async fn model_pricing_json<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(MODEL_PRICING_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?,
+    )
+}
+
+async fn write_model_pricing<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: &mut [ModelTokenPricing],
+) -> Result<()> {
+    settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
+    let value_json = serde_json::to_string(&settings)?;
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(MODEL_PRICING_SETTINGS_KEY)
+    .bind(value_json)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Carry an explicit price to a renamed configuration, without replacing a
+/// destination price that the user set separately.
+pub(super) async fn rekey_model_pricing(
+    transaction: &mut Transaction<'_, Sqlite>,
+    current_hash: &str,
+    next_hash: &str,
+) -> Result<()> {
+    let Some(value) = model_pricing_json(&mut **transaction).await? else {
+        return Ok(());
+    };
+    let mut settings = match serde_json::from_str::<Vec<ModelTokenPricing>>(&value) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!(%error, "ignoring unreadable model pricing during a display name change");
+            return Ok(());
+        }
+    };
+    if settings.iter().any(|entry| entry.model_hash == next_hash) {
+        return Ok(());
+    }
+    let Some(entry) = settings
+        .iter_mut()
+        .find(|entry| entry.model_hash == current_hash)
+    else {
+        return Ok(());
+    };
+    entry.model_hash = next_hash.to_owned();
+    write_model_pricing(&mut **transaction, &mut settings).await
 }
 
 impl Store {
@@ -561,13 +619,8 @@ impl Store {
     }
 
     pub async fn model_pricing_settings(&self) -> Result<Vec<ModelTokenPricing>> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(MODEL_PRICING_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
+        model_pricing_json(&self.pool)
+            .await?
             .map(|value| serde_json::from_str(&value).map_err(Into::into))
             .unwrap_or_else(|| Ok(Vec::new()))
     }
@@ -609,17 +662,8 @@ impl Store {
                 }
             }
         }
-        settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
-        let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(MODEL_PRICING_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
+        write_model_pricing(&self.pool, &mut settings).await?;
         Ok(settings)
     }
 }
