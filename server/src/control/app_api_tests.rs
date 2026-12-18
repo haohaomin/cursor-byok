@@ -1,4 +1,6 @@
 //! Real management routes and SQLite; no provider, account or native operation runs.
+mod commit_settings;
+
 use std::sync::Arc;
 
 use axum::{

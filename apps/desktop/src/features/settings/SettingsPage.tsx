@@ -88,7 +88,7 @@ export function SettingsPage() {
 
   const parsePort = (value: string, label: string) => {
     const port = Number(value);
-    if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    if (value.trim() === "" || !Number.isInteger(port) || port < 0 || port > 65_535) {
       throw new Error(`${label}${t("必须是 0–65535 之间的整数")}`);
     }
     return port;
@@ -273,6 +273,7 @@ export function SettingsPage() {
                 min={0}
                 max={65535}
                 step={1}
+                disabled={savingPorts}
                 value={proxyPort}
                 onChange={(event) => setProxyPort(event.target.value)}
               />
@@ -288,6 +289,7 @@ export function SettingsPage() {
                 min={0}
                 max={65535}
                 step={1}
+                disabled={savingPorts}
                 value={servicePort}
                 onChange={(event) => setServicePort(event.target.value)}
               />

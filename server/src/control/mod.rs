@@ -296,7 +296,9 @@ fn management_routes(service: ControlService) -> Router {
         )
         .route(
             "/settings/commit",
-            get(settings::get_commit).put(settings::update_commit),
+            get(settings::get_commit)
+                .put(settings::update_commit)
+                .patch(settings::patch_commit),
         )
         .route(
             "/settings/cheaper-explore",

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, pluginText, type CommitSettingsView } from "../../shared/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiRequestError, pluginText, type CommitSettingsPatch, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
 import { useI18n } from "../../i18n/store";
-import { useAppStore } from "../../shared/store/appStore";
+import { appStore, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
@@ -28,26 +28,28 @@ export function CommitSettingsCard() {
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState("");
   const [savingPrompt, setSavingPrompt] = useState(false);
+  const saveRequest = useRef<Promise<CommitSettingsView> | null>(null);
+  const saveRevision = useRef(0);
 
   useEffect(() => {
     let active = true;
     void (async () => {
+      // If this page was reactivated mid-save, read again after the write settles.
+      await saveRequest.current?.catch(() => undefined);
+      if (!active) return;
+      const revision = saveRevision.current;
+      const current = () => active && revision === saveRevision.current;
       try {
-        let loaded = await api.commitSettings(locale);
+        const loaded = await api.commitSettings(locale);
+        if (!current()) return;
+        setView(loaded);
         const promptLocale = commitPromptLocale(locale);
         if (!loaded.prompt.trim() && loaded.prompt_locale !== promptLocale) {
-          loaded = await api.setCommitSettings({
-            model_id: loaded.model_id,
-            prompt: "",
-            prompt_locale: promptLocale,
-          });
-        }
-        if (active) {
-          setView(loaded);
-          setModelDraft(loaded.model_id);
+          const saved = await api.patchCommitSettings({ prompt_locale: promptLocale }, locale);
+          if (current()) setView(saved);
         }
       } catch (cause) {
-        if (active) message(errorText(cause));
+        if (current()) message(errorText(cause));
       }
     })();
     return () => {
@@ -57,9 +59,7 @@ export function CommitSettingsCard() {
 
   const modelOptions = useMemo(() => {
     const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
-    const seen = new Set<string>();
     for (const model of models) {
-      seen.add(model.model_hash);
       options.push({
         value: model.model_hash,
         label: model.display_name && model.display_name !== model.model_id
@@ -74,8 +74,7 @@ export function CommitSettingsCard() {
         if (!provider.configured) continue;
         const group = pluginText(provider.displayName, locale) || plugin.name;
         for (const model of provider.models.filter((model) => model.enabled)) {
-          seen.add(model.id);
-          options.push({
+            options.push({
             value: model.id,
             label: model.displayName,
             group,
@@ -86,28 +85,32 @@ export function CommitSettingsCard() {
       }
     }
     for (const alias of aliases.filter((alias) => alias.enabled)) {
-      seen.add(alias.id);
       options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
     }
-    if (view?.model_id && !seen.has(view.model_id)) {
-      options.push({ value: view.model_id, label: view.model_id, group: "Cursor" });
-    }
     return options;
-  }, [locale, models, plugins, aliases, view]);
+  }, [locale, models, plugins, aliases]);
 
-  const persist = useCallback(
-    async (modelId: string, prompt: string) => {
-      if (!view) return null;
-      const normalizedPrompt =
-        prompt.trim() === view.default_prompt.trim() ? "" : prompt.trim();
-      return api.setCommitSettings({
-        model_id: modelId,
-        prompt: normalizedPrompt,
-        prompt_locale: commitPromptLocale(locale),
-      });
-    },
-    [view, locale],
-  );
+  const unavailableLabel = t("模型不可用");
+  const draftUnavailable = !modelOptions.some((option) => option.value === modelDraft);
+  const draftOptions = draftUnavailable
+    ? [...modelOptions, { value: modelDraft, label: unavailableLabel, group: "Cursor" }]
+    : modelOptions;
+
+  const persist = useCallback(async (patch: CommitSettingsPatch) => {
+    if (saveRequest.current) return null;
+    saveRevision.current += 1;
+    const request = api.patchCommitSettings(patch, locale);
+    saveRequest.current = request;
+    try {
+      const saved = await request;
+      // A read that began before this confirmed write must not undo its result.
+      saveRevision.current += 1;
+      setView(saved);
+      return saved;
+    } finally {
+      saveRequest.current = null;
+    }
+  }, [locale]);
 
   const editModel = useCallback(() => {
     if (!view) return;
@@ -121,21 +124,25 @@ export function CommitSettingsCard() {
   }, [view]);
 
   const saveModel = useCallback(async () => {
-    if (!view) return;
+    if (!view || draftUnavailable) return;
     setSavingModel(true);
     try {
-      const saved = await persist(modelDraft, view.prompt);
+      const saved = await persist({ model_id: modelDraft });
       if (saved) {
-        setView(saved);
         setModelDraft(saved.model_id);
         setEditing(false);
       }
     } catch (cause) {
-      message(errorText(cause));
+      if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "commit_model_unavailable") {
+        message(t("所选模型不可用，请重新选择。"));
+        void appStore.refresh();
+      } else {
+        message(errorText(cause));
+      }
     } finally {
       setSavingModel(false);
     }
-  }, [modelDraft, view, persist, message]);
+  }, [draftUnavailable, modelDraft, view, persist, message]);
 
   const openPrompt = useCallback(() => {
     if (!view) return;
@@ -147,29 +154,34 @@ export function CommitSettingsCard() {
     if (!view) return;
     setSavingPrompt(true);
     try {
-      const saved = await persist(view.model_id, promptDraft);
-      if (saved) setView(saved);
-      setPromptOpen(false);
-      message(t("提示词设置已保存"));
+      const prompt = promptDraft.trim();
+      const saved = await persist({
+        prompt: prompt === view.default_prompt.trim() ? "" : prompt,
+        prompt_locale: commitPromptLocale(locale),
+      });
+      if (saved) {
+        setPromptOpen(false);
+        message(t("提示词设置已保存"));
+      }
     } catch (cause) {
       message(errorText(cause));
     } finally {
       setSavingPrompt(false);
     }
-  }, [view, promptDraft, persist, message]);
+  }, [view, promptDraft, persist, locale, message]);
 
   const resetPrompt = useCallback(() => {
     if (!view) return;
     setPromptDraft(view.default_prompt);
   }, [view]);
 
-  const selectedModelLabel = modelOptions.find((option) => option.value === view?.model_id)?.label
-    ?? view?.model_id
-    ?? t("加载中…");
+  const selectedModelLabel = view
+    ? modelOptions.find((option) => option.value === view.model_id)?.label ?? unavailableLabel
+    : t("加载中…");
   const action = editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={savingModel} onClick={cancelModelEdit}>{t("取消")}</Button>
-      <Button variant="primary" size="small" disabled={savingModel} onClick={() => void saveModel()}>
+      <Button variant="primary" size="small" disabled={savingModel || draftUnavailable} onClick={() => void saveModel()}>
         {savingModel ? t("保存中…") : t("保存")}
       </Button>
     </div>
@@ -196,7 +208,7 @@ export function CommitSettingsCard() {
               <ModelSelect
                 mode="single"
                 value={modelDraft}
-                options={modelOptions}
+                options={draftOptions}
                 disabled={savingModel}
                 label={t("生成模型")}
                 onChange={setModelDraft}
@@ -217,7 +229,7 @@ export function CommitSettingsCard() {
         submitLabel={t("保存")}
         closeLabel={t("取消")}
         secondaryAction={
-          <button type="button" className={controls.secondary} onClick={resetPrompt}>
+          <button type="button" className={controls.secondary} disabled={savingPrompt} onClick={resetPrompt}>
             {t("恢复默认")}
           </button>
         }
@@ -225,6 +237,7 @@ export function CommitSettingsCard() {
         <textarea
           className={styles.promptEditor}
           value={promptDraft}
+          disabled={savingPrompt}
           spellCheck={false}
           aria-label={t("提交信息提示词")}
           onChange={(event) => setPromptDraft(event.target.value)}
