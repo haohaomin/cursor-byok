@@ -99,6 +99,11 @@ playwright-cli --session connection-settings close
 
 使用真实设置页面和延迟的合成管理响应，覆盖 TAB 连按 Enter、TAB/代理保存期间锁定草稿、失败后保留草稿并重试成功，以及键盘保存时关闭已打开的方式菜单。不会连接真实代理、TAB 服务或用户后端。
 
+## 端口设置保存
+
+在相同的本地 Vite 服务器打开 `tests/browser/ports-settings.html#/settings`，执行 `ports-settings.check.js`。
+真实 React 页面使用延迟的合成 PUT，验证两个空端口都不能保存、显式 0 可保存、保存中禁止修改端口，以及失败后保留草稿并原样重试。不会修改或访问真实端口设置。
+
 ## 模型级定价与继承
 
 在 `apps/desktop` 启动 `npm run dev -- --port 1438 --host 127.0.0.1`，再运行：
