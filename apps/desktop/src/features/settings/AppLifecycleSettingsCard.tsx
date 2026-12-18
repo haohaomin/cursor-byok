@@ -153,14 +153,17 @@ export function AppLifecycleSettingsCard() {
           ? t("版本 {version} 可以安装", { version: availableVersion })
           : t("当前版本 {version}", { version })}</small>
       </div>
-      {availableVersion
-        ? <Button size="small" variant="primary" disabled={installing} onClick={() => void updateNow()}>
+      <div className={styles.updateActions}>
+        <Button size="small" disabled={!native || checking || installing} onClick={() => void checkUpdate()}>
+          {checking ? t("检查中…") : t("检查更新")}
+        </Button>
+        {availableVersion && (
+          <Button size="small" variant="primary" disabled={!native || checking || installing} onClick={() => void updateNow()}>
             {installing ? t("安装中…") : t("下载并安装")}
             <span className={styles.updateDot} aria-hidden="true" />
           </Button>
-        : <Button size="small" disabled={!native || checking} onClick={() => void checkUpdate()}>
-            {checking ? t("检查中…") : t("检查更新")}
-          </Button>}
+        )}
+      </div>
     </div>
   </TitledCard>;
 }

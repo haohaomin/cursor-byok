@@ -212,16 +212,13 @@ pub(super) async fn update_model_record(
     let input = normalize_model_input(input)?;
     let next_hash = model_hash(&input)?;
     let now = now_ms();
-    let rename_only = if next_hash != current_hash {
+    let (rename_only, display_name_changed) = if next_hash != current_hash {
         let mut previous = model_in(transaction, current_hash).await?.to_input();
+        let display_name_changed = previous.display_name != input.display_name;
         previous.display_name.clone_from(&input.display_name);
-        sqlx::query("UPDATE llm_calls SET model_hash = NULL WHERE model_hash = ?")
-            .bind(current_hash)
-            .execute(&mut **transaction)
-            .await?;
-        previous == input
+        (previous == input, display_name_changed)
     } else {
-        false
+        (false, false)
     };
     let result = sqlx::query(
         r#"UPDATE model_configs SET
@@ -271,6 +268,15 @@ pub(super) async fn update_model_record(
         return Err(Error::RunNotFound(format!("model {current_hash}")));
     }
     if next_hash != current_hash {
+        // Keep the association of calls already recorded for a pure display
+        // rename. Leave their captured names, provider metadata and usage alone.
+        // Other rekeys still detach history from the changed configuration.
+        let history_hash = (rename_only && display_name_changed).then_some(next_hash.as_str());
+        sqlx::query("UPDATE llm_calls SET model_hash = ? WHERE model_hash = ?")
+            .bind(history_hash)
+            .bind(current_hash)
+            .execute(&mut **transaction)
+            .await?;
         super::settings::rekey_commit_model(transaction, current_hash, &next_hash).await?;
     }
     // An unchanged upstream configuration keeps its price when only the label changes.

@@ -273,7 +273,10 @@ async function snapshotStream(
       status: url.startsWith("wss:") ? 101 : 200,
       headers: {},
       lines: (async function* () {
-        for (const frame of frames) yield "data: " + JSON.stringify(frame);
+        for (const frame of frames) {
+          yield "data: " + JSON.stringify(frame);
+          if (!url.startsWith("wss:")) yield "";
+        }
       })(),
       complete: () => {
         commit();

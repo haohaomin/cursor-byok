@@ -442,9 +442,21 @@ function draftInput(draft: CursorModelDraft): ModelInput {
     tooltip_data: draft.model.tooltip_data.trim() || modelId,
     model_id: modelId,
     system_prompt: trimSystemPrompt(draft.model.system_prompt),
-    openai_extra_params: parseObject(draft.openAIExtraParamsText, t("OpenAI 额外参数")),
-    custom_headers: parseHeaders(draft.customHeadersText),
-    anthropic_extra_params: parseObject(draft.anthropicExtraParamsText, t("Anthropic 额外参数")),
+    openai_extra_params: parseJsonDraft(
+      () => parseObject(draft.openAIExtraParamsText, t("OpenAI 额外参数")),
+      draft.model.type === "openai" && draft.model.openai_extra_params_enabled,
+      draft.model.openai_extra_params,
+    ),
+    custom_headers: parseJsonDraft(
+      () => parseHeaders(draft.customHeadersText),
+      draft.model.custom_headers_enabled,
+      draft.model.custom_headers,
+    ),
+    anthropic_extra_params: parseJsonDraft(
+      () => parseObject(draft.anthropicExtraParamsText, t("Anthropic 额外参数")),
+      draft.model.type === "anthropic" && draft.model.anthropic_extra_params_enabled,
+      draft.model.anthropic_extra_params,
+    ),
   };
   if (systemPromptBytes(model.system_prompt) > maxSystemPromptBytes) throw new Error(t("自定义系统提示词不能超过 {limit} UTF-8 字节", { limit: maxSystemPromptBytes }));
   if (!model.base_url || !model.api_key || !model.model_id) throw new Error(t("请填写服务器地址或完整请求 URL、API Key 和模型名称"));
@@ -452,6 +464,16 @@ function draftInput(draft: CursorModelDraft): ModelInput {
     if (value !== null && (!Number.isSafeInteger(value) || value <= 0)) throw new Error(t("{label} 必须是大于 0 的整数", { label }));
   }
   return model;
+}
+
+function parseJsonDraft<T>(parse: () => T, active: boolean, previous: T): T {
+  try {
+    return parse();
+  } catch (cause) {
+    if (active) throw cause;
+    // A hidden invalid edit cannot block other changes or erase the last valid value.
+    return previous;
+  }
 }
 
 function parseHeaders(text: string): Record<string, string> {

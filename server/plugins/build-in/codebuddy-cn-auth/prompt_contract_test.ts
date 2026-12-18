@@ -44,8 +44,11 @@ for (
             headers: {},
             lines: (async function* () {
               yield 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":null}]}';
+              yield "";
               yield 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}';
+              yield "";
               yield "data: [DONE]";
+              yield "";
             })(),
           };
         },
@@ -85,7 +88,9 @@ Deno.test("provider keeps the earlier serialized history as a prefix across turn
           headers: {},
           lines: (async function* () {
             yield 'data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}';
+            yield "";
             yield "data: [DONE]";
+            yield "";
           })(),
         };
       },
