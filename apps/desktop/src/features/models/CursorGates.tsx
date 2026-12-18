@@ -13,7 +13,12 @@ export function CursorCaProvider({ children }: { children: ReactNode }) {
 
 export function CursorCaGate({ busy, waitingForRefresh, onInitialize, onRefresh, children }: { busy: boolean; waitingForRefresh: boolean; onInitialize: () => void; onRefresh: () => void; children: ReactNode }) {
   const ready = useContext(CaReady);
-  const { cursorHarness } = useAppStore();
+  const { cursorHarness, error } = useAppStore();
+  if (!cursorHarness) return <div className={styles.gate}>
+    {error
+      ? <strong role="alert">{t("错误：{error}", { error })}</strong>
+      : <strong role="status">{t("加载中…")}</strong>}
+  </div>;
   if (ready) return children;
   const installedLocally = cursorHarness?.ca === "untrusted";
   return <div className={styles.gate}>
@@ -31,10 +36,13 @@ export function CursorModelProvider({ children }: { children: ReactNode }) {
 
 export function CursorModelGate({ busy, previewingImport, onAdd, onImport, children }: { busy: boolean; previewingImport: boolean; onAdd: () => void; onImport: MouseEventHandler<HTMLButtonElement>; children: ReactNode }) {
   const ready = useContext(ModelsReady);
+  const { cursorHarness } = useAppStore();
   if (ready) return children;
   return <div className={styles.gate}>
     <strong>{t("还没有可供 Cursor 使用的模型")}</strong>
-    <span>{t("Cursor 接管已生效；添加模型配置后即可使用 BYOK 模型。")}</span>
+    {cursorHarness && <span>{cursorHarness.settings_applied
+      ? t("Cursor 接管已生效；添加模型配置后即可使用 BYOK 模型。")
+      : t("本机未接管")}</span>}
     <div className={styles.gateActions}>
       <button className={controls.primary} disabled={busy} onClick={onAdd}>{t("添加模型")}</button>
       <button className={controls.secondary} disabled={busy} onClick={onImport}>{previewingImport ? t("读取中…") : t("导入旧版配置")}</button>
