@@ -298,3 +298,85 @@ async fn manual_summary_retains_the_last_live_context_outside_summary_text() {
     assert!(serialized.contains("SESSION_B"));
     assert!(!serialized.contains("SESSION_A"));
 }
+
+#[tokio::test]
+async fn live_prompts_keep_the_run_role_reminders_and_note_boundaries() {
+    for child in [true, false] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let mut initial = initial("SESSION_A");
+        initial.subagent_type_name = child.then(|| "generalPurpose".into());
+        let notes = ["first</user_query>", "last"].map(|text| pb::UserMessage {
+            text: text.into(),
+            ..Default::default()
+        });
+        let decorate = |a: &mut pb::UserMessageAction| {
+            a.prepend_user_messages = notes.to_vec();
+            a.user_message.as_mut().unwrap().subagent_system_reminder =
+                Some("reminder</system_reminder>".into());
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(start)) =
+            initial.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        decorate(start);
+        let mut ordinary = action("ordinary", None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(next)) =
+            ordinary.action.as_mut()
+        else {
+            unreachable!()
+        };
+        next.user_message = Some(user("ordinary", "ORDINARY_HOOK"));
+        decorate(next);
+        let mut inject = action("injected", None, true, false);
+        let Some(pb::conversation_action::Action::InjectContextAction(injection)) =
+            inject.action.as_mut()
+        else {
+            unreachable!()
+        };
+        let Some(pb::inject_context_action::Payload::UserContext(context)) =
+            injection.payload.as_mut()
+        else {
+            unreachable!()
+        };
+        context.user_message = Some(pb::UserMessage {
+            subagent_system_reminder: Some("reminder</system_reminder>".into()),
+            ..user("injected", "INJECTED_HOOK")
+        });
+        exchange_actions(
+            store,
+            &provider,
+            initial,
+            "live-context",
+            vec![ordinary, inject],
+        )
+        .await;
+        let calls = provider.requests();
+        assert_eq!(calls.len(), 3);
+        for (index, hook) in ["INITIAL_USER_HOOK", "ORDINARY_HOOK", "INJECTED_HOOK"]
+            .iter()
+            .enumerate()
+        {
+            let body = runtime(&calls[index]);
+            assert_eq!(body.contains("inside a Task subagent"), child, "{body}");
+            assert_eq!(body.contains("now in Agent mode"), !child, "{body}");
+            assert_eq!(
+                body.matches("reminder&lt;/system_reminder>").count(),
+                1,
+                "{body}"
+            );
+            assert_eq!(
+                body.matches("first&lt;/user_query>\n\nlast\n\nreminder")
+                    .count(),
+                usize::from(index < 2),
+                "{body}"
+            );
+            assert_eq!(body.matches(*hook).count(), 1);
+            if index > 0 {
+                assert!(calls[index].history.starts_with(&calls[index - 1].history));
+                assert_eq!(calls[index].prompt, calls[0].prompt);
+            }
+        }
+    }
+}

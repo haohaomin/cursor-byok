@@ -5,36 +5,68 @@ use cursor_server::{
     run::{self, CommandResult, RunEngine, RunEvent, RunOutcome},
 };
 
+#[derive(Clone, Copy, PartialEq)]
+enum Summary {
+    Success,
+    Rejected,
+    TooLarge,
+}
+
 #[tokio::test]
 async fn inserted_input_during_summary_survives_success() {
-    check(false, false).await;
+    check(false, Summary::Success).await;
 }
 
 #[tokio::test]
 async fn interrupting_input_during_summary_survives_success() {
-    check(true, false).await;
+    check(true, Summary::Success).await;
 }
 
 #[tokio::test]
 async fn inserted_input_during_summary_survives_failure() {
-    check(false, true).await;
+    check(false, Summary::Rejected).await;
 }
 
 #[tokio::test]
 async fn interrupting_input_during_summary_survives_failure() {
-    check(true, true).await;
+    check(true, Summary::Rejected).await;
 }
 
-async fn check(interrupt: bool, fail: bool) {
-    tokio::time::timeout(Duration::from_secs(10), scenario(interrupt, fail))
+#[tokio::test]
+async fn inserted_input_survives_summary_that_exceeds_replacement_budget() {
+    check(false, Summary::TooLarge).await;
+}
+
+#[tokio::test]
+async fn interrupting_input_survives_summary_that_exceeds_replacement_budget() {
+    check(true, Summary::TooLarge).await;
+}
+
+async fn check(interrupt: bool, summary: Summary) {
+    tokio::time::timeout(Duration::from_secs(10), scenario(interrupt, summary))
         .await
         .expect("summary and input delivery must finish");
 }
 
-async fn scenario(interrupt: bool, fail: bool) {
+async fn scenario(interrupt: bool, summary: Summary) {
     let (directory, store) = fixtures::temp_store().await;
     let conversation_id = ConversationId::new("summary-live-input");
-    let base_checkpoint_id = store.ensure_conversation(&conversation_id).await.unwrap();
+    // A completed turn is compactable even when every subsequent input is still unanswered.
+    let base_checkpoint_id = store
+        .import_checkpoint(
+            &conversation_id,
+            &[
+                fixtures::user("previous", "EARLIER_GOAL"),
+                CanonicalMessage::text(
+                    "previous-reply",
+                    Role::Assistant,
+                    Origin::Assistant,
+                    "EARLIER_REPLY",
+                ),
+            ],
+        )
+        .await
+        .unwrap();
     let messages = |id: &str| {
         let context = CanonicalMessage::text(
             format!("request-context:{id}"),
@@ -59,15 +91,29 @@ async fn scenario(interrupt: bool, fail: bool) {
     if interrupt {
         provider.push_pending();
     }
-    let summary_gate = provider.push_gated_results(if fail {
+    let fail = summary != Summary::Success;
+    if summary == Summary::TooLarge {
+        // The original request fits. A complete summary can still exceed
+        // the main model's remaining input budget after its fixed reserve.
+        store
+            .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+                auto_compaction_reserve_tokens: Some(Some(99_000)),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+    let summary_gate = provider.push_gated_results(if summary == Summary::Rejected {
         vec![Err(cursor_server::Error::Provider(
             "summary unavailable".into(),
         ))]
     } else {
-        text_response("durable summary", 100, 10)
-            .into_iter()
-            .map(Ok)
-            .collect()
+        let text = if summary == Summary::TooLarge {
+            "summary ".repeat(2000)
+        } else {
+            "durable summary".into()
+        };
+        text_response(&text, 100, 10).into_iter().map(Ok).collect()
     });
     if !fail {
         provider.push(text_response("continued", 100, 10));
@@ -157,7 +203,13 @@ async fn scenario(interrupt: bool, fail: bool) {
     summary_gate.notify_one();
     assert_eq!(delivery.await, CommandResult::Applied);
     let outcome = engine.await.unwrap();
-    if fail {
+    if summary == Summary::TooLarge {
+        assert!(
+            matches!(&outcome, RunOutcome::Failed(run::RunFailure::Protocol(message))
+            if message.contains("context overflow after compaction")),
+            "{outcome:?}"
+        );
+    } else if fail {
         assert_eq!(
             outcome,
             RunOutcome::Failed(run::RunFailure::Provider("summary unavailable".into()))
@@ -224,7 +276,12 @@ async fn scenario(interrupt: bool, fail: bool) {
             .any(|m| m.message_id == "request-context:initial"));
         let requests = provider.requests();
         let continued = &requests.last().unwrap().history;
-        for id in ["request-context:during", "runtime:during"] {
+        for id in [
+            "runtime:initial",
+            "runtime:before",
+            "request-context:during",
+            "runtime:during",
+        ] {
             assert_eq!(continued.iter().filter(|m| m.message_id == id).count(), 1);
         }
     }

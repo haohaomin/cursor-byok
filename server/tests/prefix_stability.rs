@@ -200,7 +200,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "0978c80f822e2d982e6e51cab8165e1f31ddcac3f14213170276770dd01322e4",
+        "478a4a35828a27a25b4948a96e3e36b5c92a6181da55058b39dab07cd4000b6e",
     );
     assert_mode(
         &assets,
@@ -227,7 +227,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Write",
             "StrReplace",
         ],
-        "b8a969fda915a35c8a72ab5f5d8f35a2705b157ee316083fc059e3bf4b16ac58",
+        "da26b363f9ecdd482c747bf86848b09bc62bff91316b4d463657a1ab40542d37",
     );
     assert_mode(
         &assets,
@@ -254,7 +254,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "0978c80f822e2d982e6e51cab8165e1f31ddcac3f14213170276770dd01322e4",
+        "478a4a35828a27a25b4948a96e3e36b5c92a6181da55058b39dab07cd4000b6e",
     );
     assert_mode(
         &assets,
@@ -283,7 +283,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "c81c5f4f026b0149e337d4a89ceb8941e58b0e9e22f3eaaac8f6a7058546dd56",
+        "f9f740e7b2ea75d419350ebc60dd12ce5ccd5a3cb39085247cf24f14b238c28e",
     );
     assert_mode(
         &assets,
@@ -321,7 +321,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "f6ceb6fc1e7d6678bb21d8c69c8e6dc773c45cbd561db591575d6cd773bcfe48"
+        "b6a1382d6a8394f247d9b74a2d413c293758676eef0b1dfeaf9ee572627e7c01"
     );
     let task = assets
         .mode(Mode::Agent)
@@ -329,6 +329,10 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         .iter()
         .find(|tool| tool.name == "Task")
         .unwrap();
+    assert!(task.parameters["properties"]["resume"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("new local agent that starts with the current conversation history and inherits the parent model and parameters"));
     assert!(task.description.contains(
         "When the user does not specify a number, launch at most three subagents in a single response. If the user explicitly requests more, you may launch the requested number."
     ));

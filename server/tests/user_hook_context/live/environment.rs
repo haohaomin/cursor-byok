@@ -43,10 +43,13 @@ async fn live_shell_results_use_updated_or_cleared_terminal_directories() {
             let tail =
                 serde_json::to_string(&requests[2].history[requests[1].history.len()..]).unwrap();
             if let Some(expected) = expected {
-                assert!(tail.contains(expected), "missing {expected}: {tail}");
+                assert!(
+                    tail.contains(&format!("output_file_path={expected}/42.txt")),
+                    "missing {expected}: {tail}"
+                );
             } else {
                 assert!(
-                    !tail.contains("/old/terminals"),
+                    !tail.contains("/old/terminals") && !tail.contains("output_file_path="),
                     "cleared environment reused: {tail}"
                 );
             }

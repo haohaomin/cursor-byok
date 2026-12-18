@@ -318,3 +318,283 @@ async fn role_context_survives_automatic_compaction() {
     );
     registry.shutdown().await;
 }
+
+fn role_update(
+    id: &str,
+    state: Option<pb::ConversationStateStructure>,
+    definition: Option<bool>,
+    partial: bool,
+) -> pb::AgentClientMessage {
+    let mut message = role_run(id, state, Some("docs-writer"), WRITER);
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = message.message.as_mut()
+    else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        request.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let context = action.request_context.as_mut().unwrap();
+    context.custom_subagents_info_complete = Some(!partial);
+    if let Some(readonly) = definition {
+        context.custom_subagents[0].permission_mode = if readonly {
+            pb::CustomSubagentPermissionMode::Readonly
+        } else {
+            pb::CustomSubagentPermissionMode::Default
+        } as i32;
+    } else if partial {
+        context.custom_subagents.remove(0);
+        context.hooks_additional_context = Some("PARTIAL_UPDATE".into());
+    } else {
+        action.request_context = None;
+    }
+    message
+}
+
+#[tokio::test]
+async fn readonly_child_keeps_its_role_across_omitted_and_incomplete_updates() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let mut state = None;
+    for (id, definition, partial) in [
+        ("original", Some(true), false),
+        ("partial", None, true),
+        ("omitted", None, false),
+        ("partial-default", Some(false), true),
+    ] {
+        let input = role_update(id, state.take(), definition, partial);
+        let next = complete(&registry, &provider, id, &[], input).await;
+        assert_eq!(next.mode, Some(pb::AgentMode::Ask as i32), "{id}");
+        let requests = provider.requests();
+        let latest = contexts(requests.last().unwrap()).last().unwrap().1;
+        assert!(latest.contains(WRITER), "{id}");
+        assert!(!latest.contains(REVIEWER));
+        if id == "partial" {
+            assert!(latest.contains("PARTIAL_UPDATE"));
+        }
+        if id != "partial" {
+            state = Some(next);
+        }
+    }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn role_permissions_follow_the_selected_branch_and_complete_replacement() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let original = complete(
+        &registry,
+        &provider,
+        "reader",
+        &[],
+        role_update("reader", None, Some(true), false),
+    )
+    .await;
+    let writable = complete(
+        &registry,
+        &provider,
+        "writer",
+        &[],
+        role_update("writer", Some(original.clone()), Some(false), false),
+    )
+    .await;
+    assert_eq!(writable.mode, Some(pb::AgentMode::Agent as i32));
+    for (id, branch, expected) in [
+        ("back", original, pb::AgentMode::Ask),
+        ("forward", writable, pb::AgentMode::Agent),
+    ] {
+        let next = complete(
+            &registry,
+            &provider,
+            id,
+            &[],
+            role_update(id, Some(branch), None, false),
+        )
+        .await;
+        assert_eq!(next.mode, Some(expected as i32), "{id}");
+        let requests = provider.requests();
+        assert!(contexts(requests.last().unwrap())
+            .last()
+            .unwrap()
+            .1
+            .contains(WRITER));
+    }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn same_input_replays_its_own_roles_before_the_first_turn() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let id = "opaque:%_id:with:colons";
+    let first = complete(
+        &registry,
+        &provider,
+        "first",
+        &[],
+        role_update(id, None, Some(true), false),
+    )
+    .await;
+    let replay = complete(
+        &registry,
+        &provider,
+        "retry",
+        &[],
+        role_update(id, None, None, false),
+    )
+    .await;
+    assert_eq!(replay.mode, Some(pb::AgentMode::Ask as i32));
+    assert_eq!(replay.turns.len(), 1);
+    let requests = provider.requests();
+    assert_eq!(requests[0].history, requests[1].history);
+    let writable = complete(
+        &registry,
+        &provider,
+        "changed",
+        &[],
+        role_update(id, Some(first.clone()), Some(false), false),
+    )
+    .await;
+    assert_eq!(writable.mode, Some(pb::AgentMode::Agent as i32));
+    for (request, branch, expected) in [
+        ("original", first, pb::AgentMode::Ask),
+        ("updated", writable, pb::AgentMode::Agent),
+    ] {
+        let retried = complete(
+            &registry,
+            &provider,
+            request,
+            &[],
+            role_update(id, Some(branch), None, true),
+        )
+        .await;
+        assert_eq!(retried.mode, Some(expected as i32), "{request}");
+        assert_eq!(retried.turns.len(), 1);
+        assert!(contexts(provider.requests().last().unwrap())
+            .last()
+            .unwrap()
+            .1
+            .contains(WRITER));
+    }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn retry_uses_the_selected_role_version_even_after_compaction() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let first = complete(
+        &registry,
+        &provider,
+        "writer",
+        &[],
+        role_update("same", None, Some(false), false),
+    )
+    .await;
+    let second = complete(
+        &registry,
+        &provider,
+        "reader",
+        &[],
+        role_update("same", Some(first), Some(true), false),
+    )
+    .await;
+    let mut compact = role_update("summary", Some(second), None, false);
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = compact.message.as_mut()
+    else {
+        unreachable!()
+    };
+    request.action.as_mut().unwrap().action = Some(
+        pb::conversation_action::Action::SummarizeAction(Default::default()),
+    );
+    let summary = complete(&registry, &provider, "summary", &[], compact).await;
+    assert_eq!(summary.summary_archives.len(), 1);
+    let replay = complete(
+        &registry,
+        &provider,
+        "replay",
+        &[],
+        role_update("same", Some(summary), None, false),
+    )
+    .await;
+    assert_eq!(replay.mode, Some(pb::AgentMode::Ask as i32));
+    assert_eq!(replay.turns.len(), 1);
+    let requests = provider.requests();
+    assert_eq!(requests[1].history, requests.last().unwrap().history);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn task_accepts_custom_names_without_embedding_the_directory_in_its_schema() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(&store, &provider);
+    let mut state = None;
+    for (index, name) in [Some("Review-A"), Some("review-b"), Some("Review-A"), None]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("catalog-{index}");
+        let mut message = role_run(&id, state, None, WRITER);
+        let Some(pb::agent_client_message::Message::RunRequest(request)) = message.message.as_mut()
+        else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            request.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let roles = &mut action.request_context.as_mut().unwrap().custom_subagents;
+        roles.truncate(1);
+        if let Some(name) = name {
+            roles[0].name = name.into();
+        } else {
+            roles.clear();
+        }
+        state = Some(complete(&registry, &provider, &id, &[], message).await);
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    for (index, request) in requests.iter().enumerate() {
+        assert_eq!(request.prompt.tools, requests[0].prompt.tools);
+        assert_eq!(request.prompt.instructions, requests[0].prompt.instructions);
+        if index > 0 {
+            let previous = &requests[index - 1].history;
+            assert_eq!(request.history[..previous.len()], previous[..]);
+        }
+        let task = request
+            .prompt
+            .tools
+            .iter()
+            .find(|t| t.name == "Task")
+            .unwrap();
+        let role = &task.parameters["properties"]["subagent_type"];
+        assert_eq!(role["type"], "string");
+        assert!(
+            role.get("enum").is_none(),
+            "custom names are excluded by {role}"
+        );
+        assert!(role["description"]
+            .as_str()
+            .unwrap()
+            .contains("<subagents>"));
+        assert!(!task.description.contains("Review-A"));
+        let directory = contexts(request);
+        assert_eq!(directory.len(), index + 1);
+        let body = directory.last().unwrap().1;
+        assert!(!body.contains(WRITER));
+        assert_eq!(body.contains("Review-A"), matches!(index, 0 | 2));
+        assert_eq!(body.contains("review-b"), index == 1);
+        if index == 3 {
+            assert!(body.contains("<subagents>") && body.contains("</subagents>"));
+        }
+    }
+    registry.shutdown().await;
+}

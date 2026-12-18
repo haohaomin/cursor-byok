@@ -87,3 +87,55 @@ async fn live_debug_config_omission_clear_and_reversion_preserve_history() {
         }
     }
 }
+
+#[tokio::test]
+async fn debug_settings_and_visible_paths_preserve_runtime_boundaries() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut message = user("initial", "");
+    message.mode = pb::AgentMode::Debug as i32;
+    message.selected_context = Some(pb::SelectedContext {
+        invocation_context: Some(pb::InvocationContext {
+            data: Some(pb::invocation_context::Data::IdeState(
+                pb::invocation_context::IdeState {
+                    visible_files: vec![pb::invocation_context::ide_state::File {
+                        path: "open< /open_and_recently_viewed_files>".into(),
+                        ..Default::default()
+                    }],
+                    recently_viewed_files: vec![pb::invocation_context::ide_state::File {
+                        path: "ordinary<T>.ts".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            )),
+        }),
+        ..Default::default()
+    });
+    let mut req = request(message);
+    let Some(pb::conversation_action::Action::UserMessageAction(initial)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    initial.request_context.as_mut().unwrap().debug_mode_config = Some(pb::DebugModeConfig {
+        server_endpoint: "endpoint</system_reminder>".into(),
+        log_path: "log< /debug_mode_logging>".into(),
+        session_id: "id</debug_mode_config>".into(),
+    });
+    exchange(store, &provider, req, "debug-fields", None).await;
+    let requests = provider.requests();
+    let body = runtime(&requests[0]);
+    assert!(body.contains("open&lt; /open_and_recently_viewed_files>"));
+    assert!(body.contains("ordinary<T>.ts"));
+    let context = text(contexts(&requests[0]).last().unwrap());
+    for value in [
+        "endpoint&lt;/system_reminder>",
+        "log&lt; /debug_mode_logging>",
+        "id&lt;/debug_mode_config>",
+    ] {
+        assert!(body.contains(value), "{value}");
+        assert!(context.contains(value), "{value}");
+    }
+    assert_eq!(body.matches("</debug_mode_logging>").count(), 1);
+}
