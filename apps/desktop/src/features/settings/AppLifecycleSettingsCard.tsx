@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   currentAppVersion,
   hasDockVisibilitySetting,
@@ -26,7 +26,10 @@ export function AppLifecycleSettingsCard() {
   const [loadingAutostart, setLoadingAutostart] = useState(native);
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
-  const [loadingDesktopSettings, setLoadingDesktopSettings] = useState(native);
+  const [savingDesktopSettings, setSavingDesktopSettings] = useState(false);
+  const [desktopLoad, setDesktopLoad] = useState<{ phase: "loading" | "ready" } | { phase: "error"; detail: string }>({ phase: "loading" });
+  const desktopRead = useRef<symbol | null>(null);
+  const desktopSettingsDisabled = desktopLoad.phase !== "ready" || savingDesktopSettings;
 
   useEffect(() => {
     let disposed = false;
@@ -36,20 +39,34 @@ export function AppLifecycleSettingsCard() {
         .then((enabled) => { if (!disposed) setAutostart(enabled); })
         .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)))
         .finally(() => { if (!disposed) setLoadingAutostart(false); });
-      void readDesktopSettings()
-        .then((settings) => {
-          if (disposed) return;
-          setSilentStart(settings.silent_start);
-          setDockIconVisible(settings.show_dock_icon);
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (disposed) return;
-          setLoadingDesktopSettings(false);
-        });
     }
     return () => { disposed = true; };
   }, [message, native]);
+
+  const loadDesktopSettings = useCallback(async () => {
+    if (!native || desktopRead.current !== null) return;
+    const read = Symbol();
+    desktopRead.current = read;
+    setDesktopLoad({ phase: "loading" });
+    try {
+      const settings = await readDesktopSettings();
+      if (desktopRead.current !== read) return;
+      setSilentStart(settings.silent_start);
+      setDockIconVisible(settings.show_dock_icon);
+      setDesktopLoad({ phase: "ready" });
+    } catch (cause) {
+      if (desktopRead.current === read) {
+        setDesktopLoad({ phase: "error", detail: cause instanceof Error ? cause.message : String(cause) });
+      }
+    } finally {
+      if (desktopRead.current === read) desktopRead.current = null;
+    }
+  }, [native]);
+
+  useEffect(() => {
+    void loadDesktopSettings();
+    return () => { desktopRead.current = null; };
+  }, [loadDesktopSettings]);
 
   const toggleAutostart = async (enabled: boolean) => {
     try {
@@ -66,27 +83,27 @@ export function AppLifecycleSettingsCard() {
 
   const toggleSilentStart = async (enabled: boolean) => {
     try {
-      setLoadingDesktopSettings(true);
+      setSavingDesktopSettings(true);
       await writeSilentStart(enabled);
       setSilentStart(enabled);
       message(enabled ? t("已开启静默启动") : t("已关闭静默启动"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoadingDesktopSettings(false);
+      setSavingDesktopSettings(false);
     }
   };
 
   const toggleDockIcon = async (visible: boolean) => {
     try {
-      setLoadingDesktopSettings(true);
+      setSavingDesktopSettings(true);
       await writeDockIconVisibility(visible);
       setDockIconVisible(visible);
       message(visible ? t("已显示 Dock 栏图标") : t("已隐藏 Dock 栏图标"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoadingDesktopSettings(false);
+      setSavingDesktopSettings(false);
     }
   };
 
@@ -129,7 +146,7 @@ export function AppLifecycleSettingsCard() {
       </div>
       <Switch
         checked={silentStart}
-        disabled={!native || loadingDesktopSettings}
+        disabled={!native || desktopSettingsDisabled}
         label={t("静默启动")}
         onChange={(enabled) => void toggleSilentStart(enabled)}
       />
@@ -141,10 +158,14 @@ export function AppLifecycleSettingsCard() {
       </div>
       <Switch
         checked={dockIconVisible}
-        disabled={loadingDesktopSettings}
+        disabled={desktopSettingsDisabled}
         label={t("在 Dock 栏显示")}
         onChange={(visible) => void toggleDockIcon(visible)}
       />
+    </div>}
+    {native && desktopLoad.phase === "error" && <div className={styles.row}>
+      <small role="alert">{t("应用设置")}: {t("来源不可用")}{desktopLoad.detail && <> ({desktopLoad.detail})</>}</small>
+      <Button size="small" onClick={() => void loadDesktopSettings()}>{t("重试")}</Button>
     </div>}
     <div className={styles.row}>
       <div>

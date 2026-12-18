@@ -37,7 +37,10 @@ export function AliasesPage() {
   const sections = [{ key: "help", estimatedHeight: 60, content: <div className={styles.help}>
     <p>{t("按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。")}</p>
     {state.error && <p role="alert">{state.error}</p>}
-    {state.loading ? t("加载中…") : state.aliases.length === 0 ? t("还没有模型组") : null}
+    {state.loading ? t("加载中…") : state.aliasConfigStatus === "ready" && state.aliases.length === 0 ? t("还没有模型组") : null}
+    {!state.loading && !state.error && state.aliasConfigStatus === "unavailable" && <p role="alert">{t("模型组设置")} · {t("来源不可用")}</p>}
+    {state.aliasMetricsStatus === "unknown" && <p role="status">{t("调用统计")} · {t("加载中…")}</p>}
+    {state.aliasMetricsStatus === "unavailable" && <p role="status">{t("调用统计")} · {t("来源不可用")}{state.aliasMetricsError && ` · ${state.aliasMetricsError}`}</p>}
   </div> }, ...state.aliases.map((alias, index) => ({ key: alias.id, estimatedHeight: 116, content: <Card className={styles.card}><div draggable={!state.busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", alias.id); setDragging(index); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !state.busy) move(dragging, index - dragging); setDragging(null); }}>
     <div className={styles.row}>
       <strong className={styles.name}>{alias.display_name}</strong>
@@ -50,7 +53,7 @@ export function AliasesPage() {
     </div>
     <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${options.find((option) => option.value === sourceId(target.source))?.label || t("来源不可用")}`).join(" → ")}</p>
     {alias.description && <small>{alias.description}</small>}
-    {state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
+    {state.aliasMetricsStatus === "ready" && state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
     <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.running.has(alias.id)} />
   </div></Card> }))];
   return <>
