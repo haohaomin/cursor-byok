@@ -76,6 +76,7 @@ let snapshot: AppSnapshot = {
 let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
+let modelCatalogRevision = 0;
 let aliasRevision = 0;
 let portsRevision = 0;
 let pricingRevision = 0;
@@ -87,6 +88,36 @@ const listeners = new Set<() => void>();
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
+}
+
+function publishSavedModel(previousHash: string, saved: Model) {
+  const nextHash = saved.model_hash;
+  const matches = (model: Model) => model.model_hash === previousHash || model.model_hash === nextHash;
+  const index = snapshot.models.findIndex(matches);
+  const models = index === -1
+    ? [...snapshot.models, saved]
+    : snapshot.models.flatMap((model, i) => i === index ? [saved] : matches(model) ? [] : [model]);
+  modelCatalogRevision += 1;
+  if (previousHash === nextHash) {
+    update({ models });
+    return;
+  }
+
+  // The model update cascades its ID to both channel membership and API alias targets.
+  const modelChannels = {
+    ...snapshot.modelChannels,
+    channels: snapshot.modelChannels.channels.map((channel) => channel.model_hashes.includes(previousHash)
+      ? { ...channel, model_hashes: channel.model_hashes.map((hash) => hash === previousHash ? nextHash : hash) }
+      : channel),
+  };
+  const aliases = snapshot.aliases.map((alias) => {
+    const targets = alias.targets.map((target) => target.source.type === "api" && target.source.model_hash === previousHash
+      ? { ...target, source: { ...target.source, model_hash: nextHash } }
+      : target);
+    return targets.some((target, i) => target !== alias.targets[i]) ? { ...alias, targets } : alias;
+  });
+  aliasRevision += 1;
+  update({ models, modelChannels, aliases });
 }
 
 async function perform(task: () => Promise<void>) {
@@ -123,6 +154,7 @@ export const appStore = {
 
   async refresh() {
     const refreshId = ++refreshRevision;
+    const modelCatalogRevisionAtStart = modelCatalogRevision;
     const pluginRevisionAtStart = pluginRevision;
     const aliasRevisionAtStart = aliasRevision;
     const portsRevisionAtStart = portsRevision;
@@ -156,7 +188,8 @@ export const appStore = {
       ]);
       if (refreshId === refreshRevision) {
         update({
-          models, overview, modelChannels,
+          overview,
+          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
           detailed: settings.detailed, cursorHarness,
           ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
@@ -312,6 +345,7 @@ export const appStore = {
     update({ cursorBusy: true, error: null });
     try {
       const updated = await api.updateModel(hash, model);
+      publishSavedModel(hash, updated);
       await appStore.refresh();
       return updated;
     } catch (cause) {
