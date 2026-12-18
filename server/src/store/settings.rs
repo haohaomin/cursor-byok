@@ -2,6 +2,8 @@
 mod app_api;
 pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
+#[cfg(test)]
+mod commit_patch_tests;
 mod compaction;
 mod cursor_prompts;
 mod explore;
@@ -232,6 +234,48 @@ impl CommitSettings {
     }
 }
 
+/// Fields deliberately edited by the caller. Omitted fields retain the saved value;
+/// explicit nulls are errors rather than an implicit reset or direct connection.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CommitSettingsPatch {
+    #[serde(default, deserialize_with = "present_string")]
+    pub model_id: Option<String>,
+    #[serde(default, deserialize_with = "present_string")]
+    pub prompt: Option<String>,
+    #[serde(default, deserialize_with = "present_commit_locale")]
+    pub prompt_locale: Option<CommitPromptLocale>,
+}
+
+impl CommitSettingsPatch {
+    pub(crate) fn requested_model_id(&self) -> Result<Option<&str>> {
+        let Some(id) = self.model_id.as_deref() else {
+            return Ok(None);
+        };
+        let trimmed = id.trim();
+        if !id.is_empty() && trimmed.is_empty() {
+            return Err(crate::Error::Config(
+                "Use an empty model ID to explicitly select the direct connection.".into(),
+            ));
+        }
+        Ok(Some(trimmed))
+    }
+}
+
+fn present_commit_locale<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<CommitPromptLocale>, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    match value.as_str() {
+        "zh-CN" => Ok(Some(CommitPromptLocale::ZhCn)),
+        "en-US" => Ok(Some(CommitPromptLocale::EnUs)),
+        _ => Err(serde::de::Error::unknown_variant(
+            &value,
+            &["zh-CN", "en-US"],
+        )),
+    }
+}
+
 /// Built-in commit models are selected by configuration hash, so preserve the
 /// selection when the model is edited. Keep this in the model's transaction.
 pub(super) async fn rekey_commit_model(
@@ -295,6 +339,34 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
         tracing::warn!(%error, "ignoring unreadable outbound proxy settings");
         ProxySettingsSecret::default()
     })
+}
+
+async fn read_commit_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<CommitSettings> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(COMMIT_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?;
+    value
+        .map(|value| serde_json::from_str(&value).map_err(Into::into))
+        .unwrap_or_else(|| Ok(CommitSettings::default()))
+}
+
+async fn write_commit_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: &CommitSettings,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(COMMIT_SETTINGS_KEY)
+    .bind(serde_json::to_string(settings)?)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 async fn model_pricing_json<'e>(
@@ -613,15 +685,7 @@ impl Store {
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(COMMIT_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or_else(|| Ok(CommitSettings::default()))
+        read_commit_settings(&self.pool).await
     }
 
     pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
@@ -630,17 +694,62 @@ impl Store {
             prompt: settings.prompt.trim().to_owned(),
             prompt_locale: settings.prompt_locale,
         };
-        let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(COMMIT_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
+        write_commit_settings(&self.pool, &settings).await?;
         Ok(settings)
+    }
+
+    /// Returns `None` for an explicitly requested model that is no longer available.
+    pub(crate) async fn patch_commit_settings(
+        &self,
+        patch: CommitSettingsPatch,
+        verified_plugin_model_id: Option<&str>,
+    ) -> Result<Option<CommitSettings>> {
+        let requested_model = patch.requested_model_id()?;
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_commit_settings(&mut *tx).await?;
+        let mut saved = current.clone();
+        if let Some(model_id) = requested_model {
+            let available = if model_id.is_empty() {
+                true
+            } else if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
+                // The plugin catalog lives outside SQLite; ControlService checks
+                // the exact ID before this write. Generation still checks it at use.
+                verified_plugin_model_id == Some(model_id)
+            } else {
+                let sql = if model_id.starts_with(crate::alias::ALIAS_ID_PREFIX) {
+                    "SELECT EXISTS(SELECT 1 FROM model_aliases WHERE alias_id = ? AND enabled)"
+                } else {
+                    "SELECT EXISTS(SELECT 1 FROM model_configs WHERE model_hash = ?)"
+                };
+                sqlx::query_scalar::<_, bool>(sql)
+                    .bind(model_id)
+                    .fetch_one(&mut *tx)
+                    .await?
+            };
+            if !available {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+            saved.model_id = model_id.to_owned();
+        }
+        // A background locale-only sync applies to the default prompt, not a
+        // stale client's view of a custom prompt saved by another window.
+        if let Some(locale) = patch
+            .prompt_locale
+            .filter(|_| patch.prompt.is_some() || current.prompt.trim().is_empty())
+        {
+            saved.prompt_locale = locale;
+        }
+        if let Some(prompt) = patch.prompt {
+            saved.prompt = prompt.trim().to_owned();
+        }
+        if saved != current {
+            write_commit_settings(&mut *tx, &saved).await?;
+        }
+        tx.commit().await?;
+        Ok(Some(saved))
     }
 
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {

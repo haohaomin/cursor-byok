@@ -30,9 +30,10 @@ use crate::{
     plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
-        CommitSettings, CompactionSettings, CompactionSettingsUpdate, DesktopSettings,
-        ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings, ProxySettingsInput,
-        StatisticsStorage, Store, TabSettings, TokenPricingSettings, TokenPricingSnapshot,
+        CommitSettings, CommitSettingsPatch, CompactionSettings, CompactionSettingsUpdate,
+        DesktopSettings, ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings,
+        ProxySettingsInput, StatisticsStorage, Store, TabSettings, TokenPricingSettings,
+        TokenPricingSnapshot,
     },
     Error, Result,
 };
@@ -863,6 +864,26 @@ impl ControlService {
 
     pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
         self.store.set_commit_settings(settings).await
+    }
+
+    pub(super) async fn patch_commit_settings(
+        &self,
+        patch: CommitSettingsPatch,
+    ) -> Result<Option<CommitSettings>> {
+        let verified_plugin = if let Some(id) = patch
+            .requested_model_id()?
+            .filter(|id| id.starts_with(crate::plugin::ADAPTER_ID_PREFIX))
+        {
+            if !self.plugins.has_enabled_saved_model(id).await? {
+                return Ok(None);
+            }
+            Some(id.to_owned())
+        } else {
+            None
+        };
+        self.store
+            .patch_commit_settings(patch, verified_plugin.as_deref())
+            .await
     }
 
     pub(super) async fn cheaper_explore(&self) -> Result<bool> {

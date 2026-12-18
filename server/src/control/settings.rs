@@ -2,16 +2,17 @@
 use crate::Result;
 use axum::{
     extract::State,
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    CommitPromptLocale, CommitSettings, CompactionSettings, CompactionSettingsUpdate,
-    DesktopSettings, ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings,
-    ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, TabSettings,
-    TokenPricingSettings, TokenPricingSnapshot,
+    CommitPromptLocale, CommitSettings, CommitSettingsPatch, CompactionSettings,
+    CompactionSettingsUpdate, DesktopSettings, ExternalApiSettings, ModelTokenPricing,
+    PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, StatisticsStorageScope,
+    TabSettings, TokenPricingSettings, TokenPricingSnapshot,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -234,6 +235,26 @@ pub async fn update_commit(
     let saved = service.set_commit_settings(settings).await?;
     let default_locale = saved.prompt_locale;
     Ok(Json(CommitSettingsView::new(saved, default_locale)))
+}
+
+pub(super) async fn patch_commit(
+    State(service): State<ControlService>,
+    headers: HeaderMap,
+    Json(patch): Json<CommitSettingsPatch>,
+) -> Result<Response> {
+    Ok(match service.patch_commit_settings(patch).await? {
+        Some(saved) => {
+            Json(CommitSettingsView::new(saved, requested_commit_locale(&headers))).into_response()
+        }
+        None => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "code": "commit_model_unavailable",
+                "message": "The selected commit model is no longer available. Refresh and choose an available model.",
+            })),
+        )
+            .into_response(),
+    })
 }
 
 pub async fn get_token_pricing_snapshot(
