@@ -8,6 +8,7 @@ use crate::cursor::{
 
 #[derive(Default)]
 pub struct PendingSteps {
+    pub(super) next_user: Option<pb::UserMessage>,
     pub steps: Vec<pb::ConversationStep>,
     pub read_paths: Vec<String>,
     pub(crate) file_changes: Vec<(usize, FileChange)>,
@@ -15,11 +16,31 @@ pub struct PendingSteps {
 
 #[derive(Default)]
 pub struct StepBuffer {
+    next_user: Option<pb::UserMessage>,
     steps: Vec<pb::ConversationStep>,
     read_paths: Vec<String>,
     text: String,
     thinking: String,
     file_changes: Vec<(usize, FileChange)>,
+}
+
+pub(super) fn record_read_path(paths: &mut Vec<String>, call: &pb::ToolCall) {
+    let Some(pb::tool_call::Tool::ReadToolCall(read)) = &call.tool else {
+        return;
+    };
+    if !matches!(
+        read.result
+            .as_ref()
+            .and_then(|result| result.result.as_ref()),
+        Some(pb::read_tool_result::Result::Success(_))
+    ) {
+        return;
+    }
+    if let Some(path) = read.args.as_ref().map(|args| &args.path) {
+        if !path.is_empty() && !paths.contains(path) {
+            paths.push(path.clone());
+        }
+    }
 }
 
 impl StepBuffer {
@@ -62,20 +83,7 @@ impl StepBuffer {
         if let Some(change) = &completion.file_change {
             self.file_changes.push((self.steps.len(), change.clone()));
         }
-        if let Some(pb::tool_call::Tool::ReadToolCall(read)) = &completion.tool_call().tool {
-            if matches!(
-                read.result
-                    .as_ref()
-                    .and_then(|result| result.result.as_ref()),
-                Some(pb::read_tool_result::Result::Success(_))
-            ) {
-                if let Some(path) = read.args.as_ref().map(|args| &args.path) {
-                    if !path.is_empty() && !self.read_paths.contains(path) {
-                        self.read_paths.push(path.clone());
-                    }
-                }
-            }
-        }
+        record_read_path(&mut self.read_paths, completion.tool_call());
         self.steps.push(pb::ConversationStep {
             message: Some(pb::conversation_step::Message::ToolCall(
                 completion.tool_call().clone(),
@@ -113,8 +121,14 @@ impl StepBuffer {
         });
     }
 
+    pub(crate) fn start_next_turn(&mut self, user: pb::UserMessage) {
+        self.finish_model_attempt();
+        self.next_user = Some(user);
+    }
+
     pub fn take(&mut self) -> PendingSteps {
         PendingSteps {
+            next_user: self.next_user.take(),
             steps: std::mem::take(&mut self.steps),
             read_paths: std::mem::take(&mut self.read_paths),
             file_changes: std::mem::take(&mut self.file_changes),
