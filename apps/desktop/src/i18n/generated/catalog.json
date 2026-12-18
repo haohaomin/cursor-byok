@@ -2656,8 +2656,13 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 128,
+          "line": 153,
           "column": 16
+        },
+        {
+          "file": "features/home/charts/ContributionCalendarChart.tsx",
+          "line": 279,
+          "column": 21
         }
       ]
     },
@@ -8865,7 +8870,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 252,
+          "line": 283,
           "column": 50
         },
         {
@@ -9762,7 +9767,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 258,
+          "line": 289,
           "column": 23
         }
       ]
@@ -10279,6 +10284,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 388,
           "column": 18
+        }
+      ]
+    },
+    "fdfb7a457294c11f": {
+      "source": "按日期查看 Token 用量",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/charts/ContributionCalendarChart.tsx",
+          "line": 302,
+          "column": 42
         }
       ]
     },

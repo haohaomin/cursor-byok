@@ -5,6 +5,7 @@
 }
 
 .scroller {
+  position: relative;
   width: 100%;
   overflow: hidden;
 }
@@ -33,4 +34,46 @@
 .tooltipContent {
   display: flex;
   flex-direction: column;
+}
+
+.exploredCell {
+  position: absolute;
+  display: none;
+  pointer-events: none;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 2px;
+}
+
+.root:focus-within .exploredCell {
+  display: block;
+}
+
+.dateExplorer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-top: 8px;
+  font-size: type.$font-size-xs;
+}
+
+.dateReadout {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--vscode-descriptionForeground);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.dateRange {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--vscode-focusBorder);
+
+  &:focus-visible {
+    outline: 2px solid var(--vscode-focusBorder);
+    outline-offset: 2px;
+  }
 }
