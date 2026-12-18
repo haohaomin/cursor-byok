@@ -638,7 +638,7 @@ export interface CallDetail {
   } | null;
 }
 
-const packagedDesktop = "__TAURI_INTERNALS__" in window
+export const packagedDesktop = "__TAURI_INTERNALS__" in window
   || window.location.protocol === "tauri:"
   || window.location.hostname === "tauri.localhost";
 const API_ROOT = "/__byok-api__/api";

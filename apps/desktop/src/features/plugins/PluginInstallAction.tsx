@@ -5,7 +5,11 @@ import { Button } from "../../shared/ui/Button";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { useMessage } from "../../shared/ui/message";
 
-export function PluginInstallAction({ disabled, onBusyChange }: { disabled: boolean; onBusyChange: (busy: boolean) => void }) {
+export function PluginInstallAction({ disabled, onBusyChange, directoryHint }: {
+  disabled: boolean;
+  onBusyChange: (busy: boolean) => void;
+  directoryHint?: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [replacement, setReplacement] = useState<{ selection: PluginDirectorySelection; id: string; name: string } | null>(null);
   const [error, setError] = useState("");
@@ -45,7 +49,7 @@ export function PluginInstallAction({ disabled, onBusyChange }: { disabled: bool
   };
 
   return <>
-    <Button disabled={disabled || busy} onClick={() => void choose()}>
+    <Button disabled={disabled || busy} onClick={() => void choose()} aria-description={directoryHint}>
       {busy ? t("正在安装插件…") : t("添加插件")}
     </Button>
     <ConfirmDialog open={replacement !== null} title={t("替换插件")} busy={busy}
