@@ -41,7 +41,11 @@ Authorization: Bearer YOUR_APP_API_KEY
 
 完整路由见 [管理接口实现](../server/src/control/mod.rs)。该入口不包含桌面专用 IPC 或窗口操作。自定义插件安装仍须通过原生目录选择取得安装授权，应用 API 密钥不能替代该授权。
 
-v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。行为与统计口径见 [模型组说明](model-groups.md)。
+v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT/PATCH）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。行为与统计口径见 [模型组说明](model-groups.md)。
+
+### 模型组计时设置
+
+`PATCH /aliases/settings` 只保存请求中指定的字段，例如 `{"connect_timeout_seconds":18}`。支持 `rate_limit_seconds`、`transient_seconds`、`authorization_seconds`、`connect_timeout_seconds` 和 `first_token_timeout_seconds`，值须为符合[模型组设置范围](model-groups.md)的整数。不接受 `null` 或未知字段。先验证合并后的整组设置，再一次写入并返回整组；空对象不写入。原有 PUT 仍替换整组，省略的字段使用默认值。
 
 ## 压缩提示词文件
 

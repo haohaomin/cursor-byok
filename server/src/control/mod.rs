@@ -156,7 +156,9 @@ fn management_routes(service: ControlService) -> Router {
         .route("/aliases/order", put(aliases::reorder))
         .route(
             "/aliases/settings",
-            get(aliases::settings).put(aliases::save_settings),
+            get(aliases::settings)
+                .put(aliases::save_settings)
+                .patch(aliases::patch_settings),
         )
         .route(
             "/aliases/{id}",

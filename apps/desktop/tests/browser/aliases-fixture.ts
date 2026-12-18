@@ -1,6 +1,6 @@
 // Real React UI with synthetic HTTP management data; no provider network calls.
 import { installDemoApi } from "/src/demo/api";
-import type { Alias, AliasSettings } from "/src/shared/api";
+import { isAliasSettingsPatch, type Alias, type AliasSettings } from "/src/shared/api";
 installDemoApi();
 const original = window.fetch;
 const fixture = window.aliasFixture = {
@@ -23,6 +23,12 @@ window.fetch = async (input, init) => {
     if (path === "/aliases/metrics") return Response.json(fixture.aliases.map(alias => ({ alias_id: alias.id, calls: 1, attempts: 2, switches: 1, succeeded: 1, running: 0, failed: 0 })));
     if (path === "/aliases/settings") {
       if (method === "PUT") fixture.settings = body;
+      if (method === "PATCH") {
+        if (!isAliasSettingsPatch(body)) {
+          return Response.json({ code: "invalid_argument", message: "Synthetic invalid timing settings" }, { status: 400 });
+        }
+        if (Object.keys(body).length) fixture.settings = { ...fixture.settings, ...body };
+      }
       return Response.json(fixture.settings);
     }
     if (path === "/aliases/order") {

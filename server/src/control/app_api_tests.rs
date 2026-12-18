@@ -1,4 +1,5 @@
 //! Real management routes and SQLite; no provider, account or native operation runs.
+mod alias_timing_settings;
 mod channel_nullable;
 mod commit_settings;
 mod desktop_settings;
