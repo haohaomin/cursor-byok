@@ -30,7 +30,7 @@ use crate::{
     store::{
         CommitSettings, CompactionSettings, CompactionSettingsUpdate, DesktopSettings,
         ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings, ProxySettingsInput,
-        StatisticsStorage, Store, TabSettings, TokenPricingSettings,
+        StatisticsStorage, Store, TabSettings, TokenPricingSettings, TokenPricingSnapshot,
     },
     Error, Result,
 };
@@ -925,6 +925,17 @@ impl ControlService {
 
     pub(super) async fn set_cheaper_explore(&self, enabled: bool) -> Result<()> {
         self.store.set_cheaper_explore(enabled).await
+    }
+
+    pub async fn token_pricing_snapshot(&self) -> Result<TokenPricingSnapshot> {
+        self.store.token_pricing_snapshot().await
+    }
+
+    pub async fn set_token_pricing_snapshot(
+        &self,
+        snapshot: TokenPricingSnapshot,
+    ) -> Result<TokenPricingSnapshot> {
+        self.store.set_token_pricing_snapshot(snapshot).await
     }
 
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {

@@ -11,7 +11,7 @@ use crate::store::{
     CommitPromptLocale, CommitSettings, CompactionSettings, CompactionSettingsUpdate,
     DesktopSettings, ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings,
     ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, TabSettings,
-    TokenPricingSettings,
+    TokenPricingSettings, TokenPricingSnapshot,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -234,6 +234,19 @@ pub async fn update_commit(
     let saved = service.set_commit_settings(settings).await?;
     let default_locale = saved.prompt_locale;
     Ok(Json(CommitSettingsView::new(saved, default_locale)))
+}
+
+pub async fn get_token_pricing_snapshot(
+    State(service): State<ControlService>,
+) -> Result<Json<TokenPricingSnapshot>> {
+    Ok(Json(service.token_pricing_snapshot().await?))
+}
+
+pub async fn update_token_pricing_snapshot(
+    State(service): State<ControlService>,
+    Json(snapshot): Json<TokenPricingSnapshot>,
+) -> Result<Json<TokenPricingSnapshot>> {
+    Ok(Json(service.set_token_pricing_snapshot(snapshot).await?))
 }
 
 pub async fn get_pricing_settings(
