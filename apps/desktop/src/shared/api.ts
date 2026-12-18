@@ -200,6 +200,8 @@ export interface AppApiSettings {
 
 export interface ImageGenerationSettings {
   enabled: boolean;
+  output_directory: string;
+  keep_originals: boolean;
 }
 
 export interface AppApiSettingsInput {
@@ -246,7 +248,10 @@ export interface TabSettings {
   address: string;
 }
 
+export type CompactionPromptFiles = { directory: string; files: string[] };
+
 export interface CompactionSettings {
+  auto_compaction_prompt_file: string;
   auto_compaction_timeout_secs: number;
   auto_compaction_output_tokens: number;
   auto_compaction_reserve_tokens: number | null;
@@ -658,11 +663,11 @@ export const api = {
   createChannelModels: (id: string, models: ModelInput[]) => request<Model[]>(`/channels/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({ models }) }),
   moveChannelModels: (channel_id: string | null, model_hashes: string[]) => request<Model[]>("/channels/move-models", { method: "POST", body: JSON.stringify({ channel_id, model_hashes }) }),
   channelReasoning: (id: string, effort: string | null) => request<ModelChannel>(`/channels/${encodeURIComponent(id)}/reasoning`, { method: "PUT", body: JSON.stringify({ effort }) }),
-  discoverChannel: (id: string) => request<ChannelDiscovery>(`/channels/${encodeURIComponent(id)}/discover`, { method: "POST" }),
+  discoverChannel: (id: string, signal?: AbortSignal) => request<ChannelDiscovery>(`/channels/${encodeURIComponent(id)}/discover`, { method: "POST", signal }),
   exportModelBackup: () => request<ModelBackup>("/models/backup"),
   importModelBackup: (backup: ModelBackup) => request<LegacyModelImportResult>("/models/backup/import", { method: "POST", body: JSON.stringify(backup) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
-  discoverModels: (input: ModelDiscoveryInput) => request<{ models: string[] }>("/models/discover", { method: "POST", body: JSON.stringify(input) }),
+  discoverModels: (input: ModelDiscoveryInput, signal?: AbortSignal) => request<{ models: string[] }>("/models/discover", { method: "POST", signal, body: JSON.stringify(input) }),
   previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049"),
   importV0049Models: () => request<LegacyModelImportResult>("/models/import-v0049", { method: "POST" }),
   updateModel: (hash: string, model: ModelInput) => request<Model>(`/models/${hash}`, { method: "PUT", body: JSON.stringify(model) }),
@@ -719,6 +724,9 @@ export const api = {
   },
   setCursorEnabled: (enabled: boolean) => request<CursorHarnessStatus>("/harness/cursor/enabled", { method: "PUT", body: JSON.stringify({ enabled }) }),
   calls: () => request<LlmCall[]>("/llm-calls?limit=200"),
+  generatedImages: (id: string) => request<number[]>(`/llm-calls/${encodeURIComponent(id)}/images`),
+  generatedImageUrl: (id: string, image: number) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images/${image}`,
+  generatedArchiveUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images.zip`,
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   openCallDetails: async (id: string) => {
     const url = new URL(window.location.href);
@@ -744,6 +752,8 @@ export const api = {
   setTabSettings: (settings: TabSettings) => request<TabSettings>("/settings/tab", { method: "PUT", body: JSON.stringify(settings) }),
   cursorPrompts: () => request<CursorPromptView>("/settings/cursor-prompts"),
   setCursorPrompts: (settings: CursorPromptSettings) => request<CursorPromptView>("/settings/cursor-prompts", { method: "PUT", body: JSON.stringify(settings) }),
+  compactionPromptFiles: () => request<CompactionPromptFiles>("/settings/compaction/prompt-files"),
+  openCompactionPrompts: () => request<void>("/desktop/compaction-prompts/open", { method: "POST" }),
   compactionSettings: () => request<CompactionSettings>("/settings/compaction"),
   setCompactionSettings: (settings: Partial<CompactionSettings>) => request<CompactionSettings>("/settings/compaction", { method: "PATCH", body: JSON.stringify(settings) }),
   claimUpdateNotice: (version: string) => request<boolean>("/settings/update-notice", { method: "POST", body: JSON.stringify({ version }) }),
@@ -752,6 +762,8 @@ export const api = {
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
+  cheaperExplore: () => request<boolean>("/settings/cheaper-explore"),
+  setCheaperExplore: (enabled: boolean) => request<boolean>("/settings/cheaper-explore", { method: "PUT", body: JSON.stringify(enabled) }),
   pricingSettings: () => request<TokenPricingSettings>("/settings/pricing"),
   setPricingSettings: (settings: TokenPricingSettings) => request<TokenPricingSettings>("/settings/pricing", { method: "PUT", body: JSON.stringify(settings) }),
   modelPricingSettings: () => request<ModelTokenPricing[]>("/settings/model-pricing"),

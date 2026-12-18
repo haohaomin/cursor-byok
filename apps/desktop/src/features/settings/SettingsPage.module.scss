@@ -161,3 +161,18 @@
 .themeActions .selected {
   border-color: var(--vscode-focusBorder);
 }
+
+.imageDirectory {
+  display: grid;
+  gap: 6px;
+  padding: 0 16px 16px;
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-xs;
+
+    &[role="alert"] {
+      color: var(--vscode-errorForeground);
+    }
+  }
+}

@@ -1,9 +1,6 @@
 use std::{
     process::{Command, ExitCode},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
-    },
+    sync::Mutex,
     time::Duration,
 };
 
@@ -32,13 +29,16 @@ use crate::frontend;
 use crate::startup::{self, StartupDiagnostics};
 use crate::tray;
 
+mod exit;
+use exit::{Decision, ExitState};
+
 pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 const AUTOSTART_ARG: &str = "--autostart";
 
 struct DesktopRuntime {
     shutdown: CancellationToken,
     server: Mutex<Option<JoinHandle<Result<()>>>>,
-    exiting: AtomicBool,
+    exit: Mutex<ExitState>,
     server_addr: std::net::SocketAddr,
 }
 
@@ -142,8 +142,26 @@ async fn open_external_url_handler(
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
 }
 
+async fn open_compaction_prompts(
+    Extension(app): Extension<AppHandle>,
+) -> std::result::Result<StatusCode, (StatusCode, String)> {
+    // Accept no caller-supplied path.
+    let root = tokio::task::spawn_blocking(cursor_server::config::compaction::prepared_directory)
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    app.opener()
+        .open_path(root.to_string_lossy(), None::<&str>)
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+}
+
 fn desktop_api_router(app: AppHandle) -> Router {
     Router::new()
+        .route(
+            "/__byok-api__/api/desktop/compaction-prompts/open",
+            post(open_compaction_prompts),
+        )
         .route(
             "/__byok-api__/api/desktop/open-external-url",
             post(open_external_url_handler),
@@ -292,7 +310,7 @@ pub fn run() -> ExitCode {
             app.manage(DesktopRuntime {
                 shutdown,
                 server: Mutex::new(Some(task)),
-                exiting: AtomicBool::new(false),
+                exit: Mutex::default(),
                 server_addr: address,
             });
             if desktop_settings.silent_start && started_by_autostart {
@@ -314,13 +332,17 @@ pub fn run() -> ExitCode {
     };
 
     app.run(|app, event| match event {
-        // code 为 None 表示所有窗口已被关闭(轻量模式),阻止退出,
-        // 转发服务继续在托盘后台运行;code 为 Some 时是显式退出请求。
-        RunEvent::ExitRequested { code, api, .. } => match code {
-            None => api.prevent_exit(),
-            Some(_) => {
-                let runtime = app.state::<DesktopRuntime>();
-                if !runtime.exiting.swap(true, Ordering::AcqRel) {
+        RunEvent::ExitRequested { code, api, .. } => {
+            let runtime = app.state::<DesktopRuntime>();
+            let decision = runtime
+                .exit
+                .lock()
+                .expect("exit lock poisoned")
+                .request(code);
+            match decision {
+                Decision::Prevent => api.prevent_exit(),
+                Decision::Allow => {}
+                Decision::Shutdown => {
                     api.prevent_exit();
                     runtime.shutdown.cancel();
                     let server = runtime.server.lock().expect("server lock poisoned").take();
@@ -338,11 +360,17 @@ pub fn run() -> ExitCode {
                                 Err(_) => tracing::warn!("desktop server shutdown timed out"),
                             }
                         }
-                        app.exit(0);
+                        let code = app
+                            .state::<DesktopRuntime>()
+                            .exit
+                            .lock()
+                            .expect("exit lock poisoned")
+                            .finish();
+                        app.exit(code);
                     });
                 }
             }
-        },
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows: false,

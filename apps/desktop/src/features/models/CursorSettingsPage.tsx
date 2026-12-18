@@ -34,6 +34,8 @@ export function CursorSettingsPage() {
   const [editing, setEditing] = useState<Model | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [discovering, setDiscovering] = useState(false);
+  const discovery = useRef<AbortController | null>(null);
+  useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
   const [caCommand, setCaCommand] = useState<string | null>(null);
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
@@ -90,25 +92,47 @@ export function CursorSettingsPage() {
       anthropicExtraParamsText: JSON.stringify(model.anthropic_extra_params, null, 2),
     });
   };
+  const changeDraft = (next: CursorModelDraft | null) => {
+    if (!draft || !next
+      || draft.model.type !== next.model.type
+      || draft.model.base_url !== next.model.base_url
+      || draft.model.api_key !== next.model.api_key
+      || draft.model.custom_headers_enabled !== next.model.custom_headers_enabled
+      || draft.customHeadersText !== next.customHeadersText) {
+      discovery.current?.abort();
+      discovery.current = null;
+      setDiscovering(false);
+      setModelOptions([]);
+    }
+    setDraft(next);
+  };
   const discover = async (): Promise<boolean> => {
     if (!draft) return false;
+    const controller = new AbortController();
+    discovery.current?.abort();
+    discovery.current = controller;
+    const { signal } = controller;
     setDiscovering(true);
     try {
       const custom_headers = parseHeaders(draft.customHeadersText);
-      const result = draftChannel ? await api.discoverChannel(draftChannel.id) : await api.discoverModels({
+      const result = draftChannel ? await api.discoverChannel(draftChannel.id, signal) : await api.discoverModels({
         type: draft.model.type,
         base_url: draft.model.base_url.trim(),
         api_key: draft.model.api_key.trim(),
         custom_headers_enabled: draft.model.custom_headers_enabled,
         custom_headers,
-      });
+      }, signal);
+      if (signal.aborted) return false;
       setModelOptions([...new Set(result.models)]);
       return true;
     } catch (cause) {
-      message(errorText(cause));
+      if (!signal.aborted) message(errorText(cause));
       return false;
     } finally {
-      setDiscovering(false);
+      if (discovery.current === controller) {
+        discovery.current = null;
+        setDiscovering(false);
+      }
     }
   };
   const persist = async (): Promise<Model | null> => {
@@ -127,8 +151,6 @@ export function CursorSettingsPage() {
           ...draft.model,
           sort_order: models.length + index + 1,
           model_id,
-          display_name: draft.model.display_name.trim() || model_id,
-          tooltip_data: draft.model.tooltip_data.trim() || model_id,
         },
       }));
       const created = await appStore.createModels(inputs, draftChannel?.id);
@@ -137,9 +159,8 @@ export function CursorSettingsPage() {
         return false;
       }
       message(t("批量添加完成：新增 {count} 个模型", { count: created.length }));
-      setDraft(null);
+      changeDraft(null);
       setEditing(null);
-      setModelOptions([]);
       return true;
     } catch (cause) {
       message(errorText(cause));
@@ -151,7 +172,7 @@ export function CursorSettingsPage() {
   const save = async () => {
     try {
       if (await persist()) {
-        setDraft(null);
+        changeDraft(null);
         setEditing(null);
       }
     } catch (cause) {
@@ -362,7 +383,7 @@ export function CursorSettingsPage() {
         { id: "test", label: batchTesting ? t("取消全部测试") : t("一键测试"), disabled: cursorBusy || backupBusy || testTargets.length === 0 || (!batchTesting && testingModelHashes.size > 0), onSelect: () => void (batchTesting ? cancelAllModelTests() : testAllModels()) },
         { id: "export", label: t("导出配置"), disabled: backupBusy || cursorBusy || (models.length === 0 && modelChannels.channels.length === 0), onSelect: () => void exportBackup() },
         { id: "import", label: t("导入配置"), disabled: backupBusy || cursorBusy, onSelect: () => backupInput.current?.click() },
-        { id: "ssh", label: t("Remote SSH 指南"), onSelect: () => setRemoteGuideOpen(true) },
+        { id: "ssh", label: t("SSH / WSL 指南"), onSelect: () => setRemoteGuideOpen(true) },
         { id: "backup-info", type: "text", label: t("备份渠道、内置模型和发布范围；导出文件包含 API Key，请妥善保管") },
       ]} />
       <OpenCursorButton />
@@ -385,9 +406,9 @@ export function CursorSettingsPage() {
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
-    <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); changeDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
+        <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
     <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => setCaCommand(null)} onConfirm={openCaTerminal}>
@@ -412,20 +433,21 @@ function parseModelBackup(value: unknown): ModelBackup {
 }
 
 function draftInput(draft: CursorModelDraft): ModelInput {
+  const modelId = draft.model.model_id.trim();
   const model = {
     ...draft.model,
-    display_name: draft.model.display_name.trim(),
+    display_name: draft.model.display_name.trim() || modelId,
     base_url: draft.model.base_url.trim(),
     api_key: draft.model.api_key.trim(),
-    tooltip_data: draft.model.tooltip_data.trim(),
-    model_id: draft.model.model_id.trim(),
+    tooltip_data: draft.model.tooltip_data.trim() || modelId,
+    model_id: modelId,
     system_prompt: trimSystemPrompt(draft.model.system_prompt),
     openai_extra_params: parseObject(draft.openAIExtraParamsText, t("OpenAI 额外参数")),
     custom_headers: parseHeaders(draft.customHeadersText),
     anthropic_extra_params: parseObject(draft.anthropicExtraParamsText, t("Anthropic 额外参数")),
   };
   if (systemPromptBytes(model.system_prompt) > maxSystemPromptBytes) throw new Error(t("自定义系统提示词不能超过 {limit} UTF-8 字节", { limit: maxSystemPromptBytes }));
-  if (!model.display_name || !model.base_url || !model.api_key || !model.tooltip_data || !model.model_id) throw new Error(t("服务器地址或完整请求 URL、API Key、模型名称、显示名称和备注不能为空"));
+  if (!model.base_url || !model.api_key || !model.model_id) throw new Error(t("请填写服务器地址或完整请求 URL、API Key 和模型名称"));
   for (const [label, value] of [[t("上下文窗口 Token"), model.context_window_tokens], [t("最大输出 Token"), model.type === "openai" ? model.max_completion_tokens : model.anthropic_max_tokens], [t("思考预算 Token"), model.thinking_budget_tokens]] as const) {
     if (value !== null && (!Number.isSafeInteger(value) || value <= 0)) throw new Error(t("{label} 必须是大于 0 的整数", { label }));
   }
