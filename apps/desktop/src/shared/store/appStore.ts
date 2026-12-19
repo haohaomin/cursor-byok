@@ -73,6 +73,7 @@ let snapshot: AppSnapshot = {
   plugins: [],
 };
 
+let detailedSaveRevision = 0;
 let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
 let refreshRevision = 0;
@@ -118,6 +119,7 @@ export const appStore = {
   },
 
   async refresh() {
+    const detailedSaveAtStart = detailedSaveRevision;
     const refreshId = ++refreshRevision;
     const pluginRevisionAtStart = pluginRevision;
     const aliasRevisionAtStart = aliasRevision;
@@ -127,7 +129,7 @@ export const appStore = {
         api.models(),
         api.calls(),
         api.overview(),
-        api.observability(),
+        api.observability().then(({ detailed }) => ({ detailed })),
         api.ports(),
         api.pricingSettings(),
         api.modelPricingSettings(),
@@ -149,6 +151,11 @@ export const appStore = {
         appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
+        // This refresh owns its copy of the GET value. Reconcile at publication,
+        // not when the GET resolves: another member of Promise.all may still be pending.
+        if (detailedSaveAtStart !== detailedSaveRevision && snapshot.detailed !== null) {
+          settings.detailed = snapshot.detailed;
+        }
         update({
           models, calls, overview, modelChannels,
           ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
@@ -357,7 +364,11 @@ export const appStore = {
     await perform(() => api.openCallDetails(callId));
   },
   async updateDetailed(detailed: boolean) {
-    await perform(async () => update(await api.setObservability(detailed)));
+    await perform(async () => {
+      const saved = await api.setObservability(detailed);
+      detailedSaveRevision += 1;
+      update(saved);
+    });
   },
   async updatePorts(ports: PortSettings) {
     try {
