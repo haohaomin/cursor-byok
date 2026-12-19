@@ -165,11 +165,16 @@ impl<'a> MissingBlobs<'a> {
     }
 
     async fn presentation(&mut self, state: &pb::ConversationStateStructure) -> Result<()> {
-        for raw in files(state)
-            .chain(&state.todos)
-            .chain(&state.plan)
-            .chain(&state.summary)
-        {
+        // Review may be cancelled at either file snapshot. Wait for its
+        // receipt before sending the next version or any dependent card.
+        for raw in files(state) {
+            if !raw.is_empty() && !self.known.contains(raw.as_slice()) {
+                self.sync
+                    .publish_if_stored(&BlobId::from_bytes(raw)?)
+                    .await?;
+            }
+        }
+        for raw in state.todos.iter().chain(&state.plan).chain(&state.summary) {
             self.queue_stored(raw).await?;
         }
         for raw in &state.turns {
@@ -225,7 +230,7 @@ impl<'a> MissingBlobs<'a> {
             None => {}
         }
         self.flush().await?;
-        self.queue(id.clone(), bytes).await
+        self.sync.ensure_set(id, &bytes).await
     }
 
     async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
