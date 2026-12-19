@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -63,7 +64,19 @@ async function main() {
   await writeFile(output, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+function isEntryPoint(entry) {
+  if (!entry) return false;
+  // Node normally resolves symlinks in import.meta.url, but not in argv[1].
+  // Keep the lexical match for --preserve-symlinks-main.
+  if (import.meta.url === pathToFileURL(resolve(entry)).href) return true;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false; // Import from stdin/eval may have no file-backed entry.
+  }
+}
+
+if (isEntryPoint(process.argv[1])) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
