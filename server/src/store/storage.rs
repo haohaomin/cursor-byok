@@ -131,9 +131,15 @@ impl Store {
         sqlx::query("DELETE FROM clear_statistics_blob_ids")
             .execute(&mut **transaction)
             .await?;
+        // KV traces link to conversation data. Root messages, plans and todos
+        // are referenced directly by the checkpoint, without a blob_edges row.
+        // Exclude the entire ID even if an ordinary artifact shares its bytes.
         sqlx::query(
-            "INSERT OR IGNORE INTO clear_statistics_blob_ids(blob_id)
-             SELECT blob_id FROM cursor_run_trace_artifacts",
+            "INSERT INTO clear_statistics_blob_ids(blob_id)
+             SELECT blob_id FROM cursor_run_trace_artifacts
+             EXCEPT
+             SELECT blob_id FROM cursor_run_trace_artifacts
+             WHERE artifact_type IN ('blob_get', 'blob_set')",
         )
         .execute(&mut **transaction)
         .await?;

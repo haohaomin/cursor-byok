@@ -48,7 +48,7 @@
 | 桌面安装与交互 | #256、#436、#486、#314、#283 | Linux 退出入口四语和平台显示测试、重复退出、账号恢复、提示及备份回归通过。 | Windows 运行中闪退、Fedora 右键菜单、Rocky Linux 9.5、Windows 启动顺序和原生退出菜单。 |
 | 无输出与重连 | #461、#442 | 未订阅回复的本地请求 30 秒后释放。Chat 和 Responses 均验证了 ID 复用、新对话可用和旧对话续发。 | 需要原故障同一请求的 BidiAppend、RunSSE 和上游调用时间。 |
 | 异常请求 | #379、#110、#192、#102、#473、#126 | 回放参数配对、结构化调用、缺行及脱敏读取。MCP 回放 Chat 2 组、Responses 6 组、Anthropic 14 组均通过。 | 取得同次脱敏原始帧和回执，区分模型未调用、参数丢失和回包错误。 |
-| 版本与数据 | #511、#472、#323 | 临时库复测空间回收、重复导入、冲突回滚及旧配置。#472 仅有原作者更新 Cursor 后恢复的反馈。 | 原库各表与空闲页占用、原配置位置和升级版本。 |
+| 版本与数据 | #511、#472、#323 | 临时库复测空间回收、重复导入、冲突回滚及旧配置。修复统计清理误删会话数据，重启后可续答、更新待办和计划。#472 仅有原作者更新 Cursor 后恢复的反馈。 | 原库各表与空闲页占用、原配置位置和升级版本。 |
 | 编排与索引 | #244、#45 | 两种协议的 CLI 与 ACP 后台子任务续发、跨请求等待、执行中断线重连、完成后重启查询、项目消息重启回放、临时库路径删除、多根索引与本地嵌入模型检索通过。 | 核对跨代理投递、官方历史导入和原生多根工作区索引展示。 |
 
 个人仓库另有 [#9](https://github.com/haohaomin/cursor-byok/issues/9) 和 [#129](https://github.com/haohaomin/cursor-byok/issues/129) 两条开放致谢，单独保留，不计入上表。[此前调查与验收记录](https://github.com/haohaomin/cursor-byok/blob/b493e620/docs/issues.md)保留当时的版本、证据和优先级。下表 A/B/C/D 分别代表优先复测、常规排查、功能需求、信息不足。链接到交接提交的报告仅用作历史证据，合入与发布状态以本页和工作状态为准。
@@ -61,7 +61,7 @@
 
 | 完成 | Issue / 原标题 | 分级 | 本地状态 | 下一步 / 证据线索 |
 | --- | --- | --- | --- | --- |
-| ◐ | [#511](https://github.com/leookun/cursor-byok/issues/511) 本地SQLite(~/.cursor-byok-v3/cursor-byok.db)占用过大空间 | B | 清理后不缩文件已复现并修复；原库增长来源待取证 | 本轮临时库复测两种清理的物理空间回收、忙读者释放后重试均通过，未访问用户库，见[修复与边界](history/issues/2026-10-27-issue511-storage-fix.md)。原截图主库 19.09 GB，内容构成未知；未清理正式库；修复已随 v1.1.0 发布。 |
+| ◐ | [#511](https://github.com/leookun/cursor-byok/issues/511) 本地SQLite(~/.cursor-byok-v3/cursor-byok.db)占用过大空间 | B | 清理后不缩文件已修复。本地另修复[统计清理误删检查点数据](../server/src/store/storage.rs)，原库增长来源待取证。 | 本轮临时库复测两种清理的物理空间回收、忙读者释放后重试均通过，未访问用户库，见[修复与边界](history/issues/2026-10-27-issue511-storage-fix.md)。空间回收随 v1.1.0 发布。原截图主库 19.09 GB，内容构成未知。12-19 开启详细日志后，两种清理都会删掉普通对话的 4 个根消息数据块。已将日志引用的会话数据排除在删除范围外。[7 项存储测试](../server/src/store/storage/tests.rs)通过。Chat 和 Responses 各测清理详情及清理全部统计，普通对话、待办、计划共 12 组，清理后重启，消息前缀相同，待办及计划可更新。未操作正式库，无法补回此前已被删除的数据。 |
 | ☑ | [#509](https://github.com/leookun/cursor-byok/issues/509) [bug]工具 cursor-app-control-move_agent_to_cloned_root 的 JSON Schema 被序列化为1.0 | A | 原帖要求的整数序列化已由 #420 修复，v1.1.0 已包含。 | 用原工具名和 anyOf 路径组合直接声明、上下文声明 × JSON、Protobuf × Ask、Agent × Chat、Responses 共 16 组。回环端收到的 minLength 为整数 1，其余长度、数量及属性上下限均为整数。验收限于出站 JSON，未用原账号连接 OpenAI。 |
 | ◐ | [#508](https://github.com/leookun/cursor-byok/issues/508) [Bug] 系统代理切换后所有出站请求瞬间失败（HTTP client 缓存了过期的系统代理配置） | A | 源码修复，v1.1.0 已发布/系统 UI 待验 | 旧路由已复现；三种客户端检测代理变化并重建，隔离 HTTP 路由通过。[修复及边界](history/issues/2026-10-27-issue508-fix.md)。新增[管理接口两种协议六次测试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-15-pr360-474-510.md)通过。 |
 | ◐ | [#505](https://github.com/leookun/cursor-byok/issues/505) Agent 一轮里有多段 reasoning signature 时失败：Cursor assistant has multiple reasoning signatures | A | 本地缺口已修复；PR #12 合入、CI 通过并随 v1.2.1 发布 | 12-19 另复现 Anthropic 首帧签名和思考文字丢失、上一段延迟结束时下一段触发重复开始错误。[两条新回归](../server/tests/anthropic_signature.rs)由失败转通过。按块索引恢复顺序，未签名文字不作为已签名内容重放。官方 CLI 对接本地 Anthropic，首帧、延迟结束、普通分片三组在 Read 后和重启追问后均保持签名、遮蔽块、签名原序。原作者网关样本、真实 Cursor 与供应商环境未验收，见[修复记录](history/issues/2026-11-06-issue505-fix.md)。 |

@@ -125,6 +125,57 @@ async fn assert_reclaimed(store: &Store, path: &Path, before: u64) {
 }
 
 #[tokio::test]
+async fn cleanup_preserves_standalone_checkpoint_blobs_linked_to_traces() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    store.set_detailed_logging(true).await.unwrap();
+    for scope in [StatisticsStorageScope::Details, StatisticsStorageScope::All] {
+        let request = format!("{scope:?}");
+        store
+            .start_cursor_trace_if_detailed(&request, None, "local_byok", None)
+            .await
+            .unwrap();
+        let mut saved = Vec::new();
+        for kind in ["blob_set", "blob_get"] {
+            // Root messages, todos and plans have no parent in blob_edges.
+            let data = format!("{request}-{kind}").into_bytes();
+            let id = store.put_blob(&data, &[]).await.unwrap();
+            store
+                .link_cursor_trace_artifact(
+                    &request,
+                    kind,
+                    "byok_server",
+                    &id,
+                    &serde_json::json!({}),
+                )
+                .await
+                .unwrap();
+            // An ordinary artifact with identical bytes shares the same storage.
+            store
+                .append_cursor_trace_artifact(
+                    &request,
+                    "run_sse_chunk",
+                    "byok_server",
+                    &data,
+                    &serde_json::json!({}),
+                )
+                .await
+                .unwrap();
+            saved.push((id, data));
+        }
+        store.finish_cursor_trace(&request, None).await.unwrap();
+        store.clear_statistics(scope).await.unwrap();
+        assert!(store
+            .cursor_trace_artifacts(&request)
+            .await
+            .unwrap()
+            .is_empty());
+        for (id, data) in saved {
+            assert_eq!(store.get_blob(&id).await.unwrap(), Some(data));
+        }
+    }
+}
+
+#[tokio::test]
 async fn clear_details_reclaims_files_and_preserves_history_and_shared_blobs() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("storage.db");
