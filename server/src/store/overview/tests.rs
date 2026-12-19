@@ -97,6 +97,131 @@ async fn model_details_share_half_open_time_and_model_filters() {
     assert_eq!(empty["metrics"]["token_usage"], 0);
 }
 
+#[test]
+fn automatic_overview_keeps_aligned_edge_buckets_within_nominal_capacity() {
+    let aligned = 20_000 * DAY_MS;
+    let start = aligned + 30_250;
+    for (bucket, granularity) in [
+        (MINUTE_MS, TokenUsageGranularity::Minute),
+        (HOUR_MS, TokenUsageGranularity::Hour),
+        (DAY_MS, TokenUsageGranularity::Day),
+    ] {
+        let span = MAX_RANGE_BUCKETS * bucket;
+        assert_eq!(
+            token_usage_buckets(Some(start), Some(start + span), None),
+            (granularity, bucket, aligned, MAX_RANGE_BUCKETS + 1),
+        );
+        assert_eq!(
+            token_usage_buckets(Some(aligned), Some(aligned + span), None),
+            (granularity, bucket, aligned, MAX_RANGE_BUCKETS),
+        );
+    }
+    assert_eq!(
+        token_usage_buckets(
+            Some(start),
+            Some(start + MAX_RANGE_BUCKETS * DAY_MS + 1),
+            None
+        ),
+        (
+            TokenUsageGranularity::Day,
+            DAY_MS,
+            aligned + DAY_MS,
+            MAX_RANGE_BUCKETS
+        ),
+    );
+    assert_eq!(
+        token_usage_buckets(
+            Some(start),
+            Some(start + (MAX_EXPLICIT_BUCKETS + 1) * MINUTE_MS),
+            Some(MINUTE_MS),
+        ),
+        (
+            TokenUsageGranularity::Minute,
+            MINUTE_MS,
+            aligned + 2 * MINUTE_MS,
+            MAX_EXPLICIT_BUCKETS,
+        ),
+    );
+    assert_eq!(
+        token_usage_buckets(Some(aligned), Some(aligned + 365 * DAY_MS), Some(DAY_MS)),
+        (TokenUsageGranularity::Day, DAY_MS, aligned, 365),
+    );
+}
+
+#[test]
+fn automatic_overview_extra_bucket_is_limited_to_nonnegative_ranges() {
+    for (name, start, end, first, count) in [
+        (
+            "pre-epoch start",
+            1 - HOUR_MS,
+            1,
+            MINUTE_MS - HOUR_MS,
+            MAX_RANGE_BUCKETS,
+        ),
+        ("epoch first millisecond", 0, 1, 0, 1),
+        ("aligned hour from epoch", 0, HOUR_MS, 0, MAX_RANGE_BUCKETS),
+        (
+            "exclusive aligned endpoint",
+            MINUTE_MS - 1,
+            HOUR_MS,
+            0,
+            MAX_RANGE_BUCKETS,
+        ),
+        (
+            "one millisecond past aligned endpoint",
+            MINUTE_MS - 1,
+            HOUR_MS + 1,
+            0,
+            MAX_RANGE_BUCKETS + 1,
+        ),
+    ] {
+        assert_eq!(
+            token_usage_buckets(Some(start), Some(end), None),
+            (TokenUsageGranularity::Minute, MINUTE_MS, first, count),
+            "{name}",
+        );
+    }
+}
+
+#[tokio::test]
+async fn automatic_overview_counts_both_partial_edges_with_the_same_filters_as_metrics() {
+    let (_dir, store) = store().await;
+    let aligned = 20_000 * DAY_MS;
+    let start = aligned + 30_250;
+    let end = start + HOUR_MS;
+    for (id, time, model) in [
+        ("before-start", start - 1, "a"),
+        ("at-start", start, "a"),
+        ("last-in-range", end - 1, "a"),
+        ("exclusive-end", end, "a"),
+        ("other-model", start + 1, "b"),
+    ] {
+        call(&store, id, Some(model), "openai", "completed", time).await;
+    }
+    let value = store
+        .overview(Some(start), Some(end), Some(r#"["a"]"#), None)
+        .await
+        .unwrap();
+    let series = value.token_usage_series;
+    assert_eq!(value.metrics.llm_calls, 2);
+    assert_eq!(value.metrics.token_usage, 240);
+    assert_eq!(
+        series.len(),
+        usize::try_from(MAX_RANGE_BUCKETS + 1).unwrap()
+    );
+    assert_eq!(series.first().unwrap().bucket_start_ms, aligned);
+    assert_eq!(series.first().unwrap().total_tokens(), 120);
+    assert_eq!(series.last().unwrap().bucket_start_ms, aligned + HOUR_MS);
+    assert_eq!(series.last().unwrap().total_tokens(), 120);
+    assert_eq!(
+        series
+            .iter()
+            .map(|bucket| bucket.total_tokens())
+            .sum::<i64>(),
+        value.metrics.token_usage,
+    );
+}
+
 #[tokio::test]
 async fn historical_models_keep_distinct_provider_and_model_identities() {
     let (_dir, store) = store().await;

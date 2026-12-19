@@ -204,15 +204,22 @@ fn token_usage_buckets(
         } else {
             TokenUsageGranularity::Day
         };
+        let last_bucket_ms = end_ms.saturating_sub(1).div_euclid(bucket_ms) * bucket_ms;
+        let first_bucket_ms = start_ms.div_euclid(bucket_ms) * bucket_ms;
+        let overlapping_buckets = (last_bucket_ms - first_bucket_ms).div_euclid(bucket_ms) + 1;
+        // A bounded automatic range can touch one extra aligned bucket at its edges.
         let max_buckets = if explicit_bucket_ms.is_some() {
             MAX_EXPLICIT_BUCKETS
+        } else if start_ms >= 0
+            && end_ms > start_ms
+            && duration_ms <= MAX_RANGE_BUCKETS * bucket_ms
+            && overlapping_buckets == MAX_RANGE_BUCKETS + 1
+        {
+            MAX_RANGE_BUCKETS + 1
         } else {
             MAX_RANGE_BUCKETS
         };
-        let last_bucket_ms = end_ms.saturating_sub(1).div_euclid(bucket_ms) * bucket_ms;
-        let first_bucket_ms = start_ms.div_euclid(bucket_ms) * bucket_ms;
-        let bucket_count =
-            ((last_bucket_ms - first_bucket_ms).div_euclid(bucket_ms) + 1).clamp(1, max_buckets);
+        let bucket_count = overlapping_buckets.clamp(1, max_buckets);
         let series_start_ms =
             last_bucket_ms.saturating_sub((bucket_count - 1).saturating_mul(bucket_ms));
         return (granularity, bucket_ms, series_start_ms, bucket_count);
