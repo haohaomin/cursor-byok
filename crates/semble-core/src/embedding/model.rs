@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use half::f16;
 use rayon::prelude::*;
 use safetensors::{tensor::Dtype, SafeTensors};
-use tokenizers::Tokenizer;
+use tokenizers::{models::ModelWrapper, Tokenizer};
 
 use crate::{Error, Result};
 
@@ -16,9 +16,10 @@ pub trait Embedder: Send + Sync {
 }
 
 pub struct StaticEmbedder {
+    id: String,
+    unknown: Option<u32>,
     tokenizer: Tokenizer,
     embeddings: Vec<f16>,
-    rows: usize,
     dimensions: usize,
 }
 
@@ -37,19 +38,53 @@ impl StaticEmbedder {
         }
         let rows = tensor.shape()[0];
         let dimensions = tensor.shape()[1];
-        let embeddings = tensor
+        if rows == 0 || dimensions == 0 {
+            return Err(Error::Model("embedding matrix must not be empty".into()));
+        }
+        let embeddings: Vec<_> = tensor
             .data()
             .as_chunks::<2>()
             .0
             .iter()
             .map(|value| f16::from_le_bytes(*value))
             .collect();
+        if embeddings.iter().any(|value| !value.is_finite()) {
+            return Err(Error::Model(
+                "embedding matrix contains non-finite values".into(),
+            ));
+        }
+        let tokens = fs::read(tokenizer).map_err(|error| Error::io(tokenizer, error))?;
+        let id = super::assets::model_id(&bytes, &tokens);
         let tokenizer =
-            Tokenizer::from_file(tokenizer).map_err(|error| Error::Model(error.to_string()))?;
+            Tokenizer::from_bytes(tokens).map_err(|error| Error::Model(error.to_string()))?;
+        if tokenizer
+            .get_vocab(true)
+            .values()
+            .any(|&id| id as usize >= rows)
+        {
+            return Err(Error::Model(
+                "tokenizer IDs exceed the embedding matrix".into(),
+            ));
+        }
+        let unknown = match tokenizer.get_model() {
+            ModelWrapper::WordPiece(model) => Some(&model.unk_token),
+            ModelWrapper::WordLevel(model) => Some(&model.unk_token),
+            ModelWrapper::BPE(model) => model.unk_token.as_ref(),
+            ModelWrapper::Unigram(_) => {
+                return Err(Error::Model("unsupported Unigram tokenizer".into()))
+            }
+        }
+        .map(|token| {
+            tokenizer
+                .token_to_id(token)
+                .ok_or_else(|| Error::Model("unknown token missing from vocabulary".into()))
+        })
+        .transpose()?;
         Ok(Self {
+            id,
+            unknown,
             tokenizer,
             embeddings,
-            rows,
             dimensions,
         })
     }
@@ -63,21 +98,19 @@ impl StaticEmbedder {
             .get_ids()
             .iter()
             .copied()
-            .filter(|id| *id != 1)
+            .filter(|id| Some(*id) != self.unknown)
             .take(512)
             .collect::<Vec<_>>();
         let mut output = vec![0.0; self.dimensions];
         let mut count = 0_f32;
         for id in ids {
             let row = id as usize;
-            if row >= self.rows {
-                continue;
-            }
             let start = row * self.dimensions;
-            for (slot, value) in output
-                .iter_mut()
-                .zip(&self.embeddings[start..start + self.dimensions])
-            {
+            let embedding = self
+                .embeddings
+                .get(start..start + self.dimensions)
+                .ok_or_else(|| Error::Model("token ID outside the embedding matrix".into()))?;
+            for (slot, value) in output.iter_mut().zip(embedding) {
                 *slot += value.to_f32();
             }
             count += 1.0;
@@ -94,7 +127,7 @@ impl StaticEmbedder {
 
 impl Embedder for StaticEmbedder {
     fn id(&self) -> &str {
-        "minishlab/potion-code-16M-v2"
+        &self.id
     }
     fn dimensions(&self) -> usize {
         self.dimensions
@@ -116,6 +149,49 @@ pub(crate) fn normalize(vector: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_weights_and_tokenizer_define_the_index_and_unknown_token() {
+        use safetensors::tensor::{serialize, TensorView};
+        use tokenizers::models::wordpiece::WordPiece;
+
+        let dir = tempfile::tempdir().unwrap();
+        let weights = dir.path().join("model.safetensors");
+        let tokens = dir.path().join("tokenizer.json");
+        let save_model = |rows: usize, values: &[f32]| {
+            let data: Vec<_> = values
+                .iter()
+                .flat_map(|v| f16::from_f32(*v).to_le_bytes())
+                .collect();
+            let matrix = TensorView::new(Dtype::F16, vec![rows, 2], &data).unwrap();
+            fs::write(&weights, serialize([("embeddings", matrix)], None).unwrap()).unwrap();
+        };
+        let save_tokens = |name: &str| {
+            let model = WordPiece::builder()
+                .vocab([("[UNK]".into(), 0), (name.into(), 1)])
+                .build()
+                .unwrap();
+            Tokenizer::new(model).save(&tokens, false).unwrap();
+        };
+        save_tokens("parser");
+        save_model(2, &[1., 0., 0., 1.]);
+        let first = StaticEmbedder::load(&weights, &tokens).unwrap();
+        let texts = ["parser".into(), "unknown".into()];
+        assert_eq!(first.encode(&texts).unwrap(), [[0., 1.], [0., 0.]]);
+        assert_eq!(
+            first.id(),
+            StaticEmbedder::load(&weights, &tokens).unwrap().id()
+        );
+        save_model(2, &[0., 1., 1., 0.]);
+        let second = StaticEmbedder::load(&weights, &tokens).unwrap();
+        assert_ne!(first.id(), second.id());
+        assert_eq!(second.encode(&texts).unwrap()[0], [1., 0.]);
+        save_tokens("writer");
+        let third = StaticEmbedder::load(&weights, &tokens).unwrap();
+        assert_ne!(second.id(), third.id());
+        save_model(1, &[1., 0.]);
+        assert!(StaticEmbedder::load(&weights, &tokens).is_err());
+    }
 
     #[test]
     fn normalization_produces_unit_vectors_and_keeps_zero_stable() {

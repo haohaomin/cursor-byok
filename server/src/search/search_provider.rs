@@ -163,6 +163,27 @@ pub(crate) async fn execute(
 pub(crate) async fn engine(store: Option<Store>) -> Result<Arc<SearchEngine>> {
     ENGINE
         .get_or_try_init(|| async move {
+            if let Some(path) = std::env::var_os("SEMBLE_MODEL_DIR") {
+                let dir = std::path::PathBuf::from(path);
+                if !dir.is_absolute() {
+                    return Err(Error::Config(
+                        "SEMBLE_MODEL_DIR must be an absolute path".into(),
+                    ));
+                }
+                return tokio::task::spawn_blocking(move || {
+                    let model = semble_core::StaticEmbedder::load(
+                        &dir.join("model.safetensors"),
+                        &dir.join("tokenizer.json"),
+                    )
+                    .map_err(|err| Error::Config(format!("load local embedding model: {err}")))?;
+                    Ok(Arc::new(SearchEngine::with_embedder(
+                        SembleConfig::default(),
+                        Arc::new(model),
+                    )))
+                })
+                .await
+                .map_err(|err| Error::Config(format!("load local embedding model: {err}")))?;
+            }
             let builder = match store {
                 Some(store) => crate::network::blocking_client_builder(&store).await?,
                 None => reqwest::blocking::Client::builder()

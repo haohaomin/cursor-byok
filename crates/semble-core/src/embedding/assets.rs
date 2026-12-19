@@ -17,6 +17,16 @@ const TOKENIZER_URL: &str =
 const MODEL_SHA256: &str = "75cf7a6c2171b230ad19b1e7d8e0b1aee86da5a02af8e7cacedd9921d227623c";
 const TOKENIZER_SHA256: &str = "107bbdcbad4bff1d299b7a4c3a2fb17c52890688b7dd0e4c9deab79d3c4f3d45";
 
+pub(super) fn model_id(weights: &[u8], tokenizer: &[u8]) -> String {
+    let weights = hex::encode(Sha256::digest(weights));
+    let tokenizer = hex::encode(Sha256::digest(tokenizer));
+    if weights == MODEL_SHA256 && tokenizer == TOKENIZER_SHA256 {
+        "minishlab/potion-code-16M-v2".into()
+    } else {
+        format!("model2vec-{weights}-{tokenizer}")
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ModelAssets {
     pub model: PathBuf,

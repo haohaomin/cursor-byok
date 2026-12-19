@@ -142,6 +142,22 @@ Cursor 更新后如果连接失效，重新检查应用内的 Cursor 配置并�
 
 </details>
 
+## 本地代码索引
+
+本地 RepositoryService 和 Semble 默认使用 Potion Code 16M v2。要换用本地静态嵌入模型，请在启动 BYOK 的进程环境中将 `SEMBLE_MODEL_DIR` 设为模型目录的绝对路径。例如，启动独立服务端时可以运行以下命令。
+
+```sh
+SEMBLE_MODEL_DIR=/opt/models/code-search cursor-server
+```
+
+```text
+/opt/models/code-search/   # 一个静态嵌入模型
+├── model.safetensors      # 名为 embeddings 的二维 F16 矩阵，每个词元对应一行
+└── tokenizer.json         # 配套的 WordPiece、WordLevel 或 BPE 分词器
+```
+
+推理取前 512 个有效词元，按行求均值后做 L2 归一化。更换权重或分词器后，完全重启 BYOK。下次索引或搜索时会重新计算向量。指定目录缺少文件或格式不符时会报错。移除环境变量并重启即可使用默认模型。
+
 ## TAB 与远程开发
 
 在 **系统设置 → TAB 设置** 中，可选择公益服务、官方直连或自定义服务地址。公益服务的可用性由提供方决定；官方直连受当前 Cursor 账号权益和额度限制。TAB 与 Agent 模型通道独立，Agent API Key 不会提供官方 TAB 额度。
