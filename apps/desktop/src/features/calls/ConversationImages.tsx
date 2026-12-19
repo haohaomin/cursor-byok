@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import styles from "./CallDetails.module.scss";
@@ -9,6 +9,8 @@ export function ConversationImages({ callId }: { callId: string }) {
   const [error, setError] = useState("");
   const [failed, setFailed] = useState(false);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  const statusId = useId();
+  const label = t("对话图片");
   useEffect(() => {
     let active = true;
     void api.generatedImages(callId).then((ids) => {
@@ -19,11 +21,12 @@ export function ConversationImages({ callId }: { callId: string }) {
     return () => { active = false; };
   }, [callId]);
 
-  if (error) return <div role="alert">{error}</div>;
-  if (!images) return <div className={styles.empty}>{t("加载中…")}</div>;
-  if (!images.length) return <div className={styles.empty}>
-    {t("此对话暂无可下载的原图。请在官方生图设置中开启保留原图，再发起新的生图请求。")}
-  </div>;
+  // Use the same host type after loading; only the static state needs a Tab stop.
+  if (error || !images?.length) return <section aria-label={label} aria-describedby={statusId} tabIndex={0}>
+    {error ? <div id={statusId} role="alert">{error}</div> : <div id={statusId} className={styles.empty}>
+      {images ? t("此对话暂无可下载的原图。请在官方生图设置中开启保留原图，再发起新的生图请求。") : t("加载中…")}
+    </div>}
+  </section>;
 
   const move = (delta: number) => {
     if (images.length < 2) return;
@@ -31,7 +34,7 @@ export function ConversationImages({ callId }: { callId: string }) {
     setIndex((current) => (current + delta + images.length) % images.length);
   };
 
-  return <section className={styles.gallery} aria-label={t("对话图片")}
+  return <section className={styles.gallery} aria-label={label} tabIndex={-1}
     onKeyDown={(event) => {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
