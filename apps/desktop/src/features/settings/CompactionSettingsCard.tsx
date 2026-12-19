@@ -69,7 +69,7 @@ export function CompactionSettingsCard({
             disabled={saving}
             inputMode="numeric"
             aria-label={t("自动压缩超时（秒）")}
-            onChange={(event) => onDraftChange({ ...draft, timeoutSecs: event.target.value.replace(/[^0-9]/g, "") })}
+            onChange={(event) => onDraftChange({ ...draft, timeoutSecs: event.target.value })}
             onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
           /></div>
         </div>
@@ -83,7 +83,7 @@ export function CompactionSettingsCard({
             disabled={saving}
             inputMode="numeric"
             aria-label={t("自动压缩摘要输出上限（token）")}
-            onChange={(event) => onDraftChange({ ...draft, outputTokens: event.target.value.replace(/[^0-9]/g, "") })}
+            onChange={(event) => onDraftChange({ ...draft, outputTokens: event.target.value })}
             onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
           /></div>
         </div>
