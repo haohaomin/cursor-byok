@@ -32,39 +32,43 @@ impl CompactionRun<'_> {
         emit(client, RunEvent::CompactionContext(reply))
             .await
             .map_err(|_| client_failure())?;
-        let text = tokio::select! {
+        let alternatives = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(RunOutcome::Cancelled),
-            state = state => state.ok().flatten(),
+            state = state => state.unwrap_or_default(),
         };
-        let Some(text) = text else { return Ok(()) };
-        if crate::model::estimate_text_tokens(&text) > self.settings.auto_compaction_output_tokens {
-            return Ok(());
-        }
-        let index = replacement
-            .iter()
-            .position(CanonicalMessage::is_summary)
-            .expect("compaction replacement includes a summary");
-        let event_id = format!("compaction-context:{}", replacement[index].message_id);
-        let mut message = CanonicalMessage::text(
-            format!("runtime:{event_id}"),
-            Role::User,
-            Origin::Runtime,
-            text,
-        );
-        message.runtime_event_id = Some(event_id);
-        replacement.insert(index, message);
-        let projected = project_history(self.prepared, replacement)
-            .map_err(|e| RunOutcome::Failed(e.into()))?;
-        if compaction::validate_compacted(
-            self.prepared,
-            &projected,
-            self.model_run,
-            self.settings.auto_compaction_reserve_tokens,
-        )
-        .is_err()
-        {
-            // Optional context may never displace the user's input or prevent compaction.
+        for text in alternatives {
+            if crate::model::estimate_text_tokens(&text)
+                > self.settings.auto_compaction_output_tokens
+            {
+                continue;
+            }
+            let index = replacement
+                .iter()
+                .position(CanonicalMessage::is_summary)
+                .expect("compaction replacement includes a summary");
+            let event_id = format!("compaction-context:{}", replacement[index].message_id);
+            let mut message = CanonicalMessage::text(
+                format!("runtime:{event_id}"),
+                Role::User,
+                Origin::Runtime,
+                text,
+            );
+            message.runtime_event_id = Some(event_id);
+            replacement.insert(index, message);
+            let projected = project_history(self.prepared, replacement)
+                .map_err(|e| RunOutcome::Failed(e.into()))?;
+            if compaction::validate_compacted(
+                self.prepared,
+                &projected,
+                self.model_run,
+                self.settings.auto_compaction_reserve_tokens,
+            )
+            .is_ok()
+            {
+                break;
+            }
+            // Never displace a user input to make room for optional context.
             replacement.remove(index);
         }
         Ok(())

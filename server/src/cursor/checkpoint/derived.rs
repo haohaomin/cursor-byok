@@ -105,7 +105,7 @@ impl CheckpointBuilder {
     pub(crate) async fn compaction_context(
         &self,
         live: Option<&serde_json::Value>,
-    ) -> Result<Option<String>> {
+    ) -> Result<Vec<String>> {
         let items = if let Some(state) = live {
             crate::cursor::todos::checked_items(state).map_err(Error::Protocol)?
         } else {
@@ -113,13 +113,13 @@ impl CheckpointBuilder {
             for raw in &self.base.todos {
                 let id = BlobId::from_bytes(raw)?;
                 let Some(data) = self.store.get_blob(&id).await? else {
-                    return Ok(None);
+                    return Ok(Vec::new());
                 };
                 items.push(pb::TodoItem::decode(data.as_slice())?);
             }
             items
         };
-        crate::cursor::todos::compaction_context(items)
+        crate::cursor::todos::compaction_context(&items)
     }
 
     async fn base_todo_state(&self) -> Result<serde_json::Value> {
@@ -130,7 +130,7 @@ impl CheckpointBuilder {
                 Error::Protocol(format!("Cursor Todo Blob is missing: {}", id.to_base64()))
             })?;
             let todo = pb::TodoItem::decode(data.as_slice())?;
-            todos.push(crate::cursor::todos::as_value(todo)?);
+            todos.push(crate::cursor::todos::as_value(&todo)?);
         }
         Ok(serde_json::json!({"merge": false, "todos": todos}))
     }

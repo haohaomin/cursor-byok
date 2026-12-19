@@ -361,7 +361,7 @@ impl ConversationOutput {
                         let context = self.checkpoint.compaction_context(todo_state.as_ref()).await
                             .unwrap_or_else(|error| {
                                 tracing::warn!(%error, "omitting unavailable checklist from summary");
-                                None
+                                Vec::new()
                             });
                         let _ = reply.send(context);
                     }

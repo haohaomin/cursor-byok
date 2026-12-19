@@ -114,8 +114,8 @@ pub struct MessagesCommitted {
 pub enum RunEvent {
     /// Selected group source, emitted before any visible output or checkpoint.
     ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
-    /// Optional adapter state for the new history, before committing a summary.
-    CompactionContext(oneshot::Sender<Option<String>>),
+    /// Alternative snapshots in preference order. At most one joins the summary.
+    CompactionContext(oneshot::Sender<Vec<String>>),
     AutoCompactionStarted,
     AutoCompactionCompleted,
     CycleInterrupted,

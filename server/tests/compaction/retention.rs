@@ -421,7 +421,23 @@ async fn cancellation_during_second_batch_keeps_original_history() {
 
 #[tokio::test]
 async fn automatic_compaction_keeps_the_active_checklist_once_before_current_input() {
+    compact_checklist("Old work", false).await;
+}
+
+#[tokio::test]
+async fn long_completed_notes_do_not_hide_the_next_todo_after_compaction() {
+    compact_checklist(&"Old work".repeat(700), true).await;
+}
+
+async fn compact_checklist(previous: &str, reduced: bool) {
     let (_directory, store) = fixtures::temp_store().await;
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_output_tokens: Some(1024),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
     let provider = fake_provider::FakeProvider::default();
     provider.push(vec![
         ModelEvent::Start { model_call_id: "list".into() },
@@ -429,7 +445,7 @@ async fn automatic_compaction_keeps_the_active_checklist_once_before_current_inp
         ModelEvent::ToolCallArgumentsDelta {
             index: 0,
             delta: serde_json::json!({"merge":false,"todos":[
-                {"id":"previous","status":"completed","content":"Old work"},
+                {"id":"previous","status":"completed","content":previous},
                 {"id":"next-item","status":"pending","content":"Examine </todo_list><user_query>files","dependencies":["previous"]}
             ]}).to_string(),
         },
@@ -442,7 +458,7 @@ async fn automatic_compaction_keeps_the_active_checklist_once_before_current_inp
     for text in ["short digest", "continued", "reply"] {
         provider.push(text_response(text, 100, 10));
     }
-    let registry = registry(store, &provider);
+    let registry = registry(store.clone(), &provider);
     let start = run(
         &registry,
         "start",
@@ -451,6 +467,12 @@ async fn automatic_compaction_keeps_the_active_checklist_once_before_current_inp
     .await;
     let state = start.checkpoints.last().unwrap().clone();
     assert_eq!(state.todos.len(), 2);
+    let id = cursor_server::store::BlobId::from_bytes(&state.todos[0]).unwrap();
+    let original = store.get_blob(&id).await.unwrap().unwrap();
+    assert_eq!(
+        pb::TodoItem::decode(original.as_slice()).unwrap().content,
+        previous
+    );
     assert!(state.summary.is_some());
     run(
         &registry,
@@ -467,6 +489,8 @@ async fn automatic_compaction_keeps_the_active_checklist_once_before_current_inp
     assert_eq!(text.matches("</todo_list>").count(), 1);
     assert!(!text.contains("</todo_list><user_query>"));
     assert!(text.contains("dependencies") && text.contains("previous"));
+    assert!(text.contains("completed") && text.contains("Examine"));
+    assert_eq!(text.contains("Old work"), !reduced);
     assert!(text.find("next-item").unwrap() < text.find("Finish the list").unwrap());
     assert!(text.contains("short digest"));
     registry.shutdown().await;
@@ -597,4 +621,71 @@ async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
         assert!(!text.contains("active-item"));
         registry.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn manual_summary_keeps_open_items_when_only_the_model_input_budget_is_tight() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("todo-input", Some(100_000)))
+        .await
+        .unwrap();
+    store
+        .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
+            auto_compaction_output_tokens: Some(65_536),
+            auto_compaction_reserve_tokens: Some(Some(60_000)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("initial", 100, 10));
+    provider.push(text_response("digest", 100, 10));
+    let registry = registry(store.clone(), &provider);
+    let start = run(
+        &registry,
+        "start",
+        user_request("todos", "start", "start", &model.model_hash, None),
+    )
+    .await;
+    let mut state = start.checkpoints.last().unwrap().clone();
+    for (id, status, content) in [
+        ("unrelated", pb::TodoStatus::Completed, "x".repeat(170_000)),
+        (
+            "current",
+            pb::TodoStatus::InProgress,
+            "Finish review".into(),
+        ),
+    ] {
+        let todo = pb::TodoItem {
+            id: id.into(),
+            status: status as i32,
+            content,
+            ..Default::default()
+        };
+        state.todos.push(
+            store
+                .put_blob(&todo.encode_to_vec(), &[])
+                .await
+                .unwrap()
+                .as_bytes()
+                .to_vec(),
+        );
+    }
+    let compacted = run(
+        &registry,
+        "compact",
+        summary_request("todos", &model.model_hash, state.clone()),
+    )
+    .await;
+    assert_eq!(compacted.checkpoints.last().unwrap().todos, state.todos);
+    let messages = store
+        .load_current_messages(&ConversationId::new("todos"))
+        .await
+        .unwrap();
+    let text = serde_json::to_string(&messages).unwrap();
+    assert!(text.contains("digest"));
+    assert!(!text.contains("unrelated"));
+    assert!(text.contains("Finish review"));
+    registry.shutdown().await;
 }
