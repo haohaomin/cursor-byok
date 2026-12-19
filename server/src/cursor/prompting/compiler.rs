@@ -145,7 +145,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn code_citations_use_workspace_relative_paths_in_all_conversation_modes() {
+    fn conversation_modes_keep_the_users_language_and_workspace_relative_citations() {
         let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
         let model = ModelSpec::new("test-model");
         for mode in [
@@ -157,7 +157,12 @@ mod tests {
             Mode::Subagent,
         ] {
             let prompt = compiler.prompt_spec(mode, &model, &[], false).unwrap();
-            let (_, citing) = prompt.instructions.split_once("<citing_code>").unwrap();
+            let (communication, citing) = prompt.instructions.split_once("<citing_code>").unwrap();
+            assert!(
+                communication.contains("language of the user's request")
+                    && communication.contains("tool results"),
+                "{mode:?} lacks guidance for multilingual tool output"
+            );
             let (rule, _) = citing.split_once("</citing_code>").unwrap();
             assert!(rule.contains("workspace-relative path"), "{mode:?}");
             assert!(rule.contains("startLine:endLine:filepath"), "{mode:?}");

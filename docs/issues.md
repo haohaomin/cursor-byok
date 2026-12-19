@@ -6,15 +6,15 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 15 | 76 | 14 | 105 |
+| 上游开放 | 15 | 77 | 13 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 15 | 77 | 14 | 106 |
+| 全部跟踪项 | 15 | 78 | 13 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
 ## 优先复测
 
-**77 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 25 项、平台与网络 15 项。另有 10 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**78 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 15 项。另有 10 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
 **上一轮本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
 
@@ -32,6 +32,7 @@
 | 后台与重连 | #155、#300、#301、#302、#172、#337、#504、#174 | 审批虚拟等待 21 分钟、十秒任务退出、中文分块、拒绝与续答、重传和断流回放通过。 | 任务在手动摘要期间退出时核对客户端是否发通知。停止、断线后只续答一次，已完成工具不重跑。 |
 | 编辑与上下文 | #296、#341、#464、#104、#55、#139、#123、#327、#389 | 临时文件与检查点匹配。规则切换、Plan、Debug、目标恢复和审批回归通过。 | 原生 Review、Undo、Restore Checkpoint、Plan → Build、远程调试和手动审批。 |
 | 工具声明 | #509、#482、#199 | Ask 和 Agent 分别走 Chat、Responses，4 组请求均保留整数限制、对象属性和数组类型的 `required`。 | 核对原 LM Studio 的第 19 个工具及原网关。 |
+| 回复语言 | #258 | 6 个默认对话模式均明确回复语言。中英文混合输入的双协议测试通过。 | 原 GPT-5.6 Luna 浏览网页后核对回答语言。 |
 | 模型请求 | #505、#290、#86、#88、#310、#294、#53 | 签名、正文标签、指令、图片过滤和重试分类回归通过。模拟请求从 medium 切为不传入，两种协议均省略档位字段。 | 原故障的同次请求、响应和重试顺序。 |
 | 长会话 | #444、#214、#373 | 4 组摘要追问、10 组待办保留、24 组待办纠错及压缩、4 组超限恢复通过。 | 原模型摘要质量、提前停止和超限行为。 |
 | 模型目录与额度 | #441、#429、#470、#440、#191 | 确认预设分开使用 Kimi Code 的 `k3` 和 Moonshot 的 `kimi-k3`。Google 和 Codex 插件 128 项离线测试通过。 | 账号实际可见的模型和可用额度。 |
@@ -110,7 +111,7 @@
 | ◐ | [#297](https://github.com/leookun/cursor-byok/issues/297) 工具在长对话环境中的性能严重下降 | B | 本地恢复按依赖分批发送数据块。未复现原帖的窗口超时。 | 调试版、模拟 Chat、250K 上下文配置、每轮一次 Read，第 9 至 20 轮触发压缩。第 20 轮携带检查点发送 14 块，省略时 152 块。省略检查点且每个回执延迟 40 ms 的单次对照中，发起至模型收到请求从 6.99 s 降至 3.44 s，均 152 块、约 3.83 MiB。[乱序与拒收测试](../server/src/cursor/conversation/registry_tests.rs)通过。文件快照和整轮记录仍逐个确认，69 项工具展示回归通过。窗口内存与原环境工具超时待验。 |
 | ☑ | [#288](https://github.com/leookun/cursor-byok/issues/288) 切模型的问题 | B | 用户接受了该模型组合的检查结果。未复现，未改代码。 | gpt-6-astra → gpt-5.6-sol 两轮真实 MCP 调用通过；补齐浏览器依赖后均返回 about:blank。用户接受并要求下一项，切回 A 未测；未改生产代码、未关闭上游。见 [调查记录](history/issues/2026-10-11-issue288-check.md)。 |
 | ☑ | [#282](https://github.com/leookun/cursor-byok/issues/282) CLI --endpoint 本地模式丢失 skills/rules｜CLI --endpoint local mode omits request_context skills/rules | B | 非交互 CLI 缺少上下文时，向发起请求的客户端读取技能和规则。 | macOS，官方 CLI `2026.12.15-99da7c2`，临时工作区，`--print --trust -e … --agent-endpoint …`。基线 `26b223dc` 请求未携带上下文，模型输入缺少工作区规则和技能。修复后 Ask、Agent 分别接入模拟 Chat 和 Responses，四组均收到工作区规则、工作区技能、用户规则及 Cursor、Claude 用户技能各一次。已有快照、排除工作区和 GUI 的[回归测试](../server/src/cursor/compile/channel_tests.rs)通过。 |
-| ☐ | [#258](https://github.com/leookun/cursor-byok/issues/258) bug : getting response in chinese | B | 用户确认无需继续；当前模型四轮保持英文 | Cursor 3.24.18 + gpt-6-astra，无工具、内置浏览器、读取中文页面及 Playwright 路径均未切换中文；4 个 run、8 次模型调用正常完成。2026-10-15 停止推进，未改代码，原 GPT-5.6 Luna 未配置，见 [复测记录](history/issues/2026-10-14-issue258-check.md)。 |
+| ◐ | [#258](https://github.com/leookun/cursor-byok/issues/258) bug : getting response in chinese | B | 六种默认对话模式明确遵循用户的语言偏好，未指定时使用提问语言。 | [此前实测](history/issues/2026-10-14-issue258-check.md)的 gpt-6-astra 四轮均为英文。本次用英文问题与中文 Read 结果回放 Chat 和 Responses，工具调用前后提示词只出现一次，输入前缀保持一致。[提示词测试](../server/src/cursor/prompting/compiler.rs)通过。原 GPT-5.6 Luna 的实际回答仍待验。 |
 | ◐ | [#223](https://github.com/leookun/cursor-byok/issues/223) [Bug]: 新会话标题不会由 AI 自动生成，NameTab RPC 返回 404 | B | 本地 NameTab 已注册。修复首条消息带大图时标题请求失败。 | 旧版 404 与本次 400 分开处理。Cursor 3.34.8 两种窗口均会附带所选图片。基线 `44ae3211` 带 2 MiB 图返回 400。修复后[标题测试](../server/src/api/cursor/title_tests.rs) 7 项通过，独立服务连接模拟 Chat、Responses 各两次均返回 200 和短标题。图片不送到标题模型。Windows 列表展示待验。 |
 | ◐ | [#214](https://github.com/leookun/cursor-byok/issues/214) opencode-mimo-v2.5 中途容易没执行完所有todo就停下 | B | 已修复 Responses 末帧漏调用和错误待办更新中断，原模型待验证 | [随机 ID 回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue444-checklist.md)已验证压缩后能读到待办。[待办纠正及压缩回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue214-invalid-todo.md)验证错误更新不会中断当前运行。[本机 HTTP 验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue214-responses.md)从 1/2 提前停止恢复到 2/2 完成，正常停止不强制续跑。原帖未注明协议。此前 [gpt-6 High 实测](history/issues/2026-10-14-issue214-check.md)自行执行 13 轮，4/4 完成。 |
 | ◐ | [#192](https://github.com/leookun/cursor-byok/issues/192) 配置的文件似乎调用工具有问题 | B | 已阻止用局部读取生成整文件写入，原模型工具选择待验 | [缺行预读保护](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue192-partial.md)已覆盖三种编辑。受控 StrReplace 回归已验证，原截图仅显示脚本，没有编辑工具错误或模型请求。[验证记录](history/issues/2026-12-04-issue192-tool-choice-check.md)。 |
