@@ -29,7 +29,7 @@ pub(crate) fn from_exec(
     if let Some(Message::ShellResult(shell) | Message::MiniSweAgentBashResult(shell)) =
         gated_shell.as_mut()
     {
-        output::restore_shell_streams(&mut pending, shell);
+        output::restore_shell_result(&mut pending, shell);
         gate::gate_shell_result(shell);
     }
     let wire_result = gated_shell.as_ref().unwrap_or(wire_result);

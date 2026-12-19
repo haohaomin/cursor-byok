@@ -27,13 +27,26 @@ pub(super) fn output(
 
 // Direct results and interrupted calls can carry only a status after streaming.
 // Prefer the client's final output whenever present. Never append a second copy.
-pub(super) fn restore_shell_streams(
-    pending: &mut super::PendingExec,
-    result: &mut pb::ShellResult,
-) {
+pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mut pb::ShellResult) {
     use pb::shell_result::Result as R;
     let (out, err, combined) = match &mut result.result {
-        Some(R::Success(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
+        Some(R::Success(r)) => {
+            // Direct replies and handoffs may supply only the ID and reason.
+            // A shell ID alone does not establish that the process is still running.
+            if result.is_background.is_none()
+                && r.shell_id.is_some()
+                && r.background_reason() != pb::ShellBackgroundReason::Unspecified
+            {
+                result.is_background = Some(true);
+            }
+            if result.is_background == Some(true)
+                && result.terminals_folder.is_none()
+                && !pending.context.terminals_folder.is_empty()
+            {
+                result.terminals_folder = Some(pending.context.terminals_folder.clone());
+            }
+            (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output)
+        }
         Some(R::Failure(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
         _ => return,
     };
@@ -57,7 +70,8 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
             let mut path = success
                 .output_location
                 .as_ref()
-                .map(|output| output.file_path.clone());
+                .map(|output| output.file_path.clone())
+                .filter(|path| !path.trim().is_empty());
             if value.is_background == Some(true) {
                 status.push_str("shell running in background");
                 if let Some(id) = success.shell_id {
@@ -68,7 +82,7 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
                 }
                 if let Some(folder) = value.terminals_folder.as_deref().filter(|v| !v.is_empty()) {
                     status.push_str(&format!(" terminals_folder={folder}"));
-                    if let Some(id) = success.shell_id {
+                    if let (None, Some(id)) = (&path, success.shell_id) {
                         path = Some(crate::cursor::tools::runtime::terminal_file_path(
                             folder,
                             &id.to_string(),

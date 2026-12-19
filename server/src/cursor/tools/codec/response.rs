@@ -408,7 +408,6 @@ fn shell_backgrounded_result(
     entry: &mut PendingExec,
 ) -> pb::ShellResult {
     let (stdout, stderr, combined) = entry.take_shell_output();
-    let terminals_folder = entry.context.terminals_folder.as_str();
     pb::ShellResult {
         result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
             command: backgrounded.command.clone(),
@@ -423,7 +422,6 @@ fn shell_backgrounded_result(
             ..Default::default()
         })),
         is_background: Some(true),
-        terminals_folder: (!terminals_folder.is_empty()).then(|| terminals_folder.into()),
         pid: backgrounded.pid,
         ..Default::default()
     }

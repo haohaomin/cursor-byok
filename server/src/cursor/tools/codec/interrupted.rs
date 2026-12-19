@@ -24,33 +24,16 @@ pub(crate) async fn interrupted_results(
     for (id, mut entry, result) in runtime.take_interrupt_results(active, resolutions).await {
         let hooks = std::mem::take(&mut entry.hook_additional_contexts);
         let mut completion = match result {
-            Resolution::ShellResult(result) => shell(entry, result)?,
+            Resolution::ShellResult(result) => tool_call_result::from_exec(
+                entry,
+                &pb::exec_client_message::Message::ShellResult(result),
+            )?,
             Resolution::TaskResult(result) => background_task(entry, result)?,
         };
         completion.exec_id = Some(id);
         results.push(completion.with_hook_additional_contexts(hooks));
     }
     Ok(results)
-}
-
-fn shell(entry: PendingExec, mut result: pb::ShellResult) -> Result<ToolCompletion> {
-    if let Some(pb::shell_result::Result::Success(value)) = &result.result {
-        if value.shell_id.is_some()
-            && value.background_reason() != pb::ShellBackgroundReason::Unspecified
-        {
-            result.is_background = Some(true);
-        }
-        if result.is_background == Some(true)
-            && result.terminals_folder.is_none()
-            && !entry.context.terminals_folder.is_empty()
-        {
-            result.terminals_folder = Some(entry.context.terminals_folder.clone());
-        }
-    }
-    tool_call_result::from_exec(
-        entry,
-        &pb::exec_client_message::Message::ShellResult(result),
-    )
 }
 
 fn background_task(entry: PendingExec, result: pb::TaskResult) -> Result<ToolCompletion> {

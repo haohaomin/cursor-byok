@@ -639,6 +639,73 @@ async fn issue300_retired_await_shell_returns_immediately_for_both_id_types() {
 }
 
 #[tokio::test]
+async fn direct_shell_receipts_keep_background_identity_and_explicit_client_paths() {
+    let pending = CursorToolRuntime::default();
+    let mut shell = call("call-shell", "Shell");
+    shell.arguments = json!({"command":"printf sample"});
+    let timeout = Some(pb::ShellBackgroundReason::Timeout);
+    let terminal = Some("/tmp/terminals/42.txt");
+    let explicit = Some("/client/actual.log");
+    for (background, reason, folder, file, expected) in [
+        (Some(true), None, None, None, terminal),
+        (None, timeout, None, None, terminal),
+        (
+            Some(true),
+            None,
+            Some("/client"),
+            None,
+            Some("/client/42.txt"),
+        ),
+        (Some(true), None, None, explicit, explicit),
+        (Some(false), timeout, None, None, None),
+        (None, None, None, None, None),
+    ] {
+        let id = pending.reserve_exec(&shell, &exec_context()).await.unwrap();
+        let result = pb::ShellResult {
+            is_background: background,
+            terminals_folder: folder.map(str::to_owned),
+            result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                shell_id: Some(42),
+                background_reason: reason.map(|r| r as i32),
+                output_location: file.map(|path| pb::OutputLocation {
+                    file_path: path.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let message = pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::ShellResult(result)),
+            ..Default::default()
+        };
+        let codec::ClientExecEvent::Completed(completion) =
+            codec::client_event(&message, &pending).await.unwrap()
+        else {
+            panic!("expected Shell result");
+        };
+        let Some(pb::tool_call::Tool::ShellToolCall(card)) = &completion.tool_call().tool else {
+            panic!("expected Shell card");
+        };
+        let text = &completion.result().content;
+        assert_eq!(
+            card.result.as_ref().unwrap().is_background == Some(true),
+            expected.is_some()
+        );
+        assert_eq!(
+            text.contains("shell running in background shell_id=42"),
+            expected.is_some()
+        );
+        assert_eq!(
+            text.lines()
+                .find_map(|line| line.strip_prefix("output_file_path=")),
+            expected
+        );
+    }
+}
+
+#[tokio::test]
 async fn shell_uses_background_timeout_and_preserves_stream_identity() {
     let mut shell = call("call-shell", "Shell");
     shell.arguments = json!({
