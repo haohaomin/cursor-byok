@@ -109,10 +109,10 @@ impl Provider for AnthropicProvider {
             }
             let attempt = send_once(
                 "Anthropic",
-                || client.post(&config.request_url)
+                client.post(&config.request_url)
                     .header("x-api-key", &config.api_key).header("anthropic-version", "2023-06-01")
-                    .headers(config.custom_headers.clone())
-                    .json(&body),
+                    .headers(config.custom_headers.clone()),
+                &body,
                 &cancellation,
                 recorder.as_ref(),
             ).await?;

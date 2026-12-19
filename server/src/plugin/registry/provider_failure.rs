@@ -41,6 +41,7 @@ pub(super) fn resource_error(value: &Value, message: &str) -> Error {
             kind: FailureKind::RateLimit,
             message: message.into(),
             retry_after_seconds: remaining,
+            tool_hint: String::new(),
         })
     } else {
         Error::ProviderAccount(ProviderFailure::account(message))

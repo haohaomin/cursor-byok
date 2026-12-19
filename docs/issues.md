@@ -37,7 +37,7 @@
 | 子代理 | #251、#477、#346、#118、#478 | 角色与文件切换、Explore 计价、推理档位、Fast 和同父两子分流通过。 | 在原生窗口验证角色、只读限制、混合 Review 选择和 Windows 卡住场景。 |
 | 后台与重连 | #301、#302、#337、#504 | 中文分块、终端文件路径、取消及拒绝后重传和断流回放通过。 | 核对桌面气泡、模型自主选路径和队列投递，检查停止或断线后已完成工具是否重跑。 |
 | 编辑与上下文 | #296、#341、#464、#104、#55、#123 | 临时文件与检查点匹配。规则切换、审批回归通过。Debug 双协议各 5 轮、2 次重启后日志按会话隔离。 | 原生 Review、Undo、Restore Checkpoint、远程调试和手动审批。 |
-| 工具声明 | #482、#199 | Ask 和 Agent 分别走 Chat、Responses，4 组请求均保留整数限制、对象属性和数组类型的 `required`。 | 核对原 LM Studio 的第 19 个工具及原网关。 |
+| 工具声明 | #482、#199 | Ask 和 Agent 分别走 Chat、Responses，4 组请求均保留整数限制、对象属性和数组类型的 `required`。 | 三种协议的索引报错可显示工具名。仍需核对原 LM Studio 的第 19 个工具及原网关。 |
 | 回复语言 | #258 | 6 个默认对话模式均明确回复语言。中英文混合输入的双协议测试通过。 | 原 GPT-5.6 Luna 浏览网页后核对回答语言。 |
 | 模型请求 | #505、#290、#86、#88、#53 | 签名、正文标签、指令、图片过滤和重试分类回归通过。模拟请求从 medium 切为不传入，两种协议均省略档位字段。 | 原故障的同次请求、响应和重试顺序。 |
 | 长会话 | #444、#214、#373 | 4 组摘要追问、10 组待办保留、24 组待办纠错及压缩、4 组超限恢复通过。另有 10 组超长已完成事项回放通过，双协议常驻 ACP 各压缩 12 次后仍可按原 ID 更新待办。 | 原模型摘要质量、提前停止和超限行为。 |
@@ -73,7 +73,7 @@
 
 | 完成 | Issue / 原标题 | 分级 | 本地状态 | 下一步 / 证据线索 |
 | --- | --- | --- | --- | --- |
-| ◐ | [#482](https://github.com/leookun/cursor-byok/issues/482) cursor调用lm studio openai 本地模型出错 | A | MCP schema 缺口已修复、合入 main 并随 v1.0.10 发布；原工具索引错误仍未在 LM Studio 实机复现 | 2026-12-10 核对上游仍 OPEN、无评论；本机无 LM Studio/lms，1234 端口无服务，无法做真实 Responses 验收。本地双协议各 4 组 Ask 回放的第 19 个工具为 CreateGoal，Agent 为 SembleSearch。工具顺序依声明变化，原 `tools.18` 的具体工具仍未知；见 [修复记录](history/issues/2026-10-03-issue482-fix.md) 与 [本轮复核](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue482-recheck.md)。 |
+| ◐ | [#482](https://github.com/leookun/cursor-byok/issues/482) cursor调用lm studio openai 本地模型出错 | A | MCP schema 缺口已修复、合入 main 并随 v1.0.10 发布；原工具索引错误仍未在 LM Studio 实机复现 | 2026-12-10 核对上游仍 OPEN、无评论；本机无 LM Studio/lms，1234 端口无服务，无法做真实 Responses 验收。本地双协议各 4 组 Ask 回放的第 19 个工具为 CreateGoal，Agent 为 SembleSearch。12-19 本地新增[工具索引报错定位](../server/src/provider/attempt.rs)。HTTP 400 或 422 在 `error.param` 中指定 `tools.18` 或 `tools[18]` 等路径时，从当次发送的声明取工具名，越界或格式错误时不猜测。名称不参与重试和压缩判断。Chat、Responses 和 Anthropic 的 Ask、Agent 共 42 组错误回放及 30 组声明、MCP 回归通过。另有 713 项单测和 50 项集成测试通过。原环境的工具顺序和拒绝原因仍未知。见 [修复记录](history/issues/2026-10-03-issue482-fix.md) 与 [本轮复核](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue482-recheck.md)。 |
 | ☑ | [#318](https://github.com/leookun/cursor-byok/issues/318) bug: input_image 缺少必填的 detail 字段，严格校验后端（vLLM）返回 400，且会导致整个会话永久报废 | A | 本地缺口已修复、合入并随 v1.0.10 发布；原 vLLM 环境未复测 | `input_image` 和历史重放均保留 `detail:auto`；两项定向序列化回归及当时 309 项服务端测试通过。没有原 vLLM 图片请求的现场验收，见 [复核记录](history/issues/2026-10-03-issue318-fix.md)。 |
 | ◐ | [#441](https://github.com/leookun/cursor-byok/issues/441) 新版本cursor无法使用kimi k3 | B | Kimi Code 与 Moonshot 公共 API 预设已分离，修复随 v1.0.10 发布；真实 API 待验 | Kimi Code 使用 `api.kimi.com/coding + k3`；Moonshot 公共 API 使用 `api.moonshot.cn/v1 + kimi-k3`。未使用真实 Moonshot API Key，未验证原作者环境；需用真实 Key 确认请求和响应，见 [修复记录](history/issues/2026-10-03-issue441-fix.md)。 |
 | ◐ | [#429](https://github.com/leookun/cursor-byok/issues/429) 插件配置里面的谷歌模型没有最新的gemini 3.8 flash模型，只有3.7flash | B | 已改为账号实际目录，真实 Gemini 3.8 可用性待复测 | PR #83 已合入并随 v1.2.29 发布，删除静态模型补录；是否显示 Gemini 3.8 取决于当前账号接口返回，不能由静态声明推断可用。同步失败/空目录保留旧目录，真实账号仍待验，见 [目录修复](history/pull-requests/2026-11-30-pr437-account-regressions.md)；[早期记录](history/issues/2026-10-04-issue429-check.md)保留原日期证据。 |

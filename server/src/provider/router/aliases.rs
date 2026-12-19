@@ -180,6 +180,7 @@ fn exhausted(message: String) -> Error {
         kind: crate::provider::failure::FailureKind::Exhausted,
         message,
         retry_after_seconds: None,
+        tool_hint: String::new(),
     }
     .into()
 }

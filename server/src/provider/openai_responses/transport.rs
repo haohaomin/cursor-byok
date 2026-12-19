@@ -48,13 +48,11 @@ impl Events {
         }
         let attempt = crate::provider::attempt::send_once(
             "OpenAI Responses",
-            || {
-                client
-                    .post(&config.request_url)
-                    .bearer_auth(&config.api_key)
-                    .headers(config.custom_headers.clone())
-                    .json(&body)
-            },
+            client
+                .post(&config.request_url)
+                .bearer_auth(&config.api_key)
+                .headers(config.custom_headers.clone()),
+            &body,
             cancellation,
             recorder.as_ref(),
         )

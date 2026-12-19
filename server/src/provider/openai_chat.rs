@@ -111,8 +111,9 @@ impl Provider for OpenAiChatProvider {
             }
             let attempt = send_once(
                 "OpenAI Chat",
-                || client.post(&config.request_url)
-                    .bearer_auth(&config.api_key).headers(config.custom_headers.clone()).json(&body),
+                client.post(&config.request_url)
+                    .bearer_auth(&config.api_key).headers(config.custom_headers.clone()),
+                &body,
                 &cancellation,
                 recorder.as_ref(),
             ).await?;

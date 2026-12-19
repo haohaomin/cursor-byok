@@ -13,11 +13,13 @@ pub enum FailureKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{message}")]
+#[error("{message}{tool_hint}")]
 pub struct ProviderFailure {
     pub kind: FailureKind,
     pub message: String,
     pub retry_after_seconds: Option<u64>,
+    // Keep names out of the message used to detect context overflow.
+    pub(crate) tool_hint: String,
 }
 
 impl ProviderFailure {
@@ -30,6 +32,7 @@ impl ProviderFailure {
             kind: FailureKind::Authorization,
             message: message.into(),
             retry_after_seconds: None,
+            tool_hint: String::new(),
         }
     }
 
@@ -44,6 +47,7 @@ impl ProviderFailure {
             kind,
             message,
             retry_after_seconds,
+            tool_hint: String::new(),
         }
     }
 
@@ -52,6 +56,7 @@ impl ProviderFailure {
             kind: FailureKind::Transient,
             message: message.into(),
             retry_after_seconds: None,
+            tool_hint: String::new(),
         }
     }
 }
@@ -110,6 +115,7 @@ pub(crate) fn stream_error(
             kind,
             message,
             retry_after_seconds,
+            tool_hint: String::new(),
         }
         .into(),
         None => crate::Error::Provider(message),
