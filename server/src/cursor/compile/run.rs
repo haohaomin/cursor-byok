@@ -292,7 +292,7 @@ pub(crate) async fn prepare(
                 Some(id) => id,
                 None => {
                     checkpoint
-                        .import_history(&conversation_id, messages)
+                        .import_history(&conversation_id, messages, starts_turn)
                         .await?
                 }
             }

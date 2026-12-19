@@ -32,7 +32,15 @@ impl CheckpointBuilder {
         &self,
         conversation: &ConversationId,
         incoming: &mut [CanonicalMessage],
+        starts_turn: bool,
     ) -> Result<CheckpointId> {
+        // After process exit a new turn discards the pending batch. Keep the
+        // committed Task receipts and the client's already displayed narration.
+        if starts_turn && self.base.pending_tool_calls.len() == 1 && !self.base.turns.is_empty() {
+            if let Some(head) = self.staged_base(conversation, incoming).await? {
+                return Ok(head);
+            }
+        }
         if self.base.pending_tool_calls.is_empty() && !self.base.turns.is_empty() {
             // Protobuf maps may be serialized in different orders.
             if let Some(id) = self
@@ -71,6 +79,44 @@ impl CheckpointBuilder {
             }
         }
         self.store.import_checkpoint(conversation, incoming).await
+    }
+
+    async fn staged_base(
+        &self,
+        conversation: &ConversationId,
+        incoming: &[CanonicalMessage],
+    ) -> Result<Option<CheckpointId>> {
+        let Some(active) = self
+            .store
+            .conversation(conversation)
+            .await?
+            .filter(|c| c.active_run_id.is_some())
+        else {
+            return Ok(None);
+        };
+        let head = active.current_checkpoint_id;
+        let Some(bytes) = self.store.cursor_checkpoint(head).await? else {
+            return Ok(None);
+        };
+        let mut stable = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+        if !stable.pending_tool_calls.is_empty()
+            || !super::same_turn(&self.store, &stable.turns, &self.base.turns).await?
+        {
+            return Ok(None);
+        }
+        // Staging can append steps to the same native turn and refresh usage.
+        // Compare everything else, including branch, policy and subagent IDs.
+        stable.turns.clone_from(&self.base.turns);
+        stable
+            .pending_tool_calls
+            .clone_from(&self.base.pending_tool_calls);
+        stable.token_details.clone_from(&self.base.token_details);
+        if stable != self.base
+            || !matches_history(&self.store.load_checkpoint_messages(head).await?, incoming)?
+        {
+            return Ok(None);
+        }
+        Ok(Some(head))
     }
 
     /// A stop may reach Cursor before the checkpoint carrying the partial answer.

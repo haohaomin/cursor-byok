@@ -6,6 +6,105 @@ use cursor_server::{
 };
 
 #[tokio::test]
+async fn followup_after_process_exit_keeps_only_the_matching_staged_base() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_and_read());
+    let mut pending = text_and_read();
+    pending[2] = ModelEvent::TextDelta("WAITING_FOR_TOOL".into());
+    pending[4] = ModelEvent::ToolCallStart {
+        index: 0,
+        call_id: "still-pending".into(),
+        name: "Read".into(),
+    };
+    provider.push(pending);
+    let first = registry(store.clone(), &provider);
+    let handle = first.get_or_create("first-run").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut seq = 0;
+    send(&handle, &mut seq, start_request()).await;
+    let mut staged = loop {
+        match receive(&mut output, &handle, &mut seq).await.unwrap() {
+            Frame::ExecServerMessage(exec) if provider.requests().len() == 1 => {
+                send(&handle, &mut seq, read_result(exec.id)).await;
+            }
+            Frame::ConversationCheckpointUpdate(state)
+                if state
+                    .pending_tool_calls
+                    .iter()
+                    .any(|raw| raw.contains("still-pending")) =>
+            {
+                break state;
+            }
+            _ => {}
+        }
+    };
+    // The second invocation has fresh usage but no committed result.
+    staged.token_details.get_or_insert_default().used_tokens += 77;
+    let head = store
+        .conversation(&ConversationId::new("conversation"))
+        .await
+        .unwrap()
+        .unwrap()
+        .current_checkpoint_id;
+    for changed in [true, false] {
+        let path = dir.path().join(format!("pending-{changed}.db"));
+        sqlx::query("VACUUM INTO ?")
+            .bind(path.to_str().unwrap())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        let db = Store::connect(&format!("sqlite://{}", path.display()))
+            .await
+            .unwrap();
+        let mut state = staged.clone();
+        if changed {
+            state.active_branch_name = Some("other".into());
+        }
+        let mut request = next_user_request();
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+            unreachable!()
+        };
+        let turns = state.turns.clone();
+        run.conversation_state = Some(state);
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "answer".into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("answered".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let next = registry(db.clone(), &provider);
+        let followup = next.get_or_create("next-turn").await.unwrap();
+        let mut replies = followup.subscribe();
+        let mut seq = 0;
+        send(&followup, &mut seq, request).await;
+        while let Some(frame) = receive(&mut replies, &followup, &mut seq).await {
+            assert!(!matches!(frame, Frame::ExecServerMessage(_)));
+            if let Frame::ConversationCheckpointUpdate(state) = frame {
+                assert!(state.turns.starts_with(&turns));
+            }
+        }
+        let base: i64 = sqlx::query_scalar(
+            "SELECT base_checkpoint_id FROM runs WHERE cursor_request_id='next-turn'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            base == head.0,
+            !changed,
+            "original head {head:?}, selected {base}"
+        );
+        next.shutdown().await;
+    }
+    handle.disconnect().await;
+    first.shutdown().await;
+}
+
+#[tokio::test]
 async fn resending_pre_compaction_tool_stays_on_the_compacted_turn() {
     resume_compacted_tool(false).await;
 }
