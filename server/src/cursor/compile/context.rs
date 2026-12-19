@@ -34,7 +34,8 @@ pub async fn hydrate(
         .as_ref()
         .and_then(|action| action.request_context_parts.as_ref());
     let conversation_id = request.conversation_id.as_deref().unwrap_or_default();
-    if context.is_none() && parts.is_none() && is_background_completion(request) {
+    if context.is_none() && parts.is_none() && needs_client_context(request, context_sync.is_cli())
+    {
         return context_sync.load(conversation_id).await;
     }
     hydrate_parts(
@@ -147,14 +148,20 @@ async fn hydrate_parts(
     Ok(context)
 }
 
-fn is_background_completion(request: &pb::AgentRunRequest) -> bool {
-    matches!(
-        request
-            .action
-            .as_ref()
-            .and_then(|action| action.action.as_ref()),
-        Some(pb::conversation_action::Action::BackgroundTaskCompletionAction(_))
-    )
+fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
+    use pb::conversation_action::Action;
+    match request
+        .action
+        .as_ref()
+        .and_then(|action| action.action.as_ref())
+    {
+        Some(Action::BackgroundTaskCompletionAction(_)) => true,
+        // Non-interactive CLI runs leave discovery to the client executor.
+        Some(Action::UserMessageAction(_)) => {
+            is_cli && request.exclude_workspace_context != Some(true)
+        }
+        _ => false,
+    }
 }
 
 async fn decode_part<T: Message + Default>(

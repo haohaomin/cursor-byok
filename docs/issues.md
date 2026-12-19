@@ -6,9 +6,9 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 13 | 75 | 17 | 105 |
+| 上游开放 | 14 | 75 | 16 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 13 | 76 | 17 | 106 |
+| 全部跟踪项 | 14 | 76 | 16 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
@@ -108,7 +108,7 @@
 | ◐ | [#300](https://github.com/leookun/cursor-byok/issues/300) AwaitShell 后台 Shell 完成后未立即返回 / AwaitShell waits after background shell completes | B | 主线修复后台任务退出后仍报运行中、普通输出被误判为结束的问题。本轮用 Cursor 3.34.8 写入逻辑隔离回放 24 组，十秒任务退出后 Chat、Responses 分别在 302、221 毫秒后请求模型。真实界面延迟待测。 | [退出码未知](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue300-unknown.md)时保留失败或中止状态，16 组回放通过。[等待客户端读取超时](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue244-await-delivery.md)时返回错误，避免永远等待。[三轮隔离实测](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue300-await.md)中，十秒任务退出后 156–338 ms 到达模拟模型，未复现旧版等满 15 秒。三组异常均从 52 次读取降至 3 次。另见[旧工具复核](history/issues/2026-10-09-issue300-check.md)和[合成通知验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue300-recheck.md)。 |
 | ☐ | [#297](https://github.com/leookun/cursor-byok/issues/297) 工具在长对话环境中的性能严重下降 | B | 用户选择以后日常使用时观察；长对话性能未复现 | 构建阻断已解除，6 项压缩回归通过；以后出现卡顿再分离模型、压缩、检查点与 Blob ACK 耗时，不记为修复完成；见 [调查记录](history/issues/2026-10-12-issue297-check.md)。 |
 | ☑ | [#288](https://github.com/leookun/cursor-byok/issues/288) 切模型的问题 | B | 用户接受了该模型组合的检查结果。未复现，未改代码。 | gpt-6-astra → gpt-5.6-sol 两轮真实 MCP 调用通过；补齐浏览器依赖后均返回 about:blank。用户接受并要求下一项，切回 A 未测；未改生产代码、未关闭上游。见 [调查记录](history/issues/2026-10-11-issue288-check.md)。 |
-| ☐ | [#282](https://github.com/leookun/cursor-byok/issues/282) CLI --endpoint 本地模式丢失 skills/rules｜CLI --endpoint local mode omits request_context skills/rules | B | 2026-10-14 用户确认不用 CLI，暂不处理 | 尚未真实复现；以后需要 CLI 时再对比非交互模式与 GUI 的 request_context。前次只确认 PATH 中未找到 agent，不能据此断言本机未安装。 |
+| ☑ | [#282](https://github.com/leookun/cursor-byok/issues/282) CLI --endpoint 本地模式丢失 skills/rules｜CLI --endpoint local mode omits request_context skills/rules | B | 非交互 CLI 缺少上下文时，向发起请求的客户端读取技能和规则。 | macOS，官方 CLI `2026.12.15-99da7c2`，临时工作区，`--print --trust -e … --agent-endpoint …`。基线 `26b223dc` 请求未携带上下文，模型输入缺少工作区规则和技能。修复后 Ask、Agent 分别接入模拟 Chat 和 Responses，四组均收到工作区规则、工作区技能、用户规则及 Cursor、Claude 用户技能各一次。已有快照、排除工作区和 GUI 的[回归测试](../server/src/cursor/compile/channel_tests.rs)通过。 |
 | ☐ | [#258](https://github.com/leookun/cursor-byok/issues/258) bug : getting response in chinese | B | 用户确认无需继续；当前模型四轮保持英文 | Cursor 3.24.18 + gpt-6-astra，无工具、内置浏览器、读取中文页面及 Playwright 路径均未切换中文；4 个 run、8 次模型调用正常完成。2026-10-15 停止推进，未改代码，原 GPT-5.6 Luna 未配置，见 [复测记录](history/issues/2026-10-14-issue258-check.md)。 |
 | ◐ | [#223](https://github.com/leookun/cursor-byok/issues/223) [Bug]: 新会话标题不会由 AI 自动生成，NameTab RPC 返回 404 | B | 本地 NameTab 已注册。修复首条消息带大图时标题请求失败。 | 旧版 404 与本次 400 分开处理。Cursor 3.34.8 两种窗口均会附带所选图片。基线 `44ae3211` 带 2 MiB 图返回 400。修复后[标题测试](../server/src/api/cursor/title_tests.rs) 7 项通过，独立服务连接模拟 Chat、Responses 各两次均返回 200 和短标题。图片不送到标题模型。Windows 列表展示待验。 |
 | ◐ | [#214](https://github.com/leookun/cursor-byok/issues/214) opencode-mimo-v2.5 中途容易没执行完所有todo就停下 | B | 已修复 Responses 末帧漏调用和错误待办更新中断，原模型待验证 | [随机 ID 回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue444-checklist.md)已验证压缩后能读到待办。[待办纠正及压缩回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue214-invalid-todo.md)验证错误更新不会中断当前运行。[本机 HTTP 验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue214-responses.md)从 1/2 提前停止恢复到 2/2 完成，正常停止不强制续跑。原帖未注明协议。此前 [gpt-6 High 实测](history/issues/2026-10-14-issue214-check.md)自行执行 13 轮，4/4 完成。 |

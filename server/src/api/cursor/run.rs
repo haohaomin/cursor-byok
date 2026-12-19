@@ -18,7 +18,6 @@ use crate::{
             connect::{self, ConnectCode, ConnectStreamError, MAX_MESSAGE_BYTES},
             proto::agent::v1::agent_client_message::Message,
         },
-        services::image_generation::OfficialImages,
         transport::{TransportHandle, TransportRegistry, APPEND_WAIT},
     },
     Error, Result,
@@ -97,7 +96,7 @@ async fn route(
     };
     let parent = handlers::parent_headers(&parts.headers)?;
     TransportHandle::validate_ids(first.conversation_id(), parent.as_ref())?;
-    let images = OfficialImages::from_request(
+    let client = bidi::run_client(
         proxy,
         &parts.headers,
         registry.store().image_generation_settings().await?,
@@ -113,7 +112,7 @@ async fn route(
         .insert(header::CONTENT_TYPE, HeaderValue::from_static(PROTO));
     let mut seq = pending.len() as i64;
     for message in pending {
-        bidi::append(&handle, message, parent.clone(), images.clone()).await?;
+        bidi::append(&handle, message, parent.clone(), Some(client.clone())).await?;
     }
     // Poll both halves together. A dropped or completed response must also drop
     // the upload, even if Cursor never sends another byte or closes its side.
@@ -129,7 +128,7 @@ async fn route(
                     ));
                 }
             }
-            bidi::append(&handle, message, None, images.clone()).await?;
+            bidi::append(&handle, message, None, Some(client.clone())).await?;
             seq += 1;
         }
         Ok::<(), Error>(())

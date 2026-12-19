@@ -10,7 +10,7 @@ use crate::{
             events,
             proto::{agent::v1 as agent, aiserver::v1 as ai},
         },
-        transport::{TransportHandle, TransportParent},
+        transport::{RunClient, TransportHandle, TransportParent},
     },
     Error, Result,
 };
@@ -332,11 +332,26 @@ pub(super) fn decode_message(
     })
 }
 
+pub(super) fn run_client(
+    proxy: super::proxy::CursorProxy,
+    headers: &axum::http::HeaderMap,
+    settings: crate::store::ImageGenerationSettings,
+) -> RunClient {
+    RunClient {
+        is_cli: headers
+            .get("x-cursor-client-type")
+            .is_some_and(|v| v == "cli"),
+        images: crate::cursor::services::image_generation::OfficialImages::from_request(
+            proxy, headers, settings,
+        ),
+    }
+}
+
 pub async fn append(
     handle: &TransportHandle,
     request: DecodedAppend,
     parent: Option<TransportParent>,
-    images: Option<crate::cursor::services::image_generation::OfficialImages>,
+    client: Option<RunClient>,
 ) -> Result<ai::BidiAppendResponse> {
     if handle.request_id() != request.request_id {
         return Err(Error::Protocol("BidiAppend transport ID mismatch".into()));
@@ -345,7 +360,7 @@ pub async fn append(
     handle.bind_append(
         request.conversation_id(),
         parent,
-        request.model_id().map(|_| images),
+        client.filter(|_| request.model_id().is_some()),
     )?;
     if matches!(
         request.message.message.as_ref(),

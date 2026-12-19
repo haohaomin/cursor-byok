@@ -23,12 +23,17 @@ pub struct TransportParent {
     pub tool_call_id: Option<String>,
 }
 
+#[derive(Clone, Default)]
+pub struct RunClient {
+    pub is_cli: bool,
+    pub images: Option<OfficialImages>,
+}
+
 #[derive(Default)]
 struct Bindings {
     conversation_id: Option<String>,
     parent: Option<TransportParent>,
-    // No Run yet, or a Run with its original optional image session.
-    images: Option<Option<OfficialImages>>,
+    client: Option<RunClient>,
 }
 
 #[derive(Clone)]
@@ -89,9 +94,9 @@ impl TransportHandle {
         &self,
         conversation_id: Option<&str>,
         parent: Option<TransportParent>,
-        images: Option<Option<OfficialImages>>,
+        client: Option<RunClient>,
     ) -> Result<()> {
-        if conversation_id.is_none() && parent.is_none() && images.is_none() {
+        if conversation_id.is_none() && parent.is_none() && client.is_none() {
             return Ok(());
         }
         Self::validate_ids(conversation_id, parent.as_ref())?;
@@ -120,8 +125,8 @@ impl TransportHandle {
                 )));
             }
         }
-        if let (Some(current), Some(next)) = (&bound.images, &images) {
-            let same = match (current, next) {
+        if let (Some(current), Some(next)) = (&bound.client, &client) {
+            let same = match (&current.images, &next.images) {
                 (Some(a), Some(b)) => a.same_identity(b),
                 (None, None) => true,
                 _ => false,
@@ -143,19 +148,28 @@ impl TransportHandle {
                 bound.parent = Some(next);
             }
         }
-        if bound.images.is_none() {
-            bound.images = images;
+        if bound.client.is_none() {
+            bound.client = client;
         }
         Ok(())
+    }
+
+    pub(crate) fn is_cli(&self) -> bool {
+        self.bindings
+            .lock()
+            .expect("transport bindings")
+            .client
+            .as_ref()
+            .is_some_and(|client| client.is_cli)
     }
 
     pub(crate) fn official_images(&self) -> Option<OfficialImages> {
         self.bindings
             .lock()
             .expect("transport bindings")
-            .images
-            .clone()
-            .flatten()
+            .client
+            .as_ref()
+            .and_then(|client| client.images.clone())
             .filter(|images| images.enabled())
     }
 

@@ -405,13 +405,9 @@ async fn bidi_handler(
             return Err(error);
         }
     };
-    let images = if first_model.is_some() {
+    let client = if first_model.is_some() {
         let settings = registry.store().image_generation_settings().await?;
-        crate::cursor::services::image_generation::OfficialImages::from_request(
-            proxy,
-            &parts.headers,
-            settings,
-        )
+        Some(bidi::run_client(proxy, &parts.headers, settings))
     } else {
         None
     };
@@ -423,7 +419,7 @@ async fn bidi_handler(
                 .await?
         }
     };
-    match bidi::append(&handle, decoded, parent, images).await {
+    match bidi::append(&handle, decoded, parent, client).await {
         Ok(_) => trace.request(
             "bidi_request",
             body,

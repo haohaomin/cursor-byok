@@ -465,14 +465,18 @@ async fn image_identity_and_opt_in_are_bound_once_per_transport() {
         header::AUTHORIZATION,
         "Bearer fixture-official-user-A".parse().unwrap(),
     )]);
+    let client = |images| crate::cursor::transport::RunClient {
+        images,
+        is_cli: false,
+    };
     let disabled =
         OfficialImages::from_request(h.proxy.clone(), &headers, Default::default()).unwrap();
     h.handle
-        .bind_append(None, None, Some(Some(disabled.clone())))
+        .bind_append(None, None, Some(client(Some(disabled.clone()))))
         .unwrap();
     assert!(h.handle.official_images().is_none());
     h.handle
-        .bind_append(None, None, Some(Some(h.executor.service.clone())))
+        .bind_append(None, None, Some(client(Some(h.executor.service.clone()))))
         .unwrap();
     assert!(
         h.handle.official_images().is_none(),
@@ -501,11 +505,14 @@ async fn image_identity_and_opt_in_are_bound_once_per_transport() {
     };
     assert!(h
         .handle
-        .bind_append(Some("rejected"), Some(parent), Some(Some(other)))
+        .bind_append(Some("rejected"), Some(parent), Some(client(Some(other))))
         .is_err());
     assert!(h.handle.conversation_id().is_none());
     assert!(h.handle.parent().is_none());
-    assert!(h.handle.bind_append(None, None, Some(None)).is_err());
+    assert!(h
+        .handle
+        .bind_append(None, None, Some(client(None)))
+        .is_err());
     assert!(h.hits.lock().await.is_empty());
 }
 

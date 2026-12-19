@@ -801,3 +801,93 @@ async fn new_custom_tasks_use_the_selected_role_model_and_its_parameters() {
     ctx.update_roles(&mut pb::RequestContext::default());
     assert_eq!(dispatch(&ctx, "Inspector", None, None).model_id, "parent");
 }
+
+#[tokio::test]
+async fn only_cli_user_runs_without_a_snapshot_request_workspace_context() {
+    use crate::cursor::{protocol::connect, transport::RunClient};
+    use prost::Message;
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
+    let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler);
+    let handle = registry.get_or_create("cli").await.unwrap();
+    let mut output = handle.subscribe();
+    let sync = RequestContextSynchronizer::new(handle.clone(), store);
+    let mut req = user("model");
+    req.action.as_mut().unwrap().request_context_parts = None;
+    // A GUI run missing context must not wait for an executor response.
+    assert_eq!(
+        context::hydrate(&req, &sync).await.unwrap(),
+        pb::RequestContext::default()
+    );
+    handle
+        .bind_append(
+            None,
+            None,
+            Some(RunClient {
+                is_cli: true,
+                images: None,
+            }),
+        )
+        .unwrap();
+    for supplied in [
+        user("model"),
+        role_request(None),
+        pb::AgentRunRequest {
+            exclude_workspace_context: Some(true),
+            ..req.clone()
+        },
+    ] {
+        let expected = context::request_context(&supplied)
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(context::hydrate(&supplied, &sync).await.unwrap(), expected);
+    }
+    assert!(output.try_recv().is_err());
+
+    let mut loading = std::pin::pin!(context::hydrate(&req, &sync));
+    assert!(futures_util::poll!(&mut loading).is_pending());
+    let frame = output.try_recv().unwrap();
+    let (_, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+    let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) =
+        pb::AgentServerMessage::decode(payload).unwrap().message
+    else {
+        panic!("expected context request")
+    };
+    assert!(matches!(
+        exec.message,
+        Some(pb::exec_server_message::Message::RequestContextArgs(_))
+    ));
+    let snapshot = pb::RequestContext {
+        agent_skills: vec![pb::AgentSkill {
+            full_path: "/workspace/.agents/skills/probe/SKILL.md".into(),
+            description: "cli skill".into(),
+            ..Default::default()
+        }],
+        rules: vec![pb::CursorRule {
+            content: "cli rule".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let reply = pb::RequestContextResult {
+        result: Some(pb::request_context_result::Result::Success(
+            pb::RequestContextSuccess {
+                request_context: Some(snapshot.clone()),
+                served_from_disk_cache: Some(false),
+            },
+        )),
+    };
+    assert!(
+        sync.handle_client(&pb::ExecClientMessage {
+            id: exec.id,
+            message: Some(pb::exec_client_message::Message::RequestContextResult(
+                reply
+            )),
+            ..Default::default()
+        })
+        .await
+    );
+    assert_eq!(loading.await.unwrap(), snapshot);
+    registry.shutdown().await;
+}

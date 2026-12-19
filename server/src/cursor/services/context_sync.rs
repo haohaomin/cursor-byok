@@ -51,6 +51,10 @@ impl RequestContextSynchronizer {
         }
     }
 
+    pub(crate) fn is_cli(&self) -> bool {
+        self.handle.is_cli()
+    }
+
     pub(crate) async fn refresh_if_missing(
         &self,
         references: &pb::RequestContextPartReferences,
