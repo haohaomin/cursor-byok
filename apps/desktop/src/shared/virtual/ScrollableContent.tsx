@@ -52,6 +52,7 @@ export function ScrollableContent({ children, className, viewportClassName, cont
       className={[styles.horizontalTrack, metrics.visible && styles.visible].filter(Boolean).join(" ")}
       onPointerDown={(event) => {
         if (event.target !== event.currentTarget) return;
+        if (event.pointerType === "mouse" && event.button !== 0) return;
         event.preventDefault();
         moveHorizontal(event.clientX, metrics.width / 2);
       }}
