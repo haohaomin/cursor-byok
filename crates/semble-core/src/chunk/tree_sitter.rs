@@ -24,15 +24,28 @@ pub fn chunk_source(
         .map(|tree| merge_adjacent(split_node(tree.root_node(), desired, 0), desired))
         .filter(|items| !items.is_empty())
         .unwrap_or_else(|| line_boundaries(source, desired));
+    chunks_from_boundaries(source, file_path, language, boundaries, |text| {
+        text.bytes().filter(|byte| *byte == b'\n').count()
+    })
+}
+
+fn chunks_from_boundaries(
+    source: &str,
+    file_path: &str,
+    language: Option<&str>,
+    boundaries: Vec<ChunkBoundary>,
+    mut count_newlines: impl FnMut(&str) -> usize,
+) -> Vec<Chunk> {
+    // Both splitters return spans in source order. Carry the line number
+    // forward instead of recounting every preceding line for each chunk.
+    let mut previous_start = 0;
+    let mut start_line = 1;
     boundaries
         .into_iter()
         .filter_map(|boundary| {
             let content = source.get(boundary.start..boundary.end)?.to_owned();
-            let start_line = source[..boundary.start]
-                .bytes()
-                .filter(|byte| *byte == b'\n')
-                .count()
-                + 1;
+            start_line += count_newlines(&source[previous_start..boundary.start]);
+            previous_start = boundary.start;
             let end_line = start_line + content.lines().count().saturating_sub(1);
             Some(Chunk {
                 file_path: file_path.to_owned(),
@@ -101,6 +114,75 @@ mod tests {
         assert!(chunks.len() >= 2);
         assert_eq!(chunks[0].start_line, 1);
         assert_eq!(chunks.last().unwrap().end_line, 3);
+    }
+
+    #[test]
+    fn locating_chunk_starts_scans_each_source_byte_at_most_once() {
+        let line = "sample\n";
+        let source = line.repeat(256);
+        let boundaries = line_boundaries(&source, line.len());
+        let mut scanned = 0;
+        let chunks = chunks_from_boundaries(&source, "guide.md", None, boundaries, |span| {
+            scanned += span.len();
+            span.bytes().filter(|byte| *byte == b'\n').count()
+        });
+        assert_eq!(chunks.len(), 256);
+        assert_eq!(chunks.last().unwrap().start_line, 256);
+        assert!(
+            (source.len() - line.len()..=source.len()).contains(&scanned),
+            "scanned {scanned} bytes to locate chunk starts in {} bytes of source",
+            source.len(),
+        );
+    }
+
+    #[test]
+    fn line_numbers_follow_source_offsets_across_chunks_and_gaps() {
+        for newline in ["\n", "\r\n"] {
+            for (file, language, lines) in [
+                (
+                    "src/lib.rs",
+                    Some("rust"),
+                    &[
+                        "fn first() {",
+                        "    let label = \"中文\";",
+                        "}",
+                        "",
+                        "",
+                        "",
+                        "fn second() {",
+                        "    let label = \"café\";",
+                        "}",
+                    ][..],
+                ),
+                (
+                    "guide.md",
+                    None,
+                    &["", "第一段", "", "café", "", "末尾"][..],
+                ),
+            ] {
+                for final_newline in ["", newline] {
+                    let source = format!("{}{final_newline}", lines.join(newline));
+                    let chunks = chunk_source(&source, file, language, 18);
+                    assert!(chunks.len() >= 2);
+                    let mut cursor = 0;
+                    for chunk in chunks {
+                        let start = cursor + source[cursor..].find(&chunk.content).unwrap();
+                        let end = start + chunk.content.len();
+                        let expected_start = 1 + source[..start].matches('\n').count();
+                        let expected_end =
+                            expected_start + source[start..end].lines().count().saturating_sub(1);
+                        assert_eq!(
+                            (chunk.start_line, chunk.end_line),
+                            (expected_start, expected_end)
+                        );
+                        cursor = end;
+                    }
+                }
+            }
+        }
+        for source in ["", "\n\r\n", " \t"] {
+            assert!(chunk_source(source, "empty.md", None, 18).is_empty());
+        }
     }
 
     #[test]
