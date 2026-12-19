@@ -5802,6 +5802,7 @@ dependencies = [
 name = "semble-benchmark"
 version = "0.1.0"
 dependencies = [
+ "same-file",
  "semble-core",
  "serde",
  "serde_json",
