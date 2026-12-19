@@ -170,3 +170,44 @@ fn invalid_snapshot_paths_and_duplicate_files_fail_before_embedding() {
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn exact_symbol_does_not_repeat_a_chunk_containing_overloads() {
+    let cache = tempfile::tempdir().unwrap();
+    let engine = SearchEngine::with_embedder(
+        SembleConfig::new(cache.path()),
+        Arc::new(ProbeEmbedder {
+            calls: Arc::new(AtomicUsize::new(0)),
+            cancel: None,
+        }),
+    );
+    // The signature and implementation are in one indexed chunk, apart from
+    // each other, and receive different per-definition implementation scores.
+    let overloads = format!(
+        "export function transform(x: string): string;\n{}export function transform(x: string) {{ return x; }}\n",
+        "\n".repeat(15)
+    );
+    let mut request = SearchRequest::new("transform", "fixture");
+    request.top_k = 3;
+    let response = engine
+        .search_snapshot(
+            request,
+            &[
+                file("src/a.ts", &overloads),
+                file("src/b.ts", "export function transform() { return 2; }\n"),
+                file(
+                    "src/c.ts",
+                    "export declare function transform(x: string): string;\n",
+                ),
+            ],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let paths: Vec<_> = response
+        .results
+        .iter()
+        .map(|hit| hit.file_path.as_str())
+        .collect();
+    assert_eq!(paths, ["src/a.ts", "src/b.ts", "src/c.ts"]);
+    assert_eq!(response.results[0].score, response.results[1].score);
+}
