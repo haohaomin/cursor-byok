@@ -242,7 +242,7 @@ fn compare_ratio(
     let limit = codegraph_ms * max_ratio;
     if semble_ms > limit {
         failures.push(format!(
-            "{suite} {metric} was {semble_ms:.3} ms; limit is {limit:.3} ms ({max_ratio:.0}% of CodeGraph {codegraph_ms:.3} ms)"
+            "{suite} {metric} was {semble_ms:.3} ms; limit is {limit:.3} ms (CodeGraph {codegraph_ms:.3} ms × {max_ratio})"
         ));
     }
 }
@@ -320,5 +320,19 @@ mod tests {
         assert!(failures.is_empty());
         compare_ratio(&mut failures, "react", "cached load", 95.0, 100.0, 0.9);
         assert_eq!(failures.len(), 1);
+    }
+
+    #[test]
+    fn comparison_diagnostics_show_the_same_ratio_as_the_numeric_limit() {
+        let mut failures = Vec::new();
+        compare_ratio(&mut failures, "react", "cached load", 95.0, 100.0, 0.9);
+        compare_latency(&mut failures, "vue", "P95", 9.0, 10.0, 0.875);
+        assert_eq!(
+            failures,
+            [
+                "react cached load was 95.000 ms; limit is 90.000 ms (CodeGraph 100.000 ms × 0.9)",
+                "vue symbol P95 was 9.000 ms; limit is 8.750 ms (CodeGraph 10.000 ms × 0.875)",
+            ]
+        );
     }
 }
