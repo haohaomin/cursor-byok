@@ -34,7 +34,11 @@ export function DataTable<T>({ rows, columns, rowKey, minWidth, emptyText = t("æ
       </ScrollableContent>
       {rows.length === 0 && <div className={styles.emptyState}>{emptyText}</div>}
     </div>
-    <Pagination page={page} pageCount={pageCount} pageSize={pageSize} total={rows.length} onPageChange={setPage} onPageSizeChange={(nextPageSize) => { setPageSize(nextPageSize); setPage(1); }} />
+    <Pagination page={page} pageCount={pageCount} pageSize={pageSize} total={rows.length} onPageChange={setPage} onPageSizeChange={(nextPageSize) => {
+      if (nextPageSize === pageSize) return;
+      setPageSize(nextPageSize);
+      setPage(1);
+    }} />
   </div>;
 }
 
