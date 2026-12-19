@@ -1,6 +1,6 @@
 use std::{
     process::{Command, ExitCode},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -38,7 +38,6 @@ const AUTOSTART_ARG: &str = "--autostart";
 struct DesktopRuntime {
     shutdown: CancellationToken,
     server: Mutex<Option<JoinHandle<Result<()>>>>,
-    exit: Mutex<ExitState>,
     server_addr: std::net::SocketAddr,
 }
 
@@ -203,10 +202,85 @@ pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
         let _ = window.set_focus();
         return Ok(());
     }
-    let address = app.state::<DesktopRuntime>().server_addr;
+    let Some(runtime) = app.try_state::<DesktopRuntime>() else {
+        return Ok(());
+    };
+    let address = runtime.server_addr;
     let window = create_main_window(app, address)?;
     window.show()?;
     window.set_focus()?;
+    Ok(())
+}
+
+fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let started_by_autostart = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
+    app.handle().plugin(tauri_plugin_autostart::init(
+        tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+        Some(vec![AUTOSTART_ARG]),
+    ))?;
+    let config = {
+        let mut config = Config::desktop()?;
+        // 插件的 minAppVersion 按桌面应用版本判定,而不是内嵌 server 库的版本。
+        config.app_version = env!("CARGO_PKG_VERSION").into();
+        config
+    };
+    #[cfg(dev)]
+    let config = {
+        let mut config = config;
+        config.console = Some(ConsoleSource::Proxy(
+            "http://127.0.0.1:1420"
+                .parse()
+                .expect("Vite development URL"),
+        ));
+        config
+    };
+    let server = tauri::async_runtime::block_on(App::new(config))?
+        .merge_control_router(desktop_api_router(app.handle().clone()));
+    app.manage(server.plugin_install_authorizer());
+    #[cfg(not(dev))]
+    let server = server.merge_control_router(frontend::router(app.handle().clone()));
+    let listener = tauri::async_runtime::block_on(server.bind())?;
+    let address = listener.local_addr()?;
+    if cfg!(target_os = "linux") {
+        // IPC may report only the origin. Scope exit to this process's
+        // bound port and main window, including after it is reopened.
+        app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("linux-quit")
+                .window(MAIN_WINDOW_LABEL)
+                .local(false)
+                .remote(format!("http://{address}"))
+                .permission("process:allow-exit"),
+        )?;
+    }
+    tauri::async_runtime::block_on(server.harness().cleanup_stale_settings())?;
+    let desktop_settings =
+        tauri::async_runtime::block_on(server.store().desktop_settings()).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    app.handle()
+        .set_dock_visibility(desktop_settings.show_dock_icon)?;
+    let shutdown = CancellationToken::new();
+    let server_shutdown = shutdown.clone();
+    let app_handle = app.handle().clone();
+    let task = tauri::async_runtime::spawn(async move {
+        let result = server.serve_on(listener, server_shutdown).await;
+        if let Err(error) = &result {
+            tracing::error!(%error, "desktop server stopped unexpectedly");
+            app_handle.exit(1);
+        }
+        result
+    });
+    app.manage(DesktopRuntime {
+        shutdown,
+        server: Mutex::new(Some(task)),
+        server_addr: address,
+    });
+    if desktop_settings.silent_start && started_by_autostart {
+        tracing::info!("silent autostart enabled; starting without the main window");
+    } else {
+        open_main_window(app.handle())?;
+    }
+    tray::create(app)?;
+    crate::update::signal_ready_if_requested()?;
     Ok(())
 }
 
@@ -243,7 +317,8 @@ pub fn run() -> ExitCode {
         "desktop starting"
     );
 
-    let started_by_autostart = std::env::args_os().any(|arg| arg == AUTOSTART_ARG);
+    let diagnostics = Arc::new(diagnostics);
+    let startup_diagnostics = diagnostics.clone();
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -262,75 +337,11 @@ pub fn run() -> ExitCode {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
-            app.handle().plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                Some(vec![AUTOSTART_ARG]),
-            ))?;
-            let config = {
-                let mut config = Config::desktop()?;
-                // 插件的 minAppVersion 按桌面应用版本判定,而不是内嵌 server 库的版本。
-                config.app_version = env!("CARGO_PKG_VERSION").into();
-                config
-            };
-            #[cfg(dev)]
-            let config = {
-                let mut config = config;
-                config.console = Some(ConsoleSource::Proxy(
-                    "http://127.0.0.1:1420"
-                        .parse()
-                        .expect("Vite development URL"),
-                ));
-                config
-            };
-            let server = tauri::async_runtime::block_on(App::new(config))?
-                .merge_control_router(desktop_api_router(app.handle().clone()));
-            app.manage(server.plugin_install_authorizer());
-            #[cfg(not(dev))]
-            let server = server.merge_control_router(frontend::router(app.handle().clone()));
-            let listener = tauri::async_runtime::block_on(server.bind())?;
-            let address = listener.local_addr()?;
-            if cfg!(target_os = "linux") {
-                // IPC may report only the origin. Scope exit to this process's
-                // bound port and main window, including after it is reopened.
-                app.add_capability(
-                    tauri::ipc::CapabilityBuilder::new("linux-quit")
-                        .window(MAIN_WINDOW_LABEL)
-                        .local(false)
-                        .remote(format!("http://{address}"))
-                        .permission("process:allow-exit"),
-                )?;
+            // Returning Err from Tauri's setup hook panics inside the event loop.
+            if let Err(error) = setup(app) {
+                startup_diagnostics.report_fatal(error.as_ref());
+                app.handle().exit(1);
             }
-            tauri::async_runtime::block_on(server.harness().cleanup_stale_settings())?;
-            let desktop_settings =
-                tauri::async_runtime::block_on(server.store().desktop_settings())
-                    .unwrap_or_default();
-            #[cfg(target_os = "macos")]
-            app.handle()
-                .set_dock_visibility(desktop_settings.show_dock_icon)?;
-            let shutdown = CancellationToken::new();
-            let server_shutdown = shutdown.clone();
-            let app_handle = app.handle().clone();
-            let task = tauri::async_runtime::spawn(async move {
-                let result = server.serve_on(listener, server_shutdown).await;
-                if let Err(error) = &result {
-                    tracing::error!(%error, "desktop server stopped unexpectedly");
-                    app_handle.exit(1);
-                }
-                result
-            });
-            app.manage(DesktopRuntime {
-                shutdown,
-                server: Mutex::new(Some(task)),
-                exit: Mutex::default(),
-                server_addr: address,
-            });
-            if desktop_settings.silent_start && started_by_autostart {
-                tracing::info!("silent autostart enabled; starting without the main window");
-            } else {
-                open_main_window(app.handle())?;
-            }
-            tray::create(app)?;
-            crate::update::signal_ready_if_requested()?;
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -342,22 +353,25 @@ pub fn run() -> ExitCode {
         }
     };
 
-    app.run(|app, event| match event {
+    let status = Arc::new(Mutex::new(ExitState::default()));
+    let exit = status.clone();
+    let event_loop_code = app.run_return(move |app, event| match event {
         RunEvent::ExitRequested { code, api, .. } => {
-            let runtime = app.state::<DesktopRuntime>();
-            let decision = runtime
-                .exit
-                .lock()
-                .expect("exit lock poisoned")
-                .request(code);
+            let decision = exit.lock().expect("exit lock poisoned").request(code);
             match decision {
                 Decision::Prevent => api.prevent_exit(),
                 Decision::Allow => {}
                 Decision::Shutdown => {
+                    let Some(runtime) = app.try_state::<DesktopRuntime>() else {
+                        // Setup failed before the server was started.
+                        exit.lock().expect("exit lock poisoned").finish();
+                        return;
+                    };
                     api.prevent_exit();
                     runtime.shutdown.cancel();
                     let server = runtime.server.lock().expect("server lock poisoned").take();
                     let app = app.clone();
+                    let exit = exit.clone();
                     tauri::async_runtime::spawn(async move {
                         if let Some(server) = server {
                             match tokio::time::timeout(Duration::from_secs(11), server).await {
@@ -371,12 +385,7 @@ pub fn run() -> ExitCode {
                                 Err(_) => tracing::warn!("desktop server shutdown timed out"),
                             }
                         }
-                        let code = app
-                            .state::<DesktopRuntime>()
-                            .exit
-                            .lock()
-                            .expect("exit lock poisoned")
-                            .finish();
+                        let code = exit.lock().expect("exit lock poisoned").finish();
                         app.exit(code);
                     });
                 }
@@ -392,5 +401,10 @@ pub fn run() -> ExitCode {
         _ => {}
     });
 
-    ExitCode::SUCCESS
+    let code = status
+        .lock()
+        .expect("exit lock poisoned")
+        .status(event_loop_code);
+    tracing::info!(code, "desktop exited");
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }

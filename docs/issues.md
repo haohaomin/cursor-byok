@@ -6,15 +6,15 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 15 | 80 | 10 | 105 |
+| 上游开放 | 15 | 81 | 9 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 15 | 81 | 10 | 106 |
+| 全部跟踪项 | 15 | 82 | 9 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
 ## 优先复测
 
-**81 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 16 项。另有 12 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**82 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 17 项。另有 12 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
 **上一轮本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
 
@@ -39,7 +39,7 @@
 | 模型选择与分流 | #348、#317、#99、#121、#254 | 官方选项、并行分流、Tab 转发、7 项浏览器发现与添加流程及双协议重启选模通过。 | 双窗口、真实账号及外部 Tab 服务。 |
 | 生图 | #480、#122 | 拒绝、取消和失败后续答通过。隔离运行 Cursor 路径处理，Linux、Windows 远程目录均保留中文及空格。 | 官方生图执行、并行保存、同会话切图与 ZIP 下载。 |
 | 代理与远程 | #508、#111、#469、#467、#352、#146 | 模拟代理更新、扩展连接和搜索异常通过。未改动证书或远程配置。本机无 Docker。 | 系统代理、原网络、SSH 审批、企业策略和 Docker Desktop。 |
-| 桌面安装与交互 | #436、#486、#339、#314、#283、#371、#134、#119、#370、#471 | Linux 退出入口四语和平台显示测试、120 项导入滚动、网页隐藏打开入口、重复退出、账号恢复、主题、提示及备份回归通过。 | Fedora 右键菜单、Rocky Linux 9.5、Windows 启动顺序、原生菜单与打开入口、签名更新和跨机导入。 |
+| 桌面安装与交互 | #256、#436、#486、#339、#314、#283、#371、#134、#119、#370、#471 | Linux 退出入口四语和平台显示测试、120 项导入滚动、网页隐藏打开入口、重复退出、账号恢复、主题、提示及备份回归通过。 | Windows 运行中闪退、Fedora 右键菜单、Rocky Linux 9.5、Windows 启动顺序、原生菜单与打开入口、签名更新和跨机导入。 |
 | 无输出与重连 | #461、#442 | 未订阅回复的本地请求 30 秒后释放。Chat 和 Responses 均验证了 ID 复用、新对话可用和旧对话续发。 | 需要原故障同一请求的 BidiAppend、RunSSE 和上游调用时间。 |
 | 异常请求 | #379、#110、#192、#102、#473、#126 | 回放参数配对、结构化调用、缺行及脱敏读取。MCP 回放 Chat 2 组、Responses 6 组、Anthropic 14 组均通过。 | 取得同次脱敏原始帧和回执，区分模型未调用、参数丢失和回包错误。 |
 | 版本与数据 | #511、#472、#323、#324 | 临时库复测空间回收、重复导入、冲突回滚及旧配置。#472 仅有原作者更新 Cursor 后恢复的反馈。 | 原库各表与空闲页占用、原配置位置、冲突字段和升级版本。 |
@@ -178,7 +178,7 @@
 | ◐ | [#323](https://github.com/leookun/cursor-byok/issues/323) beta版更新所有模型配置全部丢失 | B | 旧配置手动导入已验证字段映射、重复导入、失败回滚和重开重试。升级丢失配置的原始场景待查。 | 原 Issue 未给 beta 升级前后版本，也未说明旧 YAML 是否保留或被覆盖；导入器测试不能证明原故障根因已解决。需版本、旧配置路径/副本以确认迁移范围。见[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue323-recheck.md)、[失败边界](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue323-import-atomicity.md)。 |
 | ◐ | [#314](https://github.com/leookun/cursor-byok/issues/314) [Bug] macOS v0.0.49 首次启动后，通过菜单栏退出会导致应用卡死无响应 | B | 本轮复测清理期间重复退出和重新请求退出保留状态码均通过，未操作日常使用的菜单栏应用。 | [macOS 新旧测试包对照](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue314-quit.md)中旧包 3 次提前断开，新包 13 次正常退出。原帖 macOS 15.7.3 首次启动卡死仍未复现，保留原场景待验。[退出状态](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue314-quit.md) · [前次原生实测](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue314-current-quit.md)。 |
 | ◐ | [#283](https://github.com/leookun/cursor-byok/issues/283) 与原账号切换问题 | B | 主线已修复接管退出时覆盖用户后续修改的问题。25 项隔离回归通过，原 Windows 启动顺序待验。 | 仅恢复有备份且仍由接管持有的设置/本地账号，保留正式登录或主动退出；Windows 原顺序、Cursor 缓存及切回 UI 待验，见[恢复续修](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue283-owned-restore.md)、[前序设置记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue283-settings-restore.md)与[原报告复核](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue283-check.md)。 |
-| ☐ | [#256](https://github.com/leookun/cursor-byok/issues/256) windows有一定概率闪退 | B | 原日志来自旧 Wails/Go WebView2；当前 Tauri 版本待实测 | 维护者引用的 Wails #5544 为高 DPI 恢复问题，已关闭不等于本项闪退已修复。当前不存在旧调用路径，但仍依赖 WebView2；需现版退出码/故障模块及触发动作，见[平台边界核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue436-256-platform-boundaries.md)。 |
+| ◐ | [#256](https://github.com/leookun/cursor-byok/issues/256) windows有一定概率闪退 | B | 旧日志来自 Wails/Go WebView2。12-19 另在当前 Tauri [桌面入口](../apps/desktop/src-tauri/src/desktop.rs)复现数据库打不开时启动崩溃。macOS 独立调试版修复前 SIGABRT 且日志缺失败原因，修复后原生错误框包含数据库原因和日志目录，记录错误并返回 1。Windows 运行中闪退仍待复现。 | 维护者引用的 Wails #5544 为高 DPI 恢复问题，已关闭不等于本项闪退已修复。当前不存在旧调用路径，但仍依赖 WebView2；需现版退出码/故障模块及触发动作，见[平台边界核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue436-256-platform-boundaries.md)。 |
 | ◐ | [#371](https://github.com/leookun/cursor-byok/issues/371) follow the system theme and set it as default. | C | 系统主题已随 v1.2.1 发布。主线修复管理端口变化后偏好丢失，macOS 原生验证通过。 | 2026-12-11 macOS 隔离应用复现并修复端口变化后主题丢失；改用已有设置表和首屏脚本，换端口重启保留浅色。前端 33 项、完整工作区 1151 项通过（0 失败、51 既有忽略），Clippy/构建通过；系统实时变化、Windows/Linux 原生与原作者环境仍待验，新增补丁未发布。见 [原修复](history/issues/2026-11-06-issue371-system-theme.md) 与 [原生续修](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue371-native-theme.md)。 |
 | ◐ | [#134](https://github.com/leookun/cursor-byok/issues/134) 添加一个打开cursor 的快捷键按钮 | C | PR #27 已合入；macOS 原生分发、四语言布局及四组 CI 通过 | 复用 opener，仅允许 `cursor://`；普通浏览器隐藏。820×558 复测修复俄语工具栏挤出，原生权限失败及其他 URI 拒绝已验。冷启动、缺少 handler、Windows/Linux GUI 未验，见 [实现与验收](history/issues/2026-11-06-issue134-open-cursor.md)。 |
 | ◐ | [#119](https://github.com/leookun/cursor-byok/issues/119) 有个小建议，更新提示关闭之后就不要弹出来了，可以用户手动点击 版本更新 | C | 主线已修复换端口、重启后重复弹出同一版本更新提醒。签名更新安装待验。 | 独立 macOS `.app` 四次有效运行验证更新领取、同版本换端口重启不再提醒、新版本提醒、无更新不提醒、手动检查保留；退出码均为 0，临时 SQLite 领取值持久化。未下载/安装合成清单对应更新包，真实签名安装流程与其他平台待验。见[原生验收](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue119-native-update.md)、[持久化修复](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue119-persistence.md)及[此前浏览器验证](history/issues/2026-11-06-issue119-update-notification.md)。 |
