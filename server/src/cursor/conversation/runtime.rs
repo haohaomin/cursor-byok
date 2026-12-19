@@ -371,9 +371,6 @@ impl ConversationRuntime {
                         {
                             continue;
                         }
-                        if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
-                            child.finish(&finish);
-                        }
                         match finish {
                             RunFinish::TurnCompleted(checkpoint) => {
                                 if let Some(current) = current.as_mut() {
@@ -832,6 +829,14 @@ async fn start_generation(
     request: pb::AgentRunRequest,
     start: GenerationStart,
 ) {
+    // A continuation on this child connection is part of the same Task.
+    let child = current
+        .as_ref()
+        .filter(|previous| {
+            request.subagent_type_name.is_some()
+                && previous.request.conversation_id == request.conversation_id
+        })
+        .and_then(|previous| previous.cli_child.clone());
     let mut retained = None;
     // Queued messages belong to this transport's conversation, including when
     // an explicit replacement consumes the previous Run's pending batches.
@@ -884,7 +889,9 @@ async fn start_generation(
     )
     .with_auto_review(dependencies.provider.clone())
     .with_image_generation(handle.official_images(), blob_sync.clone());
-    let cli_child = if handle.is_cli()
+    let cli_child = if child.is_some() {
+        child
+    } else if handle.is_cli()
         && request.subagent_type_name.is_some()
         && start == GenerationStart::Request
     {
@@ -952,7 +959,13 @@ fn finish_pending(
         return;
     };
     if current.as_ref().map(|current| current.id) == generation {
+        // TurnEnded still permits more appends. The CLI will reject a Task
+        // resume until its previous child stream has actually ended.
+        let success = matches!(finish, TransportFinish::Success);
         finish_transport(handle, finish);
+        if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
+            child.settle(success);
+        }
     }
 }
 

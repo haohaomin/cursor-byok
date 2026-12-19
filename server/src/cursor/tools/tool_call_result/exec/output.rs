@@ -424,6 +424,15 @@ fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
                 });
             Ok((content, false))
         }
+        R::Success(value)
+            if super::render::background_task(value, call)
+                && value.final_message.as_deref().is_none_or(str::is_empty) =>
+        {
+            if value.agent_id.is_empty() {
+                return Err(Error::Protocol("Task result is missing agent_id".into()));
+            }
+            Ok((format!("Subagent ID: {}", value.agent_id), false))
+        }
         R::Success(value) => Ok((value.final_message.clone().unwrap_or_default(), false)),
         R::Error(value) => Ok((value.error.clone(), true)),
     }
@@ -437,6 +446,29 @@ fn missing(name: &str) -> Error {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn background_resume_returns_a_waitable_id_instead_of_empty_output() {
+        let call = ToolCall {
+            index: 0,
+            call_id: "resume".into(),
+            model_call_id: "model:0".into(),
+            name: "Task".into(),
+            arguments_text: String::new(),
+            arguments: json!({"resume":"agent", "run_in_background":true}),
+            argument_error: None,
+        };
+        let result = pb::SubagentResult {
+            result: Some(pb::subagent_result::Result::Success(pb::SubagentSuccess {
+                agent_id: "agent".into(),
+                ..Default::default()
+            })),
+        };
+        assert_eq!(
+            task(&result, &call).unwrap(),
+            ("Subagent ID: agent".into(), false)
+        );
+    }
 
     fn read_lints(paths: serde_json::Value) -> ToolCall {
         ToolCall {

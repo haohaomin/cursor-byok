@@ -116,6 +116,15 @@ fn mcp_error(message: &str) -> pb::mcp_tool_result::Result {
     })
 }
 
+pub(super) fn background_task(value: &pb::SubagentSuccess, call: &ToolCall) -> bool {
+    value.background_reason != pb::SubagentBackgroundReason::Unspecified as i32
+        || call
+            .arguments
+            .get("run_in_background")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+}
+
 pub(super) fn task(
     result: &pb::SubagentResult,
     call: &ToolCall,
@@ -123,26 +132,17 @@ pub(super) fn task(
 ) -> Result<pb::TaskResult> {
     use pb::{subagent_result::Result as Input, task_result::Result as Output};
     let result = match result.result.as_ref() {
-        Some(Input::Success(value)) => {
-            let is_background = value.background_reason
-                != pb::SubagentBackgroundReason::Unspecified as i32
-                || call
-                    .arguments
-                    .get("run_in_background")
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true);
-            Output::Success(pb::TaskSuccess {
-                agent_id: Some(value.agent_id.clone()),
-                is_background,
-                duration_ms: Some(
-                    crate::cursor::tools::runtime::now_ms().saturating_sub(started_at_ms),
-                ),
-                result_suffix: value.final_message.clone(),
-                background_reason: value.background_reason,
-                transcript_path: value.transcript_path.clone(),
-                ..Default::default()
-            })
-        }
+        Some(Input::Success(value)) => Output::Success(pb::TaskSuccess {
+            agent_id: Some(value.agent_id.clone()),
+            is_background: background_task(value, call),
+            duration_ms: Some(
+                crate::cursor::tools::runtime::now_ms().saturating_sub(started_at_ms),
+            ),
+            result_suffix: value.final_message.clone(),
+            background_reason: value.background_reason,
+            transcript_path: value.transcript_path.clone(),
+            ..Default::default()
+        }),
         Some(Input::Error(value)) => Output::Error(pb::TaskError {
             error: value.error.clone(),
         }),

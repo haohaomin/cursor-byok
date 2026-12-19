@@ -7,7 +7,6 @@ use std::{
 };
 use tokio::sync::watch;
 
-use crate::cursor::conversation::RunFinish;
 use crate::cursor::{protocol::proto::agent::v1 as pb, transport::TransportParent};
 
 #[derive(Default, Clone)]
@@ -64,11 +63,7 @@ impl Drop for CliTasks {
 pub(crate) struct Child(watch::Sender<Option<bool>>);
 
 impl Child {
-    pub(crate) fn finish(&self, finish: &RunFinish) {
-        self.settle(matches!(finish, RunFinish::TurnCompleted(_)));
-    }
-
-    fn settle(&self, success: bool) {
+    pub(crate) fn settle(&self, success: bool) {
         self.0.send_if_modified(|state| {
             if state.is_some() {
                 return false;
@@ -106,6 +101,22 @@ impl CliTasks {
         if !success.is_background {
             calls.remove(call_id);
             return;
+        }
+        if !calls.contains_key(call_id) {
+            return;
+        }
+        // A resumed background turn reuses the agent ID, but has a new
+        // call ID. Retire only finished turns. Existing receivers keep
+        // their own answer and overlapping live turns stay ambiguous.
+        if task.args.as_ref().and_then(|args| args.resume.as_ref()) == Some(agent) {
+            calls.retain(|id, prior| {
+                id == call_id
+                    || prior.agent.as_ref() != Some(agent)
+                    || prior
+                        .turns
+                        .get(agent)
+                        .is_none_or(|turn| turn.borrow().is_none())
+            });
         }
         if let Some(task) = calls.get_mut(call_id) {
             task.agent = Some(agent.clone());
@@ -222,6 +233,51 @@ mod tests {
         assert_eq!(*status.borrow(), None);
         drop(registry.child(&parent("one"), "agent").unwrap());
         assert_eq!(*status.borrow(), Some(false));
+    }
+
+    #[test]
+    fn second_background_turn_has_its_own_waiter() {
+        let registry = Parents::default();
+        let tasks = registry.open("one");
+        tasks.start("call");
+        tasks.received(&receipt());
+        let first = tasks.observe("agent").unwrap();
+        registry
+            .child(&parent("one"), "agent")
+            .unwrap()
+            .settle(true);
+        tasks.start("resume");
+        let mut resumed = receipt();
+        resumed.tool_call_id = Some("resume".into());
+        let Some(pb::tool_call::Tool::TaskToolCall(task)) = &mut resumed.tool else {
+            unreachable!()
+        };
+        task.args = Some(pb::TaskArgs {
+            resume: Some("agent".into()),
+            ..Default::default()
+        });
+        tasks.received(&resumed);
+        let next = tasks.observe("agent").unwrap();
+        assert_eq!(*first.borrow(), Some(true));
+        assert_eq!(*next.borrow(), None);
+        assert!(registry.child(&parent("one"), "agent").is_none());
+        let mut second = parent("one");
+        second.tool_call_id = Some("resume".into());
+        registry.child(&second, "agent").unwrap().settle(false);
+        assert_eq!(*next.borrow(), Some(false));
+        assert_eq!(*first.borrow(), Some(true));
+    }
+
+    #[test]
+    fn concurrent_receipts_for_one_agent_are_not_guessable() {
+        let tasks = Parents::default().open("one");
+        for id in ["call", "overlap"] {
+            tasks.start(id);
+            let mut call = receipt();
+            call.tool_call_id = Some(id.into());
+            tasks.received(&call);
+        }
+        assert!(tasks.observe("agent").is_none());
     }
 
     #[tokio::test]

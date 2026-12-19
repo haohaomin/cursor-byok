@@ -71,7 +71,13 @@ async fn admitted_gap_during_idle_close_allows_the_missing_append() {
     delayed_follow_up(Delay::Both).await;
 }
 
+#[tokio::test]
+async fn cli_wait_does_not_finish_while_a_child_can_still_accept_a_followup() {
+    delayed_follow_up(Delay::Cli).await;
+}
+
 enum Delay {
+    Cli,
     Admission,
     Sequence,
     Both,
@@ -86,6 +92,40 @@ async fn delayed_follow_up(delay: Delay) {
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
     let handle = registry.get_or_create("closing-queue").await.unwrap();
+    let cli = matches!(delay, Delay::Cli);
+    let parent = cli.then(|| registry.conversations().cli().open("parent"));
+    let mut status = parent.as_ref().map(|parent| {
+        use crate::cursor::transport::{RunClient, TransportParent};
+        handle
+            .bind_append(
+                Some("closing-queue"),
+                Some(TransportParent {
+                    request_id: Some("parent".into()),
+                    tool_call_id: Some("task".into()),
+                }),
+                Some(RunClient {
+                    is_cli: true,
+                    images: None,
+                }),
+            )
+            .unwrap();
+        parent.start("task");
+        parent.received(&pb::ToolCall {
+            tool_call_id: Some("task".into()),
+            tool: Some(pb::tool_call::Tool::TaskToolCall(pb::TaskToolCall {
+                result: Some(pb::TaskResult {
+                    result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                        agent_id: Some("closing-queue".into()),
+                        is_background: true,
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+        parent.observe("closing-queue").unwrap()
+    });
     let mut output = handle.subscribe();
     let append = |seqno, message| {
         handle.command(TransportCommand::Append {
@@ -99,6 +139,8 @@ async fn delayed_follow_up(delay: Delay) {
         0,
         Client::RunRequest(pb::AgentRunRequest {
             conversation_id: Some("closing-queue".into()),
+            subagent_type_name: cli.then(|| "generalPurpose".into()),
+            exclude_workspace_context: cli.then_some(true),
             requested_model: Some(pb::RequestedModel {
                 model_id: "test".into(),
                 ..Default::default()
@@ -176,6 +218,9 @@ async fn delayed_follow_up(delay: Delay) {
                         .await
                         .expect("idle close did not begin");
                         assert!(handle.admit().is_err());
+                        if let Some(status) = &status {
+                            assert_eq!(*status.borrow(), None, "TurnEnded is not EndStream");
+                        }
                         let gap = matches!(delay, Delay::Both);
                         append(
                             seqno + i64::from(gap),
@@ -204,6 +249,13 @@ async fn delayed_follow_up(delay: Delay) {
             },
             _ => {}
         }
+    }
+    if let Some(status) = &mut status {
+        tokio::time::timeout(Duration::from_secs(1), status.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(*status.borrow(), Some(true));
     }
     assert_eq!(confirmed, ["late-input"]);
     assert_eq!(turns, 2);
