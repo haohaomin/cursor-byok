@@ -160,6 +160,40 @@ async fn whole_file_write_refuses_changes_unseen_by_the_model() {
 }
 
 #[tokio::test]
+async fn targeted_edits_preserve_line_endings_outside_the_match() {
+    for (before, old, new, expected) in [
+        ("old\r", "old", "new", "new\r"),
+        ("\r\n\r\n尾", "\n", "x\n", "x\r\nx\r\n尾"),
+        ("old\r\n尾", "old", "one\ntwo", "one\r\ntwo\r\n尾"),
+        (
+            "头\r\nold\r尾\nold\r\n",
+            "old",
+            "新",
+            "头\r\n新\r尾\n新\r\n",
+        ),
+        ("a\rold\rb\r", "old\nb", "new\nc", "a\rnew\rc\r"),
+        ("a\r\nold\r\nb\r\n", "old\nb", "new\nc", "a\r\nnew\r\nc\r\n"),
+        (
+            "a\r\nβ\rold\nβ\r\nold\r",
+            "β\nold",
+            "new",
+            "a\r\nnew\nnew\r",
+        ),
+        ("a\nold\nb", "old\r\nb", "new\r\nc", "a\nnew\nc"),
+    ] {
+        let (_, write) = edit(
+            "StrReplace",
+            json!({"path":"/remote/shared.md", "old_string":old, "new_string":new, "replace_all":true}),
+            before,
+        ).await;
+        let Some(pb::exec_server_message::Message::WriteArgs(args)) = write.message else {
+            panic!("missing write")
+        };
+        assert_eq!(args.file_text, expected, "{before:?}");
+    }
+}
+
+#[tokio::test]
 async fn targeted_edits_keep_native_per_edit_race_detection_without_whole_file_guard() {
     for (name, args, before) in [
         (

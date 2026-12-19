@@ -80,17 +80,17 @@ pub(crate) fn after_read(
         }
         None => return Err("Read result is empty".into()),
     };
-    let normalized_before = normalize_newlines(before.as_deref().unwrap_or_default());
+    let original = before.as_deref().unwrap_or_default();
     let after = match normalized(&call.name).as_str() {
         "write" => normalize_newlines(write_contents(call)?),
-        "strreplace" => replace_string(call, &normalized_before)?,
-        "editnotebook" => edit_notebook(call, &normalized_before)?,
+        "strreplace" => replace_string(call, original)?,
+        "editnotebook" => edit_notebook(call, &normalize_newlines(original))?,
         _ => return Err(format!("{} is not an edit tool", call.name)),
     };
     Ok(EditWrite { before, after })
 }
 
-fn diff_text(value: &str) -> Cow<'_, str> {
+fn normalized_text(value: &str) -> Cow<'_, str> {
     if value.contains('\r') {
         Cow::Owned(normalize_newlines(value))
     } else {
@@ -117,8 +117,8 @@ fn is_full_replacement(before: &[&str], after: &[&str]) -> bool {
 
 pub(crate) fn success(path: String, write: &EditWrite) -> pb::EditResult {
     // Compare like Cursor Review, keeping both snapshots byte-for-byte intact.
-    let before = diff_text(write.before.as_deref().unwrap_or_default());
-    let after = diff_text(&write.after);
+    let before = normalized_text(write.before.as_deref().unwrap_or_default());
+    let after = normalized_text(&write.after);
     let old = before.tokenize_lines();
     let new = after.tokenize_lines();
     let mut config = TextDiff::configure();
@@ -171,20 +171,62 @@ fn replace_string(call: &ToolCall, before: &str) -> std::result::Result<String, 
     if old.is_empty() {
         return Err("old_string must not be empty".into());
     }
-    let occurrences = before.match_indices(&old).count();
+    let text = normalized_text(before);
+    let matches = text.match_indices(&old);
+    let occurrences = matches.clone().count();
     let replace_all = call
         .arguments
         .get("replace_all")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    match (replace_all, occurrences) {
-        (_, 0) => Err("old_string was not found".into()),
-        (false, 1) => Ok(before.replacen(&old, &new, 1)),
-        (false, count) => Err(format!(
-            "old_string is not unique; found {count} occurrences"
-        )),
-        (true, _) => Ok(before.replace(&old, &new)),
+    if occurrences == 0 {
+        return Err("old_string was not found".into());
     }
+    if !replace_all && occurrences > 1 {
+        return Err(format!(
+            "old_string is not unique; found {occurrences} occurrences"
+        ));
+    }
+    if matches!(text, Cow::Borrowed(_)) {
+        return Ok(before.replace(&old, &new));
+    }
+
+    // Match normalized text, but copy untouched bytes from the original.
+    // Only CRLF shortens during normalization. Both boundaries advance in order.
+    let mut pairs = before.match_indices("\r\n").peekable();
+    let mut extra = 0;
+    let mut original_offset = |offset: usize| {
+        while pairs.next_if(|(i, _)| *i < offset + extra).is_some() {
+            extra += 1;
+        }
+        offset + extra
+    };
+    let mut result = String::with_capacity(before.len());
+    let mut cursor = 0;
+    let default_ending = first_ending(before).unwrap_or("\n");
+    for (index, _) in matches {
+        let start = original_offset(index);
+        let end = original_offset(index + old.len());
+        result.push_str(&before[cursor..start]);
+        let ending = first_ending(&before[start..end]).unwrap_or(default_ending);
+        if ending == "\n" || !new.contains('\n') {
+            result.push_str(&new);
+        } else {
+            result.push_str(&new.replace('\n', ending));
+        }
+        cursor = end;
+    }
+    result.push_str(&before[cursor..]);
+    Ok(result)
+}
+
+fn first_ending(text: &str) -> Option<&str> {
+    let i = text.find(['\r', '\n'])?;
+    Some(if text[i..].starts_with("\r\n") {
+        "\r\n"
+    } else {
+        &text[i..i + 1]
+    })
 }
 
 fn edit_notebook(call: &ToolCall, before: &str) -> std::result::Result<String, String> {
