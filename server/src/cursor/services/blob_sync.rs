@@ -131,6 +131,25 @@ impl BlobSynchronizer {
         self.set_until(blob_id, data, None).await
     }
 
+    // The caller groups independent children only. On rejection, drain the
+    // other requests so none can leave a pending waiter or block on timeout.
+    pub(in crate::cursor) async fn publish_batch(&self, blobs: &[(BlobId, Vec<u8>)]) -> Result<()> {
+        use futures_util::{stream::FuturesUnordered, StreamExt};
+        let stop = CancellationToken::new();
+        let mut pending = blobs
+            .iter()
+            .map(|(id, data)| self.set_until(id, data, Some(&stop)))
+            .collect::<FuturesUnordered<_>>();
+        while let Some(result) = pending.next().await {
+            if let Err(error) = result {
+                stop.cancel();
+                while pending.next().await.is_some() {}
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     async fn set_until(
         &self,
         blob_id: &BlobId,

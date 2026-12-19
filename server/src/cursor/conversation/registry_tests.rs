@@ -598,3 +598,105 @@ async fn late_notification(
         .contains_key(&conversation));
     transports.shutdown().await;
 }
+
+#[tokio::test]
+async fn archive_recovery_pipelines_distinct_children_before_publishing_the_archive() {
+    archive_recovery(false).await;
+}
+
+#[tokio::test]
+async fn archive_recovery_stops_on_rejection_without_waiting_for_other_receipts() {
+    archive_recovery(true).await;
+}
+
+async fn archive_recovery(reject: bool) {
+    use crate::cursor::checkpoint::publish_missing;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("archive").await.unwrap();
+    let mut output = handle.subscribe();
+    let sync = BlobSynchronizer::new("archive".into(), store.clone(), handle);
+    let save = async |data: &[u8]| store.put_blob(data, &[]).await.unwrap().as_bytes().to_vec();
+    let child = save(b"message").await;
+    let summary = save(b"summary").await;
+    let archive = pb::ConversationSummaryArchive {
+        summarized_messages: vec![child.clone(), child.clone()],
+        summary_message: summary.clone(),
+        ..Default::default()
+    };
+    let parent = save(&archive.encode_to_vec()).await;
+    let state = pb::ConversationStateStructure {
+        summary_archives: vec![parent.clone()],
+        ..Default::default()
+    };
+    let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
+    let next = |frame: bytes::Bytes| {
+        let (_, bytes) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+            pb::AgentServerMessage::decode(bytes).unwrap().message
+        else {
+            panic!("missing KV")
+        };
+        let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+            panic!("missing set")
+        };
+        (kv.id, args.blob_id)
+    };
+    let ack = |id, error| {
+        sync.handle_client(pb::KvClientMessage {
+            id,
+            message: Some(pb::kv_client_message::Message::SetBlobResult(
+                pb::SetBlobResult { error },
+            )),
+        })
+    };
+    let mut receive = async || {
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::select! {
+                done = &mut publish => panic!("premature publication: {done:?}"),
+                frame = output.recv() => next(frame.unwrap()),
+            }
+        })
+        .await
+        .expect("independent blobs must not wait for previous receipts")
+    };
+    let (first, a) = receive().await;
+    let (second, b) = receive().await;
+    assert_eq!((a, b), (child, summary));
+    if reject {
+        ack(
+            second,
+            Some(pb::Error {
+                message: "rejected child".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(2), publish)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("rejected child"));
+        assert!(output.try_recv().is_err());
+        registry.shutdown().await;
+        return;
+    }
+    ack(second, None).await.unwrap();
+    assert!(futures_util::poll!(&mut publish).is_pending());
+    assert!(output.try_recv().is_err());
+    ack(first, None).await.unwrap();
+    tokio::select! {
+        done = &mut publish => panic!("missing parent: {done:?}"),
+        frame = output.recv() => {
+            let (id, data) = next(frame.unwrap());
+            assert_eq!(data, parent);
+            ack(id, None).await.unwrap();
+        }
+    }
+    publish.await.unwrap();
+    registry.shutdown().await;
+}

@@ -81,18 +81,19 @@ pub(crate) async fn publish_missing(
     supplied: Option<&pb::ConversationStateStructure>,
     state: &pb::ConversationStateStructure,
 ) -> Result<()> {
-    let missing = MissingBlobs::new(store, sync, supplied);
+    let mut missing = MissingBlobs::new(store, sync, supplied);
     missing.presentation(state).await?;
     for raw in &state.root_prompt_messages_json {
-        missing.publish(raw).await?;
+        missing.queue_stored(raw).await?;
     }
-    Ok(())
+    missing.flush().await
 }
 
 struct MissingBlobs<'a> {
     store: &'a Store,
     sync: &'a BlobSynchronizer,
     known: HashSet<&'a [u8]>,
+    pending: Vec<(BlobId, Vec<u8>)>,
 }
 
 fn files(state: &pb::ConversationStateStructure) -> impl Iterator<Item = &Vec<u8>> {
@@ -122,25 +123,54 @@ impl<'a> MissingBlobs<'a> {
             })
             .map(Vec::as_slice)
             .collect();
-        Self { store, sync, known }
+        Self {
+            store,
+            sync,
+            known,
+            pending: Vec::new(),
+        }
     }
 
-    async fn publish(&self, raw: &[u8]) -> Result<()> {
+    async fn queue_stored(&mut self, raw: &[u8]) -> Result<()> {
         if !raw.is_empty() && !self.known.contains(raw) {
-            self.sync
-                .publish_if_stored(&BlobId::from_bytes(raw)?)
-                .await?;
+            let id = BlobId::from_bytes(raw)?;
+            if let Some(bytes) = self.store.get_blob(&id).await? {
+                self.queue(id, bytes).await?;
+            }
         }
         Ok(())
     }
 
-    async fn presentation(&self, state: &pb::ConversationStateStructure) -> Result<()> {
+    // Bound both round trips and buffered payloads. A large single blob travels alone.
+    async fn queue(&mut self, id: BlobId, bytes: Vec<u8>) -> Result<()> {
+        if self.pending.iter().any(|(prior, _)| *prior == id) {
+            return Ok(());
+        }
+        let size = self
+            .pending
+            .iter()
+            .map(|(_, data)| data.len())
+            .sum::<usize>();
+        if self.pending.len() == 8 || size + bytes.len() > 4 * 1024 * 1024 {
+            self.flush().await?;
+        }
+        self.pending.push((id, bytes));
+        Ok(())
+    }
+
+    async fn flush(&mut self) -> Result<()> {
+        self.sync.publish_batch(&self.pending).await?;
+        self.pending.clear();
+        Ok(())
+    }
+
+    async fn presentation(&mut self, state: &pb::ConversationStateStructure) -> Result<()> {
         for raw in files(state)
             .chain(&state.todos)
             .chain(&state.plan)
             .chain(&state.summary)
         {
-            self.publish(raw).await?;
+            self.queue_stored(raw).await?;
         }
         for raw in &state.turns {
             if !self.known.contains(raw.as_slice()) {
@@ -163,17 +193,18 @@ impl<'a> MissingBlobs<'a> {
                     .iter()
                     .chain([&archive.summary_message])
                 {
-                    self.publish(child).await?;
+                    self.queue_stored(child).await?;
                 }
-                self.sync.ensure_set(&id, &bytes).await?;
+                self.flush().await?;
+                self.queue(id, bytes).await?;
             }
         }
-        Ok(())
+        self.flush().await
     }
 
     // Follow only references visible to Cursor. Storage edges also retain
     // intermediate file snapshots that are not part of the selected Review.
-    async fn publish_turn(&self, id: &BlobId) -> Result<()> {
+    async fn publish_turn(&mut self, id: &BlobId) -> Result<()> {
         use pb::conversation_turn_structure::Turn;
         let Some(bytes) = self.store.get_blob(id).await? else {
             // An imported checkpoint can contain IDs owned only by Cursor.
@@ -181,28 +212,23 @@ impl<'a> MissingBlobs<'a> {
         };
         match pb::ConversationTurnStructure::decode(bytes.as_slice())?.turn {
             Some(Turn::AgentConversationTurn(turn)) => {
-                self.sync
-                    .publish_if_stored(&BlobId::from_bytes(&turn.user_message)?)
-                    .await?;
+                self.queue_stored(&turn.user_message).await?;
                 for raw in &turn.steps {
                     self.publish_step(&BlobId::from_bytes(raw)?).await?;
                 }
             }
             Some(Turn::ShellConversationTurn(turn)) => {
                 for raw in [turn.shell_command, turn.shell_output] {
-                    if !raw.is_empty() {
-                        self.sync
-                            .publish_if_stored(&BlobId::from_bytes(&raw)?)
-                            .await?;
-                    }
+                    self.queue_stored(&raw).await?;
                 }
             }
             None => {}
         }
-        self.sync.ensure_set(id, &bytes).await
+        self.flush().await?;
+        self.queue(id.clone(), bytes).await
     }
 
-    async fn publish_step(&self, id: &BlobId) -> Result<()> {
+    async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
         let Some(bytes) = self.store.get_blob(id).await? else {
             return Ok(());
         };
@@ -213,6 +239,6 @@ impl<'a> MissingBlobs<'a> {
                 self.sync.publish_if_stored(&image.child).await?;
             }
         }
-        self.sync.ensure_set(id, &bytes).await
+        self.queue(id.clone(), bytes).await
     }
 }
