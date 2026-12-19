@@ -6,6 +6,7 @@ import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { CompactionSettingsCard, type CompactionDraft } from "./CompactionSettingsCard";
+import { parseCompactionReserveTokens } from "./compactionReserveInput";
 import { AppApiSettingsCard } from "./AppApiSettingsCard";
 import { useAppApiSettings } from "./useAppApiSettings";
 import { useImageGenerationSettings } from "./useImageGenerationSettings";
@@ -190,8 +191,8 @@ export function SettingsPage() {
   };
   const saveCompaction = async () => {
     if (savingCompaction || !compaction) return;
-    const reserveTokens = compactionDraft.reserveTokens.trim() === "" ? null : Number(compactionDraft.reserveTokens);
-    if (reserveTokens !== null && (!Number.isSafeInteger(reserveTokens) || reserveTokens < 1 || reserveTokens > 1_000_000)) {
+    const reserveTokens = parseCompactionReserveTokens(compactionDraft.reserveTokens);
+    if (reserveTokens === undefined) {
       message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
       return;
     }
