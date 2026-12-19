@@ -370,7 +370,7 @@ function phaseText(phase: PluginRuntimePhase | null) {
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
+  const units = ["KiB", "MiB", "GiB"];
   let value = bytes / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
