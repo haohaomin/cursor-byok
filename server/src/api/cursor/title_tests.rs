@@ -36,6 +36,14 @@ struct TitleMessage {
     text: String,
     #[prost(int32, tag = "2")]
     r#type: i32,
+    #[prost(message, repeated, tag = "10")]
+    images: Vec<TitleImage>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct TitleImage {
+    #[prost(bytes, tag = "1")]
+    data: Vec<u8>,
 }
 #[derive(Clone, PartialEq, Message)]
 struct NameTabResponse {
@@ -130,6 +138,7 @@ async fn local_name_tab_generates_an_isolated_short_title() {
             messages: vec![TitleMessage {
                 text: "请帮我分析项目启动速度很慢的原因".into(),
                 r#type: 1,
+                images: Vec::new(),
             }],
         },
         "http://127.0.0.1:1",
@@ -190,6 +199,7 @@ fn title_request(text: &str) -> NameTabRequest {
         messages: vec![TitleMessage {
             text: text.into(),
             r#type: 1,
+            images: Vec::new(),
         }],
     }
 }
@@ -262,11 +272,15 @@ async fn title_source_is_bounded_and_uses_the_commit_model_when_selected() {
         .unwrap();
     let provider = TitleProvider::default();
     let mut request = title_request(&"中".repeat(10_000));
+    request.messages[0].images.push(TitleImage {
+        data: vec![b'x'; 2 * 1024 * 1024],
+    });
     request.messages.insert(
         0,
         TitleMessage {
             text: "do not title the assistant reply".into(),
             r#type: 2,
+            images: Vec::new(),
         },
     );
     let response = post_proto(
@@ -286,6 +300,8 @@ async fn title_source_is_bounded_and_uses_the_commit_model_when_selected() {
     let ContentPart::Text { text } = &parts[0] else {
         panic!("text")
     };
+    assert_eq!(parts.len(), 1);
+    assert!(!text.contains("xxxxxxxx"));
     assert_eq!(text.matches('中').count(), 2_000);
     assert!(!text.contains("assistant reply"));
     assert!(!calls[0].prompt_cache_enabled);

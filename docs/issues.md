@@ -1,22 +1,22 @@
 # Issue 清单
 
-## 2026-12-18 进度
+## 2026-12-19 进度
 
 **两批修复均已合入 [main](https://github.com/haohaomin/cursor-byok/commit/b493e620)，尚未发包。** 当前安装包仍为 [v1.2.65](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65)。[按模块查看提交和验证结果](work-status.md#两批修复) · [PR 审查清单](pull-requests.md)
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 13 | 74 | 18 | 105 |
+| 上游开放 | 13 | 75 | 17 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 13 | 75 | 18 | 106 |
+| 全部跟踪项 | 13 | 76 | 17 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
 ## 优先复测
 
-**75 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 23 项，再按条件安排真实渠道 25 项、平台与网络 15 项。另有 10 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**76 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 24 项，再按条件安排真实渠道 25 项、平台与网络 15 项。另有 10 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
-**本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
+**上一轮本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
 
 此前本地提交 `33a79c0a` 修复了运行中追问省略工作区时丢失[图片保存目录](../server/src/cursor/compile/channel_tests.rs)和 [Plan 画布工作目录](../server/tests/user_hook_context/live/environment.rs)的问题。新环境替换旧环境，显式空快照清除旧环境。写权限按当前模式判断，自动审批仍需当次配置。
 
@@ -26,6 +26,7 @@
 
 | 范围 | Issue | 本轮结果 | 下一步验收 |
 | --- | --- | --- | --- |
+| 标题 | #223 | 普通首条消息和带 2 MiB 图的首条消息均能生成短标题。 | 在 Windows 新建会话，核对列表标题是否采用返回值。 |
 | 子代理 | #251、#477、#311、#346、#118、#478 | 角色与文件切换、Explore 计价、推理档位、Fast 和同父两子分流通过。 | 在原生窗口验证角色、只读限制、混合 Review 选择和 Windows 卡住场景。 |
 | 后台与重连 | #155、#300、#301、#302、#172、#337、#504、#174 | 审批虚拟等待 21 分钟、十秒任务退出、中文分块、拒绝与续答、重传和断流回放通过。 | 任务在手动摘要期间退出时核对客户端是否发通知。停止、断线后只续答一次，已完成工具不重跑。 |
 | 编辑与上下文 | #296、#341、#464、#104、#55、#139、#123、#327、#389 | 临时文件与检查点匹配。规则切换、Plan、Debug、目标恢复和审批回归通过。 | 原生 Review、Undo、Restore Checkpoint、Plan → Build、远程调试和手动审批。 |
@@ -109,7 +110,7 @@
 | ☑ | [#288](https://github.com/leookun/cursor-byok/issues/288) 切模型的问题 | B | 用户接受了该模型组合的检查结果。未复现，未改代码。 | gpt-6-astra → gpt-5.6-sol 两轮真实 MCP 调用通过；补齐浏览器依赖后均返回 about:blank。用户接受并要求下一项，切回 A 未测；未改生产代码、未关闭上游。见 [调查记录](history/issues/2026-10-11-issue288-check.md)。 |
 | ☐ | [#282](https://github.com/leookun/cursor-byok/issues/282) CLI --endpoint 本地模式丢失 skills/rules｜CLI --endpoint local mode omits request_context skills/rules | B | 2026-10-14 用户确认不用 CLI，暂不处理 | 尚未真实复现；以后需要 CLI 时再对比非交互模式与 GUI 的 request_context。前次只确认 PATH 中未找到 agent，不能据此断言本机未安装。 |
 | ☐ | [#258](https://github.com/leookun/cursor-byok/issues/258) bug : getting response in chinese | B | 用户确认无需继续；当前模型四轮保持英文 | Cursor 3.24.18 + gpt-6-astra，无工具、内置浏览器、读取中文页面及 Playwright 路径均未切换中文；4 个 run、8 次模型调用正常完成。2026-10-15 停止推进，未改代码，原 GPT-5.6 Luna 未配置，见 [复测记录](history/issues/2026-10-14-issue258-check.md)。 |
-| ☐ | [#223](https://github.com/leookun/cursor-byok/issues/223) [Bug]: 新会话标题不会由 AI 自动生成，NameTab RPC 返回 404 | B | 2026-10-14 用户认为不影响使用，暂不处理 | 当前标题请求走官方服务；静态初查不能证明现版标题失败，尚未 UI 复现，见 [初查记录](history/issues/2026-10-14-issue223-check.md)。 |
+| ◐ | [#223](https://github.com/leookun/cursor-byok/issues/223) [Bug]: 新会话标题不会由 AI 自动生成，NameTab RPC 返回 404 | B | 本地 NameTab 已注册。修复首条消息带大图时标题请求失败。 | 旧版 404 与本次 400 分开处理。Cursor 3.34.8 两种窗口均会附带所选图片。基线 `44ae3211` 带 2 MiB 图返回 400。修复后[标题测试](../server/src/api/cursor/title_tests.rs) 7 项通过，独立服务连接模拟 Chat、Responses 各两次均返回 200 和短标题。图片不送到标题模型。Windows 列表展示待验。 |
 | ◐ | [#214](https://github.com/leookun/cursor-byok/issues/214) opencode-mimo-v2.5 中途容易没执行完所有todo就停下 | B | 已修复 Responses 末帧漏调用和错误待办更新中断，原模型待验证 | [随机 ID 回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue444-checklist.md)已验证压缩后能读到待办。[待办纠正及压缩回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue214-invalid-todo.md)验证错误更新不会中断当前运行。[本机 HTTP 验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue214-responses.md)从 1/2 提前停止恢复到 2/2 完成，正常停止不强制续跑。原帖未注明协议。此前 [gpt-6 High 实测](history/issues/2026-10-14-issue214-check.md)自行执行 13 轮，4/4 完成。 |
 | ◐ | [#192](https://github.com/leookun/cursor-byok/issues/192) 配置的文件似乎调用工具有问题 | B | 已阻止用局部读取生成整文件写入，原模型工具选择待验 | [缺行预读保护](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue192-partial.md)已覆盖三种编辑。受控 StrReplace 回归已验证，原截图仅显示脚本，没有编辑工具错误或模型请求。[验证记录](history/issues/2026-12-04-issue192-tool-choice-check.md)。 |
 | ◐ | [#174](https://github.com/leookun/cursor-byok/issues/174) 上游异常导致重试时会重复附加system_reminder块 | B | 已验证 HTTP 空响应重试、残缺流耗尽后的数据库恢复。本轮双协议各测旧检查点和省略检查点，四组均经过两次 503、七段残缺流和服务重启。每组 11 次请求，模式提示、Read 结果和各段文字均无重复。真实 Cursor 故障后的恢复操作待验。 | [两次 503 后连续七次残缺流](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue172-stop.md)四组重启恢复均未重复模式提示。[模型组部分输出后重试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue53-stream-errors.md)保留原模型和原前缀，只追加该次中断文字及继续提示。既有 503×2 后成功的三份请求逐字节一致；新增两项实际 HTTP 回归，九次残缺 SSE 后关闭重开 SQLite，有/无客户端检查点 Resume 均保留全部文字与 Read 结果各一次，模式提示和历史前缀稳定。未复现新生产缺陷；原供应商和 Cursor UI 未验收，见 [原复测](history/issues/2026-10-14-issue174-check.md) 与 [HTTP 恢复组合验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue174-http-recovery.md)。 |

@@ -46,7 +46,9 @@ pub async fn name_tab(
         .map(Duration::from_millis)
         .unwrap_or(TIMEOUT)
         .min(TIMEOUT);
-    let request: ai::NameTabRequest = decode(request).await?;
+    // Cursor includes images on the first message. The router already limits
+    // both wire and decoded bytes. Only text reaches the title provider.
+    let request: ai::NameTabRequest = decode(request, usize::MAX).await?;
     let source = request
         .messages
         .iter()
@@ -186,7 +188,7 @@ pub async fn update_metadata(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let request: agent::UpdateConversationMetadataRequest = decode(request).await?;
+    let request: agent::UpdateConversationMetadataRequest = decode(request, 1024 * 1024).await?;
     registry
         .store()
         .update_conversation_metadata(
@@ -199,8 +201,8 @@ pub async fn update_metadata(
     proto(agent::UpdateConversationMetadataResponse {})
 }
 
-async fn decode<M: Message + Default>(request: Request<Body>) -> Result<M> {
-    let body = to_bytes(request.into_body(), 1024 * 1024)
+async fn decode<M: Message + Default>(request: Request<Body>, limit: usize) -> Result<M> {
+    let body = to_bytes(request.into_body(), limit)
         .await
         .map_err(|error| {
             Error::Protocol(format!(
