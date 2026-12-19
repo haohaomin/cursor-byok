@@ -1,3 +1,4 @@
+import { useEffect, useId } from "react";
 import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
@@ -45,16 +46,28 @@ function elementAnchor(element: HTMLElement): TooltipAnchor {
 
 function InfoTooltip({ content }: { content: string }) {
   const { show, hide } = useTooltip();
+  const descriptionId = useId();
+  const popupId = `${descriptionId}-popup`;
+  const open = (element: HTMLElement) => show(elementAnchor(element), popupId, <div className={styles.tooltipText}>{content}</div>);
+
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.getElementById(popupId)) hide();
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [hide, popupId]);
 
   return <button
     type="button"
     className={styles.info}
     aria-label={t("查看说明")}
-    onMouseEnter={(event) => show(elementAnchor(event.currentTarget), undefined, <div className={styles.tooltipText}>{content}</div>)}
+    aria-describedby={descriptionId}
+    onMouseEnter={(event) => open(event.currentTarget)}
     onMouseLeave={hide}
-    onFocus={(event) => show(elementAnchor(event.currentTarget), undefined, <div className={styles.tooltipText}>{content}</div>)}
+    onFocus={(event) => open(event.currentTarget)}
     onBlur={hide}
-  ><Icon icon={informationOutlineIcon} size="1.1em" /></button>;
+  ><Icon icon={informationOutlineIcon} size="1.1em" /><span id={descriptionId} hidden>{content}</span></button>;
 }
 
 export function HomeMetrics({ data, onOpen, refreshVersion = 0 }: { data: HomeMetricsData; onOpen?: (metric: UsageMetric) => void; refreshVersion?: number }) {
