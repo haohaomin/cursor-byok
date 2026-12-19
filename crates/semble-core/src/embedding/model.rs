@@ -54,7 +54,8 @@ impl StaticEmbedder {
             ));
         }
         let tokens = fs::read(tokenizer).map_err(|error| Error::io(tokenizer, error))?;
-        let id = super::assets::model_id(&bytes, &tokens);
+        // Cached vectors also depend on the encoding algorithm, not just the weights.
+        let id = format!("{}:l2-v2", super::assets::model_id(&bytes, &tokens));
         let tokenizer =
             Tokenizer::from_bytes(tokens).map_err(|error| Error::Model(error.to_string()))?;
         if tokenizer
@@ -99,10 +100,11 @@ impl StaticEmbedder {
             .iter()
             .copied()
             .filter(|id| Some(*id) != self.unknown)
-            .take(512)
-            .collect::<Vec<_>>();
-        let mut output = vec![0.0; self.dimensions];
-        let mut count = 0_f32;
+            .take(512);
+        // At most 512 finite F16 values fit exactly in an F64 sum: F16
+        // values are multiples of 2^-24 and their sum has magnitude < 2^25.
+        let mut sums = vec![0.0_f64; self.dimensions];
+        let mut count = 0_u32;
         for id in ids {
             let row = id as usize;
             let start = row * self.dimensions;
@@ -110,16 +112,13 @@ impl StaticEmbedder {
                 .embeddings
                 .get(start..start + self.dimensions)
                 .ok_or_else(|| Error::Model("token ID outside the embedding matrix".into()))?;
-            for (slot, value) in output.iter_mut().zip(embedding) {
-                *slot += value.to_f32();
+            for (slot, value) in sums.iter_mut().zip(embedding) {
+                *slot += value.to_f64();
             }
-            count += 1.0;
+            count += 1;
         }
-        if count > 0.0 {
-            for value in &mut output {
-                *value /= count;
-            }
-        }
+        let divisor = f64::from(count.max(1));
+        let mut output: Vec<f32> = sums.into_iter().map(|sum| (sum / divisor) as f32).collect();
         normalize(&mut output);
         Ok(output)
     }
@@ -139,7 +138,7 @@ impl Embedder for StaticEmbedder {
 
 pub(crate) fn normalize(vector: &mut [f32]) {
     let norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
-    if norm > f32::EPSILON {
+    if norm > 0.0 {
         for value in vector {
             *value /= norm;
         }
@@ -178,6 +177,11 @@ mod tests {
         let first = StaticEmbedder::load(&weights, &tokens).unwrap();
         let texts = ["parser".into(), "unknown".into()];
         assert_eq!(first.encode(&texts).unwrap(), [[0., 1.], [0., 0.]]);
+        let legacy_id = super::super::assets::model_id(
+            &fs::read(&weights).unwrap(),
+            &fs::read(&tokens).unwrap(),
+        );
+        assert_ne!(first.id(), legacy_id);
         assert_eq!(
             first.id(),
             StaticEmbedder::load(&weights, &tokens).unwrap().id()
@@ -202,6 +206,63 @@ mod tests {
         let mut zero = [0.0, 0.0];
         normalize(&mut zero);
         assert_eq!(zero, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn finite_f16_pooling_preserves_tiny_directions_and_exact_cancellation() {
+        use tokenizers::{
+            models::wordlevel::WordLevel, pre_tokenizers::whitespace::WhitespaceSplit,
+        };
+
+        let tokens = [
+            "[UNK]", "big", "negbig", "tiny", "negtiny", "signal", "neutral",
+        ];
+        let wordlevel = WordLevel::builder()
+            .vocab(
+                tokens
+                    .into_iter()
+                    .enumerate()
+                    .map(|(id, token)| (token.to_owned(), id as u32))
+                    .collect(),
+            )
+            .unk_token("[UNK]".into())
+            .build()
+            .unwrap();
+        let mut tokenizer = Tokenizer::new(wordlevel);
+        tokenizer.with_pre_tokenizer(Some(WhitespaceSplit));
+        let tiny = f16::from_bits(1);
+        let embedder = StaticEmbedder {
+            id: "test".into(),
+            unknown: Some(0),
+            tokenizer,
+            embeddings: vec![
+                f16::ZERO,
+                f16::ONE,
+                -f16::ONE,
+                tiny,
+                -tiny,
+                f16::MIN_POSITIVE,
+                f16::ZERO,
+            ],
+            dimensions: 1,
+        };
+        for (text, expected) in [
+            ("tiny", 1.0),
+            ("negtiny", -1.0),
+            ("big tiny negbig negtiny", 0.0),
+            ("big negbig tiny negtiny", 0.0),
+            ("big tiny negbig", 1.0),
+            ("big negbig tiny", 1.0),
+            ("unknown", 0.0),
+        ] {
+            assert_eq!(embedder.encode_one(text).unwrap(), [expected], "{text}");
+        }
+        // A normal F16 row plus 511 zeros has the exactly representable
+        // mean 2^-23, with no subtraction or near-cancellation.
+        let padded = format!("signal {}", vec!["neutral"; 511].join(" "));
+        assert_eq!(embedder.encode_one(&padded).unwrap(), [1.0]);
+        let beyond_limit = format!("{} signal", vec!["neutral"; 512].join(" "));
+        assert_eq!(embedder.encode_one(&beyond_limit).unwrap(), [0.0]);
     }
 
     #[test]
