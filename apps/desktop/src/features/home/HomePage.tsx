@@ -7,6 +7,7 @@ import { HomeMetrics } from "./metrics/HomeMetrics";
 import { PageContent } from "../../shell/layout/PageContent";
 import type { VirtualPageSection } from "../../shell/layout/VirtualPage";
 import { OverviewTimeRangeFilter, type OverviewRangePreset, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { isValidOverviewTimestamp } from "./overview/overviewTimestamp";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { formatTimeInput, parseTimeInput } from "../../shared/utils/parseTimeInput";
@@ -122,7 +123,7 @@ export function HomePage() {
   const applyCustom = () => {
     const startMs = parseTimeInput(customStart);
     const endMs = parseTimeInput(customEnd);
-    if (startMs === null || endMs === null || startMs >= endMs) return;
+    if (!isValidOverviewTimestamp(startMs) || !isValidOverviewTimestamp(endMs) || startMs >= endMs) return;
     setCustomRange({ startMs, endMs });
     setAppliedModels(selectedModels);
     setQuick(null);
