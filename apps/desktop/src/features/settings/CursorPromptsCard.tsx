@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CursorPromptMode } from "../../shared/api";
+import type { CursorPromptMode, CursorPromptSettings } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
 import { Select } from "../../shared/ui/Select";
@@ -15,7 +15,7 @@ export function CursorPromptsCard() {
   const text = document === "common" ? draft?.common_prefix ?? "" : draft?.modes[document] ?? view?.defaults[document] ?? "";
   const bytes = new TextEncoder().encode(text).length;
   const limit = view?.max_document_bytes ?? 65_536;
-  const tooLarge = draft && [draft.common_prefix, ...Object.values(draft.modes)].some((value) => new TextEncoder().encode(value).length > limit);
+  const blockers = oversizedPromptDocuments(draft, limit);
   const options = [
     { value: "common", label: t("公共前缀") },
     ...Object.keys(view?.defaults ?? {}).map((mode) => ({ value: mode, label: `${mode}/prompt.md` })),
@@ -38,7 +38,7 @@ export function CursorPromptsCard() {
       </div>
     </TitledCard>
     <Modal open={draft !== null} title={t("Cursor 模式提示词")} wide fullHeight scrollBody={false} busy={saving}
-      onClose={state.close} onSubmit={() => void state.save()} submitDisabled={Boolean(tooLarge)}
+      onClose={state.close} onSubmit={() => void state.save()} submitDisabled={Boolean(blockers)}
       secondaryAction={<Button disabled={saving} onClick={restore}>{t("恢复当前文档默认值")}</Button>}>
       {draft && <div className={styles.editor}>
         <div className={styles.enable}><strong>{t("启用提示词自定义注入")}</strong><Switch label={t("启用提示词自定义注入")} checked={draft.enabled} disabled={saving} onChange={(enabled) => state.setDraft({ ...draft, enabled })} /></div>
@@ -52,8 +52,20 @@ export function CursorPromptsCard() {
           <small>{document === "compaction" ? t("未覆盖压缩模式时，继续使用压缩提示词文件或默认配置。此处展示内置模板。") : t("可使用 {placeholder} 插入模型显示名称。工具权限与每轮上下文保持原有规则。", { placeholder: "{{FAKE_MODEL_NAME}}" })}</small>
           <span className={bytes > limit ? styles.error : undefined}>{t("{bytes} / {limit} UTF-8 字节", { bytes, limit })}</span>
         </div>
-        {tooLarge && <small className={styles.error} role="alert">{t("提示词文档不能超过 {limit} UTF-8 字节", { limit })}</small>}
+        {blockers && <small className={styles.error} role="alert">{t("提示词文档不能超过 {limit} UTF-8 字节", { limit })}{" "}
+          {blockers.map(id => options.find(option => option.value === id)?.label ?? `${id}/prompt.md`).join(" · ")}
+        </small>}
       </div>}
     </Modal>
   </>;
+}
+
+function oversizedPromptDocuments(draft: CursorPromptSettings | null, limit: number) {
+  if (!draft) return null;
+  const encoder = new TextEncoder();
+  const blockers = Object.entries(draft.modes)
+    .filter(([, text]) => encoder.encode(text).length > limit)
+    .map(([id]) => id);
+  if (encoder.encode(draft.common_prefix).length > limit) blockers.unshift("common");
+  return blockers.length ? blockers : null;
 }
