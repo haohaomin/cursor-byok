@@ -20,6 +20,10 @@ async page => {
       const original = window.fetch;
       window.fetch = async (input, init) => {
         const path = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href).pathname;
+        if (init?.method === 'PUT' && path.endsWith('/resources/account/b/enabled')) {
+          resource.resources.find(item => item.id === 'b').enabled = JSON.parse(init.body).enabled;
+          return new Response(null, {status: 204});
+        }
         if (init?.method !== 'PUT' || !path.endsWith('/resources/account/b/actions/visible/automation')) return original(input, init);
         const item = resource.resources.find(item => item.id === 'b');
         const previous = item.automations.visible;
@@ -64,6 +68,29 @@ async page => {
     await observe('b', false, false, 'confirmed disable preserves previous failed attempt');
     await toggle('b').click();
     await observe('b', true, true, 'confirmed re-enable');
+
+    const accountLabel = locale === 'zh-CN' ? '启用 Account b' : 'Enable Account b';
+    const accountToggle = row('b').getByRole('switch', {name: accountLabel, exact: true});
+    await accountToggle.click();
+    await row('b').getByRole('switch', {name: accountLabel, checked: false, exact: true}).waitFor();
+    await observe('b', true, false, 'disabled resource retains the schedule but will not retry');
+    await row('b').getByRole('button', {name: manual, exact: true, disabled: false}).waitFor();
+    await accountToggle.click();
+    await row('b').getByRole('switch', {name: accountLabel, checked: true, exact: true}).waitFor();
+    await observe('b', true, true, 'enabled resource can retry again');
+
+    for (const [status, zh, en, showsHint] of [
+      ['invalid', '已失效', 'Invalid', false], ['cooling', '冷却中', 'Cooling down', true], ['ready', '可用', 'Ready', true],
+    ]) {
+      await page.evaluate(async status => {
+        const item = window.managerFixture.plugin.resources[0].resources.find(item => item.id === 'b');
+        item.state = status === 'cooling' ? {status, retryAtMs: 1800000000000} : {status};
+        const {appStore} = await import('/__byok-api__/src/shared/store/appStore.ts');
+        await appStore.refreshPlugins();
+      }, status);
+      await row('b').getByText(locale === 'zh-CN' ? zh : en, {exact: true}).waitFor();
+      await observe('b', true, showsHint, 'resource ' + status);
+    }
 
     if (await page.evaluate(() => window.managerFixture.actions.length) !== 0) throw new Error('a status change invoked a resource action');
     await row('a').getByRole('button', {name: manual, exact: true}).click();

@@ -5,9 +5,9 @@ import { appStore } from "../../shared/store/appStore";
 import { Switch } from "../../shared/ui/Switch";
 import styles from "./PluginResourcePanels.module.scss";
 
-export function PluginAutomationControl({ pluginId, resourceType, resourceId, action, state, disabled }: {
+export function PluginAutomationControl({ pluginId, resourceType, resourceId, action, state, resourceAllowsScheduledRetry, disabled }: {
   pluginId: string; resourceType: string; resourceId: string; action: PluginResourceAction;
-  state: PluginDailyActionState | undefined; disabled: boolean;
+  state: PluginDailyActionState | undefined; resourceAllowsScheduledRetry: boolean; disabled: boolean;
 }) {
   const { locale } = useI18n();
   const [saved, setSaved] = useState(state);
@@ -29,7 +29,7 @@ export function PluginAutomationControl({ pluginId, resourceType, resourceId, ac
   return <div className={styles.automation}>
     <Switch checked={enabled} disabled={disabled || pending} label={label} onChange={(enabled) => void change(enabled)} />
     <span>{label}</span>
-    {enabled && saved?.lastRunSucceeded === false && <span>{t("上次未完成，将自动重试")}</span>}
+    {resourceAllowsScheduledRetry && enabled && saved?.lastRunSucceeded === false && <span>{t("上次未完成，将自动重试")}</span>}
     {error && <span role="alert" className={styles.error}>{error}</span>}
   </div>;
 }
