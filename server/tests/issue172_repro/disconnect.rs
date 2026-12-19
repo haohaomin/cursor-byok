@@ -521,6 +521,111 @@ async fn interrupt_before_result(registry: &TransportRegistry) -> pb::Conversati
 }
 
 #[tokio::test]
+async fn followup_after_disconnect_during_shell_keeps_the_text_and_read_once() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_and_read());
+    let mut shell = text_and_read();
+    shell[2] = ModelEvent::TextDelta("BEFORE_SHELL_172".into());
+    shell[4] = ModelEvent::ToolCallStart {
+        index: 0,
+        call_id: "waiting-shell".into(),
+        name: "Shell".into(),
+    };
+    shell[5] = ModelEvent::ToolCallArgumentsDelta {
+        index: 0,
+        delta: r#"{"command":"sleep 5","block_until_ms":10000}"#.into(),
+    };
+    provider.push(shell);
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "followup".into(),
+        },
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("answer".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let first = registry(store.clone(), &provider);
+    let handle = first.get_or_create("first-run").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut seq = 0;
+    send(&handle, &mut seq, start_request()).await;
+    let mut staged = None;
+    let mut started = false;
+    while !started || staged.is_none() {
+        match receive(&mut output, &handle, &mut seq).await.unwrap() {
+            Frame::ConversationCheckpointUpdate(state)
+                if state
+                    .pending_tool_calls
+                    .iter()
+                    .any(|p| p.contains("waiting-shell")) =>
+            {
+                staged = Some(state);
+            }
+            Frame::ExecServerMessage(exec) => match exec.message {
+                Some(pb::exec_server_message::Message::ShellStreamArgs(_)) => started = true,
+                _ => send(&handle, &mut seq, read_result(exec.id)).await,
+            },
+            _ => {}
+        }
+    }
+    handle.disconnect().await;
+    let conversation = ConversationId::new("conversation");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while store
+            .conversation(&conversation)
+            .await
+            .unwrap()
+            .unwrap()
+            .active_run_id
+            .is_some()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    first.shutdown().await;
+    let saved = store.load_current_messages(&conversation).await.unwrap();
+    assert!(matches!(&saved.last().unwrap().content,
+        MessageContent::ToolResult(result) if result.call_id == "waiting-shell" && result.is_error));
+
+    let mut followup = next_user_request();
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut followup.message else {
+        unreachable!()
+    };
+    let staged = staged.unwrap();
+    run.conversation_state = Some(staged.clone());
+    let second = registry(store, &provider);
+    let handle = second.get_or_create("next-turn").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut seq = 0;
+    send(&handle, &mut seq, followup).await;
+    while let Some(frame) = receive(&mut output, &handle, &mut seq).await {
+        assert!(!matches!(frame, Frame::ExecServerMessage(_)));
+        if let Frame::ConversationCheckpointUpdate(state) = frame {
+            assert!(state.turns.starts_with(&staged.turns));
+            assert!(state
+                .pending_tool_calls
+                .iter()
+                .all(|p| !p.contains("waiting-shell")));
+        }
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let history = &requests[2].history;
+    let text = serde_json::to_string(history).unwrap();
+    for marker in ["BEFORE_SHELL_172", "READ_RESULT_172", "OTHER_USER_QUESTION"] {
+        assert_eq!(text.matches(marker).count(), 1, "{marker}");
+    }
+    assert!(history.starts_with(&requests[1].history));
+    assert!(history.iter().any(|m| matches!(&m.content,
+        ProjectedContent::ToolResult(r) if r.call_id == "waiting-shell" && r.is_error)));
+    second.shutdown().await;
+}
+
+#[tokio::test]
 async fn first_checkpoint_on_resume_keeps_the_tool_during_a_second_disconnect() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

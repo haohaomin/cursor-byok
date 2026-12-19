@@ -74,7 +74,10 @@ async fn compaction_links_survive_upgrade_and_follow_only_the_selected_branch() 
             [digest]
         );
         assert_eq!(
-            store.committed_tool_calls(&conversation, 15).await.unwrap(),
+            store
+                .committed_tool_calls(&conversation, 15, None)
+                .await
+                .unwrap(),
             [(ToolRoundId::new("batch"), "write".into(), old)]
         );
     }
@@ -94,7 +97,7 @@ async fn compaction_links_survive_upgrade_and_follow_only_the_selected_branch() 
         .await
         .unwrap();
     assert!(store
-        .committed_tool_calls(&conversation, 15)
+        .committed_tool_calls(&conversation, 15, None)
         .await
         .unwrap()
         .is_empty());

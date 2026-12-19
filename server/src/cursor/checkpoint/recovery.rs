@@ -141,7 +141,7 @@ impl CheckpointBuilder {
             return Ok(None);
         }
         let Some((last, round)) = self
-            .recover_commits(conversation, incoming, &mut pending)
+            .recover_commits(conversation, incoming, &mut pending, Some(&run))
             .await?
         else {
             return Ok(None);
@@ -153,15 +153,18 @@ impl CheckpointBuilder {
         {
             return Ok(None);
         }
-        let Some(bytes) = self.store.cursor_checkpoint(head).await? else {
+        let Some((source, bytes)) = self.store.cursor_checkpoint_source(head).await? else {
             return Ok(None);
         };
-        let settled = pb::ConversationStateStructure::decode(bytes.as_slice())?;
-        Ok(
-            super::same_turn(&self.store, &self.base.turns, &settled.turns)
-                .await?
-                .then_some(head),
-        )
+        let local = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+        // The cancellation may have committed after losing the transport. In that
+        // case the last published turn precedes the narration in the staged turn.
+        let same_turn = if source == round.base_checkpoint_id {
+            super::same_turn(&self.store, &local.turns, &self.base.turns).await?
+        } else {
+            super::same_turn(&self.store, &self.base.turns, &local.turns).await?
+        };
+        Ok(same_turn.then_some(head))
     }
 
     /// Cursor can disconnect after receiving a tool card but before acknowledging
@@ -179,7 +182,7 @@ impl CheckpointBuilder {
                 .map(Some);
         }
         let last = self
-            .recover_commits(conversation, incoming, pending)
+            .recover_commits(conversation, incoming, pending, None)
             .await?;
         let mut recovered = last.as_ref().map(|(checkpoint, _)| *checkpoint);
         // A crash can leave a pending round, or the child can start after disconnect.
@@ -223,12 +226,11 @@ impl CheckpointBuilder {
         conversation: &ConversationId,
         incoming: &[CanonicalMessage],
         pending: &mut RecoveredToolRound,
+        stopped_run: Option<&crate::model::RunId>,
     ) -> Result<Option<(CheckpointId, ToolRoundSnapshot)>> {
-        // An explicit stop settles the call. Only a transport interruption
-        // leaves an unfinished call eligible for Resume, regardless of tool text.
         let commits = self
             .store
-            .committed_tool_calls(conversation, pending.started_at_ms)
+            .committed_tool_calls(conversation, pending.started_at_ms, stopped_run)
             .await?;
         let mut last = None;
         for batch in commits.chunk_by(|a, b| a.0 == b.0) {

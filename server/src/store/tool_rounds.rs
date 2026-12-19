@@ -389,11 +389,13 @@ impl Store {
     }
 
     /// Only results on the active branch can settle a resent Cursor batch.
-    /// Return them in commit order, independent of the order of the calls.
+    /// A new user turn also inherits the stopped run's interrupted results.
+    /// Explicit Resume leaves those calls available for dispatch.
     pub(crate) async fn committed_tool_calls(
         &self,
         conversation: &ConversationId,
         started_at_ms: u64,
+        stopped_run: Option<&RunId>,
     ) -> Result<Vec<(ToolRoundId, String, CheckpointId)>> {
         let rows: Vec<(String, String, i64)> = sqlx::query_as(
             "WITH RECURSIVE lineage(id) AS (
@@ -409,7 +411,8 @@ impl Store {
              -- checkpoint instead of scanning calls across all conversations.
              FROM lineage l CROSS JOIN tool_round_calls t ON t.committed_checkpoint_id = l.id
              JOIN tool_rounds r ON r.round_id = t.round_id
-             WHERE r.created_at_ms = ? AND t.status = 'completed'
+             WHERE r.created_at_ms = ?
+               AND (t.status = 'completed' OR (t.status = 'unfinished' AND r.run_id = ?))
              ORDER BY t.committed_checkpoint_id",
         )
         .bind(conversation.as_str())
@@ -417,6 +420,7 @@ impl Store {
             i64::try_from(started_at_ms)
                 .map_err(|_| Error::Protocol("invalid tool timestamp".into()))?,
         )
+        .bind(stopped_run.map(RunId::as_str))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows

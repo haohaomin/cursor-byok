@@ -34,7 +34,7 @@ impl CheckpointBuilder {
         checkpoint_id: CheckpointId,
     ) -> Result<()> {
         super::summary::recover_archives(&self.store, checkpoint_id).await?;
-        if let Some(bytes) = self.store.cursor_checkpoint(checkpoint_id).await? {
+        if let Some((source, bytes)) = self.store.cursor_checkpoint_source(checkpoint_id).await? {
             let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
             MissingBlobs::new(&self.store, &self.sync, Some(&self.base))
                 .presentation(&state)
@@ -48,7 +48,13 @@ impl CheckpointBuilder {
             self.base.file_states_v2 = state.file_states_v2;
             self.base.todos = state.todos;
             self.base.plan = state.plan;
-            self.base.turns = state.turns;
+            // Never roll a validated staged turn back to its pre-tool ancestor.
+            if source == checkpoint_id
+                || self.base.pending_tool_calls.is_empty()
+                || !super::same_turn(&self.store, &state.turns, &self.base.turns).await?
+            {
+                self.base.turns = state.turns;
+            }
             self.base.read_paths = state.read_paths;
             self.base.summary = state.summary;
             self.base.summary_archive = state.summary_archive;

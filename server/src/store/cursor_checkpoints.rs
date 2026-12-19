@@ -144,7 +144,17 @@ impl Store {
         &self,
         checkpoint_id: CheckpointId,
     ) -> Result<Option<Vec<u8>>> {
-        Ok(sqlx::query_scalar(
+        Ok(self
+            .cursor_checkpoint_source(checkpoint_id)
+            .await?
+            .map(|(_, state)| state))
+    }
+
+    pub(crate) async fn cursor_checkpoint_source(
+        &self,
+        checkpoint_id: CheckpointId,
+    ) -> Result<Option<(CheckpointId, Vec<u8>)>> {
+        Ok(sqlx::query_as::<_, (i64, Vec<u8>)>(
             "WITH RECURSIVE lineage(checkpoint_id, parent_checkpoint_id, depth) AS (
                  SELECT checkpoint_id, parent_checkpoint_id, 0
                  FROM conversation_checkpoints WHERE checkpoint_id = ?
@@ -152,12 +162,12 @@ impl Store {
                  SELECT c.checkpoint_id, c.parent_checkpoint_id, l.depth + 1
                  FROM conversation_checkpoints c JOIN lineage l ON c.checkpoint_id = l.parent_checkpoint_id
              )
-             SELECT s.state FROM lineage l JOIN cursor_checkpoints s ON s.checkpoint_id = l.checkpoint_id
+             SELECT s.checkpoint_id, s.state FROM lineage l JOIN cursor_checkpoints s ON s.checkpoint_id = l.checkpoint_id
              ORDER BY l.depth LIMIT 1",
         )
         .bind(checkpoint_id.0)
         .fetch_optional(&self.pool)
-        .await?)
+        .await?.map(|(id, state)| (CheckpointId(id), state)))
     }
 }
 

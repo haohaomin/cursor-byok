@@ -300,7 +300,7 @@ async fn real_error_matching_the_cancellation_message_is_not_retried() {
         .unwrap();
     assert_eq!(
         store
-            .committed_tool_calls(&prepared.conversation_id, 123)
+            .committed_tool_calls(&prepared.conversation_id, 123, None)
             .await
             .unwrap(),
         [(round, "read".into(), commit.checkpoint_id)]
@@ -334,7 +334,7 @@ async fn check_cancelled_call(reason: super::CancelReason) {
     );
     outcome.unwrap();
     let recovered = store
-        .committed_tool_calls(&prepared.conversation_id, 123)
+        .committed_tool_calls(&prepared.conversation_id, 123, None)
         .await
         .unwrap();
     match reason {
@@ -387,7 +387,7 @@ async fn child_claim_committed_before_interruption_write_prevents_relaunch() {
     outcome.unwrap();
     assert_eq!(
         store
-            .committed_tool_calls(&prepared.conversation_id, 123)
+            .committed_tool_calls(&prepared.conversation_id, 123, None)
             .await
             .unwrap(),
         [(round.clone(), "read".into(), checkpoint)]
@@ -444,7 +444,7 @@ async fn takeover_commits_the_launched_child_before_starting_another_round() {
     let head = claimed.head_checkpoint_id;
     assert_eq!(
         store
-            .committed_tool_calls(&resume.conversation_id, 123)
+            .committed_tool_calls(&resume.conversation_id, 123, None)
             .await
             .unwrap(),
         [(id, "read".into(), head)]
@@ -501,7 +501,7 @@ async fn failed_takeover_rolls_back_the_child_result_and_old_owner_together() {
     store.claim_run(&resume).await.unwrap();
     assert_eq!(
         store
-            .committed_tool_calls(&resume.conversation_id, 123)
+            .committed_tool_calls(&resume.conversation_id, 123, None)
             .await
             .unwrap()
             .len(),
