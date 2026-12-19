@@ -6,7 +6,8 @@ import { ModelUsageDialog, type UsageMetric } from "./metrics/ModelUsageDialog";
 import { HomeMetrics } from "./metrics/HomeMetrics";
 import { PageContent } from "../../shell/layout/PageContent";
 import type { VirtualPageSection } from "../../shell/layout/VirtualPage";
-import { OverviewTimeRangeFilter, type OverviewRangePreset, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { OverviewTimeRangeFilter, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { presetRange, type OverviewRangePreset, type TimeRange } from "./overview/presetRange";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { formatTimeInput, parseTimeInput } from "../../shared/utils/parseTimeInput";
@@ -14,8 +15,6 @@ import { modelProviderName } from "../../shared/utils/modelProvider";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { useI18n } from "../../i18n/store";
 import { aggregateUsageCosts, costsForMetrics } from "../../shared/utils/tokenPricing";
-
-type TimeRange = { startMs: number; endMs: number };
 
 const CALENDAR_DAYS = 365;
 const DAY_MS = 24 * 60 * 60_000;
@@ -34,24 +33,6 @@ function contributionCalendarData(overview: Overview, endMs: number) {
     const date = new Date(firstDayMs + offset * DAY_MS).toISOString().slice(0, 10);
     return { date, tokens: tokensByDate.get(date) ?? 0 };
   });
-}
-
-function presetRange(preset: Exclude<OverviewRangePreset, "custom">, now = new Date()): TimeRange {
-  const endMs = now.getTime();
-  if (preset === "today") {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-    return { startMs: start.getTime(), endMs };
-  }
-  if (preset === "month") {
-    const start = new Date(now);
-    start.setMonth(start.getMonth() - 1);
-    return { startMs: start.getTime(), endMs };
-  }
-  const duration = preset === "ten-minutes" ? 10 * 60_000
-    : preset === "hour" ? 60 * 60_000
-    : 7 * 24 * 60 * 60_000;
-  return { startMs: now.getTime() - duration, endMs };
 }
 
 export function HomePage() {
