@@ -213,6 +213,37 @@ fn push_edit(provider: &fake_provider::FakeProvider, id: &str, name: &str, after
 }
 
 #[tokio::test]
+async fn tracked_edit_does_not_request_unrelated_older_turns_from_cursor() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    push_edit(&provider, "first", "Write", AFTER);
+    let (_, mut state) = run_edit(&registry, "first", None, FileReply::default()).await;
+    assert_files(&store, &state, Some(BEFORE), Some(AFTER)).await;
+
+    // Only Cursor has this older turn. The client accepts KV SETs but fails on
+    // any KV GET. Review already has the original for the file being edited.
+    let older = BlobId::digest(b"client-only turn").as_bytes().to_vec();
+    state.turns.insert(0, older.clone());
+    push_edit(&provider, "second", "Write", "last\n");
+    let (cards, next) = run_edit(
+        &registry,
+        "second",
+        Some(state),
+        FileReply {
+            before: Some(AFTER),
+            requested: "last\n",
+            after: "last\n",
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(cards.len(), 1);
+    assert_eq!(next.turns[0], older);
+    assert_files(&store, &next, Some(BEFORE), Some("last\n")).await;
+}
+
+#[tokio::test]
 async fn history_diff_keeps_the_actual_change_when_line_endings_differ() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

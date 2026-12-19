@@ -51,9 +51,6 @@ impl CheckpointBuilder {
         if completions.is_empty() {
             return Ok(());
         }
-        if completions.iter().any(|c| c.file_change.is_some()) {
-            self.restore_unknown_file_baselines().await?;
-        }
         let mut turns = Vec::new();
         let mut users = Vec::new();
         for raw in &self.base.turns {
@@ -162,10 +159,8 @@ impl CheckpointBuilder {
                 let change: FileChange = serde_json::from_str(&change)?;
                 super::files::record(
                     &self.sync,
-                    &mut self.base.file_states_v2,
-                    self.unknown_file_baselines
-                        .as_mut()
-                        .expect("file history restored"),
+                    &mut self.base,
+                    &mut self.unknown_file_baselines,
                     &change,
                 )
                 .await?
