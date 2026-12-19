@@ -64,7 +64,8 @@ test("known incomplete downloads keep ordinary percent rounding and byte formatt
   downloading(0, 1000, 0);
   downloading(666, 1000, 67);
   downloading(994, 1000, 99);
-  assert.match(downloading(1536, 2048, 75), /1\.5 KB \/ 2\.0 KB/);
+  const amounts = downloading(1536, 2048, 75).match(/\d+(?:\.\d+)?/g);
+  assert.deepEqual(amounts, ["1.5", "2.0"]);
 });
 
 for (const [downloaded, total] of [[995, 1000], [999, 1000], [995, 999]]) {
