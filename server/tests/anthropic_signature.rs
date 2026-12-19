@@ -188,6 +188,60 @@ async fn unsigned_thinking_is_displayable_but_never_replayed_as_anthropic_thinki
 }
 
 #[tokio::test]
+async fn signed_block_start_survives_inline_and_split_frames() {
+    let first = json!({"type":"thinking","thinking":"first","signature":"sig-1"});
+    let events = vec![
+        json!({"type":"content_block_start","index":0,"content_block":first}),
+        json!({"type":"content_block_stop","index":0}),
+        json!({"type":"content_block_start","index":1,
+               "content_block":{"type":"thinking","thinking":"sec","signature":"sig-"}}),
+        json!({"type":"content_block_delta","index":1,
+               "delta":{"type":"thinking_delta","thinking":"ond"}}),
+        json!({"type":"content_block_delta","index":1,
+               "delta":{"type":"signature_delta","signature":"2"}}),
+        json!({"type":"content_block_stop","index":1}),
+    ];
+    let mut mock = mock(finish(events, true)).await;
+    let (cycle, _) = call(&mut mock, &[]).await;
+    assert_eq!(cycle.reasoning, "firstsecond");
+    let recovered = round_trip(assistant(cycle.replay_state, &cycle.reasoning));
+    let (_, body) = call(&mut mock, &[recovered]).await;
+    assert_eq!(
+        body["messages"][0]["content"],
+        json!([
+            first,
+            {"type":"thinking","thinking":"second","signature":"sig-2"},
+            {"type":"text","text":"answer"}
+        ])
+    );
+}
+
+#[tokio::test]
+async fn late_block_close_does_not_reorder_signed_and_redacted_thinking() {
+    let mut events = thinking(0, "first", &["sig-1"]);
+    events.pop();
+    let redacted = json!({"type":"redacted_thinking","data":"opaque"});
+    events.extend([
+        json!({"type":"content_block_start","index":1,"content_block":redacted}),
+        json!({"type":"content_block_stop","index":1}),
+    ]);
+    events.extend(thinking(2, "last", &["sig-2"]));
+    let mut mock = mock(finish(events, true)).await;
+    let (cycle, _) = call(&mut mock, &[]).await;
+    let recovered = round_trip(assistant(cycle.replay_state, &cycle.reasoning));
+    let (_, body) = call(&mut mock, &[recovered]).await;
+    assert_eq!(
+        body["messages"][0]["content"],
+        json!([
+            {"type":"thinking","thinking":"first","signature":"sig-1"},
+            redacted,
+            {"type":"thinking","thinking":"last","signature":"sig-2"},
+            {"type":"text","text":"answer"}
+        ])
+    );
+}
+
+#[tokio::test]
 async fn multiple_signed_and_redacted_blocks_remain_in_order() {
     let redacted = json!({"type":"redacted_thinking","data":"opaque-redacted-data"});
     let mut events = thinking(0, "first", &["signature-1"]);

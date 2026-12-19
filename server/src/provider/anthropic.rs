@@ -1,4 +1,6 @@
 //! Implements the Anthropic provider adapter.
+use std::collections::BTreeMap;
+
 use async_stream::try_stream;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use eventsource_stream::Eventsource;
@@ -129,11 +131,12 @@ impl Provider for AnthropicProvider {
                 });
             let source = chunks.eventsource();
             futures_util::pin_mut!(source);
-            let mut block_types = std::collections::BTreeMap::<usize, String>::new();
+            let mut block_types = BTreeMap::<usize, String>::new();
             let mut tools = tools::ToolInputs::default();
             let mut thinking_text = std::collections::HashMap::<usize, String>::new();
             let mut thinking_signatures = std::collections::HashMap::<usize, String>::new();
-            let mut thinking_blocks = Vec::new();
+            // Replay follows block indices even when the server delays a stop.
+            let mut thinking_blocks = BTreeMap::new();
             let mut finish = None;
             let mut explicit_normal_stop = false;
             let mut refused = false;
@@ -174,11 +177,20 @@ impl Provider for AnthropicProvider {
                         match kind {
                             "text" => yield ModelEvent::TextStart,
                             "thinking" => {
-                                thinking_text.insert(index, String::new());
-                                thinking_signatures.insert(index, String::new());
-                                yield ModelEvent::ThinkingStart;
+                                let text = block.get("thinking").and_then(Value::as_str).unwrap_or_default();
+                                let signature = block.get("signature").and_then(Value::as_str).unwrap_or_default();
+                                if thinking_text.is_empty() {
+                                    yield ModelEvent::ThinkingStart;
+                                }
+                                thinking_text.insert(index, text.into());
+                                thinking_signatures.insert(index, signature.into());
+                                if !text.is_empty() {
+                                    yield ModelEvent::ThinkingDelta(text.into());
+                                }
                             }
-                            "redacted_thinking" => thinking_blocks.push(block.clone()),
+                            "redacted_thinking" => {
+                                thinking_blocks.insert(index, block.clone());
+                            }
                             "tool_use" => {
                                 let Some((id, name)) = tools.identity(block) else {
                                     block_types.remove(&index);
@@ -206,9 +218,11 @@ impl Provider for AnthropicProvider {
                                 }
                                 "thinking_delta" | "signature_delta" => {
                                     entry.insert("thinking".into());
+                                    if thinking_text.is_empty() {
+                                        yield ModelEvent::ThinkingStart;
+                                    }
                                     thinking_text.insert(index, String::new());
                                     thinking_signatures.insert(index, String::new());
-                                    yield ModelEvent::ThinkingStart;
                                 }
                                 _ => {}
                             }
@@ -272,7 +286,7 @@ impl Provider for AnthropicProvider {
                             yield ModelEvent::ProviderReplayState(
                                 crate::model::ProviderReplayState {
                                     provider_kind: "anthropic".into(),
-                                    value: json!({"blocks": std::mem::take(&mut thinking_blocks)}),
+                                    value: json!({"blocks": std::mem::take(&mut thinking_blocks).into_values().collect::<Vec<_>>()}),
                                 },
                             );
                         }
@@ -293,7 +307,7 @@ impl Provider for AnthropicProvider {
                 if !thinking_blocks.is_empty() {
                     yield ModelEvent::ProviderReplayState(crate::model::ProviderReplayState {
                         provider_kind: "anthropic".into(),
-                        value: json!({"blocks": std::mem::take(&mut thinking_blocks)}),
+                        value: json!({"blocks": std::mem::take(&mut thinking_blocks).into_values().collect::<Vec<_>>()}),
                     });
                 }
                 if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
@@ -312,7 +326,7 @@ fn close_anthropic_block(
     kind: &str,
     thinking_text: &mut std::collections::HashMap<usize, String>,
     thinking_signatures: &mut std::collections::HashMap<usize, String>,
-    thinking_blocks: &mut Vec<Value>,
+    thinking_blocks: &mut BTreeMap<usize, Value>,
 ) -> Vec<ModelEvent> {
     match kind {
         "text" => vec![ModelEvent::TextEnd],
@@ -320,13 +334,22 @@ fn close_anthropic_block(
             let thinking = thinking_text.remove(&index).unwrap_or_default();
             let signature = thinking_signatures.remove(&index).unwrap_or_default();
             if !signature.is_empty() {
-                thinking_blocks.push(json!({
-                    "type": "thinking",
-                    "thinking": thinking,
-                    "signature": signature,
-                }));
+                thinking_blocks.insert(
+                    index,
+                    json!({
+                        "type": "thinking",
+                        "thinking": thinking,
+                        "signature": signature,
+                    }),
+                );
             }
-            vec![ModelEvent::ThinkingEnd]
+            // A model cycle exposes one live thinking stream, even when the
+            // provider has multiple signed blocks awaiting their final delta.
+            if thinking_text.is_empty() {
+                vec![ModelEvent::ThinkingEnd]
+            } else {
+                Vec::new()
+            }
         }
         "tool_use" => vec![ModelEvent::ToolCallEnd { index }],
         _ => Vec::new(),
