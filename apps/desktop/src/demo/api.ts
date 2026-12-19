@@ -166,7 +166,10 @@ export function installDemoApi() {
     if (path === "/overview") return json(createOverview(url.searchParams));
     if (path === "/llm-calls") return json(calls);
     if (path.startsWith("/llm-calls/") && path.endsWith("/images")) return json([]);
-    if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
+    if (path.startsWith("/llm-calls/")) {
+      const detail = createCallDetail(path.slice("/llm-calls/".length));
+      return detail ? json(detail) : json({ message: "Call not found" }, 404);
+    }
     if (path === "/harness/cursor/status") return json(harnessStatus);
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
     if (path === "/harness/cursor/enabled") {
@@ -392,8 +395,10 @@ function createSeries(count: number, step: number, end: number): OverviewTokenUs
   });
 }
 
-function createCallDetail(id: string): CallDetail {
-  const call = calls.find((item) => item.call_id === decodeURIComponent(id)) ?? calls[0];
+function createCallDetail(id: string): CallDetail | null {
+  const callId = decodeURIComponent(id);
+  const call = calls.find((item) => item.call_id === callId);
+  if (!call) return null;
   return {
     call,
     request: {
