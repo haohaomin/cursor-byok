@@ -338,9 +338,10 @@ pub(super) fn run_client(
     settings: crate::store::ImageGenerationSettings,
 ) -> RunClient {
     RunClient {
+        // cursor-agent acp uses the same executor as cursor-agent --print.
         is_cli: headers
             .get("x-cursor-client-type")
-            .is_some_and(|v| v == "cli"),
+            .is_some_and(|v| v == "cli" || v == "acp"),
         images: crate::cursor::services::image_generation::OfficialImages::from_request(
             proxy, headers, settings,
         ),
@@ -381,6 +382,30 @@ pub async fn append(
 mod tests {
     use super::*;
     use std::io::{Read, Seek, SeekFrom};
+
+    #[tokio::test]
+    async fn cli_and_acp_use_the_local_subagent_executor() {
+        let store = crate::store::Store::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let proxy =
+            super::super::proxy::CursorProxy::cursor(crate::network::NetworkClients::new(store));
+        let mut headers = axum::http::HeaderMap::new();
+        assert!(!run_client(proxy.clone(), &headers, Default::default()).is_cli);
+        for (kind, expected) in [
+            ("cli", true),
+            ("acp", true),
+            ("desktop", false),
+            ("other", false),
+        ] {
+            headers.insert("x-cursor-client-type", kind.parse().unwrap());
+            assert_eq!(
+                run_client(proxy.clone(), &headers, Default::default()).is_cli,
+                expected,
+                "{kind}"
+            );
+        }
+    }
 
     #[test]
     fn decode_failure_logs_metadata_without_payload() {
