@@ -53,6 +53,10 @@ impl TransportLifecycle {
         self.inner.state.lock().state == TransportState::Open
     }
 
+    pub(crate) fn has_stream(&self) -> bool {
+        self.inner.state.lock().http_streams > 0
+    }
+
     pub(crate) fn attach_stream(&self) -> bool {
         let mut lifecycle = self.inner.state.lock();
         if matches!(

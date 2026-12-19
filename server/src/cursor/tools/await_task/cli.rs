@@ -8,10 +8,16 @@ use std::{
 };
 use tokio::sync::{watch, Notify};
 
-use crate::cursor::{protocol::proto::agent::v1 as pb, transport::TransportParent};
+use crate::cursor::{
+    protocol::proto::agent::v1 as pb,
+    transport::{TransportLifecycle, TransportParent},
+};
+
+type Receipt = (String, String);
 
 #[derive(Clone)]
 pub(crate) struct Parents {
+    slots: Arc<Mutex<HashMap<Receipt, Weak<Slot>>>>,
     requests: Arc<Mutex<HashMap<String, Weak<CliTasks>>>>,
     store: Store,
     changed: Arc<Notify>,
@@ -20,6 +26,7 @@ pub(crate) struct Parents {
 #[derive(Default)]
 struct Slot {
     round: OnceLock<String>,
+    owner: Mutex<Weak<Child>>,
     turn: watch::Sender<Turn>,
 }
 
@@ -40,9 +47,24 @@ impl Parents {
     pub(crate) fn new(store: Store) -> Self {
         Self {
             requests: Default::default(),
+            slots: Default::default(),
             store,
             changed: Default::default(),
         }
+    }
+
+    // A parent request can disappear while its child is still running. Keep
+    // the same ownership boundary across transports for this exact receipt.
+    fn bind(&self, round: String, call: &str, slot: Arc<Slot>) -> Option<Arc<Slot>> {
+        let mut slots = self.slots.lock();
+        slots.retain(|_, slot| slot.strong_count() > 0);
+        let key = (round, call.to_owned());
+        if let Some(existing) = slots.get(&key).and_then(Weak::upgrade) {
+            return Some(existing);
+        }
+        slot.round.set(key.0.clone()).ok()?;
+        slots.insert(key, Arc::downgrade(&slot));
+        Some(slot)
     }
 
     async fn persist(&self, slot: &Slot, call: &str, agent: &str) {
@@ -68,11 +90,12 @@ impl Parents {
         &self,
         parent: &TransportParent,
         agent: &str,
+        transport: TransportLifecycle,
     ) -> Option<Arc<Child>> {
-        if let Some(child) = self.child(parent, agent) {
-            return Some(child);
-        }
         let call = parent.tool_call_id.as_deref()?;
+        if let Some(slot) = self.local_slot(parent, agent) {
+            return Some(slot.connect(call, agent, transport));
+        }
         let request = parent.request_id.as_deref()?;
         let round = match self.store.cli_parent_round(request, call, agent).await {
             Ok(round) => round?,
@@ -81,15 +104,8 @@ impl Parents {
                 return None;
             }
         };
-        let slot = Slot {
-            round: OnceLock::from(round),
-            ..Default::default()
-        };
-        Some(Arc::new(Child {
-            slot: Arc::new(slot),
-            call: call.into(),
-            agent: agent.into(),
-        }))
+        let slot = self.bind(round, call, Arc::default())?;
+        Some(slot.connect(call, agent, transport))
     }
 
     pub(crate) fn open(&self, request: &str) -> Arc<CliTasks> {
@@ -104,7 +120,7 @@ impl Parents {
         tasks
     }
 
-    fn child(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Child>> {
+    fn local_slot(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Slot>> {
         let tasks = self
             .requests
             .lock()
@@ -117,11 +133,7 @@ impl Parents {
             return None;
         }
         let turn = task.turns.entry(agent.into()).or_default();
-        Some(Arc::new(Child {
-            slot: turn.clone(),
-            call: call.clone(),
-            agent: agent.into(),
-        }))
+        Some(turn.clone())
     }
 }
 
@@ -147,18 +159,56 @@ pub(crate) enum Turn {
 }
 
 pub(crate) struct Child {
+    transport: TransportLifecycle,
     slot: Arc<Slot>,
     call: String,
     agent: String,
 }
 
+impl Slot {
+    fn connect(
+        self: &Arc<Self>,
+        call: &str,
+        agent: &str,
+        transport: TransportLifecycle,
+    ) -> Arc<Child> {
+        let child = Arc::new(Child {
+            transport,
+            slot: self.clone(),
+            call: call.into(),
+            agent: agent.into(),
+        });
+        *self.owner.lock() = Arc::downgrade(&child);
+        child
+    }
+
+    fn connected(&self) -> bool {
+        // A split BidiAppend can reserve a run without a RunSSE subscriber.
+        self.owner
+            .lock()
+            .upgrade()
+            .is_some_and(|child| child.transport.has_stream())
+    }
+}
+
 impl Child {
     pub(crate) async fn closed(&self, parents: &Parents) {
-        self.settle(None);
+        // A transport loss is recoverable. Only an explicit terminal frame
+        // may settle the turn, and a late close cannot detach its replacement.
+        {
+            let mut owner = self.slot.owner.lock();
+            if std::ptr::eq(owner.as_ptr(), self) {
+                *owner = Weak::new();
+            }
+        }
         parents.persist(&self.slot, &self.call, &self.agent).await;
     }
 
     pub(crate) fn settle(&self, answer: Option<Arc<str>>) {
+        let owner = self.slot.owner.lock();
+        if !std::ptr::eq(owner.as_ptr(), self) {
+            return;
+        }
         self.slot.turn.send_if_modified(|state| {
             if *state != Turn::Pending {
                 return false;
@@ -166,12 +216,6 @@ impl Child {
             *state = answer.map_or(Turn::Stopped, Turn::Completed);
             true
         });
-    }
-}
-
-impl Drop for Child {
-    fn drop(&mut self) {
-        self.settle(None);
     }
 }
 
@@ -189,10 +233,8 @@ impl CliTasks {
             .get(call)
             .and_then(|task| task.turns.get(agent))
             .cloned();
-        if let Some(slot) = slot {
-            if slot.round.set(round).is_ok() {
-                self.parents.persist(&slot, call, agent).await;
-            }
+        if let Some(slot) = slot.and_then(|slot| self.parents.bind(round, call, slot)) {
+            self.parents.persist(&slot, call, agent).await;
         }
     }
 
@@ -232,7 +274,12 @@ impl CliTasks {
         Some(agent.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn observe(&self, agent: &str) -> Option<watch::Receiver<Turn>> {
+        Some(self.slot(agent)?.turn.subscribe())
+    }
+
+    fn slot(&self, agent: &str) -> Option<Arc<Slot>> {
         let calls = self.calls.lock();
         let mut matching = calls
             .values()
@@ -241,7 +288,7 @@ impl CliTasks {
         if matching.next().is_some() {
             return None;
         }
-        Some(task.turns.get(agent)?.turn.subscribe())
+        task.turns.get(agent).cloned()
     }
 }
 
@@ -252,7 +299,14 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
         format!("No unique background task {id} on this CLI branch. Wait for the client's completion notification. Do not restart the task.")
     };
     let tasks = wait.runtime.cli_tasks.as_ref().ok_or_else(unknown)?;
-    let Some(mut turn) = tasks.observe(id) else {
+    let timed_out = |slot: Option<&Slot>| {
+        if slot.is_some_and(Slot::connected) {
+            Ok(None)
+        } else {
+            Err(format!("Cannot confirm the status of CLI subagent {id}. Wait for the client to reconnect or send a completion notification. Do not restart the task."))
+        }
+    };
+    let Some(slot) = tasks.slot(id) else {
         if tasks
             .calls
             .lock()
@@ -276,17 +330,20 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
             if selected.as_ref().is_some_and(|prior| prior != &key) {
                 return Err(unknown());
             }
-            selected = Some(key);
+
             if task.finished {
                 return task.answer.map(|s| Some(Arc::from(s))).ok_or_else(|| {
                     format!("CLI subagent {id} stopped without completing its turn")
                 });
             }
             if tokio::time::timeout_at(deadline, changed).await.is_err() {
-                return Ok(None);
+                let live = tasks.parents.slots.lock().get(&key).and_then(Weak::upgrade);
+                return timed_out(live.as_deref());
             }
+            selected = Some(key);
         }
     };
+    let mut turn = slot.turn.subscribe();
     let status = tokio::time::timeout_at(deadline, turn.wait_for(|t| *t != Turn::Pending)).await;
     match status {
         Ok(Ok(state)) => {
@@ -295,7 +352,7 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
             }
         }
         Ok(Err(_)) => {}
-        Err(_) => return Ok(None),
+        Err(_) => return timed_out(Some(&slot)),
     }
     Err(format!(
         "CLI subagent {id} stopped without completing its turn"
@@ -306,6 +363,18 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
 mod tests {
     use super::*;
     use crate::cursor::transport::TransportParent;
+
+    impl Parents {
+        fn child(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Child>> {
+            let transport = TransportLifecycle::new();
+            transport.attach_stream();
+            Some(self.local_slot(parent, agent)?.connect(
+                parent.tool_call_id.as_deref()?,
+                agent,
+                transport,
+            ))
+        }
+    }
 
     fn parent(id: &str) -> TransportParent {
         TransportParent {
@@ -375,7 +444,64 @@ mod tests {
         stale.settle(Some("child answer".into()));
         assert_eq!(*status.borrow(), Turn::Pending);
         drop(registry.child(&parent("one"), "agent").unwrap());
-        assert_eq!(*status.borrow(), Turn::Stopped);
+        assert_eq!(*status.borrow(), Turn::Pending);
+        assert!(!tasks.slot("agent").unwrap().connected());
+    }
+
+    #[tokio::test]
+    async fn a_dropped_transport_can_reconnect_and_only_the_new_owner_can_finish() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let tasks = registry.open("one");
+        tasks.start("call");
+        tasks.received(&receipt());
+        let status = tasks.observe("agent").unwrap();
+        let first = registry.child(&parent("one"), "agent").unwrap();
+        first.closed(&registry).await;
+        assert_eq!(*status.borrow(), Turn::Pending);
+        let retry = registry.child(&parent("one"), "agent").unwrap();
+        let active = registry.child(&parent("one"), "agent").unwrap();
+        retry.settle(None);
+        retry.closed(&registry).await;
+        first.settle(Some("stale".into()));
+        assert_eq!(*status.borrow(), Turn::Pending);
+        active.settle(Some("recovered".into()));
+        active.closed(&registry).await;
+        assert_eq!(*status.borrow(), Turn::Completed("recovered".into()));
+    }
+
+    #[tokio::test]
+    async fn late_reconnect_matches_the_receipt_after_the_parent_request_ends() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let tasks = registry.open("one");
+        tasks.start("call");
+        tasks.received(&receipt());
+        let old = registry.child(&parent("one"), "agent").unwrap();
+        tasks.recorded("call", "agent", "round".into()).await;
+        drop(tasks);
+
+        let slot = registry
+            .bind("round".into(), "call", Arc::default())
+            .unwrap();
+        assert!(Arc::ptr_eq(&slot, &old.slot));
+        for (round, call) in [("round", "other"), ("other", "call")] {
+            let unrelated = registry.bind(round.into(), call, Arc::default()).unwrap();
+            assert!(!unrelated.connected());
+        }
+        let transport = TransportLifecycle::new();
+        let current = slot.connect("call", "agent", transport.clone());
+        old.settle(Some("old transport".into()));
+        old.closed(&registry).await;
+        assert!(!slot.connected());
+        assert!(transport.attach_stream());
+        assert!(slot.connected());
+        assert_eq!(*slot.turn.borrow(), Turn::Pending);
+        current.settle(None);
+        assert_eq!(*slot.turn.borrow(), Turn::Stopped);
+        drop((old, current, slot));
+        let _new = registry
+            .bind("next".into(), "call", Arc::default())
+            .unwrap();
+        assert_eq!(registry.slots.lock().len(), 1);
     }
 
     #[tokio::test]
@@ -440,7 +566,20 @@ mod tests {
             allow_subagents: true,
             ..Default::default()
         };
-        for (id, ms) in [("poll", 0), ("wait", 5000), ("again", 0)] {
+        let child = registry.child(&parent("one"), "agent").unwrap();
+        for (id, ms) in [
+            ("poll", 0),
+            ("half", 0),
+            ("offline", 0),
+            ("wait", 5000),
+            ("again", 0),
+        ] {
+            if id == "half" {
+                assert!(child.transport.detach_stream());
+            }
+            if id == "offline" {
+                child.closed(&registry).await;
+            }
             let args = serde_json::json!({"task_id":"agent","block_until_ms":ms});
             let call = crate::model::ToolCall {
                 name: "Await".into(),
@@ -466,6 +605,11 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .unwrap();
+            if matches!(id, "offline" | "half") {
+                assert!(result.result().is_error);
+                assert!(result.result().content.contains("Cannot confirm"));
+                continue;
+            }
             assert!(!result.result().is_error);
             let body: serde_json::Value = serde_json::from_str(&result.result().content).unwrap();
             assert_eq!(

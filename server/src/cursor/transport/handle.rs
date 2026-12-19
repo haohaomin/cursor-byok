@@ -216,6 +216,10 @@ impl TransportHandle {
         let _ = self.commands.send(TransportCommand::Disconnect).await;
     }
 
+    pub(crate) fn lifecycle(&self) -> TransportLifecycle {
+        self.lifecycle.clone()
+    }
+
     pub(crate) fn attach_stream(&self) -> Result<()> {
         self.lifecycle
             .attach_stream()

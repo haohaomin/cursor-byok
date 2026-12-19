@@ -900,7 +900,12 @@ async fn start_generation(
         && start == GenerationStart::Request
     {
         match handle.parent().zip(request.conversation_id.as_deref()) {
-            Some((parent, agent)) => registry.cli().connect(&parent, agent).await,
+            Some((parent, agent)) => {
+                registry
+                    .cli()
+                    .connect(&parent, agent, handle.lifecycle())
+                    .await
+            }
             None => None,
         }
     } else {
@@ -966,9 +971,13 @@ fn finish_pending(
     if current.as_ref().map(|current| current.id) == generation {
         // TurnEnded still permits more appends. The CLI will reject a Task
         // resume until its previous child stream has actually ended.
-        let success = matches!(finish, TransportFinish::Success);
+        let outcome = match finish {
+            TransportFinish::Acknowledged => None,
+            TransportFinish::Success => Some(true),
+            TransportFinish::Failed(_) | TransportFinish::Cancelled => Some(false),
+        };
         finish_transport(handle, finish);
-        if let Some(generation) = current {
+        if let (Some(generation), Some(success)) = (current, outcome) {
             if let Some(child) = &generation.cli_child {
                 child.settle(success.then(|| generation.cli_answer.clone()));
             }
