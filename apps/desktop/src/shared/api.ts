@@ -312,13 +312,17 @@ export type PluginLocalizedText = string | Record<string, string>;
 export function pluginText(value: PluginLocalizedText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  if (value[locale]) return value[locale];
+  const entries = Object.entries(value);
+  const exact = (tag: string) =>
+    value[tag] ?? entries.find(([key]) => key.toLowerCase() === tag.toLowerCase())?.[1];
+  const preferred = exact(locale);
+  if (preferred) return preferred;
   const language = locale.split("-")[0].toLowerCase();
-  for (const [key, text] of Object.entries(value)) {
+  for (const [key, text] of entries) {
     const normalized = key.toLowerCase();
     if (normalized === language || normalized.startsWith(`${language}-`)) return text;
   }
-  return value["en-US"] ?? value["en"] ?? Object.values(value)[0] ?? "";
+  return exact("en-US") ?? exact("en") ?? entries[0]?.[1] ?? "";
 }
 
 export interface PluginResourceState {
