@@ -891,3 +891,41 @@ async fn only_cli_user_runs_without_a_snapshot_request_workspace_context() {
     assert_eq!(loading.await.unwrap(), snapshot);
     registry.shutdown().await;
 }
+
+#[test]
+fn cli_resume_uses_the_selected_branch_and_only_available_models() {
+    use crate::cursor::tools::runtime::ExecContext;
+    let exec = ExecContext {
+        default_subagent_model: "parent".into(),
+        model_parameters: ["reader", "writer"].map(|id| (id.into(), vec![])).into(),
+        ..Default::default()
+    };
+    let branch = |id: &str| {
+        std::collections::HashMap::from([(
+            "child".into(),
+            pb::SubagentPersistedState {
+                model_id: Some(id.into()),
+                ..Default::default()
+            },
+        )])
+    };
+    let reader = branch("reader");
+    let writer = branch("writer");
+    let dispatch = |states: &_, target: &str, explicit: Option<&str>| {
+        let mut call = task("Inspector");
+        call.arguments["resume"] = target.into();
+        if let Some(model) = explicit {
+            call.arguments["model"] = model.into();
+        }
+        exec.restore_cli_task_model(&mut call, states);
+        exec.prepare_call(&call).unwrap().arguments["model"].clone()
+    };
+    assert_eq!(dispatch(&reader, "child", None), "reader");
+    assert_eq!(dispatch(&writer, "child", None), "writer");
+    assert_eq!(dispatch(&reader, "child", Some("inherit")), "reader");
+    assert_eq!(dispatch(&reader, "child", Some("writer")), "writer");
+    assert_eq!(dispatch(&branch("removed"), "child", None), "parent");
+    for target in ["other", "self", ""] {
+        assert_eq!(dispatch(&reader, target, None), "parent");
+    }
+}

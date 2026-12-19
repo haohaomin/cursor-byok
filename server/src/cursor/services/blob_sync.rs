@@ -66,6 +66,10 @@ impl BlobSynchronizer {
         }
     }
 
+    pub(crate) fn is_cli(&self) -> bool {
+        self.inner.handle.is_cli()
+    }
+
     pub fn request_id(&self) -> &str {
         &self.inner.request_id
     }

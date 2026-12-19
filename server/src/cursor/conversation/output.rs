@@ -535,7 +535,7 @@ impl ConversationOutput {
                     }
                     RunEvent::ExecuteToolRound {
                         round_id,
-                        calls: round_calls,
+                        calls: mut round_calls,
                     } => {
                         // `completed` exists so that replaying ExecuteToolRound for a round
                         // does not dispatch a call this round already committed. Tool call ids
@@ -582,6 +582,16 @@ impl ConversationOutput {
                             })
                         {
                             todo_state = Some(self.checkpoint.todo_state(&messages).await?);
+                        }
+                        if self.handle.is_cli() {
+                            // Only edit the dispatch copy. The model's original arguments
+                            // remain unchanged in the committed tool round.
+                            for call in &mut round_calls {
+                                self.context.exec.restore_cli_task_model(
+                                    call,
+                                    self.checkpoint.subagent_states(),
+                                );
+                            }
                         }
                         for dispatched in self
                             .tools
@@ -737,6 +747,11 @@ impl ConversationOutput {
                                         "core committed a tool result without typed Cursor state: {call_id}"
                                     ))
                                 })?;
+                                if self.handle.is_cli() {
+                                    // The checkpoint worker has a separate builder and may
+                                    // still be publishing when the next tool round starts.
+                                    self.checkpoint.record_subagent(completion.tool_call());
+                                }
                                 self.handle
                                     .emit(&codec::tool_completed(call, &completion))?;
                                 presentation.tool_completed(&completion);

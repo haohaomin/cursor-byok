@@ -205,6 +205,14 @@ impl<'a> TaskTarget<'a> {
     }
 }
 
+fn explicit_model(call: &ToolCall) -> Option<&str> {
+    call.arguments
+        .get("model")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|model| !model.eq_ignore_ascii_case("inherit"))
+}
+
 impl ExecContext {
     pub(crate) fn readonly_role(&self, kind: &str) -> bool {
         subagent_key(kind) == "cursor-guide"
@@ -265,6 +273,29 @@ impl ExecContext {
             && matches!(self.task_model(call), Some(SubagentModel::Disabled))
     }
 
+    pub(crate) fn restore_cli_task_model(
+        &self,
+        call: &mut ToolCall,
+        states: &HashMap<String, pb::SubagentPersistedState>,
+    ) {
+        if !call.name.eq_ignore_ascii_case("Task")
+            || self.task_disabled(call)
+            || explicit_model(call).is_some()
+        {
+            return;
+        }
+        let TaskTarget::Resume(agent) = TaskTarget::from_call(call) else {
+            return;
+        };
+        if let Some(model) = states
+            .get(agent)
+            .and_then(|s| s.model_id.as_deref())
+            .filter(|id| !id.is_empty() && self.model_parameters.contains_key(*id))
+        {
+            call.arguments["model"] = model.into();
+        }
+    }
+
     pub fn prepare_call(&self, call: &ToolCall) -> Result<ToolCall> {
         if !call.name.eq_ignore_ascii_case("Task") {
             return Ok(call.clone());
@@ -284,12 +315,8 @@ impl ExecContext {
         let role = self.subagent_roles.iter().find(|role| {
             target == TaskTarget::New && !role.name.is_empty() && role.name == subagent_type
         });
-        let explicit = arguments
-            .get("model")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|model| !model.eq_ignore_ascii_case("inherit"))
-            .filter(|_| !role.is_some_and(|r| r.force_default_model));
+        let explicit =
+            explicit_model(call).filter(|_| !role.is_some_and(|r| r.force_default_model));
         // A project role may select only a model supplied by this client.
         let role_model = role.map(|r| r.model.as_str()).filter(|id| {
             !id.is_empty()

@@ -202,7 +202,7 @@ impl CheckpointBuilder {
         presentation: &PendingSteps,
     ) -> Result<pb::ConversationStateStructure> {
         self.record_goals(messages)?;
-        self.record_background_subagents(presentation);
+        self.record_subagents(presentation);
         let root_ids = self.project_roots(messages).await?;
         let turn_ids = self.project_turns(mode, presentation).await?;
         let (todo_ids, plan_id) = self.build_derived_state(messages).await?;
@@ -244,16 +244,22 @@ impl CheckpointBuilder {
         Ok(checkpoint)
     }
 
-    fn record_background_subagents(&mut self, presentation: &PendingSteps) {
+    fn record_subagents(&mut self, presentation: &PendingSteps) {
         for step in &presentation.steps {
             let Some(pb::conversation_step::Message::ToolCall(call)) = step.message.as_ref() else {
                 continue;
             };
-            self.record_background_subagent(call);
+            self.record_subagent(call);
         }
     }
 
-    pub(super) fn record_background_subagent(&mut self, call: &pb::ToolCall) {
+    pub(crate) fn subagent_states(
+        &self,
+    ) -> &std::collections::HashMap<String, pb::SubagentPersistedState> {
+        &self.base.subagent_states
+    }
+
+    pub(crate) fn record_subagent(&mut self, call: &pb::ToolCall) {
         let Some(pb::tool_call::Tool::TaskToolCall(task)) = call.tool.as_ref() else {
             return;
         };
@@ -263,7 +269,10 @@ impl CheckpointBuilder {
         let Some(pb::task_result::Result::Success(success)) = result.result.as_ref() else {
             return;
         };
-        if !success.is_background {
+        // CLI dispatches a fresh model selection even on a foreground resume.
+        // Desktop owns its foreground state and must keep its native selection.
+        let cli = self.sync.is_cli();
+        if !success.is_background && !cli {
             return;
         }
         // A foreground handoff reports the parent call before the child ID is known.
@@ -279,7 +288,12 @@ impl CheckpointBuilder {
             self.base
                 .subagent_states
                 .entry(agent_id.clone())
-                .and_modify(|state| state.last_used_timestamp_ms = last_used_timestamp_ms)
+                .and_modify(|state| {
+                    state.last_used_timestamp_ms = last_used_timestamp_ms;
+                    if cli && args.model.is_some() {
+                        state.model_id.clone_from(&args.model);
+                    }
+                })
                 .or_insert_with(|| pb::SubagentPersistedState {
                     conversation_state: None,
                     created_timestamp_ms: started_at_ms,
@@ -292,6 +306,9 @@ impl CheckpointBuilder {
                     cloud_requested_environment_build_id: None,
                     machine: args.machine.clone(),
                 });
+        }
+        if !success.is_background {
+            return;
         }
         self.base.subagent_runs_by_parent_tool_call_id.insert(
             tool_call_id.clone(),

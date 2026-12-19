@@ -272,3 +272,65 @@ fn cloud_reference_and_local_agent_key_identify_the_same_child() {
     assert_eq!(run.status(), pb::SubagentRunStatus::Success);
     assert_eq!(run.transcript_path.as_deref(), Some("/fixture/transcript"));
 }
+
+#[tokio::test]
+async fn cli_foreground_task_remembers_model_without_creating_a_background_run() {
+    use crate::cursor::{
+        checkpoint::CheckpointBuilder,
+        services::{blob_sync::BlobSynchronizer, observability::CursorTraceService},
+        transport::{OutputHub, RunClient, TransportHandle},
+    };
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let trace = CursorTraceService::new(store.clone());
+    for is_cli in [true, false] {
+        let handle = TransportHandle::new(
+            "task".into(),
+            tokio::sync::mpsc::channel(1).0,
+            std::sync::Arc::new(OutputHub::default()),
+            trace.recorder("task"),
+        );
+        handle
+            .bind_append(
+                None,
+                None,
+                Some(RunClient {
+                    is_cli,
+                    images: None,
+                }),
+            )
+            .unwrap();
+        let sync = BlobSynchronizer::new("task".into(), store.clone(), handle);
+        let mut checkpoint = CheckpointBuilder::new(store.clone(), sync, None, None);
+        for model in ["search", "writer"] {
+            let receipt = pb::ToolCall {
+                tool_call_id: Some("call".into()),
+                tool: Some(pb::tool_call::Tool::TaskToolCall(pb::TaskToolCall {
+                    args: Some(pb::TaskArgs {
+                        model: Some(model.into()),
+                        ..Default::default()
+                    }),
+                    result: Some(pb::TaskResult {
+                        result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                            agent_id: Some("child".into()),
+                            ..Default::default()
+                        })),
+                    }),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            checkpoint.record_subagent(&receipt);
+            let state =
+                pb::ConversationStateStructure::decode(checkpoint.base.encode_to_vec().as_slice())
+                    .unwrap();
+            assert!(state.subagent_runs_by_parent_tool_call_id.is_empty());
+            assert_eq!(
+                state
+                    .subagent_states
+                    .get("child")
+                    .and_then(|s| s.model_id.as_deref()),
+                is_cli.then_some(model)
+            );
+        }
+    }
+}

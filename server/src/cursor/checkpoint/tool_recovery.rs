@@ -179,7 +179,7 @@ impl CheckpointBuilder {
             }
             super::turns::record_tool_index(turn, &tool)?;
             super::steps::record_read_path(&mut self.base.read_paths, &tool);
-            self.record_background_subagent(&tool);
+            self.record_subagent(&tool);
             let id = self.sync.persist(&encoded, &edges).await?;
             turn.steps.push(id.as_bytes().to_vec());
             changed.insert(index);
