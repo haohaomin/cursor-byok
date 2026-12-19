@@ -48,6 +48,7 @@ enum GenerationStart {
 
 #[derive(Clone)]
 struct RunGeneration {
+    cli_child: Option<Arc<crate::cursor::tools::await_task::cli::Child>>,
     start: GenerationStart,
     id: u64,
     request: pb::AgentRunRequest,
@@ -370,6 +371,9 @@ impl ConversationRuntime {
                         {
                             continue;
                         }
+                        if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
+                            child.finish(&finish);
+                        }
                         match finish {
                             RunFinish::TurnCompleted(checkpoint) => {
                                 if let Some(current) = current.as_mut() {
@@ -501,6 +505,9 @@ impl ConversationRuntime {
                                             }
                                             Ok(codec::ClientExecEvent::Completed(mut result)) => {
                                                 result.exec_id = Some(message.id);
+                                                if let Some(tasks) = &generation.tool_runtime.cli_tasks {
+                                                    tasks.received(result.tool_call());
+                                                }
                                                 generation.tasks.receive(
                                                     *result,
                                                     &generation.results,
@@ -858,7 +865,13 @@ async fn start_generation(
         mpsc::unbounded_channel::<compile::RuntimeAction>();
     let (tool_runtime, tasks, prepared) = retained.unwrap_or_else(|| {
         (
-            tool_runtime_factory.next_run(),
+            {
+                let mut runtime = tool_runtime_factory.next_run();
+                if handle.is_cli() && request.subagent_type_name.is_none() {
+                    runtime.cli_tasks = Some(registry.cli().open(handle.request_id()));
+                }
+                runtime
+            },
             super::task::Tasks::new(*next_generation),
             Arc::default(),
         )
@@ -871,7 +884,19 @@ async fn start_generation(
     )
     .with_auto_review(dependencies.provider.clone())
     .with_image_generation(handle.official_images(), blob_sync.clone());
+    let cli_child = if handle.is_cli()
+        && request.subagent_type_name.is_some()
+        && start == GenerationStart::Request
+    {
+        handle
+            .parent()
+            .zip(request.conversation_id.as_deref())
+            .and_then(|(parent, agent)| registry.cli().child(&parent, agent))
+    } else {
+        None
+    };
     let generation = RunGeneration {
+        cli_child,
         start,
         id: *next_generation,
         request: request.clone(),

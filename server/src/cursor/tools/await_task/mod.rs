@@ -1,4 +1,5 @@
 //! Observe existing client work; awaiting never starts or resumes a task.
+pub(crate) mod cli;
 mod output;
 mod shell;
 #[cfg(test)]
@@ -230,7 +231,7 @@ pub(super) async fn start(
     };
     let first = if let Some(shell) = &shell {
         Some(wait.read(&shell.path).await?)
-    } else if !wait.args.task_id.is_empty() {
+    } else if !wait.args.task_id.is_empty() && runtime.cli_tasks.is_none() {
         Some(
             wait.request(pb::exec_server_message::Message::SubagentAwaitArgs(
                 pb::SubagentAwaitArgs {
@@ -263,6 +264,12 @@ pub(super) async fn start(
                 _ = wait.steer.cancelled() => return,
             };
             output::subagent(&wait, status).await
+        } else if !wait.args.task_id.is_empty() {
+            tokio::select! {
+                biased;
+                result = cli::observe(&wait) => result,
+                _ = wait.steer.cancelled() => return,
+            }
         } else {
             tokio::select! {
                 biased;

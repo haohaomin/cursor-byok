@@ -18,6 +18,7 @@ use super::edit::EditWrite;
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
+    pub(crate) cli_tasks: Option<Arc<super::await_task::cli::CliTasks>>,
     next_id: MessageIds,
     execs: Arc<Mutex<HashMap<u32, PendingExec>>>,
     interactions: Arc<Mutex<HashMap<u32, PendingInteraction>>>,
@@ -329,6 +330,7 @@ pub(crate) struct PendingInteraction {
 impl CursorToolRuntime {
     pub(crate) fn next_run(&self) -> Self {
         Self {
+            cli_tasks: None,
             next_id: self.next_id.clone(),
             execs: Arc::new(Mutex::new(HashMap::new())),
             interactions: Arc::new(Mutex::new(HashMap::new())),
@@ -553,8 +555,15 @@ impl CursorToolRuntime {
     }
 
     pub async fn reserve_exec(&self, call: &ToolCall, context: &ExecContext) -> Result<u32> {
-        self.reserve_exec_stage(call, context, ExecStage::Direct, None)
-            .await
+        let id = self
+            .reserve_exec_stage(call, context, ExecStage::Direct, None)
+            .await?;
+        if let Some(cli) = &self.cli_tasks {
+            if call.name.eq_ignore_ascii_case("Task") {
+                cli.start(&call.call_id);
+            }
+        }
+        Ok(id)
     }
 
     pub(super) async fn reserve_mcp_state(

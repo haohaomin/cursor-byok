@@ -39,6 +39,7 @@ pub(crate) struct ConversationDependencies {
 }
 
 struct RegistryInner {
+    cli: crate::cursor::tools::await_task::cli::Parents,
     background: super::background::BackgroundCompletions,
     goals: crate::cursor::goals::GoalAdmissions,
     current: Mutex<HashMap<ConversationId, ActiveRun>>,
@@ -77,6 +78,7 @@ impl ConversationRegistry {
             inner: Arc::new(RegistryInner {
                 background: super::background::BackgroundCompletions::default(),
                 goals: Default::default(),
+                cli: Default::default(),
                 current: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
                 changed: Notify::new(),
@@ -89,6 +91,10 @@ impl ConversationRegistry {
                 },
             }),
         }
+    }
+
+    pub(super) fn cli(&self) -> &crate::cursor::tools::await_task::cli::Parents {
+        &self.inner.cli
     }
 
     pub(crate) fn dependencies(&self) -> &ConversationDependencies {
