@@ -161,6 +161,81 @@ async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
     registry.shutdown().await;
 }
 
+#[tokio::test]
+async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it() {
+    for subscribe in [false, true] {
+        let (_dir, registry, provider, app) = setup().await;
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: "split".into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta("done".into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let id = "overtaken-upload";
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post(BIDI)
+                    .header(header::CONTENT_TYPE, "application/proto")
+                    .body(Body::from(append_payload(run(LOCAL)[5..].to_vec(), 0, id)))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // Observe the pending checkpoint without opening an HTTP subscription.
+        let mut observer = registry.local(id).await.unwrap().subscribe();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(frame) = observer.recv().await {
+                let (_, data) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+                if matches!(
+                    pb::AgentServerMessage::decode(data).unwrap().message,
+                    Some(pb::agent_server_message::Message::KvServerMessage(_))
+                ) {
+                    return;
+                }
+            }
+            panic!("missing checkpoint");
+        })
+        .await
+        .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(25)).await;
+        assert_eq!(
+            app.clone().oneshot(heartbeat(1)).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let stream = if subscribe {
+            let stream = app.oneshot(run_sse(id)).await.unwrap();
+            assert_eq!(stream.status(), StatusCode::OK);
+            Some(stream)
+        } else {
+            None
+        };
+        tokio::time::advance(Duration::from_secs(10)).await;
+        tokio::time::resume();
+        if subscribe {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            assert!(registry.local(id).await.is_some());
+        }
+        drop(stream);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while registry.local(id).await.is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("split upload retained a route without a subscriber");
+        registry
+            .mark_upstream(id)
+            .expect("request ID must be reusable");
+        registry.shutdown().await;
+    }
+}
+
 async fn exercise_turns(next: Option<&str>, warm: bool) {
     let (_dir, registry, provider, app) = setup().await;
     provider.push(vec![

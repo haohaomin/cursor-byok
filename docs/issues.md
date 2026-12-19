@@ -6,15 +6,15 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 15 | 77 | 13 | 105 |
+| 上游开放 | 15 | 79 | 11 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 15 | 78 | 13 | 106 |
+| 全部跟踪项 | 15 | 80 | 11 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
 ## 优先复测
 
-**78 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 15 项。另有 10 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**80 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 15 项。另有 12 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
 **上一轮本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
 
@@ -40,6 +40,7 @@
 | 生图 | #480、#122 | 拒绝、取消和失败后续答通过。隔离运行 Cursor 路径处理，Linux、Windows 远程目录均保留中文及空格。 | 官方生图执行、并行保存、同会话切图与 ZIP 下载。 |
 | 代理与远程 | #508、#111、#469、#467、#352、#146 | 模拟代理更新、扩展连接和搜索异常通过。未改动证书或远程配置。本机无 Docker。 | 系统代理、原网络、SSH 审批、企业策略和 Docker Desktop。 |
 | 桌面安装与交互 | #486、#339、#314、#283、#371、#134、#119、#370、#471 | 四语按钮、120 项导入滚动、网页隐藏打开入口、重复退出、账号恢复、主题、提示及备份回归通过。 | Rocky Linux 9.5、Windows 启动顺序、原生菜单与打开入口、签名更新和跨机导入。 |
+| 无输出与重连 | #461、#442 | 未订阅回复的本地请求 30 秒后释放。Chat 和 Responses 均验证了 ID 复用、新对话可用和旧对话续发。 | 需要原故障同一请求的 BidiAppend、RunSSE 和上游调用时间。 |
 | 异常请求 | #379、#110、#192、#102、#473、#126 | 回放参数配对、结构化调用、缺行及脱敏读取。MCP 回放 Chat 2 组、Responses 6 组、Anthropic 14 组均通过。 | 取得同次脱敏原始帧和回执，区分模型未调用、参数丢失和回包错误。 |
 | 版本与数据 | #511、#472、#323、#324 | 临时库复测空间回收、重复导入、冲突回滚及旧配置。#472 仅有原作者更新 Cursor 后恢复的反馈。 | 原库各表与空闲页占用、原配置位置、冲突字段和升级版本。 |
 | 编排与索引 | #244、#45 | 两种协议的项目消息重启回放、临时库路径删除、多根索引与本地嵌入模型检索通过。 | 核对跨代理投递、官方历史导入和原生多根工作区索引展示。 |
@@ -138,8 +139,8 @@
 | ☑ | [#465](https://github.com/leookun/cursor-byok/issues/465) The model you chose is not available | A | 非 Tab Cursor 请求本地路由修复已合入 PR #38 并包含在 v1.2.65；原作者确认合并 #433 后问题解决 | PR #38 的四项代理路由专项、工作区回归和前端/桌面检查通过；原 Windows 公司 API/杀毒软件环境未由维护者独立复测，但作者已确认恢复。[PR #38 验证记录](history/pull-requests/2026-11-13-pr433-proxy-routing.md) · [作者确认](https://github.com/leookun/cursor-byok/issues/465#issuecomment-5749350898)。 |
 | ◐ | [#478](https://github.com/leookun/cursor-byok/issues/478) 使用 multi model review 时候，无法选择官方模型+自定义模型 | B | 已核对客户端名单筛选和服务端派发，真实 Review 待验 | Cursor 3.34.8 十组隔离选择对照通过。内置密钥设置或显式关闭会影响候选。两项 Task 各自保留模型 ID 和参数。12-18 新增[同父请求的混合路由回归](../server/src/alias/lifecycle_tests/bidi.rs)，模拟官方端等待时本地子任务完成一次 Read 并续答，两侧工具 ID 独立。真实 Review 选项与账号仍待验。[复核与排查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-12-issue478-context-rerun.md)。 |
 | ◐ | [#467](https://github.com/leookun/cursor-byok/issues/467) 插件代理不可用 | B | 编辑器扩展经接管端口访问外部站点时跟随系统代理 | 修复前模拟代理未收到 CONNECT，修复后扩展可使用目标证书完成 TLS 握手。接管和 SDK 共 14 项通过。缺少原 V2EX 插件 ID、目标 URL 和 Clash 日志。见[复现与验证](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue467-extension-proxy.md)。 |
-| ☐ | [#461](https://github.com/leookun/cursor-byok/issues/461) 功能无法使用 | B | 旧版无输出后超时，原环境未复现 | Cursor 3.20.21 / BYOK 1.0.0 缺请求记录。[预热首包](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-16-pr360-131-132.md)已补修，未确认与原帖同因。[主线双向 Run 退出等待](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue337-transports.md)已修复，未证实与原帖同因。[本地已选路但缺少序号 0](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue337-gap.md)时已改为约 30 秒明确报错。[当前连接修复](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue461-transport.md)已覆盖首包等待和断线清理，仍需核对原环境的首包、模型路由和供应商请求。[原帖核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue461-recheck.md)。 |
-| ☐ | [#442](https://github.com/leookun/cursor-byok/issues/442) 突然不能用了 | B | 新建对话后旧对话恢复，原因待查 | Cursor 3.12 / 插件 0.1.7 缺恢复前后的日志。[主线双向 Run 退出等待](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue337-transports.md)已修复，未证实与原帖同因。[当前连接修复](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue461-transport.md)已覆盖重传和重连，无法据此确认原故障。[原帖核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue442-recheck.md)。 |
+| ◐ | [#461](https://github.com/leookun/cursor-byok/issues/461) 功能无法使用 | B | 12-19 复现本地只上传、不订阅回复导致检查点一直等回执。已加 30 秒订阅期限，心跳不延长，活跃订阅不受影响。[启动与断连测试](../server/tests/bidi_startup/agent_run.rs) 25 项通过。 | Cursor 3.20.21 / BYOK 1.0.0 缺请求记录。[预热首包](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-16-pr360-131-132.md)已补修，未确认与原帖同因。[主线双向 Run 退出等待](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue337-transports.md)已修复，未证实与原帖同因。[本地已选路但缺少序号 0](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue337-gap.md)时已改为约 30 秒明确报错。[当前连接修复](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue461-transport.md)已覆盖首包等待和断线清理，仍需核对原环境的首包、模型路由和供应商请求。[原帖核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue461-recheck.md)。 |
+| ◐ | [#442](https://github.com/leookun/cursor-byok/issues/442) 突然不能用了 | B | 12-19 已修复未订阅的本地请求长期占用 ID。独立服务模拟两条失联请求，期间新对话可用，32 秒后原 ID 可重新绑定，旧会话连续两轮只保留正确历史。Chat 和 Responses 均通过。 | Cursor 3.12 / 插件 0.1.7 缺恢复前后的日志。[主线双向 Run 退出等待](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue337-transports.md)已修复，未证实与原帖同因。[当前连接修复](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue461-transport.md)已覆盖重传和重连，无法据此确认原故障。[原帖核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue442-recheck.md)。 |
 | ☐ | [#415](https://github.com/leookun/cursor-byok/issues/415) skills显示为空的问题 | B | 已验证 User 技能在远程窗口可指向 SSH 主机，原帖空白编辑器仍待验 | Cursor 3.34.8 的两种编辑器分支各 9 组通过。原图缺 URI 与两端文件信息，服务端未改写技能路径。见[打开位置对照](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue415-uris.md)和[远程指南](remote-ssh.md#user-技能打开后为空)。 |
 | ◐ | [#352](https://github.com/leookun/cursor-byok/issues/352) 新版本必须要安装证书吗 | B | 已补充 [CA 与证书说明](certificates.md) | Cursor 接管需要本地 CA；企业禁止安装时可改用本机外部 API。未在企业策略设备上实测证书安装，也不承诺旧版本永久兼容。 |
 | ◐ | [#317](https://github.com/leookun/cursor-byok/issues/317) 新版本怎么使用呢？配置了上游deepseek但是打开cursor没有一点反应 | B | 已修正上游目录挂起和错误页破坏本地目录的问题，原环境待验 | [单个添加模型](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue317-selection.md)已修正显示名停在首字母和空备注阻止保存。七组浏览器回归、两个协议的目录与选模回放通过。目录专项 13 项通过，包含超时、损坏响应、正常合并和仅官方目录。未取得原作者 Cursor 请求和配置。[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-12-issue317-catalog-route.md)。 |

@@ -413,11 +413,7 @@ async fn bidi_handler(
     };
     let handle = match continuation {
         Some(handle) => handle,
-        None => {
-            registry
-                .get_or_create_for_append(&decoded.request_id, true)
-                .await?
-        }
+        None => registry.get_or_create_for_append(&decoded.request_id)?,
     };
     match bidi::append(&handle, decoded, parent, client).await {
         Ok(_) => trace.request(

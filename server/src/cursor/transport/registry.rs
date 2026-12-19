@@ -7,7 +7,8 @@ use tokio::sync::{mpsc, Notify};
 
 use crate::{
     cursor::{
-        conversation::ConversationRegistry, prompting::PromptCompiler,
+        conversation::{ConversationRegistry, TransportCommand},
+        prompting::PromptCompiler,
         services::observability::CursorTraceService,
     },
     plugin::PluginRegistry,
@@ -17,7 +18,7 @@ use crate::{
     Result,
 };
 
-use super::{OutputHub, TransportHandle};
+use super::{OutputHub, TransportHandle, APPEND_WAIT};
 
 #[derive(Clone)]
 pub struct TransportRegistry {
@@ -52,8 +53,15 @@ struct UpstreamRoute {
 #[derive(Clone)]
 struct LocalTransport {
     generation: u64,
-    duplex: bool,
+    mode: LocalMode,
     handle: TransportHandle,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LocalMode {
+    Internal,
+    Split,
+    Duplex,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,27 +166,18 @@ impl TransportRegistry {
     }
 
     pub async fn get_or_create(&self, request_id: &str) -> Result<TransportHandle> {
-        self.get_or_create_for_append(request_id, false).await
+        self.open_local(request_id, LocalMode::Internal)
     }
 
-    pub(crate) async fn get_or_create_for_append(
-        &self,
-        request_id: &str,
-        replace_closing: bool,
-    ) -> Result<TransportHandle> {
-        self.open_local(request_id, false, replace_closing)
+    pub(crate) fn get_or_create_for_append(&self, request_id: &str) -> Result<TransportHandle> {
+        self.open_local(request_id, LocalMode::Split)
     }
 
     pub(crate) fn open_duplex(&self, request_id: &str) -> Result<TransportHandle> {
-        self.open_local(request_id, true, true)
+        self.open_local(request_id, LocalMode::Duplex)
     }
 
-    fn open_local(
-        &self,
-        request_id: &str,
-        duplex: bool,
-        replace_closing: bool,
-    ) -> Result<TransportHandle> {
+    fn open_local(&self, request_id: &str, mode: LocalMode) -> Result<TransportHandle> {
         let mut routes = self.inner.routes.lock();
         if self.inner.shutdown.is_cancelled() {
             return Err(crate::Error::Cancelled);
@@ -189,9 +188,9 @@ impl TransportRegistry {
             ));
         }
         if let Some(transport) = routes.local.get(request_id) {
-            if transport.handle.accepting_appends() || !replace_closing {
+            if transport.handle.accepting_appends() || mode == LocalMode::Internal {
                 // A direct Run owns its sequence numbers and response exclusively.
-                if duplex || transport.duplex {
+                if mode == LocalMode::Duplex || transport.mode == LocalMode::Duplex {
                     return Err(crate::Error::Protocol(
                         "request ID already bound to an active stream".into(),
                     ));
@@ -210,7 +209,7 @@ impl TransportRegistry {
             request_id.into(),
             LocalTransport {
                 generation,
-                duplex,
+                mode,
                 handle: handle.clone(),
             },
         );
@@ -223,8 +222,17 @@ impl TransportRegistry {
         let registry = Arc::downgrade(&self.inner);
         let request_id = request_id.to_string();
         let lifecycle = handle.clone();
+        let deadline = tokio::time::Instant::now() + APPEND_WAIT;
         tokio::spawn(async move {
-            lifecycle.wait_transport_closed().await;
+            tokio::select! {
+                _ = lifecycle.wait_transport_closed() => {}
+                _ = tokio::time::sleep_until(deadline), if mode == LocalMode::Split => {
+                    // No RunSSE means no one can acknowledge the checkpoint.
+                    // The actor rechecks subscriptions atomically with disconnect.
+                    let _ = lifecycle.command(TransportCommand::DisconnectIfUnsubscribed).await;
+                    lifecycle.wait_transport_closed().await;
+                }
+            }
             if let Some(registry) = registry.upgrade() {
                 let mut routes = registry.routes.lock();
                 if routes
@@ -254,7 +262,7 @@ impl TransportRegistry {
             .lock()
             .local
             .get(request_id)
-            .filter(|route| route.generation == generation && !route.duplex)
+            .filter(|route| route.generation == generation && route.mode != LocalMode::Duplex)
             .map(|route| route.handle.clone())
             .ok_or_else(|| crate::Error::RunNotFound(request_id.into()))
     }
