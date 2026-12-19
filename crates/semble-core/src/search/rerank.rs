@@ -35,7 +35,11 @@ pub fn rerank(
         *file_sum.entry(&chunks[index].file_path).or_default() += score;
         best.entry(&chunks[index].file_path)
             .and_modify(|current| {
-                if score > scores[current] {
+                if score > scores[current]
+                    || (score == scores[current]
+                        && (chunks[index].start_line, index)
+                            < (chunks[*current].start_line, *current))
+                {
                     *current = index;
                 }
             })
@@ -133,6 +137,29 @@ pub(super) fn path_penalty(path: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_boost_breaks_ties_by_source_position_not_hash_order() {
+        let scores = HashMap::from([(0, 0.5), (1, 0.5)]);
+        // Put the later match first in the map's iteration order so this test
+        // reproduces the wrong boost regardless of the process's hash seed.
+        let later = *scores.keys().next().unwrap();
+        let earlier = 1 - later;
+        let chunks = [0, 1].map(|index| {
+            let line = if index == earlier { 1 } else { 20 };
+            Chunk {
+                file_path: "src/lib.rs".into(),
+                start_line: line,
+                end_line: line,
+                language: None,
+                content: String::new(),
+            }
+        });
+        assert_eq!(rerank(scores, &chunks, "words", 1)[0].0, earlier);
+
+        let unequal = HashMap::from([(earlier, 0.25), (later, 0.5)]);
+        assert_eq!(rerank(unequal, &chunks, "words", 1)[0].0, later);
+    }
 
     #[test]
     fn recognizes_symbols_and_penalizes_tests() {
