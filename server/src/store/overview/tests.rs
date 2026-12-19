@@ -98,6 +98,49 @@ async fn model_details_share_half_open_time_and_model_filters() {
 }
 
 #[tokio::test]
+async fn chart_includes_both_partial_buckets_and_all_days_of_custom_ranges() {
+    let (_dir, store) = store().await;
+    let start = DAY_MS + 30_000;
+    call(&store, "first", Some("a"), "openai", "completed", start).await;
+    call(&store, "other", Some("b"), "openai", "completed", start).await;
+    for (duration, step) in [
+        (HOUR_MS, MINUTE_MS),
+        (60 * HOUR_MS, HOUR_MS),
+        (90 * DAY_MS, DAY_MS),
+    ] {
+        let end = start + duration;
+        let result = store
+            .overview(Some(start), Some(end), Some(r#"["a"]"#), None)
+            .await
+            .unwrap();
+        let series = &result.token_usage_series;
+        assert_eq!(result.metrics.input_tokens, 60);
+        assert_eq!(series.first().unwrap().input_tokens, 60);
+        assert_eq!(series.last().unwrap().bucket_start_ms, end / step * step);
+        assert_eq!(series.len() as i64, duration / step + 1);
+    }
+}
+
+#[tokio::test]
+async fn oversized_chart_coarsens_without_dropping_either_endpoint() {
+    let (_dir, store) = store().await;
+    let start = DAY_MS + 30_000;
+    let end = start + 180 * DAY_MS;
+    for (id, time) in [("start", start), ("last", end - 1), ("excluded", end)] {
+        call(&store, id, Some("a"), "openai", "completed", time).await;
+    }
+    let result = store
+        .overview(Some(start), Some(end), None, Some(HOUR_MS))
+        .await
+        .unwrap();
+    let series = &result.token_usage_series;
+    assert!(series.len() <= 1440);
+    assert_eq!(series.first().unwrap().total_tokens(), 120);
+    assert_eq!(series.last().unwrap().total_tokens(), 120);
+    assert_eq!(result.metrics.token_usage, 240);
+}
+
+#[tokio::test]
 async fn historical_models_keep_distinct_provider_and_model_identities() {
     let (_dir, store) = store().await;
     call(

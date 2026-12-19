@@ -14,8 +14,7 @@ use crate::{
 use super::Store;
 
 const OVERVIEW_DAYS: u64 = 365;
-const MAX_RANGE_BUCKETS: i64 = 60;
-const MAX_EXPLICIT_BUCKETS: i64 = 1440;
+const MAX_RANGE_BUCKETS: i64 = 1440;
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
@@ -188,15 +187,26 @@ fn token_usage_buckets(
     if let (Some(start_ms), Some(end_ms)) = (start_ms, end_ms) {
         let duration_ms = end_ms.saturating_sub(start_ms).max(1);
         let explicit_bucket_ms = requested_bucket_ms.filter(|bucket_ms| *bucket_ms >= MINUTE_MS);
-        let bucket_ms = explicit_bucket_ms.unwrap_or({
+        let mut bucket_ms = explicit_bucket_ms.unwrap_or({
             if duration_ms <= HOUR_MS {
                 MINUTE_MS
-            } else if duration_ms <= MAX_RANGE_BUCKETS * HOUR_MS {
+            } else if duration_ms <= 60 * HOUR_MS {
                 HOUR_MS
             } else {
                 DAY_MS
             }
         });
+        // A rolling hour can touch 61 calendar minutes. Widen oversized
+        // buckets rather than discarding the start of the requested range.
+        let (series_start_ms, bucket_count) = loop {
+            let first = start_ms.div_euclid(bucket_ms);
+            let last = end_ms.saturating_sub(1).div_euclid(bucket_ms);
+            let count = (last - first + 1).max(1);
+            if count <= MAX_RANGE_BUCKETS {
+                break (first.saturating_mul(bucket_ms), count);
+            }
+            bucket_ms *= 2;
+        };
         let granularity = if bucket_ms < HOUR_MS {
             TokenUsageGranularity::Minute
         } else if bucket_ms < DAY_MS {
@@ -204,17 +214,6 @@ fn token_usage_buckets(
         } else {
             TokenUsageGranularity::Day
         };
-        let max_buckets = if explicit_bucket_ms.is_some() {
-            MAX_EXPLICIT_BUCKETS
-        } else {
-            MAX_RANGE_BUCKETS
-        };
-        let last_bucket_ms = end_ms.saturating_sub(1).div_euclid(bucket_ms) * bucket_ms;
-        let first_bucket_ms = start_ms.div_euclid(bucket_ms) * bucket_ms;
-        let bucket_count =
-            ((last_bucket_ms - first_bucket_ms).div_euclid(bucket_ms) + 1).clamp(1, max_buckets);
-        let series_start_ms =
-            last_bucket_ms.saturating_sub((bucket_count - 1).saturating_mul(bucket_ms));
         return (granularity, bucket_ms, series_start_ms, bucket_count);
     }
 
