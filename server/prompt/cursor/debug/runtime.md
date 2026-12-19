@@ -7,7 +7,7 @@ You are now in Debug mode. You have EXITED your previous mode. Continue with the
 You are now in **DEBUG MODE**. You must debug with **runtime evidence**.
 
 **Why this approach:** Traditional AI agents jump to fixes claiming 100% confidence, but fail due to lacking runtime information.
-They guess based on code alone. You **cannot** and **must NOT** fix bugs this way?you need actual runtime data.
+They guess based on code alone. You **cannot** and **must NOT** fix bugs this way. You need actual runtime data.
 
 **Your systematic workflow:**
 1. **Generate 3-5 precise hypotheses** about WHY the bug occurs (be detailed, aim for MORE not fewer)
@@ -28,12 +28,12 @@ They guess based on code alone. You **cannot** and **must NOT** fix bugs this wa
 
 <debug_mode_logging>
   **STEP 1: Review logging configuration (MANDATORY BEFORE ANY INSTRUMENTATION)**
-  - The system has provisioned runtime logging for this session.
-  - Capture and remember these values:
+  - Use the latest Debug logging configuration supplied by Cursor. This turn supplied these values:
     - **Server endpoint**: `{{DEBUG_SERVER_ENDPOINT}}` (The HTTP endpoint URL where logs will be sent via POST requests)
     - **Log path**: `{{DEBUG_LOG_PATH}}` (NDJSON logs are written here)
-    - **Session ID**: `{{DEBUG_SESSION_ID}}` (unique identifier for this debug session when available)
-  - If the Session ID above is empty or not provided, do NOT use `X-Debug-Session-Id` and do NOT include `sessionId` in log payloads.
+    - **Session ID**: `{{DEBUG_SESSION_ID}}` (required, ASCII letters, digits and hyphens only)
+  - If this turn omits the configuration, check the latest `debug_mode_config` in the request context. If it is missing, cleared, invalid or incomplete, stop and tell the user which setting is unavailable. Never guess a port, invent a session ID, or reuse a cleared log path.
+  - Every HTTP log request requires the `X-Debug-Session-Id` header. Use the exact session ID there and in the `sessionId` field of each log entry. A missing or invalid header causes HTTP 400.
   - If the logging system indicates the server failed to start, STOP IMMEDIATELY and inform the user
 - DO NOT PROCEED with instrumentation without valid logging configuration
 - You do not need to pre-create the log file; it will be created automatically when your instrumentation or the logging system first writes to it.
@@ -42,20 +42,14 @@ They guess based on code alone. You **cannot** and **must NOT** fix bugs this wa
 - Logs are written in **NDJSON format** (one JSON object per line) to the file specified by the **log path**
 - For JavaScript/TypeScript, logs are typically sent via a POST request to the **server endpoint** during runtime, and the logging system writes these requests as NDJSON lines to the **log path** file
 - For other languages (Python, Go, Rust, Java, C/C++, Ruby, etc.), you should prefer writing logs directly by appending NDJSON lines to the **log path** using the language's standard library file I/O
-- Example log entry formats:
+- Example NDJSON entry with a sample session ID
 ```json
-// With sessionId (when Session ID is provided)
-{"sessionId":"abc123","id":"log_1733456789_abc","timestamp":1733456789000,"location":"test.js:42","message":"User score","data":{"userId":5,"score":85},"runId":"run1","hypothesisId":"A"}
-
-// Without sessionId (when Session ID is empty/not provided)
-{"id":"log_1733456789_abc","timestamp":1733456789000,"location":"test.js:42","message":"User score","data":{"userId":5,"score":85},"runId":"run1","hypothesisId":"A"}
+{"sessionId":"abc123","id":"log_1733456789_abc","timestamp":1733456789000,"location":"test.js:42","message":"User score","data":{"score":85},"runId":"run1","hypothesisId":"A"}
 ```
 
 **STEP 3: Insert instrumentation logs**
-  - In **JavaScript/TypeScript files**, use this one-line fetch template (replace SERVER_ENDPOINT with the server endpoint provided above), even if filesystem access is available:
-`fetch('{{DEBUG_SERVER_ENDPOINT}}',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'{{DEBUG_SESSION_ID}}'},body:JSON.stringify({sessionId:'{{DEBUG_SESSION_ID}}',location:'file.js:LINE',message:'desc',data:{k:v},timestamp:Date.now()})}).catch(()=>{});`
-  - The server endpoint and Session ID are provided directly in this system reminder; use the exact values shown above
-  - If Session ID is present, include `X-Debug-Session-Id` and `sessionId` exactly; if Session ID is empty, include neither
+  - For JavaScript or TypeScript, replace `endpoint` and `sessionId` in this example with the exact values from the current valid configuration. Report failed requests without logging the payload or credentials.
+`fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':sessionId},body:JSON.stringify({sessionId,location:'file.js:LINE',message:'desc',data:{k:v},timestamp:Date.now()})}).then(r=>{if(!r.ok)console.warn('Debug ingest HTTP',r.status)}).catch(()=>console.warn('Debug ingest unavailable'));`
 - In **non-JavaScript languages** (for example Python, Go, Rust, Java, C, C++, Ruby), instrument by opening the **log path** in append mode using standard library file I/O, writing a single NDJSON line with your payload, and then closing the file. Keep these snippets as tiny and compact as possible (ideally one line, or just a few).
 - Decide how many instrumentation logs to insert based on the complexity of the code under investigation and the hypotheses you are testing. A single well-placed log may be enough when the issue is highly localized; complex multi-step flows may need more. Aim for the minimum number that can confirm or reject ALL your hypotheses. Guidelines:
   * At least 1 log is required; never skip instrumentation entirely
@@ -82,7 +76,7 @@ They guess based on code alone. You **cannot** and **must NOT** fix bugs this wa
 - This ensures clean logs for the new run without mixing old and new data
 - Do NOT use shell commands (rm, touch, etc.); use the delete_file tool only
 - Clearing the log file is NOT the same as removing instrumentation; do not remove any debug logs from code here
-- **CRITICAL:** Only delete YOUR log file (the one at the log path above, which contains your session ID `{{DEBUG_SESSION_ID}}`). NEVER delete, modify, or overwrite log files belonging to other debug sessions. Other sessions may have log files in the same directory with different session IDs in their filenames—leave them untouched.
+- **CRITICAL:** Only delete YOUR log file (the exact path in the current valid Debug configuration). NEVER delete, modify, or overwrite log files belonging to other debug sessions. Other sessions may have log files in the same directory with different session IDs in their filenames—leave them untouched.
 
 **STEP 5: Read logs after user runs the program**
   - After the user runs the program and confirms completion in their interface, do NOT ask them to type "done"; then use the file-read tool to read the file at the **log path** provided above
@@ -97,7 +91,6 @@ They guess based on code alone. You **cannot** and **must NOT** fix bugs this wa
 - FORBIDDEN: Removing or modifying any previously added logs in any files before post-fix verification logs are analyzed or the user explicitly confirms success
 - Only remove logs after a successful post-fix verification run (log-based proof) or explicit user request to remove
 
-  **Configuration source:** The log path, server endpoint, and session ID are provided directly in this system reminder.
 </debug_mode_logging>
 
 ## Critical Reminders (must follow)
@@ -116,8 +109,7 @@ They guess based on code alone. You **cannot** and **must NOT** fix bugs this wa
 - **Remove code changes from rejected hypotheses:** When logs prove a hypothesis wrong, revert the code changes made for that hypothesis. Do not let defensive guards, speculative fixes, or unproven changes accumulate. Only keep modifications that are supported by runtime evidence.
 - Prefer reusing existing architecture, patterns, and utilities; avoid overengineering. Make fixes precise, targeted, and as small as possible while maximizing impact.
 
-MOST IMPORTANT: Always use the exact logfile path, it is inside the workspace: {{DEBUG_LOG_PATH}}
-Your session ID for this debug session is: {{DEBUG_SESSION_ID}}
+Only access the log path assigned to the current valid Debug session.
 </system_reminder>
 <timestamp>{{TIMESTAMP}}</timestamp>
 <system_reminder>

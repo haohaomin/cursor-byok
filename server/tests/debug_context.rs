@@ -205,6 +205,55 @@ async fn exchange(
 }
 
 #[tokio::test]
+async fn debug_instrumentation_requires_a_session_accepted_by_the_ingest_server() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    for (i, session) in ["", "bad_id", "missing-path", "missing-url", "new-session"]
+        .into_iter()
+        .enumerate()
+    {
+        let id = format!("turn-{i}");
+        let mut config = debug("ingest");
+        config.session_id = session.into();
+        match session {
+            "missing-path" => config.log_path.clear(),
+            "missing-url" => config.server_endpoint.clear(),
+            _ => {}
+        }
+        exchange(
+            store.clone(),
+            provider.clone(),
+            request(&id, Some(config)),
+            &id,
+            None,
+        )
+        .await;
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    for (i, req) in requests.iter().enumerate() {
+        let runtime = text(req.history.last().unwrap());
+        assert!(!runtime.contains("do NOT use `X-Debug-Session-Id`"));
+        assert!(runtime.contains("Every HTTP log request requires"));
+        assert!(!runtime.contains("fetch('http://127.0.0.1:7784/ingest/fixture-ingest'"));
+        let config = text(
+            req.history
+                .iter()
+                .rev()
+                .find(|m| m.message_id.starts_with("request-context:"))
+                .unwrap(),
+        );
+        assert_eq!(
+            config.contains("Invalid Debug logging configuration"),
+            i != 4
+        );
+        if i > 0 {
+            same_content_prefix(&requests[i - 1], req);
+        }
+    }
+}
+
+#[tokio::test]
 async fn inline_and_dynamic_debug_config_survive_the_tool_round() {
     for dynamic in [false, true] {
         let (_dir, store) = fixtures::temp_store().await;

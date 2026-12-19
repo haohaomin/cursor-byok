@@ -265,12 +265,25 @@ pub fn request_context(request: &pb::AgentRunRequest) -> Option<&pb::RequestCont
 // compaction do not depend on a model copying logging coordinates.
 pub(super) fn debug_logging(config: Option<&pb::DebugModeConfig>) -> String {
     match config {
-        Some(debug) => format!(
-            "<debug_mode_config>\nCurrent logging configuration supplied by Cursor. Use these values instead of earlier logging coordinates; this does not change the current agent mode.\nServer endpoint: {}\nLog path: {}\nSession ID: {}\nDo not instrument without valid logging configuration.\n</debug_mode_config>",
-            neutralize_prompt_body(&debug.server_endpoint),
-            neutralize_prompt_body(&debug.log_path),
-            neutralize_prompt_body(&debug.session_id),
-        ),
+        Some(debug) => {
+            // The Cursor NDJSON extension rejects a missing or malformed session
+            // header with HTTP 400. Keep the supplied fields for diagnostics.
+            let status = if debug.session_id.is_empty()
+                || !debug.session_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                || debug.log_path.trim().is_empty()
+                || debug.server_endpoint.trim().is_empty()
+            {
+                "Invalid Debug logging configuration. Stop before instrumentation. Cursor requires an endpoint, a log path and a session ID made of ASCII letters, digits or hyphens. Do not reuse earlier settings."
+            } else {
+                "Current logging configuration supplied by Cursor. Use these values instead of earlier logging coordinates; this does not change the current agent mode."
+            };
+            format!(
+                "<debug_mode_config>\n{status}\nServer endpoint: {}\nLog path: {}\nSession ID: {}\nDo not instrument without valid logging configuration.\n</debug_mode_config>",
+                neutralize_prompt_body(&debug.server_endpoint),
+                neutralize_prompt_body(&debug.log_path),
+                neutralize_prompt_body(&debug.session_id),
+            )
+        }
         None => "<debug_mode_config>\nNo debug logging configuration was supplied for this context. Earlier Debug-mode logging coordinates are cleared; do not reuse them. This does not change the current agent mode.\n</debug_mode_config>".into(),
     }
 }
