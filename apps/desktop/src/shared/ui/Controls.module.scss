@@ -11,6 +11,17 @@
   &:disabled { opacity: .5; cursor: not-allowed; }
 }
 
+// Only the shared Button opts into these colors; native .primary controls do not.
+@media not all and (forced-colors: active) {
+  .primary:where(.sharedPrimaryButton:enabled) {
+    background-color: #2969e4;
+  }
+
+  :where(:root[data-theme="default-light"]) .primary:where(.sharedPrimaryButton:enabled) {
+    background-color: #2667ec;
+  }
+}
+
 .secondary {
   min-height: 30px;
   height: 30px;
