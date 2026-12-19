@@ -71,13 +71,20 @@ pub(super) fn instructions(selected: Option<&str>, context: &pb::RequestContext)
     }) else {
         return INACTIVE.to_owned();
     };
-    if agent.prompt.trim().is_empty() {
-        return INACTIVE.to_owned();
+    let mut instructions = if agent.prompt.trim().is_empty() {
+        INACTIVE.to_owned()
+    } else {
+        format!(
+            "<custom_subagent active=\"true\" name=\"{}\">\nApply the following instructions for your current subagent role, replacing any previous custom subagent instructions.\n{}\n\n{}\n</custom_subagent>",
+            xml(&agent.name),
+            neutralize_prompt_body(&agent.description),
+            neutralize_prompt_body(&agent.prompt),
+        )
+    };
+    // Role permissions can change independently of the prompt body. Keep
+    // them in the current snapshot, including roles without a custom prompt.
+    if agent.permission_mode() == pb::CustomSubagentPermissionMode::Readonly {
+        instructions.push_str("\nThis role is read-only. Do not create, modify or delete files, including via shell commands or other tools.");
     }
-    format!(
-        "<custom_subagent active=\"true\" name=\"{}\">\nApply the following instructions for your current subagent role, replacing any previous custom subagent instructions.\n{}\n\n{}\n</custom_subagent>",
-        xml(&agent.name),
-        neutralize_prompt_body(&agent.description),
-        neutralize_prompt_body(&agent.prompt),
-    )
+    instructions
 }

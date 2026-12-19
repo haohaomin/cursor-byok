@@ -370,6 +370,7 @@ async fn readonly_child_keeps_its_role_across_omitted_and_incomplete_updates() {
         let requests = provider.requests();
         let latest = contexts(requests.last().unwrap()).last().unwrap().1;
         assert!(latest.contains(WRITER), "{id}");
+        assert!(latest.contains("This role is read-only"), "{id}");
         assert!(!latest.contains(REVIEWER));
         if id == "partial" {
             assert!(latest.contains("PARTIAL_UPDATE"));
@@ -417,11 +418,13 @@ async fn role_permissions_follow_the_selected_branch_and_complete_replacement() 
         .await;
         assert_eq!(next.mode, Some(expected as i32), "{id}");
         let requests = provider.requests();
-        assert!(contexts(requests.last().unwrap())
-            .last()
-            .unwrap()
-            .1
-            .contains(WRITER));
+        let latest = contexts(requests.last().unwrap()).last().unwrap().1;
+        assert!(latest.contains(WRITER));
+        assert_eq!(
+            latest.contains("This role is read-only"),
+            expected == pb::AgentMode::Ask,
+            "{id}"
+        );
     }
     registry.shutdown().await;
 }
