@@ -26,7 +26,7 @@ before(async () => {
           export const fixture = { next: null, installs: 0, native: true };
           export const hasNativeAppLifecycle = () => fixture.native;
           export const checkForUpdate = async () => fixture.next;
-          export const installUpdate = async () => { fixture.installs++; };
+          export const installUpdate = async (update) => { fixture.installs++; await update.install(); };
         `;
       },
     }],
@@ -46,7 +46,7 @@ after(async () => {
 beforeEach(() => {
   native.native = true;
   native.installs = 0;
-  native.next = { version: "1.2.66", close: async () => {} };
+  native.next = { version: "1.2.66", close: async () => {}, install: async () => {} };
   api.claimUpdateNotice = async () => true;
 });
 
@@ -78,4 +78,57 @@ test("checks without an update or native lifecycle never record a notice", async
   assert.equal(await updateStore.checkAutomatically(), null);
   native.native = false;
   assert.equal(await updateStore.checkAutomatically(), null);
+});
+
+test("a background check cannot discard the update while Settings is installing it", async () => {
+  const download = Promise.withResolvers();
+  const lookup = Promise.withResolvers();
+  const calls = [];
+  native.next = {
+    version: "1.2.66",
+    install: () => download.promise,
+    close: async () => { calls.push("close"); },
+  };
+  await updateStore.check();
+  // Automatic checks may start on focus or a timer before Install is clicked.
+  native.next = lookup.promise;
+  const automatic = updateStore.checkAutomatically();
+  const installing = updateStore.install();
+  try {
+    lookup.resolve(null);
+    await new Promise(setImmediate);
+    assert.deepEqual(calls, []);
+    assert.equal(updateStore.getSnapshot().availableVersion, "1.2.66");
+    assert.equal(updateStore.getSnapshot().installing, true);
+  } finally {
+    download.resolve();
+    await Promise.all([installing, automatic]);
+  }
+  assert.deepEqual(calls, ["close"]);
+  assert.equal(updateStore.getSnapshot().availableVersion, null);
+});
+
+test("a failed install does not strand a later check or start a second installation", async () => {
+  const download = Promise.withResolvers();
+  const calls = [];
+  native.next = {
+    version: "1.2.66",
+    install: () => download.promise,
+    close: async () => { calls.push("close"); },
+  };
+  await updateStore.check();
+  const failed = assert.rejects(updateStore.install(), /interrupted/);
+  const sameFailure = assert.rejects(updateStore.install(), /interrupted/);
+  native.next = null;
+  const automatic = updateStore.checkAutomatically();
+  try {
+    await new Promise(setImmediate);
+    assert.equal(native.installs, 1);
+    assert.deepEqual(calls, []);
+  } finally {
+    download.reject(new Error("interrupted"));
+    await Promise.all([failed, sameFailure, automatic]);
+  }
+  assert.deepEqual(calls, ["close"]);
+  assert.deepEqual(updateStore.getSnapshot(), { availableVersion: null, checking: false, installing: false });
 });
