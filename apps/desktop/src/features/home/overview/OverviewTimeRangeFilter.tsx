@@ -73,6 +73,12 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   const parsedStart = parseTimeInput(customStart);
   const parsedEnd = parseTimeInput(customEnd);
   const customValid = parsedStart !== null && parsedEnd !== null && parsedStart < parsedEnd;
+  const startIssue = !customStart.trim() ? "required" : parsedStart === null ? "invalid" : null;
+  const endIssue = !customEnd.trim() ? "required"
+    : parsedEnd === null ? "invalid"
+    : parsedStart !== null && parsedStart >= parsedEnd ? "order" : null;
+  const startId = popoverId + "-start";
+  const endId = popoverId + "-end";
   return <div className={styles.root} aria-label={t("概览时间范围")}>
     <div className={styles.presets}>
       {presets.map((preset) => <button
@@ -118,8 +124,20 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
           onClick={() => onQuickSelect(preset.value === "four-hours" ? 4 * 60 * 60_000 : 24 * 60 * 60_000)}
         >{preset.label}</button>)}
       </div>
-      <label><span>{t("开始时间")}</span><input type="text" placeholder={t("如：2026-08-23 09:00、1小时前")} value={customStart} onChange={(event) => onCustomStartChange(event.target.value)} /></label>
-      <label><span>{t("结束时间")}</span><input type="text" placeholder={t("如：现在、2026-08-23 18:00")} value={customEnd} onChange={(event) => onCustomEndChange(event.target.value)} /></label>
+      <div className={styles.timeField}>
+        <label htmlFor={startId}>{t("开始时间")}</label>
+        <input id={startId} type="text" placeholder={t("如：2026-08-23 09:00、1小时前")} value={customStart}
+          aria-invalid={startIssue ? true : undefined} aria-describedby={startIssue ? startId + "-error" : undefined}
+          onChange={(event) => onCustomStartChange(event.target.value)} />
+        {startIssue && <p id={startId + "-error"} className={styles.fieldError}>{timeIssueText(startIssue)}</p>}
+      </div>
+      <div className={styles.timeField}>
+        <label htmlFor={endId}>{t("结束时间")}</label>
+        <input id={endId} type="text" placeholder={t("如：现在、2026-08-23 18:00")} value={customEnd}
+          aria-invalid={endIssue ? true : undefined} aria-describedby={endIssue ? endId + "-error" : undefined}
+          onChange={(event) => onCustomEndChange(event.target.value)} />
+        {endIssue && <p id={endId + "-error"} className={styles.fieldError}>{timeIssueText(endIssue)}</p>}
+      </div>
       <div className={styles.filterRow}><ModelSelect mode="multiple" label={t("模型")} value={selectedModels} options={modelOptions} onChange={onSelectedModelsChange} /></div>
       <div className={styles.popoverActions}>
         <button type="button" className={controls.secondary} onClick={() => onCustomOpenChange(false)}>{t("取消")}</button>
@@ -127,4 +145,12 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
       </div>
     </div>, document.body)}
   </div>;
+}
+
+function timeIssueText(issue: "required" | "invalid" | "order"): string {
+  switch (issue) {
+    case "required": return t("请填写时间");
+    case "invalid": return t("请输入有效的日期或时间");
+    case "order": return t("结束时间必须晚于开始时间");
+  }
 }
