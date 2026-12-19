@@ -8,6 +8,7 @@ import { ModelSelect, type ModelSelectOption } from "../../../shared/ui/ModelSel
 import { TooltipTrigger } from "../../../shared/ui/TooltipTrigger";
 import { refreshIcon } from "../../../shared/ui/icons";
 import styles from "./OverviewTimeRangeFilter.module.scss";
+import { isValidOverviewTimestamp } from "./overviewTimestamp";
 
 export type OverviewRangePreset = "ten-minutes" | "hour" | "today" | "week" | "month" | "custom";
 export type QuickPreset = "four-hours" | "twenty-four-hours";
@@ -72,7 +73,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
 
   const parsedStart = parseTimeInput(customStart);
   const parsedEnd = parseTimeInput(customEnd);
-  const customValid = parsedStart !== null && parsedEnd !== null && parsedStart < parsedEnd;
+  const customValid = isValidOverviewTimestamp(parsedStart) && isValidOverviewTimestamp(parsedEnd) && parsedStart < parsedEnd;
   return <div className={styles.root} aria-label={t("概览时间范围")}>
     <div className={styles.presets}>
       {presets.map((preset) => <button
