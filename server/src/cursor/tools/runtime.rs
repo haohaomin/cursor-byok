@@ -209,6 +209,22 @@ impl<'a> TaskTarget<'a> {
     }
 }
 
+// Inverse of the Task card's built-in types. Custom names are case-sensitive.
+fn cli_role_name(kind: &pb::subagent_type::Type) -> Option<&str> {
+    use pb::subagent_type::Type;
+    Some(match kind {
+        Type::Custom(role) if !role.name.is_empty() => &role.name,
+        Type::Explore(_) => "explore",
+        Type::BrowserUse(_) => "browser-use",
+        Type::Shell(_) => "shell",
+        Type::Bash(_) => "bash",
+        Type::Debug(_) => "debug",
+        Type::CursorGuide(_) => "cursor-guide",
+        Type::ComputerUse(_) => "computer-use",
+        _ => return None,
+    })
+}
+
 fn explicit_model(call: &ToolCall) -> Option<&str> {
     call.arguments
         .get("model")
@@ -277,22 +293,37 @@ impl ExecContext {
             && matches!(self.task_model(call), Some(SubagentModel::Disabled))
     }
 
-    pub(crate) fn restore_cli_task_model(
+    pub(crate) fn prepare_cli_task(
         &self,
         call: &mut ToolCall,
         states: &HashMap<String, pb::SubagentPersistedState>,
     ) {
-        if !call.name.eq_ignore_ascii_case("Task")
-            || self.task_disabled(call)
-            || explicit_model(call).is_some()
-        {
+        if !call.name.eq_ignore_ascii_case("Task") || !call.arguments.is_object() {
             return;
         }
-        let TaskTarget::Resume(agent) = TaskTarget::from_call(call) else {
-            return;
+        let state = match TaskTarget::from_call(call) {
+            TaskTarget::Resume(agent) => states.get(agent),
+            TaskTarget::New | TaskTarget::Fork => None,
         };
-        if let Some(model) = states
-            .get(agent)
+        // The schema allows omission, but CLI needs a nonempty type to
+        // persist a Task and to identify its next request as a child.
+        if call
+            .arguments
+            .get("subagent_type")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            let kind = state
+                .and_then(|s| s.subagent_type.as_ref())
+                .and_then(|kind| kind.r#type.as_ref())
+                .and_then(cli_role_name)
+                .unwrap_or("generalPurpose");
+            call.arguments["subagent_type"] = kind.into();
+        }
+        if self.task_disabled(call) || explicit_model(call).is_some() {
+            return;
+        }
+        if let Some(model) = state
             .and_then(|s| s.model_id.as_deref())
             .filter(|id| !id.is_empty() && self.model_parameters.contains_key(*id))
         {

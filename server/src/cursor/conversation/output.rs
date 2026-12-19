@@ -587,10 +587,9 @@ impl ConversationOutput {
                             // Only edit the dispatch copy. The model's original arguments
                             // remain unchanged in the committed tool round.
                             for call in &mut round_calls {
-                                self.context.exec.restore_cli_task_model(
-                                    call,
-                                    self.checkpoint.subagent_states(),
-                                );
+                                self.context
+                                    .exec
+                                    .prepare_cli_task(call, self.checkpoint.subagent_states());
                             }
                         }
                         for dispatched in self

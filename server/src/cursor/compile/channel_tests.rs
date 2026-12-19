@@ -917,7 +917,7 @@ fn cli_resume_uses_the_selected_branch_and_only_available_models() {
         if let Some(model) = explicit {
             call.arguments["model"] = model.into();
         }
-        exec.restore_cli_task_model(&mut call, states);
+        exec.prepare_cli_task(&mut call, states);
         exec.prepare_call(&call).unwrap().arguments["model"].clone()
     };
     assert_eq!(dispatch(&reader, "child", None), "reader");
@@ -927,5 +927,68 @@ fn cli_resume_uses_the_selected_branch_and_only_available_models() {
     assert_eq!(dispatch(&branch("removed"), "child", None), "parent");
     for target in ["other", "self", ""] {
         assert_eq!(dispatch(&reader, target, None), "parent");
+    }
+}
+
+#[tokio::test]
+async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resume() {
+    use crate::cursor::tools::codec;
+    use pb::subagent_type::Type;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let ctx = prepare_request(&store, &role_request(None)).await.unwrap();
+    let state = |kind| pb::SubagentPersistedState {
+        subagent_type: Some(pb::SubagentType { r#type: Some(kind) }),
+        ..Default::default()
+    };
+    let states = std::collections::HashMap::from([
+        (
+            "agent".into(),
+            state(Type::Custom(pb::SubagentTypeCustom {
+                name: "Inspector".into(),
+            })),
+        ),
+        (
+            "guide".into(),
+            state(Type::CursorGuide(pb::SubagentTypeCursorGuide {})),
+        ),
+        (
+            "search".into(),
+            state(Type::Explore(pb::SubagentTypeExplore {})),
+        ),
+    ]);
+    for (target, explicit, kind, readonly) in [
+        ("", None, "generalPurpose", false),
+        ("self", None, "generalPurpose", false),
+        ("agent", None, "Inspector", true),
+        ("agent", Some(""), "Inspector", true),
+        ("guide", None, "cursor-guide", true),
+        ("search", None, "explore", false),
+        ("search", Some("Inspector"), "Inspector", true),
+    ] {
+        let mut call = task("");
+        call.arguments["resume"] = target.into();
+        call.arguments["model"] = "chosen".into();
+        if let Some(name) = explicit {
+            call.arguments["subagent_type"] = name.into();
+        } else {
+            call.arguments
+                .as_object_mut()
+                .unwrap()
+                .remove("subagent_type");
+        }
+        ctx.exec.prepare_cli_task(&mut call, &states);
+        let prepared = ctx.exec.prepare_call(&call).unwrap();
+        let wire = codec::request(1, &prepared, &ctx.exec).unwrap();
+        let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = wire.message else {
+            panic!("missing exec")
+        };
+        let Some(pb::exec_server_message::Message::SubagentArgs(args)) = exec.message else {
+            panic!("missing subagent")
+        };
+        assert_eq!(args.subagent_type, kind, "{target}");
+        assert_eq!(args.readonly, readonly, "{target}");
+        if target != "self" {
+            assert_eq!(args.model_id, "chosen");
+        }
     }
 }
