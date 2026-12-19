@@ -6,9 +6,9 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 14 | 76 | 15 | 105 |
+| 上游开放 | 15 | 76 | 14 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 14 | 77 | 15 | 106 |
+| 全部跟踪项 | 15 | 77 | 14 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
@@ -58,7 +58,7 @@
 | ◐ | [#508](https://github.com/leookun/cursor-byok/issues/508) [Bug] 系统代理切换后所有出站请求瞬间失败（HTTP client 缓存了过期的系统代理配置） | A | 源码修复，v1.1.0 已发布/系统 UI 待验 | 旧路由已复现；三种客户端检测代理变化并重建，隔离 HTTP 路由通过。[修复及边界](history/issues/2026-10-27-issue508-fix.md)。新增[管理接口两种协议六次测试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-15-pr360-474-510.md)通过。 |
 | ◐ | [#505](https://github.com/leookun/cursor-byok/issues/505) Agent 一轮里有多段 reasoning signature 时失败：Cursor assistant has multiple reasoning signatures | A | 本地缺口已修复；PR #12 合入、CI 通过并随 v1.2.1 发布 | checkpoint、模型流和 provider 回归通过；原作者网关样本、真实 Cursor 与供应商环境未验收，见[修复记录](history/issues/2026-11-06-issue505-fix.md)。 |
 | ◐ | [#504](https://github.com/leookun/cursor-byok/issues/504) earlier user messages resent as part of new turn; agent repeats completed steps. | A | 按输入 ID 去重已随 v1.1.0 发布。主线补齐跨摘要、断线及旧检查点重传保护。 | 同文新消息仍可执行。本地修复 [Write 缺正文](../server/tests/issue504_repro.rs)仍发起预读且卡片误报空文件。缺失或 null 先报错，显式空字符串允许写入。双协议 4 组纠正后重试只对有效请求读写一次。另有 5 组残缺响应及 44 组跨摘要、重启、分支和新 ID 的重传回放通过。原作者的参数遗漏和记忆异常仍缺同次请求。 [压缩前的追问重传](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-17-issue504-receipts.md) · [异常重启](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-16-issue244-fork-restart.md) · [旧检查点恢复与交接测试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-13-issue172-resume-fix.md) |
-| ☐ | [#503](https://github.com/leookun/cursor-byok/issues/503) 这个是不是需要代理 | D | 是否需要额外代理取决于 BYOK 主机对目标服务的可达性。 | 待补充目标地址、失败阶段和网络环境。远端扩展参见 [Remote SSH 指南](remote-ssh.md)。 |
+| ☑ | [#503](https://github.com/leookun/cursor-byok/issues/503) 这个是不是需要代理 | D | 已在[快速开始](../README.md#需要额外配置代理吗)说明何时需要额外代理。 | 原帖只问是否需要代理，未报告连接失败。[设置页](../apps/desktop/src/features/settings/ProxySettingsCard.tsx)提供默认与自定义两种方式。[出站代理测试](../server/src/network.rs)已验证本机回环地址绕过自定义代理，并拒绝将 BYOK 本地代理配成自己的出站代理。 |
 
 
 ### 模型协议与供应商（16 项）
