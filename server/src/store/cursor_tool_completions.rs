@@ -12,6 +12,7 @@ pub(crate) struct CursorToolCompletion {
     pub user_message: Vec<u8>,
     pub leading_steps: Vec<u8>,
     pub file_change: Option<String>,
+    pub cli_agent_id: Option<String>,
 }
 
 impl Store {
@@ -21,34 +22,29 @@ impl Store {
         run: &RunId,
         call_id: &str,
         value: &CursorToolCompletion,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let _write = self.writes.lock().await;
-        let count = sqlx::query(
+        let round = sqlx::query_scalar(
             "INSERT INTO cursor_tool_completions
-             (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change)
-             SELECT t.round_id, t.call_id, ?, ?, ?, ?, ?
+             (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change, cli_agent_id)
+             SELECT t.round_id, t.call_id, ?, ?, ?, ?, ?, ?
              FROM tool_round_calls t JOIN tool_rounds r USING(round_id)
              JOIN runs u ON u.run_id = r.run_id
              JOIN conversations c ON c.conversation_id = u.conversation_id
              WHERE r.run_id = ? AND t.call_id = ? AND t.status = 'pending'
-               AND r.status = 'pending' AND u.status = 'running' AND c.active_run_id = u.run_id",
+               AND r.status = 'pending' AND u.status = 'running' AND c.active_run_id = u.run_id RETURNING round_id",
         )
         .bind(&value.request_id)
         .bind(&value.tool_call)
         .bind(&value.user_message)
         .bind(&value.leading_steps)
         .bind(&value.file_change)
+        .bind(&value.cli_agent_id)
         .bind(run.as_str())
         .bind(call_id)
-        .execute(&self.pool)
-        .await?
-        .rows_affected();
-        if count != 1 {
-            return Err(Error::Store(
-                "tool presentation has no owned pending call".into(),
-            ));
-        }
-        Ok(())
+        .fetch_optional(&self.pool)
+        .await?;
+        round.ok_or_else(|| Error::Store("tool presentation has no owned pending call".into()))
     }
 
     pub(crate) async fn cursor_tool_completions(
@@ -62,7 +58,7 @@ impl Store {
                 SELECT c.checkpoint_id, c.parent_checkpoint_id, l.depth + 1
                 FROM conversation_checkpoints c JOIN lineage l ON c.checkpoint_id = l.parent_checkpoint_id
              )
-             SELECT p.request_id, p.tool_call, p.user_message, p.leading_steps, p.file_change
+             SELECT p.request_id, p.tool_call, p.user_message, p.leading_steps, p.file_change, p.cli_agent_id
              -- Keep lineage outermost so SQLite looks up this branch by
              -- checkpoint instead of scanning calls across all conversations.
              FROM lineage l CROSS JOIN tool_round_calls t ON t.committed_checkpoint_id = l.checkpoint_id

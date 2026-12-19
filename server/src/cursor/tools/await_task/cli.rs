@@ -1,16 +1,27 @@
 //! CLI queues completion notifications until the parent turn ends. Observe the
 //! local child turn directly without consuming or fabricating that notification.
+use crate::store::Store;
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
-    sync::{Arc, Weak},
+    sync::{Arc, OnceLock, Weak},
 };
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 use crate::cursor::{protocol::proto::agent::v1 as pb, transport::TransportParent};
 
-#[derive(Default, Clone)]
-pub(crate) struct Parents(Arc<Mutex<HashMap<String, Weak<CliTasks>>>>);
+#[derive(Clone)]
+pub(crate) struct Parents {
+    requests: Arc<Mutex<HashMap<String, Weak<CliTasks>>>>,
+    store: Store,
+    changed: Arc<Notify>,
+}
+
+#[derive(Default)]
+struct Slot {
+    round: OnceLock<String>,
+    turn: watch::Sender<Turn>,
+}
 
 pub(crate) struct CliTasks {
     parents: Parents,
@@ -22,35 +33,101 @@ pub(crate) struct CliTasks {
 struct Task {
     agent: Option<String>,
     // The child may start and finish before the Task receipt arrives.
-    turns: HashMap<String, watch::Sender<Turn>>,
+    turns: HashMap<String, Arc<Slot>>,
 }
 
 impl Parents {
+    pub(crate) fn new(store: Store) -> Self {
+        Self {
+            requests: Default::default(),
+            store,
+            changed: Default::default(),
+        }
+    }
+
+    async fn persist(&self, slot: &Slot, call: &str, agent: &str) {
+        let Some(round) = slot.round.get() else {
+            return;
+        };
+        let answer = match &*slot.turn.borrow() {
+            Turn::Pending => return,
+            Turn::Stopped => None,
+            Turn::Completed(text) => Some(text.clone()),
+        };
+        if let Err(error) = self
+            .store
+            .finish_cli_task(round, call, agent, answer.as_deref())
+            .await
+        {
+            tracing::warn!(%error, "could not save CLI task result");
+        }
+        self.changed.notify_waiters();
+    }
+
+    pub(crate) async fn connect(
+        &self,
+        parent: &TransportParent,
+        agent: &str,
+    ) -> Option<Arc<Child>> {
+        if let Some(child) = self.child(parent, agent) {
+            return Some(child);
+        }
+        let call = parent.tool_call_id.as_deref()?;
+        let request = parent.request_id.as_deref()?;
+        let round = match self.store.cli_parent_round(request, call, agent).await {
+            Ok(round) => round?,
+            Err(error) => {
+                tracing::warn!(%error, "could not identify CLI parent");
+                return None;
+            }
+        };
+        let slot = Slot {
+            round: OnceLock::from(round),
+            ..Default::default()
+        };
+        Some(Arc::new(Child {
+            slot: Arc::new(slot),
+            call: call.into(),
+            agent: agent.into(),
+        }))
+    }
+
     pub(crate) fn open(&self, request: &str) -> Arc<CliTasks> {
         let tasks = Arc::new(CliTasks {
             parents: self.clone(),
             request: request.into(),
             calls: Mutex::default(),
         });
-        self.0.lock().insert(request.into(), Arc::downgrade(&tasks));
+        self.requests
+            .lock()
+            .insert(request.into(), Arc::downgrade(&tasks));
         tasks
     }
 
-    pub(crate) fn child(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Child>> {
-        let tasks = self.0.lock().get(parent.request_id.as_ref()?)?.upgrade()?;
+    fn child(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Child>> {
+        let tasks = self
+            .requests
+            .lock()
+            .get(parent.request_id.as_ref()?)?
+            .upgrade()?;
         let mut calls = tasks.calls.lock();
-        let task = calls.get_mut(parent.tool_call_id.as_ref()?)?;
+        let call = parent.tool_call_id.as_ref()?;
+        let task = calls.get_mut(call)?;
         if task.agent.as_deref().is_some_and(|id| id != agent) {
             return None;
         }
         let turn = task.turns.entry(agent.into()).or_default();
-        Some(Arc::new(Child(turn.clone())))
+        Some(Arc::new(Child {
+            slot: turn.clone(),
+            call: call.clone(),
+            agent: agent.into(),
+        }))
     }
 }
 
 impl Drop for CliTasks {
     fn drop(&mut self) {
-        let mut parents = self.parents.0.lock();
+        let mut parents = self.parents.requests.lock();
         if parents
             .get(&self.request)
             .is_some_and(|p| std::ptr::eq(p.as_ptr(), self))
@@ -69,11 +146,20 @@ pub(crate) enum Turn {
     Stopped,
 }
 
-pub(crate) struct Child(watch::Sender<Turn>);
+pub(crate) struct Child {
+    slot: Arc<Slot>,
+    call: String,
+    agent: String,
+}
 
 impl Child {
+    pub(crate) async fn closed(&self, parents: &Parents) {
+        self.settle(None);
+        parents.persist(&self.slot, &self.call, &self.agent).await;
+    }
+
     pub(crate) fn settle(&self, answer: Option<Arc<str>>) {
-        self.0.send_if_modified(|state| {
+        self.slot.turn.send_if_modified(|state| {
             if *state != Turn::Pending {
                 return false;
             }
@@ -94,26 +180,38 @@ impl CliTasks {
         self.calls.lock().insert(call_id.into(), Task::default());
     }
 
-    pub(crate) fn received(&self, call: &pb::ToolCall) {
-        let Some(pb::tool_call::Tool::TaskToolCall(task)) = &call.tool else {
-            return;
+    // Bind the actual stored round, not the most recent call with the same ID.
+    // Whichever happens last (receipt or EndStream) saves the terminal state.
+    pub(crate) async fn recorded(&self, call: &str, agent: &str, round: String) {
+        let slot = self
+            .calls
+            .lock()
+            .get(call)
+            .and_then(|task| task.turns.get(agent))
+            .cloned();
+        if let Some(slot) = slot {
+            if slot.round.set(round).is_ok() {
+                self.parents.persist(&slot, call, agent).await;
+            }
+        }
+    }
+
+    pub(crate) fn received(&self, call: &pb::ToolCall) -> Option<String> {
+        let pb::tool_call::Tool::TaskToolCall(task) = call.tool.as_ref()? else {
+            return None;
         };
-        let Some(pb::task_result::Result::Success(success)) =
-            task.result.as_ref().and_then(|v| v.result.as_ref())
+        let pb::task_result::Result::Success(success) = task.result.as_ref()?.result.as_ref()?
         else {
-            return;
+            return None;
         };
-        let (Some(call_id), Some(agent)) = (&call.tool_call_id, &success.agent_id) else {
-            return;
-        };
+        let call_id = call.tool_call_id.as_ref()?;
+        let agent = success.agent_id.as_ref().filter(|id| !id.is_empty())?;
         let mut calls = self.calls.lock();
         if !success.is_background {
             calls.remove(call_id);
-            return;
+            return None;
         }
-        if !calls.contains_key(call_id) {
-            return;
-        }
+        calls.get(call_id)?;
         // A resumed background turn reuses the agent ID, but has a new
         // call ID. Retire only finished turns. Existing receivers keep
         // their own answer and overlapping live turns stay ambiguous.
@@ -124,14 +222,14 @@ impl CliTasks {
                     || prior
                         .turns
                         .get(agent)
-                        .is_none_or(|turn| *turn.borrow() == Turn::Pending)
+                        .is_none_or(|turn| *turn.turn.borrow() == Turn::Pending)
             });
         }
-        if let Some(task) = calls.get_mut(call_id) {
-            task.agent = Some(agent.clone());
-            task.turns.retain(|id, _| id == agent);
-            task.turns.entry(agent.clone()).or_default();
-        }
+        let task = calls.get_mut(call_id)?;
+        task.agent = Some(agent.clone());
+        task.turns.retain(|id, _| id == agent);
+        task.turns.entry(agent.clone()).or_default();
+        Some(agent.clone())
     }
 
     pub(crate) fn observe(&self, agent: &str) -> Option<watch::Receiver<Turn>> {
@@ -143,21 +241,52 @@ impl CliTasks {
         if matching.next().is_some() {
             return None;
         }
-        Some(task.turns.get(agent)?.subscribe())
+        Some(task.turns.get(agent)?.turn.subscribe())
     }
 }
 
 pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, String> {
     let id = &wait.args.task_id;
-    let Some(mut turn) = wait
-        .runtime
-        .cli_tasks
-        .as_ref()
-        .and_then(|tasks| tasks.observe(id))
-    else {
-        return Err(format!("No unique background task {id} in this CLI run. Wait for the client's completion notification. Do not restart the task."));
-    };
     let deadline = wait.started + std::time::Duration::from_millis(wait.args.wait_ms.into());
+    let unknown = || {
+        format!("No unique background task {id} on this CLI branch. Wait for the client's completion notification. Do not restart the task.")
+    };
+    let tasks = wait.runtime.cli_tasks.as_ref().ok_or_else(unknown)?;
+    let Some(mut turn) = tasks.observe(id) else {
+        if tasks
+            .calls
+            .lock()
+            .values()
+            .any(|t| t.agent.as_deref() == Some(id))
+        {
+            return Err(unknown());
+        }
+        let mut selected = None;
+        loop {
+            // Subscribe before the read to cover completion during the query.
+            let changed = tasks.parents.changed.notified();
+            let task = tasks
+                .parents
+                .store
+                .cli_task(&wait.context.conversation_id, id)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or_else(unknown)?;
+            let key = (task.round_id, task.call_id);
+            if selected.as_ref().is_some_and(|prior| prior != &key) {
+                return Err(unknown());
+            }
+            selected = Some(key);
+            if task.finished {
+                return task.answer.map(|s| Some(Arc::from(s))).ok_or_else(|| {
+                    format!("CLI subagent {id} stopped without completing its turn")
+                });
+            }
+            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                return Ok(None);
+            }
+        }
+    };
     let status = tokio::time::timeout_at(deadline, turn.wait_for(|t| *t != Turn::Pending)).await;
     match status {
         Ok(Ok(state)) => {
@@ -202,9 +331,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn early_completion_is_scoped_to_parent_call_and_acknowledged_agent() {
-        let registry = Parents::default();
+    #[tokio::test]
+    async fn early_completion_is_scoped_to_parent_call_and_acknowledged_agent() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
         tasks.start("call");
         assert!(registry.child(&parent("other"), "agent").is_none());
@@ -229,12 +358,12 @@ mod tests {
             Turn::Completed("child answer".into())
         );
         drop(tasks);
-        assert!(registry.0.lock().is_empty());
+        assert!(registry.requests.lock().is_empty());
     }
 
-    #[test]
-    fn replacement_and_disconnect_dont_publish_stale_success() {
-        let registry = Parents::default();
+    #[tokio::test]
+    async fn replacement_and_disconnect_dont_publish_stale_success() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let old = registry.open("one");
         old.start("call");
         let stale = registry.child(&parent("one"), "agent").unwrap();
@@ -249,9 +378,9 @@ mod tests {
         assert_eq!(*status.borrow(), Turn::Stopped);
     }
 
-    #[test]
-    fn second_background_turn_has_its_own_waiter() {
-        let registry = Parents::default();
+    #[tokio::test]
+    async fn second_background_turn_has_its_own_waiter() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
         tasks.start("call");
         tasks.received(&receipt());
@@ -282,9 +411,9 @@ mod tests {
         assert_eq!(*first.borrow(), Turn::Completed("child answer".into()));
     }
 
-    #[test]
-    fn concurrent_receipts_for_one_agent_are_not_guessable() {
-        let tasks = Parents::default().open("one");
+    #[tokio::test]
+    async fn concurrent_receipts_for_one_agent_are_not_guessable() {
+        let tasks = Parents::new(Store::connect("sqlite::memory:").await.unwrap()).open("one");
         for id in ["call", "overlap"] {
             tasks.start(id);
             let mut call = receipt();
@@ -300,7 +429,7 @@ mod tests {
             runtime::{CursorToolRuntime, ExecContext},
             tool_call_result::tool_result_channel,
         };
-        let registry = Parents::default();
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
         tasks.start("call");
         tasks.received(&receipt());

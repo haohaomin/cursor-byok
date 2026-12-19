@@ -1176,6 +1176,8 @@ impl ConversationOutput {
                 result.call_id
             )));
         }
+        let cli = self.tool_runtime.cli_tasks.as_ref();
+        let agent = cli.and_then(|tasks| tasks.received(completion.tool_call()));
         // Keep the native result for client executions and asynchronous waits.
         if completion.file_change.is_some()
             || ((completion.exec_id.is_some()
@@ -1186,12 +1188,14 @@ impl ConversationOutput {
                 && self.checkpoint.has_presentation_turn())
         {
             let user = self.checkpoint.presentation_user(self.context.mode).await?;
-            self.store
+            let round = self
+                .store
                 .save_cursor_tool_completion(
                     self.run.run_id(),
                     &result.call_id,
                     &crate::store::CursorToolCompletion {
                         request_id: self.context.request_id.clone(),
+                        cli_agent_id: agent.clone(),
                         tool_call: prost::Message::encode_to_vec(completion.tool_call()),
                         user_message: prost::Message::encode_to_vec(&user),
                         leading_steps: std::mem::take(leading_steps),
@@ -1203,6 +1207,9 @@ impl ConversationOutput {
                     },
                 )
                 .await?;
+            if let (Some(tasks), Some(agent)) = (cli, agent) {
+                tasks.recorded(&result.call_id, &agent, round).await;
+            }
         }
         if !accept_tool_completion(
             self.run.tool_result(result.clone()).await,

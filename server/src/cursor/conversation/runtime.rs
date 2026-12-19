@@ -506,9 +506,6 @@ impl ConversationRuntime {
                                             }
                                             Ok(codec::ClientExecEvent::Completed(mut result)) => {
                                                 result.exec_id = Some(message.id);
-                                                if let Some(tasks) = &generation.tool_runtime.cli_tasks {
-                                                    tasks.received(result.tool_call());
-                                                }
                                                 generation.tasks.receive(
                                                     *result,
                                                     &generation.results,
@@ -813,6 +810,9 @@ impl ConversationRuntime {
             // interrupted Run has persisted its final tool settlements. Closing
             // the inbox also wakes a sender racing disconnect on a full channel.
             receiver.close();
+            if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
+                child.closed(registry.cli()).await;
+            }
             if let Some(generation) = current.filter(|g| g.superseded.is_cancelled()) {
                 generation.finished.cancelled().await;
             }
@@ -899,10 +899,10 @@ async fn start_generation(
         && request.subagent_type_name.is_some()
         && start == GenerationStart::Request
     {
-        handle
-            .parent()
-            .zip(request.conversation_id.as_deref())
-            .and_then(|(parent, agent)| registry.cli().child(&parent, agent))
+        match handle.parent().zip(request.conversation_id.as_deref()) {
+            Some((parent, agent)) => registry.cli().connect(&parent, agent).await,
+            None => None,
+        }
     } else {
         None
     };

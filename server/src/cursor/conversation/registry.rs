@@ -78,7 +78,7 @@ impl ConversationRegistry {
             inner: Arc::new(RegistryInner {
                 background: super::background::BackgroundCompletions::default(),
                 goals: Default::default(),
-                cli: Default::default(),
+                cli: crate::cursor::tools::await_task::cli::Parents::new(store.clone()),
                 current: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
                 changed: Notify::new(),

@@ -3,6 +3,7 @@ mod aliases;
 mod cas;
 mod channels;
 mod checkpoints;
+mod cli_tasks;
 mod context_usage;
 mod conversation_metadata;
 mod conversations;

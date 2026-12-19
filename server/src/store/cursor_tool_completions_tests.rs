@@ -94,6 +94,7 @@ async fn upgrade_preserves_edits_and_only_recovers_committed_tools_on_the_select
         user_message: vec![4, 5],
         leading_steps: vec![6, 7],
         file_change: None,
+        cli_agent_id: None,
     };
     store
         .save_cursor_tool_completion(&run, "uncommitted", &value)

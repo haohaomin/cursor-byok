@@ -227,6 +227,7 @@ async fn staged_call(name: &str) -> (Store, PreparedRun, ToolRoundId) {
                 user_message: vec![2],
                 leading_steps: Vec::new(),
                 file_change: None,
+                cli_agent_id: None,
             },
         )
         .await
