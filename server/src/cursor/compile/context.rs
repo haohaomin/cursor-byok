@@ -378,7 +378,7 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             .collect::<Vec<_>>();
         if !servers.is_empty() {
             sections.push(format!(
-                "<mcp_meta_tools>\nThe following MCP tools are available. Call a listed tool directly with CallMcpTool without calling GetMcpTools first. If a call returns an error, use it to correct the arguments or authentication and retry when appropriate.\n<mcp_meta_tool_servers>\n{}\n</mcp_meta_tool_servers>\n</mcp_meta_tools>",
+                "<mcp_meta_tools>\nThe following MCP tools are available. Use CallMcpTool directly when the input schema is available inline or from definition_path. Otherwise request the schema with GetMcpTools using server and toolName before calling the tool. If a call returns an error, use it to correct the arguments or authentication and retry when appropriate.\n<mcp_meta_tool_servers>\n{}\n</mcp_meta_tool_servers>\n</mcp_meta_tools>",
                 servers.join("\n")
             ));
         }
@@ -485,8 +485,7 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
                         description: tool.description.clone().unwrap_or_default(),
                         required_arguments: mcp_input_schema(tool)
                             .and_then(|raw| serde_json::from_str(&raw).ok())
-                            .map(|schema| McpRoute::required_arguments(&schema))
-                            .unwrap_or_default(),
+                            .and_then(|schema| McpRoute::required_arguments(&schema)),
                     },
                 ))
             })

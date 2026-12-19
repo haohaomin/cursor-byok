@@ -136,19 +136,23 @@ pub struct McpRoute {
     pub provider_identifier: String,
     pub tool_name: String,
     pub description: String,
-    pub required_arguments: Vec<String>,
+    // A name-only descriptor says nothing about whether an empty call is valid.
+    pub required_arguments: Option<Vec<String>>,
 }
 
 impl McpRoute {
-    pub(crate) fn required_arguments(schema: &serde_json::Value) -> Vec<String> {
-        schema
-            .get("required")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(serde_json::Value::as_str)
-            .map(str::to_owned)
-            .collect()
+    pub(crate) fn required_arguments(schema: &serde_json::Value) -> Option<Vec<String>> {
+        Some(
+            schema
+                .as_object()?
+                .get("required")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+        )
     }
 }
 

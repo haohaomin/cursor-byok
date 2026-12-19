@@ -233,3 +233,54 @@ async fn mcp_inline_schema_requires_keys_before_approval() {
     );
     session.disconnect().await;
 }
+
+#[tokio::test]
+async fn name_only_mcp_requires_discovery_for_empty_arguments_before_review() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    let context = action(&mut req).request_context.as_mut().unwrap();
+    mcp_context(context, false);
+    let lookup = &mut context
+        .mcp_meta_tool_options
+        .as_mut()
+        .unwrap()
+        .mcp_descriptors[0]
+        .tools[0];
+    lookup.description = None;
+    lookup.input_schema_json = None;
+    let target = json!({"server":"repo-server","toolName":"lookup"});
+    provider.push(tool("missing", "CallMcpTool", target.clone()));
+    let mut empty = target.clone();
+    empty["arguments"] = json!({});
+    provider.push(tool("empty", "CallMcpTool", empty.clone()));
+    provider.push(tool("discover", "GetMcpTools", target));
+    provider.push(tool("confirmed", "CallMcpTool", empty));
+    provider.push(allow());
+    let mut session = Session::start(provider.clone(), req).await;
+    let mut repo = repository();
+    repo.tools[0].tool_name = "lookup".into();
+    repo.tools[0].input_schema_json = Some(r#"{"type":"object","properties":{}}"#.into());
+    discover(
+        &mut session,
+        pb::mcp_state_exec_result::Result::Success(pb::McpStateSuccess {
+            servers: vec![repo],
+        }),
+    )
+    .await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    assert_eq!(exec.exec_id, "confirmed");
+    for request in &provider.requests()[1..=2] {
+        let ProjectedContent::ToolResult(result) = &request.history.last().unwrap().content else {
+            panic!()
+        };
+        assert!(result.content.contains("GetMcpTools"));
+        assert!(result.content.contains("lookup"));
+    }
+    assert_eq!(
+        review_input_at(&provider, 4)["action"]["arguments"],
+        json!({})
+    );
+    session.disconnect().await;
+}

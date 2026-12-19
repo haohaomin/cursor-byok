@@ -328,7 +328,12 @@ pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb
             })
         })
         .transpose()?;
-    for field in &route.required_arguments {
+    if route.required_arguments.is_none() && arguments.is_none_or(|args| args.is_empty()) {
+        return Err(Error::Protocol(format!(
+            "No input schema for {server}/{tool}. Use GetMcpTools with this server and toolName before calling it without arguments."
+        )));
+    }
+    for field in route.required_arguments.as_deref().unwrap_or_default() {
         if !arguments.is_some_and(|args| args.contains_key(field)) {
             return Err(Error::Protocol(format!(
                 "CallMcpTool arguments for {server}/{tool} require {field}"
