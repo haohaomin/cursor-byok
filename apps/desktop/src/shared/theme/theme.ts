@@ -15,7 +15,7 @@ let stopFollowingSystem: (() => void) | undefined;
 
 function applyResolvedTheme(themeId: Exclude<ThemeId, "system">) {
   const light = themeId === "default-light";
-  const background = light ? "#fcfcfc" : "#141414";
+  const background = light ? "#f5f5f5" : "#141414";
   const root = document.documentElement;
   root.dataset.theme = themeId;
   root.style.colorScheme = light ? "light" : "dark";

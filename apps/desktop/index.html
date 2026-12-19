@@ -20,7 +20,7 @@
         const saved = document.documentElement.dataset.themePreference;
         const light = saved === "default-light"
           || (saved !== "default-dark" && !window.matchMedia("(prefers-color-scheme: dark)").matches);
-        const background = light ? "#fcfcfc" : "#141414";
+        const background = light ? "#f5f5f5" : "#141414";
         document.documentElement.dataset.theme = light ? "default-light" : "default-dark";
         document.documentElement.style.setProperty("--startup-background", background);
         document.documentElement.style.colorScheme = light ? "light" : "dark";

@@ -54,7 +54,7 @@ test("first paint uses the server preference before the React module", async () 
   assert.ok(script.index < html.indexOf('src="/src/index.tsx"'));
   for (const preference of ["system", "default-dark", "default-light"]) {
     for (const dark of [false, true]) {
-      const element = { dataset: { themePreference: preference }, style: { setProperty() {} } };
+      const element = { dataset: { themePreference: preference }, style: { setProperty(name, value) { this[name] = value; } } };
       runInNewContext(script[1], {
         document: { documentElement: element, querySelector: () => null },
         window: { matchMedia: () => ({ matches: dark }) },
@@ -62,6 +62,7 @@ test("first paint uses the server preference before the React module", async () 
       const light = preference === "default-light" || (preference === "system" && !dark);
       assert.equal(element.dataset.theme, light ? "default-light" : "default-dark");
       assert.equal(element.style.colorScheme, light ? "light" : "dark");
+      assert.equal(element.style["--startup-background"], light ? "#f5f5f5" : "#141414");
     }
   }
 });
@@ -101,9 +102,11 @@ test("system changes remain live until an explicit saved theme is selected", asy
   await appStore.selectTheme("system");
   assert.equal(appStore.getSnapshot().error, null);
   assert.equal(root.dataset.theme, "default-dark");
+  assert.equal(root.style["--startup-background"], "#141414");
   media.matches = false;
   changes.forEach((listener) => listener());
   assert.equal(root.dataset.theme, "default-light");
+  assert.equal(root.style["--startup-background"], "#f5f5f5");
   assert.equal(appStore.getSnapshot().theme, "system");
   await appStore.selectTheme("default-dark");
   assert.equal(changes.size, 0);
