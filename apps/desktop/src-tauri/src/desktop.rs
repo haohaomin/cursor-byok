@@ -320,7 +320,10 @@ pub fn run() -> ExitCode {
     let diagnostics = Arc::new(diagnostics);
     let startup_diagnostics = diagnostics.clone();
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(tray::application_menu);
+    let app = builder
         .invoke_handler(tauri::generate_handler![
             pick_plugin_directory,
             open_terminal_with_command,

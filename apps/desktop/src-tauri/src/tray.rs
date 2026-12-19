@@ -10,7 +10,33 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use crate::desktop::open_main_window;
 
 const OPEN_MENU_ID: &str = "tray-open";
-const QUIT_MENU_ID: &str = "tray-quit";
+const QUIT_MENU_ID: &str = "app-quit";
+
+#[cfg(target_os = "macos")]
+pub fn application_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    // The predefined Quit uses Cocoa terminate: directly. Keep its native
+    // label and shortcut, but send it through the same shutdown as the tray.
+    let menu = Menu::default(app)?;
+    let label = PredefinedMenuItem::quit(app, None)?.text()?;
+    for item in menu.items()? {
+        let Some(submenu) = item.as_submenu() else {
+            continue;
+        };
+        for (index, entry) in submenu.items()?.iter().enumerate() {
+            let Some(predefined) = entry.as_predefined_menuitem() else {
+                continue;
+            };
+            if predefined.text()? == label {
+                let quit = MenuItem::with_id(app, QUIT_MENU_ID, &label, true, Some("Cmd+Q"))?;
+                submenu.remove_at(index)?;
+                submenu.insert(&quit, index)?;
+                return Ok(menu);
+            }
+        }
+    }
+    tracing::warn!("macOS application menu has no predefined Quit item");
+    Ok(menu)
+}
 
 pub fn create(app: &mut App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, OPEN_MENU_ID, "打开 Cursor BYOK", true, None::<&str>)?;
