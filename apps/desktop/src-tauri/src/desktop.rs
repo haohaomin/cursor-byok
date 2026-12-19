@@ -289,6 +289,17 @@ pub fn run() -> ExitCode {
             let server = server.merge_control_router(frontend::router(app.handle().clone()));
             let listener = tauri::async_runtime::block_on(server.bind())?;
             let address = listener.local_addr()?;
+            if cfg!(target_os = "linux") {
+                // IPC may report only the origin. Scope exit to this process's
+                // bound port and main window, including after it is reopened.
+                app.add_capability(
+                    tauri::ipc::CapabilityBuilder::new("linux-quit")
+                        .window(MAIN_WINDOW_LABEL)
+                        .local(false)
+                        .remote(format!("http://{address}"))
+                        .permission("process:allow-exit"),
+                )?;
+            }
             tauri::async_runtime::block_on(server.harness().cleanup_stale_settings())?;
             let desktop_settings =
                 tauri::async_runtime::block_on(server.store().desktop_settings())

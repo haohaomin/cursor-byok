@@ -6,15 +6,15 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 15 | 79 | 11 | 105 |
+| 上游开放 | 15 | 80 | 10 | 105 |
 | 上游已关闭 | 0 | 1 | 0 | 1 |
-| 全部跟踪项 | 15 | 80 | 11 | 106 |
+| 全部跟踪项 | 15 | 81 | 10 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
 ## 优先复测
 
-**80 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 15 项。另有 12 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**81 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 25 项，再按条件安排真实渠道 26 项、平台与网络 16 项。另有 12 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
 **上一轮本地 main 新增六处修复，均未推送、未发包。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。原帖中仍需实机、账号或原始请求确认的部分继续标记 ◐。
 
@@ -39,7 +39,7 @@
 | 模型选择与分流 | #348、#317、#99、#121、#254 | 官方选项、并行分流、Tab 转发、7 项浏览器发现与添加流程及双协议重启选模通过。 | 双窗口、真实账号及外部 Tab 服务。 |
 | 生图 | #480、#122 | 拒绝、取消和失败后续答通过。隔离运行 Cursor 路径处理，Linux、Windows 远程目录均保留中文及空格。 | 官方生图执行、并行保存、同会话切图与 ZIP 下载。 |
 | 代理与远程 | #508、#111、#469、#467、#352、#146 | 模拟代理更新、扩展连接和搜索异常通过。未改动证书或远程配置。本机无 Docker。 | 系统代理、原网络、SSH 审批、企业策略和 Docker Desktop。 |
-| 桌面安装与交互 | #486、#339、#314、#283、#371、#134、#119、#370、#471 | 四语按钮、120 项导入滚动、网页隐藏打开入口、重复退出、账号恢复、主题、提示及备份回归通过。 | Rocky Linux 9.5、Windows 启动顺序、原生菜单与打开入口、签名更新和跨机导入。 |
+| 桌面安装与交互 | #436、#486、#339、#314、#283、#371、#134、#119、#370、#471 | Linux 退出入口四语和平台显示测试、120 项导入滚动、网页隐藏打开入口、重复退出、账号恢复、主题、提示及备份回归通过。 | Fedora 右键菜单、Rocky Linux 9.5、Windows 启动顺序、原生菜单与打开入口、签名更新和跨机导入。 |
 | 无输出与重连 | #461、#442 | 未订阅回复的本地请求 30 秒后释放。Chat 和 Responses 均验证了 ID 复用、新对话可用和旧对话续发。 | 需要原故障同一请求的 BidiAppend、RunSSE 和上游调用时间。 |
 | 异常请求 | #379、#110、#192、#102、#473、#126 | 回放参数配对、结构化调用、缺行及脱敏读取。MCP 回放 Chat 2 组、Responses 6 组、Anthropic 14 组均通过。 | 取得同次脱敏原始帧和回执，区分模型未调用、参数丢失和回包错误。 |
 | 版本与数据 | #511、#472、#323、#324 | 临时库复测空间回收、重复导入、冲突回滚及旧配置。#472 仅有原作者更新 Cursor 后恢复的反馈。 | 原库各表与空闲页占用、原配置位置、冲突字段和升级版本。 |
@@ -173,7 +173,7 @@
 | 完成 | Issue / 原标题 | 分级 | 本地状态 | 下一步 / 证据线索 |
 | --- | --- | --- | --- | --- |
 | ◐ | [#486](https://github.com/leookun/cursor-byok/issues/486) Linux RPM 无法在 Rocky Linux 9.5 安装：缺少 libwebkit2gtk-4.1.so.0 | B | 现有 [Linux 指南](linux.md) 说明了 WebKitGTK 4.1 依赖。发布说明改动未合入。 | 仍需在 Rocky Linux 9.5 上验证安装和启动。 [核查与发布提示记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-13-issue486-release-note.md) |
-| ☐ | [#436](https://github.com/leookun/cursor-byok/issues/436) Linux(fedora) 托盘右键菜单没有显示出来 | B | 代码已设置托盘菜单，Fedora 右键菜单问题仍待复现。 | 请在目标桌面会话核对 AppIndicator 支持和托盘事件。 [平台边界核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue436-256-platform-boundaries.md) |
+| ◐ | [#436](https://github.com/leookun/cursor-byok/issues/436) Linux(fedora) 托盘右键菜单没有显示出来 | B | Linux [应用设置](../apps/desktop/src/features/settings/AppLifecycleSettingsCard.tsx)已增加独立退出入口，托盘不可用时可从启动器重新打开主窗口。恢复[Fedora 托盘诊断](linux.md#fedora-托盘菜单)。 | 四语、平台可见性和退出失败重试共 7 组浏览器模拟通过。Tauri 权限按本次主窗口地址限定。仍需在 Fedora 实测 AppIndicator 右键菜单与退出。 [平台边界核查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue436-256-platform-boundaries.md) |
 | ◐ | [#339](https://github.com/leookun/cursor-byok/issues/339) 亮色模式样式问题 | B | 分组布局 PR #30 与截断按钮 PR #31 均已合入，最终 CI 通过 | 本地补修俄语等待测试时编辑按钮右移 21.4 px。820×558 复测，模型名可用宽度由 39.3 增至 134 px，[中英葡俄四语](../apps/desktop/tests/browser/model-row.check.js)测试前、等待中、完成后的编辑按钮位置一致。分组布局的 12 组 60 次状态检查通过，见 [布局修复](history/issues/2026-11-06-issue339-model-test-layout.md)；截断按钮首次点击/键盘激活已先复现再修复，8 组页面回归及提示边界通过，见 [交互修复](history/issues/2026-11-06-truncated-button-interaction.md)。表格悬停穿透/数字箭头此前 Chromium 未复现，原生 GUI 待验。 |
 | ◐ | [#323](https://github.com/leookun/cursor-byok/issues/323) beta版更新所有模型配置全部丢失 | B | 旧配置手动导入已验证字段映射、重复导入、失败回滚和重开重试。升级丢失配置的原始场景待查。 | 原 Issue 未给 beta 升级前后版本，也未说明旧 YAML 是否保留或被覆盖；导入器测试不能证明原故障根因已解决。需版本、旧配置路径/副本以确认迁移范围。见[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue323-recheck.md)、[失败边界](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue323-import-atomicity.md)。 |
 | ◐ | [#314](https://github.com/leookun/cursor-byok/issues/314) [Bug] macOS v0.0.49 首次启动后，通过菜单栏退出会导致应用卡死无响应 | B | 本轮复测清理期间重复退出和重新请求退出保留状态码均通过，未操作日常使用的菜单栏应用。 | [macOS 新旧测试包对照](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue314-quit.md)中旧包 3 次提前断开，新包 13 次正常退出。原帖 macOS 15.7.3 首次启动卡死仍未复现，保留原场景待验。[退出状态](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue314-quit.md) · [前次原生实测](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue314-current-quit.md)。 |

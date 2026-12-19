@@ -3,6 +3,8 @@ import {
   currentAppVersion,
   hasDockVisibilitySetting,
   hasNativeAppLifecycle,
+  hasQuitSetting,
+  quitApp,
   readAutostart,
   readDesktopSettings,
   writeAutostart,
@@ -27,6 +29,7 @@ export function AppLifecycleSettingsCard() {
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
   const [loadingDesktopSettings, setLoadingDesktopSettings] = useState(native);
+  const [quitting, setQuitting] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -87,6 +90,16 @@ export function AppLifecycleSettingsCard() {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setLoadingDesktopSettings(false);
+    }
+  };
+
+  const quit = async () => {
+    setQuitting(true);
+    try {
+      await quitApp();
+    } catch (cause) {
+      setQuitting(false);
+      message(cause instanceof Error ? cause.message : String(cause));
     }
   };
 
@@ -154,13 +167,22 @@ export function AppLifecycleSettingsCard() {
           : t("当前版本 {version}", { version })}</small>
       </div>
       {availableVersion
-        ? <Button size="small" variant="primary" disabled={installing} onClick={() => void updateNow()}>
+        ? <Button size="small" variant="primary" disabled={installing || quitting} onClick={() => void updateNow()}>
             {installing ? t("安装中…") : t("下载并安装")}
             <span className={styles.updateDot} aria-hidden="true" />
           </Button>
-        : <Button size="small" disabled={!native || checking} onClick={() => void checkUpdate()}>
+        : <Button size="small" disabled={!native || checking || quitting} onClick={() => void checkUpdate()}>
             {checking ? t("检查中…") : t("检查更新")}
           </Button>}
     </div>
+    {hasQuitSetting() && <div className={styles.row}>
+      <div>
+        <strong>{t("退出 Cursor BYOK")}</strong>
+        <small>{t("退出会停止本地服务并中断正在进行的请求。")}</small>
+      </div>
+      <Button size="small" disabled={installing || quitting} onClick={() => void quit()}>
+        {t("退出")}
+      </Button>
+    </div>}
   </TitledCard>;
 }

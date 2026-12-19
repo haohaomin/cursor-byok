@@ -35,6 +35,23 @@ ldconfig -p | grep 'libwebkit2gtk-4.1.so.0'
 
 Debian / Ubuntu 上可按发行版文档安装对应的 WebKitGTK 4.1、Ayatana AppIndicator 和 librsvg 运行库；具体包名随发行版版本变化，应以 `apt` 的候选版本为准。
 
+## Fedora 托盘菜单
+
+如果托盘图标消失或右键点不开菜单，可以从桌面启动器再次打开 Cursor BYOK。已有实例会显示主窗口。需要停止后台服务时，在包含此修复的 Linux 桌面版中选择 **系统设置 → 应用设置 → 退出**。关闭窗口会保留后台服务，退出会中断进行中的请求。
+
+要定位 [#436](https://github.com/leookun/cursor-byok/issues/436)，请在运行应用的同一图形会话中检查桌面环境、AppIndicator 库和托盘服务。
+
+```bash
+printf 'desktop=%s\nsession=%s\n' "$XDG_CURRENT_DESKTOP" "$XDG_SESSION_TYPE"
+ldconfig -p | grep -E 'lib(ayatana-)?appindicator3?\.so'
+gdbus call --session --dest org.freedesktop.DBus \
+  --object-path /org/freedesktop/DBus \
+  --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher
+```
+
+- 返回 `false` 时，当前会话没有注册该托盘服务。在 GNOME 中可用 `gnome-extensions list --enabled` 核对是否已启用支持 AppIndicator 的扩展。Fedora 提供 [GNOME Shell AppIndicator 扩展](https://packages.fedoraproject.org/pkgs/gnome-shell-extension-appindicator/gnome-shell-extension-appindicator/)。
+- 返回 `true` 时，继续检查菜单是否出现、能否打开主窗口和退出。若其他应用有菜单而 Cursor BYOK 没有，请记录桌面版本、安装包格式、左右键各自的表现及同一次启动的报错。
+
 ## Rocky Linux 9 / RHEL 9
 
 上游 [Issue #486](https://github.com/leookun/cursor-byok/issues/486) 报告 Rocky Linux 9.5 安装 RPM 时缺少 `libwebkit2gtk-4.1.so.0`。本仓库已把依赖和支持边界写清楚，但尚未在 Rocky/RHEL 主机上完成安装、启动和托盘回归，因此不把该问题标记为彻底解决。
