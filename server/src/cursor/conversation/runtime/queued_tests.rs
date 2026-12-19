@@ -1,5 +1,6 @@
 //! Exercise the idle timeout with a BidiAppend already inside the admission gate.
 use super::*;
+use crate::cursor::tools::await_task::cli::Turn;
 use crate::{
     cursor::{
         prompting::{PromptAssets, PromptCompiler},
@@ -219,7 +220,11 @@ async fn delayed_follow_up(delay: Delay) {
                         .expect("idle close did not begin");
                         assert!(handle.admit().is_err());
                         if let Some(status) = &status {
-                            assert_eq!(*status.borrow(), None, "TurnEnded is not EndStream");
+                            assert_eq!(
+                                *status.borrow(),
+                                Turn::Pending,
+                                "TurnEnded is not EndStream"
+                            );
                         }
                         let gap = matches!(delay, Delay::Both);
                         append(
@@ -255,7 +260,7 @@ async fn delayed_follow_up(delay: Delay) {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(*status.borrow(), Some(true));
+        assert_eq!(*status.borrow(), Turn::Completed("second-output".into()));
     }
     assert_eq!(confirmed, ["late-input"]);
     assert_eq!(turns, 2);

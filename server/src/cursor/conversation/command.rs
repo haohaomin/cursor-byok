@@ -4,7 +4,7 @@ use crate::{cursor::protocol::proto::agent::v1 as pb, Error};
 
 #[derive(Debug)]
 pub enum RunFinish {
-    TurnCompleted(Box<pb::ConversationStateStructure>),
+    TurnCompleted(Box<pb::ConversationStateStructure>, String),
     Transport(TransportFinish),
 }
 

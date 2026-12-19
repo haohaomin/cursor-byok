@@ -49,6 +49,7 @@ enum GenerationStart {
 #[derive(Clone)]
 struct RunGeneration {
     cli_child: Option<Arc<crate::cursor::tools::await_task::cli::Child>>,
+    cli_answer: Arc<str>,
     start: GenerationStart,
     id: u64,
     request: pb::AgentRunRequest,
@@ -372,9 +373,12 @@ impl ConversationRuntime {
                             continue;
                         }
                         match finish {
-                            RunFinish::TurnCompleted(checkpoint) => {
+                            RunFinish::TurnCompleted(checkpoint, answer) => {
                                 if let Some(current) = current.as_mut() {
                                     current.request.conversation_state = Some(*checkpoint);
+                                    if current.cli_child.is_some() {
+                                        current.cli_answer = answer.into();
+                                    }
                                 }
                                 pending_finish = None;
                                 draining = false;
@@ -904,6 +908,7 @@ async fn start_generation(
     };
     let generation = RunGeneration {
         cli_child,
+        cli_answer: Arc::default(),
         start,
         id: *next_generation,
         request: request.clone(),
@@ -963,8 +968,10 @@ fn finish_pending(
         // resume until its previous child stream has actually ended.
         let success = matches!(finish, TransportFinish::Success);
         finish_transport(handle, finish);
-        if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
-            child.settle(success);
+        if let Some(generation) = current {
+            if let Some(child) = &generation.cli_child {
+                child.settle(success.then(|| generation.cli_answer.clone()));
+            }
         }
     }
 }

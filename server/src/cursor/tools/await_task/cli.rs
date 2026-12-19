@@ -22,7 +22,7 @@ pub(crate) struct CliTasks {
 struct Task {
     agent: Option<String>,
     // The child may start and finish before the Task receipt arrives.
-    turns: HashMap<String, watch::Sender<Option<bool>>>,
+    turns: HashMap<String, watch::Sender<Turn>>,
 }
 
 impl Parents {
@@ -60,15 +60,24 @@ impl Drop for CliTasks {
     }
 }
 
-pub(crate) struct Child(watch::Sender<Option<bool>>);
+// Only the final answer belongs to Await, never reasoning or earlier tool rounds.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) enum Turn {
+    #[default]
+    Pending,
+    Completed(Arc<str>),
+    Stopped,
+}
+
+pub(crate) struct Child(watch::Sender<Turn>);
 
 impl Child {
-    pub(crate) fn settle(&self, success: bool) {
+    pub(crate) fn settle(&self, answer: Option<Arc<str>>) {
         self.0.send_if_modified(|state| {
-            if state.is_some() {
+            if *state != Turn::Pending {
                 return false;
             }
-            *state = Some(success);
+            *state = answer.map_or(Turn::Stopped, Turn::Completed);
             true
         });
     }
@@ -76,7 +85,7 @@ impl Child {
 
 impl Drop for Child {
     fn drop(&mut self) {
-        self.settle(false);
+        self.settle(None);
     }
 }
 
@@ -115,7 +124,7 @@ impl CliTasks {
                     || prior
                         .turns
                         .get(agent)
-                        .is_none_or(|turn| turn.borrow().is_none())
+                        .is_none_or(|turn| *turn.borrow() == Turn::Pending)
             });
         }
         if let Some(task) = calls.get_mut(call_id) {
@@ -125,7 +134,7 @@ impl CliTasks {
         }
     }
 
-    pub(crate) fn observe(&self, agent: &str) -> Option<watch::Receiver<Option<bool>>> {
+    pub(crate) fn observe(&self, agent: &str) -> Option<watch::Receiver<Turn>> {
         let calls = self.calls.lock();
         let mut matching = calls
             .values()
@@ -138,7 +147,7 @@ impl CliTasks {
     }
 }
 
-pub(super) async fn observe(wait: &super::Wait) -> Result<pb::await_success::AwaitResult, String> {
+pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, String> {
     let id = &wait.args.task_id;
     let Some(mut turn) = wait
         .runtime
@@ -149,17 +158,19 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<pb::await_success::Awa
         return Err(format!("No unique background task {id} in this CLI run. Wait for the client's completion notification. Do not restart the task."));
     };
     let deadline = wait.started + std::time::Duration::from_millis(wait.args.wait_ms.into());
-    let status = tokio::time::timeout_at(deadline, turn.wait_for(Option::is_some)).await;
-    let elapsed = wait.started.elapsed().as_millis() as u64;
+    let status = tokio::time::timeout_at(deadline, turn.wait_for(|t| *t != Turn::Pending)).await;
     match status {
-        Ok(Ok(state)) if *state == Some(true) => Ok(super::output::complete(
-            id, elapsed, "", 0, false, None, None,
-        )),
-        Ok(_) => Err(format!(
-            "CLI subagent {id} stopped without completing its turn"
-        )),
-        Err(_) => Ok(super::output::running(id, elapsed, "", 0, false, None)),
+        Ok(Ok(state)) => {
+            if let Turn::Completed(answer) = &*state {
+                return Ok(Some(answer.clone()));
+            }
+        }
+        Ok(Err(_)) => {}
+        Err(_) => return Ok(None),
     }
+    Err(format!(
+        "CLI subagent {id} stopped without completing its turn"
+    ))
 }
 
 #[cfg(test)]
@@ -207,13 +218,16 @@ mod tests {
             )
             .is_none());
         let child = registry.child(&parent("one"), "agent").unwrap();
-        child.settle(true);
+        child.settle(Some("child answer".into()));
         drop(child);
         assert!(tasks.observe("agent").is_none());
         tasks.received(&receipt());
         assert!(tasks.observe("wrong").is_none());
         assert!(registry.child(&parent("one"), "wrong").is_none());
-        assert_eq!(*tasks.observe("agent").unwrap().borrow(), Some(true));
+        assert_eq!(
+            *tasks.observe("agent").unwrap().borrow(),
+            Turn::Completed("child answer".into())
+        );
         drop(tasks);
         assert!(registry.0.lock().is_empty());
     }
@@ -229,10 +243,10 @@ mod tests {
         tasks.start("call");
         tasks.received(&receipt());
         let status = tasks.observe("agent").unwrap();
-        stale.settle(true);
-        assert_eq!(*status.borrow(), None);
+        stale.settle(Some("child answer".into()));
+        assert_eq!(*status.borrow(), Turn::Pending);
         drop(registry.child(&parent("one"), "agent").unwrap());
-        assert_eq!(*status.borrow(), Some(false));
+        assert_eq!(*status.borrow(), Turn::Stopped);
     }
 
     #[test]
@@ -245,7 +259,7 @@ mod tests {
         registry
             .child(&parent("one"), "agent")
             .unwrap()
-            .settle(true);
+            .settle(Some("child answer".into()));
         tasks.start("resume");
         let mut resumed = receipt();
         resumed.tool_call_id = Some("resume".into());
@@ -258,14 +272,14 @@ mod tests {
         });
         tasks.received(&resumed);
         let next = tasks.observe("agent").unwrap();
-        assert_eq!(*first.borrow(), Some(true));
-        assert_eq!(*next.borrow(), None);
+        assert_eq!(*first.borrow(), Turn::Completed("child answer".into()));
+        assert_eq!(*next.borrow(), Turn::Pending);
         assert!(registry.child(&parent("one"), "agent").is_none());
         let mut second = parent("one");
         second.tool_call_id = Some("resume".into());
-        registry.child(&second, "agent").unwrap().settle(false);
-        assert_eq!(*next.borrow(), Some(false));
-        assert_eq!(*first.borrow(), Some(true));
+        registry.child(&second, "agent").unwrap().settle(None);
+        assert_eq!(*next.borrow(), Turn::Stopped);
+        assert_eq!(*first.borrow(), Turn::Completed("child answer".into()));
     }
 
     #[test]
@@ -316,7 +330,7 @@ mod tests {
                 registry
                     .child(&parent("one"), "agent")
                     .unwrap()
-                    .settle(true);
+                    .settle(Some("child answer".into()));
             }
             let result = tokio::time::timeout(std::time::Duration::from_secs(1), receiver.recv())
                 .await
@@ -324,6 +338,11 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert!(!result.result().is_error);
+            let body: serde_json::Value = serde_json::from_str(&result.result().content).unwrap();
+            assert_eq!(
+                body.get("final_message").and_then(|s| s.as_str()),
+                (id != "poll").then_some("child answer")
+            );
             assert!(result.result().content.contains(if id == "poll" {
                 "still_running"
             } else {

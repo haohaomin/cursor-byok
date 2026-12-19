@@ -528,7 +528,7 @@ async fn late_notification(
     output.try_recv().unwrap();
     let mut finish = match interrupted {
         Some(finish) => super::super::RunFinish::Transport(finish),
-        None => super::super::RunFinish::TurnCompleted(Box::new(state)),
+        None => super::super::RunFinish::TurnCompleted(Box::new(state), String::new()),
     };
     let mut notification = pb::AgentRunRequest {
         conversation_id: Some(conversation.to_string()),
@@ -587,7 +587,7 @@ async fn late_notification(
         pb::SubagentRunStatus::Success as i32
     );
     assert_eq!(state.pending_tool_calls, vec!["streamed partial tool"]);
-    if let super::super::RunFinish::TurnCompleted(final_state) = finish {
+    if let super::super::RunFinish::TurnCompleted(final_state, _) = finish {
         assert_eq!(*final_state, state);
     }
     assert!(!registry

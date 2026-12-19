@@ -373,7 +373,7 @@ impl ConversationRegistry {
             let refreshed = async {
                 let mut interrupted = handle.latest_checkpoint();
                 let state = match finish {
-                    super::RunFinish::TurnCompleted(state) => Some(state.as_mut()),
+                    super::RunFinish::TurnCompleted(state, _) => Some(state.as_mut()),
                     super::RunFinish::Transport(_) => interrupted.as_mut(),
                 };
                 if let Some(state) = state {

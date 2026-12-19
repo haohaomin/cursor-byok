@@ -1017,7 +1017,10 @@ impl ConversationOutput {
                                     for _ in 0..3 {
                                         self.checkpoint.publish(&self.handle, &checkpoint).await?;
                                     }
-                                    return Ok(RunFinish::TurnCompleted(Box::new(checkpoint)));
+                                    return Ok(RunFinish::TurnCompleted(
+                                        Box::new(checkpoint),
+                                        String::new(),
+                                    ));
                                 }
                                 let checkpoints = final_checkpoint.take().ok_or_else(|| {
                                     Error::Protocol("Completed without final state".into())
@@ -1044,7 +1047,10 @@ impl ConversationOutput {
                                     ttft_breakdown: None,
                                     message: Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(checkpoints.settled.clone())),
                                 })?;
-                                Ok(RunFinish::TurnCompleted(Box::new(checkpoints.settled)))
+                                Ok(RunFinish::TurnCompleted(
+                                    Box::new(checkpoints.settled),
+                                    response_text,
+                                ))
                             }
                             RunOutcome::Cancelled => {
                                 worker.abort();

@@ -251,6 +251,7 @@ pub(super) async fn start(
     let sender = results.clone();
     let steer = wait.steer.clone();
     let task = tokio::spawn(async move {
+        let mut final_message = None;
         let result = if let Some(shell) = shell {
             tokio::select! {
                 biased;
@@ -267,7 +268,16 @@ pub(super) async fn start(
         } else if !wait.args.task_id.is_empty() {
             tokio::select! {
                 biased;
-                result = cli::observe(&wait) => result,
+                result = cli::observe(&wait) => result.map(|answer| {
+                    let elapsed = wait.started.elapsed().as_millis() as u64;
+                    let id = &wait.args.task_id;
+                    if answer.is_some() {
+                        final_message = answer;
+                        output::complete(id, elapsed, "", 0, false, None, None)
+                    } else {
+                        output::running(id, elapsed, "", 0, false, None)
+                    }
+                }),
                 _ = wait.steer.cancelled() => return,
             }
         } else {
@@ -286,7 +296,7 @@ pub(super) async fn start(
                 None,
             ))
         };
-        let completion = output::completion(&wait, result);
+        let completion = output::completion(&wait, result, final_message.as_deref());
         wait.runtime
             .finish_worker(&wait.call.call_id, &wait.cancelled, &sender, Ok(completion))
             .await;

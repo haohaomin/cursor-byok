@@ -112,8 +112,15 @@ pub(super) async fn subagent(
 pub(super) fn completion(
     wait: &Wait,
     result: std::result::Result<pb::await_success::AwaitResult, String>,
+    final_message: Option<&str>,
 ) -> ToolCompletion {
-    finish(&wait.call, wait.started_ms, Some(wait.args.wire()), result)
+    finish(
+        &wait.call,
+        wait.started_ms,
+        Some(wait.args.wire()),
+        result,
+        final_message,
+    )
 }
 
 pub(crate) fn validation_failure(call: &ToolCall, error: String) -> ToolCompletion {
@@ -124,6 +131,7 @@ pub(crate) fn validation_failure(call: &ToolCall, error: String) -> ToolCompleti
         super::now_ms(),
         super::arguments(call).ok().map(|args| args.wire()),
         Err(error),
+        None,
     )
 }
 
@@ -132,10 +140,11 @@ fn finish(
     started_ms: u64,
     args: Option<pb::AwaitArgs>,
     result: std::result::Result<pb::await_success::AwaitResult, String>,
+    final_message: Option<&str>,
 ) -> ToolCompletion {
     let (content, is_error, wire) = match result {
         Ok(result) => {
-            let content = match &result {
+            let mut content = match &result {
                 pb::await_success::AwaitResult::Complete(value) => serde_json::json!({
                     "task_id":value.task_id,"status":"completed","runtime_ms":value.runtime_ms,
                     "output_file_path":value.output_file_path,"output_length":value.output_length,
@@ -147,6 +156,9 @@ fn finish(
                     "regex_match":value.regex_match,
                 }),
             };
+            if let Some(text) = final_message.filter(|s| !s.is_empty()) {
+                content["final_message"] = text.into();
+            }
             (
                 content.to_string(),
                 false,
