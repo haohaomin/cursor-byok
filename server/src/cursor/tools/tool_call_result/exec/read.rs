@@ -1,5 +1,11 @@
 //! Build one Read result for both the model and the Cursor card.
-use crate::{cursor::protocol::proto::agent::v1 as pb, Error, Result};
+use crate::{
+    cursor::{
+        protocol::proto::agent::v1 as pb,
+        tools::text::{line_breaks, missing_lines},
+    },
+    Error, Result,
+};
 
 pub(super) fn render(
     result: &pb::ReadResult,
@@ -49,8 +55,7 @@ fn project(
         "Read returned fewer lines than reported. Request a smaller range with offset and limit.";
     card.output = Some(match success.output.as_ref() {
         Some(Input::Content(text))
-            if (!success.range_applied || !window)
-                && crate::cursor::tools::text::missing_lines(text, success.total_lines) =>
+            if (!success.range_applied || !window) && missing_lines(text, success.total_lines) =>
         {
             return Err(INCOMPLETE.into());
         }
@@ -62,29 +67,29 @@ fn project(
         Some(Input::Content(text)) => {
             let selected = if window {
                 if !success.range_applied {
-                    card.total_lines = text.split('\n').count() as u32;
+                    card.total_lines = (line_breaks(text).count() + 1) as u32;
                 }
                 let range = line_range(args, card.total_lines)?;
                 let selected = if success.range_applied {
                     // The client reports the whole file length even when it sliced the text.
                     let expected = range.end_line - range.start_line + 1;
-                    if crate::cursor::tools::text::missing_lines(text, expected as i32) {
+                    if missing_lines(text, expected as i32) {
                         return Err(INCOMPLETE.into());
                     }
                     text.clone()
                 } else {
-                    let mut breaks = text.match_indices('\n').map(|(i, _)| i);
+                    let mut breaks = line_breaks(text);
                     let from = if range.start_line == 1 {
                         0
                     } else {
                         breaks
                             .nth((range.start_line - 2) as usize)
                             .ok_or("Requested lines are outside the returned Read content")?
-                            + 1
+                            .end
                     };
                     let to = breaks
                         .nth((range.end_line - range.start_line) as usize)
-                        .unwrap_or(text.len());
+                        .map_or(text.len(), |separator| separator.start);
                     text[from..to].to_owned()
                 };
                 card.read_range = Some(range);

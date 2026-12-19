@@ -569,6 +569,39 @@ async fn read_selects_the_same_lines_for_the_model_and_card_exactly_once() {
             3,
         ),
         (json!({"offset":-2}), full, false, "three\nfour", 3, 4),
+        (
+            json!({"offset":-2}),
+            "one\r二\rthree\rfour",
+            false,
+            "three\rfour",
+            3,
+            4,
+        ),
+        (
+            json!({"offset":2,"limit":1}),
+            "one\r\n二\r\nthree\r\nfour",
+            false,
+            "二",
+            2,
+            2,
+        ),
+        (
+            json!({"offset":2,"limit":2}),
+            "one\r\n二\rthree\nfour",
+            false,
+            "二\rthree",
+            2,
+            3,
+        ),
+        (
+            json!({"offset":2,"limit":1}),
+            "one\r\n\r\nthree\n",
+            false,
+            "",
+            2,
+            2,
+        ),
+        (json!({"offset":-1}), "one\r二\rthree\r", false, "", 4, 4),
         (json!({"limit":1}), full, false, "one", 1, 1),
         (json!({"offset":-10,"limit":1}), full, false, "one", 1, 1),
         (json!({"offset":-1,"limit":5}), full, false, "four", 4, 4),
@@ -587,6 +620,7 @@ async fn read_selects_the_same_lines_for_the_model_and_card_exactly_once() {
         let (result, success) = read_card(args, text_reply(reply, applied)).await;
         assert!(!result.is_error);
         assert_eq!(result.content, expected);
+        assert_eq!(success.total_lines, 4);
         assert!(!success.is_empty, "a blank line is not an empty file");
         assert_eq!(
             success.read_range,

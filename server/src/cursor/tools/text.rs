@@ -13,13 +13,18 @@ pub(super) fn js_whitespace(c: char) -> bool {
     )
 }
 
+// Include the entire separator so slicing never leaves a stray CR at the end.
+pub(super) fn line_breaks(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    text.match_indices(['\r', '\n']).filter_map(|(i, ch)| {
+        if ch == "\n" && text[..i].ends_with('\r') {
+            return None;
+        }
+        let width = if text[i..].starts_with("\r\n") { 2 } else { 1 };
+        Some(i..i + width)
+    })
+}
+
 // Count a possible empty final line. Some clients omit it from total_lines.
 pub(super) fn missing_lines(text: &str, reported: i32) -> bool {
-    reported > 1
-        && text
-            .match_indices(['\r', '\n'])
-            .filter(|(i, _)| !text[*i..].starts_with("\r\n"))
-            .count()
-            + 1
-            < reported as usize
+    reported > 1 && line_breaks(text).count() + 1 < reported as usize
 }
