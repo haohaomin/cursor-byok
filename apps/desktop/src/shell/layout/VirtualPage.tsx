@@ -17,6 +17,8 @@ export function VirtualPage({ title, sections, className, contentClassName }: { 
   </section>, [title]);
 
   return <VirtualList
+    // Cached routes mount off-document. Measure sections once the viewport has a size.
+    deferInitialRender
     items={sections}
     getKey={getKey}
     estimateSize={estimateSize}

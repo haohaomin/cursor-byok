@@ -25,7 +25,25 @@ async page => {
         await response;
         await route.fulfill({ json: { tokens_per_second: 234.5, duration_ms: 100, output_tokens: 10 } });
       });
-      await editor.goto(url.href);
+      await editor.goto(new URL("#/calls", url).href);
+      await editor.locator("main").waitFor();
+      const positions = await editor.evaluate(({ name, hash }) => new Promise((resolve, reject) => {
+        const end = performance.now() + 5000;
+        const tops = [];
+        function sample() {
+          const label = Array.from(document.querySelectorAll("main [data-index] *"))
+            .find(node => node.childElementCount === 0 && node.textContent === name);
+          if (label?.getClientRects().length) tops.push(label.getBoundingClientRect().top);
+          if (tops.length === 4) resolve(tops);
+          else if (performance.now() > end) reject(new Error("Model row did not appear"));
+          else requestAnimationFrame(sample);
+        }
+        location.hash = hash;
+        requestAnimationFrame(sample);
+      }), { name, hash: url.hash });
+      if (Math.max(...positions) - Math.min(...positions) > 1) {
+        throw new Error(JSON.stringify({ locale, positions }));
+      }
       const label = editor.getByText(name, { exact: true });
       await label.hover();
       const actions = label.locator("..").getByRole("button");

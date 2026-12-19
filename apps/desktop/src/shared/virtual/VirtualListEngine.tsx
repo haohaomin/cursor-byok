@@ -189,9 +189,6 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     bottom: 0,
   })
   const renderRangeRef = useRef<RenderRange>({ start: 0, end: 0 })
-  const [initialRenderReady, setInitialRenderReady] = useState(
-    () => !deferInitialRender
-  )
   const [scrollState, setScrollState] = useState<ScrollAreaState>({
     scrollTop: 0,
     viewportHeight: 0,
@@ -241,26 +238,6 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     scrollStateRef.current = scrollState
   }
 
-  useEffect(() => {
-    if (!deferInitialRender) {
-      setInitialRenderReady(true)
-      return
-    }
-
-    let firstFrame = 0
-    let secondFrame = 0
-    firstFrame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        setInitialRenderReady(true)
-      })
-    })
-
-    return () => {
-      cancelAnimationFrame(firstFrame)
-      cancelAnimationFrame(secondFrame)
-    }
-  }, [deferInitialRender])
-
   if (itemSignatureRef.current !== itemSignature) {
     const estimatedSizes = itemSnapshot.map((item) => item.estimatedSize)
     rangeMapRef.current.reset(estimatedSizes)
@@ -277,11 +254,8 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
 
   const rangeMap = rangeMapRef.current
   const initialRenderCount = Math.max(1, overscan * 2 + 1)
-  const canRenderItems =
-    initialRenderReady &&
-    (!deferInitialRender || scrollState.viewportHeight > 0)
   let renderRange: RenderRange
-  if (!canRenderItems) {
+  if (deferInitialRender && scrollState.viewportHeight <= 0) {
     renderRange = { start: 0, end: 0 }
   } else if (scrollState.viewportHeight > 0) {
     renderRange = getRenderRange(
