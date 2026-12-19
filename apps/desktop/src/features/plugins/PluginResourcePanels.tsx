@@ -252,12 +252,13 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       {error && <span className={styles.error} role="alert">{error}</span>}
     </ConfirmDialog>}
     {modelProvider && <ModelManagementModal
+      key={modelProvider.id}
       provider={modelProvider}
       busy={busy !== null}
       onClose={() => setModelProviderId(null)}
       onSubmit={(enabledByModel) => void run("models", async () => {
         for (const model of modelProvider.models) {
-          const enabled = enabledByModel[model.id] ?? model.enabled;
+          const enabled = enabledByModel.get(model.id) ?? model.enabled;
           if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
         }
       })}
@@ -306,17 +307,27 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   provider: PluginProviderDescriptor;
   busy: boolean;
   onClose: () => void;
-  onSubmit: (enabledByModel: Record<string, boolean>) => void;
+  onSubmit: (enabledByModel: ReadonlyMap<string, boolean>) => void;
 }) {
   const { locale } = useI18n();
-  const [enabledByModel, setEnabledByModel] = useState<Record<string, boolean>>({});
+  const [enabledByModel, setEnabledByModel] = useState(() => new Map<string, boolean>());
 
   useEffect(() => {
-    setEnabledByModel(Object.fromEntries(provider.models.map((model) => [model.id, model.enabled])));
+    // Polls replace the catalogue even if contents are identical. Keep only
+    // unconfirmed choices for models still in this provider.
+    setEnabledByModel((current) => {
+      const pending = new Map<string, boolean>();
+      for (const model of provider.models) {
+        const draft = current.get(model.id);
+        if (draft !== undefined && draft !== model.enabled) pending.set(model.id, draft);
+      }
+      return pending.size === current.size ? current : pending;
+    });
   }, [provider.models]);
 
   const setAll = (enabled: boolean) => {
-    setEnabledByModel(Object.fromEntries(provider.models.map((model) => [model.id, enabled])));
+    setEnabledByModel(new Map(provider.models.flatMap((model) =>
+      model.enabled === enabled ? [] : [[model.id, enabled] as const])));
   };
 
   return <Modal
@@ -342,10 +353,15 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
               {model.description && <span>{model.description}</span>}
             </div></td>
             <td><Switch
-              checked={enabledByModel[model.id] ?? model.enabled}
+              checked={enabledByModel.get(model.id) ?? model.enabled}
               disabled={busy}
               label={t("启用 {model}", { model: model.displayName })}
-              onChange={(enabled) => setEnabledByModel((current) => ({ ...current, [model.id]: enabled }))}
+              onChange={(enabled) => setEnabledByModel((current) => {
+                const next = new Map(current);
+                if (enabled === model.enabled) next.delete(model.id);
+                else next.set(model.id, enabled);
+                return next;
+              })}
             /></td>
           </tr>)}
         </tbody>
