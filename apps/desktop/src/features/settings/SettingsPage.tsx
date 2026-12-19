@@ -333,6 +333,7 @@ export function SettingsPage() {
             <Select
               value={preference}
               ariaLabel={t("界面语言")}
+              describeSelectedValue
               options={[
                 { value: "system", label: t("跟随系统") },
                 { value: "zh-CN", label: "简体中文" },
