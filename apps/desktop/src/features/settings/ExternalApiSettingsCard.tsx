@@ -12,13 +12,22 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
   const [saved, setSaved] = useState<ExternalApiSettings | null>(null);
   const [draft, setDraft] = useState<ExternalApiSettings>({ enabled: false, api_key: "" });
   const [saving, setSaving] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
     void api.externalApiSettings().then((settings) => {
+      if (!active) return;
       setSaved(settings);
       setDraft(settings);
-    }).catch((cause: unknown) => message(cause instanceof Error ? cause.message : String(cause)));
-  }, [message]);
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => { active = false; };
+  }, [message, readAttempt]);
 
   const save = async () => {
     try {
@@ -41,6 +50,13 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
     {saving ? t("保存中…") : t("保存")}
   </Button>}>
     <div className={styles.content}>
+      {!saved && (readFailed || readAttempt > 0) && <div className={styles.row}>
+        <span role="status">{readFailed ? t("来源不可用") : t("加载中…")}</span>
+        <Button size="small" disabled={!readFailed} onClick={() => {
+          setReadFailed(false);
+          setReadAttempt((attempt) => attempt + 1);
+        }}>{t("刷新")}</Button>
+      </div>}
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("开启外部 API")}</strong>

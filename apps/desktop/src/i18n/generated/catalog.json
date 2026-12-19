@@ -838,12 +838,12 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 46,
+          "line": 62,
           "column": 20
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 49,
+          "line": 65,
           "column": 24
         }
       ]
@@ -3110,6 +3110,11 @@
           "column": 78
         },
         {
+          "file": "features/settings/ExternalApiSettingsCard.tsx",
+          "line": 54,
+          "column": 56
+        },
+        {
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 69,
           "column": 135
@@ -3836,7 +3841,7 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 52,
+          "line": 68,
           "column": 25
         }
       ]
@@ -4503,6 +4508,11 @@
           "file": "features/aliases/AliasesPage.tsx",
           "line": 51,
           "column": 175
+        },
+        {
+          "file": "features/settings/ExternalApiSettingsCard.tsx",
+          "line": 54,
+          "column": 43
         }
       ]
     },
@@ -4886,7 +4896,7 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 47,
+          "line": 63,
           "column": 19
         }
       ]
@@ -4953,7 +4963,7 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 29,
+          "line": 38,
           "column": 15
         }
       ]
@@ -5219,7 +5229,7 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 40,
+          "line": 49,
           "column": 29
         }
       ]
@@ -5889,7 +5899,7 @@
       "refs": [
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 52,
+          "line": 68,
           "column": 44
         }
       ]
@@ -6351,7 +6361,7 @@
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 41,
+          "line": 50,
           "column": 27
         },
         {
@@ -6889,6 +6899,11 @@
           "column": 133
         },
         {
+          "file": "features/settings/ExternalApiSettingsCard.tsx",
+          "line": 58,
+          "column": 13
+        },
+        {
           "file": "shell/AppLayout.tsx",
           "line": 131,
           "column": 96
@@ -6977,7 +6992,7 @@
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 57,
+          "line": 73,
           "column": 18
         }
       ]
@@ -10208,7 +10223,7 @@
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
-          "line": 41,
+          "line": 50,
           "column": 15
         },
         {
