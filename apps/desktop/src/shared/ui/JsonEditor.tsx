@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type * as Monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
@@ -16,7 +16,10 @@ function loadMonaco() {
     monacoPromise = Promise.all([
       import("monaco-editor/editor/editor.api"),
       import("monaco-editor/language/json/monaco.contribution"),
-    ]).then(([monaco]) => monaco);
+    ]).then(([monaco]) => monaco, (cause: unknown) => {
+      monacoPromise = null;
+      throw cause;
+    });
   }
   return monacoPromise;
 }
@@ -121,6 +124,7 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   const autoFormatRef = useRef(autoFormat);
   const ariaLabelRef = useRef(ariaLabel);
   const changingRef = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   onChangeRef.current = onChange;
   valueRef.current = value;
   readOnlyRef.current = readOnly;
@@ -197,6 +201,8 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       });
       themeObserver = new MutationObserver(() => applyEditorTheme(monaco));
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    }, () => {
+      if (!disposed) setLoadFailed(true);
     });
     return () => {
       disposed = true;
@@ -222,6 +228,12 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   useEffect(() => {
     editorRef.current?.updateOptions({ readOnly, domReadOnly: readOnly, ariaLabel });
   }, [ariaLabel, readOnly]);
+
+  if (loadFailed) {
+    return <textarea className={[styles.root, detail && styles.detail, styles.plainText].filter(Boolean).join(" ")}
+      aria-label={ariaLabel} spellCheck={false} readOnly={readOnly} value={value}
+      onChange={readOnly ? undefined : (event) => onChange?.(event.target.value)} />;
+  }
 
   return <div ref={rootRef} className={[styles.root, detail && styles.detail].filter(Boolean).join(" ")}>
     <div className={styles.toolbar}>
