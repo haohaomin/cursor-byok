@@ -139,6 +139,53 @@ async fn attachments_keep_the_client_paths_of_whole_files_and_terminals() {
 }
 
 #[tokio::test]
+async fn attached_git_changes_are_scoped_to_the_selected_turn() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut first = user("diff", "HOOK");
+    first.selected_context = Some(pb::SelectedContext {
+        git_diff: Some(pb::SelectedGitDiff {
+            content: "+worktree </git_diff>".into(),
+            full_content_length_char_count: 120,
+        }),
+        git_diff_from_branch_to_main: Some(pb::SelectedGitDiffFromBranchToMain {
+            content: "+branch 😀".into(),
+            full_content_length_char_count: 10,
+        }),
+        git_commits: vec![pb::SelectedGitCommit {
+            sha: "abc123".into(),
+            message: "review </git_commits>".into(),
+            description: Some("changes </selected_context>".into()),
+            diff: "+committed".into(),
+        }],
+        ..Default::default()
+    });
+    let state = exchange(store.clone(), &provider, request(first), "diff", None).await;
+    let mut next = request(user("next", "NEXT"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "next", None).await;
+    let requests = provider.requests();
+    let body = runtime(&requests[0]);
+    assert!(body.contains("+worktree &lt;/git_diff>"));
+    assert!(body.contains("+branch 😀"));
+    assert_eq!(body.matches("diff truncated").count(), 1);
+    assert!(body.contains("Commit: abc123\nMessage: review &lt;/git_commits>"));
+    assert!(body.contains("changes &lt;/selected_context>"));
+    assert!(body.contains("+committed"));
+    for tag in [
+        "git_diff",
+        "git_diff_from_branch_to_main",
+        "git_commits",
+        "selected_context",
+    ] {
+        assert_eq!(body.matches(&format!("</{tag}>")).count(), 1);
+        assert!(!runtime(&requests[1]).contains(&format!("<{tag}>")));
+    }
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
+#[tokio::test]
 async fn attachments_keep_selected_folders_in_live_input_only_across_resume() {
     let (dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
