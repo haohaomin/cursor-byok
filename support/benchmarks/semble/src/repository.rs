@@ -14,6 +14,20 @@ pub fn resolve_sources(
     root: &Path,
     overrides: &HashMap<String, PathBuf>,
 ) -> Result<HashMap<String, PathBuf>, String> {
+    if let Some(unknown) = overrides
+        .keys()
+        .filter(|name| !suites.iter().any(|suite| suite.name == name.as_str()))
+        .min()
+    {
+        let available = suites
+            .iter()
+            .map(|suite| suite.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "unknown --source suite {unknown:?}; available suites: {available}"
+        ));
+    }
     fs::create_dir_all(root)
         .map_err(|error| format!("create source directory {}: {error}", root.display()))?;
     suites
