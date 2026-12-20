@@ -285,20 +285,32 @@ pub(crate) async fn prepare(
             None => store.ensure_conversation(&conversation_id).await?,
         },
     };
-    let history = request
+    let user_action = request
         .action
         .as_ref()
         .and_then(|action| action.action.as_ref())
         .and_then(|action| match action {
-            pb::conversation_action::Action::UserMessageAction(action) => action
-                .conversation_history
-                .as_ref()
-                .filter(|h| !h.messages.is_empty()),
+            pb::conversation_action::Action::UserMessageAction(action) => Some(action),
             _ => None,
         });
+    let history = user_action
+        .and_then(|action| action.conversation_history.as_ref())
+        .filter(|h| !h.messages.is_empty());
+    let trailing = user_action
+        .and_then(|action| action.trailing_conversation_history.as_ref())
+        .filter(|h| !h.messages.is_empty());
+    // A retry uses its original import even if the client supplies different
+    // or malformed history. Normal requests need no extra lookup.
+    let prior_anchor = match input_id.as_deref() {
+        Some(id) if history.is_some() || trailing.is_some() => {
+            store.input_anchor(&conversation_id, id).await?
+        }
+        _ => None,
+    };
     // Seed only an empty branch. A resend must not prepend old messages to
     // a live conversation or undo a compaction. Anchor retries after the seed.
-    let seeded = history.is_some()
+    let seeded = prior_anchor.is_none()
+        && history.is_some()
         && !had_pending
         && base_messages.as_ref().is_none_or(Vec::is_empty)
         && store
@@ -312,8 +324,20 @@ pub(crate) async fn prepare(
         }
         _ => proposed_base_checkpoint_id,
     };
-    let (base_checkpoint_id, retry) = match input_id.as_deref() {
-        Some(input_id) => {
+    let mut extended = None;
+    let (base_checkpoint_id, retry) = match (prior_anchor, input_id.as_deref()) {
+        (Some(anchor), _) => (anchor, true),
+        (None, Some(input_id)) => {
+            if let Some(history) = trailing {
+                let mut previous = store
+                    .load_checkpoint_messages(proposed_base_checkpoint_id)
+                    .await?;
+                let start = previous.len();
+                let additions =
+                    messages::import_trailing(history, store, input_id, &previous).await?;
+                previous.extend(additions);
+                extended = Some((previous, start));
+            }
             let imported = request
                 .conversation_state
                 .as_ref()
@@ -327,14 +351,18 @@ pub(crate) async fn prepare(
                     input_id,
                     proposed_base_checkpoint_id,
                     imported.as_deref(),
+                    extended
+                        .as_ref()
+                        .map(|(full, start)| (full.as_slice(), *start)),
                 )
                 .await?
         }
-        None => (proposed_base_checkpoint_id, false),
+        (None, None) => (proposed_base_checkpoint_id, false),
     };
+    let changed_branch = retry && base_checkpoint_id != proposed_base_checkpoint_id;
     // A retry may carry another branch's mode, or use a newer local head.
     // Resolve inherited mode before compiling both the prompt and execution policy.
-    if base_checkpoint_id != proposed_base_checkpoint_id
+    if changed_branch
         && turn_user
             .as_ref()
             .is_some_and(|user| user.mode == pb::AgentMode::Unspecified as i32)
@@ -343,7 +371,10 @@ pub(crate) async fn prepare(
             mode_number = inherited_mode(mode_number, original);
         }
     }
-    let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+    let context_history = match extended {
+        Some((full, _)) if !retry => full,
+        _ => store.load_checkpoint_messages(base_checkpoint_id).await?,
+    };
     if let Some(trace) = blob_sync.trace() {
         let hydrated_messages = &context_history;
         let hydrated_images = hydrated_messages
@@ -360,11 +391,12 @@ pub(crate) async fn prepare(
             "checkpoint_root_count": request.conversation_state.as_ref().map_or(0, |state| state.root_prompt_messages_json.len()),
             "checkpoint_turn_count": request.conversation_state.as_ref().map_or(0, |state| state.turns.len()),
             "conversation_history_message_count": history.map_or(0, |history| history.messages.len()),
+            "trailing_history_message_count": trailing.map_or(0, |history| history.messages.len()),
             "hydrated_message_count": hydrated_messages.len(),
             "hydrated_image_count": hydrated_images,
-            "selected_source": if seeded && proposed_base_checkpoint_id == base_checkpoint_id {
+            "selected_source": if seeded && !changed_branch {
                 "conversation_history"
-            } else if proposed_base_checkpoint_id != base_checkpoint_id || base_messages.as_ref().is_none_or(Vec::is_empty) {
+            } else if changed_branch || base_messages.as_ref().is_none_or(Vec::is_empty) {
                 "local_checkpoint"
             } else {
                 "root_prompt_messages_json"
@@ -451,9 +483,9 @@ pub(crate) async fn prepare(
     };
     // Compare context against the selected input anchor, including when Cursor
     // omits its checkpoint and the conversation continues from the local head.
-    if base_checkpoint_id != proposed_base_checkpoint_id && request.conversation_state.is_some() {
+    if changed_branch && request.conversation_state.is_some() {
         checkpoint.select_input_branch(base_checkpoint_id).await?;
-    } else if interrupted_head == Some(base_checkpoint_id) {
+    } else if interrupted_head == Some(proposed_base_checkpoint_id) {
         checkpoint
             .restore_local_presentation(base_checkpoint_id)
             .await?;

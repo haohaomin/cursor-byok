@@ -8,6 +8,10 @@ use pb::{
 };
 
 fn supplied() -> pb::ConversationHistory {
+    history_with_read("old question", "previous")
+}
+
+fn history_with_read(question: &str, call_id: &str) -> pb::ConversationHistory {
     let note = |text: &str| pb::ConversationHistoryTextContent { text: text.into() };
     let assistant = |content| {
         Entry::Assistant(pb::ConversationHistoryAssistantMessage {
@@ -19,16 +23,16 @@ fn supplied() -> pb::ConversationHistory {
     let messages = [
         Entry::User(pb::ConversationHistoryUserMessage {
             content: vec![pb::ConversationHistoryUserContent {
-                content: Some(User::Text(note("old question"))),
+                content: Some(User::Text(note(question))),
             }],
         }),
         assistant(Assistant::ToolCall(pb::ConversationHistoryToolCall {
-            tool_call_id: "previous".into(),
+            tool_call_id: call_id.into(),
             tool_name: "Read".into(),
             args_json: r#"{"path":"prior.rs"}"#.into(),
         })),
         Entry::Tool(pb::ConversationHistoryToolMessage {
-            tool_call_id: "previous".into(),
+            tool_call_id: call_id.into(),
             tool_name: "Read".into(),
             content: vec![pb::ConversationHistoryToolResultContent {
                 content: Some(ResultPart::Text(note("previous result"))),
@@ -338,5 +342,95 @@ async fn supplied_user_info_is_scoped_to_the_imported_input_and_its_retries() {
         assert_eq!(rendered.matches("IMPORTED_OS").count(), 1);
         assert_eq!(rendered.contains("LOCAL_OS"), i == 2);
         assert!(rendered.contains("/local-transcripts"));
+    }
+}
+
+fn with_tail(id: &str, tail: pb::ConversationHistory) -> pb::AgentRunRequest {
+    let mut req = request(user(id, "new question"));
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.trailing_conversation_history = Some(tail);
+    req
+}
+
+#[tokio::test]
+async fn trailing_history_belongs_only_to_the_input_that_imported_it() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let first = exchange(
+        store.clone(),
+        &provider,
+        with_history("first"),
+        "first",
+        None,
+    )
+    .await;
+    let mut tail = history_with_read("additional context", "extra");
+    tail.messages.splice(0..0, supplied().messages.drain(1..3));
+    let mut req = with_tail("second", tail);
+    req.conversation_state = Some(first.clone());
+    let second = exchange(store.clone(), &provider, req, "second", None).await;
+    assert_eq!(second.turns.len(), 2);
+
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let mut invalid = history_with_read("conflict", "invalid-unfinished");
+    invalid.messages.remove(2);
+    let mut retry = with_tail("second", invalid);
+    retry.conversation_state = Some(first.clone());
+    let replay = exchange(store.clone(), &provider, retry, "retry", None).await;
+    assert_eq!(replay.turns.len(), 2);
+    let mut next = request(user("next", "continue"));
+    next.conversation_state = Some(replay);
+    exchange(store.clone(), &provider, next, "next", None).await;
+    let mut sibling = request(user("sibling", "fork here"));
+    sibling.conversation_state = Some(first);
+    let fork = exchange(store, &provider, sibling, "sibling", None).await;
+    assert_eq!(fork.turns.len(), 2);
+
+    let requests = provider.requests();
+    assert_eq!(requests[1].history, requests[2].history);
+    for (index, req) in requests.iter().enumerate() {
+        let extended = (1..=3).contains(&index);
+        assert_eq!(
+            req.history
+                .iter()
+                .filter(|m| text(m) == "additional context")
+                .count(),
+            usize::from(extended)
+        );
+        let results = req
+            .history
+            .iter()
+            .filter_map(|m| match &m.content {
+                ProjectedContent::ToolResult(result) => Some(result.call_id.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if extended {
+            assert_eq!(results, ["previous", "extra"]);
+            let note = req
+                .history
+                .iter()
+                .position(|m| text(m) == "additional context")
+                .unwrap();
+            assert!(note >= requests[0].history.len());
+            assert!(
+                matches!(&req.history[note + 1].content, ProjectedContent::Assistant { calls, .. } if calls.len() == 1 && calls[0].call_id == "extra")
+            );
+            assert!(
+                matches!(&req.history[note + 2].content, ProjectedContent::ToolResult(result) if result.call_id == "extra")
+            );
+        } else {
+            assert_eq!(results, ["previous"]);
+        }
     }
 }

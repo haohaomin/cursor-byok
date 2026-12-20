@@ -1,6 +1,6 @@
 //! Convert a client-supplied conversation into completed, inert history.
 //! The current user message and pending tool work are handled separately.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use prost::Message;
@@ -32,6 +32,36 @@ pub(crate) async fn import(
     history: &pb::ConversationHistory,
     store: &Store,
 ) -> Result<Vec<CanonicalMessage>> {
+    decode_messages(history, store, None, &HashSet::new()).await
+}
+
+/// Agent Host appends these messages after the selected history and before
+/// the current input. Prior calls and their receipts already belong to it.
+pub(crate) async fn import_trailing(
+    history: &pb::ConversationHistory,
+    store: &Store,
+    input_id: &str,
+    previous: &[CanonicalMessage],
+) -> Result<Vec<CanonicalMessage>> {
+    let mut existing = HashSet::new();
+    for message in previous {
+        if let MessageContent::Assistant { tool_calls, .. } = &message.content {
+            existing.extend(tool_calls.iter().map(|call| call.call_id.as_str()));
+        }
+    }
+    let prefix = format!(
+        "cursor-history:trailing:{}:",
+        BlobId::digest(input_id.as_bytes()).to_base64()
+    );
+    decode_messages(history, store, Some(&prefix), &existing).await
+}
+
+async fn decode_messages(
+    history: &pb::ConversationHistory,
+    store: &Store,
+    trailing_prefix: Option<&str>,
+    existing: &HashSet<&str>,
+) -> Result<Vec<CanonicalMessage>> {
     use pb::{
         conversation_history_message::Message as Entry,
         conversation_history_user_content::Content as User,
@@ -40,7 +70,9 @@ pub(crate) async fn import(
     let mut messages = Vec::new();
     let mut images = HashMap::new();
     for (index, entry) in history.messages.iter().enumerate() {
-        let prefix = if messages.is_empty() && history.replace_user_info == Some(true) {
+        let prefix = if let Some(prefix) = trailing_prefix {
+            prefix
+        } else if messages.is_empty() && history.replace_user_info == Some(true) {
             REPLACES_USER_INFO
         } else {
             "cursor-history:"
@@ -52,6 +84,14 @@ pub(crate) async fn import(
         let Some(entry) = &entry.message else {
             continue;
         };
+        match entry {
+            Entry::Tool(result) if existing.contains(result.tool_call_id.as_str()) => continue,
+            Entry::Assistant(assistant) if assistant.content.iter().any(|part| matches!(
+                &part.content, Some(pb::conversation_history_assistant_content::Content::ToolCall(call))
+                    if existing.contains(call.tool_call_id.as_str())
+            )) => continue,
+            _ => {}
+        }
         if !pending.is_empty() && !matches!(entry, Entry::Tool(_)) {
             return Err(Error::Protocol(
                 "conversation history is missing tool results".into(),
@@ -279,6 +319,36 @@ mod tests {
                 Err(Error::Protocol(_))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn trailing_calls_are_filtered_by_message_and_receipts_must_still_match() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let history = pb::ConversationHistory {
+            messages: vec![call("a"), result("a")],
+            ..Default::default()
+        };
+        let previous = import(&history, &store).await.unwrap();
+        assert!(import_trailing(&history, &store, "second", &previous)
+            .await
+            .unwrap()
+            .is_empty());
+
+        // Agent Host drops an entire assistant message containing a known call.
+        // Do not forward an orphaned receipt for a sibling call in that message.
+        let mut mixed = history;
+        let Some(Entry::Assistant(first)) = &mut mixed.messages[0].message else {
+            unreachable!()
+        };
+        let Some(Entry::Assistant(second)) = call("b").message else {
+            unreachable!()
+        };
+        first.content.extend(second.content);
+        mixed.messages.push(result("b"));
+        assert!(matches!(
+            import_trailing(&mixed, &store, "second", &previous).await,
+            Err(Error::Protocol(_))
+        ));
     }
 
     #[tokio::test]

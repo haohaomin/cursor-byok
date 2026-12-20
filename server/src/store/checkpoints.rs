@@ -336,7 +336,7 @@ impl Store {
         Ok(checkpoint)
     }
 
-    async fn insert_checkpoint_tx(
+    pub(super) async fn insert_checkpoint_tx(
         tx: &mut Transaction<'_, Sqlite>,
         conversation_id: &ConversationId,
         parent: CheckpointId,

@@ -8424,6 +8424,7 @@ message UserMessageAction {
   repeated UserMessage prepend_user_messages = 4;
   optional InterruptedPendingToolCallResolutions interrupted_pending_tool_call_resolutions = 6;
   optional ConversationHistory conversation_history = 7;
+  optional ConversationHistory trailing_conversation_history = 8;
 }
 
 // Copied from: local:agent.v1.UserMessageAppendedUpdate (var: jwi)

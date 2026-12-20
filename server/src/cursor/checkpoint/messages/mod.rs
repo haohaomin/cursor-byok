@@ -6,7 +6,7 @@ mod decode;
 mod encode;
 mod history;
 
-pub(crate) use history::{import, replaces_user_info};
+pub(crate) use history::{import, import_trailing, replaces_user_info};
 
 pub use decode::{decode, decode_pending};
 pub use encode::{stable_messages, staged_final, staged_tool_round};

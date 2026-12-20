@@ -1,37 +1,61 @@
 //! Deduplicates Cursor inputs against their Conversation base.
 use crate::{
-    model::{CheckpointId, ConversationId},
+    model::{CanonicalMessage, CheckpointId, ConversationId},
     Result,
 };
 
 use super::{now_ms, Store};
 
+async fn lookup<'a>(
+    db: impl sqlx::SqliteExecutor<'a>,
+    conversation_id: &ConversationId,
+    input_id: &str,
+) -> Result<Option<CheckpointId>> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT base_checkpoint_id FROM input_anchors
+         WHERE conversation_id = ? AND input_id = ?",
+    )
+    .bind(conversation_id.as_str())
+    .bind(input_id)
+    .fetch_optional(db)
+    .await?
+    .map(CheckpointId))
+}
+
 impl Store {
+    pub(crate) async fn input_anchor(
+        &self,
+        conversation_id: &ConversationId,
+        input_id: &str,
+    ) -> Result<Option<CheckpointId>> {
+        lookup(&self.pool, conversation_id, input_id).await
+    }
+
     pub(crate) async fn anchor_input(
         &self,
         conversation_id: &ConversationId,
         input_id: &str,
         base_checkpoint_id: CheckpointId,
         imported_state: Option<&[u8]>,
+        extended_history: Option<(&[CanonicalMessage], usize)>,
     ) -> Result<(CheckpointId, bool)> {
+        // Hash the immutable prefix and its additions before taking the write lock.
+        let extension = match extended_history {
+            Some((full, start)) if start < full.len() => {
+                Some((&full[start..], super::checkpoints::message_digest(full)?))
+            }
+            _ => None,
+        };
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let inserted = sqlx::query(
-            "INSERT INTO input_anchors
-             (conversation_id, input_id, base_checkpoint_id, created_at_ms)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT(conversation_id, input_id) DO NOTHING",
-        )
-        .bind(conversation_id.as_str())
-        .bind(input_id)
-        .bind(base_checkpoint_id.0)
-        .bind(now_ms())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+        // A concurrent request may have won while we were decoding history.
+        if let Some(anchored) = lookup(&mut *tx, conversation_id, input_id).await? {
+            tx.commit().await?;
+            return Ok((anchored, true));
+        }
         // An imported canonical checkpoint may have no local presentation.
         // Save its wire state before the new user turn, never over an existing one.
-        if let (1, Some(state)) = (inserted, imported_state) {
+        if let Some(state) = imported_state {
             sqlx::query(
                 "INSERT INTO cursor_checkpoints(checkpoint_id, state) VALUES (?, ?)
                  ON CONFLICT(checkpoint_id) DO NOTHING",
@@ -41,16 +65,34 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
-        let anchored = sqlx::query_scalar::<_, i64>(
-            "SELECT base_checkpoint_id FROM input_anchors
-             WHERE conversation_id = ? AND input_id = ?",
+        // Keep the wire snapshot on its original parent. The trailing history
+        // is an inert child on this branch, not a new turn or an executed tool.
+        let anchored = match extension {
+            None => base_checkpoint_id,
+            Some((additions, digest)) => {
+                Self::insert_checkpoint_tx(
+                    &mut tx,
+                    conversation_id,
+                    base_checkpoint_id,
+                    additions,
+                    digest,
+                )
+                .await?
+            }
+        };
+        sqlx::query(
+            "INSERT INTO input_anchors
+             (conversation_id, input_id, base_checkpoint_id, created_at_ms)
+             VALUES (?, ?, ?, ?)",
         )
         .bind(conversation_id.as_str())
         .bind(input_id)
-        .fetch_one(&mut *tx)
+        .bind(anchored.0)
+        .bind(now_ms())
+        .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok((CheckpointId(anchored), inserted == 0))
+        Ok((anchored, false))
     }
 
     /// A retry is anchored before the original input. Its first role snapshot
