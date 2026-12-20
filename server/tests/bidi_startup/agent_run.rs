@@ -230,6 +230,31 @@ async fn finished_trace(
 }
 
 #[tokio::test]
+async fn rejected_official_upload_finishes_without_a_subscriber() {
+    let (_dir, registry, _, app) = setup().await;
+    registry.store().set_detailed_logging(true).await.unwrap();
+    let id = "rejected-official";
+    let payload = append_payload(run("official-model")[5..].to_vec(), 0, id);
+    let response = app
+        .oneshot(
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .header("x-server-upstream-url", "http://invalid.example")
+                .body(Body::from(payload.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(!registry.upstream(id));
+    let trace = finished_trace(&registry, id).await;
+    assert_eq!(trace.status, "error");
+    assert_eq!(trace.request_bytes, payload.len() as i64);
+    assert_eq!(trace.response_bytes, 0);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn replacing_a_response_stream_keeps_one_complete_trace() {
     let (_dir, registry, _, app) = setup().await;
     registry.store().set_detailed_logging(true).await.unwrap();

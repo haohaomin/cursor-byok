@@ -264,10 +264,8 @@ async fn run_sse_handler(
             run_sse::stream(registry.local_at(&request.request_id, generation)?)
         }
         TransportRoute::Upstream(generation) => {
-            let guard =
-                run_sse::UpstreamRunGuard::subscribe(registry, request.request_id, generation)?;
             run_sse::upstream(
-                Some(guard),
+                Some((registry, generation)),
                 proxy,
                 Request::from_parts(parts, Body::from(body)),
                 trace,
@@ -339,26 +337,13 @@ async fn bidi_handler(
             TransportRoute::Upstream(_) => false,
         }
     };
-    if first_model.is_some() {
-        trace.begin(
-            conversation_id.as_deref(),
-            if local {
-                "local_byok"
-            } else {
-                "cursor_official"
-            },
-            first_model.as_deref(),
-        );
-    } else {
-        trace.resume();
-    }
     if !local {
-        let pending = if first_model.is_some() {
-            Some(run_sse::UpstreamRunGuard::upload(
-                &registry,
-                &decoded.request_id,
-            )?)
+        let pending = if let Some(model) = first_model.as_deref() {
+            let upload = run_sse::UpstreamUpload::new(&registry, &decoded.request_id)?;
+            trace.begin(conversation_id.as_deref(), "cursor_official", Some(model));
+            Some(upload)
         } else {
+            trace.resume();
             None
         };
         trace.request(
@@ -380,32 +365,15 @@ async fn bidi_handler(
     }
     // Only a valid initial append may publish a local route to waiting
     // RunSSE subscribers. Existing bindings are checked at append admission.
-    let parent = match parent_headers(&parts.headers).and_then(|parent| {
-        if decoded.seqno < 0 {
-            return Err(crate::Error::Protocol(
-                "BidiAppend sequence must be non-negative".into(),
-            ));
-        }
-        if continuation.is_none() {
-            TransportHandle::validate_ids(decoded.conversation_id(), parent.as_ref())?;
-        }
-        Ok(parent)
-    }) {
-        Ok(parent) => parent,
-        Err(error) => {
-            trace.request(
-                "bidi_request",
-                body,
-                trace_outcome(
-                    trace_metadata,
-                    false,
-                    "invalid_append",
-                    Some(error.to_string()),
-                ),
-            );
-            return Err(error);
-        }
-    };
+    let parent = parent_headers(&parts.headers)?;
+    if decoded.seqno < 0 {
+        return Err(crate::Error::Protocol(
+            "BidiAppend sequence must be non-negative".into(),
+        ));
+    }
+    if continuation.is_none() {
+        TransportHandle::validate_ids(decoded.conversation_id(), parent.as_ref())?;
+    }
     let client = if first_model.is_some() {
         let settings = registry.store().image_generation_settings().await?;
         Some(bidi::run_client(proxy, &parts.headers, settings))
@@ -416,6 +384,14 @@ async fn bidi_handler(
         Some(handle) => handle,
         None => registry.get_or_create_for_append(&decoded.request_id)?,
     };
+    // A rejected model switch must not disable another route's live trace.
+    if let Some(model) = first_model.as_deref() {
+        if let Some(recorder) = handle.trace() {
+            recorder.begin(conversation_id.as_deref(), "local_byok", Some(model));
+        }
+    } else {
+        trace.resume();
+    }
     match bidi::append(&handle, decoded, parent, client).await {
         Ok(_) => trace.request(
             "bidi_request",

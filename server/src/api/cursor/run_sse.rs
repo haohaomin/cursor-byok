@@ -128,110 +128,104 @@ impl Drop for LocalRunGuard {
 }
 
 pub(super) async fn upstream(
-    guard: Option<UpstreamRunGuard>,
+    route: Option<(TransportRegistry, u64)>,
     proxy: CursorProxy,
     request: Request<Body>,
     recorder: CursorTraceRecorder,
 ) -> Result<Response<Body>> {
     // Own the trace before dispatch. Cancellation can precede the first poll
     // of the response body, including while waiting for upstream headers.
-    let trace = UpstreamTrace(recorder);
+    if let Some((registry, generation)) = &route {
+        registry.subscribe_upstream(recorder.request_id(), *generation)?;
+    }
+    let mut trace = UpstreamTrace {
+        recorder,
+        route,
+        error: Some("response stream dropped before completion".into()),
+    };
     let response = match proxy::forward(Extension(proxy), request).await {
         Ok(response) => response,
         Err(error) => {
-            trace.0.finish(Some(&error.to_string()));
+            trace.error = Some(error.to_string());
             return Err(error);
         }
     };
     let (parts, body) = response.into_parts();
     let status = parts.status;
-    trace.0.response_started(status.as_u16());
+    trace.recorder.response_started(status.as_u16());
     let stream = async_stream::stream! {
-        let _guard = guard;
         let mut body = body.into_data_stream();
         while let Some(chunk) = body.next().await {
             match chunk {
                 Ok(chunk) => {
-                    trace.0.response_chunk("cursor_official", chunk.clone());
+                    trace.recorder.response_chunk("cursor_official", chunk.clone());
                     yield Ok::<Bytes, axum::Error>(chunk);
                 }
                 Err(error) => {
-                    trace.0.finish(Some(&error.to_string()));
+                    trace.error = Some(error.to_string());
+                    drop(trace);
                     yield Err(error);
                     return;
                 }
             }
         }
-        trace.0.finish((!status.is_success()).then(|| status.to_string()).as_deref());
+        trace.error = (!status.is_success()).then(|| status.to_string());
+        drop(trace);
     };
     Ok(Response::from_parts(parts, Body::from_stream(stream)))
 }
 
-struct UpstreamTrace(CursorTraceRecorder);
+struct UpstreamTrace {
+    recorder: CursorTraceRecorder,
+    route: Option<(TransportRegistry, u64)>,
+    error: Option<String>,
+}
 
 impl Drop for UpstreamTrace {
     fn drop(&mut self) {
-        self.0
-            .finish(Some("response stream dropped before completion"));
+        if let Some((registry, generation)) = &self.route {
+            registry.unsubscribe_upstream(
+                self.recorder.request_id(),
+                *generation,
+                self.error.as_deref(),
+            );
+        } else {
+            self.recorder.finish(self.error.as_deref());
+        }
     }
 }
 
-/// Own the route from dispatch through the response body, even if never polled.
-pub(super) struct UpstreamRunGuard {
+/// A cancelled upload releases only its own pending route.
+pub(super) struct UpstreamUpload {
     registry: TransportRegistry,
     request_id: String,
     generation: u64,
-    phase: Phase,
+    accepted: bool,
 }
 
-enum Phase {
-    Upload,
-    Accepted,
-    Stream,
-}
-
-impl UpstreamRunGuard {
-    pub(super) fn upload(registry: &TransportRegistry, request_id: &str) -> Result<Self> {
+impl UpstreamUpload {
+    pub(super) fn new(registry: &TransportRegistry, request_id: &str) -> Result<Self> {
         let generation = registry.mark_upstream(request_id)?;
         Ok(Self {
             registry: registry.clone(),
             request_id: request_id.into(),
             generation,
-            phase: Phase::Upload,
-        })
-    }
-
-    pub(super) fn subscribe(
-        registry: TransportRegistry,
-        request_id: String,
-        generation: u64,
-    ) -> Result<Self> {
-        registry.subscribe_upstream(&request_id, generation)?;
-        Ok(Self {
-            registry,
-            request_id,
-            generation,
-            phase: Phase::Stream,
+            accepted: false,
         })
     }
 
     pub(super) fn handoff_to_stream(mut self, deadline: std::time::Duration) {
         self.registry
             .accept_upstream(&self.request_id, self.generation, deadline);
-        self.phase = Phase::Accepted;
+        self.accepted = true;
     }
 }
 
-impl Drop for UpstreamRunGuard {
+impl Drop for UpstreamUpload {
     fn drop(&mut self) {
-        match self.phase {
-            Phase::Upload => self
-                .registry
-                .reject_upstream(&self.request_id, self.generation),
-            Phase::Stream => self
-                .registry
-                .unsubscribe_upstream(&self.request_id, self.generation),
-            Phase::Accepted => {}
+        if !self.accepted {
+            self.registry
+                .reject_upstream(&self.request_id, self.generation);
         }
     }
 }

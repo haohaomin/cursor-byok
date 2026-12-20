@@ -89,6 +89,7 @@ async fn pending_official_request_and_model_group_use_separate_routes() {
 #[tokio::test]
 async fn rejected_cancelled_and_unread_official_requests_release_their_routes() {
     let f = Fixture::new(false).await;
+    f.store.set_detailed_logging(true).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = CursorProxy::test_upstream(
         NetworkClients::new(f.store.clone()),
@@ -185,7 +186,11 @@ async fn rejected_cancelled_and_unread_official_requests_release_their_routes() 
         f.registry.wait_route("unread").await.unwrap(),
         "a retried upload detached the active stream"
     );
-    let conflict = app.oneshot(append("unread", &f.alias_id)).await.unwrap();
+    let conflict = app
+        .clone()
+        .oneshot(append("unread", &f.alias_id))
+        .await
+        .unwrap();
     assert_eq!(conflict.status(), StatusCode::BAD_REQUEST);
     assert!(f.registry.local("unread").await.is_none());
     assert_eq!(response.status(), StatusCode::OK);
@@ -209,8 +214,30 @@ async fn rejected_cancelled_and_unread_official_requests_release_their_routes() 
     drop(response);
     assert!(!f.registry.upstream("unread"));
     assert!(f.fake.calls.lock().unwrap().is_empty());
+    let stopping = app
+        .oneshot(append("stopping", "official-model"))
+        .await
+        .unwrap();
+    assert_eq!(stopping.status(), StatusCode::OK);
     server.abort();
     f.registry.shutdown().await;
+    for id in ["reject", "cancel", "abandoned", "unread", "stopping"] {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(trace) = f.store.cursor_trace(id).await.unwrap() {
+                    if trace.finished_at_ms.is_some() {
+                        assert_eq!(trace.route, "cursor_official");
+                        assert_eq!(trace.status, "error");
+                        assert!(trace.request_bytes > 0);
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("orphaned official trace: {id}"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

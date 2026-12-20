@@ -204,7 +204,11 @@ impl TransportRegistry {
             LocalMode::Split | LocalMode::Internal => OutputHub::default(),
         });
         let trace = self.inner.traces.recorder(request_id);
-        trace.resume();
+        // HTTP handlers begin logging once route admission succeeds. A
+        // premature resume would disable the handle before its first Run.
+        if mode == LocalMode::Internal {
+            trace.resume();
+        }
         let handle = TransportHandle::new(request_id.into(), commands, output, trace);
         routes.generation += 1;
         let generation = routes.generation;
@@ -376,6 +380,10 @@ impl TransportRegistry {
                     .get(&id)
                     .is_some_and(|route| route.generation == generation && route.streams == 0)
                 {
+                    inner
+                        .traces
+                        .recorder(&id)
+                        .finish(Some("timed out waiting for RunSSE"));
                     routes.upstream.remove(&id);
                 }
             }
@@ -391,12 +399,19 @@ impl TransportRegistry {
         {
             route.pending_uploads -= 1;
             if route.pending_uploads == 0 {
+                self.trace(request_id)
+                    .finish(Some("official upload failed or was cancelled"));
                 routes.upstream.remove(request_id);
             }
         }
     }
 
-    pub(crate) fn unsubscribe_upstream(&self, request_id: &str, generation: u64) {
+    pub(crate) fn unsubscribe_upstream(
+        &self,
+        request_id: &str,
+        generation: u64,
+        error: Option<&str>,
+    ) {
         let mut routes = self.inner.routes.lock();
         if let Some(route) = routes
             .upstream
@@ -405,6 +420,7 @@ impl TransportRegistry {
         {
             route.streams -= 1;
             if route.streams == 0 {
+                self.trace(request_id).finish(error);
                 routes.upstream.remove(request_id);
             }
         }
@@ -420,7 +436,10 @@ impl TransportRegistry {
         self.inner.conversations.shutdown().await;
         let handles = {
             let mut routes = self.inner.routes.lock();
-            routes.upstream.clear();
+            for (id, _) in routes.upstream.drain() {
+                self.trace(&id)
+                    .finish(Some("server shut down before RunSSE completed"));
+            }
             std::mem::take(&mut routes.local)
         };
         for transport in handles.into_values() {

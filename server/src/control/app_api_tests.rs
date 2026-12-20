@@ -249,17 +249,22 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
                     request_id: id.clone(),
                 }
                 .encode_to_vec();
-                let response = router
-                    .clone()
-                    .oneshot(
+                let open = || {
+                    router.clone().oneshot(
                         Request::post("/agent.v1.AgentService/RunSSE")
                             .header(header::CONTENT_TYPE, "application/proto")
                             .body(Body::from(subscribe.clone()))
                             .unwrap(),
                     )
-                    .await
-                    .unwrap();
+                };
+                let first = if id == "off" {
+                    Some(open().await.unwrap())
+                } else {
+                    None
+                };
+                let response = open().await.unwrap();
                 assert_eq!(response.status(), StatusCode::OK);
+                drop(first);
                 if dropped {
                     drop(response);
                 } else {
@@ -272,8 +277,6 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
             check_official_call(&fixture, &id, direct, dropped, &effort, &fast).await;
         }
     }
-    peer.abort();
-    registry.shutdown().await;
     let before = store.official_cursor_traces(100).await.unwrap();
     assert_eq!(before.len(), 14);
     store.clear_statistics_storage().await.unwrap();
@@ -292,6 +295,9 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
     }
     store.clear_all_statistics_storage().await.unwrap();
     assert!(store.official_cursor_traces(100).await.unwrap().is_empty());
+
+    registry.shutdown().await;
+    peer.abort();
 }
 
 async fn check_official_call(
