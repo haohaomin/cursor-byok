@@ -2,6 +2,8 @@
 
 ## 2026-12-20 进度
 
+本轮仅提交到本地 main，未推送、未发包。修复历史消息索引（#504、#244）、子代理同文换任务时丢历史（#477）、长会话恢复逐轮等待（#297）和工具结尾时回复预览缺失（#244）。最后一轮验证通过 843 项单测及集成测试、58 项 Deno 测试、7 项正文标签及 12 项错误恢复测试，Clippy 和格式检查通过。平台、原模型和桌面窗口未验证的条目保留原状态。
+
 **两批修复均已合入 [main](https://github.com/haohaomin/cursor-byok/commit/b493e620)，尚未发包。** 当前安装包仍为 [v1.2.65](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65)。[按模块查看提交和验证结果](work-status.md#两批修复) · [PR 审查清单](pull-requests.md)
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
@@ -83,7 +85,7 @@
 | ◐ | [#199](https://github.com/leookun/cursor-byok/issues/199) 部分公益站grok4.5访问报错 | B | 本地 MCP schema 缺口已修复；原公益站待实测 | 顶层及[嵌套声明](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue172-tool-cards.md)的 `required:null` 规范化为空数组，Chat/Responses HTTP 回归通过；未确认原 Grok 网关根因，见 [修复记录](history/issues/2026-10-04-issue199-fix.md)。 |
 | ☑ | [#184](https://github.com/leookun/cursor-byok/issues/184) gemini模型不支持吗？ | B | 已增加 Google Gemini OpenAI 兼容预设，见 [PR #36](https://github.com/haohaomin/cursor-byok/pull/36) 和 [验证记录](history/issues/2026-11-13-issue463-gemini-openai-compat.md)；405 的原生协议路径仍不支持 | 使用 `generativelanguage.googleapis.com/v1beta/openai/chat/completions`；真实 Gemini Key 和原作者环境待验收。 |
 | ◐ | [#88](https://github.com/leookun/cursor-byok/issues/88) 配置的OpenAi模型出现Instructions are required | B | 本地连通性测试缺口已修复；原中转站待实测 | 测试请求补充非空系统指令，严格/宽松 Responses HTTP 回归通过；见 [修复记录](history/issues/2026-10-05-issue88-fix.md)。 |
-| ◐ | [#86](https://github.com/leookun/cursor-byok/issues/86) 响应出现&lt;think&gt;标签时出现异常中断 | B | 当前 OpenAI Chat 正文标签路径已验证；原官方 DeepSeek API 待实测 | 2026-12-10 当前代码 7 项 HTTP/SSE 回归、Clippy 与格式检查通过，覆盖标签分片、单引号、明确结束和异常断流；未复现原作者完整官方 API 环境，见 [复核记录](history/issues/2026-10-05-issue86-check.md)。 |
+| ◐ | [#86](https://github.com/leookun/cursor-byok/issues/86) 响应出现&lt;think&gt;标签时出现异常中断 | B | 当前 OpenAI Chat 正文标签路径已验证；原官方 DeepSeek API 待实测 | 12-20 官方 CLI 接本地 Chat，连续 7 轮含重启，标签分片、未闭合标签加单引号、中文及换行原样保留，结构化思考独立。另在单引号后断流，自动重试接续正文，重启后两段各保留一次，历史前缀不变。[7 项 HTTP/SSE 测试](../server/tests/chat_think_tags.rs)通过。未使用真实 DeepSeek，见 [复核记录](history/issues/2026-10-05-issue86-check.md)。 |
 | ☑ | [#463](https://github.com/leookun/cursor-byok/issues/463) Gemini Provider Support | C | 已增加 Gemini OpenAI 兼容预设，见 [PR #36](https://github.com/haohaomin/cursor-byok/pull/36) 和 [验证记录](history/issues/2026-11-13-issue463-gemini-openai-compat.md)；原生 `generateContent` 协议仍未实现 | 使用 `generativelanguage.googleapis.com/v1beta/openai/chat/completions` 和 Bearer API Key；真实 Gemini Key 待验收。 |
 | ◐ | [#470](https://github.com/leookun/cursor-byok/issues/470) 谷歌模型的gemini 3.1pro模型也不能用 | D | 主线已修复 Google 插件改写模型 ID 等问题，原 HTTP 400 待复现 | [原图](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue470-348-evidence.md)未显示协议和请求体。已通过[模拟 Gemini 测试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue470-google-models.md)，仍需原插件版本、账号目录和脱敏错误。 |
 | ◐ | [#440](https://github.com/leookun/cursor-byok/issues/440) 谷歌里面的claude模型用不了 | D | 目录已独立实现，主线已修正输出上限等问题 | [模拟 Claude 测试](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue470-google-models.md)通过。原作者具体模型、账号权限及响应仍缺失。[相关 PR 核查](history/pull-requests/2026-11-30-pr437-account-regressions.md)。 |
