@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ScrollableContent } from "../virtual/ScrollableContent";
 import { Pagination } from "./Pagination";
 import styles from "./DataTable.module.scss";
@@ -29,7 +29,7 @@ export function DataTable<T>({ rows, columns, rowKey, minWidth, emptyText = t("æ
       <ScrollableContent horizontal className={[styles.viewport, rows.length === 0 ? styles.emptyViewport : ""].filter(Boolean).join(" ")} viewportClassName={styles.tableViewport} contentClassName={styles.tableContent} scrollbarInsetTop="33px">
         <table className={styles.table} style={{ minWidth }}>
         <thead><tr>{columns.map((column) => <th key={column.key} className={columnClass(column)}>{column.header}</th>)}</tr></thead>
-        <tbody>{pageRows.map((row) => <tr key={rowKey(row)}>{columns.map((column) => <td key={column.key} className={columnClass(column)} title={column.title?.(row)}>{column.render(row)}</td>)}</tr>)}</tbody>
+        <PageBody page={page} pageSize={pageSize}>{pageRows.map((row) => <tr key={rowKey(row)}>{columns.map((column) => <td key={column.key} className={columnClass(column)} title={column.title?.(row)}>{column.render(row)}</td>)}</tr>)}</PageBody>
         </table>
       </ScrollableContent>
       {rows.length === 0 && <div className={styles.emptyState}>{emptyText}</div>}
@@ -40,4 +40,14 @@ export function DataTable<T>({ rows, columns, rowKey, minWidth, emptyText = t("æ
 
 function columnClass<T>(column: DataTableColumn<T>) {
   return [column.className, column.sticky === "right" ? styles.stickyRight : ""].filter(Boolean).join(" ") || undefined;
+}
+
+function PageBody({ page, pageSize, children }: { page: number; pageSize: number; children: ReactNode }) {
+  const body = useRef<HTMLTableSectionElement>(null);
+  useLayoutEffect(() => {
+    // Only the page identity, not a data refresh or the current column, should affect reading position.
+    const viewport = body.current?.closest<HTMLElement>(`.${styles.tableViewport}`);
+    if (viewport) viewport.scrollTop = 0;
+  }, [page, pageSize]);
+  return <tbody ref={body}>{children}</tbody>;
 }
