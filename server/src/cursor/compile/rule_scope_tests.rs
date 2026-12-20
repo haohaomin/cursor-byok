@@ -283,6 +283,39 @@ fn matching_skill_body_does_not_hide_a_directory_rule() {
 }
 
 #[test]
+fn a_matching_skill_cannot_hide_changes_to_the_glob_of_a_rule_file() {
+    let mut history = Vec::new();
+    for (event, glob) in [
+        ("first", "frontend/**"),
+        ("second", "backend/**"),
+        ("third", "frontend/**"),
+    ] {
+        let rule = scoped_rule(glob);
+        let mut context = request_context(rule.clone());
+        context.agent_skills.push(pb::AgentSkill {
+            full_path: "/repo/.agents/skills/style/SKILL.md".into(),
+            content: rule.content.clone(),
+            disable_model_invocation: true,
+            ..Default::default()
+        });
+        let rendered = context::compile_context(&context, "2026-12-20");
+        assert!(rendered.contains(&rule.full_path));
+        assert!(rendered.contains(glob));
+        assert_eq!(rendered.matches(&rule.content).count(), 1);
+        assert!(!rendered.contains("SKILL.md"));
+        let before = project_messages(&history).unwrap();
+        let update = compile_request_context(event, "", &context, &history)
+            .unwrap()
+            .expect("a glob change must reach the model");
+        history.push(update);
+        assert!(project_messages(&history).unwrap().starts_with(&before));
+        assert!(compile_request_context(event, "", &context, &history)
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[test]
 fn local_global_rule_is_not_replaced_by_identical_scoped_content() {
     let directory = tempfile::tempdir().unwrap();
     let scoped = scoped_rule("frontend/**");

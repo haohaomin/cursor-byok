@@ -512,8 +512,8 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
 }
 
 fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool {
-    // Client paths can use a different separator from the server. An AGENTS.md
-    // file has its own directory scope even if a skill shares its text.
+    // Cursor rule files keep their own scope even when a skill shares their text.
+    // The client's path separator can differ from the server's.
     let name = rule
         .full_path
         .rsplit(['/', '\\'])
@@ -521,6 +521,9 @@ fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool 
         .unwrap_or_default();
     name.eq_ignore_ascii_case("SKILL.md")
         || (!name.eq_ignore_ascii_case("AGENTS.md")
+            && !name
+                .rsplit_once('.')
+                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mdc"))
             && skill_contents.contains(rule.content.as_str()))
 }
 
