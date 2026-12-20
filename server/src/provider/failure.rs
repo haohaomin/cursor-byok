@@ -125,7 +125,9 @@ pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Op
     }
     let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
     let now: chrono::DateTime<chrono::Utc> = now.into();
-    Some(date.signed_duration_since(now).num_seconds().max(0) as u64)
+    let remaining = date.signed_duration_since(now).to_std().unwrap_or_default();
+    // A whole-second delay must not end before the advertised instant.
+    Some(remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0))
 }
 
 pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
@@ -151,6 +153,29 @@ pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_seconds_to_an_absolute_retry_date_never_expire_early() {
+        use std::time::{Duration, SystemTime};
+        let date = "Wed, 21 Oct 2015 07:28:00 GMT";
+        let target = SystemTime::UNIX_EPOCH + Duration::from_secs(1_445_412_480);
+        for (remaining, expected) in [
+            (Duration::from_nanos(1), 1),
+            (Duration::from_millis(59_250), 60),
+            (Duration::from_secs(60), 60),
+            (Duration::ZERO, 0),
+        ] {
+            assert_eq!(
+                retry_after_seconds(date, target - remaining),
+                Some(expected),
+                "remaining time: {remaining:?}"
+            );
+        }
+        assert_eq!(
+            retry_after_seconds(date, target + Duration::from_nanos(1)),
+            Some(0)
+        );
+    }
 
     #[test]
     fn retry_after_preserves_delta_and_http_date_without_parsing_error_text() {
