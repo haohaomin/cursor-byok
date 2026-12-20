@@ -757,10 +757,7 @@ fn subagent_input_id(
 ) -> Result<String> {
     let state = request.conversation_state.as_ref();
     let empty = Vec::new();
-    let images = user
-        .selected_context
-        .iter()
-        .flat_map(|s| &s.selected_images)
+    let images = super::images::embedded(user)
         .map(|image| {
             use pb::selected_image::DataOrBlobId;
             let id = match image.data_or_blob_id.as_ref() {

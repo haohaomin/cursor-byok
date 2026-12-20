@@ -600,6 +600,10 @@ pub(super) fn render_selection(
     selected: &pb::SelectedContext,
     mut sections: Vec<String>,
 ) -> Option<String> {
+    sections.extend(
+        super::images::attachment_paths(selected)
+            .map(|path| format!(r#"<file path="{}" content_included="false"/>"#, xml(path))),
+    );
     sections.extend(selected.files.iter().map(|file| {
         format!(
             "<file path=\"{}\"{}>\n{}\n</file>",

@@ -1,4 +1,6 @@
 //! Exercises subagent admission through the Cursor HTTP and transport boundary.
+#[path = "subagent_admission/attachments.rs"]
+mod attachments;
 #[path = "subagent_admission/custom_roles.rs"]
 mod custom_roles;
 #[path = "support/fake_provider.rs"]

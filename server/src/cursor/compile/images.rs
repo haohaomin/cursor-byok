@@ -6,19 +6,49 @@ use crate::{
     Error, Result,
 };
 
+// Task.file_attachments sends a path alone. A declared image (including a
+// missing or malformed payload) must still pass the normal image checks.
+fn path_only(image: &pb::SelectedImage) -> bool {
+    image.data_or_blob_id.is_none()
+        && image.mime_type.is_empty()
+        && image.uuid.is_empty()
+        && image.dimension.is_none()
+        && !image.path.trim().is_empty()
+}
+
+pub(super) fn embedded(user: &pb::UserMessage) -> impl Iterator<Item = &pb::SelectedImage> {
+    user.selected_context
+        .iter()
+        .flat_map(|selected| &selected.selected_images)
+        .filter(|image| !path_only(image))
+}
+
+pub(super) fn attachment_paths(selected: &pb::SelectedContext) -> impl Iterator<Item = &str> {
+    selected
+        .selected_images
+        .iter()
+        .filter(|image| path_only(image))
+        .map(|image| image.path.as_str())
+        .chain(
+            selected
+                .selected_videos
+                .iter()
+                .filter(|video| video.data_or_blob_id.is_none() && !video.path.trim().is_empty())
+                .map(|video| video.path.as_str()),
+        )
+}
+
 pub async fn parts(
     message: &pb::UserMessage,
     text: String,
     blobs: &BlobSynchronizer,
 ) -> Result<Vec<ContentPart>> {
     let mut parts = vec![ContentPart::Text { text }];
-    if let Some(context) = &message.selected_context {
-        for image in &context.selected_images {
-            parts.push(ContentPart::Image {
-                mime_type: image_mime_type(image)?,
-                data: image_data(image, blobs).await?,
-            });
-        }
+    for image in embedded(message) {
+        parts.push(ContentPart::Image {
+            mime_type: image_mime_type(image)?,
+            data: image_data(image, blobs).await?,
+        });
     }
     Ok(parts)
 }
@@ -72,4 +102,24 @@ async fn image_data(image: &pb::SelectedImage, blobs: &BlobSynchronizer) -> Resu
         return Err(Error::Protocol("selected image data is empty".into()));
     }
     Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_metadata_and_payloads_must_not_be_downgraded_to_path_references() {
+        let mut image = pb::SelectedImage::default();
+        assert!(!path_only(&image));
+        image.path = "test.png".into();
+        assert!(path_only(&image));
+        image.mime_type = "image/png".into();
+        assert!(!path_only(&image));
+        image.mime_type.clear();
+        image.data_or_blob_id = Some(pb::selected_image::DataOrBlobId::Data(vec![]));
+        assert!(!path_only(&image));
+        image.data_or_blob_id = Some(pb::selected_image::DataOrBlobId::BlobId(vec![]));
+        assert!(!path_only(&image));
+    }
 }
