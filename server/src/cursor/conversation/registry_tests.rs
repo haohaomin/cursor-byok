@@ -621,6 +621,18 @@ async fn archive_recovery(reject: bool) {
     let mut output = handle.subscribe();
     let sync = BlobSynchronizer::new("archive".into(), store.clone(), handle);
     let save = async |data: &[u8]| store.put_blob(data, &[]).await.unwrap().as_bytes().to_vec();
+    let user = save(b"earlier input").await;
+    let turn = pb::ConversationTurnStructure {
+        turn: Some(
+            pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                pb::AgentConversationTurnStructure {
+                    user_message: user.clone(),
+                    ..Default::default()
+                },
+            ),
+        ),
+    };
+    let turn_id = save(&turn.encode_to_vec()).await;
     let child = save(b"message").await;
     let summary = save(b"summary").await;
     let archive = pb::ConversationSummaryArchive {
@@ -630,6 +642,7 @@ async fn archive_recovery(reject: bool) {
     };
     let parent = save(&archive.encode_to_vec()).await;
     let state = pb::ConversationStateStructure {
+        turns: vec![turn_id.clone()],
         summary_archives: vec![parent.clone()],
         ..Default::default()
     };
@@ -664,6 +677,12 @@ async fn archive_recovery(reject: bool) {
         .await
         .expect("independent blobs must not wait for previous receipts")
     };
+    let (input, data) = receive().await;
+    assert_eq!(data, user);
+    ack(input, None).await.unwrap();
+    // The turn depends on its user, but not on the archive's children.
+    let (turn, data) = receive().await;
+    assert_eq!(data, turn_id);
     let (first, a) = receive().await;
     let (second, b) = receive().await;
     assert_eq!((a, b), (child, summary));
@@ -686,6 +705,7 @@ async fn archive_recovery(reject: bool) {
         return;
     }
     ack(second, None).await.unwrap();
+    ack(turn, None).await.unwrap();
     assert!(futures_util::poll!(&mut publish).is_pending());
     assert!(output.try_recv().is_err());
     ack(first, None).await.unwrap();

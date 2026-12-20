@@ -127,12 +127,8 @@ impl BlobSynchronizer {
         let Some(data) = self.inner.store.get_blob(blob_id).await? else {
             return Ok(false);
         };
-        self.ensure_set(blob_id, &data).await?;
+        self.set_until(blob_id, &data, None).await?;
         Ok(true)
-    }
-
-    pub(in crate::cursor) async fn ensure_set(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
-        self.set_until(blob_id, data, None).await
     }
 
     // The caller groups independent children only. On rejection, drain the

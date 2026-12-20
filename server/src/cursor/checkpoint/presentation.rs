@@ -188,7 +188,7 @@ impl<'a> MissingBlobs<'a> {
         }
         for raw in &state.turns {
             if !self.known.contains(raw.as_slice()) {
-                self.publish_turn(&BlobId::from_bytes(raw)?).await?;
+                self.queue_turn(BlobId::from_bytes(raw)?).await?;
             }
         }
         let legacy = state
@@ -218,9 +218,9 @@ impl<'a> MissingBlobs<'a> {
 
     // Follow only references visible to Cursor. Storage edges also retain
     // intermediate file snapshots that are not part of the selected Review.
-    async fn publish_turn(&mut self, id: &BlobId) -> Result<()> {
+    async fn queue_turn(&mut self, id: BlobId) -> Result<()> {
         use pb::conversation_turn_structure::Turn;
-        let Some(bytes) = self.store.get_blob(id).await? else {
+        let Some(bytes) = self.store.get_blob(&id).await? else {
             // An imported checkpoint can contain IDs owned only by Cursor.
             return Ok(());
         };
@@ -238,8 +238,10 @@ impl<'a> MissingBlobs<'a> {
             }
             None => {}
         }
+        // Wait for this turn's children. Its own receipt can share the next
+        // batch with independent steps or archive messages.
         self.flush().await?;
-        self.sync.ensure_set(id, &bytes).await
+        self.queue(id, bytes).await
     }
 
     async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
