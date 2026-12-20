@@ -72,24 +72,27 @@ async fn unknown_originals(
     sync: &BlobSynchronizer,
     base: &pb::ConversationStateStructure,
 ) -> Result<HashSet<String>> {
-    use prost::Message;
+    use futures_util::{stream, StreamExt, TryStreamExt};
+    // Only membership matters. Limit both outstanding reads and the number
+    // of turns whose step references are retained at a time.
+    const WINDOW: usize = 8;
     let mut unknown = HashSet::new();
-    for raw in &base.turns {
-        let bytes = sync
-            .get(&BlobId::from_bytes(raw)?)
-            .await?
-            .ok_or_else(|| Error::Store("missing file history turn".into()))?;
-        let wrapper = pb::ConversationTurnStructure::decode(bytes.as_slice())?;
-        let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = wrapper.turn
-        else {
-            continue;
-        };
-        for raw in &turn.steps {
-            let bytes = sync
-                .get(&BlobId::from_bytes(raw)?)
-                .await?
-                .ok_or_else(|| Error::Store("missing file history step".into()))?;
-            let step = pb::ConversationStep::decode(bytes.as_slice())?;
+    for batch in base.turns.chunks(WINDOW) {
+        let mut turns = stream::iter(batch.iter().cloned())
+            .map(|raw| history_blob::<pb::ConversationTurnStructure>(sync, raw, "turn"))
+            .buffer_unordered(WINDOW);
+        let mut ids = HashSet::new();
+        while let Some(wrapper) = turns.try_next().await? {
+            if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+                wrapper.turn
+            {
+                ids.extend(turn.steps);
+            }
+        }
+        let mut steps = stream::iter(ids)
+            .map(|raw| history_blob::<pb::ConversationStep>(sync, raw, "step"))
+            .buffer_unordered(WINDOW);
+        while let Some(step) = steps.try_next().await? {
             let Some(pb::conversation_step::Message::ToolCall(pb::ToolCall {
                 tool: Some(pb::tool_call::Tool::DeleteToolCall(delete)),
                 ..
@@ -112,3 +115,19 @@ async fn unknown_originals(
     }
     Ok(unknown)
 }
+
+async fn history_blob<T: prost::Message + Default>(
+    sync: &BlobSynchronizer,
+    raw: Vec<u8>,
+    kind: &str,
+) -> Result<T> {
+    let bytes = sync
+        .get(&BlobId::from_bytes(&raw)?)
+        .await?
+        .ok_or_else(|| Error::Store(format!("missing file history {kind}")))?;
+    Ok(T::decode(bytes.as_slice())?)
+}
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod tests;

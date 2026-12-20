@@ -36,7 +36,7 @@ struct Inner {
     next_id: AtomicU32,
     set_requests: Mutex<HashMap<u32, PendingSet>>,
     acked_blobs: Mutex<HashSet<BlobId>>,
-    get_requests: Mutex<HashMap<u32, PendingGet>>,
+    get_requests: parking_lot::Mutex<HashMap<u32, PendingGet>>,
 }
 
 struct PendingSet {
@@ -51,6 +51,19 @@ struct PendingGet {
     result: oneshot::Sender<Result<Option<Vec<u8>>>>,
 }
 
+// A failed history read drops its sibling futures before they receive replies.
+// Release their registrations even on early return or transport cancellation.
+struct GetRegistration<'a> {
+    inner: &'a Inner,
+    id: u32,
+}
+
+impl Drop for GetRegistration<'_> {
+    fn drop(&mut self) {
+        self.inner.get_requests.lock().remove(&self.id);
+    }
+}
+
 impl BlobSynchronizer {
     pub fn new(request_id: String, store: Store, handle: TransportHandle) -> Self {
         Self {
@@ -61,7 +74,7 @@ impl BlobSynchronizer {
                 next_id: AtomicU32::new(1),
                 set_requests: Mutex::new(HashMap::new()),
                 acked_blobs: Mutex::new(HashSet::new()),
-                get_requests: Mutex::new(HashMap::new()),
+                get_requests: Default::default(),
             }),
         }
     }
@@ -226,13 +239,17 @@ impl BlobSynchronizer {
         }
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
-        self.inner.get_requests.lock().await.insert(
+        self.inner.get_requests.lock().insert(
             id,
             PendingGet {
                 blob_id: blob_id.clone(),
                 result: sender,
             },
         );
+        let _registration = GetRegistration {
+            inner: &self.inner,
+            id,
+        };
         self.inner.handle.emit(&pb::AgentServerMessage {
             ttft_breakdown: None,
             message: Some(pb::agent_server_message::Message::KvServerMessage(
@@ -253,9 +270,6 @@ impl BlobSynchronizer {
             _ = cancellation.cancelled() => Err(Error::Cancelled),
             _ = tokio::time::sleep(GET_TIMEOUT) => Err(Error::Protocol(format!("KV GET timed out: {}", blob_id.to_base64()))),
         };
-        if result.is_err() {
-            self.inner.get_requests.lock().await.remove(&id);
-        }
         if let Some(trace) = self.inner.handle.trace() {
             match &result {
                 Ok(Some(data)) => {
@@ -355,7 +369,8 @@ impl BlobSynchronizer {
                 }
             }
             Some(pb::kv_client_message::Message::GetBlobResult(result)) => {
-                if let Some(pending) = self.inner.get_requests.lock().await.remove(&message.id) {
+                let pending = self.inner.get_requests.lock().remove(&message.id);
+                if let Some(pending) = pending {
                     let value = if let Some(error) = result.error {
                         Err(Error::Protocol(format!("KV GET: {}", error.message)))
                     } else if let Some(data) = result.blob_data {
