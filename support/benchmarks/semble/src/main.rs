@@ -3,6 +3,8 @@
 mod case;
 mod codegraph;
 mod gates;
+#[cfg(test)]
+mod ground_truth_tests;
 mod metrics;
 mod report;
 mod repository;
@@ -444,11 +446,21 @@ fn summarize_codegraph(
         expected,
     );
     if let Some(lines) = result.lines.as_ref() {
-        output.relevant = expected
-            .iter()
-            .any(|location| location.path == result.path && lines.contains(&location.line));
+        output.relevant = expected.iter().any(|location| {
+            same_source_path(&location.path, &result.path) && lines.contains(&location.line)
+        });
     }
     output
+}
+
+// Compare the same path grammar used to open the ground truth, without filesystem I/O.
+// Path equality handles repeated separators and inner dots; drop a leading dot as well.
+fn same_source_path(left: &str, right: &str) -> bool {
+    fn without_leading_dot(path: &str) -> &Path {
+        let path = Path::new(path);
+        path.strip_prefix(".").unwrap_or(path)
+    }
+    left == right || without_leading_dot(left) == without_leading_dot(right)
 }
 
 fn summary(
@@ -466,7 +478,9 @@ fn summary(
         end_line,
         score,
         relevant: expected.iter().any(|location| {
-            location.path == path && start_line <= location.line && location.line <= end_line
+            same_source_path(&location.path, path)
+                && start_line <= location.line
+                && location.line <= end_line
         }),
     }
 }
