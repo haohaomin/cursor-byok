@@ -79,7 +79,8 @@ impl RunEngine {
         messages: &[CanonicalMessage],
         client: &mut RunPort,
         cancellation: &CancellationToken,
-    ) -> std::result::Result<(crate::model::CheckpointId, Option<Usage>), RunOutcome> {
+        turn_usage: &mut Option<Usage>,
+    ) -> std::result::Result<crate::model::CheckpointId, RunOutcome> {
         let prepared = run.prepared;
         let model_run = run.model_run;
         let compaction::Partition {
@@ -150,7 +151,6 @@ impl RunEngine {
             .map_err(RunFailure::from);
         let mut pending_insertions = Vec::new();
         let mut summary = String::new();
-        let mut compaction_usage = None;
         let mut last_call_index = None;
         let mut retry_history = None;
         let summary_run = Arc::new(model_run.auxiliary());
@@ -213,11 +213,20 @@ impl RunEngine {
             };
             let cycle_cancellation = cancellation.child_token();
             let (silent_events, mut discarded_events) = tokio::sync::mpsc::channel(256);
-            let drain =
-                tokio::spawn(async move { while discarded_events.recv().await.is_some() {} });
+            // A rejected summary still used model work. Count only the Usage
+            // accepted by the silent cycle, not the context occupancy snapshot.
+            let drain = tokio::spawn(async move {
+                let mut usage = None;
+                while let Some(event) = discarded_events.recv().await {
+                    if let RunEvent::Usage(value) = event {
+                        usage = Some(value);
+                    }
+                }
+                usage
+            });
             let mut timed_out = false;
             let mut break_messages = None;
-            let cycle = {
+            let cycle = async {
                 let cycle = consume_model_cycle(
                     self.provider.stream(invocation, cycle_cancellation.clone()),
                     &silent_events,
@@ -227,7 +236,7 @@ impl RunEngine {
                 tokio::pin!(cycle);
                 let deadline = tokio::time::sleep(compaction_deadline);
                 tokio::pin!(deadline);
-                loop {
+                let result = loop {
                     tokio::select! {
                         biased;
                         command = client.commands.recv() => match command {
@@ -274,17 +283,15 @@ impl RunEngine {
                             }));
                         }
                     }
-                }
-            };
-            drop(silent_events);
-            let _ = drain.await;
-            let cycle_usage = match &cycle {
-                Ok(cycle) => cycle.usage,
-                Err(failure) => failure.usage,
-            };
-            if let Some(usage) = cycle_usage {
-                accumulate_usage(&mut compaction_usage, usage);
+                };
+                Ok(result)
             }
+            .await;
+            drop(silent_events);
+            if let Ok(Some(usage)) = drain.await {
+                accumulate_usage(turn_usage, usage);
+            }
+            let cycle = cycle?;
             if let Some(messages) = break_messages {
                 // An injected user message interrupts this provider call, not the
                 // compaction transaction. Retry the same source segment, then deliver
@@ -415,6 +422,6 @@ impl RunEngine {
         )
         .await?
         .0;
-        Ok((checkpoint, compaction_usage))
+        Ok(checkpoint)
     }
 }
