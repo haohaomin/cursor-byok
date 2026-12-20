@@ -142,6 +142,25 @@ Cursor 更新后如果连接失效，重新检查应用内的 Cursor 配置并�
 
 </details>
 
+### 排查数据库占用
+
+在仓库根目录用 Python 3 运行[只读检查](support/storage_usage.py)。需要 Python 自带的 SQLite 支持 `dbstat` 聚合查询。大库扫描可能耗时，建议避开清理和大量写入时段。
+
+```sh
+python3 support/storage_usage.py "~/.cursor-byok-v3/cursor-byok.db"
+```
+
+输出单位为字节。前十张表包含各自的索引。工具只输出大小和名称，无需提供数据库文件。
+
+| 占用项 | 如何判断 |
+| --- | --- |
+| `database`、`free_pages`、`wal_file` | 数据库逻辑大小已包含可复用空闲页。WAL 文件单列，同一页可能有多个版本。 |
+| `llm_call_requests`、`llm_call_response_chunks` | 在设置里关闭「详细模式」可减少新记录。已有记录需单独清理。 |
+| `blobs`、`messages`、`cursor_tool_completions` | 包含会话恢复数据。`blobs` 也可能含追踪附件，不能把整表算作可清理空间。 |
+| `repository_files`、`repository_indexes` | 属于代码索引，清理统计数据会保留这些内容。 |
+
+「设置 → 存储管理 → 清理存储空间」中的两种操作都会删除请求与响应详情、追踪附件和生图原图副本。选择「清理全部统计数据」还会删除调用汇总和追踪记录。清理无法撤销。
+
 ## 本地代码索引
 
 本地 RepositoryService 和 Semble 默认使用 Potion Code 16M v2。要换用本地静态嵌入模型，请在启动 BYOK 的进程环境中将 `SEMBLE_MODEL_DIR` 设为模型目录的绝对路径。例如，启动独立服务端时可以运行以下命令。

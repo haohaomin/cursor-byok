@@ -135,6 +135,12 @@ These are the desktop defaults. A standalone server can override its database th
 
 </details>
 
+### Inspect database size
+
+Run `python3 support/storage_usage.py "~/.cursor-byok-v3/cursor-byok.db"` from the repository root. The [read-only report](support/storage_usage.py) needs Python's SQLite build to support aggregate `dbstat` queries. It lists the ten largest tables including indexes, in bytes. The logical database size includes reusable free pages. The WAL file is measured separately.
+
+Detailed logging can increase request and response storage. Turning it off only affects future calls. The `blobs` table also holds conversation data. Both cleanup options permanently remove detailed requests, responses, trace attachments and saved image originals. Clearing all statistics also removes call summaries and trace records.
+
 ## TAB and remote development
 
 In **Settings → TAB Settings**, choose a public service, official direct connection, or custom service address. Public service availability depends on its operator; official direct access depends on your Cursor account's entitlements and quota. TAB is separate from Agent model channels: an Agent API key does not provide an official TAB allowance.
