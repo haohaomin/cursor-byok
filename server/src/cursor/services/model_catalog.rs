@@ -563,7 +563,7 @@ fn available_model(model: &ModelConfig) -> AvailableModel {
         degradation_status: Some(0),
         tooltip_data: Some(tooltip.clone()),
         supports_thinking: Some(effort.is_some()),
-        supports_images: Some(true),
+        supports_images: Some(!model.strip_images),
         supports_max_mode: Some(true),
         context_token_limit: model
             .context_window_tokens
