@@ -29,6 +29,7 @@ enum ResponseLifetime {
 enum ClientKind {
     Cursor,
     OfficialRun,
+    PrewarmedRun,
     Shared,
     CustomTab,
 }
@@ -82,7 +83,8 @@ async fn relay_router(
 
 async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: ClientKind) -> Version {
     let tab = matches!(kind, ClientKind::CustomTab);
-    let run = matches!(kind, ClientKind::OfficialRun);
+    let prewarm = matches!(kind, ClientKind::PrewarmedRun);
+    let run = prewarm || matches!(kind, ClientKind::OfficialRun);
     let host = if tab {
         "tab.example.test"
     } else {
@@ -157,9 +159,10 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
     clients.refresh_proxy_config().await;
     // Use the production builder. Only trust and DNS are isolated to this test endpoint.
     let builder = match kind {
-        ClientKind::Cursor | ClientKind::CustomTab | ClientKind::OfficialRun => {
-            cursor_client_builder(&store).await.unwrap()
-        }
+        ClientKind::Cursor
+        | ClientKind::CustomTab
+        | ClientKind::OfficialRun
+        | ClientKind::PrewarmedRun => cursor_client_builder(&store).await.unwrap(),
         ClientKind::Shared => client_builder(&store).await.unwrap(),
     };
     let client = builder
@@ -173,13 +176,19 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
     let proxy = crate::api::cursor::proxy::CursorProxy::cursor(clients);
     let (upload, chunks) =
         tokio::sync::mpsc::channel::<std::result::Result<bytes::Bytes, std::io::Error>>(2);
+    let mut second = bytes::Bytes::from_static(b"second");
     let first = if run {
         use crate::cursor::protocol::{connect, proto::agent::v1 as pb};
         let msg = pb::AgentClientMessage {
             message: Some(pb::agent_client_message::Message::RunRequest(
                 pb::AgentRunRequest {
+                    conversation_id: Some("real-turn".into()),
                     requested_model: Some(pb::RequestedModel {
                         model_id: "official-model".into(),
+                        parameters: vec![pb::requested_model::ModelParameterValue {
+                            id: "fast".into(),
+                            value: "false".into(),
+                        }],
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -191,8 +200,27 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
         raw.extend_from_slice(&[0x98, 0x06, 0x01]);
         let size = (raw.len() - 5) as u32;
         raw[1..5].copy_from_slice(&size.to_be_bytes());
-        raw.extend_from_slice(b"read-ahead");
-        bytes::Bytes::from(raw)
+        if prewarm {
+            store.set_detailed_logging(true).await.unwrap();
+            let warm = pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::PrewarmRequest(
+                    pb::PrewarmRequest {
+                        requested_model: Some(pb::RequestedModel {
+                            model_id: "warm-model".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    },
+                )),
+            };
+            let mut first = connect::encode_message(&warm).unwrap().to_vec();
+            first.extend_from_slice(&raw[..3]);
+            second = bytes::Bytes::from(raw.split_off(3));
+            bytes::Bytes::from(first)
+        } else {
+            raw.extend_from_slice(b"read-ahead");
+            bytes::Bytes::from(raw)
+        }
     } else {
         bytes::Bytes::from_static(b"first")
     };
@@ -227,7 +255,7 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
         let response = if tab || run {
             use tower::ServiceExt;
             let base = format!("https://{host}:{}/custom/tab/", address.port());
-            relay_router(store, proxy, tab.then_some(base), directory.path())
+            relay_router(store.clone(), proxy, tab.then_some(base), directory.path())
                 .await
                 .oneshot(request)
                 .await
@@ -254,11 +282,11 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
             upload.closed().await;
             return;
         }
-        upload
-            .send(Ok(bytes::Bytes::from_static(b"second")))
-            .await
-            .unwrap();
-        assert_eq!(response.next().await.unwrap().unwrap(), "second");
+        if prewarm {
+            assert!(store.official_cursor_traces(1).await.unwrap().is_empty());
+        }
+        upload.send(Ok(second.clone())).await.unwrap();
+        assert_eq!(response.next().await.unwrap().unwrap(), second);
         drop(upload);
         while let Some(chunk) = response.next().await {
             assert!(chunk.unwrap().is_empty());
@@ -272,6 +300,32 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
         assert_eq!(uri.path(), "/agent.v1.AgentService/Run");
         assert_eq!(headers["authorization"], "Bearer synthetic-tab-token");
         assert!(!headers.contains_key(crate::api::cursor::proxy::UPSTREAM_URL_HEADER));
+    }
+    if prewarm {
+        if matches!(lifetime, ResponseLifetime::DropAfterRead) {
+            assert!(store.official_cursor_traces(1).await.unwrap().is_empty());
+        } else {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if let Some(trace) = store.official_cursor_traces(1).await.unwrap().first() {
+                        if trace.finished_at_ms.is_some() {
+                            assert_eq!(trace.status, "completed");
+                            assert_eq!(trace.http_status, Some(200));
+                            assert!(trace.duplex);
+                            assert_eq!(trace.conversation_id.as_deref(), Some("real-turn"));
+                            assert_eq!(trace.model_id.as_deref(), Some("official-model"));
+                            assert_eq!(trace.fast, Some(false));
+                            assert_eq!(trace.request_bytes, second.len() as i64 + 3);
+                            assert_eq!(trace.response_bytes, second.len() as i64);
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("missing official Run following prewarm");
+        }
     }
     if tab {
         assert_eq!(
@@ -294,6 +348,16 @@ async fn official_agent_run_preserves_initial_bytes_and_live_upload_over_http2()
     for lifetime in [ResponseLifetime::Complete, ResponseLifetime::DropAfterRead] {
         assert_eq!(
             relay_exchange(b"h2", lifetime, ClientKind::OfficialRun).await,
+            Version::HTTP_2
+        );
+    }
+}
+
+#[tokio::test]
+async fn official_prewarm_forwards_partial_frames_before_tracing_the_first_turn() {
+    for lifetime in [ResponseLifetime::DropAfterRead, ResponseLifetime::Complete] {
+        assert_eq!(
+            relay_exchange(b"h2", lifetime, ClientKind::PrewarmedRun).await,
             Version::HTTP_2
         );
     }

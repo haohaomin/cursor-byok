@@ -127,20 +127,27 @@ impl Drop for LocalRunGuard {
     }
 }
 
+pub(super) enum Upstream {
+    Split(TransportRegistry, u64),
+    Duplex,
+    Prewarm(tokio::sync::oneshot::Receiver<()>),
+}
+
 pub(super) async fn upstream(
-    route: Option<(TransportRegistry, u64)>,
+    route: Upstream,
     proxy: CursorProxy,
     request: Request<Body>,
     recorder: CursorTraceRecorder,
 ) -> Result<Response<Body>> {
     // Own the trace before dispatch. Cancellation can precede the first poll
     // of the response body, including while waiting for upstream headers.
-    if let Some((registry, generation)) = &route {
+    if let Upstream::Split(registry, generation) = &route {
         registry.subscribe_upstream(recorder.request_id(), *generation)?;
     }
     let mut trace = UpstreamTrace {
         recorder,
         route,
+        status: None,
         error: Some("response stream dropped before completion".into()),
     };
     let response = match proxy::forward(Extension(proxy), request).await {
@@ -152,13 +159,16 @@ pub(super) async fn upstream(
     };
     let (parts, body) = response.into_parts();
     let status = parts.status;
-    trace.recorder.response_started(status.as_u16());
+    trace.status = Some(status.as_u16());
+    trace.ready();
     let stream = async_stream::stream! {
         let mut body = body.into_data_stream();
         while let Some(chunk) = body.next().await {
             match chunk {
                 Ok(chunk) => {
-                    trace.recorder.response_chunk("cursor_official", chunk.clone());
+                    if trace.ready() {
+                        trace.recorder.response_chunk("cursor_official", chunk.clone());
+                    }
                     yield Ok::<Bytes, axum::Error>(chunk);
                 }
                 Err(error) => {
@@ -177,13 +187,38 @@ pub(super) async fn upstream(
 
 struct UpstreamTrace {
     recorder: CursorTraceRecorder,
-    route: Option<(TransportRegistry, u64)>,
+    route: Upstream,
+    status: Option<u16>,
     error: Option<String>,
+}
+
+impl UpstreamTrace {
+    // HTTP/2 may deliver headers or heartbeats before the first real turn.
+    // Wait for the upload to enqueue the Run before recording its response.
+    fn ready(&mut self) -> bool {
+        if let Upstream::Prewarm(receiver) = &mut self.route {
+            if receiver.try_recv().is_err() {
+                return false;
+            }
+            self.route = Upstream::Duplex;
+        }
+        if let Some(status) = self.status.take() {
+            self.recorder.response_started(status);
+        }
+        true
+    }
 }
 
 impl Drop for UpstreamTrace {
     fn drop(&mut self) {
-        if let Some((registry, generation)) = &self.route {
+        // Once closed, a racing upload must finish its own trace.
+        if let Upstream::Prewarm(receiver) = &mut self.route {
+            receiver.close();
+        }
+        if !self.ready() {
+            return;
+        }
+        if let Upstream::Split(registry, generation) = &self.route {
             registry.unsubscribe_upstream(
                 self.recorder.request_id(),
                 *generation,

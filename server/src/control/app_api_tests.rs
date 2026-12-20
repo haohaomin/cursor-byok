@@ -138,6 +138,36 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
         proxy,
         KnowledgeService::with_root(fixture._directory.path().join("rules")).unwrap(),
     );
+    let warm = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::PrewarmRequest(
+            pb::PrewarmRequest {
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "warm-model".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    };
+    let warm = crate::cursor::protocol::connect::encode_message(&warm).unwrap();
+    // Unsupported flags, oversized declarations and broken gzip are opaque
+    // after routing. Observation must not reject or alter these uploads.
+    for (id, suffix) in [
+        ("opaque", [7, 0, 0, 0, 0]),
+        ("oversized", [0, 4, 0, 0, 1]),
+        ("broken-gzip", [1, 0, 0, 0, 0]),
+    ] {
+        let body = [warm.as_ref(), &suffix].concat();
+        let request = Request::post("/agent.v1.AgentService/Run")
+            .header("x-request-id", id)
+            .header(header::CONTENT_TYPE, "application/connect+proto")
+            .header("connect-content-encoding", "gzip")
+            .body(Body::from(body.clone()))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(to_bytes(response.into_body(), 65536).await.unwrap(), body);
+    }
     for (id, parameters, effort, fast) in [
         (
             "explicit",
@@ -210,6 +240,18 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
         .encode_to_vec();
         let duplex = if id == "explicit" {
             gzip_run_with_trailing_frame(run.encode_to_vec())
+        } else if id == "empty-alias" {
+            let heartbeat = pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ClientHeartbeat(
+                    pb::ClientHeartbeat {},
+                )),
+            };
+            let mut body = warm.to_vec();
+            body.extend_from_slice(
+                &crate::cursor::protocol::connect::encode_message(&heartbeat).unwrap(),
+            );
+            body.extend_from_slice(&gzip_run_with_trailing_frame(run.encode_to_vec()));
+            body
         } else {
             crate::cursor::protocol::connect::encode_message(&run)
                 .unwrap()
@@ -232,7 +274,7 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
             let mut request = Request::post(path)
                 .header("x-request-id", &id)
                 .header(header::CONTENT_TYPE, mime);
-            if id == "duplex-explicit" {
+            if matches!(id.as_str(), "duplex-explicit" | "duplex-empty-alias") {
                 request = request.header("connect-content-encoding", "gzip");
             }
             let response = router

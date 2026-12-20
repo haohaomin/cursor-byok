@@ -18,6 +18,7 @@ use crate::{
             connect::{self, ConnectCode, ConnectStreamError, MAX_MESSAGE_BYTES},
             proto::agent::v1::agent_client_message::Message,
         },
+        services::observability::CursorTraceRecorder,
         transport::{TransportHandle, TransportRegistry, APPEND_WAIT},
     },
     Error, Result,
@@ -88,34 +89,42 @@ async fn route(
     };
     let Some(first) = local else {
         // Preserve unknown protobuf fields, compression, and any read-ahead bytes.
-        let opening = pending
-            .last()
-            .zip(prefix.last())
-            .filter(|(message, _)| matches!(message.message.message, Some(Message::RunRequest(_))));
-        let Some((message, frame)) = opening else {
-            return proxy::forward(
-                Extension(proxy),
-                Request::from_parts(parts, input.replay(prefix)),
-            )
-            .await;
-        };
         let trace = registry.trace(&id);
-        trace.begin(
-            message.conversation_id(),
-            "cursor_official",
-            message.model_id(),
-        );
-        let mut metadata = message.trace_metadata();
-        metadata["duplex"] = true.into();
-        trace.request("run_request", frame.clone(), metadata);
+        let (source, body) = match pending.last().zip(prefix.last()) {
+            Some((message, frame))
+                if matches!(message.message.message, Some(Message::RunRequest(_))) =>
+            {
+                record_opening(&trace, frame.clone(), message);
+                (run_sse::Upstream::Duplex, input.replay(prefix, None))
+            }
+            Some((message, _))
+                if matches!(message.message.message, Some(Message::PrewarmRequest(_)))
+                    && registry.store().detailed_logging().await.unwrap_or(false) =>
+            {
+                let (sender, receiver) = tokio::sync::oneshot::channel();
+                let observer = OpeningRun {
+                    sender,
+                    trace: trace.clone(),
+                    seq: pending.len() as i64,
+                    gzip: input.gzip,
+                    buffer: BytesMut::new(),
+                    remaining: MAX_MESSAGE_BYTES,
+                };
+                (
+                    run_sse::Upstream::Prewarm(receiver),
+                    input.replay(prefix, Some(observer)),
+                )
+            }
+            _ => {
+                return proxy::forward(
+                    Extension(proxy),
+                    Request::from_parts(parts, input.replay(prefix, None)),
+                )
+                .await
+            }
+        };
         drop(pending);
-        return run_sse::upstream(
-            None,
-            proxy,
-            Request::from_parts(parts, input.replay(prefix)),
-            trace,
-        )
-        .await;
+        return run_sse::upstream(source, proxy, Request::from_parts(parts, body), trace).await;
     };
     let parent = handlers::parent_headers(&parts.headers)?;
     TransportHandle::validate_ids(first.conversation_id(), parent.as_ref())?;
@@ -207,14 +216,8 @@ struct Upload {
 impl Upload {
     async fn frame(&mut self) -> Result<Option<Bytes>> {
         loop {
-            if self.buffer.len() >= 5 {
-                let len = u32::from_be_bytes(self.buffer[1..5].try_into().unwrap()) as usize;
-                if len > MAX_MESSAGE_BYTES {
-                    return Err(Error::Protocol("Connect message exceeds 64 MiB".into()));
-                }
-                if self.buffer.len() >= len + 5 {
-                    return Ok(Some(self.buffer.split_to(len + 5).freeze()));
-                }
+            if let Some(frame) = take_frame(&mut self.buffer)? {
+                return Ok(Some(frame));
             }
             match self.body.next().await {
                 Some(Ok(bytes)) => self.buffer.extend_from_slice(&bytes),
@@ -237,16 +240,8 @@ impl Upload {
         let mut pending = Vec::new();
         let mut remaining = MAX_MESSAGE_BYTES;
         while let Some(frame) = self.frame().await? {
-            let payload = connect::request_payload(frame[0], &frame[5..], self.gzip)?;
-            remaining = remaining
-                .checked_sub(
-                    payload
-                        .len()
-                        .max(frame.len() - 5)
-                        .max(std::mem::size_of::<bidi::DecodedAppend>()),
-                )
-                .ok_or_else(|| Error::Protocol("Agent Run preamble exceeds 64 MiB".into()))?;
-            let message = bidi::decode_message(id, pending.len() as i64, &payload)?;
+            let message =
+                decode_preamble(id, pending.len() as i64, self.gzip, &frame, &mut remaining)?;
             // A prewarm with an explicit model can open the stream before Cursor
             // sends the turn. A model-less preamble must still wait for Run.
             let selected = message.model_id().is_some()
@@ -260,12 +255,99 @@ impl Upload {
         Ok((prefix, pending))
     }
 
-    fn replay(self, mut prefix: Vec<Bytes>) -> Body {
-        if !self.buffer.is_empty() {
-            prefix.push(self.buffer.freeze());
+    // Forward the prewarm immediately, including any partial next frame.
+    // A failed observation must never modify or interrupt the upload.
+    fn replay(self, prefix: Vec<Bytes>, mut pending: Option<OpeningRun>) -> Body {
+        let buffered = (!self.buffer.is_empty()).then(|| Ok(self.buffer.freeze()));
+        let tail = stream::iter(buffered)
+            .chain(self.body)
+            .inspect(move |chunk| {
+                if let (Some(mut observer), Ok(bytes)) = (pending.take(), chunk) {
+                    match observer.read(bytes) {
+                        Ok(Some((frame, message))) => {
+                            record_opening(&observer.trace, frame, &message);
+                            if observer.sender.send(()).is_err() {
+                                observer.trace.finish(Some("response closed during upload"));
+                            }
+                        }
+                        Ok(None) => pending = Some(observer),
+                        Err(_) => {}
+                    }
+                }
+            });
+        Body::from_stream(stream::iter(prefix.into_iter().map(Ok::<_, axum::Error>)).chain(tail))
+    }
+}
+
+fn record_opening(trace: &CursorTraceRecorder, frame: Bytes, message: &bidi::DecodedAppend) {
+    trace.begin(
+        message.conversation_id(),
+        "cursor_official",
+        message.model_id(),
+    );
+    let mut metadata = message.trace_metadata();
+    metadata["duplex"] = true.into();
+    trace.request("run_request", frame, metadata);
+}
+
+fn decode_preamble(
+    id: &str,
+    seq: i64,
+    gzip: bool,
+    frame: &Bytes,
+    remaining: &mut usize,
+) -> Result<bidi::DecodedAppend> {
+    let payload = connect::request_payload(frame[0], &frame[5..], gzip)?;
+    let cost = payload
+        .len()
+        .max(frame.len() - 5)
+        .max(std::mem::size_of::<bidi::DecodedAppend>());
+    *remaining = remaining
+        .checked_sub(cost)
+        .ok_or_else(|| Error::Protocol("Agent Run preamble exceeds 64 MiB".into()))?;
+    bidi::decode_message(id, seq, &payload)
+}
+
+fn take_frame(buffer: &mut BytesMut) -> Result<Option<Bytes>> {
+    if buffer.len() < 5 {
+        return Ok(None);
+    }
+    let len = u32::from_be_bytes(buffer[1..5].try_into().unwrap()) as usize;
+    if len > MAX_MESSAGE_BYTES {
+        return Err(Error::Protocol("Connect message exceeds 64 MiB".into()));
+    }
+    Ok((buffer.len() >= len + 5).then(|| buffer.split_to(len + 5).freeze()))
+}
+
+struct OpeningRun {
+    sender: tokio::sync::oneshot::Sender<()>,
+    trace: CursorTraceRecorder,
+    seq: i64,
+    gzip: bool,
+    buffer: BytesMut,
+    remaining: usize,
+}
+
+impl OpeningRun {
+    fn read(&mut self, chunk: &Bytes) -> Result<Option<(Bytes, bidi::DecodedAppend)>> {
+        let len = chunk.len().min(self.remaining + 5 - self.buffer.len());
+        self.buffer.extend_from_slice(&chunk[..len]);
+        while let Some(frame) = take_frame(&mut self.buffer)? {
+            let message = decode_preamble(
+                self.trace.request_id(),
+                self.seq,
+                self.gzip,
+                &frame,
+                &mut self.remaining,
+            )?;
+            if matches!(message.message.message, Some(Message::RunRequest(_))) {
+                return Ok(Some((frame, message)));
+            }
+            self.seq += 1;
         }
-        Body::from_stream(
-            stream::iter(prefix.into_iter().map(Ok::<_, axum::Error>)).chain(self.body),
-        )
+        if len < chunk.len() || self.buffer.len() > self.remaining + 5 {
+            return Err(Error::Protocol("Agent Run preamble exceeds 64 MiB".into()));
+        }
+        Ok(None)
     }
 }

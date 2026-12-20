@@ -265,7 +265,7 @@ async fn run_sse_handler(
         }
         TransportRoute::Upstream(generation) => {
             run_sse::upstream(
-                Some((registry, generation)),
+                run_sse::Upstream::Split(registry, generation),
                 proxy,
                 Request::from_parts(parts, Body::from(body)),
                 trace,
