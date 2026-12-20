@@ -370,10 +370,10 @@ fn is_generic_symbol_part(part: &str) -> bool {
 fn source_priority(path: &str, symbol: &str) -> f32 {
     let normalized = path.replace('\\', "/").to_ascii_lowercase();
     let mut score = 1.0;
-    if normalized.contains("/src/") {
+    let parts = normalized.split('/').collect::<Vec<_>>();
+    if parts.contains(&"src") {
         score += 0.35;
     }
-    let parts = normalized.split('/').collect::<Vec<_>>();
     if let Some(packages) = parts.iter().position(|part| *part == "packages") {
         if parts
             .get(packages + 1)

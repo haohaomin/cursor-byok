@@ -73,6 +73,34 @@ fn snapshots_with_the_same_workspace_path_never_share_files_or_disk_indexes() {
 }
 
 #[test]
+fn exact_symbol_ranks_root_and_nested_src_directories_the_same_way() {
+    let cache = tempfile::tempdir().unwrap();
+    let engine = SearchEngine::with_embedder(
+        SembleConfig::new(cache.path()),
+        Arc::new(ProbeEmbedder {
+            calls: Arc::new(AtomicUsize::new(0)),
+            cancel: None,
+        }),
+    );
+    let running = AtomicBool::new(false);
+    let maintenance = "maintenance/copy.rs";
+    for (path, expected) in [
+        ("src/lib.rs", "src/lib.rs"),
+        ("package/src/lib.rs", "package/src/lib.rs"),
+        ("src_backup/lib.rs", maintenance),
+    ] {
+        let files = [
+            file(maintenance, "fn render_report() {}"),
+            file(path, "fn render_report() {}"),
+        ];
+        let mut query = SearchRequest::new("render_report", "/request");
+        query.top_k = 1;
+        let result = engine.search_snapshot(query, &files, &running).unwrap();
+        assert_eq!(result.results[0].file_path, expected, "candidate: {path}");
+    }
+}
+
+#[test]
 fn case_distinct_remote_files_and_related_search_do_not_depend_on_local_filesystem() {
     let cache = tempfile::tempdir().unwrap();
     let engine = SearchEngine::with_embedder(
