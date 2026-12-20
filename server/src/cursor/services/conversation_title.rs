@@ -38,14 +38,7 @@ pub async fn name_tab(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let deadline = request
-        .headers()
-        .get("connect-timeout-ms")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .map(Duration::from_millis)
-        .unwrap_or(TIMEOUT)
-        .min(TIMEOUT);
+    let deadline = title_timeout(&request);
     // Cursor includes images on the first message. The router already limits
     // both wire and decoded bytes. Only text reaches the title provider.
     let request: ai::NameTabRequest = decode(request, usize::MAX).await?;
@@ -55,7 +48,46 @@ pub async fn name_tab(
         .filter(|message| message.r#type != 2)
         .map(|message| message.text.trim())
         .find(|text| !text.is_empty())
-        .ok_or_else(|| Error::Protocol("conversation user message text is required".into()))?;
+        .unwrap_or_default();
+    proto(ai::NameTabResponse {
+        name: title(registry, source, deadline).await?,
+        ..Default::default()
+    })
+}
+
+// AiService and AgentService share the same NameAgent wire format.
+pub async fn name_agent(
+    State(registry): State<TransportRegistry>,
+    Extension(upstream): Extension<CursorProxy>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    if !local_app::request_uses_local_cursor_token(request.headers()) {
+        return proxy::forward(Extension(upstream), request).await;
+    }
+    let deadline = title_timeout(&request);
+    let request: agent::NameAgentRequest = decode(request, usize::MAX).await?;
+    proto(agent::NameAgentResponse {
+        name: title(registry, request.user_message.trim(), deadline).await?,
+    })
+}
+
+fn title_timeout(request: &Request<Body>) -> Duration {
+    request
+        .headers()
+        .get("connect-timeout-ms")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or(TIMEOUT)
+        .min(TIMEOUT)
+}
+
+async fn title(registry: TransportRegistry, source: &str, deadline: Duration) -> Result<String> {
+    if source.is_empty() {
+        return Err(Error::Protocol(
+            "conversation user message text is required".into(),
+        ));
+    }
     let source: String = source.chars().take(2_000).collect();
     let settings = registry.store().commit_settings().await?;
     let model_id = if settings.is_direct() {
@@ -96,11 +128,7 @@ pub async fn name_tab(
         },
     };
     let provider = registry.conversations().dependencies().provider.clone();
-    let title = generate(provider, invocation, deadline).await?;
-    proto(ai::NameTabResponse {
-        name: title,
-        ..Default::default()
-    })
+    generate(provider, invocation, deadline).await
 }
 
 async fn generate(

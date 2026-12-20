@@ -83,6 +83,14 @@ pub(crate) fn router_with_proxy(
             post(conversation_title::update_metadata),
         )
         .route(
+            "/aiserver.v1.AiService/NameAgent",
+            post(conversation_title::name_agent),
+        )
+        .route(
+            "/agent.v1.AgentService/NameAgent",
+            post(conversation_title::name_agent),
+        )
+        .route(
             "/aiserver.v1.AiService/NameTab",
             post(conversation_title::name_tab),
         )

@@ -17,7 +17,7 @@ use crate::{
         protocol::proto::agent::v1 as agent,
         transport::TransportRegistry,
     },
-    model::{ModelConfigInput, ModelInvocation},
+    model::{ContentPart, ModelConfigInput, ModelInvocation, ProjectedContent},
     network::NetworkClients,
     provider::{FinishReason, ModelEvent, Provider, ProviderStream},
     store::Store,
@@ -52,6 +52,10 @@ struct NameTabResponse {
 }
 
 const NAME: &str = "/aiserver.v1.AiService/NameTab";
+const AGENT_NAMES: [&str; 2] = [
+    "/aiserver.v1.AiService/NameAgent",
+    "/agent.v1.AgentService/NameAgent",
+];
 const META: &str = "/agent.v1.AgentService/UpdateConversationMetadata";
 
 #[derive(Clone, Default)]
@@ -162,6 +166,53 @@ async fn local_name_tab_generates_an_isolated_short_title() {
 }
 
 #[tokio::test]
+async fn local_agent_names_use_only_the_first_message_text() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let model_id = model(&store).await;
+    let provider = TitleProvider::default();
+    let router = router(store, provider.clone()).await;
+    for path in AGENT_NAMES {
+        for (text, status) in [
+            ("  ", StatusCode::BAD_REQUEST),
+            ("请分析启动速度", StatusCode::OK),
+        ] {
+            let response = post_proto(
+                router.clone(),
+                path,
+                agent::NameAgentRequest {
+                    user_message: text.into(),
+                },
+                "http://127.0.0.1:1",
+                true,
+            )
+            .await;
+            assert_eq!(response.status(), status, "{path} {text:?}");
+            if status == StatusCode::OK {
+                let body = to_bytes(response.into_body(), 8192).await.unwrap();
+                assert_eq!(
+                    agent::NameAgentResponse::decode(body).unwrap().name,
+                    "分析启动缓慢"
+                );
+            }
+        }
+    }
+    let requests = provider.invocations.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0].conversation_id, requests[1].conversation_id);
+    for invocation in requests.iter() {
+        assert_eq!(invocation.request.model.model_id, model_id);
+        assert!(invocation.request.prompt.tools.is_empty());
+        assert_eq!(invocation.request.history.len(), 1);
+        let ProjectedContent::Parts(parts) = &invocation.request.history[0].content else {
+            panic!("title input")
+        };
+        assert!(
+            matches!(parts.as_slice(), [ContentPart::Text { text }] if text.contains("请分析启动速度"))
+        );
+    }
+}
+
+#[tokio::test]
 async fn metadata_before_a_run_is_saved_without_creating_a_checkpoint() {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let response = post_proto(
@@ -222,7 +273,17 @@ async fn official_requests_use_the_proxy_without_local_generation_or_writes() {
             }
             .encode_to_vec(),
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(AGENT_NAMES.map(|path| {
+        (
+            path,
+            agent::NameAgentRequest {
+                user_message: "subject".into(),
+            }
+            .encode_to_vec(),
+        )
+    })) {
         let response = router
             .clone()
             .oneshot(
@@ -253,10 +314,7 @@ async fn official_requests_use_the_proxy_without_local_generation_or_writes() {
 
 #[tokio::test]
 async fn title_source_is_bounded_and_uses_the_commit_model_when_selected() {
-    use crate::{
-        model::{ContentPart, ProjectedContent},
-        store::CommitSettings,
-    };
+    use crate::store::CommitSettings;
     let store = Store::connect("sqlite::memory:").await.unwrap();
     model(&store).await;
     let input: ModelConfigInput = serde_json::from_value(serde_json::json!({
