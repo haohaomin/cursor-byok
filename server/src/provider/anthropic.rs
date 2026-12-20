@@ -175,7 +175,12 @@ impl Provider for AnthropicProvider {
                         let kind = required_string(block, "type")?;
                         block_types.insert(index, kind.into());
                         match kind {
-                            "text" => yield ModelEvent::TextStart,
+                            "text" => {
+                                yield ModelEvent::TextStart;
+                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                    yield ModelEvent::TextDelta(text.into());
+                                }
+                            }
                             "thinking" => {
                                 let text = block.get("thinking").and_then(Value::as_str).unwrap_or_default();
                                 let signature = block.get("signature").and_then(Value::as_str).unwrap_or_default();

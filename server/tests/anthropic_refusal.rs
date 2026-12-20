@@ -195,6 +195,28 @@ async fn ordinary_stops_still_allow_complete_tool_calls() {
 }
 
 #[tokio::test]
+async fn anthropic_text_in_the_opening_block_precedes_deltas_and_stays_text() {
+    for reason in ["end_turn", "refusal"] {
+        for terminal in [true, false] {
+            for tail in ["", " 后续内容"] {
+                let mut events = response(&[reason], false, true, terminal);
+                let prefix = "准备读取文件。<tool_call>Read</tool_call>";
+                events[1]["content_block"]["text"] = json!(prefix);
+                if tail.is_empty() {
+                    events.remove(2);
+                } else {
+                    events[2]["delta"]["text"] = json!(tail);
+                }
+                let result = cycle(events).await.unwrap();
+                assert_eq!(result.text, format!("{prefix}{tail}"));
+                assert_eq!(result.finish_reason, FinishReason::Stop);
+                assert!(result.calls.is_empty());
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_refusal_without_tools_preserves_its_text() {
     for terminal in [true, false] {
         let result = cycle(response(&["refusal"], false, true, terminal))
