@@ -37,7 +37,7 @@ impl Output {
         let items = (0..self.items.len())
             .map(|i| self.response_item(id, i))
             .collect::<Vec<_>>();
-        let mut body = json!({"id":id,"object":"response","created_at":0,"status":"completed",
+        let mut body = json!({"id":id,"object":"response","created_at":self.created_at,"status":"completed",
             "model":model,"output":items,"output_text":self.text,"usage":usage});
         if self.finish == Some(FinishReason::Length) {
             body["status"] = json!("incomplete");

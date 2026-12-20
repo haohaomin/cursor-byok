@@ -42,6 +42,7 @@ struct Output {
     tools: BTreeMap<usize, ToolOutput>,
     usage: Option<Usage>,
     finish: Option<FinishReason>,
+    created_at: u64,
 }
 
 impl Output {
@@ -97,11 +98,13 @@ impl Output {
             FinishReason::ToolUse => "tool_calls",
         };
         match protocol {
-            Protocol::Chat => json!({"id":id,"object":"chat.completion","created":0,"model":model,
+            Protocol::Chat => {
+                json!({"id":id,"object":"chat.completion","created":self.created_at,"model":model,
                 "choices":[{"index":0,"message":{"role":"assistant","content":self.text,
                     "tool_calls":self.tools.values().map(|tool| json!({"id":tool.id,"type":"function",
                         "function":{"name":tool.name,"arguments":tool.arguments}})).collect::<Vec<_>>()},"finish_reason":finish}],
-                "usage":usage}),
+                "usage":usage})
+            }
             Protocol::Responses => self.response_json(id, model, usage),
             Protocol::Messages => {
                 let mut content = Vec::new();
@@ -169,6 +172,22 @@ impl Output {
             }
         }
     }
+
+    // One wall-clock timestamp for the whole response, before polling the provider.
+    fn new() -> Self {
+        Self {
+            created_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            ..Self::default()
+        }
+    }
+
+    fn chat_chunk(&self, id: &str, model: &str, delta: Value, finish: Value) -> Value {
+        json!({"id":id,"object":"chat.completion.chunk","created":self.created_at,"model":model,
+        "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
+    }
 }
 
 pub(super) async fn complete(
@@ -177,7 +196,7 @@ pub(super) async fn complete(
     id: &str,
     model: &str,
 ) -> Result<Json<Value>> {
-    let mut output = Output::default();
+    let mut output = Output::new();
     while let Some(event) = stream.next().await {
         output.update(protocol, &event?);
     }
@@ -203,14 +222,14 @@ pub(super) fn streamed(
     id: String,
     model: String,
 ) -> Response {
+    let mut output = Output::new();
     let events = async_stream::stream! {
         let _cancel = CancelOnDrop(cancellation);
-        let mut output = Output::default();
         if matches!(protocol, Protocol::Chat) {
-            yield Ok::<Event, Infallible>(Event::default().data(chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
+            yield Ok::<Event, Infallible>(Event::default().data(output.chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
         } else if matches!(protocol, Protocol::Responses) {
-            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
-            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
+            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"status":"in_progress","model":model,"created_at":output.created_at}}).to_string()));
+            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"status":"in_progress","model":model,"created_at":output.created_at}}).to_string()));
         } else {
             yield Ok(Event::default().event("message_start").data(json!({"type":"message_start","message":{"id":id,"type":"message","role":"assistant","model":model,"content":[],"usage":{"input_tokens":0,"output_tokens":0}}}).to_string()));
         }
@@ -266,11 +285,6 @@ pub(super) fn streamed(
         .into_response()
 }
 
-fn chat_chunk(id: &str, model: &str, delta: Value, finish: Value) -> Value {
-    json!({"id":id,"object":"chat.completion.chunk","created":0,"model":model,
-        "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
-}
-
 fn stream_events(
     protocol: Protocol,
     event: &ModelEvent,
@@ -283,7 +297,7 @@ fn stream_events(
         Protocol::Chat => match event {
             ModelEvent::TextDelta(delta) => vec![(
                 "message",
-                chat_chunk(id, model, json!({"content":delta}), Value::Null),
+                output.chat_chunk(id, model, json!({"content":delta}), Value::Null),
             )],
             ModelEvent::ToolCallStart {
                 index,
@@ -291,7 +305,7 @@ fn stream_events(
                 name,
             } => vec![(
                 "message",
-                chat_chunk(
+                output.chat_chunk(
                     id,
                     model,
                     json!({"tool_calls":[{"index":index,"id":call_id,"type":"function","function":{"name":name,"arguments":""}}]}),
@@ -300,7 +314,7 @@ fn stream_events(
             )],
             ModelEvent::ToolCallArgumentsDelta { index, delta } => vec![(
                 "message",
-                chat_chunk(
+                output.chat_chunk(
                     id,
                     model,
                     json!({"tool_calls":[{"index":index,"function":{"arguments":delta}}]}),
@@ -313,11 +327,11 @@ fn stream_events(
                     FinishReason::Length => "length",
                     FinishReason::ToolUse => "tool_calls",
                 };
-                let mut events = vec![("message", chat_chunk(id, model, json!({}), json!(finish)))];
+                let mut events = vec![("message", output.chat_chunk(id, model, json!({}), json!(finish)))];
                 if output.usage.is_some() {
                     events.push((
                         "message",
-                        json!({"id":id,"object":"chat.completion.chunk","created":0,"model":model,
+                        json!({"id":id,"object":"chat.completion.chunk","created":output.created_at,"model":model,
                             "choices":[],"usage":output.usage_json(protocol)}),
                     ));
                 }
@@ -391,3 +405,7 @@ fn stream_events(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "output/timestamp_tests.rs"]
+mod timestamp_tests;
