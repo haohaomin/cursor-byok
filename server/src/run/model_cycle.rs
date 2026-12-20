@@ -291,16 +291,18 @@ pub async fn consume_model_cycle(
                 Ok(())
             }
             ModelEvent::Usage(value) => {
-                if usage.replace(value).is_some() {
+                if usage.is_some() {
                     Err("provider emitted duplicate Usage")
-                } else if send(client, RunEvent::Usage(value)).await.is_err() {
-                    return Err(failure(
-                        RunFailure::Client("client event channel closed".into()),
-                        text,
-                        reasoning,
-                        usage,
-                    ));
                 } else {
+                    usage = Some(value);
+                    if send(client, RunEvent::Usage(value)).await.is_err() {
+                        return Err(failure(
+                            RunFailure::Client("client event channel closed".into()),
+                            text,
+                            reasoning,
+                            usage,
+                        ));
+                    }
                     Ok(())
                 }
             }
@@ -559,6 +561,47 @@ mod tests {
         let result = cycle.await.unwrap().unwrap();
         assert_eq!(result.usage, Some(usage));
         assert!(event_rx.try_recv().is_err(), "usage must be forwarded once");
+    }
+
+    #[tokio::test]
+    async fn duplicate_usage_preserves_the_only_count_sent_to_the_run() {
+        let first = Usage {
+            input_tokens: Some(10),
+            output_tokens: Some(3),
+            total_tokens: Some(13),
+            ..Default::default()
+        };
+        let rejected = Usage {
+            input_tokens: Some(90),
+            output_tokens: Some(7),
+            total_tokens: Some(97),
+            ..Default::default()
+        };
+        let stream = Box::pin(tokio_stream::iter([
+            Ok(ModelEvent::Start {
+                model_call_id: "usage".into(),
+            }),
+            Ok(ModelEvent::Usage(first)),
+            Ok(ModelEvent::Usage(rejected)),
+        ]));
+        let (sender, mut reader) = mpsc::channel(4);
+        let error = consume_model_cycle(
+            stream,
+            &sender,
+            &CancellationToken::new(),
+            &Default::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error.failure, RunFailure::Protocol(ref reason)
+            if reason == "provider emitted duplicate Usage"));
+        assert!(matches!(reader.try_recv(), Ok(RunEvent::Usage(value)) if value == first));
+        assert!(reader.try_recv().is_err());
+        assert_eq!(
+            error.usage,
+            Some(first),
+            "a rejected Usage cannot replace accepted counters"
+        );
     }
 
     #[test]
