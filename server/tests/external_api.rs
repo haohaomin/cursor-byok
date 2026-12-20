@@ -5,6 +5,8 @@ mod fixtures;
 
 #[path = "external_api/channels.rs"]
 mod channels;
+#[path = "external_api/tool_result_images.rs"]
+mod tool_result_images;
 #[path = "external_api/responses_input.rs"]
 mod responses_input;
 #[path = "external_api/responses_output.rs"]
