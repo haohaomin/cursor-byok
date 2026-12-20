@@ -37,6 +37,20 @@ fn request(root: &LocalCodebaseFileInfo, copy: bool) -> HandshakeRequest {
 
 #[tokio::test]
 async fn native_tree_detects_rename_without_reuploading_unchanged_files() {
+    exercise_rename(Some(2)).await;
+}
+
+#[tokio::test]
+async fn native_tree_detects_rename_when_the_optional_count_is_missing() {
+    exercise_rename(None).await;
+}
+
+async fn exercise_rename(num_files: Option<i32>) {
+    let handshake = |tree: &LocalCodebaseFileInfo, copy| {
+        let mut input = request(tree, copy);
+        input.repository.as_mut().unwrap().num_files = num_files;
+        input
+    };
     let temp = tempfile::tempdir().unwrap();
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let engine = Arc::new(SearchEngine::with_embedder(
@@ -57,7 +71,7 @@ async fn native_tree_detects_rename_without_reuploading_unchanged_files() {
     let initial = root("old.rs");
     let renamed = root("new.rs");
     assert_eq!(initial.hash, renamed.hash);
-    let fresh: HandshakeResponse = call(&store, method, &request(&initial, false), &engine).await;
+    let fresh: HandshakeResponse = call(&store, method, &handshake(&initial, false), &engine).await;
     assert_eq!(fresh.codebases[0].status, 3);
     let first = &fresh.codebases[0].codebase_id;
     let file = |path: &str| RepositoryFile {
@@ -76,11 +90,24 @@ async fn native_tree_detects_rename_without_reuploading_unchanged_files() {
         .unwrap();
     store.repository_sync_complete(first, true).await.unwrap();
     let challenge: HandshakeResponse =
-        call(&store, method, &request(&renamed, false), &engine).await;
+        call(&store, method, &handshake(&renamed, false), &engine).await;
     assert_eq!(challenge.codebases[0].status, 4);
-    let same: HandshakeResponse = call(&store, method, &request(&initial, true), &engine).await;
+    let mut incomplete = handshake(&renamed, true);
+    incomplete
+        .local_codebase_root_info
+        .as_mut()
+        .unwrap()
+        .children
+        .pop();
+    assert!(dispatch(&store, method, &incomplete.encode_to_vec(), None)
+        .await
+        .is_err());
+    let state = store.repository_snapshot(&id).await.unwrap();
+    assert_eq!(state.files.len(), 2);
+    assert_eq!(&state.sync_id, first);
+    let same: HandshakeResponse = call(&store, method, &handshake(&initial, true), &engine).await;
     assert_eq!(same.codebases[0].status, 1);
-    let next: HandshakeResponse = call(&store, method, &request(&renamed, true), &engine).await;
+    let next: HandshakeResponse = call(&store, method, &handshake(&renamed, true), &engine).await;
     assert_eq!(next.codebases[0].status, 2);
     let current = &next.codebases[0].codebase_id;
     assert_ne!(current, first);

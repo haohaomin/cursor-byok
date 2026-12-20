@@ -82,8 +82,13 @@ fn directory_hash<'a>(children: impl Iterator<Item = &'a str>) -> String {
     hex::encode(digest.finalize())
 }
 
+fn is_tree_digest(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 // Native Merkle roots omit file names. The copy handshake supplies encrypted
-// paths without the leading dot used by file uploads.
+// paths without the leading dot used by file uploads. num_files is optional,
+// so a verifiable root alone also needs the path comparison.
 pub(super) fn manifest(request: &HandshakeRequest) -> Result<RepositoryManifest> {
     let count = request.repository.as_ref().and_then(|repo| repo.num_files);
     let invalid = || Error::Protocol("invalid repository file tree".into());
@@ -91,7 +96,7 @@ pub(super) fn manifest(request: &HandshakeRequest) -> Result<RepositoryManifest>
         return Err(invalid());
     }
     if !request.do_copy && request.local_codebase_root_info.is_none() {
-        return Ok(if count.is_some() {
+        return Ok(if count.is_some() || is_tree_digest(&request.root_hash) {
             RepositoryManifest::Request
         } else {
             RepositoryManifest::Unavailable
@@ -126,8 +131,7 @@ pub(super) fn manifest(request: &HandshakeRequest) -> Result<RepositoryManifest>
             let path = normalize_path(&node.encrypted_relative_path, false)?;
             if path.rsplit_once('/').map_or("", |(prefix, _)| prefix) != parent
                 || !siblings.insert(path.to_owned())
-                || node.hash.len() != 64
-                || !node.hash.bytes().all(|b| b.is_ascii_hexdigit())
+                || !is_tree_digest(&node.hash)
             {
                 return Err(invalid());
             }
@@ -141,7 +145,7 @@ pub(super) fn manifest(request: &HandshakeRequest) -> Result<RepositoryManifest>
             }
         }
     }
-    if count != Some(files.len() as i32) {
+    if count.is_some_and(|n| n as usize != files.len()) {
         return Err(invalid());
     }
     Ok(RepositoryManifest::Files(files))
