@@ -10,6 +10,8 @@ export function useAppApiSettings() {
   const [keyDraft, setKeyDraft] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const mounted = useRef(false);
   const pendingSave = useRef(false);
 
@@ -18,13 +20,22 @@ export function useAppApiSettings() {
     let active = true;
     void api.appApiSettings().then((settings) => {
       if (!active) return;
+      setReadFailed(false);
       setSaved(settings);
       setDraft({ enabled: settings.enabled, auth_required: settings.auth_required, auth_method: settings.auth_method });
     }).catch((cause: unknown) => {
-      if (active) message(cause instanceof Error ? cause.message : String(cause));
+      if (!active) return;
+      setReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
     });
     return () => { active = false; mounted.current = false; };
-  }, [message]);
+  }, [message, readAttempt]);
+
+  const retryRead = () => {
+    if (saved || !readFailed) return;
+    setReadFailed(false);
+    setReadAttempt((attempt) => attempt + 1);
+  };
 
   const hasKey = keyDraft.length > 0 || Boolean(saved?.has_api_key && !clearKey);
   const keyError = /[^\x21-\x7e]/.test(keyDraft) ? t("密钥只能包含可见的 ASCII 字符，不能包含空格。")
@@ -71,6 +82,7 @@ export function useAppApiSettings() {
 
   return {
     saved, draft, keyDraft, clearKey, saving, changed, keyError,
+    readFailed, readRetrying: !saved && !readFailed && readAttempt > 0, onRetryRead: retryRead,
     onDraftChange: setDraft,
     onKeyChange: changeKey,
     onClearKey: () => { setKeyDraft(""); setClearKey((current) => !current); },

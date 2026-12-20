@@ -216,7 +216,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 62,
+          "line": 69,
           "column": 106
         }
       ]
@@ -748,7 +748,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 43,
+          "line": 50,
           "column": 19
         }
       ]
@@ -1926,7 +1926,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 64,
+          "line": 71,
           "column": 50
         }
       ]
@@ -2184,7 +2184,7 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 30,
+          "line": 41,
           "column": 52
         }
       ]
@@ -3075,6 +3075,11 @@
           "column": 42
         },
         {
+          "file": "features/settings/AppApiSettingsCard.tsx",
+          "line": 36,
+          "column": 56
+        },
+        {
           "file": "features/settings/CommitSettingsCard.tsx",
           "line": 168,
           "column": 8
@@ -3428,7 +3433,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 49,
+          "line": 56,
           "column": 18
         }
       ]
@@ -3959,7 +3964,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 60,
+          "line": 67,
           "column": 75
         }
       ]
@@ -4252,7 +4257,7 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 31,
+          "line": 42,
           "column": 57
         }
       ]
@@ -4503,6 +4508,11 @@
           "file": "features/aliases/AliasesPage.tsx",
           "line": 51,
           "column": 175
+        },
+        {
+          "file": "features/settings/AppApiSettingsCard.tsx",
+          "line": 36,
+          "column": 43
         }
       ]
     },
@@ -5527,7 +5537,7 @@
         },
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 66,
+          "line": 77,
           "column": 15
         }
       ]
@@ -5865,7 +5875,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 28,
+          "line": 31,
           "column": 29
         }
       ]
@@ -6268,7 +6278,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 35,
+          "line": 42,
           "column": 19
         }
       ]
@@ -6331,7 +6341,7 @@
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 29,
+          "line": 32,
           "column": 27
         },
         {
@@ -6393,7 +6403,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 56,
+          "line": 63,
           "column": 45
         }
       ]
@@ -6889,6 +6899,11 @@
           "column": 133
         },
         {
+          "file": "features/settings/AppApiSettingsCard.tsx",
+          "line": 37,
+          "column": 77
+        },
+        {
           "file": "shell/AppLayout.tsx",
           "line": 131,
           "column": 96
@@ -6972,7 +6987,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 67,
+          "line": 74,
           "column": 18
         },
         {
@@ -7253,7 +7268,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 62,
+          "line": 69,
           "column": 118
         }
       ]
@@ -7708,7 +7723,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 64,
+          "line": 71,
           "column": 67
         }
       ]
@@ -7956,12 +7971,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 34,
+          "line": 41,
           "column": 20
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 37,
+          "line": 44,
           "column": 24
         }
       ]
@@ -8079,7 +8094,7 @@
       "refs": [
         {
           "file": "features/settings/useAppApiSettings.ts",
-          "line": 47,
+          "line": 58,
           "column": 15
         }
       ]
@@ -8228,12 +8243,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 42,
+          "line": 49,
           "column": 20
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 45,
+          "line": 52,
           "column": 24
         }
       ]
@@ -8500,7 +8515,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 50,
+          "line": 57,
           "column": 28
         }
       ]
@@ -9191,7 +9206,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 61,
+          "line": 68,
           "column": 84
         }
       ]
@@ -9654,7 +9669,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 56,
+          "line": 63,
           "column": 63
         }
       ]
@@ -10058,12 +10073,12 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 54,
+          "line": 61,
           "column": 25
         },
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 55,
+          "line": 62,
           "column": 38
         }
       ]
@@ -10193,7 +10208,7 @@
       "refs": [
         {
           "file": "features/settings/AppApiSettingsCard.tsx",
-          "line": 29,
+          "line": 32,
           "column": 15
         },
         {
