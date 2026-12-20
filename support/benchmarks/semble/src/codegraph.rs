@@ -1,5 +1,8 @@
 //! Adapter lifecycle for benchmarking an installed CodeGraph distribution.
 
+#[cfg(test)]
+mod explicit_launcher_test;
+
 use std::{
     fs,
     io::Write,
@@ -192,12 +195,25 @@ pub fn benchmark(
 }
 
 fn locate_executable(name: &str) -> Result<PathBuf, String> {
-    let output = command_output(
-        Command::new("which").arg(name),
-        "locate CodeGraph executable",
-    )?;
-    fs::canonicalize(output)
-        .map_err(|error| format!("resolve CodeGraph executable symlink: {error}"))
+    let requested = Path::new(name);
+    let path = if requested.is_absolute() || requested.components().count() > 1 {
+        requested.to_path_buf()
+    } else {
+        command_output(
+            Command::new("which").arg(name),
+            "locate CodeGraph executable",
+        )?
+        .into()
+    };
+    let executable = fs::canonicalize(path)
+        .map_err(|error| format!("resolve CodeGraph executable symlink: {error}"))?;
+    if !executable.is_file() {
+        return Err(format!(
+            "CodeGraph executable is not a file: {}",
+            executable.display()
+        ));
+    }
+    Ok(executable)
 }
 
 fn distribution_root(executable: &Path) -> Result<PathBuf, String> {
