@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
 import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
@@ -67,10 +67,16 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   batchAdding?: boolean;
   channelName?: string;
 }) {
+  const manualBatchChoice = useRef(false);
+  // Changing the discovery source starts a new selection. An empty response
+  // from the same source must not silently opt a manual selection back in.
+  useEffect(() => {
+    manualBatchChoice.current = false;
+  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, draft.customHeadersText]);
   const modelCombobox = useRef<ComboboxHandle>(null);
   const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
   useEffect(() => {
-    setSelectedDiscoveredModels(modelOptions.length > 1 ? [...modelOptions] : []);
+    if (!manualBatchChoice.current) setSelectedDiscoveredModels(modelOptions);
   }, [modelOptions]);
   const setModel = (patch: Partial<ModelInput>) => onChange({ ...draft, model: { ...draft.model, ...patch } });
   const setType = (type: ModelType) => {
@@ -110,6 +116,10 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
     })
     .flatMap((preset) => preset.models.map((item) => item.model_id));
   const combinedOptions = [...new Set([...modelOptions, ...presetModelOptions])];
+  const eligibleBatch = useMemo(() => {
+    const available = new Set(modelOptions);
+    return selectedDiscoveredModels.filter(id => available.has(id));
+  }, [modelOptions, selectedDiscoveredModels]);
   const batchOptions: ModelSelectOption[] = modelOptions.map((model_id) => ({
     value: model_id,
     label: model_id,
@@ -196,16 +206,16 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
           label={t("选择要添加的模型")}
           options={batchOptions}
           mode="multiple"
-          value={selectedDiscoveredModels}
-          onChange={setSelectedDiscoveredModels}
+          value={eligibleBatch}
+          onChange={(ids) => { manualBatchChoice.current = true; setSelectedDiscoveredModels(ids); }}
           disabled={batchAdding}
         />
         <Button
           size="small"
-          disabled={batchAdding || selectedDiscoveredModels.length === 0}
-          onClick={() => void onBatchAdd(selectedDiscoveredModels)}
+          disabled={batchAdding || eligibleBatch.length === 0}
+          onClick={() => void onBatchAdd(eligibleBatch)}
         >
-          {batchAdding ? t("正在添加…") : t("批量添加 {count} 个模型", { count: selectedDiscoveredModels.length })}
+          {batchAdding ? t("正在添加…") : t("批量添加 {count} 个模型", { count: eligibleBatch.length })}
         </Button>
       </div>}
       <FormField label={t("显示名称")} hint={t("仅用于界面展示，不会改变发送给模型服务的模型名称。")}> <TextInput placeholder={draft.model.model_id.trim() || t("例如：主力模型")} value={draft.model.display_name} onChange={(event) => setModel({ display_name: event.target.value })} /></FormField>
