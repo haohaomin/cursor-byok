@@ -98,12 +98,18 @@ impl CliTasks {
         let Some(pb::tool_call::Tool::TaskToolCall(task)) = &call.tool else {
             return;
         };
-        let Some(pb::task_result::Result::Success(success)) =
-            task.result.as_ref().and_then(|v| v.result.as_ref())
-        else {
+        let (Some(call_id), Some(result)) = (
+            &call.tool_call_id,
+            task.result.as_ref().and_then(|v| v.result.as_ref()),
+        ) else {
             return;
         };
-        let (Some(call_id), Some(agent)) = (&call.tool_call_id, &success.agent_id) else {
+        let pb::task_result::Result::Success(success) = result else {
+            // A failed client execution can never acknowledge this background Task.
+            self.calls.lock().remove(call_id);
+            return;
+        };
+        let Some(agent) = &success.agent_id else {
             return;
         };
         let mut calls = self.calls.lock();
@@ -247,6 +253,58 @@ mod tests {
         assert_eq!(*status.borrow(), Turn::Pending);
         drop(registry.child(&parent("one"), "agent").unwrap());
         assert_eq!(*status.borrow(), Turn::Stopped);
+    }
+
+    #[tokio::test]
+    async fn failed_cli_task_retires_registration_after_the_client_receipt() {
+        use crate::cursor::tools::{
+            codec::{client_event, ClientExecEvent},
+            runtime::{CursorToolRuntime, ExecContext},
+        };
+
+        let parents = Parents::default();
+        let tasks = parents.open("one");
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(tasks.clone());
+        let args =
+            serde_json::json!({"description":"child", "prompt":"check", "run_in_background":true});
+        let call = crate::model::ToolCall {
+            index: 0,
+            name: "Task".into(),
+            call_id: "call".into(),
+            model_call_id: "model".into(),
+            arguments_text: args.to_string(),
+            arguments: args,
+            argument_error: None,
+        };
+        let id = runtime
+            .reserve_exec(&call, &ExecContext::default())
+            .await
+            .unwrap();
+        let _early_child = parents.child(&parent("one"), "agent").expect("registered");
+        let message = pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::SubagentResult(
+                pb::SubagentResult {
+                    result: Some(pb::subagent_result::Result::Error(pb::SubagentError {
+                        agent_id: Some("agent".into()),
+                        error: "child failed to start".into(),
+                    })),
+                },
+            )),
+            ..Default::default()
+        };
+        let ClientExecEvent::Completed(result) = client_event(&message, &runtime).await.unwrap()
+        else {
+            panic!("expected final Task receipt");
+        };
+        assert!(result.result().is_error);
+        tasks.received(result.tool_call());
+        assert!(
+            parents.child(&parent("one"), "agent").is_none(),
+            "failed Task still accepts a child after terminal receipt"
+        );
+        assert!(!tasks.calls.lock().contains_key("call"));
     }
 
     #[test]
