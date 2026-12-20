@@ -7,9 +7,14 @@ use url::Url;
 use crate::{Error, Result};
 
 pub(super) fn validate(text: &str) -> Result<()> {
+    if !text.contains("bc-") {
+        return Ok(());
+    }
     static MARKERS: OnceLock<Regex> = OnceLock::new();
+    static INLINE: OnceLock<Regex> = OnceLock::new();
     static LINKS: OnceLock<Regex> = OnceLock::new();
     let markers = MARKERS.get_or_init(|| Regex::new(r"`+|~{3,}").unwrap());
+    let inline = INLINE.get_or_init(|| Regex::new(r"`+|\n").unwrap());
     let links = LINKS.get_or_init(|| {
         let space = r"\t\n\x0B\x0C\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}";
         Regex::new(&format!(r"\]\([{space}]*<?([^{space})>]+)")).unwrap()
@@ -22,14 +27,7 @@ pub(super) fn validate(text: &str) -> Result<()> {
         let fence_end = code_end(suffix, marker.len(), markers, 3);
         let end = fence_end.or_else(|| {
             (marker.as_str().starts_with('`'))
-                .then(|| {
-                    code_end(
-                        suffix.split('\n').next().unwrap_or_default(),
-                        marker.len(),
-                        markers,
-                        1,
-                    )
-                })
+                .then(|| code_end(suffix, marker.len(), inline, 1))
                 .flatten()
         });
         if let Some(end) = end {
@@ -59,13 +57,20 @@ fn code_end(text: &str, opening: usize, markers: &Regex, minimum: usize) -> Opti
         return None;
     }
     let byte = text.as_bytes()[0];
-    let later = markers
-        .find_iter(&text[opening..])
-        .filter(|marker| marker.as_str().as_bytes()[0] == byte)
-        .map(|marker| marker.len())
-        .max()
-        .unwrap_or(0);
-    let length = (opening / 2).max(opening.min(later));
+    let mut length = opening / 2;
+    for marker in markers.find_iter(&text[opening..]) {
+        let next = marker.as_str().as_bytes()[0];
+        if next == b'\n' {
+            break;
+        }
+        if next == byte {
+            // A full match cannot be improved by a later delimiter.
+            if marker.len() >= opening {
+                return Some(opening + marker.start() + opening);
+            }
+            length = length.max(marker.len());
+        }
+    }
     if length < minimum {
         return None;
     }

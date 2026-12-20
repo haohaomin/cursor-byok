@@ -60,6 +60,20 @@ fn short_links_follow_native_code_and_whitespace_rules() {
 }
 
 #[test]
+fn dense_code_spans_do_not_hide_the_last_link_in_prose() {
+    for (span, count) in [("`x` ", 24_980), ("~~~sql\nselect 1\n~~~\n", 4_000)] {
+        let mut text = span.repeat(count);
+        text.push_str("`[sample](bc-unknown)`");
+        assert!(links::validate(&text).is_ok());
+        text.push_str(" [worker](bc-unknown)");
+        assert!(links::validate(&text).is_err());
+    }
+    // A newline ends the search for an inline delimiter, but not a fence.
+    assert!(links::validate("`start\n[x](bc-unknown)`").is_err());
+    assert!(links::validate("```start\n[x](bc-unknown)```").is_ok());
+}
+
+#[test]
 fn validation_and_root_restrictions_keep_the_native_error_card() {
     for (input, root) in [
         (json!({}), true),
