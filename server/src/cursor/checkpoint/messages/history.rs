@@ -96,23 +96,19 @@ fn assistant<'a>(
 ) -> Result<MessageContent> {
     use pb::conversation_history_assistant_content::Content;
     let mut text = String::new();
-    let mut thinking = String::new();
+    use super::decode::ReasoningPart;
+    let mut reasoning = Vec::new();
     let mut calls = Vec::new();
-    let mut signatures = Vec::new();
     for part in message.content.iter().filter_map(|p| p.content.as_ref()) {
         match part {
             Content::Text(value) => text.push_str(&value.text),
-            Content::Reasoning(value) => {
-                thinking.push_str(&value.text);
-                if let Some(signature) = &value.signature {
-                    signatures.push((value.text.clone(), signature.clone()));
-                }
-            }
-            Content::RedactedReasoning(_) => {
-                return Err(Error::Protocol(
-                    "cannot import redacted reasoning without provider replay metadata".into(),
-                ))
-            }
+            Content::Reasoning(value) => reasoning.push(ReasoningPart::Reasoning {
+                text: value.text.clone(),
+                signature: value.signature.clone(),
+            }),
+            Content::RedactedReasoning(value) => reasoning.push(ReasoningPart::RedactedReasoning {
+                data: value.data.clone(),
+            }),
             Content::ToolCall(call) => {
                 if call.tool_call_id.trim().is_empty()
                     || call.tool_name.trim().is_empty()
@@ -135,7 +131,7 @@ fn assistant<'a>(
             }
         }
     }
-    super::decode::assistant_content(id, text, thinking, calls, signatures)
+    super::decode::assistant_content(id, text, calls, reasoning)
 }
 
 fn tool(

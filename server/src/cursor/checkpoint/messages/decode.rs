@@ -176,11 +176,24 @@ fn decode_text(value: &Value) -> Result<MessageContent> {
     })
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub(super) enum ReasoningPart {
+    Reasoning {
+        #[serde(default)]
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+    },
+    RedactedReasoning {
+        data: String,
+    },
+}
+
 fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> {
     let mut text = String::new();
-    let mut thinking = String::new();
+    let mut reasoning = Vec::new();
     let mut calls = Vec::new();
-    let mut signed_replay_parts = Vec::<(String, String)>::new();
     for part in value
         .get("content")
         .and_then(Value::as_array)
@@ -191,12 +204,8 @@ fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> 
             Some("text") => {
                 text.push_str(part.get("text").and_then(Value::as_str).unwrap_or_default())
             }
-            Some("reasoning") => {
-                let part_text = part.get("text").and_then(Value::as_str).unwrap_or_default();
-                thinking.push_str(part_text);
-                if let Some(signature) = part.get("signature").and_then(Value::as_str) {
-                    signed_replay_parts.push((part_text.into(), signature.into()));
-                }
+            Some("reasoning" | "redacted-reasoning") => {
+                reasoning.push(serde_json::from_value(part.clone())?);
             }
             Some("tool-call") => calls.push(ToolCallContent {
                 index: calls.len(),
@@ -207,17 +216,51 @@ fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> 
             _ => {}
         }
     }
-    assistant_content(internal_id, text, thinking, calls, signed_replay_parts)
+    assistant_content(internal_id, text, calls, reasoning)
 }
 
 pub(super) fn assistant_content(
     internal_id: &str,
     text: String,
-    thinking: String,
     calls: Vec<ToolCallContent>,
-    signed_replay_parts: Vec<(String, String)>,
+    reasoning: Vec<ReasoningPart>,
 ) -> Result<MessageContent> {
-    let replay_state = match signed_replay_parts.as_slice() {
+    let mut thinking = String::new();
+    let mut signatures = Vec::new();
+    let mut redacted = false;
+    for part in &reasoning {
+        match part {
+            ReasoningPart::Reasoning { text, signature } => {
+                thinking.push_str(text);
+                if let Some(signature) = signature {
+                    signatures.push((text.as_str(), signature.as_str()));
+                }
+            }
+            ReasoningPart::RedactedReasoning { .. } => redacted = true,
+        }
+    }
+    // Cursor does not identify the provider for native redacted blocks.
+    // Preserve their boundaries in the checkpoint without forwarding them.
+    let replay_state = if redacted {
+        Some(ProviderReplayState {
+            provider_kind: "cursor_opaque".into(),
+            value: json!({"parts": reasoning}),
+        })
+    } else {
+        signed_replay(&signatures)?
+    };
+    Ok(MessageContent::Assistant {
+        text,
+        thinking,
+        tool_round_id: (!calls.is_empty())
+            .then(|| ToolRoundId::new(format!("{internal_id}:tool-round"))),
+        replay_state,
+        tool_calls: calls,
+    })
+}
+
+fn signed_replay(signed_replay_parts: &[(&str, &str)]) -> Result<Option<ProviderReplayState>> {
+    Ok(match signed_replay_parts {
         [] => None,
         [(.., signature)] => Some(decode_replay_state(signature)?),
         parts => {
@@ -240,14 +283,6 @@ pub(super) fn assistant_content(
                 merge_replay_states(states)
             }
         }
-    };
-    Ok(MessageContent::Assistant {
-        text,
-        thinking,
-        tool_round_id: (!calls.is_empty())
-            .then(|| ToolRoundId::new(format!("{internal_id}:tool-round"))),
-        replay_state,
-        tool_calls: calls,
     })
 }
 

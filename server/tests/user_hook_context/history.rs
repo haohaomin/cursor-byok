@@ -206,3 +206,84 @@ async fn imported_tool_images_remain_interleaved_across_restart() {
         ]
     );
 }
+
+#[tokio::test]
+async fn imported_redacted_reasoning_preserves_signed_boundaries_only_in_the_checkpoint() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = with_history("first");
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let Some(Entry::Assistant(message)) =
+        &mut action.conversation_history.as_mut().unwrap().messages[3].message
+    else {
+        unreachable!()
+    };
+    let signed = |text: &str, signature: &str| {
+        Assistant::Reasoning(pb::ConversationHistoryReasoningContent {
+            text: text.into(),
+            signature: Some(signature.into()),
+        })
+    };
+    message.content.splice(
+        0..0,
+        [
+            signed("one", "sig-one"),
+            Assistant::RedactedReasoning(pb::ConversationHistoryRedactedReasoningContent {
+                data: "opaque-data".into(),
+            }),
+            signed("two", "sig-two"),
+        ]
+        .into_iter()
+        .map(|content| pb::ConversationHistoryAssistantContent {
+            content: Some(content),
+        }),
+    );
+    let mut state = exchange(store.clone(), &provider, req, "first", None).await;
+    let mut found = false;
+    for root in &state.root_prompt_messages_json {
+        let bytes = store
+            .get_blob(&BlobId::from_bytes(root).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        if wire["content"][0]["signature"] == "sig-one" {
+            assert_eq!(
+                wire["content"],
+                serde_json::json!([
+                    {"type":"reasoning","text":"one","signature":"sig-one"},
+                    {"type":"redacted-reasoning","data":"opaque-data"},
+                    {"type":"reasoning","text":"two","signature":"sig-two"},
+                    {"type":"text","text":"prior answer"}
+                ])
+            );
+            found = true;
+        }
+    }
+    assert!(found);
+    state.turns.clear();
+    let mut next = request(user("second", "follow-up"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "second", None).await;
+    let requests = provider.requests();
+    assert_eq!(
+        requests[0].history[3].content,
+        requests[1].history[3].content
+    );
+    let ProjectedContent::Assistant {
+        text,
+        thinking,
+        replay_state: Some(state),
+        ..
+    } = &requests[1].history[3].content
+    else {
+        panic!()
+    };
+    assert_eq!(text, "prior answer");
+    assert_eq!(thinking, "onetwo");
+    assert_eq!(state.provider_kind, "cursor_opaque");
+}

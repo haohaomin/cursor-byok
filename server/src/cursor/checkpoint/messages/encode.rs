@@ -266,6 +266,13 @@ fn replay_reasoning_parts(
     };
 
     if replay_state.provider_kind == "cursor_opaque" {
+        if let Some(parts) = replay_state.value.get("parts") {
+            let parts: Vec<super::decode::ReasoningPart> = serde_json::from_value(parts.clone())?;
+            return parts
+                .into_iter()
+                .map(|part| Ok(serde_json::to_value(part)?))
+                .collect();
+        }
         if let Some(signatures) = replay_state
             .value
             .get("signatures")
