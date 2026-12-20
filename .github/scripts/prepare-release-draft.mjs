@@ -12,6 +12,10 @@ const query = `query($owner:String!,$name:String!,$cursor:String) {
   }
 }`;
 
+export function linuxInstallNote(repository, version) {
+  return `**Linux RPM** requires WebKitGTK 4.1 (\`libwebkit2gtk-4.1.so.0\`). Rocky Linux 9 and RHEL 9 are unverified. Check that your enabled repositories provide this library before installing. See the [Linux installation guide](https://github.com/${repository}/blob/v${version}/docs/linux.md).`;
+}
+
 function gh(args, body) {
   return JSON.parse(execFileSync('gh', ['api', ...args], {
     encoding: 'utf8',
@@ -48,9 +52,7 @@ export function prepareReleaseDraft({ repository, version, sha, api = gh }) {
       tag_name: `v${version}`,
       target_commitish: sha,
       name: `Cursor BYOK v${version}`,
-      body: version.includes('-')
-        ? 'Beta release. Download the installer for your platform from the assets below.'
-        : 'Download the installer for your platform from the assets below.',
+      body: `${version.includes('-') ? 'Beta release. ' : ''}Download the installer for your platform from the assets below.\n\n${linuxInstallNote(repository, version)}`,
       draft: true,
       prerelease: false,
     });

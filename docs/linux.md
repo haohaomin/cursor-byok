@@ -18,12 +18,12 @@ Cursor BYOK 的 Linux 桌面版使用 Tauri 和 WebKitGTK。Linux 安装包会�
 dnf provides '*/libwebkit2gtk-4.1.so.0'
 ```
 
-如果查询没有结果，当前启用的软件源不能满足 RPM 的运行时依赖。此时应改用 AppImage，或先配置发行版提供的兼容仓库；不要用无关的旧版 WebKitGTK 库强行替代。
+如果查询成功但没有匹配项，且本机也缺少这个库，请暂缓安装当前 RPM。先核对发行版提供的兼容软件源。不要跳过依赖检查或用旧库创建同名软链接。切换到 AppImage 也不能保证解决该问题。
 
-下载 RPM 后，也可以查看它声明的依赖：
+把下载的 x86_64 RPM 放到单独的目录，在该目录检查包声明的依赖。
 
 ```bash
-rpm -qpR Cursor.BYOK-<version>-1.x86_64.rpm \
+rpm -qpR ./*.x86_64.rpm \
   | grep -E 'webkit|gtk|appindicator|rsvg'
 ```
 
@@ -54,7 +54,7 @@ gdbus call --session --dest org.freedesktop.DBus \
 
 ## Rocky Linux 9 / RHEL 9
 
-上游 [Issue #486](https://github.com/leookun/cursor-byok/issues/486) 报告 Rocky Linux 9.5 安装 RPM 时缺少 `libwebkit2gtk-4.1.so.0`。本仓库已把依赖和支持边界写清楚，但尚未在 Rocky/RHEL 主机上完成安装、启动和托盘回归，因此不把该问题标记为彻底解决。
+Rocky Linux 9 和 RHEL 9 尚未通过桌面版安装、启动和托盘验证。[Rocky Linux 9.5 用户报告](https://github.com/leookun/cursor-byok/issues/486)安装 RPM 时缺少 `libwebkit2gtk-4.1.so.0`。如果机器和启用的软件源都没有 WebKitGTK 4.1 运行库，当前 RPM 无法在该环境中正常安装。请先按上面的步骤检查本机和软件源。
 
 反馈 Linux 安装问题时，请附上以下信息：
 

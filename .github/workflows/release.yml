@@ -319,6 +319,10 @@ jobs:
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
             -f "tag_name=v${VERSION}" --jq .body > release-notes.md
+          node --input-type=module >> release-notes.md <<'NODE'
+          import { linuxInstallNote } from './.github/scripts/prepare-release-draft.mjs';
+          console.log('\n' + linuxInstallNote(process.env.GITHUB_REPOSITORY, process.env.VERSION));
+          NODE
           gh release edit "v${VERSION}" --notes-file release-notes.md
 
       - name: Publish the completed release

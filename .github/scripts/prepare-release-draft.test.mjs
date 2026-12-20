@@ -15,9 +15,14 @@ test('creates one draft and reuses its exact ID even when REST list omits drafts
     if (args[0] === 'graphql') return page(stored ? [{ databaseId: stored.id, tagName: stored.tag_name, isDraft: true }] : []);
     if (args[0] === 'repos/owner/repo/releases/42') return stored;
     assert.ok(args.includes('POST'), 'must not rediscover a draft through REST listing');
-    assert.deepEqual(body, {
+    assert.match(body.body, /Rocky Linux 9.*RHEL 9/);
+    assert.match(body.body, /WebKitGTK 4\.1.*libwebkit2gtk-4\.1\.so\.0/);
+    assert.ok(body.body.includes('https://github.com/owner/repo/blob/v1.2.3/docs/linux.md'));
+    const { body: notes, ...metadata } = body;
+    assert.ok(notes.startsWith('Download the installer for your platform from the assets below.'));
+    assert.deepEqual(metadata, {
       tag_name: 'v1.2.3', target_commitish: options.sha, name: 'Cursor BYOK v1.2.3',
-      body: 'Download the installer for your platform from the assets below.', draft: true, prerelease: false,
+      draft: true, prerelease: false,
     });
     creations++;
     return stored = { id: 42, ...body };
@@ -76,6 +81,7 @@ test('beta versions remain normal draft releases with visible Beta notes', () =>
     if (args[0] === 'graphql') return page([]);
     assert.equal(body.prerelease, false);
     assert.match(body.body, /^Beta release\./);
+    assert.ok(body.body.includes('https://github.com/owner/repo/blob/v1.2.3-beta.1/docs/linux.md'));
     return { id: 42, ...body };
   };
   assert.equal(prepareReleaseDraft({ ...options, version: '1.2.3-beta.1', api }).should_publish, 'true');
