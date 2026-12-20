@@ -43,17 +43,22 @@ impl Store {
         route: &str,
         model_id: Option<&str>,
     ) -> Result<bool> {
-        if self.cursor_trace_exists(request_id).await? {
-            return Ok(true);
-        }
         if !self.detailed_logging().await? {
             return Ok(false);
         }
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT OR IGNORE INTO cursor_run_traces(
+        // Prewarm and Run may select the same live transport twice. A
+        // completed trace must never collect data from a new connection.
+        let result = sqlx::query(
+            "INSERT INTO cursor_run_traces(
                 request_id, conversation_id, route, model_id, status, received_at_ms
-             ) VALUES (?, ?, ?, ?, 'running', ?)",
+             ) VALUES (?, ?, ?, ?, 'running', ?)
+             ON CONFLICT(request_id) DO UPDATE SET
+                 conversation_id = COALESCE(cursor_run_traces.conversation_id, excluded.conversation_id)
+             WHERE cursor_run_traces.finished_at_ms IS NULL
+               AND cursor_run_traces.route = excluded.route
+               AND (cursor_run_traces.conversation_id IS NULL OR excluded.conversation_id IS NULL
+                    OR cursor_run_traces.conversation_id = excluded.conversation_id)",
         )
         .bind(request_id)
         .bind(conversation_id)
@@ -62,12 +67,12 @@ impl Store {
         .bind(now_ms())
         .execute(&self.pool)
         .await?;
-        Ok(true)
+        Ok(result.rows_affected() == 1)
     }
 
-    pub async fn cursor_trace_exists(&self, request_id: &str) -> Result<bool> {
+    pub(crate) async fn cursor_trace_is_open(&self, request_id: &str) -> Result<bool> {
         Ok(sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM cursor_run_traces WHERE request_id = ?)",
+            "SELECT EXISTS(SELECT 1 FROM cursor_run_traces WHERE request_id = ? AND finished_at_ms IS NULL)",
         )
         .bind(request_id)
         .fetch_one(&self.pool)
@@ -291,6 +296,33 @@ impl Store {
             .await?
             .map(trace_from_row)
             .transpose()
+    }
+
+    pub(crate) async fn cursor_trace_for_run(
+        &self,
+        run_id: &str,
+        conversation_id: &str,
+    ) -> Result<Option<CursorRunTraceSummary>> {
+        // A transport can serve several runs. Never infer its ID from a run
+        // name, or expose a trace shared by different conversations.
+        sqlx::query(&format!(
+            "{TRACE_SELECT}
+             JOIN runs r ON r.cursor_request_id = t.request_id
+             WHERE r.run_id = ? AND r.conversation_id = ?
+               AND t.route = 'local_byok' AND t.conversation_id = r.conversation_id
+               AND (t.finished_at_ms IS NULL OR r.created_at_ms <= t.finished_at_ms)
+               AND NOT EXISTS (
+                   SELECT 1 FROM cursor_run_trace_artifacts a
+                   WHERE a.request_id = t.request_id AND a.source = 'cursor_client'
+                     AND json_extract(a.metadata_json, '$.conversation_id') != r.conversation_id
+               )"
+        ))
+        .bind(run_id)
+        .bind(conversation_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(trace_from_row)
+        .transpose()
     }
 
     pub async fn official_cursor_traces(&self, limit: i64) -> Result<Vec<CursorRunTraceSummary>> {

@@ -187,3 +187,62 @@ async fn saturated_trace_queue_still_finishes_after_accepted_chunks() {
         }
     }
 }
+
+#[tokio::test]
+async fn reusing_a_closed_request_id_cannot_append_to_the_previous_trace() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    let sentinel = "drain";
+    store
+        .start_cursor_trace_if_detailed(sentinel, None, "local_byok", None)
+        .await
+        .unwrap();
+    let id = "reused";
+    store
+        .start_cursor_trace_if_detailed(id, Some("first"), "local_byok", None)
+        .await
+        .unwrap();
+    store
+        .finish_cursor_trace(id, Some("original"))
+        .await
+        .unwrap();
+    let traces = CursorTraceService::new(store.clone());
+    store.set_detailed_logging(false).await.unwrap();
+    let upload = traces.recorder(id);
+    upload.begin(Some("second"), "local_byok", Some("model"));
+    upload.request(
+        "bidi_request",
+        Bytes::from_static(b"private"),
+        serde_json::json!({}),
+    );
+    let stream = traces.recorder(id);
+    stream.resume();
+    stream.response_started(200);
+    stream.response_chunk("byok_server", Bytes::from_static(b"private"));
+    stream.finish(None);
+    // A late follow-up has its own recorder after the worker forgets this ID.
+    let late = traces.recorder(id);
+    late.resume();
+    late.response_chunk("byok_server", Bytes::from_static(b"late"));
+    late.finish(None);
+    // Drain the worker in order without relying on a sleep or re-enabling logs.
+    traces.recorder(sentinel).finish(None);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while store
+            .cursor_trace(sentinel)
+            .await
+            .unwrap()
+            .unwrap()
+            .finished_at_ms
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let original = store.cursor_trace(id).await.unwrap().unwrap();
+    assert_eq!(original.error_message.as_deref(), Some("original"));
+    assert_eq!(original.response_event_count, 0);
+    assert!(store.cursor_trace_artifacts(id).await.unwrap().is_empty());
+}

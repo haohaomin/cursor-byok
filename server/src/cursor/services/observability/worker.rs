@@ -315,7 +315,7 @@ async fn ensure_state(
     if let Some(state) = states.get(request_id).copied() {
         return state;
     }
-    let state = match store.cursor_trace_exists(request_id).await {
+    let state = match store.cursor_trace_is_open(request_id).await {
         Ok(true) => TraceState::Active,
         Ok(false) => TraceState::Disabled,
         Err(error) => {

@@ -25,6 +25,84 @@ impl Provider for NoProvider {
 }
 
 #[tokio::test]
+async fn local_details_follow_the_run_to_its_own_cursor_request() {
+    use crate::model::{NewLlmCall, ProviderType};
+
+    let fixture = fixture().await;
+    let store = &fixture.store;
+    store.set_detailed_logging(true).await.unwrap();
+    let mut tx = store.pool().begin().await.unwrap();
+    let head = Store::ensure_conversation_tx(&mut tx, &"one".into())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (id, owner, route, detailed, visible) in [
+        ("first", "one", "local_byok", true, true),
+        ("other", "two", "local_byok", true, false),
+        ("mixed", "one", "local_byok", true, false),
+        ("official", "one", "cursor_official", true, false),
+        ("disabled", "one", "local_byok", false, false),
+    ] {
+        let run = format!("execution-{id}");
+        sqlx::query("INSERT INTO runs (run_id,cursor_request_id,conversation_id,base_checkpoint_id,head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+            VALUES (?,?,'one',?,?,'root','completed',1,1)")
+            .bind(&run).bind(id).bind(head.0).bind(head.0)
+            .execute(store.pool()).await.unwrap();
+        store
+            .start_llm_call(&NewLlmCall {
+                alias: None,
+                call_id: id.into(),
+                run_id: run.clone(),
+                conversation_id: "one".into(),
+                provider_call_index: 0,
+                model_hash: "fixture".into(),
+                provider_type: ProviderType::OpenAiChat,
+                provider_url: "https://example.invalid".into(),
+                request_type: ProviderType::OpenAiChat,
+                request_url: "https://example.invalid".into(),
+                model_id: "fixture".into(),
+                display_name: "Fixture".into(),
+                reasoning_effort: None,
+                fast: false,
+                message_count: 1,
+                tool_count: 1,
+                detailed,
+            })
+            .await
+            .unwrap();
+        store
+            .start_cursor_trace_if_detailed(id, Some(owner), route, None)
+            .await
+            .unwrap();
+        store
+            .append_cursor_trace_request(
+                id,
+                "bidi_request",
+                "cursor_client",
+                id.as_bytes(),
+                &json!({"conversation_id": if id == "mixed" {"two"} else {owner}}),
+            )
+            .await
+            .unwrap();
+        store.finish_cursor_trace(id, None).await.unwrap();
+        let (status, detail) = fixture
+            .get(
+                &format!("/__byok-api__/api/llm-calls/{id}"),
+                HeaderMap::new(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        let trace = &detail["cursor_trace"];
+        if visible {
+            assert_eq!(trace["trace"]["request_id"], id);
+            assert_eq!(trace["artifacts"][0]["data"], id);
+        } else {
+            assert!(trace.is_null(), "unexpected trace for {id}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() {
     use crate::api::cursor::{proxy::CursorProxy, router_with_proxy};
     use crate::cursor::{

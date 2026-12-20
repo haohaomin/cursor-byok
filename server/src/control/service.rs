@@ -721,7 +721,7 @@ impl ControlService {
 
     pub async fn call(&self, call_id: &str) -> Result<CallDetail> {
         if let Some(call) = self.store.llm_call(call_id).await? {
-            let cursor_trace = self.cursor_trace_detail(&call.run_id).await?;
+            let cursor_trace = self.cursor_trace_detail(&call).await?;
             let route = call_route(&call.run_id);
             return Ok(CallDetail {
                 request: self.store.llm_call_request(call_id).await?,
@@ -750,8 +750,18 @@ impl ControlService {
         })
     }
 
-    async fn cursor_trace_detail(&self, request_id: &str) -> Result<Option<CursorTraceDetail>> {
-        let Some(trace) = self.store.cursor_trace(request_id).await? else {
+    async fn cursor_trace_detail(
+        &self,
+        call: &LlmCallSummary,
+    ) -> Result<Option<CursorTraceDetail>> {
+        if !call.detailed {
+            return Ok(None);
+        }
+        let Some(trace) = self
+            .store
+            .cursor_trace_for_run(&call.run_id, &call.conversation_id)
+            .await?
+        else {
             return Ok(None);
         };
         Ok(Some(self.cursor_trace_detail_from(trace).await?))
