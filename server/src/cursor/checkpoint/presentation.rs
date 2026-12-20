@@ -54,6 +54,9 @@ impl CheckpointBuilder {
                 || !super::same_turn(&self.store, &state.turns, &self.base.turns).await?
             {
                 self.base.turns = state.turns;
+                self.base.recent_user_message_ids = state.recent_user_message_ids;
+                self.base.recent_user_message_ids_older_turn_count =
+                    state.recent_user_message_ids_older_turn_count;
             }
             self.base.read_paths = state.read_paths;
             self.base.summary = state.summary;

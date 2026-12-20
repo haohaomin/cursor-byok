@@ -337,6 +337,15 @@ async fn project_message_survives_restart_without_repeating_output_or_changing_h
         panic!("agent turn")
     };
     assert_eq!(turn.send_message_step_indices, vec![0]);
+    assert_eq!(turn.user_message_id.as_deref(), Some("first-user"));
+    for frame in &first {
+        if let Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) =
+            &frame.message
+        {
+            assert_eq!(state.recent_user_message_ids, ["first-user"]);
+            assert_eq!(state.recent_user_message_ids_older_turn_count, Some(0));
+        }
+    }
     assert!(!first.iter().any(|message| match &message.message {
         Some(pb::agent_server_message::Message::InteractionUpdate(update)) => matches!(&update.message, Some(pb::interaction_update::Message::TextDelta(delta)) if delta.text.contains("Visible once")),
         _ => false,
@@ -370,6 +379,10 @@ async fn project_message_survives_restart_without_repeating_output_or_changing_h
     .await;
     let second_state = checkpoint(&second);
     assert_eq!(second_state.is_root_project_conversation, Some(true));
+    assert_eq!(
+        second_state.recent_user_message_ids,
+        ["first-user", "second-user"]
+    );
     assert!(
         second_state.turns.starts_with(&first_state.turns),
         "restart lost the prior SendMessage turn and indices"
@@ -564,6 +577,8 @@ async fn compaction_keeps_project_identity_and_visible_message_indices() {
     let compacted = checkpoint(&frames);
     assert_eq!(compacted.is_root_project_conversation, Some(true));
     assert_eq!(sent_step_ids(&store, &compacted).await, sent);
+    // A typed /summarize is itself a visible user turn.
+    assert_eq!(compacted.recent_user_message_ids, ["first", "summary"]);
     assert!(provider.requests()[2].prompt.tools.is_empty());
     queue(
         &provider,
@@ -579,6 +594,10 @@ async fn compaction_keeps_project_identity_and_visible_message_indices() {
     .await;
     let after = checkpoint(&frames);
     assert_eq!(after.is_root_project_conversation, Some(true));
+    assert_eq!(
+        after.recent_user_message_ids,
+        ["first", "summary", "continue"]
+    );
     let sent_after = sent_step_ids(&store, &after).await;
     assert!(sent_after.starts_with(&sent));
     assert_eq!(sent_after.len(), 2);

@@ -524,6 +524,8 @@ async fn background_batch_keeps_each_turn_link_and_only_last_owns_reply() {
     let live = appended(&frames);
     assert_eq!(live.len(), 2);
     assert_ne!(live[0].message_id, live[1].message_id);
+    assert_eq!(state.recent_user_message_ids_older_turn_count, Some(0));
+    assert_eq!(state.recent_user_message_ids.len(), 2);
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].history.len(), 2);
@@ -540,6 +542,9 @@ async fn background_batch_keeps_each_turn_link_and_only_last_owns_reply() {
         let bytes = store.get_blob(&id).await.unwrap().unwrap();
         let user = pb::UserMessage::decode(bytes.as_slice()).unwrap();
         assert_eq!(live[index], user);
+        assert_eq!(state.recent_user_message_ids[index], user.message_id);
+        assert_eq!(turn.user_message_id.as_ref(), Some(&user.message_id));
+        assert_eq!(turn.thread_id, user.thread_id);
         assert_eq!(user.thread_id, Some(format!("thread-{index}")));
         assert_eq!(user.text.matches("<system_notification>").count(), 1);
         let metadata = user.simulated_message_metadata.unwrap();

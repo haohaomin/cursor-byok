@@ -16,6 +16,51 @@ pub(super) struct TurnFrontier {
     pub(super) current: pb::AgentConversationTurnStructure,
 }
 
+// The desktop checks this suffix against its visible bubbles before continuing.
+// Index new turns only. Staging or settling steps can rewrite the same turn blob.
+fn record_input(state: &mut pb::ConversationStateStructure, id: &str) -> Result<Option<String>> {
+    const LIMIT: usize = 64;
+    let recent = &mut state.recent_user_message_ids;
+    let older = state
+        .recent_user_message_ids_older_turn_count
+        .get_or_insert_with(|| state.turns.len().saturating_sub(recent.len()) as u32);
+    let id = id.trim();
+    if id.is_empty() {
+        // An unidentifiable turn breaks the contiguous suffix.
+        *older = older
+            .checked_add(recent.len() as u32 + 1)
+            .ok_or_else(|| Error::Protocol("Too many conversation turns".into()))?;
+        recent.clear();
+        return Ok(None);
+    }
+    recent.push(id.to_owned());
+    let removed = recent.len().saturating_sub(LIMIT);
+    recent.drain(..removed);
+    *older = older
+        .checked_add(removed as u32)
+        .ok_or_else(|| Error::Protocol("Too many conversation turns".into()))?;
+    Ok(Some(id.to_owned()))
+}
+
+pub(super) async fn create_turn(
+    sync: &crate::cursor::services::blob_sync::BlobSynchronizer,
+    state: &mut pb::ConversationStateStructure,
+    user: &pb::UserMessage,
+    mode: i32,
+    request_id: &str,
+) -> Result<pb::AgentConversationTurnStructure> {
+    let mut user = user.clone();
+    user.mode = mode;
+    let user_id = sync.persist(&user.encode_to_vec(), &[]).await?;
+    Ok(pb::AgentConversationTurnStructure {
+        user_message: user_id.as_bytes().to_vec(),
+        request_id: Some(request_id.into()),
+        user_message_id: record_input(state, &user.message_id)?,
+        thread_id: user.thread_id,
+        ..Default::default()
+    })
+}
+
 impl CheckpointBuilder {
     pub(super) async fn project_turns(
         &mut self,
@@ -26,7 +71,14 @@ impl CheckpointBuilder {
         // A new message joined an active Run. Commit the preceding steps to
         // their original turn before letting the next reply own a new turn.
         if let Some(user) = &presentation.next_user {
-            let current = self.create_turn(user, mode).await?;
+            let current = create_turn(
+                &self.sync,
+                &mut self.base,
+                user,
+                mode,
+                self.sync.request_id(),
+            )
+            .await?;
             let id = persist_turn(&self.sync, &current).await?;
             self.turn = Some(TurnFrontier {
                 preceding: ids.clone(),
@@ -36,21 +88,6 @@ impl CheckpointBuilder {
             ids.push(id);
         }
         Ok(ids)
-    }
-
-    async fn create_turn(
-        &self,
-        user: &pb::UserMessage,
-        mode: i32,
-    ) -> Result<pb::AgentConversationTurnStructure> {
-        let mut user = user.clone();
-        user.mode = mode;
-        let user_id = self.sync.persist(&user.encode_to_vec(), &[]).await?;
-        Ok(pb::AgentConversationTurnStructure {
-            user_message: user_id.as_bytes().to_vec(),
-            request_id: Some(self.sync.request_id().into()),
-            ..Default::default()
-        })
     }
 
     async fn project_steps(
@@ -118,7 +155,14 @@ impl CheckpointBuilder {
         // A batch starts one native turn per visible message. Only the
         // last turn receives the shared model response and subsequent tool steps.
         for (index, user) in self.turn_users.iter().enumerate() {
-            let current = self.create_turn(user, mode).await?;
+            let current = create_turn(
+                &self.sync,
+                &mut self.base,
+                user,
+                mode,
+                self.sync.request_id(),
+            )
+            .await?;
             if index + 1 == self.turn_users.len() {
                 self.turn = Some(TurnFrontier {
                     preceding: base_ids,
@@ -264,4 +308,29 @@ async fn turn(store: &Store, raw: &[u8]) -> Result<Option<pb::AgentConversationT
         return Ok(None);
     };
     Ok(Some(turn))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newest_inputs_keep_the_native_window_without_scanning_imported_turns() {
+        let mut state = pb::ConversationStateStructure {
+            turns: vec![vec![1]; 7],
+            ..Default::default()
+        };
+        for i in 0..66 {
+            record_input(&mut state, &format!(" m{i} ")).unwrap();
+        }
+        assert_eq!(state.recent_user_message_ids_older_turn_count, Some(9));
+        assert_eq!(
+            state.recent_user_message_ids,
+            (2..66).map(|i| format!("m{i}")).collect::<Vec<_>>()
+        );
+        assert_eq!(record_input(&mut state, " ").unwrap(), None);
+        record_input(&mut state, "next").unwrap();
+        assert_eq!(state.recent_user_message_ids_older_turn_count, Some(74));
+        assert_eq!(state.recent_user_message_ids, ["next"]);
+    }
 }

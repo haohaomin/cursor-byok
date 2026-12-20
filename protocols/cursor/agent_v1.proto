@@ -108,6 +108,8 @@ message AgentConversationTurnStructure {
   optional uint32 dynamic_tool_count = 5;
   repeated uint32 send_message_step_indices = 6;
   repeated SubagentDispatchStep subagent_dispatch_steps = 8;
+  optional string user_message_id = 10;
+  optional string thread_id = 18;
 }
 
 // Copied from: local:agent.v1.AgentHostBackgroundWork (var: aRd)
@@ -1665,6 +1667,8 @@ message ConversationStateStructure {
   map<string, bytes> subagent_state_refs = 31;
   optional GoalState goal_state = 32;
   optional bool is_root_project_conversation = 33;
+  repeated string recent_user_message_ids = 38;
+  optional uint32 recent_user_message_ids_older_turn_count = 39;
 }
 
 // Copied from: local:agent.v1.ConversationStep (var: MG)

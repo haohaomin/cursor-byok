@@ -86,17 +86,18 @@ impl CheckpointBuilder {
             let index = match existing {
                 Some(index) => index,
                 None => {
-                    let id = self.sync.persist(&user.encode_to_vec(), &[]).await?;
+                    let turn = super::turns::create_turn(
+                        &self.sync,
+                        &mut self.base,
+                        &user,
+                        user.mode,
+                        &completion.request_id,
+                    )
+                    .await?;
                     users.push(Some(user));
                     turns.push(pb::ConversationTurnStructure {
                         turn: Some(
-                            pb::conversation_turn_structure::Turn::AgentConversationTurn(
-                                pb::AgentConversationTurnStructure {
-                                    user_message: id.as_bytes().to_vec(),
-                                    request_id: Some(completion.request_id),
-                                    ..Default::default()
-                                },
-                            ),
+                            pb::conversation_turn_structure::Turn::AgentConversationTurn(turn),
                         ),
                     });
                     turns.len() - 1

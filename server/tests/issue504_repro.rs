@@ -275,6 +275,10 @@ async fn identical_text_with_a_new_message_id_is_a_new_instruction() {
         aborted,
         "a new user instruction must interrupt the active Read"
     );
+    assert_eq!(
+        client.checkpoint.as_ref().unwrap().recent_user_message_ids,
+        ["initial", "first", "second"]
+    );
     let requests = provider.requests();
     assert_eq!(requests.len(), 3);
     let final_history = serde_json::to_string(&requests.last().unwrap().history).unwrap();
@@ -335,6 +339,14 @@ async fn duplicate_input(initial: bool) {
     assert!(!queued_again, "duplicate user input was queued again");
     client.send(read_success(exec_id)).await;
     client.finish().await;
+    let checkpoint = client.checkpoint.as_ref().unwrap();
+    let expected: &[&str] = if initial {
+        &["initial"]
+    } else {
+        &["initial", "follow-up"]
+    };
+    assert_eq!(checkpoint.recent_user_message_ids, expected);
+    assert_eq!(checkpoint.recent_user_message_ids_older_turn_count, Some(0));
     let requests = provider.requests();
     assert_eq!(requests.len(), if initial { 2 } else { 3 });
     let final_history = serde_json::to_string(&requests.last().unwrap().history).unwrap();
@@ -408,6 +420,10 @@ async fn checkpoint_resume_keeps_old_input_out_of_the_new_user_message() {
         })
         .await;
     client.finish().await;
+    assert_eq!(
+        client.checkpoint.as_ref().unwrap().recent_user_message_ids,
+        ["initial", "second"]
+    );
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
     assert!(requests[1].history.starts_with(&requests[0].history));
