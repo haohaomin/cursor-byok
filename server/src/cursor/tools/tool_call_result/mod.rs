@@ -25,7 +25,7 @@ use super::runtime::now_ms;
 pub(crate) use cancelled::cancelled;
 pub(crate) use exec::{edit_failure, from_exec};
 pub(crate) use interaction::{complete_web_fetch, complete_web_search, from_interaction};
-pub(crate) use local::{task_failure, todo_items, todo_write, update_current_step};
+pub(crate) use local::{task_failure, task_follow_up, todo_items, todo_write, update_current_step};
 pub(crate) use mcp::failure as mcp_failure;
 pub(crate) use search::complete as semble;
 

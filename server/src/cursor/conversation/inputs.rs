@@ -27,6 +27,7 @@ struct State {
 // Rebuilt for the selected checkpoint, independently of receipts still in flight.
 #[derive(Default)]
 struct SavedInputs {
+    steers: HashSet<String>,
     users: HashSet<String>,
     injections: HashSet<String>,
     injected_users: HashSet<String>,
@@ -48,7 +49,9 @@ impl Inputs {
             .iter()
             .map(|(id, event)| (id.as_str(), event.as_str()));
         for (message_id, event) in current.chain(previous) {
-            if let Some(id) = event.strip_prefix("user-message:") {
+            if event.starts_with("task-steer:") {
+                saved.steers.insert(event.to_owned());
+            } else if let Some(id) = event.strip_prefix("user-message:") {
                 saved.users.insert(id.to_owned());
             } else if let Some(id) = event.strip_prefix("inject-context:") {
                 saved.injections.insert(id.to_owned());
@@ -64,6 +67,14 @@ impl Inputs {
         }
         self.0.lock().saved = saved;
     }
+    pub fn has_steer(&self, event: &str) -> bool {
+        self.0.lock().saved.steers.contains(event)
+    }
+
+    pub fn save_steer(&self, event: &str) {
+        self.0.lock().saved.steers.insert(event.to_owned());
+    }
+
     pub fn saved_user(&self, id: &str) -> bool {
         let state = self.0.lock();
         state.saved.users.contains(id) || state.saved.injected_users.contains(id)
@@ -94,6 +105,7 @@ impl Inputs {
         initial: &[pb::UserMessage],
     ) {
         let id = match action {
+            RuntimeAction::Steer(_) => return,
             RuntimeAction::Inject(action, _) => {
                 if action.injection_id.is_empty()
                     || self.saved_injection(&action.injection_id, None)
@@ -168,6 +180,22 @@ mod tests {
         let mut message = CanonicalMessage::text(id, Role::User, Origin::Runtime, "same text");
         message.runtime_event_id = input_ids::runtime_event_id(id);
         message
+    }
+
+    #[test]
+    fn restored_steering_belongs_only_to_the_selected_branch() {
+        let inputs = Inputs::default();
+        let event = "task-steer:call";
+        inputs.save_steer(event);
+        assert!(inputs.has_steer(event));
+        let id = format!("runtime:{event}");
+        inputs.restore(&[saved(&id)], &[]);
+        assert!(inputs.has_steer(event));
+        inputs.restore(&[], &[(id, event.into())]);
+        assert!(inputs.has_steer(event));
+        assert!(!inputs.contains(event));
+        inputs.restore(&[], &[]);
+        assert!(!inputs.has_steer(event));
     }
 
     #[test]

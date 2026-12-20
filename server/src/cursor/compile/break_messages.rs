@@ -18,6 +18,7 @@ use crate::{
 use super::{context, hooks, images};
 
 pub(crate) enum RuntimeAction {
+    Steer(crate::cursor::tools::await_task::cli::Steering),
     Inject(
         pb::InjectContextAction,
         Option<pb::RequestContextPartReferences>,

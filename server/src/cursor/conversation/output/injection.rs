@@ -269,30 +269,7 @@ impl ConversationOutput {
             .into_iter()
             .collect::<Vec<_>>();
         messages.push(message);
-        let detached_results = state
-            .active_round
-            .map(|round| (round.clone(), self.tasks.detach(round, state.ready)));
-        // Stop pending work and clear deferred edits before accepting results.
-        // Task replies route to the detached owner. Other already-decoded replies
-        // still belong to this round and must precede the steering command.
-        self.interrupt_execs().await;
-        self.drain_received(
-            state.ready,
-            state.completions,
-            state.interrupted_tool_calls,
-            state.leading_steps,
-        )
-        .await?;
-        state.interrupted_tool_calls.extend(
-            state
-                .active_tool_calls
-                .iter()
-                .filter(|call_id| !state.completions.contains_key(*call_id))
-                .cloned(),
-        );
-        if let Some(round_id) = state.active_round {
-            state.interrupted_rounds.insert(round_id.clone());
-        }
+        let detached_results = self.prepare_interruption(state).await?;
         let conversation_id = ConversationId::new(&self.context.exec.conversation_id);
         let receipt = self
             .registry
@@ -320,5 +297,67 @@ impl ConversationOutput {
                 .await;
         });
         Ok(())
+    }
+
+    // The parent waits on an internal receipt, never a fabricated client
+    // injection. Only this generation may consume it, even during handoff.
+    pub(super) async fn steer_child(
+        &mut self,
+        action: crate::cursor::tools::await_task::cli::Steering,
+        state: InjectionState<'_>,
+    ) -> Result<()> {
+        let event = &action.event.event_id;
+        if !action.accepts(self.run.run_id())
+            || self.run.phase() != crate::run::RunPhase::Running
+            || self.pending_steers.contains(event)
+            || self.inputs.has_steer(event)
+        {
+            return Ok(());
+        }
+        let event = event.clone();
+        let detached = self.prepare_interruption(state).await?;
+        if let Ok(receipt) = self.run.queue_messages(
+            event.clone(),
+            vec![action.event.into_message()],
+            true,
+            detached,
+        ) {
+            self.pending_steers.insert(event);
+            tokio::spawn(async move {
+                let _ = action.reply.send(receipt.await);
+            });
+        }
+        Ok(())
+    }
+
+    async fn prepare_interruption(
+        &mut self,
+        state: InjectionState<'_>,
+    ) -> Result<Option<(crate::model::ToolRoundId, Vec<crate::model::ToolResult>)>> {
+        let detached_results = state
+            .active_round
+            .map(|round| (round.clone(), self.tasks.detach(round, state.ready)));
+        // Stop pending work and clear deferred edits before accepting results.
+        // Task replies route to the detached owner. Other already-decoded replies
+        // still belong to this round and must precede the steering command.
+        self.interrupt_execs().await;
+        self.drain_received(
+            state.ready,
+            state.completions,
+            state.interrupted_tool_calls,
+            state.leading_steps,
+        )
+        .await?;
+        state.interrupted_tool_calls.extend(
+            state
+                .active_tool_calls
+                .iter()
+                .filter(|call_id| !state.completions.contains_key(*call_id))
+                .cloned(),
+        );
+        if let Some(round_id) = state.active_round {
+            state.interrupted_rounds.insert(round_id.clone());
+        }
+        Ok(detached_results)
     }
 }

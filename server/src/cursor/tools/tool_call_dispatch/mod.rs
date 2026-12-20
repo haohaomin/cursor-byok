@@ -73,6 +73,17 @@ pub(super) async fn start(
             completion: Some(super::send_message::complete(call, context.project_root)?),
         }),
         "await" => super::await_task::start(runtime, results, call, context).await,
+        "task"
+            if runtime.cli_tasks.is_some()
+                && call.arguments["interrupt"] == true
+                && call
+                    .arguments
+                    .get("environment")
+                    .is_none_or(|v| v == "local")
+                && matches!(TaskTarget::from_call(call), TaskTarget::Resume(_)) =>
+        {
+            exec::interrupt(runtime, results, call, context).await
+        }
         "shell" | "bash" | "read" | "delete" | "grep" | "glob" | "readlints" | "task"
         | "callmcptool" | "fetchmcpresource" | "getmcptools" => {
             exec::start(runtime, call, context).await

@@ -58,6 +58,56 @@ pub(super) async fn start(
     })
 }
 
+pub(super) async fn interrupt(
+    runtime: &CursorToolRuntime,
+    results: &result::ToolResultSender,
+    call: &ToolCall,
+    context: &ExecContext,
+) -> Result<ToolStart> {
+    let cli = runtime.cli_tasks.as_ref().expect("CLI task");
+    let agent = call.arguments["resume"].as_str().expect("resume target");
+    let wire = cli_attachment_request(call);
+    let started = now_ms();
+    let delivery = match cli
+        .steer(
+            &context.conversation_id,
+            agent,
+            wire.as_ref().unwrap_or(call),
+        )
+        .await
+    {
+        Ok(None) => return start(runtime, call, context).await,
+        Err(error) => return super::local::task_failure(call, error),
+        Ok(Some(delivery)) => delivery,
+    };
+    let cancelled = runtime.register_worker(&call.call_id).await;
+    let worker = {
+        let runtime = runtime.clone();
+        let sender = results.clone();
+        let call = call.clone();
+        let cancelled = cancelled.clone();
+        tokio::spawn(async move {
+            let completed = match delivery
+                .wait(call.arguments["run_in_background"] == true)
+                .await
+            {
+                Ok(answer) => result::task_follow_up(&call, started, answer.as_deref()),
+                Err(error) => result::task_failure(&call, error),
+            };
+            runtime
+                .finish_worker(&call.call_id, &cancelled, &sender, completed)
+                .await;
+        })
+    };
+    runtime
+        .attach_worker(&call.call_id, &cancelled, worker.abort_handle())
+        .await;
+    Ok(ToolStart {
+        messages: Vec::new(),
+        completion: None,
+    })
+}
+
 // The local CLI constructs its child UserMessage from prompt and mode only.
 // Forward paths as data on that wire, leaving the Task card and history intact.
 // Reading the files remains a separate client operation with normal permissions.
@@ -140,6 +190,54 @@ pub(super) async fn start_dynamic(
 mod tests {
     use super::*;
     use crate::{cursor::tools::await_task::cli::Parents, store::Store};
+
+    #[tokio::test]
+    async fn cli_interrupt_requires_a_receipt_on_this_branch_before_dispatch() {
+        use crate::cursor::tools::tool_call_result::tool_result_channel;
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(registry.open("parent"));
+        let (sender, _) = tool_result_channel();
+        for (interrupt, env, rejected) in [
+            (true, "local", true),
+            (false, "local", false),
+            (true, "cloud", false),
+        ] {
+            let arguments = serde_json::json!({
+                "model":"child", "prompt":"review", "environment":env,
+                "resume":"foreign", "interrupt":interrupt, "run_in_background":true,
+            });
+            let call = ToolCall {
+                index: 0,
+                name: "Task".into(),
+                call_id: "call".into(),
+                model_call_id: "model".into(),
+                arguments_text: arguments.to_string(),
+                arguments,
+                argument_error: None,
+            };
+            let started = super::super::start(
+                &runtime,
+                &sender,
+                &call,
+                0,
+                &Default::default(),
+                &ExecContext {
+                    allow_subagents: true,
+                    conversation_id: "other".into(),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(started.messages.is_empty(), rejected);
+            assert_eq!(
+                started.completion.is_some_and(|c| c.result().is_error),
+                rejected
+            );
+        }
+    }
 
     #[tokio::test]
     async fn only_cli_dispatches_local_attachment_paths_in_the_child_prompt() {

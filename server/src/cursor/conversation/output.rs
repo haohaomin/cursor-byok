@@ -62,6 +62,7 @@ pub struct ConversationOutput {
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
     inputs: super::inputs::Inputs,
+    pending_steers: HashSet<String>,
     superseded: CancellationToken,
     user_stop: std::sync::Arc<super::UserStop>,
 }
@@ -119,6 +120,7 @@ impl ConversationOutput {
             blob_sync: runtime.blob_sync,
             context_sync: runtime.context_sync,
             inputs: runtime.inputs,
+            pending_steers: HashSet::new(),
             superseded: runtime.superseded,
             user_stop: runtime.user_stop,
         }
@@ -330,6 +332,7 @@ impl ConversationOutput {
                         _ = superseded.cancelled() => continue,
                         result = async {
                             match *action {
+                                RuntimeAction::Steer(action) => self.steer_child(action, state).await,
                                 RuntimeAction::Inject(action, parts) => self.forward_injection(action, parts, state).await,
                                 RuntimeAction::UserMessage(action, parts) => self.forward_user_message(action, parts, state).await,
                             }
@@ -561,6 +564,7 @@ impl ConversationOutput {
                         if stopping
                             || interrupted_rounds.contains(&round_id)
                             || self.inputs.has_pending()
+                            || !self.pending_steers.is_empty()
                         {
                             interrupted_rounds.insert(round_id.clone());
                             interrupted_tool_calls.extend(active_tool_calls.iter().cloned());
@@ -673,6 +677,9 @@ impl ConversationOutput {
                         }
 
                         if let CommitCause::RuntimeEvent { event_id } = &state.cause {
+                            if self.pending_steers.remove(event_id) {
+                                self.inputs.save_steer(event_id);
+                            }
                             if event_id.starts_with("background-completed:") {
                                 if let Some(mut user) = self
                                     .registry
@@ -1183,7 +1190,12 @@ impl ConversationOutput {
                 || matches!(
                     completion.tool_call().tool,
                     Some(pb::tool_call::Tool::AwaitToolCall(_))
-                ))
+                )
+                || cli.is_some()
+                    && matches!(
+                        completion.tool_call().tool,
+                        Some(pb::tool_call::Tool::TaskToolCall(_))
+                    ))
                 && self.checkpoint.has_presentation_turn())
         {
             let user = self.checkpoint.presentation_user(self.context.mode).await?;

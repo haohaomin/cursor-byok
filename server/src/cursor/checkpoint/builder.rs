@@ -269,6 +269,12 @@ impl CheckpointBuilder {
         let Some(pb::task_result::Result::Success(success)) = result.result.as_ref() else {
             return;
         };
+        // A follow-up belongs to the already tracked run, even on replay.
+        if self.sync.is_cli()
+            && success.background_reason() == pb::SubagentBackgroundReason::QueuedFollowUp
+        {
+            return;
+        }
         // CLI dispatches a fresh model selection even on a foreground resume.
         // Desktop owns its foreground state and must keep its native selection.
         let cli = self.sync.is_cli();

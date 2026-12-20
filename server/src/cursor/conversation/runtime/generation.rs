@@ -511,6 +511,9 @@ pub(super) fn spawn_run_request(
                 dependencies.compiler.compaction_prompts_dir(),
             )
             .with_compaction_prompt_override(context.compaction_prompt_override.clone());
+            if let Some(child) = &generation.cli_child {
+                child.activate(&run_id, &request, &generation.runtime_actions);
+            }
             let core_run =
                 tokio::spawn(async move { engine.run(prepared, port, cancellation).await });
             let output = ConversationOutput::new(

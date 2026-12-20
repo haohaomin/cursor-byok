@@ -37,6 +37,35 @@ pub(crate) fn task_failure(call: &ToolCall, error: &str) -> Result<ToolCompletio
     ))
 }
 
+pub(crate) fn task_follow_up(
+    call: &ToolCall,
+    started: u64,
+    answer: Option<&str>,
+) -> Result<ToolCompletion> {
+    let mut rendered = interaction::render_tool_call(call, false)?;
+    let Some(pb::tool_call::Tool::TaskToolCall(tool)) = rendered.tool.as_mut() else {
+        return Err(Error::Protocol("Task has no Cursor representation".into()));
+    };
+    let agent = call.arguments["resume"].as_str().expect("resume target");
+    let text = answer.unwrap_or("Follow-up delivered to the running subagent. Use Await with the original ID for the final reply.");
+    tool.result = Some(pb::TaskResult {
+        result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+            agent_id: Some(agent.into()),
+            is_background: answer.is_none(),
+            result_suffix: Some(text.into()),
+            background_reason: pb::SubagentBackgroundReason::QueuedFollowUp as i32,
+            ..Default::default()
+        })),
+    });
+    ToolCompletion::from_rendered(
+        call,
+        started,
+        format!("Subagent ID: {agent}\n{text}"),
+        false,
+        rendered,
+    )
+}
+
 /// Validate the full list before publishing a completion. Only the card shows
 /// the previous and next lists. A successful model result retains the patch.
 pub(crate) fn todo_write(call: &ToolCall, state: &mut Value) -> ToolCompletion {

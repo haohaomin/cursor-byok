@@ -1,11 +1,13 @@
 //! CLI queues completion notifications until the parent turn ends. Observe the
 //! local child turn directly without consuming or fabricating that notification.
+mod steer;
 use crate::store::Store;
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, Weak},
 };
+pub(crate) use steer::Steering;
 use tokio::sync::{watch, Notify};
 
 use crate::cursor::{
@@ -174,6 +176,7 @@ pub(crate) enum Turn {
 }
 
 pub(crate) struct Child {
+    target: Mutex<Option<steer::Target>>,
     transport: TransportLifecycle,
     slot: Arc<Slot>,
     call: String,
@@ -188,6 +191,7 @@ impl Slot {
         transport: TransportLifecycle,
     ) -> Arc<Child> {
         let child = Arc::new(Child {
+            target: Mutex::default(),
             transport,
             slot: self.clone(),
             call: call.into(),
@@ -261,6 +265,9 @@ impl CliTasks {
         else {
             return None;
         };
+        if success.background_reason() == pb::SubagentBackgroundReason::QueuedFollowUp {
+            return None;
+        }
         let call_id = call.tool_call_id.as_ref()?;
         let agent = success.agent_id.as_ref().filter(|id| !id.is_empty())?;
         let mut calls = self.calls.lock();
