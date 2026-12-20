@@ -71,6 +71,20 @@ async (page) => {
         results.push({ locale, zone, mode, ...measurement });
       }
     }
+    // The final English hourly chart remains mounted while the system timezone changes.
+    await cdp.send("Emulation.setTimezoneOverride", { timezoneId: "America/Los_Angeles" });
+    const live = page.locator('div[_echarts_instance_]').first();
+    const box = await live.boundingBox();
+    await page.mouse.move(box.x - 5, box.y - 5);
+    for (let i = 0; i < 3; i++) {
+      await page.mouse.move(box.x + box.width / 2 + i, box.y + box.height / 2);
+      await page.waitForTimeout(90);
+    }
+    const title = await live.evaluate(el => [...el.querySelectorAll("div")].find(div =>
+      div.firstChild?.nodeType === Node.TEXT_NODE && div.innerHTML.includes("<br>") && div.innerText.includes("38")
+    )?.firstChild?.nodeValue);
+    if (title !== "12/7 16:00") throw new Error("The timezone changed while the chart was open: " + title);
+    results.push({ locale: "en-US", liveZone: "America/Los_Angeles", shown: title });
   } finally { await cdp.detach(); }
   return { passed: true, results };
 }

@@ -41,13 +41,13 @@ function colorMark(color: string): string {
 function createDateLabels(locale: string) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
-  const localDay = new Intl.DateTimeFormat(locale, options);
   return {
     formatDay: (value: Date) => utcDay.format(value),
     formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
       const value = new Date(bucketStartMs);
       if (granularity === "day") return utcDay.format(value);
-      return `${localDay.format(value)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+      // Unlike a cached local formatter, Date follows timezone changes while the window is open.
+      return `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
     },
   };
 }
