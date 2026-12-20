@@ -211,7 +211,11 @@ pub(crate) async fn prepare(
         compacting,
         background_completion,
         explicit_resume,
-    } = action(request, local_mode)?;
+    } = action(
+        request,
+        local_mode,
+        parent.as_ref().and_then(|p| p.tool_call_id.as_deref()),
+    )?;
     let project_root =
         crate::cursor::projects::is_root(request, &conversation_id, store, blob_sync).await?;
     let mut model = model::requested_model(request)?;
@@ -746,6 +750,7 @@ fn subagent_input_id(
     request: &pb::AgentRunRequest,
     user: &pb::UserMessage,
     action_context: &str,
+    parent_call: Option<&str>,
 ) -> Result<String> {
     let state = request.conversation_state.as_ref();
     let empty = Vec::new();
@@ -768,7 +773,13 @@ fn subagent_input_id(
             Ok((image.mime_type.trim(), id.to_base64()))
         })
         .collect::<Result<Vec<_>>>()?;
-    let mut identity = serde_json::to_vec(&(
+    // A new Task can deliberately repeat the prompt. The parent's transport
+    // request ID, cursor position and line counts can all change on retry.
+    let focused = break_messages::ide_state(user)
+        .and_then(|ide| ide.visible_files.first())
+        .map(|file| file.path.as_str())
+        .filter(|path| !path.is_empty());
+    let identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
@@ -776,12 +787,17 @@ fn subagent_input_id(
         action_context,
         context::selected_context(user),
         images,
+        focused,
+        request
+            .subagent_type_name
+            .as_deref()
+            .map(crate::cursor::tools::runtime::subagent_key),
+        user.thread_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty()),
+        parent_call,
     ))?;
-    // "Review this file" can refer to a different file on the next connection.
-    // Cursor motion, line counts and recently viewed files can change on retry.
-    if let Some(file) = break_messages::ide_state(user).and_then(|ide| ide.visible_files.first()) {
-        identity.extend_from_slice(file.path.as_bytes());
-    }
     Ok(format!(
         "subagent-input:{}",
         BlobId::digest(&identity).to_base64()
@@ -830,7 +846,11 @@ async fn saved_mode(store: &Store, id: crate::model::CheckpointId) -> Result<Opt
         .and_then(|state| state.mode))
 }
 
-fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<ActionProjection> {
+fn action(
+    request: &pb::AgentRunRequest,
+    local_mode: Option<i32>,
+    parent_call: Option<&str>,
+) -> Result<ActionProjection> {
     let conversation_mode = request
         .conversation_state
         .as_ref()
@@ -878,7 +898,7 @@ fn action(request: &pb::AgentRunRequest, local_mode: Option<i32>) -> Result<Acti
                         "Cursor user message action has no message_id".into(),
                     ));
                 }
-                user.message_id = subagent_input_id(request, &user, &action_context)?;
+                user.message_id = subagent_input_id(request, &user, &action_context, parent_call)?;
             }
             if compacting {
                 let hook_context = action

@@ -601,3 +601,51 @@ async fn task_accepts_custom_names_without_embedding_the_directory_in_its_schema
     }
     registry.shutdown().await;
 }
+
+#[tokio::test]
+async fn idless_dispatches_distinguish_role_thread_and_task_across_restarts() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut prior = Vec::new();
+    for (index, (role, thread, task)) in [
+        ("docs-writer", "a", "start"),
+        ("reviewer", "a", "start"),
+        ("reviewer", "b", "start"),
+        ("reviewer", "b", "resume"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = role_run("", None, Some(role), WRITER);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().thread_id = Some(thread.into());
+        for retry in [false, true] {
+            let registry = registry(&store, &provider);
+            let uid = format!("dispatch-{index}-{retry}");
+            let state = complete(
+                &registry,
+                &provider,
+                &uid,
+                &[
+                    ("x-parent-agent-tool-call-id", task),
+                    ("x-parent-request-id", &uid),
+                ],
+                input.clone(),
+            )
+            .await;
+            registry.shutdown().await;
+            assert_eq!(state.turns.len(), index + 1, "{uid}");
+            let history = provider.requests().last().unwrap().history.clone();
+            assert!(history.starts_with(&prior), "{uid}");
+            assert_eq!(history.len() == prior.len(), retry, "{uid}");
+            prior = history;
+        }
+    }
+}
