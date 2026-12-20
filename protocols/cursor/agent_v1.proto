@@ -8414,6 +8414,7 @@ message UserMessage {
   optional bool turn_steer = 24;
   optional string sent_by_agent_id = 27;
   optional MessageSender sender = 29;
+  optional string forked_context = 30;
 }
 
 // Copied from: local:agent.v1.UserMessageAction (var: ohe)

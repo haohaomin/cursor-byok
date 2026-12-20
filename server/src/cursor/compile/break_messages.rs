@@ -29,18 +29,31 @@ pub(crate) enum RuntimeAction {
     ),
 }
 
-// Only the wrapper is trusted. Sender labels and text come from the client.
-fn agent_notification(user: &pb::UserMessage) -> Option<String> {
-    let sender = user.external_sender()?;
+// The fork note belongs to this message, outside the query or notice.
+// Only the wrappers are trusted. All labels and notes come from the client.
+fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
     let escape = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;")
     };
-    Some(format!(
-        "<system_notification source=\"agent_message\">\n<message>\nfrom: {}\nagent_id: {}\ntext: {}\n</message>\n</system_notification>",
-        escape(&sender.display_name), escape(&sender.id), escape(&user.text)
-    ))
+    let body = if let Some(sender) = user.external_sender() {
+        format!(
+            "<system_notification source=\"agent_message\">\n<message>\nfrom: {}\nagent_id: {}\ntext: {}\n</message>\n</system_notification>",
+            escape(&sender.display_name), escape(&sender.id), escape(&user.text)
+        )
+    } else if prepended {
+        context::neutralize_prompt_body(user.text.trim())
+    } else {
+        format!(
+            "<user_query>\n{}\n</user_query>",
+            context::neutralize_prompt_body(&user.text)
+        )
+    };
+    match user.forked_context.as_deref() {
+        Some(note) if !note.is_empty() => format!("{}\n{body}", escape(note)),
+        _ => body,
+    }
 }
 
 pub(super) fn user_action_context(prepended: &[pb::UserMessage], user: &pb::UserMessage) -> String {
@@ -48,8 +61,7 @@ pub(super) fn user_action_context(prepended: &[pb::UserMessage], user: &pb::User
         .iter()
         .map(|message| {
             hooks::append(
-                agent_notification(message)
-                    .unwrap_or_else(|| context::neutralize_prompt_body(message.text.trim())),
+                message_body(message, true),
                 &message.hook_additional_contexts,
             )
         })
@@ -237,15 +249,7 @@ async fn compile_with_timestamp(
         ),
         ("ACTION_CONTEXT", section(action_context.to_string())),
         ("TIMESTAMP", timestamp),
-        (
-            "TURN_MESSAGE",
-            agent_notification(user).unwrap_or_else(|| {
-                format!(
-                    "<user_query>\n{}\n</user_query>",
-                    context::neutralize_prompt_body(&user.text)
-                )
-            }),
-        ),
+        ("TURN_MESSAGE", message_body(user, false)),
         ("DEBUG_SERVER_ENDPOINT", String::new()),
         ("DEBUG_LOG_PATH", String::new()),
         ("DEBUG_SESSION_ID", String::new()),

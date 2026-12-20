@@ -398,6 +398,66 @@ async fn idless_subagent_compares_extra_context_by_content_after_restart() {
 }
 
 #[tokio::test]
+async fn idless_child_distinguishes_fork_sender_and_trailing_history_on_restart() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut previous = Vec::new();
+    for (i, (fork, sender, tail, turns)) in [
+        (None, None, None, 1),
+        (Some(""), None, None, 1),
+        (Some("branch"), None, None, 2),
+        (Some("branch"), Some("alice"), None, 3),
+        (Some("branch"), Some("bob"), None, 4),
+        (Some("branch"), Some("bob"), Some("one"), 5),
+        (Some("branch"), Some("bob"), Some("two"), 6),
+        (Some("branch"), Some("bob"), Some("two"), 6),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.forked_context = fork.map(str::to_owned);
+        user.sender = sender.map(|id| pb::MessageSender {
+            kind: pb::message_sender::Kind::ProjectTeammate as i32,
+            id: id.into(),
+            display_name: "same name".into(),
+        });
+        action.trailing_conversation_history = tail.map(|note| pb::ConversationHistory {
+            messages: vec![pb::ConversationHistoryMessage {
+                message: Some(pb::conversation_history_message::Message::User(
+                    pb::ConversationHistoryUserMessage {
+                        content: vec![pb::ConversationHistoryUserContent {
+                            content: Some(pb::conversation_history_user_content::Content::Text(
+                                pb::ConversationHistoryTextContent { text: note.into() },
+                            )),
+                        }],
+                    },
+                )),
+            }],
+            replace_user_info: None,
+        });
+        let registry = registry(&store, &provider);
+        let uid = format!("fork-{i}");
+        let state = complete(&registry, &provider, &uid, &[], input).await;
+        registry.shutdown().await;
+        assert_eq!(state.turns.len(), turns, "{uid}");
+        let history = provider.requests().last().unwrap().history.clone();
+        assert!(history.starts_with(&previous), "{uid}");
+        assert_eq!(history == previous, matches!(i, 1 | 7), "{uid}");
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_restarts() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

@@ -809,6 +809,7 @@ fn subagent_input_id(
     action_context: &str,
     parent_call: Option<&str>,
     selection: Option<String>,
+    trailing: Option<&pb::ConversationHistory>,
 ) -> Result<String> {
     let state = request.conversation_state.as_ref();
     let empty = Vec::new();
@@ -834,7 +835,7 @@ fn subagent_input_id(
         .and_then(|ide| ide.visible_files.first())
         .map(|file| file.path.as_str())
         .filter(|path| !path.is_empty());
-    let identity = serde_json::to_vec(&(
+    let mut identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
@@ -853,6 +854,21 @@ fn subagent_input_id(
             .filter(|id| !id.is_empty()),
         parent_call,
     ))?;
+    // Keep these independent of the text and each other. Empty metadata
+    // must not change the identity of an ordinary retry.
+    let fork = user.forked_context.as_deref().filter(|s| !s.is_empty());
+    let sender = user
+        .external_sender()
+        .map(|s| (s.kind, &s.id, &s.display_name));
+    let appended = trailing
+        .into_iter()
+        .flat_map(|h| &h.messages)
+        .filter(|m| m.message.is_some())
+        .map(|m| BlobId::digest(&m.encode_to_vec()).to_base64())
+        .collect::<Vec<_>>();
+    if fork.is_some() || sender.is_some() || !appended.is_empty() {
+        serde_json::to_writer(&mut identity, &(fork, sender, appended))?;
+    }
     Ok(format!(
         "subagent-input:{}",
         BlobId::digest(&identity).to_base64()
@@ -960,6 +976,7 @@ async fn action(
                     &action_context,
                     parent_call,
                     context::selected_context(&user, blobs).await?,
+                    action.trailing_conversation_history.as_ref(),
                 )?;
             }
             if compacting {
