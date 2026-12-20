@@ -29,10 +29,12 @@ pub fn rerank(
     }
     let mut scores = scores;
     let max = scores.values().copied().fold(0.0_f32, f32::max);
-    let mut file_sum = HashMap::<&str, f32>::new();
+    // RRF scores are f32, but summing them in hash iteration order at that
+    // precision can turn two equal file-coherence weights into a false tie-break.
+    let mut file_sum = HashMap::<&str, f64>::new();
     let mut best = HashMap::<&str, usize>::new();
     for (&index, &score) in &scores {
-        *file_sum.entry(&chunks[index].file_path).or_default() += score;
+        *file_sum.entry(&chunks[index].file_path).or_default() += f64::from(score);
         best.entry(&chunks[index].file_path)
             .and_modify(|current| {
                 if score > scores[current] {
@@ -44,10 +46,10 @@ pub fn rerank(
     let max_sum = file_sum
         .values()
         .copied()
-        .fold(0.0_f32, f32::max)
-        .max(f32::EPSILON);
+        .fold(0.0_f64, f64::max)
+        .max(f64::from(f32::EPSILON));
     for (path, index) in best {
-        *scores.entry(index).or_default() += max * 0.2 * file_sum[path] / max_sum;
+        *scores.entry(index).or_default() += max * 0.2 * (file_sum[path] / max_sum) as f32;
     }
 
     if is_symbol_query(query) {
@@ -139,5 +141,38 @@ mod tests {
         assert!(is_symbol_query("SearchEngine"));
         assert!(!is_symbol_query("find the search engine"));
         assert!(path_penalty("tests/search_test.rs") < path_penalty("src/search.rs"));
+    }
+
+    #[test]
+    fn equal_file_evidence_is_independent_of_score_map_iteration_order() {
+        // Equal reciprocal-rank multisets for two files; each file gets a
+        // different traversal order, specified independently of the hash seed.
+        let n = 24;
+        let weights: Vec<f32> = (0..n)
+            .map(|r| 0.5 / (61 + r) as f32 + 0.5 / (61 + 2 * n - 1 - r) as f32)
+            .collect();
+        let mut scores: HashMap<usize, f32> = (0..2 * n).map(|index| (index, 0.0)).collect();
+        let order = scores.keys().copied().collect::<Vec<_>>();
+        let mut chunks = (0..2 * n)
+            .map(|_| Chunk {
+                file_path: String::new(),
+                start_line: 1,
+                end_line: 1,
+                language: None,
+                content: String::new(),
+            })
+            .collect::<Vec<_>>();
+        for (i, &key) in order.iter().enumerate() {
+            let (file, rotation) = if i < n { ("a.sh", 10) } else { ("b.sh", 18) };
+            let rank = (i % n + rotation) % n;
+            chunks[key].file_path = file.into();
+            chunks[key].start_line = rank + 1;
+            chunks[key].end_line = rank + 1;
+            *scores.get_mut(&key).unwrap() = weights[rank];
+        }
+        let best = rerank(scores, &chunks, "read records", 2);
+        assert_eq!(chunks[best[0].0].file_path, "a.sh");
+        assert_eq!(chunks[best[1].0].file_path, "b.sh");
+        assert_eq!(best[0].1, best[1].1);
     }
 }
