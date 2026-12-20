@@ -296,7 +296,6 @@ pub(super) fn debug_logging(config: Option<&pb::DebugModeConfig>) -> String {
 
 pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
     let mut sections = Vec::new();
-    let mut transcripts = None;
     if let Some(env) = &context.env {
         let workspaces = env
             .workspace_paths
@@ -318,6 +317,13 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             neutralize_prompt_body(&env.terminals_folder),
             neutralize_prompt_body(today),
         ));
+    }
+    compile_sections(context, sections)
+}
+
+pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<String>) -> String {
+    let mut transcripts = None;
+    if let Some(env) = &context.env {
         sections.push(super::agent_stores::compile(
             &env.mounted_agent_stores,
             env.agent_store_dynamic_mount_enabled == Some(true),

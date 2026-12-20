@@ -266,7 +266,11 @@ pub(super) fn compile_request_context(
             .map(|env| env.time_zone.as_str()),
     )?;
     let text = [
-        context::compile_context(request_context, &time.today),
+        if crate::cursor::checkpoint::messages::replaces_user_info(history) {
+            context::compile_sections(request_context, Vec::new())
+        } else {
+            context::compile_context(request_context, &time.today)
+        },
         // Only a full request snapshot can retire names in append-only history.
         // Selected rules and other context fragments must stay independent.
         if request_context.custom_subagents.is_empty() {

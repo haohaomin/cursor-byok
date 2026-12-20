@@ -15,6 +15,19 @@ use crate::{
     Error, Result,
 };
 
+const REPLACES_USER_INFO: &str = "cursor-history:replace-user-info:";
+
+/// The anchored input must make the same choice when a retry omits its
+/// conversation_history. A subsequent turn already has local messages.
+pub(crate) fn replaces_user_info(history: &[CanonicalMessage]) -> bool {
+    history
+        .first()
+        .is_some_and(|first| first.message_id.starts_with(REPLACES_USER_INFO))
+        && history
+            .iter()
+            .all(|message| message.message_id.starts_with("cursor-history:"))
+}
+
 pub(crate) async fn import(
     history: &pb::ConversationHistory,
     store: &Store,
@@ -27,8 +40,13 @@ pub(crate) async fn import(
     let mut messages = Vec::new();
     let mut images = HashMap::new();
     for (index, entry) in history.messages.iter().enumerate() {
+        let prefix = if messages.is_empty() && history.replace_user_info == Some(true) {
+            REPLACES_USER_INFO
+        } else {
+            "cursor-history:"
+        };
         let id = format!(
-            "cursor-history:{}:{index}",
+            "{prefix}{}:{index}",
             BlobId::digest(&entry.encode_to_vec()).to_base64()
         );
         let Some(entry) = &entry.message else {

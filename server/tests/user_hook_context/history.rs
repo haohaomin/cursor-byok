@@ -287,3 +287,56 @@ async fn imported_redacted_reasoning_preserves_signed_boundaries_only_in_the_che
     assert_eq!(thinking, "onetwo");
     assert_eq!(state.provider_kind, "cursor_opaque");
 }
+
+#[tokio::test]
+async fn supplied_user_info_is_scoped_to_the_imported_input_and_its_retries() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    for (index, id) in ["first", "first", "next"].into_iter().enumerate() {
+        let mut req = with_history(id);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.request_context.as_mut().unwrap().env = Some(pb::RequestContextEnv {
+            os_version: "LOCAL_OS".into(),
+            agent_transcripts_folder: "/local-transcripts".into(),
+            ..Default::default()
+        });
+        if index == 1 {
+            action.conversation_history = None;
+        } else {
+            let history = action.conversation_history.as_mut().unwrap();
+            history.replace_user_info = Some(true);
+            let Some(Entry::User(user)) = &mut history.messages[0].message else {
+                unreachable!()
+            };
+            user.content[0].content = Some(User::Text(pb::ConversationHistoryTextContent {
+                text: "<user_info>IMPORTED_OS</user_info>".into(),
+            }));
+        }
+        exchange(
+            store.clone(),
+            &provider,
+            req,
+            &format!("info-{index}"),
+            None,
+        )
+        .await;
+    }
+    let requests = provider.requests();
+    assert_eq!(requests[0].history, requests[1].history);
+    assert!(requests[2].history.starts_with(&requests[0].history));
+    for (i, request) in requests.iter().enumerate() {
+        let rendered = request
+            .history
+            .iter()
+            .map(text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(rendered.matches("IMPORTED_OS").count(), 1);
+        assert_eq!(rendered.contains("LOCAL_OS"), i == 2);
+        assert!(rendered.contains("/local-transcripts"));
+    }
+}
