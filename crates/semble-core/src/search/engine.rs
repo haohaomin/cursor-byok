@@ -74,6 +74,13 @@ impl SearchEngine {
         Ok(index_stats(&index))
     }
 
+    /// Bytes in the snapshot and runtime files of this prepared local index only.
+    pub fn persisted_local_index_bytes(&self, repo: &Path, content: &[ContentType]) -> Result<u64> {
+        let root = canonical_source_root(repo)?;
+        self.repository
+            .persisted_bytes(&root.to_string_lossy(), &normalize_content(content))
+    }
+
     /// Rescans source stamps and incrementally refreshes a prepared index.
     pub fn refresh(&self, repo: &Path, content: &[ContentType]) -> Result<IndexStats> {
         let (root, identity) = self.resolve_source(repo)?;
