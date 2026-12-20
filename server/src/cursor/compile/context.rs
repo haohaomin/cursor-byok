@@ -583,13 +583,14 @@ pub(super) async fn selected_context(
         entries.push(value);
     }
     let mut seen = HashSet::new();
-    let extra = entries
+    let mut extra: Vec<_> = entries
         .iter()
         .map(Cow::as_ref)
         .chain(selected.extra_context.iter().map(String::as_str))
         .filter(|value| !value.is_empty() && seen.insert(*value))
         .map(neutralize_prompt_body)
         .collect();
+    git_selection::append_reviews(selected, blobs, &mut extra).await?;
     Ok(render_selection(selected, extra))
 }
 
@@ -908,7 +909,7 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
             "file|folder|frontmatter|git_commits|git_diff|git_diff_from_branch_to_main|git_status|glob|globs|hooks_additional_context|input_schema|",
             "linter_errors|making_code_changes|mcp_embedded_descriptors|mcp_file_system|",
             "mcp_file_system_server|mcp_file_system_servers|mcp_meta_tool_server|",
-            "mcp_meta_tool_servers|mcp_meta_tools|mcp_server_descriptor|mcp_tool|plan_file|",
+            "mcp_meta_tool_servers|mcp_meta_tools|mcp_server_descriptor|mcp_tool|plan_file|pr_review_content|pr_review_context|pull_request|",
             "open_and_recently_viewed_files|previous_tool_call|pr_attribution_message|producer|",
             "recently_viewed_files|rules|scope|scoped_to|selected_context|selected_files|",
             "server_use_instructions|skill|subagent|subagents|system_context_injection|",
