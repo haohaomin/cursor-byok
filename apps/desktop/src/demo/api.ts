@@ -5,6 +5,7 @@ import type {
   ImageGenerationSettings,
   AppApiSettingsInput,
   CallDetail,
+  CommitSettings,
   CompactionSettings,
   CursorHarnessStatus,
   CursorPromptSettings,
@@ -130,6 +131,7 @@ let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.
 
 export function installDemoApi() {
   const nativeFetch = window.fetch.bind(window);
+  let commitSettings: CommitSettings = { model_id: "", prompt: "", prompt_locale: "en-US" };
 
   window.fetch = async (input, init) => {
     const requestUrl = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
@@ -249,17 +251,16 @@ export function installDemoApi() {
       modelPricing = [...(body as ModelTokenPricing[])].sort((left, right) => left.model_hash.localeCompare(right.model_hash));
       return json(modelPricing);
     }
-    if (path === "/settings/commit" && method === "GET") {
-      return json({ model_id: "", prompt: "", prompt_locale: "en-US", default_prompt: "Write a concise commit message." });
-    }
-    if (path === "/settings/commit") {
-      const next = body as { model_id?: string; prompt?: string; prompt_locale?: string };
-      return json({
-        model_id: next.model_id ?? "",
-        prompt: next.prompt ?? "",
-        prompt_locale: next.prompt_locale ?? "en-US",
-        default_prompt: "Write a concise commit message.",
-      });
+    if (path === "/settings/commit" && (method === "GET" || method === "PUT")) {
+      if (method === "PUT") {
+        const next = body as Partial<CommitSettings> | null;
+        commitSettings = {
+          model_id: next?.model_id ?? "",
+          prompt: next?.prompt ?? "",
+          prompt_locale: next?.prompt_locale ?? "en-US",
+        };
+      }
+      return json({ ...commitSettings, default_prompt: "Write a concise commit message." });
     }
     if (path === "/settings/theme" && method === "GET") return json(themePreference);
     if (path === "/settings/theme" && method === "PUT") {
