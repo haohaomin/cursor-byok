@@ -71,7 +71,7 @@ pub(super) fn as_value(todo: &pb::TodoItem) -> crate::Result<Value> {
     }))
 }
 
-/// Only include the structured fields shared with checkpoints. Task text
+/// Render checklist variants in preference order for the summary budget. Task text
 /// cannot close the data block or open a new prompt section.
 pub(super) fn compaction_context(todos: &[pb::TodoItem]) -> crate::Result<Vec<String>> {
     let active = |item: &pb::TodoItem| {
@@ -87,9 +87,14 @@ pub(super) fn compaction_context(todos: &[pb::TodoItem]) -> crate::Result<Vec<St
         .iter()
         .map(as_value)
         .collect::<crate::Result<Vec<_>>>()?;
-    let full = render_checklist(&items)?;
-    if todos.iter().all(active) {
-        return Ok(vec![full]);
+    let mut alternatives = vec![render_checklist(&items)?];
+    let has_closed = !todos.iter().all(active);
+    let has_pending_and_in_progress = todos
+        .iter()
+        .any(|t| t.status() == pb::TodoStatus::InProgress)
+        && todos.iter().any(|t| t.status() == pb::TodoStatus::Pending);
+    if !has_closed && !has_pending_and_in_progress {
+        return Ok(alternatives);
     }
 
     // A large closed item must not crowd out the pending work. Keep the
@@ -99,7 +104,7 @@ pub(super) fn compaction_context(todos: &[pb::TodoItem]) -> crate::Result<Vec<St
         .filter(|item| active(item))
         .flat_map(|item| &item.dependencies)
         .collect();
-    let reduced: Vec<_> = todos
+    let mut reduced: Vec<_> = todos
         .iter()
         .zip(items)
         .filter_map(|(todo, item)| {
@@ -112,7 +117,21 @@ pub(super) fn compaction_context(todos: &[pb::TodoItem]) -> crate::Result<Vec<St
             }
         })
         .collect();
-    Ok(vec![full, render_checklist(&reduced)?])
+    if has_closed {
+        alternatives.push(render_checklist(&reduced)?);
+    }
+    // When even the open list is too large, preserve the work underway
+    // together with the IDs, states and dependencies of queued items.
+    if has_pending_and_in_progress {
+        for item in &mut reduced {
+            if item["status"] == "pending" {
+                item.as_object_mut().expect("todo object").remove("content");
+                item["content_omitted"] = Value::Bool(true);
+            }
+        }
+        alternatives.push(render_checklist(&reduced)?);
+    }
+    Ok(alternatives)
 }
 
 fn render_checklist(items: &[Value]) -> crate::Result<String> {

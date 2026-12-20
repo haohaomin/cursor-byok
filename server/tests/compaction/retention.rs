@@ -625,6 +625,15 @@ async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
 
 #[tokio::test]
 async fn manual_summary_keeps_open_items_when_only_the_model_input_budget_is_tight() {
+    compact_with_long_item(pb::TodoStatus::Completed).await;
+}
+
+#[tokio::test]
+async fn a_long_pending_item_does_not_hide_in_progress_work_during_compaction() {
+    compact_with_long_item(pb::TodoStatus::Pending).await;
+}
+
+async fn compact_with_long_item(long_status: pb::TodoStatus) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&windowed_model("todo-input", Some(100_000)))
@@ -650,7 +659,7 @@ async fn manual_summary_keeps_open_items_when_only_the_model_input_budget_is_tig
     .await;
     let mut state = start.checkpoints.last().unwrap().clone();
     for (id, status, content) in [
-        ("unrelated", pb::TodoStatus::Completed, "x".repeat(170_000)),
+        ("unrelated", long_status, "x".repeat(170_000)),
         (
             "current",
             pb::TodoStatus::InProgress,
@@ -685,7 +694,15 @@ async fn manual_summary_keeps_open_items_when_only_the_model_input_budget_is_tig
         .unwrap();
     let text = serde_json::to_string(&messages).unwrap();
     assert!(text.contains("digest"));
-    assert!(!text.contains("unrelated"));
     assert!(text.contains("Finish review"));
+    assert!(!text.contains(&"x".repeat(100)));
+    assert_eq!(
+        text.contains("unrelated"),
+        long_status == pb::TodoStatus::Pending
+    );
+    if long_status == pb::TodoStatus::Pending {
+        assert!(text.contains("pending"));
+        assert!(text.contains("content_omitted"));
+    }
     registry.shutdown().await;
 }
