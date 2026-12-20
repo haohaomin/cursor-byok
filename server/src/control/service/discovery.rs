@@ -87,7 +87,8 @@ fn model_discovery_urls(base_url: &str) -> Result<Vec<Url>> {
     let path = configured.path().trim_end_matches('/');
     let tail = path.rsplit('/').next().unwrap_or_default();
     if matches!(tail.to_ascii_lowercase().as_str(), "model" | "models") {
-        configured.set_query(None);
+        // This is the explicitly configured catalog, not a path derived from
+        // an inference URL. Keep its filters on this endpoint only.
         configured.set_fragment(None);
         return Ok(vec![configured]);
     }
@@ -126,6 +127,8 @@ fn discovery_base_url(base_url: &str) -> Result<Url> {
     };
     if let Some(scheme) = scheme {
         url.set_scheme(scheme).expect("special URL scheme");
+        // The HTTP catalog is not the exact configured WebSocket target.
+        url.set_query(None);
     }
     Ok(url)
 }
@@ -180,10 +183,23 @@ async fn anthropic_models(
 
 async fn anthropic_models_at(
     client: &reqwest::Client,
-    url: Url,
+    mut url: Url,
     api_key: &str,
     custom_headers: &serde_json::Value,
 ) -> Result<Vec<String>> {
+    // Pagination always belongs to discovery; otherwise an explicit URL
+    // containing an old cursor or limit can send duplicate parameters.
+    fn pagination_key(key: &str) -> bool {
+        matches!(key, "limit" | "after_id" | "before_id")
+    }
+    if url.query_pairs().any(|(key, _)| pagination_key(&key)) {
+        let filters: Vec<_> = url
+            .query_pairs()
+            .into_owned()
+            .filter(|(key, _)| !pagination_key(key))
+            .collect();
+        url.query_pairs_mut().clear().extend_pairs(filters);
+    }
     let mut after_id = None::<String>;
     let mut found = BTreeSet::new();
     let mut cursors = BTreeSet::new();
