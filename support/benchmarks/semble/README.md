@@ -30,7 +30,7 @@
 
 ## 运行
 
-需要本机 `PATH` 中存在 `codegraph`。从工作区根目录运行：
+需要本机 `PATH` 中存在 `codegraph`（或通过 `--codegraph PATH` 指定）。独立发行包可直接使用；如果通过 npm 安装，还需要在本机安装对应的平台依赖包，以便适配器使用发行包自带的 Node 和库。基准不会为适配器自动下载平台包。从工作区根目录运行：
 
 ```sh
 cargo run --release -p semble-benchmark
