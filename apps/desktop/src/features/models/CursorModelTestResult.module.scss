@@ -69,9 +69,10 @@
   font: inherit;
   cursor: help;
   white-space: nowrap;
+}
 
-  &:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
-    outline-offset: 2px;
-  }
+.compact:focus-visible,
+.details:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
 }

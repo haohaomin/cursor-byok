@@ -46,7 +46,7 @@ export function CursorModelTestResult({ state, testing = false, compact = false 
 
   if (compact) {
     return <TooltipTrigger label={detail}>
-      <span className={`${styles.compact} ${success ? styles.success : styles.error}`}>
+      <span tabIndex={0} className={`${styles.compact} ${success ? styles.success : styles.error}`}>
         {success ? `${formatSpeed(state.result.tokens_per_second)} tokens/s` : t("测试失败")}
         <Icon icon={informationOutlineIcon} size="1em" />
       </span>
