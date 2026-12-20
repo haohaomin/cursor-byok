@@ -56,26 +56,28 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
     [t("候选尝试序号"), call.alias.attempt_index + 1],
   );
 
+  const providerCall = call.call_kind === "provider_llm";
   const tabs: TabItem[] = [
     { value: "call", label: t("调用信息"), content: <section>
       <dl className={styles.details}>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>)}</dl>
     </section> },
-    { value: "request", label: t("请求"), content: <section>
+  ];
+  // Official runs store their capture in Cursor trace, not provider request/chunk records.
+  if (providerCall || request) tabs.push({ value: "request", label: t("请求"), content: <section>
       {request ? <>
         <div className={styles.meta}>{t("字节数")}：{request.byte_count}</div>
         <h4>{t("请求头")}</h4><JsonEditor ariaLabel={t("请求头")} value={JSON.stringify(request.headers)} readOnly />
         <h4>{t("请求体")}</h4><JsonEditor ariaLabel={t("请求体")} value={JSON.stringify(request.body)} readOnly detail />
       </> : <div className={styles.empty}>{t("未记录请求内容，请开启详细记录后重试。")}</div>}
-    </section> },
-    { value: "response", label: t("响应流"), content: <section>
+    </section> });
+  if (providerCall || chunks.length > 0) tabs.push({ value: "response", label: t("响应流"), content: <section>
       {chunks.length > 0 ? <>
         <div className={styles.meta}>{t("分块数")}：{chunks.length} · {t("字节数")}：{responseBytes}</div>
         <JsonEditor ariaLabel={t("响应流")} value={responseBody} readOnly detail />
       </> : <div className={styles.empty}>{t("未记录响应内容，请开启详细记录后重试。")}</div>}
-    </section> },
-  ];
+    </section> });
 
-  if (call.call_kind === "provider_llm") tabs.push({
+  if (providerCall) tabs.push({
     value: "images", label: t("对话图片"), content: <ConversationImages key={call.call_id} callId={call.call_id} />,
   });
 
