@@ -20,7 +20,7 @@ pub(crate) struct Parents {
     slots: Arc<Mutex<HashMap<Receipt, Weak<Slot>>>>,
     requests: Arc<Mutex<HashMap<String, Weak<CliTasks>>>>,
     store: Store,
-    changed: Arc<Notify>,
+    changes: Arc<Mutex<HashMap<String, Weak<Notify>>>>,
 }
 
 #[derive(Default)]
@@ -49,8 +49,21 @@ impl Parents {
             requests: Default::default(),
             slots: Default::default(),
             store,
-            changed: Default::default(),
+            changes: Default::default(),
         }
+    }
+
+    // The agent ID is available before the first database read. It only scopes
+    // wakeups. The branch and exact receipt still authorize every answer.
+    fn changes_for(&self, agent: &str) -> Arc<Notify> {
+        let mut changes = self.changes.lock();
+        if let Some(existing) = changes.get(agent).and_then(Weak::upgrade) {
+            return existing;
+        }
+        changes.retain(|_, signal| signal.strong_count() > 0);
+        let signal = Arc::new(Notify::new());
+        changes.insert(agent.to_owned(), Arc::downgrade(&signal));
+        signal
     }
 
     // A parent request can disappear while its child is still running. Keep
@@ -83,7 +96,9 @@ impl Parents {
         {
             tracing::warn!(%error, "could not save CLI task result");
         }
-        self.changed.notify_waiters();
+        if let Some(signal) = self.changes.lock().get(agent).and_then(Weak::upgrade) {
+            signal.notify_waiters();
+        }
     }
 
     pub(crate) async fn connect(
@@ -316,9 +331,10 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
             return Err(unknown());
         }
         let mut selected = None;
+        let changes = tasks.parents.changes_for(id);
         loop {
             // Subscribe before the read to cover completion during the query.
-            let changed = tasks.parents.changed.notified();
+            let changed = changes.notified();
             let task = tasks
                 .parents
                 .store
@@ -336,7 +352,11 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
                     format!("CLI subagent {id} stopped without completing its turn")
                 });
             }
-            if tokio::time::timeout_at(deadline, changed).await.is_err() {
+            // timeout_at polls a ready notification before checking its timer.
+            // Always allow the first read, but never extend a poll on wakeup.
+            if tokio::time::Instant::now() >= deadline
+                || tokio::time::timeout_at(deadline, changed).await.is_err()
+            {
                 let live = tasks.parents.slots.lock().get(&key).and_then(Weak::upgrade);
                 return timed_out(live.as_deref());
             }
@@ -547,6 +567,74 @@ mod tests {
             tasks.received(&call);
         }
         assert!(tasks.observe("agent").is_none());
+    }
+
+    #[tokio::test]
+    async fn unrelated_completions_cannot_extend_a_cross_request_wait() {
+        use super::super::{Arguments, CursorToolRuntime, ExecContext, ToolCall, Wait};
+        use std::{future::Future, time::Duration};
+
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        store
+            .ensure_conversation(&crate::model::ConversationId::new("parent"))
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO runs(run_id,conversation_id,base_checkpoint_id,head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+             SELECT 'run',conversation_id,current_checkpoint_id,current_checkpoint_id,'root','completed',1,2 FROM conversations;
+             INSERT INTO tool_rounds(round_id,run_id,base_checkpoint_id,assistant_json,status,created_at_ms,updated_at_ms)
+             SELECT 'round',run_id,base_checkpoint_id,'{}','completed',1,2 FROM runs;
+             INSERT INTO tool_round_calls(round_id,call_index,call_id,model_call_id,name,arguments_json,status,result_is_error,committed_checkpoint_id)
+             SELECT round_id,0,'call','model','Task','{}','completed',0,base_checkpoint_id FROM tool_rounds;
+             INSERT INTO cursor_tool_completions(round_id,call_id,request_id,tool_call,user_message,leading_steps,cli_agent_id)
+             VALUES ('round','call','first',x'01',x'02',x'','agent');",
+        ).execute(store.pool()).await.unwrap();
+        let registry = Parents::new(store);
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(registry.open("later"));
+        let live = registry
+            .bind("round".into(), "call", Arc::default())
+            .unwrap();
+        let transport = TransportLifecycle::new();
+        transport.attach_stream();
+        let _child = live.connect("call", "agent", transport);
+        for ms in [0, 10] {
+            let wait = Wait {
+                call: ToolCall {
+                    index: 0,
+                    call_id: "poll".into(),
+                    model_call_id: "model".into(),
+                    name: "Await".into(),
+                    arguments: serde_json::json!({}),
+                    arguments_text: "{}".into(),
+                    argument_error: None,
+                },
+                args: Arguments {
+                    task_id: "agent".into(),
+                    wait_ms: ms,
+                    pattern: None,
+                },
+                context: ExecContext {
+                    conversation_id: "parent".into(),
+                    ..Default::default()
+                },
+                runtime: runtime.clone(),
+                cancelled: Default::default(),
+                steer: Default::default(),
+                started_ms: 0,
+                started: tokio::time::Instant::now(),
+            };
+            let mut pending = std::pin::pin!(observe(&wait));
+            // Another branch with the same agent ID commits during every read.
+            let busy = std::future::poll_fn(|cx| {
+                let poll = pending.as_mut().poll(cx);
+                registry.changes_for("agent").notify_waiters();
+                poll
+            });
+            let result = tokio::time::timeout(Duration::from_secs(1), busy).await;
+            assert_eq!(result.expect("missed Await deadline").unwrap(), None);
+            assert!(wait.started.elapsed() >= Duration::from_millis(ms.into()));
+        }
     }
 
     #[tokio::test]
