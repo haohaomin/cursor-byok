@@ -166,6 +166,7 @@ export function ModelSelect(props: ModelSelectProps) {
       {mode === "multiple" && props.value.length > 0 && <button
         type="button"
         className={styles.clear}
+        disabled={disabled}
         aria-label={t("清除{label}筛选", { label })}
         onClick={() => props.onChange([])}
       ><Icon icon={windowCloseIcon} size="1.1em" /></button>}
