@@ -104,9 +104,21 @@ pub struct ResultSummary {
 
 pub fn markdown(report: &BenchmarkReport) -> String {
     let mut output = String::new();
-    output.push_str("# Semble 与 CodeGraph React/Vue 对比基准\n\n");
+    let has_codegraph = report.suites.iter().any(|suite| {
+        suite
+            .systems
+            .iter()
+            .any(|system| system.system == "CodeGraph")
+    });
+    let (title, method) = if has_codegraph {
+        ("# Semble 与 CodeGraph 检索对比基准", "对比：natural_language、literal 使用 CodeGraph explore；symbol 使用 CodeGraph searchNodes")
+    } else {
+        ("# Semble 检索基准", "本次仅测试 Semble，未运行 CodeGraph")
+    };
+    output.push_str(title);
+    output.push_str("\n\n");
     output.push_str(&format!(
-        "- 环境：{} {}，{}\n- 查询：Top {}，每条重复 {} 次\n- natural_language：英文行为描述；literal：多词代码/错误字面片段；symbol：精确符号名\n- 对比：natural_language、literal 使用 CodeGraph explore；symbol 使用 CodeGraph searchNodes\n- 判定：返回代码范围必须覆盖人工标注的实现行\n\n",
+        "- 环境：{} {}，{}\n- 查询：Top {}，每条重复 {} 次\n- natural_language：英文行为描述；literal：多词代码/错误字面片段；symbol：精确符号名\n- {method}\n- 判定：返回代码范围必须覆盖人工标注的实现行\n\n",
         report.environment.os,
         report.environment.architecture,
         report.environment.rustc,
@@ -128,7 +140,11 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             item.effect.ndcg_at_10,
         ));
     }
-    output.push_str("\n## 性能对比\n\n");
+    output.push_str(if has_codegraph {
+        "\n## 性能对比\n\n"
+    } else {
+        "\n## 性能结果\n\n"
+    });
     output.push_str("冷启动就绪包含运行时加载和首次索引；Semble 查询在一秒刷新窗口内直接复用已检查索引，窗口到期或显式 refresh 时重新校验源码指纹。缓存查询与 refresh＋symbol 分开计时；查询耗时均为持久进程中的实际工具处理耗时，不含 CLI 进程启动。每条查询先预热一次。\n\n");
     output.push_str("| 数据集 | 系统 | 冷启动就绪 | 缓存加载 | 自然语言 P50 / P95 / σ | 字面 P50 / P95 / σ | 缓存符号 P50 / P95 / σ | 刷新＋符号 P50 / P95 | 文件 / 索引单元 | 索引体积 |\n");
     output.push_str("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
@@ -224,8 +240,12 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             }
         }
     }
-    output.push_str("\n## 公平性说明\n\n");
-    output.push_str("自然语言和多词字面轨道调用 CodeGraph 官方推荐的 codegraph_explore，包含图扩展和最终源码读取；符号轨道调用 searchNodes。Semble 三条轨道都调用同一个混合搜索接口。所有查询共享同一组人工标注实现位置，未针对系统选择不同真值。两者输出粒度不同，因此本报告适合比较达到同一代码位置的效果和实际工具延迟，不代表各内部算法的微基准。CodeGraph 的独立 callers、callees 和 impact 能力不属于本次范围。\n");
+    if has_codegraph {
+        output.push_str("\n## 公平性说明\n\n");
+        output.push_str("自然语言和多词字面轨道调用 CodeGraph 官方推荐的 codegraph_explore，包含图扩展和最终源码读取；符号轨道调用 searchNodes。Semble 三条轨道都调用同一个混合搜索接口。所有查询共享同一组人工标注实现位置，未针对系统选择不同真值。两者输出粒度不同，因此本报告适合比较达到同一代码位置的效果和实际工具延迟，不代表各内部算法的微基准。CodeGraph 的独立 callers、callees 和 impact 能力不属于本次范围。\n");
+    } else {
+        output.push_str("\n## 解读说明\n\nSemble 三条轨道均使用同一个混合搜索接口。本报告没有跨系统比较数据。\n");
+    }
     output
 }
 
@@ -275,9 +295,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn markdown_contains_both_systems_and_tracks() {
-        let report = BenchmarkReport {
+    fn fixture_report() -> BenchmarkReport {
+        BenchmarkReport {
             schema_version: 4,
             generated_at_unix_seconds: 0,
             environment: Environment {
@@ -334,9 +353,39 @@ mod tests {
                     ],
                 }],
             }],
-        };
-        let rendered = markdown(&report);
-        assert!(rendered.contains("Semble"));
+        }
+    }
+
+    #[test]
+    fn semble_only_files_describe_only_the_measured_system_and_suite() {
+        let report = fixture_report();
+        let tmp = tempfile::tempdir().unwrap();
+        let json = tmp.path().join("result.json");
+        let md = tmp.path().join("result.md");
+        crate::write_report(&json, &md, &report).unwrap();
+        let data: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(json).unwrap()).unwrap();
+        assert_eq!(data["suites"][0]["systems"].as_array().unwrap().len(), 1);
+        let rendered = std::fs::read_to_string(md).unwrap();
+        assert_eq!(rendered.lines().next(), Some("# Semble 检索基准"));
+        assert!(rendered.contains("未运行 CodeGraph"));
+        assert!(!rendered.contains("使用 CodeGraph explore"));
+        assert!(!rendered.contains("React/Vue"));
+        assert!(rendered.contains("| fixture | Semble"));
         assert!(rendered.contains("natural_language"));
+    }
+
+    #[test]
+    fn comparative_report_retains_the_real_competitor_and_its_methods() {
+        let mut report = fixture_report();
+        let mut second = fixture_report().suites.remove(0).systems.remove(0);
+        second.system = "CodeGraph".into();
+        report.suites[0].systems.push(second);
+        let rendered = markdown(&report);
+        assert!(rendered.lines().next().unwrap().contains("CodeGraph"));
+        assert!(rendered.contains("使用 CodeGraph explore"));
+        assert!(rendered.contains("| fixture | CodeGraph"));
+        assert!(!rendered.contains("React/Vue"));
+        assert!(!rendered.contains("未运行 CodeGraph"));
     }
 }
