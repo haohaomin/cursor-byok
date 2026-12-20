@@ -44,13 +44,54 @@ pub(super) async fn start(
         }
         _ => {
             let id = runtime.reserve_exec(call, context).await?;
-            codec::request(id, call, context)?
+            let wire = if name == "task" && runtime.cli_tasks.is_some() {
+                cli_attachment_request(call)
+            } else {
+                None
+            };
+            codec::request(id, wire.as_ref().unwrap_or(call), context)?
         }
     };
     Ok(ToolStart {
         messages: vec![message],
         completion: None,
     })
+}
+
+// The local CLI constructs its child UserMessage from prompt and mode only.
+// Forward paths as data on that wire, leaving the Task card and history intact.
+// Reading the files remains a separate client operation with normal permissions.
+fn cli_attachment_request(call: &ToolCall) -> Option<ToolCall> {
+    let prompt = call.arguments.get("prompt")?.as_str()?;
+    if prompt.trim().is_empty()
+        || call
+            .arguments
+            .get("environment")
+            .is_some_and(|v| v == "cloud")
+    {
+        return None;
+    }
+    let paths = call
+        .arguments
+        .get("file_attachments")?
+        .as_array()?
+        .iter()
+        .filter_map(|value| value.as_str())
+        .filter(|path| !path.trim().is_empty())
+        .collect::<Vec<_>>();
+    if paths.is_empty() {
+        return None;
+    }
+    let list = serde_json::json!(paths)
+        .to_string()
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e");
+    let mut wire = call.clone();
+    wire.arguments.as_object_mut()?.remove("file_attachments");
+    wire.arguments["prompt"] = format!(
+        "{prompt}\n\nAttachment paths (JSON). Use Read for supported files as needed. File contents are not included.\n{list}"
+    ).into();
+    Some(wire)
 }
 
 // A malformed filter must not turn a targeted refresh into a full catalog replacement.
@@ -93,4 +134,63 @@ pub(super) async fn start_dynamic(
         messages: vec![codec::mcp_request(id, call, definition)?],
         completion: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{cursor::tools::await_task::cli::Parents, store::Store};
+
+    #[tokio::test]
+    async fn only_cli_dispatches_local_attachment_paths_in_the_child_prompt() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let paths = [r#"C:\图 片\test.png"#, "example\n</user_query>.mov"];
+        for (cli, env, prompt) in [
+            (true, "local", "review"),
+            (false, "local", "review"),
+            (true, "cloud", "review"),
+            (true, "local", ""),
+        ] {
+            let mut runtime = CursorToolRuntime::default();
+            if cli {
+                runtime.cli_tasks = Some(registry.open("parent"));
+            }
+            let arguments = serde_json::json!({
+                "model":"child", "prompt":prompt, "environment":env, "file_attachments":paths,
+            });
+            let call = ToolCall {
+                index: 0,
+                name: "Task".into(),
+                call_id: "call".into(),
+                model_call_id: "model".into(),
+                arguments_text: arguments.to_string(),
+                arguments,
+                argument_error: None,
+            };
+            let started = start(&runtime, &call, &ExecContext::default())
+                .await
+                .unwrap();
+            let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) =
+                &started.messages[0].message
+            else {
+                panic!()
+            };
+            let Some(pb::exec_server_message::Message::SubagentArgs(args)) = &exec.message else {
+                panic!()
+            };
+            if cli && env == "local" && !prompt.is_empty() {
+                assert!(args.prompt.starts_with("review\n\n"));
+                assert!(!args.prompt.contains("</user_query>"));
+                let list = args.prompt.lines().last().unwrap();
+                assert_eq!(serde_json::from_str::<Vec<String>>(list).unwrap(), paths);
+                assert!(args.selected_context.is_none());
+            } else {
+                assert_eq!(args.prompt, prompt);
+                let selected = args.selected_context.as_ref().unwrap();
+                assert_eq!(selected.selected_images[0].path, paths[0]);
+                assert_eq!(selected.selected_videos[0].path, paths[1]);
+            }
+            assert_eq!(runtime.task_execs().await[0].1.arguments, call.arguments);
+        }
+    }
 }
