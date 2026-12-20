@@ -6,6 +6,7 @@
 
 | 本地修复 | 验证结果 |
 | --- | --- |
+| #99 月底查看“近一个月”漏计月初及上月底用量 | Chat 和 Responses 各 3 个受影响日期的总量与图表从 0 恢复为 120 Token。各 2 个对照日期保持 120。 |
 | #244、#477 分支说明丢失，无消息 ID 的子任务换来源后覆盖前一轮 | 分支说明随检查点保存。Chat、Responses 分别验证切换分支说明、来信人和追加历史，每组 7 次请求、6 次重启，相同输入不重复。 |
 | #244 追加历史里的问题、工具调用和结果丢失 | Chat 和 Responses 各 5 次正常回放、1 次错误回执。重启后沿用原历史，从父检查点另开分支不带入追加内容。 |
 | #244、#327 项目队友来信误恢复暂停目标、触发会话压缩 | Chat 和 Responses 各 12 次隔离回放。保留发送者，外部来信不再执行 `/summarize`，用户本人追问仍恢复目标。 |
@@ -244,7 +245,7 @@
 | ☑ | [#150](https://github.com/leookun/cursor-byok/issues/150) 提几个意见看看需求能否实现。 | C | #107 按模型分项统计见 [PR #34](https://github.com/haohaomin/cursor-byok/pull/34)，逐模型 Token 定价见 [PR #39](https://github.com/haohaomin/cursor-byok/pull/39)；两者本地验证通过 | 首页总价和模型明细按 `model_hash` 选择覆盖价，其他模型使用全局价格；插件模型暂不单独定价。真实供应商、插件独立定价和发布版本仍待验收。见 [统计记录](history/issues/2026-11-12-issue107-model-usage-breakdown.md) 与 [定价验证](history/issues/2026-11-13-issue150-model-pricing.md)。 |
 | ☑ | [#146](https://github.com/leookun/cursor-byok/issues/146) Docker支持 | C | 独立服务镜像构建与用户目录修复已由 PR #123 合入并随 v1.2.60 交付 | 原帖只有标题，按独立服务从源码构建范围验收，沿用已合入版本的实测，本机未重建镜像。Linux ARM64/x86_64 完整构建、非 root 启动、Web 页面、路由隔离、重建持久化与退出通过；最终 CI、四平台发布及全部资产/签名/清单核验通过。需从源码构建，未发布预构建镜像；Docker Desktop、真实供应商及宿主机接管未验收。[记录](history/issues/2026-12-04-issue146-docker.md) · [部署说明](docker.md)。 |
 | ☑ | [#107](https://github.com/leookun/cursor-byok/issues/107) 请问能不能在用量统计时候加个模型的分类 | C | 概览四项统计可按模型展开；Store、工作区和浏览器回归通过 | Git 自动提交的本地模型/直连路径已核对，真实 Cursor Git UI 未验。 |
-| ◐ | [#99](https://github.com/leookun/cursor-byok/issues/99) 关于批量添加模型和token用量统计的一点建议 | C | 已通过 PR #45 合入发现模型后多选并批量添加，并随 v1.2.1 发布；Token 用量统计已由 #107/#150 覆盖 | 主线修正切换连接后旧列表残留和重复模型报错。本地另修复[概览图表](../server/src/store/overview.rs)截掉时间范围开头的问题。基线 `e33b9eb1` 仅首段有 120 Token，从非整分起算的 1 小时和 90 天等范围内总量为 120、图表为 0。现在保留首尾，超过 1,440 个点时合并时间段。[单测](../server/src/store/overview/tests.rs) 6 项、Chat 和 Responses 共 10 组回放通过。重启、改名、清理详情、移除测试模型后历史总量仍为 120。原帖清零原因及真实供应商待验。[批量添加验证](history/issues/2026-11-13-issue99-batch-models.md)。 |
+| ◐ | [#99](https://github.com/leookun/cursor-byok/issues/99) 关于批量添加模型和token用量统计的一点建议 | C | 已通过 PR #45 合入发现模型后多选并批量添加，并随 v1.2.1 发布；Token 用量统计已由 #107/#150 覆盖 | 主线修正切换连接后旧列表残留和重复模型报错。本地另修复[概览图表](../server/src/store/overview.rs)截掉时间范围开头的问题。基线 `e33b9eb1` 仅首段有 120 Token，从非整分起算的 1 小时和 90 天等范围内总量为 120、图表为 0。现在保留首尾，超过 1,440 个点时合并时间段。[单测](../server/src/store/overview/tests.rs) 6 项、Chat 和 Responses 共 10 组回放通过。重启、改名、清理详情、移除测试模型后历史总量仍为 120。12-20 在 `53b7c04c` 的概览页复现 3 月 31 日查询“近一个月”从 3 月 3 日起算。[起始日期](../apps/desktop/src/features/home/overview/presetRange.ts)现取上月同日，超出时取上月最后一天，保留本地时分秒。[5 个日期](../apps/desktop/tests/overview-range.test.mjs)原先 3 个失败，现 4 个时区全部通过。用新旧范围查询同一临时数据库，Chat 和 Responses 各 3 个受影响日期的总量与图表从 0 恢复到 120，跨年及普通日期不变。桌面 38 项测试、类型检查、前端和 Tauri 调试构建通过。未操作正式数据。原帖清零原因及真实供应商待验。[批量添加验证](history/issues/2026-11-13-issue99-batch-models.md)。 |
 
 ### 社区讨论（1 项）
 
