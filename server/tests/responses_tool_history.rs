@@ -231,6 +231,7 @@ async fn verify_replay(kind: ProviderKind, events: Vec<Value>) {
         .collect::<Vec<_>>();
     assert_eq!(outputs.len(), 1);
     assert_eq!(outputs[0]["call_id"], CALL_ID);
+    assert!(outputs[0].get("id").is_none());
     assert_eq!(outputs[0]["output"], "file contents");
 
     recovered.push(CanonicalMessage::text(
@@ -361,6 +362,26 @@ async fn responses_item_id_is_distinct_from_call_id_through_history_replay() {
 fn snapshot_call() -> Value {
     json!({"type":"function_call","id":"fc_issue102_item","call_id":CALL_ID,"name":"Read",
         "arguments":"{\"path\":\"test.txt\"}","status":"completed"})
+}
+
+#[tokio::test]
+async fn repeated_call_id_in_item_metadata_is_never_replayed_as_an_item_id() {
+    let mut item = snapshot_call();
+    item["id"] = json!(CALL_ID);
+    let mut added = item.clone();
+    added["arguments"] = json!("");
+    added["status"] = json!("in_progress");
+    verify_replay(
+        ProviderKind::OpenAiResponses,
+        vec![
+            json!({"type":"response.output_item.added","output_index":0,"item":added}),
+            json!({"type":"response.function_call_arguments.done","output_index":0,
+                "item_id":CALL_ID,"arguments":item["arguments"]}),
+            json!({"type":"response.output_item.done","output_index":0,"item":item}),
+            json!({"type":"response.completed","response":{"output":[item]}}),
+        ],
+    )
+    .await;
 }
 
 #[tokio::test]
