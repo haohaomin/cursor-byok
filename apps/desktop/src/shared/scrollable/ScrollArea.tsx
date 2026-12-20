@@ -268,6 +268,17 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       const handleWheel = (event: WheelEvent) => {
         if (event.defaultPrevented || event.ctrlKey) return
 
+        // Let the browser handle both axes in a horizontally scrollable viewport.
+        // Preventing the vertical default here would also discard the horizontal delta.
+        if (
+          event.deltaX !== 0 &&
+          viewport.contains(event.target as Node) &&
+          viewport.scrollWidth > viewport.clientWidth
+        ) {
+          const overflowX = getComputedStyle(viewport).overflowX
+          if (overflowX === "auto" || overflowX === "scroll") return
+        }
+
         const metrics = metricsRef.current
         if (!metrics.isScrollable) return
 
