@@ -320,6 +320,26 @@ fn multiple_opaque_cursor_reasoning_signatures_round_trip_in_order() {
 }
 
 #[test]
+fn unsigned_reasoning_remains_separate_from_neighboring_cursor_signatures() {
+    let unsigned = json!({"type":"reasoning","text":"unsigned"});
+    let signed = json!({"type":"reasoning","text":"signed","signature":"first"});
+    let last = json!({"type":"reasoning","text":"last","signature":"second"});
+    for parts in [
+        json!([unsigned, signed, unsigned]),
+        json!([signed, unsigned, last]),
+        json!([signed, last, unsigned]),
+    ] {
+        let wire = json!({"id":"1", "role":"assistant", "content":parts});
+        let message = decode(&serde_json::to_vec(&wire).unwrap(), "input".into()).unwrap();
+        let projected = project_messages(std::slice::from_ref(&message)).unwrap();
+        let encoded = wire_message(&projected[0], "model", None).unwrap();
+        assert_eq!(encoded, wire);
+        let restored = decode(&serde_json::to_vec(&encoded).unwrap(), "input".into()).unwrap();
+        assert_eq!(restored, message);
+    }
+}
+
+#[test]
 fn merged_opaque_signatures_keep_thinking_when_boundaries_are_unknown() {
     let message = ProjectedMessage {
         message_id: "assistant".into(),

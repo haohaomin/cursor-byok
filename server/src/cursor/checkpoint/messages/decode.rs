@@ -239,9 +239,15 @@ pub(super) fn assistant_content(
             ReasoningPart::RedactedReasoning { .. } => redacted = true,
         }
     }
-    // Cursor does not identify the provider for native redacted blocks.
-    // Preserve their boundaries in the checkpoint without forwarding them.
-    let replay_state = if redacted {
+    // A native signature covers only its own text. Folding the other
+    // segments into it would either change signed text or lose those segments.
+    let mixed_native = !signatures.is_empty()
+        && signatures.len() != reasoning.len()
+        && signatures
+            .iter()
+            .all(|(_, signature)| !signature.starts_with(REPLAY_ENVELOPE_PREFIX));
+    // Native redactions have no provider identity. Keep the sequence local.
+    let replay_state = if redacted || mixed_native {
         Some(ProviderReplayState {
             provider_kind: "cursor_opaque".into(),
             value: json!({"parts": reasoning}),
