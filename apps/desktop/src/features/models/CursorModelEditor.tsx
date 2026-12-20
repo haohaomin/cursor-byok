@@ -118,10 +118,13 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
   const discoverModels = async () => {
     if (await onDiscover()) modelCombobox.current?.openAll();
   };
+  const automaticNote = useRef<string | null>(null);
   const applyPreset = (preset: ModelPreset) => {
     const endpoint = presetEndpoint(preset, draft.model.type);
     if (!endpoint) return;
     const first = preset.models[0];
+    const usePresetNote = !draft.model.tooltip_data.trim() || draft.model.tooltip_data === automaticNote.current;
+    automaticNote.current = usePresetNote ? preset.name : null;
     // 切到别家服务商时清空 API Key（不同家的 Key 不能串用）；同一家内切换协议则保留
     const currentBase = trimTrailingSlash(draft.model.base_url.trim());
     const sameProvider = [preset.endpoints.anthropic, preset.endpoints.openai]
@@ -139,7 +142,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
         api_key: sameProvider ? draft.model.api_key : "",
         model_id: first?.model_id ?? draft.model.model_id,
         display_name: first?.display_name ?? draft.model.display_name,
-        tooltip_data: !draft.model.tooltip_data.trim() || draft.model.tooltip_data === t("备注") ? preset.name : draft.model.tooltip_data,
+        tooltip_data: usePresetNote ? preset.name : draft.model.tooltip_data,
         context_window_tokens: first?.context_window_tokens ?? draft.model.context_window_tokens,
         ...(draft.model.type === "openai"
           ? { max_completion_tokens: first?.max_output_tokens ?? draft.model.max_completion_tokens }
@@ -209,7 +212,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
         </Button>
       </div>}
       <FormField label={t("显示名称")} hint={t("仅用于界面展示，不会改变发送给模型服务的模型名称。")}> <TextInput placeholder={draft.model.model_id.trim() || t("例如：主力模型")} value={draft.model.display_name} onChange={(event) => setModel({ display_name: event.target.value })} /></FormField>
-      <FormField className={styles.fullWidth} label={t("备注")} hint={t("显示在 Cursor 模型说明中。")}> <TextInput placeholder={draft.model.model_id.trim() || t("请输入模型备注")} value={draft.model.tooltip_data} onChange={(event) => setModel({ tooltip_data: event.target.value })} /></FormField>
+      <FormField className={styles.fullWidth} label={t("备注")} hint={t("显示在 Cursor 模型说明中。")}> <TextInput placeholder={draft.model.model_id.trim() || t("请输入模型备注")} value={draft.model.tooltip_data} onChange={(event) => { automaticNote.current = null; setModel({ tooltip_data: event.target.value }); }} /></FormField>
 
       <FormField className={styles.fullWidth} label={t("移除图片输入")} hint={t("为不支持图片的文本模型移除当前对话历史中的图片；原始会话数据仍会保留。")}> <Checkbox checked={draft.model.strip_images} label={t("仅向此模型发送文本内容")} onChange={(strip_images) => setModel({ strip_images })} /></FormField>
 
