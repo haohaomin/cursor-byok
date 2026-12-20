@@ -6,6 +6,24 @@
   align-items: center;
 }
 
+.compactSelect { display: none; }
+
+@media (max-width: 900px) {
+  .root .presets { display: none; }
+  .compactSelect {
+    display: block;
+    width: clamp(32px, calc(100vw - var(--app-content-left) - 84px), 220px);
+    height: 25px;
+    color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, transparent);
+    border-radius: 5px;
+    font: inherit;
+    font-size: type.$font-size-xs;
+    &:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+  }
+}
+
 .filterRow { width: 100%; }
 
 .root {
