@@ -386,10 +386,13 @@ impl RunEngine {
                                 Some(RunCommand::BreakMessages(messages)) => messages,
                                 Some(RunCommand::Cancel(_)) => {
                                     cycle_cancellation.cancel();
-                                    let text = match cycle.await {
-                                        Ok(cycle) => cycle.text,
-                                        Err(failure) => failure.partial_text,
+                                    let (text, cycle_usage) = match cycle.await {
+                                        Ok(cycle) => (cycle.text, cycle.usage),
+                                        Err(failure) => (failure.partial_text, failure.usage),
                                     };
+                                    if let Some(cycle_usage) = cycle_usage {
+                                        accumulate_usage(&mut usage, cycle_usage);
+                                    }
                                     if let Err(outcome) = super::interruption::preserve_text(
                                         &self.store, prepared, client, checkpoint,
                                         &format!("{provider_call_index}:{retries}"), &text,
