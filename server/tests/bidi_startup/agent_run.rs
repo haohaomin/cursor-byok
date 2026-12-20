@@ -113,9 +113,7 @@ async fn prewarm_routes_duplex_before_the_first_run_and_does_not_generate() {
     exercise_turns(None, true).await;
 }
 
-#[tokio::test]
-async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
-    let (_dir, registry, provider, app) = setup().await;
+async fn start_split_prewarm(app: &Router) {
     let response = app
         .clone()
         .oneshot(
@@ -128,6 +126,58 @@ async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn direct_run_releases_delivered_frames_while_split_streams_can_replay_them() {
+    let (_dir, registry, _provider, app) = setup().await;
+    let (tx, body) = upload();
+    tx.send(connect::encode_message(&prewarm(LOCAL, LOCAL)).unwrap())
+        .await
+        .unwrap();
+    let response = app.clone().oneshot(request(body)).await.unwrap();
+    let mut stream = response.into_body().into_data_stream();
+    let direct = registry.local("duplex").await.unwrap();
+    let frame = connect::encode_message(&pb::AgentServerMessage::default()).unwrap();
+    assert!(direct.emit_frame(frame.clone()));
+    let delivered = tokio::time::timeout(Duration::from_secs(2), stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivered, frame);
+    drop(delivered);
+    // The asynchronous trace sink temporarily shares the delivered frame.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !frame.is_unique() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("direct Run retained a delivered frame");
+
+    drop(stream);
+    start_split_prewarm(&app).await;
+    let split = registry.local("overtaken-upload").await.unwrap();
+    assert!(split.emit_frame(frame.clone()));
+    let mut first = split.subscribe();
+    assert_eq!(first.try_recv().unwrap(), frame);
+    drop(first);
+    let last = connect::encode_end_stream();
+    assert!(split.emit_frame(last.clone()));
+    let second = app.oneshot(run_sse("overtaken-upload")).await.unwrap();
+    let replay = tokio::time::timeout(Duration::from_secs(2), to_bytes(second.into_body(), 4096))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(replay, [frame, last].concat());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
+    let (_dir, registry, provider, app) = setup().await;
+    start_split_prewarm(&app).await;
     let stream = app
         .clone()
         .oneshot(run_sse("overtaken-upload"))

@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 #[derive(Default)]
 pub struct OutputHub {
     state: parking_lot::Mutex<OutputState>,
+    live_only: bool,
 }
 
 #[derive(Default)]
@@ -16,12 +17,23 @@ struct OutputState {
 }
 
 impl OutputHub {
+    // Direct Run subscribes before its first append and owns the only response.
+    // Only split streams and internal callers can attach later and need replay.
+    pub(super) fn duplex() -> Self {
+        Self {
+            live_only: true,
+            ..Self::default()
+        }
+    }
+
     pub fn emit(&self, frame: Bytes) -> bool {
         let mut state = self.state.lock();
         if state.closed {
             return false;
         }
-        state.history.push(frame.clone());
+        if !self.live_only {
+            state.history.push(frame.clone());
+        }
         state
             .subscribers
             .retain(|subscriber| subscriber.send(frame.clone()).is_ok());

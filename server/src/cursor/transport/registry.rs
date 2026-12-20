@@ -199,7 +199,10 @@ impl TransportRegistry {
             }
         }
         let (commands, receiver) = mpsc::channel(128);
-        let output = Arc::new(OutputHub::default());
+        let output = Arc::new(match mode {
+            LocalMode::Duplex => OutputHub::duplex(),
+            LocalMode::Split | LocalMode::Internal => OutputHub::default(),
+        });
         let trace = self.inner.traces.recorder(request_id);
         trace.resume();
         let handle = TransportHandle::new(request_id.into(), commands, output, trace);
