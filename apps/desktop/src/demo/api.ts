@@ -95,6 +95,8 @@ let harnessStatus: CursorHarnessStatus = {
   ca_install_command: null,
 };
 
+// Reordering the configured catalog must not move the seeded historical usage between models.
+let orderedModels = models;
 let detailed = true;
 let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
@@ -143,15 +145,26 @@ export function installDemoApi() {
     if (alias) return alias;
 
     if (path === "/channels" && method === "GET") return json({ channels: [], selection: { mode: "all" } });
-    if (path === "/models" && method === "GET") return json(models);
-    if (path === "/models" && method === "POST") return json(models);
+    if (path === "/models" && (method === "GET" || method === "POST")) return json(orderedModels);
     if (path === "/models/backup/import" && method === "POST") {
       const total = body && typeof body === "object" && Array.isArray((body as { models?: unknown }).models)
         ? (body as { models: unknown[] }).models.length
         : 0;
       return json({ imported: 0, skipped: total, total });
     }
-    if (path === "/models/order") return json(models);
+    if (path === "/models/order") {
+      if (method === "PUT") {
+        const ids = (body as { model_hashes?: unknown } | null)?.model_hashes;
+        const byHash = new Map(orderedModels.map(model => [model.model_hash, model]));
+        if (!Array.isArray(ids) || ids.length !== byHash.size || new Set(ids).size !== byHash.size
+          || !ids.every(id => typeof id === "string" && byHash.has(id))) {
+          return json({ message: "model configuration changed; refresh and try sorting again" }, 400);
+        }
+        const now = Date.now();
+        orderedModels = ids.map((id, i) => ({ ...byHash.get(id)!, sort_order: i + 1, updated_at_ms: now }));
+      }
+      return json(orderedModels);
+    }
     if (path === "/models/discover") return json({ models: models.map((model) => model.model_id) });
     if (path === "/models/import-v0049" && method === "GET") {
       return json({ source: "demo", total: 0, new_models: 0, existing_models: 0, models: [] });
