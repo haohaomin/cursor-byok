@@ -152,14 +152,23 @@ async fn generate(
 }
 
 fn clean_title(value: &str) -> String {
-    let Some(line) = value
+    value
         .trim_start_matches('\u{feff}')
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("```"))
-    else {
-        return String::new();
-    };
+        .filter(|line| !line.starts_with("```"))
+        .map(clean_title_line)
+        .find(|title| !title.is_empty())
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(48)
+        .collect()
+}
+
+fn clean_title_line(line: &str) -> &str {
     let mut title = line.trim_start_matches(['#', '*', '>', ' ']);
     for prefix in ["title:", "title：", "标题:", "标题："] {
         if title
@@ -170,14 +179,7 @@ fn clean_title(value: &str) -> String {
             break;
         }
     }
-    title
-        .trim_matches(|c: char| c.is_whitespace() || "\"'`“”‘’.,:;!?。．，：；！？".contains(c))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(48)
-        .collect()
+    title.trim_matches(|c: char| c.is_whitespace() || "\"'`“”‘’.,:;!?。．，：；！？".contains(c))
 }
 
 pub async fn update_metadata(
@@ -218,4 +220,29 @@ fn proto(message: impl Message) -> Result<Response<Body>> {
         .headers_mut()
         .insert(header::CONTENT_TYPE, "application/proto".parse().unwrap());
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_title;
+
+    #[test]
+    fn clean_title_skips_lines_that_normalize_to_empty() {
+        assert_eq!(
+            clean_title("标题：\n“分析启动缓慢”。\n下一行"),
+            "分析启动缓慢"
+        );
+        assert_eq!(
+            clean_title("Title:\r\nFixing   slow startup\r\nOther line"),
+            "Fixing slow startup"
+        );
+        assert_eq!(clean_title("标题：\nTitle:\n```"), "");
+    }
+
+    #[test]
+    fn clean_title_keeps_first_content_line_and_character_limit() {
+        assert_eq!(clean_title("```txt\n标题：短标题。\n注释\n```"), "短标题");
+        let input = format!("{}\nAnother title", "界".repeat(60));
+        assert_eq!(clean_title(&input), "界".repeat(48));
+    }
 }
