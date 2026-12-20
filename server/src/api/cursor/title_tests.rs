@@ -308,6 +308,42 @@ async fn title_source_is_bounded_and_uses_the_commit_model_when_selected() {
 }
 
 #[tokio::test]
+async fn title_uses_the_first_content_line_after_a_formatted_label() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    model(&store).await;
+    let provider = TitleProvider::default();
+    let app = router(store, provider.clone()).await;
+    for (text, expected) in [
+        (
+            "Title:\nStartup latency\nExtra explanation",
+            "Startup latency",
+        ),
+        ("**Title:** Startup latency", "Startup latency"),
+        ("### **标题：**\r\n**分析启动缓慢**", "分析启动缓慢"),
+        ("Title: C#", "C#"),
+        ("SQL SELECT *", "SQL SELECT *"),
+        ("**Title:** SQL SELECT *", "SQL SELECT *"),
+        ("Title: **Startup latency**", "Startup latency"),
+    ] {
+        *provider.script.lock().unwrap() = Some(Box::pin(futures_util::stream::iter([
+            Ok(ModelEvent::TextDelta(text.into())),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ])));
+        let response = post_proto(
+            app.clone(),
+            NAME,
+            title_request("subject"),
+            "http://127.0.0.1:1",
+            true,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK, "{text:?}");
+        let body = to_bytes(response.into_body(), 8192).await.unwrap();
+        assert_eq!(NameTabResponse::decode(body).unwrap().name, expected);
+    }
+}
+
+#[tokio::test]
 async fn empty_missing_model_and_failed_titles_do_not_report_success() {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let provider = TitleProvider::default();
@@ -327,6 +363,10 @@ async fn empty_missing_model_and_failed_titles_do_not_report_success() {
     model(&store).await;
     for events in [
         vec![Ok(ModelEvent::Done(FinishReason::Stop))],
+        vec![
+            Ok(ModelEvent::TextDelta("**Title:**\n```".into())),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ],
         vec![Ok(ModelEvent::TextDelta("partial".into()))],
         vec![Ok(ModelEvent::ToolCallStart {
             index: 0,

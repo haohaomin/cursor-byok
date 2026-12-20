@@ -152,32 +152,47 @@ async fn generate(
 }
 
 fn clean_title(value: &str) -> String {
-    let Some(line) = value
+    let title = value
         .trim_start_matches('\u{feff}')
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with("```"))
-    else {
-        return String::new();
-    };
-    let mut title = line.trim_start_matches(['#', '*', '>', ' ']);
-    for prefix in ["title:", "title：", "标题:", "标题："] {
-        if title
-            .get(..prefix.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
-        {
-            title = title[prefix.len()..].trim();
-            break;
-        }
-    }
+        .filter(|line| !line.starts_with("```"))
+        .map(title_line)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
     title
-        .trim_matches(|c: char| c.is_whitespace() || "\"'`“”‘’.,:;!?。．，：；！？".contains(c))
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(48)
         .collect()
+}
+
+// A formatted label can occupy its own line. Strip the label before
+// deciding whether this line contains a title.
+fn title_line(line: &str) -> &str {
+    let line = line.trim_start_matches(['#', '>', ' ']);
+    let mut emphasized = line.starts_with('*');
+    let mut title = line.trim_start_matches('*').trim_start();
+    for prefix in ["title:", "title：", "标题:", "标题："] {
+        if title
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+        {
+            title = &title[prefix.len()..];
+            if emphasized && title.starts_with('*') {
+                // The emphasis ends at the label, as in **Title:** SQL SELECT *.
+                title = title.trim_start_matches('*');
+                emphasized = false;
+            }
+            break;
+        }
+    }
+    emphasized |= title.trim_start().starts_with('*');
+    title.trim_matches(|c: char| {
+        c.is_whitespace() || "\"'`“”‘’.,:;!?。．，：；！？".contains(c) || emphasized && c == '*'
+    })
 }
 
 pub async fn update_metadata(
