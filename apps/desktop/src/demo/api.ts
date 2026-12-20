@@ -44,6 +44,8 @@ const models: Model[] = [
 
 const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
   const model = models[index % models.length];
+  const protocol = model.type === "anthropic" ? "anthropic"
+    : model.openai_endpoint === "/v1/responses" ? "openai-responses" : "openai-chat";
   const failed = index === 7 || index === 19;
   return {
     alias: null,
@@ -54,9 +56,9 @@ const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
     conversation_id: `mock-conversation-${Math.floor(index / 4) + 1}`,
     provider_call_index: index + 1,
     model_hash: model.model_hash,
-    provider_type: model.type,
+    provider_type: protocol,
     provider_url: model.base_url,
-    request_type: model.type === "anthropic" ? "messages" : "responses",
+    request_type: protocol,
     request_url: model.type === "anthropic" ? `${model.base_url}/v1/messages` : `${model.base_url}${model.openai_endpoint}`,
     model_id: model.model_id,
     display_name: model.display_name,
