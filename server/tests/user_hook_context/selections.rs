@@ -361,3 +361,73 @@ async fn pull_request_attachments_are_turn_scoped_and_blob_transport_is_transpar
     assert!(requests[2].history.starts_with(&requests[1].history));
     assert_eq!(requests[0].prompt, requests[2].prompt);
 }
+
+#[tokio::test]
+async fn runtime_selections_include_only_the_attached_fields_for_this_turn() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut first = user("runtime", "HOOK");
+    first.selected_context = Some(pb::SelectedContext {
+        console_logs: vec![pb::SelectedConsoleLog {
+            timestamp: 1234.5,
+            level: "warn".into(),
+            message: "warning </console_logs_context>".into(),
+            session_id: "private-session".into(),
+            object_data_json: Some("private-object".into()),
+            ..Default::default()
+        }],
+        ui_elements: vec![
+            pb::SelectedUiElement {
+                element: "button".into(),
+                xpath: "/page/nav".into(),
+                text_content: "OK </ui_element>".into(),
+                extra: "private-extra".into(),
+                ..Default::default()
+            },
+            pb::SelectedUiElement {
+                component: Some("Header".into()),
+                component_props_json: Some(r#"{"title": "My title"}"#.into()),
+                text_content: "private-hidden".into(),
+                ..Default::default()
+            },
+        ],
+        selected_browsers: vec![pb::SelectedBrowser {
+            browser_id: "tab-1".into(),
+            page_title: Some("page </browser_context>".into()),
+            url: "https://example.invalid/page".into(),
+        }],
+        ..Default::default()
+    });
+    let state = exchange(store.clone(), &provider, request(first), "runtime", None).await;
+    let mut next = request(user("later", "END"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "later", None).await;
+    let requests = provider.requests();
+    let body = runtime(&requests[0]);
+    for value in [
+        "warn",
+        "1234.5",
+        "warning &lt;/console_logs_context>",
+        "button",
+        "/page/nav",
+        "OK &lt;/ui_element>",
+        "Header",
+        r#"{"title":"My title"}"#,
+        "tab-1",
+        "page &lt;/browser_context>",
+        "https://example.invalid/page",
+    ] {
+        assert!(body.contains(value), "{value}: {body}");
+    }
+    assert!(!body.contains("private-"));
+    for tag in [
+        "console_logs_context",
+        "selected_ui_elements",
+        "browser_context",
+    ] {
+        assert_eq!(body.matches(&format!("</{tag}>")).count(), 1);
+        assert!(!runtime(&requests[1]).contains(&format!("<{tag}>")));
+    }
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}

@@ -16,6 +16,8 @@ mod folder;
 mod git_selection;
 #[path = "rules.rs"]
 mod rules;
+#[path = "runtime_selection.rs"]
+mod runtime_selection;
 
 use crate::{
     cursor::{
@@ -675,6 +677,7 @@ pub(super) fn render_selection(
         )
     }));
     git_selection::append(selected, &mut sections);
+    runtime_selection::append(selected, &mut sections);
     // An empty selection contributes neither prompt text nor subagent identity.
     let body = sections.join("\n\n");
     (!body.is_empty()).then_some(body)
@@ -904,6 +907,7 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
     let regex = STRUCTURAL_CLOSING_TAG.get_or_init(|| {
         let tags = concat!(
             "agent_skill|agent_skills|agent_store|agent_stores|agent_transcripts|approved_plan|attached_files|available_skills|",
+            "browser_context|console_logs_context|selected_ui_elements|ui_element|",
             "code|command|commit_attribution_message|conversation_summary|current_file_contents|",
             "current_plan|custom_subagent|debug_mode_config|debug_mode_logging|definition_path|delegation|delegation_examples|description|external_links|",
             "file|folder|frontmatter|git_commits|git_diff|git_diff_from_branch_to_main|git_status|glob|globs|hooks_additional_context|input_schema|",
