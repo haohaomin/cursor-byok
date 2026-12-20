@@ -211,10 +211,61 @@ async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
     registry.shutdown().await;
 }
 
+async fn finished_trace(
+    registry: &TransportRegistry,
+    id: &str,
+) -> cursor_server::model::CursorRunTraceSummary {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(trace) = registry.store().cursor_trace(id).await.unwrap() {
+                if trace.finished_at_ms.is_some() {
+                    return trace;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("trace still running after transport ended")
+}
+
+#[tokio::test]
+async fn replacing_a_response_stream_keeps_one_complete_trace() {
+    let (_dir, registry, _, app) = setup().await;
+    registry.store().set_detailed_logging(true).await.unwrap();
+    let id = "shared-trace";
+    registry
+        .trace(id)
+        .begin(Some("conversation"), "local_byok", Some(LOCAL));
+    let handle = registry.get_or_create(id).await.unwrap();
+    let mut first = app
+        .clone()
+        .oneshot(run_sse(id))
+        .await
+        .unwrap()
+        .into_body()
+        .into_data_stream();
+    let frame = connect::encode_message(&pb::AgentServerMessage::default()).unwrap();
+    assert!(handle.emit_frame(frame.clone()));
+    assert_eq!(first.next().await.unwrap().unwrap(), frame);
+    let second = app.oneshot(run_sse(id)).await.unwrap();
+    drop(first);
+    let end = connect::encode_end_stream();
+    assert!(handle.emit_frame(end.clone()));
+    let wire = to_bytes(second.into_body(), 4096).await.unwrap();
+    assert_eq!(wire, [frame, end].concat());
+    let trace = finished_trace(&registry, id).await;
+    assert_eq!(trace.status, "completed");
+    assert_eq!(trace.response_event_count, 2);
+    assert_eq!(trace.response_bytes, wire.len() as i64);
+    registry.shutdown().await;
+}
+
 #[tokio::test]
 async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it() {
     for subscribe in [false, true] {
         let (_dir, registry, provider, app) = setup().await;
+        registry.store().set_detailed_logging(true).await.unwrap();
         provider.push(vec![
             ModelEvent::Start {
                 model_call_id: "split".into(),
@@ -279,6 +330,9 @@ async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it
         })
         .await
         .expect("split upload retained a route without a subscriber");
+        let trace = finished_trace(&registry, id).await;
+        assert_eq!(trace.status, "error");
+        assert_eq!(trace.response_event_count, 0);
         registry
             .mark_upstream(id)
             .expect("request ID must be reusable");

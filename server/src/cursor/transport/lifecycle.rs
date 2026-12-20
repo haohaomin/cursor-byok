@@ -53,6 +53,10 @@ impl TransportLifecycle {
         self.inner.state.lock().state == TransportState::Open
     }
 
+    pub(crate) fn is_closed(&self) -> bool {
+        self.inner.state.lock().state == TransportState::Closed
+    }
+
     pub(crate) fn has_stream(&self) -> bool {
         self.inner.state.lock().http_streams > 0
     }

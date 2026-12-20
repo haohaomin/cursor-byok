@@ -45,6 +45,7 @@ pub struct TransportHandle {
     bindings: Arc<Mutex<Bindings>>,
     latest_checkpoint: Arc<Mutex<Option<pb::ConversationStateStructure>>>,
     trace: CursorTraceRecorder,
+    traced_frames: Arc<parking_lot::Mutex<usize>>,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
 }
@@ -64,6 +65,7 @@ impl TransportHandle {
             bindings: Arc::default(),
             latest_checkpoint: Arc::new(Mutex::new(None)),
             trace,
+            traced_frames: Arc::default(),
             lifecycle: TransportLifecycle::new(),
             disconnect: CancellationToken::new(),
         }
@@ -227,8 +229,23 @@ impl TransportHandle {
             .ok_or_else(|| Error::RunNotFound(self.request_id.clone()))
     }
 
+    // Every RunSSE subscription starts at frame zero. A replacement can
+    // overtake its predecessor, so claim and enqueue each position together.
+    pub(crate) fn trace_delivery(&self, position: usize, frame: &Bytes) {
+        let mut next = self.traced_frames.lock();
+        if *next == position {
+            self.trace.response_chunk("byok_server", frame.clone());
+            *next += 1;
+        }
+    }
+
     pub(crate) fn detach_stream(&self, completed: bool) {
         if self.lifecycle.detach_stream() && !completed {
+            if self.lifecycle.is_closed() {
+                self.trace
+                    .finish(Some("response stream dropped before completion"));
+                return;
+            }
             let commands = self.commands.clone();
             tokio::spawn(async move {
                 let _ = commands
@@ -317,6 +334,12 @@ impl TransportHandle {
 
     pub(crate) fn close_transport(&self) {
         self.lifecycle.close();
+        // Until the actor closes, another HTTP subscriber can take over.
+        // A still-attached stream owns delivery of the terminal frame.
+        if !self.lifecycle.has_stream() {
+            self.trace
+                .finish(Some("transport closed without a response stream"));
+        }
     }
 
     pub(crate) async fn wait_transport_closed(&self) {

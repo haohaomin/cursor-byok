@@ -49,13 +49,16 @@ fn local_body_stream(
     trace: Option<CursorTraceRecorder>,
 ) -> impl tokio_stream::Stream<Item = std::result::Result<Bytes, Infallible>> {
     async_stream::stream! {
-        let mut trace = TraceStreamSink::new(trace, "byok_server");
+        let mut position = 0;
         while let Some(chunk) = receiver.recv().await {
             let terminal = is_end_stream_frame(&chunk);
-            trace.chunk(&chunk);
+            guard.handle.trace_delivery(position, &chunk);
+            position += 1;
             if terminal {
                 guard.complete();
-                trace.finish(end_stream_error(&chunk));
+                if let Some(trace) = &trace {
+                    trace.finish(end_stream_error(&chunk).as_deref());
+                }
             }
             yield Ok::<Bytes, Infallible>(chunk);
             if terminal {
@@ -63,7 +66,9 @@ fn local_body_stream(
             }
         }
         guard.complete();
-        trace.finish(None);
+        if let Some(trace) = &trace {
+            trace.finish(None);
+        }
     }
 }
 
@@ -130,68 +135,44 @@ pub(super) async fn upstream(
 ) -> Result<Response<Body>> {
     // Own the trace before dispatch. Cancellation can precede the first poll
     // of the response body, including while waiting for upstream headers.
-    let mut trace = TraceStreamSink::new(Some(recorder.clone()), "cursor_official");
+    let trace = UpstreamTrace(recorder);
     let response = match proxy::forward(Extension(proxy), request).await {
         Ok(response) => response,
         Err(error) => {
-            trace.finish(Some(error.to_string()));
+            trace.0.finish(Some(&error.to_string()));
             return Err(error);
         }
     };
     let (parts, body) = response.into_parts();
     let status = parts.status;
-    recorder.response_started(status.as_u16());
+    trace.0.response_started(status.as_u16());
     let stream = async_stream::stream! {
         let _guard = guard;
         let mut body = body.into_data_stream();
         while let Some(chunk) = body.next().await {
             match chunk {
                 Ok(chunk) => {
-                    trace.chunk(&chunk);
+                    trace.0.response_chunk("cursor_official", chunk.clone());
                     yield Ok::<Bytes, axum::Error>(chunk);
                 }
                 Err(error) => {
-                    trace.finish(Some(error.to_string()));
+                    trace.0.finish(Some(&error.to_string()));
                     yield Err(error);
                     return;
                 }
             }
         }
-        trace.finish((!status.is_success()).then(|| status.to_string()));
+        trace.0.finish((!status.is_success()).then(|| status.to_string()).as_deref());
     };
     Ok(Response::from_parts(parts, Body::from_stream(stream)))
 }
 
-struct TraceStreamSink {
-    recorder: Option<CursorTraceRecorder>,
-    source: &'static str,
-}
+struct UpstreamTrace(CursorTraceRecorder);
 
-impl TraceStreamSink {
-    fn new(recorder: Option<CursorTraceRecorder>, source: &'static str) -> Self {
-        Self { recorder, source }
-    }
-
-    fn chunk(&self, chunk: &Bytes) {
-        if let Some(recorder) = &self.recorder {
-            recorder.response_chunk(self.source, chunk.clone());
-        }
-    }
-
-    fn finish(&mut self, error: Option<String>) {
-        if let Some(recorder) = self.recorder.take() {
-            recorder.finish(error.as_deref());
-        }
-    }
-}
-
-impl Drop for TraceStreamSink {
+impl Drop for UpstreamTrace {
     fn drop(&mut self) {
-        if self.recorder.is_some() {
-            self.finish(Some(
-                "response stream dropped before completion".to_string(),
-            ));
-        }
+        self.0
+            .finish(Some("response stream dropped before completion"));
     }
 }
 
