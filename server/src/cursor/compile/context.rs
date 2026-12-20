@@ -627,7 +627,9 @@ pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
                 .unwrap_or_default()
         )
     }));
-    Some(sections.join("\n\n"))
+    // An empty selection contributes neither prompt text nor subagent identity.
+    let body = sections.join("\n\n");
+    (!body.is_empty()).then_some(body)
 }
 
 pub fn dynamic_mcp(

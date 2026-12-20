@@ -214,7 +214,6 @@ async fn compile_with_timestamp(
             "SELECTED_CONTEXT",
             section(
                 context::selected_context(user)
-                    .filter(|value| !value.is_empty())
                     .map(|value| format!("<selected_context>\n{value}\n</selected_context>"))
                     .unwrap_or_default(),
             ),

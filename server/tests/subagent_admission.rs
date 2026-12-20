@@ -302,6 +302,34 @@ async fn idless_subagent_retries_deduplicate_but_repeated_turns_keep_history() {
 }
 
 #[tokio::test]
+async fn idless_retry_ignores_an_empty_selected_context_after_restart() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    for (index, selection) in [None, Some(pb::SelectedContext::default()), None]
+        .into_iter()
+        .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().selected_context = selection;
+        let registry = registry(&store, &provider);
+        let uid = format!("retry-{index}");
+        let state = complete(&registry, &provider, &uid, &[], input).await;
+        registry.shutdown().await;
+        assert_eq!(state.turns.len(), 1, "{uid}");
+        let requests = provider.requests();
+        assert_eq!(requests[0].history, requests[index].history);
+    }
+}
+
+#[tokio::test]
 async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_restarts() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
