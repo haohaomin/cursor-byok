@@ -77,6 +77,29 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
         ),
         ("absent", vec![], Value::Null, Value::Null),
         (
+            "empty-alias",
+            vec![("effort", "high"), ("reasoning", " "), ("fast", "false")],
+            json!("high"),
+            json!(false),
+        ),
+        (
+            "fast-first-on",
+            vec![
+                ("reasoning", "low"),
+                ("effort", "high"),
+                ("fast", "true"),
+                ("fast", "false"),
+            ],
+            json!("high"),
+            json!(true),
+        ),
+        (
+            "fast-first-off",
+            vec![("fast", "false"), ("fast", "true")],
+            Value::Null,
+            json!(false),
+        ),
+        (
             "unknown",
             vec![("fast", "auto"), ("effort", "  ")],
             Value::Null,

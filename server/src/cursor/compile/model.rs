@@ -56,6 +56,13 @@ pub fn overrides(request: &pb::AgentRunRequest) -> Result<BTreeMap<String, Subag
 
 fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<()> {
     spec.reasoning.enabled |= model.max_mode;
+    if let Some(fast) = model.fast_parameter() {
+        spec.latency = if parse_bool(fast)? {
+            ModelLatency::Fast
+        } else {
+            ModelLatency::Standard
+        };
+    }
     for parameter in &model.parameters {
         match parameter.id.as_str() {
             "effort" | "reasoning" => {
@@ -71,11 +78,6 @@ fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<
                 }
             }
             "thinking" => spec.reasoning.enabled |= parse_bool(parameter)?,
-            "fast" => {
-                if parse_bool(parameter)? {
-                    spec.latency = ModelLatency::Fast;
-                }
-            }
             "context" => {
                 spec.context_window_tokens =
                     Some(parse_token_count(&parameter.value).ok_or_else(|| {
@@ -186,6 +188,27 @@ mod tests {
         assert_eq!(model.reasoning.effort.as_deref(), Some("high"));
         request.model_details = None;
         assert!(requested_model(&request).is_err());
+    }
+
+    #[test]
+    fn repeated_fast_options_use_the_first_value_like_cursor() {
+        for (values, latency) in [
+            (["true", "false"], ModelLatency::Fast),
+            (["false", "true"], ModelLatency::Standard),
+        ] {
+            let model = pb::RequestedModel {
+                parameters: values
+                    .map(|value| pb::requested_model::ModelParameterValue {
+                        id: "fast".into(),
+                        value: value.into(),
+                    })
+                    .into(),
+                ..Default::default()
+            };
+            let mut spec = ModelSpec::new("test-model");
+            apply_parameters(&mut spec, &model).unwrap();
+            assert_eq!(spec.latency, latency);
+        }
     }
 
     #[test]

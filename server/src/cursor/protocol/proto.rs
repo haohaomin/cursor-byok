@@ -29,6 +29,17 @@ impl agent::v1::AgentRunRequest {
     }
 }
 
+impl agent::v1::RequestedModel {
+    // Both Cursor windows resolve a repeated Fast toggle from the first entry.
+    pub(crate) fn fast_parameter(
+        &self,
+    ) -> Option<&agent::v1::requested_model::ModelParameterValue> {
+        self.parameters
+            .iter()
+            .find(|parameter| parameter.id == "fast")
+    }
+}
+
 pub mod aiserver {
     pub mod v1 {
         pub use super::super::image_rpc::*;

@@ -197,20 +197,19 @@ impl DecodedAppend {
         let state = request.conversation_state.as_ref();
         // Official calls bypass local model compilation. Record only the options
         // Cursor supplied, including an explicit "none" or false.
-        let mut effort = None;
-        let mut fast = None;
-        if let Some(model) = &request.requested_model {
-            for parameter in &model.parameters {
-                match parameter.id.as_str() {
-                    "effort" | "reasoning" => {
-                        let value = parameter.value.trim();
-                        effort = (!value.is_empty()).then_some(value);
-                    }
-                    "fast" => fast = parameter.value.parse::<bool>().ok(),
-                    _ => {}
-                }
-            }
-        }
+        let model = request.requested_model.as_ref();
+        let effort = model.and_then(|model| {
+            model
+                .parameters
+                .iter()
+                .rev()
+                .filter(|parameter| matches!(parameter.id.as_str(), "effort" | "reasoning"))
+                .map(|parameter| parameter.value.trim())
+                .find(|value| !value.is_empty())
+        });
+        let fast = model
+            .and_then(|model| model.fast_parameter())
+            .and_then(|parameter| parameter.value.parse::<bool>().ok());
         serde_json::json!({
             "append_seqno": self.seqno,
             "message_type": "run_request",
