@@ -287,7 +287,10 @@ impl Store {
                 name,
                 content: result.content.clone(),
                 is_error: result.is_error,
-                image: result.image.clone(),
+                image: result
+                    .image
+                    .clone()
+                    .map(crate::model::ToolResultMedia::File),
                 provider_parts: Vec::new(),
             }),
             runtime_event_id: None,

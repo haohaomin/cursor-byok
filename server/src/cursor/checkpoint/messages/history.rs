@@ -9,7 +9,7 @@ use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result},
     model::{
         CanonicalMessage, ContentPart, MessageContent, Origin, Role, ToolCallContent,
-        ToolImageReference, ToolResultContent,
+        ToolResultContent, ToolResultMedia, ToolResultPart,
     },
     store::{BlobId, Store},
     Error, Result,
@@ -25,7 +25,7 @@ pub(crate) async fn import(
     };
     let mut pending = HashMap::new();
     let mut messages = Vec::new();
-    let mut images = Vec::new();
+    let mut images = HashMap::new();
     for (index, entry) in history.messages.iter().enumerate() {
         let id = format!(
             "cursor-history:{}:{index}",
@@ -83,7 +83,7 @@ pub(crate) async fn import(
             "conversation history is missing tool results".into(),
         ));
     }
-    for data in images {
+    for data in images.into_values() {
         store.put_blob(&data, &[]).await?;
     }
     Ok(messages)
@@ -140,38 +140,51 @@ fn assistant<'a>(
 
 fn tool(
     message: &pb::ConversationHistoryToolMessage,
-    images: &mut Vec<Vec<u8>>,
+    images: &mut HashMap<BlobId, Vec<u8>>,
 ) -> Result<MessageContent> {
     use pb::conversation_history_tool_result_content::Content;
-    let mut text = Vec::new();
-    let mut reference = None;
+    let mut content = String::new();
+    let mut parts = Vec::new();
+    let mut has_text = false;
+    let mut has_image = false;
     for part in message.content.iter().filter_map(|p| p.content.as_ref()) {
         match part {
-            Content::Text(value) => text.push(value.text.as_str()),
-            Content::Image(value) => {
-                if reference.is_some() {
-                    return Err(Error::Protocol(
-                        "multiple images in a single history tool result".into(),
-                    ));
+            Content::Text(value) => {
+                if has_text {
+                    content.push('\n');
                 }
-                let (mime_type, data) = image(value)?;
-                reference = Some(ToolImageReference {
-                    blob_id: BlobId::digest(&data).to_base64(),
-                    mime_type,
-                    path: String::new(),
+                let start = content.len();
+                content.push_str(&value.text);
+                parts.push(ToolResultPart::Text {
+                    range: start..content.len(),
                 });
-                images.push(data);
+                has_text = true;
+            }
+            Content::Image(value) => {
+                let (mime_type, data) = image(value)?;
+                let id = BlobId::digest(&data);
+                parts.push(ToolResultPart::Image {
+                    blob_id: id.to_base64(),
+                    mime_type,
+                });
+                images.entry(id).or_insert(data);
+                has_image = true;
             }
         }
     }
-    let mut content = text.join("\n");
+    let end = content.len();
     tool_call_result::append_hooks(&mut content, &message.hook_additional_contexts);
+    if content.len() > end {
+        parts.push(ToolResultPart::Text {
+            range: end..content.len(),
+        });
+    }
     Ok(MessageContent::ToolResult(ToolResultContent {
         call_id: message.tool_call_id.clone(),
         name: message.tool_name.clone(),
         content,
         is_error: message.is_error.unwrap_or_default(),
-        image: reference,
+        image: has_image.then_some(ToolResultMedia::Inline(parts)),
         provider_parts: vec![],
     }))
 }
@@ -281,9 +294,17 @@ mod tests {
             panic!()
         };
         assert!(result.content.contains("check &lt;/system_reminder>"));
-        let reference = result.image.as_ref().unwrap();
-        assert_eq!(reference.mime_type, "image/png");
-        let id = BlobId::from_base64(&reference.blob_id).unwrap();
+        let Some(ToolResultMedia::Inline(parts)) = &result.image else {
+            panic!()
+        };
+        let [ToolResultPart::Image { mime_type, blob_id }, ToolResultPart::Text { range }] =
+            parts.as_slice()
+        else {
+            panic!()
+        };
+        assert_eq!(&result.content[range.clone()], result.content);
+        assert_eq!(mime_type, "image/png");
+        let id = BlobId::from_base64(blob_id).unwrap();
         assert_eq!(
             store.get_blob(&id).await.unwrap().unwrap(),
             b"\x89PNG\r\n\x1a\n"

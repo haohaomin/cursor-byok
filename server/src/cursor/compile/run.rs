@@ -144,7 +144,7 @@ pub(crate) async fn prepare(
     let mut base_messages = if request.conversation_state.is_some() {
         Some(
             checkpoint
-                .hydrate_messages(request.conversation_state.as_ref())
+                .hydrate_messages(&conversation_id, request.conversation_state.as_ref())
                 .await?,
         )
     } else {

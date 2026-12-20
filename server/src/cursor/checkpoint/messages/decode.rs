@@ -49,7 +49,13 @@ pub fn decode(data: &[u8], internal_id: String) -> Result<CanonicalMessage> {
         Role::Tool => MessageContent::ToolResult(decode_tool_result(&value)?),
         _ => decode_text(&value)?,
     };
-    let message_id = if runtime_event_id.is_some() || is_request_context {
+    let message_id = if role == Role::Tool {
+        match value.pointer("/providerOptions/cursor/inlineHistoryId") {
+            Some(Value::String(id)) if id.starts_with("cursor-history:") => id.clone(),
+            Some(_) => return Err(Error::Protocol("invalid inline history identifier".into())),
+            None => internal_id,
+        }
+    } else if runtime_event_id.is_some() || is_request_context {
         wire_id
     } else {
         internal_id

@@ -181,11 +181,13 @@ async fn replay_images(strip_images: bool, missing: bool) {
                 name: "Read".into(),
                 is_error: false,
                 content: "TOOL_RESULT_TEXT".into(),
-                image: Some(ToolImageReference {
-                    blob_id: blob.to_base64(),
-                    mime_type: "image/png".into(),
-                    path: "test.png".into(),
-                }),
+                image: Some(cursor_server::model::ToolResultMedia::File(
+                    ToolImageReference {
+                        blob_id: blob.to_base64(),
+                        mime_type: "image/png".into(),
+                        path: "test.png".into(),
+                    },
+                )),
                 provider_parts: Vec::new(),
             }),
             runtime_event_id: None,

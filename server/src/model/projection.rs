@@ -247,11 +247,13 @@ mod tests {
                 name: "Read".into(),
                 is_error: false,
                 content: "Read output".into(),
-                image: Some(crate::model::ToolImageReference {
-                    blob_id: "original".into(),
-                    mime_type: "image/png".into(),
-                    path: "test.png".into(),
-                }),
+                image: Some(crate::model::ToolResultMedia::File(
+                    crate::model::ToolImageReference {
+                        blob_id: "original".into(),
+                        mime_type: "image/png".into(),
+                        path: "test.png".into(),
+                    },
+                )),
                 provider_parts: vec![
                     text.clone(),
                     ContentPart::Image {

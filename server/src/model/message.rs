@@ -38,9 +38,31 @@ pub struct ToolResultContent {
     pub content: String,
     pub is_error: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub image: Option<ToolImageReference>,
+    pub image: Option<ToolResultMedia>,
     #[serde(skip)]
     pub provider_parts: Vec<ContentPart>,
+}
+
+/// A local file result follows its text. Client-supplied inline media may
+/// instead alternate with arbitrary text spans in the same result.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum ToolResultMedia {
+    File(ToolImageReference),
+    Inline(Vec<ToolResultPart>),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToolResultPart {
+    /// A UTF-8 byte range in ToolResultContent.content.
+    Text {
+        range: std::ops::Range<usize>,
+    },
+    Image {
+        blob_id: String,
+        mime_type: String,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

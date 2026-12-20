@@ -958,31 +958,54 @@ async fn hydrate_tool_images(
     messages: &mut [crate::model::ProjectedMessage],
 ) -> crate::Result<()> {
     use crate::{
-        model::{ContentPart, ProjectedContent},
+        model::{ContentPart, ProjectedContent, ToolResultMedia, ToolResultPart},
         store::BlobId,
         Error,
     };
+
+    async fn load(store: &Store, blob_id: &str, mime_type: &str) -> crate::Result<ContentPart> {
+        let id = BlobId::from_base64(blob_id)?;
+        let data = store
+            .get_blob(&id)
+            .await?
+            .ok_or_else(|| Error::Protocol(format!("Read image Blob is missing: {blob_id}")))?;
+        Ok(ContentPart::Image {
+            mime_type: mime_type.to_owned(),
+            data,
+        })
+    }
 
     for message in messages {
         let ProjectedContent::ToolResult(result) = &mut message.content else {
             continue;
         };
-        let Some(image) = &result.image else {
-            continue;
+        result.provider_parts = match &result.image {
+            None => continue,
+            Some(ToolResultMedia::File(image)) => vec![
+                ContentPart::Text {
+                    text: result.content.clone(),
+                },
+                load(store, &image.blob_id, &image.mime_type).await?,
+            ],
+            Some(ToolResultMedia::Inline(parts)) => {
+                let mut content = Vec::with_capacity(parts.len());
+                for part in parts {
+                    content.push(match part {
+                        ToolResultPart::Text { range } => ContentPart::Text {
+                            text: result
+                                .content
+                                .get(range.clone())
+                                .ok_or_else(|| Error::Protocol("invalid tool text range".into()))?
+                                .to_owned(),
+                        },
+                        ToolResultPart::Image { blob_id, mime_type } => {
+                            load(store, blob_id, mime_type).await?
+                        }
+                    });
+                }
+                content
+            }
         };
-        let id = BlobId::from_base64(&image.blob_id)?;
-        let data = store.get_blob(&id).await?.ok_or_else(|| {
-            Error::Protocol(format!("Read image Blob is missing: {}", image.blob_id))
-        })?;
-        result.provider_parts = vec![
-            ContentPart::Text {
-                text: result.content.clone(),
-            },
-            ContentPart::Image {
-                mime_type: image.mime_type.clone(),
-                data,
-            },
-        ];
     }
     Ok(())
 }

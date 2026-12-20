@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use crate::{
     model::{
         project_messages, CanonicalMessage, ContentPart, ProjectedContent, ProjectedMessage,
-        ProviderReplayState, Role, ToolCall, ToolCallContent, ToolRoundAssistant,
+        ProviderReplayState, Role, ToolCall, ToolCallContent, ToolResultMedia, ToolRoundAssistant,
     },
     Error, Result,
 };
@@ -122,6 +122,14 @@ pub(super) fn wire_message(
     );
     root.insert("content".into(), wire_content(&message.content, model)?);
     root.insert("id".into(), Value::String(wire_message_id(message)));
+    if matches!(&message.content, ProjectedContent::ToolResult(result)
+        if matches!(result.image, Some(ToolResultMedia::Inline(_))))
+    {
+        root.insert(
+            "providerOptions".into(),
+            json!({"cursor": {"inlineHistoryId": message.message_id}}),
+        );
+    }
     if let ProjectedContent::Assistant { calls, .. } = &message.content {
         let mut cursor = Map::new();
         if let Some(pending) = pending {

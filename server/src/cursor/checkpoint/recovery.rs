@@ -430,6 +430,7 @@ impl CheckpointBuilder {
 
     pub async fn hydrate_messages(
         &self,
+        conversation: &ConversationId,
         state: Option<&pb::ConversationStateStructure>,
     ) -> Result<Vec<CanonicalMessage>> {
         let mut messages = Vec::new();
@@ -444,10 +445,23 @@ impl CheckpointBuilder {
                     id.to_base64()
                 )));
             };
-            messages.push(messages::decode(
-                &data,
-                format!("cursor-root:{}:{ordinal}", id.to_base64()),
-            )?);
+            let mut message =
+                messages::decode(&data, format!("cursor-root:{}:{ordinal}", id.to_base64()))?;
+            // A client root may name a history entry, never arbitrary local Blobs.
+            // Only the identical tool result in this conversation owns its images.
+            if message.role == Role::Tool && message.message_id.starts_with("cursor-history:") {
+                let invalid = || Error::Protocol("unmatched inline history tool result".into());
+                let saved = self
+                    .store
+                    .message(conversation, &message.message_id)
+                    .await?
+                    .ok_or_else(invalid)?;
+                if messages::stable_messages("", std::slice::from_ref(&saved), "")? != [data] {
+                    return Err(invalid());
+                }
+                message = saved;
+            }
+            messages.push(message);
         }
         Ok(messages)
     }

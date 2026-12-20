@@ -1404,7 +1404,13 @@ async fn detached_task_result_case(
             .any(|text| text == "continued while subagent runs"),
         "previous reply missing from Cursor presentation: {visible_replies:?}"
     );
-    let hydrated = builder.hydrate_messages(checkpoint.as_ref()).await.unwrap();
+    let hydrated = builder
+        .hydrate_messages(
+            &ConversationId::new("detach-subagent-conversation"),
+            checkpoint.as_ref(),
+        )
+        .await
+        .unwrap();
     let restored = hydrated
         .iter()
         .find(|message| message.runtime_event_id == events[0].runtime_event_id)

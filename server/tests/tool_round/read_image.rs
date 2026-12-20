@@ -266,7 +266,10 @@ async fn exercise(reply: Reply) {
             })
             .collect();
         assert_eq!(images.len(), 1);
-        assert_eq!(images[0].blob_id, expected.to_base64());
+        let cursor_server::model::ToolResultMedia::File(image) = images[0] else {
+            panic!("expected a Read file")
+        };
+        assert_eq!(image.blob_id, expected.to_base64());
         return;
     }
     let root = BlobId::from_bytes(&turn.unwrap()).unwrap();

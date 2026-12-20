@@ -123,3 +123,86 @@ async fn history_seeds_the_selected_branch_once_before_the_first_runtime_event()
         );
     }
 }
+
+#[tokio::test]
+async fn imported_tool_images_remain_interleaved_across_restart() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = with_history("first");
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let Some(Entry::Tool(tool)) =
+        &mut action.conversation_history.as_mut().unwrap().messages[2].message
+    else {
+        unreachable!()
+    };
+    let image = |data: &str| {
+        ResultPart::Image(pb::ConversationHistoryImageContent {
+            data: data.into(),
+            mime_type: Some("image/png".into()),
+        })
+    };
+    let caption =
+        |text: &str| ResultPart::Text(pb::ConversationHistoryTextContent { text: text.into() });
+    tool.content = [
+        image("AQI="),
+        caption("图一"),
+        image("AwQ="),
+        image("AQI="),
+        caption("图二"),
+    ]
+    .into_iter()
+    .map(|part| pb::ConversationHistoryToolResultContent {
+        content: Some(part),
+    })
+    .collect();
+    let mut state = exchange(store.clone(), &provider, req, "images", None).await;
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM blobs WHERE data IN (X'0102', X'0304')")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(count, 2);
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let mut next = request(user("second", "follow-up"));
+    next.conversation_state = Some(state.clone());
+    exchange(store.clone(), &provider, next, "second", None).await;
+    state.turns.clear();
+    let mut fork = request(user("fork", "roots only"));
+    fork.conversation_state = Some(state);
+    exchange(store, &provider, fork, "fork", None).await;
+    let requests = provider.requests();
+    assert!(requests[1].history.starts_with(&requests[0].history));
+    let ProjectedContent::ToolResult(result) = &requests[1].history[2].content else {
+        panic!()
+    };
+    assert_eq!(requests[2].history[2], requests[0].history[2]);
+    let picture = |data| ContentPart::Image {
+        mime_type: "image/png".into(),
+        data,
+    };
+    assert_eq!(result.content, "图一\n图二");
+    assert_eq!(
+        result.provider_parts,
+        [
+            picture(vec![1, 2]),
+            ContentPart::Text {
+                text: "图一".into()
+            },
+            picture(vec![3, 4]),
+            picture(vec![1, 2]),
+            ContentPart::Text {
+                text: "图二".into()
+            }
+        ]
+    );
+}

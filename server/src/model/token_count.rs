@@ -60,15 +60,22 @@ fn estimate_message_tokens(message: &ProjectedMessage) -> u64 {
         }
         ProjectedContent::ToolResult(result) => {
             let content = if result.provider_parts.is_empty() {
-                estimate_text_tokens(&result.content).saturating_add(
-                    result
-                        .image
-                        .as_ref()
-                        .map(|image| {
-                            TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(&image.mime_type))
+                use super::{ToolResultMedia, ToolResultPart};
+                let image_tokens =
+                    |mime: &str| TOKENS_PER_IMAGE.saturating_add(estimate_text_tokens(mime));
+                let images = match &result.image {
+                    None => 0,
+                    Some(ToolResultMedia::File(image)) => image_tokens(&image.mime_type),
+                    Some(ToolResultMedia::Inline(parts)) => {
+                        parts.iter().fold(0u64, |total, part| match part {
+                            ToolResultPart::Text { .. } => total,
+                            ToolResultPart::Image { mime_type, .. } => {
+                                total.saturating_add(image_tokens(mime_type))
+                            }
                         })
-                        .unwrap_or_default(),
-                )
+                    }
+                };
+                estimate_text_tokens(&result.content).saturating_add(images)
             } else {
                 estimate_parts_tokens(&result.provider_parts)
             };
@@ -230,6 +237,40 @@ mod tests {
         assert!(with_call > base);
         assert!(with_text > with_call);
         assert!(with_image > with_text);
+    }
+
+    #[test]
+    fn inline_tool_images_count_each_occurrence_until_stripped() {
+        use crate::model::{strip_images, ToolResultMedia, ToolResultPart};
+        let image = ToolResultPart::Image {
+            blob_id: "same".into(),
+            mime_type: "image/png".into(),
+        };
+        let mut result = ProjectedMessage {
+            message_id: "images".into(),
+            role: Role::Tool,
+            content: ProjectedContent::ToolResult(ToolResultContent {
+                call_id: "id".into(),
+                name: "Read".into(),
+                content: "图".into(),
+                is_error: false,
+                image: Some(ToolResultMedia::Inline(vec![
+                    image.clone(),
+                    ToolResultPart::Text { range: 0..3 },
+                    image,
+                ])),
+                provider_parts: Vec::new(),
+            }),
+        };
+        let full = estimate_message_tokens(&result);
+        strip_images(std::slice::from_mut(&mut result));
+        assert_eq!(
+            full - estimate_message_tokens(&result),
+            2 * (TOKENS_PER_IMAGE + estimate_text_tokens("image/png"))
+        );
+        assert!(
+            matches!(result.content, ProjectedContent::ToolResult(t) if t.content == "图" && t.image.is_none())
+        );
     }
 
     #[test]
