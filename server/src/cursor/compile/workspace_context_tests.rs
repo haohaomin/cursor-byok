@@ -52,6 +52,25 @@ fn every_workspace_root_and_the_independent_working_directory_reach_the_model() 
 }
 
 #[test]
+fn only_multi_root_context_warns_about_ambiguous_file_references() {
+    for paths in [
+        vec![],
+        vec!["/repo/a"],
+        vec!["/repo/a", "/repo/b"],
+        vec!["/repo/b", "/repo/a"],
+    ] {
+        let text = context::compile_context(&workspace(&paths, "/repo/b"), "");
+        let multi = paths.len() > 1;
+        assert_eq!(text.contains("first workspace folder"), multi);
+        assert_eq!(text.contains("exact workspace folder display name"), multi);
+        assert_eq!(
+            text.contains("full path and line range in plain text"),
+            multi
+        );
+    }
+}
+
+#[test]
 fn second_root_changes_append_context_and_survive_checkpoint_recovery() {
     let mut history = Vec::new();
     for (event, second) in [
