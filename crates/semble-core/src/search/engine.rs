@@ -862,6 +862,21 @@ mod tests {
     }
 
     #[test]
+    fn warm_search_discovers_a_new_file_without_an_explicit_refresh() {
+        let (source, _cache, engine) = fixture();
+        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        fs::write(
+            source.path().join("src/fresh_probe.rs"),
+            "pub fn freshly_added_probe() {}\n",
+        )
+        .unwrap();
+        let response = engine
+            .search(SearchRequest::new("freshly_added_probe", source.path()))
+            .unwrap();
+        assert_eq!(response.results[0].file_path, "src/fresh_probe.rs");
+    }
+
+    #[test]
     fn warm_search_sees_modified_files_without_an_explicit_refresh() {
         let (source, _cache, engine) = fixture();
         engine.prepare(source.path(), &[ContentType::Code]).unwrap();

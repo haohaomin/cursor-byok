@@ -129,7 +129,7 @@ pub fn markdown(report: &BenchmarkReport) -> String {
         ));
     }
     output.push_str("\n## 性能对比\n\n");
-    output.push_str("冷启动就绪包含运行时加载和首次索引；Semble 查询在一秒刷新窗口内直接复用已检查索引，窗口到期或显式 refresh 时重新校验源码指纹。缓存查询与 refresh＋symbol 分开计时；查询耗时均为持久进程中的实际工具处理耗时，不含 CLI 进程启动。每条查询先预热一次。\n\n");
+    output.push_str("冷启动就绪包含运行时加载和首次索引；Semble 本地缓存查询仍会发现源码文件并核对文件元数据（修改时间和大小），符合条件时复用索引。refresh＋symbol 单独记录显式刷新与随后符号查询的总时长，两步各自检查源码；查询耗时均为持久进程中的实际工具处理耗时，不含 CLI 进程启动。每条查询先预热一次。\n\n");
     output.push_str("| 数据集 | 系统 | 冷启动就绪 | 缓存加载 | 自然语言 P50 / P95 / σ | 字面 P50 / P95 / σ | 缓存符号 P50 / P95 / σ | 刷新＋符号 P50 / P95 | 文件 / 索引单元 | 索引体积 |\n");
     output.push_str("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     for suite in &report.suites {
@@ -338,5 +338,15 @@ mod tests {
         let rendered = markdown(&report);
         assert!(rendered.contains("Semble"));
         assert!(rendered.contains("natural_language"));
+        for description in [rendered.as_str(), include_str!("../README.md")] {
+            assert!(
+                !description.contains("一秒刷新窗口"),
+                "stale timing description"
+            );
+            assert!(
+                description.contains("文件元数据"),
+                "missing the local metadata check"
+            );
+        }
     }
 }
