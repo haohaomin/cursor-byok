@@ -12,6 +12,12 @@ volume = name + '-data'
 containers = []
 
 
+def require(condition, detail):
+    """Keep smoke checks active even when Python runs with -O."""
+    if not condition:
+        raise AssertionError(detail)
+
+
 def docker(*args, check=True):
     return subprocess.run(['docker', *args], text=True, capture_output=True, check=check)
 
@@ -50,39 +56,41 @@ def start(suffix, loopback=False):
 def stop(container):
     docker('stop', '--time', '15', container)
     state = json.loads(docker('inspect', container).stdout)[0]['State']
-    assert state['ExitCode'] == 0, state
+    require(state['ExitCode'] == 0, state)
 
 
 try:
     docker('volume', 'create', volume)
     container = start('-network')
-    assert docker('exec', container, 'id', '-u').stdout.strip() == '10001'
+    uid = docker('exec', container, 'id', '-u').stdout.strip()
+    require(uid == '10001', f'unexpected container UID: {uid}')
     account = docker('exec', container, 'getent', 'passwd', 'cursor-byok').stdout.strip()
-    assert account.split(':')[5] == '/data', account
+    require(account.split(':')[5] == '/data', account)
     docker('exec', container, 'test', '-d', '/data/.cursor-byok-v3')
     for path in ['/__byok-api__/', '/__byok-api__/api/models', '/byok/app/v1/models']:
-        assert request(container, path)[0] == 403, path
+        require(request(container, path)[0] == 403, path)
     print('PASS non-root startup, writable managed data, health, network management isolation', flush=True)
     stop(container)
 
     container = start('-console', loopback=True)
     status, html = request(container, '/__byok-api__/')
-    assert status == 200 and '<html' in html, (status, html)
+    require(status == 200 and '<html' in html, (status, html))
     assets = re.findall(r'(?:src|href)="(/__byok-api__/assets/[^\"]+)"', html)
-    assert assets, html
+    require(assets, html)
     for asset in assets:
-        assert request(container, asset)[0] == 200, asset
+        require(request(container, asset)[0] == 200, asset)
     path = '/__byok-api__/api/settings/compaction'
     status, body = request(container, path, 'PATCH', {'auto_compaction_timeout_secs': 601})
-    assert status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body)
+    require(status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body))
     docker('exec', container, 'sh', '-c', 'printf durable > /data/.cursor-byok-v3/docker-smoke-marker')
     print('PASS loopback console, built assets and settings write', flush=True)
     stop(container)
 
     container = start('-restart', loopback=True)
     status, body = request(container, path)
-    assert status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body)
-    assert docker('exec', container, 'cat', '/data/.cursor-byok-v3/docker-smoke-marker').stdout == 'durable'
+    require(status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body))
+    marker = docker('exec', container, 'cat', '/data/.cursor-byok-v3/docker-smoke-marker').stdout
+    require(marker == 'durable', f'unexpected persistence marker: {marker!r}')
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         state = json.loads(docker('inspect', container).stdout)[0]['State']
