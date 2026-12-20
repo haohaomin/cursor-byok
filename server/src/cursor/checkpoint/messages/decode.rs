@@ -201,6 +201,16 @@ fn decode_assistant(value: &Value, internal_id: &str) -> Result<MessageContent> 
             _ => {}
         }
     }
+    assistant_content(internal_id, text, thinking, calls, signed_replay_parts)
+}
+
+pub(super) fn assistant_content(
+    internal_id: &str,
+    text: String,
+    thinking: String,
+    calls: Vec<ToolCallContent>,
+    signed_replay_parts: Vec<(String, String)>,
+) -> Result<MessageContent> {
     let replay_state = match signed_replay_parts.as_slice() {
         [] => None,
         [(.., signature)] => Some(decode_replay_state(signature)?),

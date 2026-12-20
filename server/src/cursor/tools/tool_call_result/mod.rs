@@ -79,22 +79,8 @@ impl ToolCompletion {
         if contexts.is_empty() {
             return self;
         }
-        let content = contexts
-            .iter()
-            .map(|context| context.content.trim())
-            .filter(|content| !content.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        append_hooks(&mut self.result.content, &contexts);
         self.tool_call.hook_additional_contexts = contexts;
-        if !content.is_empty() {
-            // Hooks have a separate bounded allowance so a full tool result
-            // cannot silently erase a conflict notice. Bound inside the wrapper.
-            let content =
-                gate::truncate_text("Hook context", &neutralize_hook_body(&content), 32 * 1024);
-            self.result.content.push_str(&format!(
-                "\n<system_reminder>\n{content}\n</system_reminder>"
-            ));
-        }
         self
     }
 
@@ -186,6 +172,24 @@ impl ToolCompletion {
             },
             tool,
         ))
+    }
+}
+
+pub(crate) fn append_hooks(output: &mut String, contexts: &[pb::HookAdditionalContext]) {
+    let content = contexts
+        .iter()
+        .map(|context| context.content.trim())
+        .filter(|content| !content.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if !content.is_empty() {
+        // Hooks have a separate bounded allowance so a full tool result
+        // cannot silently erase a conflict notice. Bound inside the wrapper.
+        let content =
+            gate::truncate_text("Hook context", &neutralize_hook_body(&content), 32 * 1024);
+        output.push_str(&format!(
+            "\n<system_reminder>\n{content}\n</system_reminder>"
+        ));
     }
 }
 

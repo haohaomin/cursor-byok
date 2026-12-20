@@ -4,6 +4,8 @@
 mod fake_provider;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "user_hook_context/history.rs"]
+mod history;
 #[path = "user_hook_context/live.rs"]
 mod live;
 #[path = "user_hook_context/selections.rs"]

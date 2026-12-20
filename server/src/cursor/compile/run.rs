@@ -150,39 +150,6 @@ pub(crate) async fn prepare(
     } else {
         None
     };
-    if let Some(trace) = blob_sync.trace() {
-        let hydrated_messages = base_messages.as_deref().unwrap_or_default();
-        let hydrated_images = hydrated_messages
-            .iter()
-            .map(|message| match &message.content {
-                MessageContent::Parts { parts, .. } => parts
-                    .iter()
-                    .filter(|part| matches!(part, ContentPart::Image { .. }))
-                    .count(),
-                _ => 0,
-            })
-            .sum::<usize>();
-        let history = request
-            .action
-            .as_ref()
-            .and_then(|action| action.action.as_ref())
-            .and_then(|action| match action {
-                pb::conversation_action::Action::UserMessageAction(action) => {
-                    action.conversation_history.as_ref()
-                }
-                _ => None,
-            });
-        let summary = serde_json::json!({
-            "checkpoint_root_count": request.conversation_state.as_ref().map_or(0, |state| state.root_prompt_messages_json.len()),
-            "checkpoint_turn_count": request.conversation_state.as_ref().map_or(0, |state| state.turns.len()),
-            "conversation_history_message_count": history.map_or(0, |history| history.messages.len()),
-            "hydrated_message_count": hydrated_messages.len(),
-            "hydrated_image_count": hydrated_images,
-            "selected_source": "root_prompt_messages_json",
-        });
-        let encoded = serde_json::to_vec(&summary)?;
-        trace.artifact("history_projection", "byok_server", &encoded, summary);
-    }
     let mut request_context = context::hydrate(request, context_sync).await?;
     if let Some(rules_dir) = local_rules_dir {
         context::merge_local_rules(&mut request_context, rules_dir);
@@ -318,6 +285,33 @@ pub(crate) async fn prepare(
             None => store.ensure_conversation(&conversation_id).await?,
         },
     };
+    let history = request
+        .action
+        .as_ref()
+        .and_then(|action| action.action.as_ref())
+        .and_then(|action| match action {
+            pb::conversation_action::Action::UserMessageAction(action) => action
+                .conversation_history
+                .as_ref()
+                .filter(|h| !h.messages.is_empty()),
+            _ => None,
+        });
+    // Seed only an empty branch. A resend must not prepend old messages to
+    // a live conversation or undo a compaction. Anchor retries after the seed.
+    let seeded = history.is_some()
+        && !had_pending
+        && base_messages.as_ref().is_none_or(Vec::is_empty)
+        && store
+            .checkpoint_parent(proposed_base_checkpoint_id)
+            .await?
+            .is_none();
+    let proposed_base_checkpoint_id = match history {
+        Some(history) if seeded => {
+            let imported = messages::import(history, store).await?;
+            store.import_checkpoint(&conversation_id, &imported).await?
+        }
+        _ => proposed_base_checkpoint_id,
+    };
     let (base_checkpoint_id, retry) = match input_id.as_deref() {
         Some(input_id) => {
             let imported = request
@@ -350,6 +344,35 @@ pub(crate) async fn prepare(
         }
     }
     let context_history = store.load_checkpoint_messages(base_checkpoint_id).await?;
+    if let Some(trace) = blob_sync.trace() {
+        let hydrated_messages = &context_history;
+        let hydrated_images = hydrated_messages
+            .iter()
+            .map(|message| match &message.content {
+                MessageContent::Parts { parts, .. } => parts
+                    .iter()
+                    .filter(|part| matches!(part, ContentPart::Image { .. }))
+                    .count(),
+                _ => 0,
+            })
+            .sum::<usize>();
+        let summary = serde_json::json!({
+            "checkpoint_root_count": request.conversation_state.as_ref().map_or(0, |state| state.root_prompt_messages_json.len()),
+            "checkpoint_turn_count": request.conversation_state.as_ref().map_or(0, |state| state.turns.len()),
+            "conversation_history_message_count": history.map_or(0, |history| history.messages.len()),
+            "hydrated_message_count": hydrated_messages.len(),
+            "hydrated_image_count": hydrated_images,
+            "selected_source": if seeded && proposed_base_checkpoint_id == base_checkpoint_id {
+                "conversation_history"
+            } else if proposed_base_checkpoint_id != base_checkpoint_id || base_messages.as_ref().is_none_or(Vec::is_empty) {
+                "local_checkpoint"
+            } else {
+                "root_prompt_messages_json"
+            },
+        });
+        let encoded = serde_json::to_vec(&summary)?;
+        trace.artifact("history_projection", "byok_server", &encoded, summary);
+    }
     let has_context_snapshot = context::request_context(request).is_some()
         || request
             .action

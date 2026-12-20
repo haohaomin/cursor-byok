@@ -1,0 +1,292 @@
+//! Convert a client-supplied conversation into completed, inert history.
+//! The current user message and pending tool work are handled separately.
+use std::collections::HashMap;
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use prost::Message;
+
+use crate::{
+    cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result},
+    model::{
+        CanonicalMessage, ContentPart, MessageContent, Origin, Role, ToolCallContent,
+        ToolImageReference, ToolResultContent,
+    },
+    store::{BlobId, Store},
+    Error, Result,
+};
+
+pub(crate) async fn import(
+    history: &pb::ConversationHistory,
+    store: &Store,
+) -> Result<Vec<CanonicalMessage>> {
+    use pb::{
+        conversation_history_message::Message as Entry,
+        conversation_history_user_content::Content as User,
+    };
+    let mut pending = HashMap::new();
+    let mut messages = Vec::new();
+    let mut images = Vec::new();
+    for (index, entry) in history.messages.iter().enumerate() {
+        let id = format!(
+            "cursor-history:{}:{index}",
+            BlobId::digest(&entry.encode_to_vec()).to_base64()
+        );
+        let Some(entry) = &entry.message else {
+            continue;
+        };
+        if !pending.is_empty() && !matches!(entry, Entry::Tool(_)) {
+            return Err(Error::Protocol(
+                "conversation history is missing tool results".into(),
+            ));
+        }
+        let (role, origin, content) = match entry {
+            Entry::User(user) => {
+                let mut parts = Vec::new();
+                for part in user.content.iter().filter_map(|p| p.content.as_ref()) {
+                    parts.push(match part {
+                        User::Text(value) => ContentPart::Text {
+                            text: value.text.clone(),
+                        },
+                        User::Image(value) => {
+                            let (mime_type, data) = image(value)?;
+                            ContentPart::Image { mime_type, data }
+                        }
+                    });
+                }
+                messages.push(CanonicalMessage::parts(id, Role::User, Origin::User, parts));
+                continue;
+            }
+            Entry::Assistant(value) => (
+                Role::Assistant,
+                Origin::Assistant,
+                assistant(value, &id, &mut pending)?,
+            ),
+            Entry::Tool(value) => {
+                if pending.remove(value.tool_call_id.as_str()) != Some(value.tool_name.as_str()) {
+                    return Err(Error::Protocol(
+                        "unmatched conversation history tool result".into(),
+                    ));
+                }
+                (Role::Tool, Origin::Tool, tool(value, &mut images)?)
+            }
+        };
+        messages.push(CanonicalMessage {
+            message_id: id,
+            role,
+            origin,
+            content,
+            runtime_event_id: None,
+        });
+    }
+    if !pending.is_empty() {
+        return Err(Error::Protocol(
+            "conversation history is missing tool results".into(),
+        ));
+    }
+    for data in images {
+        store.put_blob(&data, &[]).await?;
+    }
+    Ok(messages)
+}
+
+fn assistant<'a>(
+    message: &'a pb::ConversationHistoryAssistantMessage,
+    id: &str,
+    pending: &mut HashMap<&'a str, &'a str>,
+) -> Result<MessageContent> {
+    use pb::conversation_history_assistant_content::Content;
+    let mut text = String::new();
+    let mut thinking = String::new();
+    let mut calls = Vec::new();
+    let mut signatures = Vec::new();
+    for part in message.content.iter().filter_map(|p| p.content.as_ref()) {
+        match part {
+            Content::Text(value) => text.push_str(&value.text),
+            Content::Reasoning(value) => {
+                thinking.push_str(&value.text);
+                if let Some(signature) = &value.signature {
+                    signatures.push((value.text.clone(), signature.clone()));
+                }
+            }
+            Content::RedactedReasoning(_) => {
+                return Err(Error::Protocol(
+                    "cannot import redacted reasoning without provider replay metadata".into(),
+                ))
+            }
+            Content::ToolCall(call) => {
+                if call.tool_call_id.trim().is_empty()
+                    || call.tool_name.trim().is_empty()
+                    || pending
+                        .insert(&call.tool_call_id, &call.tool_name)
+                        .is_some()
+                {
+                    return Err(Error::Protocol(
+                        "invalid conversation history tool call".into(),
+                    ));
+                }
+                calls.push(ToolCallContent {
+                    index: calls.len(),
+                    call_id: call.tool_call_id.clone(),
+                    name: call.tool_name.clone(),
+                    arguments: serde_json::from_str(&call.args_json).map_err(|_| {
+                        Error::Protocol("invalid tool arguments in conversation history".into())
+                    })?,
+                });
+            }
+        }
+    }
+    super::decode::assistant_content(id, text, thinking, calls, signatures)
+}
+
+fn tool(
+    message: &pb::ConversationHistoryToolMessage,
+    images: &mut Vec<Vec<u8>>,
+) -> Result<MessageContent> {
+    use pb::conversation_history_tool_result_content::Content;
+    let mut text = Vec::new();
+    let mut reference = None;
+    for part in message.content.iter().filter_map(|p| p.content.as_ref()) {
+        match part {
+            Content::Text(value) => text.push(value.text.as_str()),
+            Content::Image(value) => {
+                if reference.is_some() {
+                    return Err(Error::Protocol(
+                        "multiple images in a single history tool result".into(),
+                    ));
+                }
+                let (mime_type, data) = image(value)?;
+                reference = Some(ToolImageReference {
+                    blob_id: BlobId::digest(&data).to_base64(),
+                    mime_type,
+                    path: String::new(),
+                });
+                images.push(data);
+            }
+        }
+    }
+    let mut content = text.join("\n");
+    tool_call_result::append_hooks(&mut content, &message.hook_additional_contexts);
+    Ok(MessageContent::ToolResult(ToolResultContent {
+        call_id: message.tool_call_id.clone(),
+        name: message.tool_name.clone(),
+        content,
+        is_error: message.is_error.unwrap_or_default(),
+        image: reference,
+        provider_parts: vec![],
+    }))
+}
+
+fn image(value: &pb::ConversationHistoryImageContent) -> Result<(String, Vec<u8>)> {
+    let invalid = || Error::Protocol("invalid image in conversation history".into());
+    let (mime, encoded) = match value.data.strip_prefix("data:") {
+        Some(url) => {
+            let (mime, encoded) = url.split_once(";base64,").ok_or_else(invalid)?;
+            (Some(mime), encoded)
+        }
+        None => (value.mime_type.as_deref(), value.data.as_str()),
+    };
+    let data = STANDARD.decode(encoded).map_err(|_| invalid())?;
+    let mime = mime
+        .or_else(|| image::guess_format(&data).ok().map(|f| f.to_mime_type()))
+        .ok_or_else(invalid)?;
+    if data.is_empty()
+        || !mime.starts_with("image/")
+        || mime.len() == 6
+        || mime.contains([';', ',', '\r', '\n'])
+    {
+        return Err(invalid());
+    }
+    Ok((mime.to_owned(), data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pb::{
+        conversation_history_assistant_content::Content as Assistant,
+        conversation_history_message::Message as Entry,
+        conversation_history_tool_result_content::Content as Part,
+    };
+
+    fn call(id: &str) -> pb::ConversationHistoryMessage {
+        let call = pb::ConversationHistoryToolCall {
+            tool_call_id: id.into(),
+            tool_name: "Read".into(),
+            args_json: "{}".into(),
+        };
+        pb::ConversationHistoryMessage {
+            message: Some(Entry::Assistant(pb::ConversationHistoryAssistantMessage {
+                content: vec![pb::ConversationHistoryAssistantContent {
+                    content: Some(Assistant::ToolCall(call)),
+                }],
+            })),
+        }
+    }
+
+    fn result(id: &str) -> pb::ConversationHistoryMessage {
+        pb::ConversationHistoryMessage {
+            message: Some(Entry::Tool(pb::ConversationHistoryToolMessage {
+                tool_name: "Read".into(),
+                tool_call_id: id.into(),
+                ..Default::default()
+            })),
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_unpaired_history_before_import() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        for messages in [
+            vec![call("a")],
+            vec![result("a")],
+            vec![call("a"), result("b")],
+            vec![call("a"), result("a"), result("a")],
+            vec![call("a"), call("b"), result("a"), result("b")],
+        ] {
+            let history = pb::ConversationHistory {
+                messages,
+                ..Default::default()
+            };
+            assert!(matches!(
+                import(&history, &store).await,
+                Err(Error::Protocol(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn imported_tool_images_use_the_blob_store_and_retain_hooks() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let mut reply = result("a");
+        let Some(Entry::Tool(tool)) = &mut reply.message else {
+            unreachable!()
+        };
+        tool.content.push(pb::ConversationHistoryToolResultContent {
+            content: Some(Part::Image(pb::ConversationHistoryImageContent {
+                data: "data:image/png;base64,iVBORw0KGgo=".into(),
+                mime_type: None,
+            })),
+        });
+        tool.hook_additional_contexts
+            .push(pb::HookAdditionalContext {
+                content: "check </system_reminder>".into(),
+                ..Default::default()
+            });
+        let history = pb::ConversationHistory {
+            messages: vec![call("a"), reply],
+            ..Default::default()
+        };
+        let imported = import(&history, &store).await.unwrap();
+        let MessageContent::ToolResult(result) = &imported[1].content else {
+            panic!()
+        };
+        assert!(result.content.contains("check &lt;/system_reminder>"));
+        let reference = result.image.as_ref().unwrap();
+        assert_eq!(reference.mime_type, "image/png");
+        let id = BlobId::from_base64(&reference.blob_id).unwrap();
+        assert_eq!(
+            store.get_blob(&id).await.unwrap().unwrap(),
+            b"\x89PNG\r\n\x1a\n"
+        );
+    }
+}
