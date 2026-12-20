@@ -43,15 +43,15 @@ fn regular_non_file_and_selected_rules_keep_the_same_scope_metadata() {
         },
         "2026-10-14",
     );
-    let selected = context::selected_context(&pb::UserMessage {
-        selected_context: Some(pb::SelectedContext {
+    let selected = context::render_selection(
+        &pb::SelectedContext {
             cursor_rules: vec![pb::SelectedCursorRule {
                 rule: Some(rule.clone()),
             }],
             ..Default::default()
-        }),
-        ..Default::default()
-    })
+        },
+        vec![],
+    )
     .unwrap();
     assert_eq!(regular, non_file);
     assert_eq!(regular, selected);

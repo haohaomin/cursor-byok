@@ -215,7 +215,9 @@ pub(crate) async fn prepare(
         request,
         local_mode,
         parent.as_ref().and_then(|p| p.tool_call_id.as_deref()),
-    )?;
+        blob_sync,
+    )
+    .await?;
     let project_root =
         crate::cursor::projects::is_root(request, &conversation_id, store, blob_sync).await?;
     let mut model = model::requested_model(request)?;
@@ -751,6 +753,7 @@ fn subagent_input_id(
     user: &pb::UserMessage,
     action_context: &str,
     parent_call: Option<&str>,
+    selection: Option<String>,
 ) -> Result<String> {
     let state = request.conversation_state.as_ref();
     let empty = Vec::new();
@@ -785,7 +788,7 @@ fn subagent_input_id(
         state.and_then(|state| state.summary.as_ref()),
         hooks::append(user.text.clone(), &user.hook_additional_contexts),
         action_context,
-        context::selected_context(user),
+        selection,
         images,
         focused,
         request
@@ -846,10 +849,11 @@ async fn saved_mode(store: &Store, id: crate::model::CheckpointId) -> Result<Opt
         .and_then(|state| state.mode))
 }
 
-fn action(
+async fn action(
     request: &pb::AgentRunRequest,
     local_mode: Option<i32>,
     parent_call: Option<&str>,
+    blobs: &BlobSynchronizer,
 ) -> Result<ActionProjection> {
     let conversation_mode = request
         .conversation_state
@@ -898,7 +902,13 @@ fn action(
                         "Cursor user message action has no message_id".into(),
                     ));
                 }
-                user.message_id = subagent_input_id(request, &user, &action_context, parent_call)?;
+                user.message_id = subagent_input_id(
+                    request,
+                    &user,
+                    &action_context,
+                    parent_call,
+                    context::selected_context(&user, blobs).await?,
+                )?;
             }
             if compacting {
                 let hook_context = action

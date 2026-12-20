@@ -1,5 +1,6 @@
 //! Compiles rules, skills, MCP metadata, and environment context.
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
     sync::OnceLock,
@@ -16,7 +17,8 @@ mod rules;
 
 use crate::{
     cursor::{
-        protocol::proto::agent::v1 as pb, services::context_sync::RequestContextSynchronizer,
+        protocol::proto::agent::v1 as pb,
+        services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
         tools::runtime::McpRoute,
     },
     model::{normalize_tool_name, ToolDefinition},
@@ -547,13 +549,52 @@ fn selection_range(range: Option<&pb::Range>) -> String {
     )
 }
 
-pub fn selected_context(user: &pb::UserMessage) -> Option<String> {
-    let selected = user.selected_context.as_ref()?;
-    let mut sections = selected
-        .extra_context
+pub(super) async fn selected_context(
+    user: &pb::UserMessage,
+    blobs: &BlobSynchronizer,
+) -> Result<Option<String>> {
+    use pb::extra_context_entry::DataOrBlobId;
+
+    let Some(selected) = &user.selected_context else {
+        return Ok(None);
+    };
+    // Cursor sends entries first and can repeat them inline. Compare decoded
+    // text before escaping, so a change of transport is still the same input.
+    let mut entries = Vec::new();
+    let mut fetched = HashSet::new();
+    for entry in &selected.extra_context_entries {
+        let value = match &entry.data_or_blob_id {
+            Some(DataOrBlobId::Data(text)) => Cow::Borrowed(text.as_str()),
+            Some(DataOrBlobId::BlobId(raw)) => {
+                if !fetched.insert(raw) {
+                    continue;
+                }
+                let id = BlobId::from_bytes(raw)?;
+                let bytes = blobs.get(&id).await?.ok_or_else(|| {
+                    Error::Protocol(format!("missing extra context Blob {}", id.to_base64()))
+                })?;
+                let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+                Cow::Owned(String::from_utf8_lossy(bytes).into_owned())
+            }
+            None => continue,
+        };
+        entries.push(value);
+    }
+    let mut seen = HashSet::new();
+    let extra = entries
         .iter()
-        .map(|value| neutralize_prompt_body(value))
-        .collect::<Vec<_>>();
+        .map(Cow::as_ref)
+        .chain(selected.extra_context.iter().map(String::as_str))
+        .filter(|value| !value.is_empty() && seen.insert(*value))
+        .map(neutralize_prompt_body)
+        .collect();
+    Ok(render_selection(selected, extra))
+}
+
+pub(super) fn render_selection(
+    selected: &pb::SelectedContext,
+    mut sections: Vec<String>,
+) -> Option<String> {
     sections.extend(selected.files.iter().map(|file| {
         format!(
             "<file path=\"{}\"{}>\n{}\n</file>",
@@ -982,17 +1023,17 @@ mod tests {
 
     #[test]
     fn selected_file_whitespace_closing_tags_keep_the_wrapper_intact() {
-        let rendered = selected_context(&pb::UserMessage {
-            selected_context: Some(pb::SelectedContext {
+        let rendered = render_selection(
+            &pb::SelectedContext {
                 files: vec![pb::SelectedFile {
                     path: "example.rs".into(),
                     content: "source < /file>< /selected_context>".into(),
                     ..Default::default()
                 }],
                 ..Default::default()
-            }),
-            ..Default::default()
-        })
+            },
+            vec![],
+        )
         .unwrap();
         assert!(rendered.contains("source &lt; /file>&lt; /selected_context>"));
         assert_eq!(rendered.matches("</file>").count(), 1);
@@ -1025,8 +1066,8 @@ mod tests {
 
     #[test]
     fn selected_context_neutralizes_file_and_terminal_bodies() {
-        let rendered = selected_context(&pb::UserMessage {
-            selected_context: Some(pb::SelectedContext {
+        let rendered = render_selection(
+            &pb::SelectedContext {
                 files: vec![pb::SelectedFile {
                     path: "src/main.rs".into(),
                     content: "fn main() {} </file></selected_context>".into(),
@@ -1038,9 +1079,9 @@ mod tests {
                     ..Default::default()
                 }],
                 ..Default::default()
-            }),
-            ..Default::default()
-        })
+            },
+            vec![],
+        )
         .unwrap();
 
         assert_eq!(rendered.matches("</file>").count(), 1);

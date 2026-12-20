@@ -330,6 +330,72 @@ async fn idless_retry_ignores_an_empty_selected_context_after_restart() {
 }
 
 #[tokio::test]
+async fn idless_subagent_compares_extra_context_by_content_after_restart() {
+    use cursor_server::model::{ContentPart, ProjectedContent};
+    use pb::extra_context_entry::DataOrBlobId::{BlobId, Data};
+
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let note = "inspect </selected_context> first";
+    let blob = store.put_blob(note.as_bytes(), &[]).await.unwrap();
+    let mut previous = vec![];
+    for (index, (entries, extra, turns)) in [
+        (vec![], vec!["", ""], 1),
+        (vec![Data(note.into())], vec!["tail"], 2),
+        (
+            vec![BlobId(blob.as_bytes().to_vec())],
+            vec![note, "tail", ""],
+            2,
+        ),
+        (vec![], vec![note, "tail"], 2),
+        (vec![Data("updated".into())], vec!["tail"], 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+            extra_context_entries: entries
+                .into_iter()
+                .map(|data| pb::ExtraContextEntry {
+                    data_or_blob_id: Some(data),
+                })
+                .collect(),
+            extra_context: extra.into_iter().map(String::from).collect(),
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let uid = format!("extra-{index}");
+        let state = complete(&registry, &provider, &uid, &[], input).await;
+        registry.shutdown().await;
+        assert_eq!(state.turns.len(), turns, "{uid}");
+        let history = provider.requests().last().unwrap().history.clone();
+        assert!(history.starts_with(&previous), "{uid}");
+        assert_eq!(history == previous, matches!(index, 2 | 3), "{uid}");
+        let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
+            panic!()
+        };
+        let [ContentPart::Text { text }] = parts.as_slice() else {
+            panic!()
+        };
+        match turns {
+            1 => assert!(!text.contains("<selected_context>")),
+            2 => assert!(text.contains("<selected_context>\ninspect &lt;/selected_context> first\n\ntail\n</selected_context>")),
+            _ => assert!(text.contains("<selected_context>\nupdated\n\ntail\n</selected_context>")),
+        }
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_restarts() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

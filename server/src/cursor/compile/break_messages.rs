@@ -213,7 +213,8 @@ async fn compile_with_timestamp(
         (
             "SELECTED_CONTEXT",
             section(
-                context::selected_context(user)
+                context::selected_context(user, blobs)
+                    .await?
                     .map(|value| format!("<selected_context>\n{value}\n</selected_context>"))
                     .unwrap_or_default(),
             ),
