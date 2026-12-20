@@ -95,6 +95,22 @@ pub(crate) async fn start(
 }
 
 impl SembleExecution {
+    pub(super) fn append(&mut self, text: &str, stdout: bool) -> std::result::Result<(), String> {
+        let (buffer, limit) = if stdout {
+            (
+                &mut self.collection.stdout,
+                crate::search::snapshot::MAX_OUTPUT_BYTES,
+            )
+        } else {
+            (&mut self.collection.stderr, 16384)
+        };
+        if text.len() > limit.saturating_sub(buffer.len()) {
+            return Err("Semble collector output exceeded its limit".into());
+        }
+        buffer.push_str(text);
+        Ok(())
+    }
+
     pub(super) fn request(&self, id: u32, model_call_id: &str) -> Vec<pb::AgentServerMessage> {
         self.collection.request(id, model_call_id)
     }
@@ -177,15 +193,18 @@ pub(crate) async fn client_event(
     let Some(mut entry) = runtime.take_exec(message.id).await else {
         return Ok(ClientExecEvent::Pending);
     };
+    let ExecStage::Semble(state) = &mut entry.stage else {
+        return Err(Error::Protocol("Invalid Semble execution stage".into()));
+    };
     match terminal {
         Ok(output) => {
             if let Some(output) = output {
-                entry.stdout = output;
+                state.collection.stdout = output;
             }
             advance(entry, runtime).await
         }
         Err(error) => {
-            let detail = entry.stderr.trim();
+            let detail = state.collection.stderr.trim();
             let error = if detail.is_empty() {
                 error
             } else {
@@ -220,7 +239,6 @@ async fn advance(entry: PendingExec, runtime: &CursorToolRuntime) -> Result<Clie
         call,
         context,
         started_at_ms,
-        stdout,
         stage,
         ..
     } = entry;
@@ -228,7 +246,10 @@ async fn advance(entry: PendingExec, runtime: &CursorToolRuntime) -> Result<Clie
         return Err(Error::Protocol("Invalid Semble execution stage".into()));
     };
     let collected = state.collection.completed(&call.model_call_id, None);
-    match state.collector.accept(&stdout) {
+    match state
+        .collector
+        .accept(&std::mem::take(&mut state.collection.stdout))
+    {
         Ok(Some(files)) => {
             let owner = runtime.clone();
             let call_id = call.call_id.clone();

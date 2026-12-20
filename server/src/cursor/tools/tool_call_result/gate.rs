@@ -1,13 +1,12 @@
 //! Correlates Tool completion events and gates final result delivery.
 use std::collections::BTreeMap;
 
+use super::super::shell_output::{truncate_edges, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT};
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::limit_tool_result_text};
 
 const KIB: usize = 1024;
 const READ_CONTENT_LIMIT: usize = 64 * KIB;
 const READ_BINARY_LIMIT: usize = 32 * KIB;
-const SHELL_STREAM_LIMIT: usize = 16 * KIB;
-const SHELL_INTERLEAVED_LIMIT: usize = 32 * KIB;
 const GREP_CONTENT_LIMIT: usize = 32 * KIB;
 const GREP_MATCH_LIMIT: usize = 2 * KIB;
 const GREP_MATCHES_PER_FILE: usize = 100;
@@ -586,27 +585,6 @@ fn truncated_prefix_with_notice(
     }
 }
 
-fn truncate_edges(tool_name: &str, content: &str, limit: usize) -> String {
-    if content.len() <= limit {
-        return content.to_string();
-    }
-    let original = content.len();
-    let mut shown = limit;
-    loop {
-        let notice = format!(
-            "\n\n[truncated: {tool_name} result exceeded {limit} bytes; omitted middle; showing {shown} of {original} bytes]\n\n"
-        );
-        let available = limit.saturating_sub(notice.len());
-        let head = utf8_prefix(content, available / 2);
-        let tail = utf8_suffix(content, available.saturating_sub(head.len()));
-        let next_shown = head.len().saturating_add(tail.len());
-        if next_shown == shown {
-            return format!("{head}{notice}{tail}");
-        }
-        shown = next_shown;
-    }
-}
-
 fn truncation_notice(tool_name: &str, limit: usize, shown: usize, original: usize) -> String {
     format!(
         "[truncated: {tool_name} result exceeded {limit} bytes; showing {shown} of {original} bytes]"
@@ -619,14 +597,6 @@ fn utf8_prefix(value: &str, limit: usize) -> &str {
         end -= 1;
     }
     &value[..end]
-}
-
-fn utf8_suffix(value: &str, limit: usize) -> &str {
-    let mut start = value.len().saturating_sub(limit);
-    while start < value.len() && !value.is_char_boundary(start) {
-        start += 1;
-    }
-    &value[start..]
 }
 
 #[cfg(test)]

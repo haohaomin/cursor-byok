@@ -14,7 +14,7 @@ use tokio::sync::{oneshot, Mutex, Notify};
 use crate::cursor::protocol::message_ids::MessageIds;
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::ToolCall, Error, Result};
 
-use super::edit::EditWrite;
+use super::{edit::EditWrite, shell_output::ShellOutput};
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
@@ -67,29 +67,18 @@ pub(crate) struct PendingExec {
     pub call: ToolCall,
     pub context: ExecContext,
     pub started_at_ms: u64,
-    pub stdout: String,
-    pub stderr: String,
-    interleaved: Option<String>,
+    pub(super) shell: ShellOutput,
     pub hook_additional_contexts: Vec<pb::HookAdditionalContext>,
     pub stage: ExecStage,
 }
 
 impl PendingExec {
     pub(crate) fn append_partial_shell_output(&mut self, error: &mut String) {
-        if !self.stdout.is_empty() || !self.stderr.is_empty() {
-            error.push_str("\n\nPartial output:\n");
-            error.push_str(&self.take_shell_output().2);
-        }
+        std::mem::take(&mut self.shell).append_error(error);
     }
 
     pub(crate) fn take_shell_output(&mut self) -> (String, String, String) {
-        let stdout = std::mem::take(&mut self.stdout);
-        let stderr = std::mem::take(&mut self.stderr);
-        let combined = self
-            .interleaved
-            .take()
-            .unwrap_or_else(|| format!("{stdout}{stderr}"));
-        (stdout, stderr, combined)
+        std::mem::take(&mut self.shell).finish()
     }
 }
 
@@ -511,9 +500,7 @@ impl CursorToolRuntime {
                 call: call.clone(),
                 context: context.clone(),
                 started_at_ms: now_ms(),
-                stdout: String::new(),
-                stderr: String::new(),
-                interleaved: None,
+                shell: ShellOutput::default(),
                 hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Await(sender),
             },
@@ -576,9 +563,7 @@ impl CursorToolRuntime {
                 call: call.clone(),
                 context: context.clone(),
                 started_at_ms,
-                stdout: String::new(),
-                stderr: String::new(),
-                interleaved: None,
+                shell: ShellOutput::default(),
                 hook_additional_contexts: Vec::new(),
                 stage: ExecStage::Semble(state),
             },
@@ -610,15 +595,9 @@ impl CursorToolRuntime {
     ) -> std::result::Result<(), String> {
         let mut entries = self.execs.lock().await;
         if let Some(entry) = entries.get_mut(&id) {
-            let (buffer, limit) = if stdout {
-                (&mut entry.stdout, crate::search::snapshot::MAX_OUTPUT_BYTES)
-            } else {
-                (&mut entry.stderr, 16384)
-            };
-            if text.len() > limit.saturating_sub(buffer.len()) {
-                return Err("Semble collector output exceeded its limit".into());
+            if let ExecStage::Semble(state) = &mut entry.stage {
+                state.append(text, stdout)?;
             }
-            buffer.push_str(text);
         }
         Ok(())
     }
@@ -713,9 +692,7 @@ impl CursorToolRuntime {
                 call: call.clone(),
                 context: context.clone(),
                 started_at_ms: started_at_ms.unwrap_or_else(now_ms),
-                stdout: String::new(),
-                stderr: String::new(),
-                interleaved: None,
+                shell: ShellOutput::default(),
                 hook_additional_contexts,
                 stage,
             },
@@ -759,15 +736,7 @@ impl CursorToolRuntime {
         let Some(entry) = entries.get_mut(&id) else {
             return false;
         };
-        // Until stdout follows stderr, concatenating the two buffers already
-        // preserves arrival order. Only mixed streams need another live buffer.
-        if !entry.stderr.is_empty() && !data.is_empty() {
-            entry
-                .interleaved
-                .get_or_insert_with(|| format!("{}{}", entry.stdout, entry.stderr))
-                .push_str(data);
-        }
-        entry.stdout.push_str(data);
+        entry.shell.append(true, data);
         true
     }
 
@@ -776,10 +745,7 @@ impl CursorToolRuntime {
         let Some(entry) = entries.get_mut(&id) else {
             return false;
         };
-        if let Some(combined) = &mut entry.interleaved {
-            combined.push_str(data);
-        }
-        entry.stderr.push_str(data);
+        entry.shell.append(false, data);
         true
     }
 

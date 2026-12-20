@@ -4,6 +4,8 @@ use crate::cursor::protocol::{events::server_interaction, proto::agent::v1 as pb
 use super::{now_ms, ExecContext, ToolCall};
 
 pub(super) struct Collection {
+    pub(super) stdout: String,
+    pub(super) stderr: String,
     args: pb::ShellArgs,
     started_at_ms: u64,
 }
@@ -11,6 +13,8 @@ pub(super) struct Collection {
 impl Collection {
     pub(super) fn new(call: &ToolCall, context: &ExecContext, command: String) -> Self {
         Self {
+            stdout: String::new(),
+            stderr: String::new(),
             args: pb::ShellArgs {
                 command: command.clone(),
                 working_directory: call.arguments["repo"].as_str().unwrap_or_default().into(),

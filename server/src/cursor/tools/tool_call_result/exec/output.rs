@@ -69,11 +69,7 @@ fn restore_shell_result(
         Some(R::Failure(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
         _ => return,
     };
-    if !excerpt
-        && (out.is_empty() || *out == pending.stdout)
-        && (err.is_empty() || *err == pending.stderr)
-        && combined.as_ref().is_none_or(String::is_empty)
-        && (!pending.stdout.is_empty() || !pending.stderr.is_empty())
+    if !excerpt && combined.as_ref().is_none_or(String::is_empty) && pending.shell.matches(out, err)
     {
         let (stdout, stderr, interleaved) = pending.take_shell_output();
         *out = stdout;

@@ -17,6 +17,7 @@ pub mod runtime;
 mod schedule;
 pub(crate) mod semble;
 pub(crate) mod send_message;
+mod shell_output;
 pub(crate) mod stream;
 mod text;
 mod tool_call_dispatch;

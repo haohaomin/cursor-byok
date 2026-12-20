@@ -146,6 +146,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shell_drain_only_retains_bounded_previews_before_stream_close() {
+        let runtime = CursorToolRuntime::default();
+        let id = runtime
+            .reserve_exec(&call("Shell", "long"), &ExecContext::default())
+            .await
+            .unwrap();
+        let chunk = "中文🙂".repeat(8192);
+        for _ in 0..64 {
+            runtime.append_stdout(id, &chunk).await;
+            runtime.append_stderr(id, &chunk).await;
+        }
+        runtime.append_stdout(id, "end").await;
+        runtime
+            .finish_shell_stream(id, |entry| {
+                let (stdout, stderr, combined) = entry.take_shell_output();
+                assert!(
+                    stdout.len() <= 16384 && stderr.len() <= 16384 && combined.len() <= 32768,
+                    "retained output sizes: {}, {}, {}",
+                    stdout.len(),
+                    stderr.len(),
+                    combined.len()
+                );
+                assert!(combined.contains("of 10485763 bytes") && combined.ends_with("end"));
+                pb::ShellResult::default()
+            })
+            .await;
+    }
+
+    #[tokio::test]
     async fn terminal_shell_keeps_stream_and_hook_before_close_with_matching_receipt() {
         let runtime = CursorToolRuntime::default();
         let id = runtime
