@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::case::Suite;
 
+mod adapter_tracks;
+
 #[derive(Debug)]
 pub struct CodeGraphRun {
     pub version: String,
@@ -181,8 +183,7 @@ pub fn benchmark(
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    let adapter = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("parse CodeGraph benchmark output: {error}"))?;
+    let adapter = adapter_tracks::parse(&output.stdout)?;
     Ok(CodeGraphRun {
         version,
         cold_index_ms,
