@@ -119,6 +119,30 @@ async fn later_item_repairs_missing_unicode_suffix_once() {
 }
 
 #[tokio::test]
+async fn content_part_snapshots_fill_only_missing_output_text() {
+    let part = |index: u64, text: &str| {
+        json!({"type":"response.content_part.done","output_index":1,"content_index":index,
+               "part":{"type":"output_text","text":text}})
+    };
+    let result = cycle(
+        vec![
+            delta(1, 0, "准备"),
+            part(0, "准备读取文件。"),
+            part(0, "准备读取文件。"),
+            part(1, "<tool_call>Read</tool_call>"),
+            text_done(1, 1, "<tool_call>Read</tool_call>"),
+            part(2, "结束"),
+            json!({"type":"response.content_part.done","output_index":2,"content_index":0,
+                   "part":{"type":"reasoning_text","text":"private"}}),
+        ],
+        true,
+    )
+    .await;
+    assert_eq!(result.text, "准备读取文件。<tool_call>Read</tool_call>结束");
+    assert!(result.calls.is_empty());
+}
+
+#[tokio::test]
 async fn repeated_terminal_reports_do_not_replay_text() {
     let result = cycle(
         vec![

@@ -182,7 +182,8 @@ impl Provider for OpenAiResponsesProvider {
                 }
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);
                 let non_tool = match kind {
-                    "response.output_text.delta" | "response.output_text.done" => true,
+                    "response.output_text.delta" | "response.output_text.done"
+                    | "response.content_part.added" | "response.content_part.done" => true,
                     "response.output_item.added" | "response.output_item.done" =>
                         value.pointer("/item/type").and_then(Value::as_str).is_some_and(|t| t != "function_call"),
                     _ => false,
@@ -201,10 +202,20 @@ impl Provider for OpenAiResponsesProvider {
                             yield ModelEvent::TextDelta(delta.into());
                         }
                     }
-                    "response.output_text.done" => {
+                    "response.output_text.done" | "response.content_part.done" => {
+                        // A gateway can send the final text only in the part
+                        // snapshot. Both events describe the same indexed text.
+                        let snapshot = if kind == "response.content_part.done" {
+                            let Some(part) = value.get("part").filter(|p| p["type"] == "output_text") else {
+                                continue;
+                            };
+                            part
+                        } else {
+                            &value
+                        };
                         let text = texts.select(value.get("output_index").and_then(Value::as_u64))
                             .select(value.get("content_index").and_then(Value::as_u64));
-                        if let Some(final_text) = value.get("text").and_then(Value::as_str) {
+                        if let Some(final_text) = snapshot.get("text").and_then(Value::as_str) {
                             for event in reconcile_response_text(&mut text_open, text, final_text) { yield event; }
                         }
                         if text_open { text_open = false; yield ModelEvent::TextEnd; }

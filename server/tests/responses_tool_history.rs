@@ -447,6 +447,14 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
             done(0, &first),
             json!({"type":"response.output_text.done","output_index":0,"text":"only"}),
         ],
+        vec![
+            json!({"type":"response.content_part.added","output_index":0,"part":{"type":"output_text","text":""}}),
+            done(0, &first),
+        ],
+        vec![
+            done(0, &first),
+            json!({"type":"response.content_part.done","output_index":0,"part":{"type":"output_text","text":"only"}}),
+        ],
     ] {
         let source = Endpoint::new(frames).await;
         let error = try_cycle_model(
