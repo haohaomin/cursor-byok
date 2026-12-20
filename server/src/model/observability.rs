@@ -214,6 +214,7 @@ mod cursor_trace {
 
     #[derive(Clone, Debug, Serialize)]
     pub struct CursorRunTraceSummary {
+        pub duplex: bool,
         pub request_id: String,
         pub conversation_id: Option<String>,
         pub route: String,

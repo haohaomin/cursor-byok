@@ -8,13 +8,13 @@ use crate::{
 
 use super::{now_ms, BlobId, Store};
 
-// The opening BidiAppend carries the requested options. Read only its indexed
+// The opening Run or BidiAppend carries the requested options. Read only its indexed
 // metadata, never the request/response blobs, even when listing many calls.
 const TRACE_SELECT: &str = "SELECT t.request_id, t.conversation_id, t.route, t.model_id, t.status,
             t.request_bytes, t.response_bytes, t.response_event_count, t.http_status,
             t.received_at_ms, t.first_response_at_ms, t.finished_at_ms, t.error_message,
             (SELECT a.metadata_json FROM cursor_run_trace_artifacts a
-             WHERE a.request_id = t.request_id AND a.artifact_type = 'bidi_request'
+             WHERE a.request_id = t.request_id AND a.artifact_type IN ('bidi_request', 'run_request')
                AND a.source = 'cursor_client'
                AND json_extract(a.metadata_json, '$.message_type') = 'run_request'
              ORDER BY a.seq LIMIT 1) AS run_metadata
@@ -340,6 +340,7 @@ fn trace_from_row(row: sqlx::sqlite::SqliteRow) -> Result<CursorRunTraceSummary>
         .transpose()?
         .unwrap_or_default();
     Ok(CursorRunTraceSummary {
+        duplex: metadata["duplex"] == true,
         request_id: row.try_get("request_id")?,
         conversation_id: row.try_get("conversation_id")?,
         route: row.try_get("route")?,

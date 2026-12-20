@@ -1,13 +1,15 @@
 //! Subscribes Cursor RunSSE clients to replayable Transport output.
 use axum::{
     body::Body,
-    http::{header, HeaderValue, Response, StatusCode},
+    extract::Extension,
+    http::{header, HeaderValue, Request, Response, StatusCode},
 };
 use bytes::Bytes;
 use std::convert::Infallible;
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 
+use super::proxy::{self, CursorProxy};
 use crate::{
     cursor::{
         protocol::connect::{self, END_STREAM_FLAG},
@@ -120,18 +122,27 @@ impl Drop for LocalRunGuard {
     }
 }
 
-pub(super) fn upstream(
-    guard: UpstreamRunGuard,
-    response: Response<Body>,
-    trace: Option<CursorTraceRecorder>,
-) -> Response<Body> {
+pub(super) async fn upstream(
+    guard: Option<UpstreamRunGuard>,
+    proxy: CursorProxy,
+    request: Request<Body>,
+    recorder: CursorTraceRecorder,
+) -> Result<Response<Body>> {
+    // Own the trace before dispatch. Cancellation can precede the first poll
+    // of the response body, including while waiting for upstream headers.
+    let mut trace = TraceStreamSink::new(Some(recorder.clone()), "cursor_official");
+    let response = match proxy::forward(Extension(proxy), request).await {
+        Ok(response) => response,
+        Err(error) => {
+            trace.finish(Some(error.to_string()));
+            return Err(error);
+        }
+    };
     let (parts, body) = response.into_parts();
-    if let Some(trace) = &trace {
-        trace.response_started(parts.status.as_u16());
-    }
+    let status = parts.status;
+    recorder.response_started(status.as_u16());
     let stream = async_stream::stream! {
         let _guard = guard;
-        let mut trace = TraceStreamSink::new(trace, "cursor_official");
         let mut body = body.into_data_stream();
         while let Some(chunk) = body.next().await {
             match chunk {
@@ -146,61 +157,37 @@ pub(super) fn upstream(
                 }
             }
         }
-        trace.finish(None);
+        trace.finish((!status.is_success()).then(|| status.to_string()));
     };
-    Response::from_parts(parts, Body::from_stream(stream))
-}
-
-enum TraceStreamEvent {
-    Chunk(Bytes),
-    Finish(Option<String>),
+    Ok(Response::from_parts(parts, Body::from_stream(stream)))
 }
 
 struct TraceStreamSink {
-    sender: Option<mpsc::UnboundedSender<TraceStreamEvent>>,
+    recorder: Option<CursorTraceRecorder>,
+    source: &'static str,
 }
 
 impl TraceStreamSink {
-    fn new(trace: Option<CursorTraceRecorder>, source: &'static str) -> Self {
-        let Some(trace) = trace else {
-            return Self { sender: None };
-        };
-        let (sender, mut receiver) = mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            while let Some(event) = receiver.recv().await {
-                match event {
-                    TraceStreamEvent::Chunk(chunk) => {
-                        trace.response_chunk(source, chunk);
-                    }
-                    TraceStreamEvent::Finish(error) => {
-                        trace.finish(error.as_deref());
-                        return;
-                    }
-                }
-            }
-            trace.finish(None);
-        });
-        Self {
-            sender: Some(sender),
-        }
+    fn new(recorder: Option<CursorTraceRecorder>, source: &'static str) -> Self {
+        Self { recorder, source }
     }
 
     fn chunk(&self, chunk: &Bytes) {
-        if let Some(sender) = &self.sender {
-            let _ = sender.send(TraceStreamEvent::Chunk(chunk.clone()));
+        if let Some(recorder) = &self.recorder {
+            recorder.response_chunk(self.source, chunk.clone());
         }
     }
 
     fn finish(&mut self, error: Option<String>) {
-        if let Some(sender) = self.sender.take() {
-            let _ = sender.send(TraceStreamEvent::Finish(error));
+        if let Some(recorder) = self.recorder.take() {
+            recorder.finish(error.as_deref());
         }
     }
 }
 
 impl Drop for TraceStreamSink {
     fn drop(&mut self) {
-        if self.sender.is_some() {
+        if self.recorder.is_some() {
             self.finish(Some(
                 "response stream dropped before completion".to_string(),
             ));

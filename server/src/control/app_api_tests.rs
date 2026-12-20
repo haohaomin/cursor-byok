@@ -34,7 +34,6 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
         transport::TransportRegistry,
     };
     use prost::Message;
-    use std::time::Duration;
     let fixture = fixture().await;
     let store = &fixture.store;
     store.set_detailed_logging(true).await.unwrap();
@@ -61,7 +60,6 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
         proxy,
         KnowledgeService::with_root(fixture._directory.path().join("rules")).unwrap(),
     );
-    let list = "/__byok-api__/api/llm-calls";
     for (id, parameters, effort, fast) in [
         (
             "explicit",
@@ -124,7 +122,7 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
                 },
             )),
         };
-        let body = ai::BidiAppendRequest {
+        let split = ai::BidiAppendRequest {
             request_id: Some(ai::BidiRequestId {
                 request_id: id.into(),
             }),
@@ -132,44 +130,146 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
             ..Default::default()
         }
         .encode_to_vec();
-        let response = router
-            .clone()
-            .oneshot(
-                Request::post("/aiserver.v1.BidiService/BidiAppend")
-                    .header(header::CONTENT_TYPE, "application/proto")
-                    .body(Body::from(body.clone()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(to_bytes(response.into_body(), 65536).await.unwrap(), body);
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while store.cursor_trace_artifacts(id).await.unwrap().is_empty() {
-                tokio::task::yield_now().await;
+        let duplex = if id == "explicit" {
+            gzip_run_with_trailing_frame(run.encode_to_vec())
+        } else {
+            crate::cursor::protocol::connect::encode_message(&run)
+                .unwrap()
+                .to_vec()
+        };
+        for (id, path, mime, body) in [
+            (
+                id.to_string(),
+                "/aiserver.v1.BidiService/BidiAppend",
+                "application/proto",
+                split,
+            ),
+            (
+                format!("duplex-{id}"),
+                "/agent.v1.AgentService/Run",
+                "application/connect+proto",
+                duplex,
+            ),
+        ] {
+            let mut request = Request::post(path)
+                .header("x-request-id", &id)
+                .header(header::CONTENT_TYPE, mime);
+            if id == "duplex-explicit" {
+                request = request.header("connect-content-encoding", "gzip");
             }
-        })
-        .await
-        .unwrap();
-        let call_id = format!("cursor:{id}");
-        let (status, calls) = fixture.get(list, HeaderMap::new()).await;
-        assert_eq!(status, StatusCode::OK);
-        let row = calls
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["call_id"] == call_id)
-            .unwrap();
-        let (status, detail) = fixture
-            .get(&format!("{list}/{call_id}"), HeaderMap::new())
-            .await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(row, &detail["call"]);
-        assert_eq!(row["reasoning_effort"], effort);
-        assert_eq!(row["fast"], fast);
+            let response = router
+                .clone()
+                .oneshot(request.body(Body::from(body.clone())).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(to_bytes(response.into_body(), 65536).await.unwrap(), body);
+            let direct = path.ends_with("/Run");
+            let dropped = !direct && id == "explicit";
+            if !direct {
+                let subscribe = pb::BidiRequestId {
+                    request_id: id.clone(),
+                }
+                .encode_to_vec();
+                let response = router
+                    .clone()
+                    .oneshot(
+                        Request::post("/agent.v1.AgentService/RunSSE")
+                            .header(header::CONTENT_TYPE, "application/proto")
+                            .body(Body::from(subscribe.clone()))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                if dropped {
+                    drop(response);
+                } else {
+                    assert_eq!(
+                        to_bytes(response.into_body(), 65536).await.unwrap(),
+                        subscribe
+                    );
+                }
+            }
+            check_official_call(&fixture, &id, direct, dropped, &effort, &fast).await;
+        }
     }
     peer.abort();
     registry.shutdown().await;
+}
+
+async fn check_official_call(
+    fixture: &Fixture,
+    id: &str,
+    direct: bool,
+    dropped: bool,
+    effort: &Value,
+    fast: &Value,
+) {
+    use std::time::Duration;
+    let list = "/__byok-api__/api/llm-calls";
+    let trace = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(trace) = fixture.store.cursor_trace(id).await.unwrap() {
+                if trace.finished_at_ms.is_some() {
+                    break trace;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("missing trace for {id}"));
+    if dropped {
+        assert_eq!(trace.status, "error");
+        assert_eq!(trace.response_bytes, 0);
+    } else {
+        assert_eq!(trace.status, "completed");
+        assert!(trace.response_bytes > 0);
+    }
+    let call_id = format!("cursor:{id}");
+    let (status, calls) = fixture.get(list, HeaderMap::new()).await;
+    assert_eq!(status, StatusCode::OK);
+    let row = calls
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["call_id"] == call_id)
+        .unwrap();
+    let (status, detail) = fixture
+        .get(&format!("{list}/{call_id}"), HeaderMap::new())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(row, &detail["call"]);
+    assert_eq!(&row["reasoning_effort"], effort);
+    assert_eq!(&row["fast"], fast);
+    assert_eq!(
+        row["request_type"],
+        if direct {
+            "cursor-run"
+        } else {
+            "cursor-run-sse"
+        }
+    );
+    let endpoint = if direct { "Run" } else { "RunSSE" };
+    assert_eq!(
+        row["request_url"],
+        format!("https://api2.cursor.sh/agent.v1.AgentService/{endpoint}")
+    );
+}
+
+// Keep unknown protobuf fields, compression and a read-ahead frame intact.
+fn gzip_run_with_trailing_frame(mut payload: Vec<u8>) -> Vec<u8> {
+    use std::io::Write;
+    payload.extend_from_slice(&[0xa0, 0x06, 0x01]);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&payload).unwrap();
+    let data = gzip.finish().unwrap();
+    let mut body = vec![1];
+    body.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    body.extend_from_slice(&data);
+    body.extend_from_slice(&[0, 0, 0, 0, 0]);
+    body
 }
 
 #[tokio::test]

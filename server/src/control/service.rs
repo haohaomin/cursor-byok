@@ -963,6 +963,11 @@ fn call_route(run_id: &str) -> &'static str {
 }
 
 fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
+    let (request_type, endpoint) = if trace.duplex {
+        ("cursor-run", "Run")
+    } else {
+        ("cursor-run-sse", "RunSSE")
+    };
     let model_id = trace.model_id.clone().unwrap_or_else(|| "Cursor".into());
     let ttfb = trace
         .first_response_at_ms
@@ -984,8 +989,8 @@ fn official_call(trace: CursorRunTraceSummary) -> CallSummary {
             model_hash: None,
             provider_type: "cursor-official".into(),
             provider_url: "https://api2.cursor.sh".into(),
-            request_type: "cursor-run-sse".into(),
-            request_url: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE".into(),
+            request_type: request_type.into(),
+            request_url: format!("https://api2.cursor.sh/agent.v1.AgentService/{endpoint}"),
             model_id: model_id.clone(),
             display_name: model_id,
             reasoning_effort: trace.reasoning_effort.clone(),

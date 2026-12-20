@@ -88,9 +88,32 @@ async fn route(
     };
     let Some(first) = local else {
         // Preserve unknown protobuf fields, compression, and any read-ahead bytes.
-        return proxy::forward(
-            Extension(proxy),
+        let opening = pending
+            .last()
+            .zip(prefix.last())
+            .filter(|(message, _)| matches!(message.message.message, Some(Message::RunRequest(_))));
+        let Some((message, frame)) = opening else {
+            return proxy::forward(
+                Extension(proxy),
+                Request::from_parts(parts, input.replay(prefix)),
+            )
+            .await;
+        };
+        let trace = registry.trace(&id);
+        trace.begin(
+            message.conversation_id(),
+            "cursor_official",
+            message.model_id(),
+        );
+        let mut metadata = message.trace_metadata();
+        metadata["duplex"] = true.into();
+        trace.request("run_request", frame.clone(), metadata);
+        drop(pending);
+        return run_sse::upstream(
+            None,
+            proxy,
             Request::from_parts(parts, input.replay(prefix)),
+            trace,
         )
         .await;
     };

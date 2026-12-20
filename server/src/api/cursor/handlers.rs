@@ -266,12 +266,13 @@ async fn run_sse_handler(
         TransportRoute::Upstream(generation) => {
             let guard =
                 run_sse::UpstreamRunGuard::subscribe(registry, request.request_id, generation)?;
-            let response = proxy::forward(
-                Extension(proxy),
+            run_sse::upstream(
+                Some(guard),
+                proxy,
                 Request::from_parts(parts, Body::from(body)),
+                trace,
             )
-            .await?;
-            Ok(run_sse::upstream(guard, response, Some(trace)))
+            .await
         }
     }
 }
