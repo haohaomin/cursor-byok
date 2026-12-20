@@ -67,10 +67,14 @@ fn wire_message(message: &ProjectedMessage) -> Result<serde_json::Value> {
             "role": "assistant",
             "text": text,
             "thinking": thinking,
-            "replayState": replay_state.as_ref().map(|state| serde_json::json!({
-                "providerKind": state.provider_kind,
-                "value": state.value,
-            })),
+            // Native Cursor signatures and internal mixed-provider sequences
+            // belong to the checkpoint, not to a plugin's replay protocol.
+            "replayState": replay_state.as_ref()
+                .filter(|state| !matches!(state.provider_kind.as_str(), "cursor_opaque" | "cursor_byok_sequence"))
+                .map(|state| serde_json::json!({
+                    "providerKind": state.provider_kind,
+                    "value": state.value,
+                })),
             "toolCalls": calls.iter().map(|call| serde_json::json!({
                 "index": call.index,
                 "callId": call.call_id,
@@ -273,6 +277,38 @@ mod tests {
         let mut model_test = invocation;
         model_test.prompt_cache_enabled = false;
         assert!(llm_request(&model_test).unwrap()["cacheKey"].is_null());
+    }
+
+    #[test]
+    fn cursor_signatures_and_redactions_stay_out_of_plugin_requests() {
+        for kind in ["cursor_opaque", "cursor_byok_sequence"] {
+            let state = serde_json::json!({"parts":[
+                {"type":"reasoning","text":"one","signature":"opaque-signature"},
+                {"type":"redacted-reasoning","data":"opaque-redaction"}
+            ]});
+            let value = if kind == "cursor_byok_sequence" {
+                serde_json::json!([{"provider_kind":"cursor_opaque", "value":state}])
+            } else {
+                state
+            };
+            let message = ProjectedMessage {
+                message_id: "history".into(),
+                role: Role::Assistant,
+                content: ProjectedContent::Assistant {
+                    text: "answer".into(),
+                    thinking: "one".into(),
+                    replay_state: Some(ProviderReplayState {
+                        provider_kind: kind.into(),
+                        value,
+                    }),
+                    calls: Vec::new(),
+                },
+            };
+            let wire = wire_message(&message).unwrap();
+            assert_eq!(wire["text"], "answer");
+            assert!(wire["replayState"].is_null());
+            assert!(!wire.to_string().contains("opaque-"));
+        }
     }
 
     #[test]
