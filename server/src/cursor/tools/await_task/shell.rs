@@ -24,6 +24,8 @@ impl Shell {
             .map(|pattern| {
                 regex::RegexBuilder::new(pattern)
                     .multi_line(true)
+                    // Treat Windows line endings as boundaries without rewriting output.
+                    .crlf(true)
                     .build()
                     .map_err(|e| Error::Protocol(format!("Invalid Await pattern: {e}")))
             })

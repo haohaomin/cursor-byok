@@ -127,6 +127,17 @@ async fn await_round_completes_through_transport_and_keeps_provider_history_pref
 }
 
 #[tokio::test]
+async fn shell_await_matches_anchored_output_on_lf_and_crlf() {
+    for kind in [
+        "shell_regex_lf",
+        "shell_regex_crlf",
+        "shell_regex_literal_crlf",
+    ] {
+        check_await_round(kind).await;
+    }
+}
+
+#[tokio::test]
 async fn transcript_throw_preserves_completed_await_through_transport() {
     check_await_round("transcript_throw").await;
 }
@@ -148,8 +159,24 @@ async fn check_await_round(kind: &str) {
     use std::{sync::Arc, time::Duration};
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
+    const CRLF_OUTPUT: &str =
+        "---\r\nstatus: running\r\n---\r\nwarming up\r\nREADY\r\nstill active\r\n";
+    let terminal_regex = match kind {
+        "shell_regex_lf" => Some((
+            "---\nstatus: running\n---\nwarming up\nREADY\nstill active\n",
+            "^READY$",
+            "READY",
+        )),
+        "shell_regex_crlf" => Some((CRLF_OUTPUT, "^READY$", "READY")),
+        "shell_regex_literal_crlf" => Some((CRLF_OUTPUT, r"READY\r\n", "READY\r\n")),
+        _ => None,
+    };
     let args = match kind {
         "shell" => json!({"task_id":"23","block_until_ms":1000}),
+        _ if terminal_regex.is_some() => {
+            let (_, pattern, _) = terminal_regex.unwrap();
+            json!({"task_id":"23","block_until_ms":2000,"pattern":pattern})
+        }
         "subagent" | "transcript_throw" | "observer_throw" => {
             json!({"task_id":"child","block_until_ms":0})
         }
@@ -273,10 +300,10 @@ async fn check_await_round(kind: &str) {
                     let message = match exec.message {
                         Some(pb::exec_server_message::Message::ReadArgs(args)) => {
                             reads += 1;
-                            let text = if kind == "shell" && reads == 1 {
-                                "working"
-                            } else {
-                                "done\n---\nexit_code: 0\nelapsed_ms: 15\n---"
+                            let text = match (reads, terminal_regex) {
+                                (1, Some((text, _, _))) => text,
+                                (1, None) if kind == "shell" => "working",
+                                _ => "done\n---\nexit_code: 0\nelapsed_ms: 15\n---",
                             };
                             pb::exec_client_message::Message::ReadResult(pb::ReadResult {
                                 result: Some(pb::read_result::Result::Success(pb::ReadSuccess {
@@ -384,8 +411,10 @@ async fn check_await_round(kind: &str) {
         match kind {
             "shell" => 2,
             "subagent" | "transcript_throw" => 1,
+            _ if terminal_regex.is_some() => 1,
             _ => 0,
-        }
+        },
+        "{kind}"
     );
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
@@ -417,6 +446,13 @@ async fn check_await_round(kind: &str) {
         assert!(serde_json::to_string(&requests[1].history)
             .unwrap()
             .contains("new input releases waiting"));
+    } else if let Some((text, _, expected_match)) = terminal_regex {
+        assert!(!results[0].is_error);
+        let result: Value = serde_json::from_str(&results[0].content).unwrap();
+        assert_eq!(result["status"], "still_running");
+        assert_eq!(result["regex_match"], expected_match);
+        assert_eq!(result["output_length"], text.len() as u64);
+        assert_eq!(result["output_file_path"], "/client/terminals/23.txt");
     } else {
         assert!(!results[0].is_error);
         assert!(results[0].content.contains("completed"));
