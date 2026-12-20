@@ -313,16 +313,39 @@ impl Store {
             .bind(call_id)
             .fetch_all(&self.pool)
             .await?;
+        let count = rows.len();
+        // Network chunks can split a UTF-8 scalar. Keep decoder state across rows
+        // but retain each row's original sequence, timing, and byte count.
+        let mut decoder = encoding_rs::UTF_8.new_decoder_without_bom_handling();
         rows.into_iter()
-            .map(|row| {
+            .enumerate()
+            .map(|(index, row)| {
+                let bytes = row.try_get::<&[u8], _>("data")?;
                 Ok(LlmCallResponseChunk {
                     seq: row.try_get("seq")?,
                     received_offset_ms: row.try_get("received_offset_ms")?,
-                    data: String::from_utf8_lossy(&row.try_get::<Vec<u8>, _>("data")?).into_owned(),
+                    data: decode_response_chunk(&mut decoder, bytes, index + 1 == count),
                     byte_count: row.try_get("byte_count")?,
                 })
             })
             .collect()
+    }
+}
+
+fn decode_response_chunk(
+    decoder: &mut encoding_rs::Decoder,
+    mut bytes: &[u8],
+    last: bool,
+) -> String {
+    let mut text = String::with_capacity(bytes.len().saturating_add(4));
+    loop {
+        let (result, read, _) = decoder.decode_to_string(bytes, &mut text, last);
+        if result == encoding_rs::CoderResult::InputEmpty {
+            return text;
+        }
+        bytes = &bytes[read..];
+        // Malformed bytes may expand to multi-byte replacement characters.
+        text.reserve(bytes.len().max(4));
     }
 }
 
@@ -385,6 +408,49 @@ fn summary_from_row(row: sqlx::sqlite::SqliteRow) -> Result<LlmCallSummary> {
 mod tests {
     use super::*;
     use crate::model::ProviderType;
+
+    #[tokio::test]
+    async fn call_details_preserve_split_utf8_and_chunk_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("chunks.db").display()
+        ))
+        .await
+        .unwrap();
+        let cases: &[&[&[u8]]] = &[
+            &[b"data: \xe7", b"", b"\x8c", b"\xab\xf0\x9f", b"\x8c\x8a!"],
+            &[b"\xef", b"\xbb", b"\xbf", b"ASCII"],
+            &[b"bad \xe2", b"\x80", b"\xff and ", b"\xf0\x9f", b""],
+            &[b"", b"\xff\xff\xff\xff\xff\xff\xff\xff", b""],
+            &[b"", b""],
+        ];
+        for (index, &parts) in cases.iter().enumerate() {
+            let call_id = format!("synthetic-{index}");
+            sqlx::query("INSERT INTO llm_calls(call_id, run_id, conversation_id, provider_call_index, provider_type, provider_url, request_type, request_url, model_id, display_name, status, created_at_ms, message_count, tool_count, detailed) VALUES (?, 'run', 'conv', 0, 'anthropic', '', 'anthropic', '', 'm', 'm', 'completed', 0, 0, 0, 1)")
+                .bind(&call_id).execute(store.pool()).await.unwrap();
+            for (i, part) in parts.iter().enumerate().rev() {
+                store
+                    .record_llm_chunk(&call_id, i as i64, i as i64 * 11, part, true)
+                    .await
+                    .unwrap();
+            }
+            let chunks = store.llm_call_chunks(&call_id).await.unwrap();
+            assert_eq!(chunks.len(), parts.len());
+            for (i, chunk) in chunks.iter().enumerate() {
+                assert_eq!(
+                    (chunk.seq, chunk.received_offset_ms, chunk.byte_count),
+                    (i as i64, i as i64 * 11, parts[i].len() as i64)
+                );
+            }
+            assert_eq!(
+                chunks.iter().map(|c| c.data.as_str()).collect::<String>(),
+                String::from_utf8_lossy(&parts.concat()),
+                "case {index}"
+            );
+        }
+        assert!(store.llm_call_chunks("absent").await.unwrap().is_empty());
+    }
 
     /// 插件模型不在 model_configs 中,调用记录必须照常落库并可按其稳定 ID 筛选。
     #[tokio::test]
