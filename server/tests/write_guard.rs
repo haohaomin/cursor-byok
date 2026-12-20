@@ -549,6 +549,42 @@ async fn empty_file_is_reported_even_when_an_offset_was_requested() {
 }
 
 #[tokio::test]
+async fn read_recounts_cr_lines_only_when_the_client_returned_the_complete_file() {
+    for (text, total, size, offset, limit, expected, lines, start, end) in [
+        ("一\r二🙂\r三", 1, 15, -2, 1, "二🙂", 3, 2, 2),
+        ("one\rtwo\rthree", 1, 13, 1, 1, "one", 3, 1, 1),
+        ("one\rtwo\rthree\r", 1, 14, -1, 1, "", 4, 4, 4),
+        ("one\rtwo\nthree", 2, 13, 1, 2, "one\rtwo", 3, 1, 2),
+        // A sliced reply lacks the rest of the file and its line boundaries.
+        ("two\rthree", 2, 13, 2, 1, "two\rthree", 2, 2, 2),
+    ] {
+        let (result, card) = read_card(
+            json!({"offset":offset,"limit":limit}),
+            pb::ReadSuccess {
+                total_lines: total,
+                file_size: size,
+                ..text_reply(text, true)
+            },
+        )
+        .await;
+        assert!(!result.is_error);
+        assert_eq!(result.content, expected);
+        assert_eq!(
+            card.output,
+            Some(pb::read_tool_success::Output::Content(expected.into()))
+        );
+        assert_eq!(card.total_lines, lines);
+        assert_eq!(
+            card.read_range,
+            Some(pb::ReadRange {
+                start_line: start,
+                end_line: end
+            })
+        );
+    }
+}
+
+#[tokio::test]
 async fn read_selects_the_same_lines_for_the_model_and_card_exactly_once() {
     let full = "one\n二\nthree\nfour";
     for (args, reply, applied, expected, start_line, end_line) in [

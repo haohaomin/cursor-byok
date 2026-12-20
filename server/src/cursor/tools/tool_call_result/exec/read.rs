@@ -66,11 +66,17 @@ fn project(
         }
         Some(Input::Content(text)) => {
             let selected = if window {
-                if !success.range_applied {
+                // The CLI can count only LF and mark the entire CR-delimited
+                // file as an applied one-line range. Never re-slice a fragment.
+                let full_text = !success.range_applied
+                    || (success.file_size == text.len() as i64
+                        && text.contains('\r')
+                        && text.matches('\n').count() + 1 == card.total_lines as usize);
+                if full_text {
                     card.total_lines = (line_breaks(text).count() + 1) as u32;
                 }
                 let range = line_range(args, card.total_lines)?;
-                let selected = if success.range_applied {
+                let selected = if !full_text {
                     // The client reports the whole file length even when it sliced the text.
                     let expected = range.end_line - range.start_line + 1;
                     if missing_lines(text, expected as i32) {
