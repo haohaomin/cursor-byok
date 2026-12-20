@@ -48,7 +48,7 @@ cargo run --release -p semble-benchmark -- --check
 cargo run --release -p semble-benchmark -- --semble-only --check
 ```
 
-工具默认自行拉取固定提交，并清空隔离的基准索引，模型缓存保留。CodeGraph 使用位于 `target` 下的独立 Git 工作副本，不会创建、覆盖或删除传入代码库中的 `.codegraph`。已有精确提交的工作区可以复用：
+工具默认自行拉取固定提交，并清空隔离的基准索引，模型缓存保留。CodeGraph 使用位于 `target` 下的独立 Git 工作副本，不会创建、覆盖或删除传入代码库中的 `.codegraph`。已有精确提交的干净工作区可以复用。若存在已暂存、未暂存的修改或未被 Git 忽略的新文件，命令会拒绝比较，以免两套系统读取不同的源码；请改用干净的工作区，无需丢弃本地修改：
 
 ```sh
 cargo run --release -p semble-benchmark -- \
