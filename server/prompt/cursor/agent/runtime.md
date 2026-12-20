@@ -5,6 +5,4 @@ You are now in Agent mode. You have EXITED your previous mode. Continue with the
 You are still in **Agent Mode**
 </system_reminder>
 <timestamp>{{TIMESTAMP}}</timestamp>
-<user_query>
-{{USER_QUERY}}
-</user_query>
+{{TURN_MESSAGE}}

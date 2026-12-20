@@ -103,6 +103,4 @@ IMPORTANT RULE: After starting a background subagent to handle the user's reques
 <system_reminder>
 You are still in **Multitask Mode**
 </system_reminder>
-<user_query>
-{{USER_QUERY}}
-</user_query>
+{{TURN_MESSAGE}}

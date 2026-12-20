@@ -146,7 +146,7 @@ const RUNTIME_VARIABLES: &[&str] = &[
     "SELECTED_CONTEXT",
     "ACTION_CONTEXT",
     "TIMESTAMP",
-    "USER_QUERY",
+    "TURN_MESSAGE",
     "DEBUG_SERVER_ENDPOINT",
     "DEBUG_LOG_PATH",
     "DEBUG_SESSION_ID",
@@ -162,7 +162,7 @@ fn validate_runtime_template(mode: Mode, template: &str) -> Result<()> {
             )));
         }
     }
-    for required in ["TIMESTAMP", "USER_QUERY"] {
+    for required in ["TIMESTAMP", "TURN_MESSAGE"] {
         let token = format!("{{{{{required}}}}}");
         if !template.contains(&token) {
             return Err(Error::Config(format!(

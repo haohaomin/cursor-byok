@@ -29,12 +29,27 @@ pub(crate) enum RuntimeAction {
     ),
 }
 
+// Only the wrapper is trusted. Sender labels and text come from the client.
+fn agent_notification(user: &pb::UserMessage) -> Option<String> {
+    let sender = user.external_sender()?;
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    Some(format!(
+        "<system_notification source=\"agent_message\">\n<message>\nfrom: {}\nagent_id: {}\ntext: {}\n</message>\n</system_notification>",
+        escape(&sender.display_name), escape(&sender.id), escape(&user.text)
+    ))
+}
+
 pub(super) fn user_action_context(prepended: &[pb::UserMessage], user: &pb::UserMessage) -> String {
     let mut action_context = prepended
         .iter()
         .map(|message| {
             hooks::append(
-                context::neutralize_prompt_body(message.text.trim()),
+                agent_notification(message)
+                    .unwrap_or_else(|| context::neutralize_prompt_body(message.text.trim())),
                 &message.hook_additional_contexts,
             )
         })
@@ -222,7 +237,15 @@ async fn compile_with_timestamp(
         ),
         ("ACTION_CONTEXT", section(action_context.to_string())),
         ("TIMESTAMP", timestamp),
-        ("USER_QUERY", context::neutralize_prompt_body(&user.text)),
+        (
+            "TURN_MESSAGE",
+            agent_notification(user).unwrap_or_else(|| {
+                format!(
+                    "<user_query>\n{}\n</user_query>",
+                    context::neutralize_prompt_body(&user.text)
+                )
+            }),
+        ),
         ("DEBUG_SERVER_ENDPOINT", String::new()),
         ("DEBUG_LOG_PATH", String::new()),
         ("DEBUG_SESSION_ID", String::new()),

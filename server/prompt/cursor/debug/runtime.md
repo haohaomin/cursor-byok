@@ -115,6 +115,4 @@ Only access the log path assigned to the current valid Debug session.
 <system_reminder>
 You are still in **Debug Mode**
 </system_reminder>
-<user_query>
-{{USER_QUERY}}
-</user_query>
+{{TURN_MESSAGE}}

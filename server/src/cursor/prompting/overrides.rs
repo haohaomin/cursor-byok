@@ -87,7 +87,7 @@ mod tests {
                 "SELECTED_CONTEXT",
                 "ACTION_CONTEXT",
                 "TIMESTAMP",
-                "USER_QUERY",
+                "TURN_MESSAGE",
                 "DEBUG_SERVER_ENDPOINT",
                 "DEBUG_LOG_PATH",
                 "DEBUG_SESSION_ID",

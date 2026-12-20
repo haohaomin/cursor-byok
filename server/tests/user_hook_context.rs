@@ -10,6 +10,8 @@ mod history;
 mod live;
 #[path = "user_hook_context/selections.rs"]
 mod selections;
+#[path = "user_hook_context/sender.rs"]
+mod sender;
 #[path = "user_hook_context/session.rs"]
 mod session;
 

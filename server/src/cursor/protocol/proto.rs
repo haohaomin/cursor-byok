@@ -29,6 +29,26 @@ impl agent::v1::AgentRunRequest {
     }
 }
 
+impl agent::v1::UserMessage {
+    pub(crate) fn external_sender(&self) -> Option<&agent::v1::MessageSender> {
+        use agent::v1::message_sender::Kind;
+        self.sender.as_ref().filter(|sender| {
+            !matches!(
+                Kind::try_from(sender.kind),
+                Ok(Kind::Unspecified | Kind::VoiceCall)
+            )
+        })
+    }
+
+    // Agent Host also sets sent_by_agent_id on delegated Task prompts
+    // without a structured sender. Neither is a direct user command.
+    pub(crate) fn is_direct_user_input(&self) -> bool {
+        self.is_simulated_msg != Some(true)
+            && self.external_sender().is_none()
+            && self.sent_by_agent_id.as_deref().is_none_or(str::is_empty)
+    }
+}
+
 impl agent::v1::RequestedModel {
     // Both Cursor windows resolve a repeated Fast toggle from the first entry.
     pub(crate) fn fast_parameter(

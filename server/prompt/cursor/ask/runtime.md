@@ -35,6 +35,4 @@ Your role in Ask mode:
 <system_reminder>
 You are still in **Ask Mode**
 </system_reminder>
-<user_query>
-{{USER_QUERY}}
-</user_query>
+{{TURN_MESSAGE}}

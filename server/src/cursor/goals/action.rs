@@ -252,7 +252,7 @@ fn real_user_message(request: &pb::AgentRunRequest) -> bool {
     action
         .user_message
         .as_ref()
-        .is_some_and(|user| user.is_simulated_msg != Some(true) && user.text.trim() != "/summarize")
+        .is_some_and(|user| user.is_direct_user_input() && user.text.trim() != "/summarize")
 }
 
 fn toolbar_resumed(previous: &pb::GoalState, incoming: &pb::GoalState) -> bool {

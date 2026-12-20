@@ -68,6 +68,4 @@ When writing mermaid diagrams:
 <system_reminder>
 You are still in **Plan Mode**
 </system_reminder>
-<user_query>
-{{USER_QUERY}}
-</user_query>
+{{TURN_MESSAGE}}

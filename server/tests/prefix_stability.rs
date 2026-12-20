@@ -390,7 +390,10 @@ fn every_captured_mode_owns_and_renders_its_runtime_template() {
         ("SELECTED_CONTEXT", String::new()),
         ("ACTION_CONTEXT", String::new()),
         ("TIMESTAMP", "Sunday, Aug 16, 2026, 11:31 PM (UTC+8)".into()),
-        ("USER_QUERY", "question".into()),
+        (
+            "TURN_MESSAGE",
+            "<user_query>\nquestion\n</user_query>".into(),
+        ),
         ("DEBUG_SERVER_ENDPOINT", "http://debug".into()),
         ("DEBUG_LOG_PATH", "/tmp/debug.log".into()),
         ("DEBUG_SESSION_ID", "session".into()),

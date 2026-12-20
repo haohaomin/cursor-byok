@@ -8360,6 +8360,23 @@ message UserGitContext {
   optional string email = 2;
 }
 
+// Cursor 3.34.8, agent.v1.MessageSender (GEn).
+message MessageSender {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_AGENT = 1;
+    KIND_VOICE_CALL = 2;
+    KIND_MAIN_BOT = 3;
+    KIND_PROJECT = 4;
+    KIND_PROJECT_SLACK = 5;
+    KIND_PROJECT_TEAMMATE = 6;
+  }
+
+  Kind kind = 1;
+  string id = 2;
+  string display_name = 3;
+}
+
 // Copied from: local:agent.v1.UserMessage (var: Sk)
 message UserMessage {
   // Copied from: local:agent.v1.UserMessage.SimulatedMessageMetadata (var: KEl)
@@ -8395,6 +8412,8 @@ message UserMessage {
   optional CustomModeIntent custom_mode_intent = 22;
   optional ProjectDetails project_details = 23;
   optional bool turn_steer = 24;
+  optional string sent_by_agent_id = 27;
+  optional MessageSender sender = 29;
 }
 
 // Copied from: local:agent.v1.UserMessageAction (var: ohe)
