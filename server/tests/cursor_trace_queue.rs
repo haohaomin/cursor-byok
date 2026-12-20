@@ -80,7 +80,15 @@ async fn trace_producers_do_not_wait_for_sqlite_and_artifacts_stay_ordered() {
                 .cursor_trace_artifacts("trace-queue-order")
                 .await
                 .unwrap();
-            if artifacts.len() == 64 {
+            if artifacts.len() == 64
+                && store
+                    .cursor_trace("trace-queue-order")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .finished_at_ms
+                    .is_some()
+            {
                 break artifacts;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -120,10 +128,62 @@ async fn events_for_disabled_detailed_logging_are_discarded_off_path() {
         serde_json::json!({"append_seqno": 0}),
     );
 
+    recorder.finish(None);
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(store
         .cursor_trace("trace-disabled")
         .await
         .unwrap()
         .is_none());
+}
+
+#[tokio::test]
+async fn saturated_trace_queue_still_finishes_after_accepted_chunks() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    let traces = CursorTraceService::new(store.clone());
+    for (id, error) in [
+        ("saturated-ok", None),
+        ("saturated-error", Some("cancelled")),
+    ] {
+        let recorder = traces.recorder(id);
+        recorder.begin(None, "cursor_official", Some("model"));
+        // No await on this current-thread runtime. The worker cannot drain
+        // the queue until after both attempts to finish the same trace.
+        for index in 0..1024_u32 {
+            recorder.response_chunk("cursor_official", Bytes::from(index.to_be_bytes().to_vec()));
+        }
+        std::thread::scope(|scope| {
+            scope.spawn(|| recorder.finish(error)).join().unwrap();
+        });
+        recorder.clone().finish(Some("second finish"));
+        recorder.response_chunk("cursor_official", Bytes::from_static(b"late"));
+        let trace = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(trace) = store.cursor_trace(id).await.unwrap() {
+                    if trace.finished_at_ms.is_some() {
+                        break trace;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{id} never finished"));
+        assert_eq!(
+            trace.status,
+            if error.is_some() {
+                "error"
+            } else {
+                "completed"
+            }
+        );
+        assert_eq!(trace.error_message.as_deref(), error);
+        let chunks = store.cursor_trace_artifacts(id).await.unwrap();
+        assert!(!chunks.is_empty() && chunks.len() < 1024);
+        assert_eq!(trace.response_event_count, chunks.len() as i64);
+        for (index, chunk) in chunks.iter().enumerate() {
+            assert_eq!(chunk.data, (index as u32).to_be_bytes());
+        }
+    }
 }

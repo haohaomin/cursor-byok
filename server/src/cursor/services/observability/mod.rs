@@ -20,19 +20,21 @@ const TRACE_QUEUE_CAPACITY: usize = 512;
 #[derive(Clone)]
 pub struct CursorTraceService {
     sender: mpsc::Sender<TraceEvent>,
+    runtime: tokio::runtime::Handle,
 }
 
 impl CursorTraceService {
     pub fn new(store: Store) -> Self {
         let (sender, receiver) = mpsc::channel(TRACE_QUEUE_CAPACITY);
-        tokio::spawn(worker::run(store, receiver));
-        Self { sender }
+        let runtime = tokio::runtime::Handle::current();
+        runtime.spawn(worker::run(store, receiver));
+        Self { sender, runtime }
     }
 
     pub fn recorder(&self, request_id: &str) -> CursorTraceRecorder {
         CursorTraceRecorder {
             request_id: Arc::from(request_id),
-            sender: self.sender.clone(),
+            service: self.clone(),
             finished: Arc::new(AtomicBool::new(false)),
             activation: Arc::new(AtomicU8::new(TRACE_UNKNOWN)),
         }
@@ -42,7 +44,7 @@ impl CursorTraceService {
 #[derive(Clone)]
 pub struct CursorTraceRecorder {
     request_id: Arc<str>,
-    sender: mpsc::Sender<TraceEvent>,
+    service: CursorTraceService,
     finished: Arc<AtomicBool>,
     activation: Arc<AtomicU8>,
 }
@@ -146,12 +148,21 @@ impl CursorTraceRecorder {
     }
 
     fn send_control(&self, event: TraceEvent) {
-        if let Err(error) = self.sender.try_send(event) {
-            tracing::warn!(
+        match self.service.sender.try_send(event) {
+            // Only the terminal marker waits for capacity. Keep it behind
+            // accepted frames, even when a response is dropped off-runtime.
+            Err(mpsc::error::TrySendError::Full(event @ TraceEvent::Finish { .. })) => {
+                let sender = self.service.sender.clone();
+                self.service.runtime.spawn(async move {
+                    let _ = sender.send(event).await;
+                });
+            }
+            Err(error) => tracing::warn!(
                 request_id = %self.request_id,
                 %error,
                 "dropping Cursor trace event"
-            );
+            ),
+            Ok(()) => {}
         }
     }
 }
