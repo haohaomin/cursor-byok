@@ -563,6 +563,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn trace_upgrade_preserves_only_the_opening_run_options() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        Migrator {
+            migrations: Cow::Owned(
+                ALL_MIGRATIONS
+                    .iter()
+                    .filter(|m| m.version < 28)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        }
+        .run(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(
+            r#"INSERT INTO cursor_run_traces(request_id, route, status, received_at_ms) VALUES
+                 ('a','cursor_official','completed',1), ('b','local_byok','running',2),
+                 ('c','cursor_official','completed',3);
+               INSERT INTO blobs(blob_id, data, created_at_ms) VALUES (zeroblob(32), X'01', 1);
+               INSERT INTO cursor_run_trace_artifacts
+                 (request_id, seq, artifact_type, source, blob_id, metadata_json, created_at_ms) VALUES
+                 ('a',0,'bidi_request','cursor_client',zeroblob(32),'{"message_type":"prewarm_request"}',1),
+                 ('a',1,'run_request','cursor_client',zeroblob(32),'{"message_type":"run_request","duplex":true,"reasoning_effort":"none","fast":false}',1),
+                 ('a',2,'run_request','cursor_client',zeroblob(32),'{"message_type":"run_request","fast":true}',1),
+                 ('b',0,'bidi_request','cursor_client',zeroblob(32),'{"message_type":"run_request"}',2);"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        run(&pool, Path::new("trace-upgrade.db")).await.unwrap();
+        let options = sqlx::query_as::<_, (Option<bool>, Option<String>, Option<bool>)>(
+            "SELECT duplex, reasoning_effort, fast FROM cursor_run_traces ORDER BY request_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            options,
+            [
+                (Some(true), Some("none".into()), Some(false)),
+                (Some(false), None, None),
+                (None, None, None),
+            ]
+        );
+        assert!(sqlx::query("UPDATE cursor_run_traces SET fast = 2")
+            .execute(&pool)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
     async fn stalled_migration_stage_returns_a_timeout_error() {
         let result = run_stage_with_limits(
             "0006 rename revisions to checkpoints",

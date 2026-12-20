@@ -274,6 +274,24 @@ async fn official_calls_preserve_requested_effort_and_fast_in_list_and_detail() 
     }
     peer.abort();
     registry.shutdown().await;
+    let before = store.official_cursor_traces(100).await.unwrap();
+    assert_eq!(before.len(), 14);
+    store.clear_statistics_storage().await.unwrap();
+    for trace in before {
+        let id = &trace.request_id;
+        assert!(store.cursor_trace_artifacts(id).await.unwrap().is_empty());
+        check_official_call(
+            &fixture,
+            id,
+            trace.duplex,
+            trace.status == "error",
+            &json!(trace.reasoning_effort),
+            &json!(trace.fast),
+        )
+        .await;
+    }
+    store.clear_all_statistics_storage().await.unwrap();
+    assert!(store.official_cursor_traces(100).await.unwrap().is_empty());
 }
 
 async fn check_official_call(

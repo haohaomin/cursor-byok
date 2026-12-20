@@ -8,16 +8,10 @@ use crate::{
 
 use super::{now_ms, BlobId, Store};
 
-// The opening Run or BidiAppend carries the requested options. Read only its indexed
-// metadata, never the request/response blobs, even when listing many calls.
 const TRACE_SELECT: &str = "SELECT t.request_id, t.conversation_id, t.route, t.model_id, t.status,
             t.request_bytes, t.response_bytes, t.response_event_count, t.http_status,
             t.received_at_ms, t.first_response_at_ms, t.finished_at_ms, t.error_message,
-            (SELECT a.metadata_json FROM cursor_run_trace_artifacts a
-             WHERE a.request_id = t.request_id AND a.artifact_type IN ('bidi_request', 'run_request')
-               AND a.source = 'cursor_client'
-               AND json_extract(a.metadata_json, '$.message_type') = 'run_request'
-             ORDER BY a.seq LIMIT 1) AS run_metadata
+            t.duplex, t.reasoning_effort, t.fast
      FROM cursor_run_traces t";
 
 #[derive(Clone, Debug)]
@@ -109,6 +103,23 @@ impl Store {
         .bind(request_id)
         .execute(&mut *tx)
         .await?;
+        // The first Run owns the summary even if a later turn on the same
+        // transport supplies different options, or the user clears details.
+        if source == "cursor_client"
+            && matches!(artifact_type, "bidi_request" | "run_request")
+            && metadata["message_type"] == "run_request"
+        {
+            sqlx::query(
+                "UPDATE cursor_run_traces SET duplex = ?, reasoning_effort = ?, fast = ?
+                 WHERE request_id = ? AND duplex IS NULL",
+            )
+            .bind(metadata["duplex"] == true)
+            .bind(metadata["reasoning_effort"].as_str())
+            .bind(metadata["fast"].as_bool())
+            .bind(request_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -366,19 +377,14 @@ impl Store {
 }
 
 fn trace_from_row(row: sqlx::sqlite::SqliteRow) -> Result<CursorRunTraceSummary> {
-    let metadata: serde_json::Value = row
-        .try_get::<Option<&str>, _>("run_metadata")?
-        .map(serde_json::from_str)
-        .transpose()?
-        .unwrap_or_default();
     Ok(CursorRunTraceSummary {
-        duplex: metadata["duplex"] == true,
+        duplex: row.try_get::<Option<bool>, _>("duplex")?.unwrap_or(false),
         request_id: row.try_get("request_id")?,
         conversation_id: row.try_get("conversation_id")?,
         route: row.try_get("route")?,
         model_id: row.try_get("model_id")?,
-        reasoning_effort: metadata["reasoning_effort"].as_str().map(str::to_owned),
-        fast: metadata["fast"].as_bool(),
+        reasoning_effort: row.try_get("reasoning_effort")?,
+        fast: row.try_get("fast")?,
         status: row.try_get("status")?,
         request_bytes: row.try_get("request_bytes")?,
         response_bytes: row.try_get("response_bytes")?,
