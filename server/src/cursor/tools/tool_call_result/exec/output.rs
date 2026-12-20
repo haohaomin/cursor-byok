@@ -25,10 +25,23 @@ pub(super) fn output(
     }
 }
 
+// With a client excerpt the separate streams can contain only their first
+// window. Use the same combined preview for the model and the native card.
+fn has_shell_excerpt(result: &pb::ShellResult) -> bool {
+    use pb::shell_result::Result as R;
+    let (head, tail, count) = match &result.result {
+        Some(R::Success(r)) => (&r.output_head, &r.output_tail, r.elided_chars),
+        Some(R::Failure(r)) => (&r.output_head, &r.output_tail, r.elided_chars),
+        _ => return false,
+    };
+    head.is_some() && tail.is_some() && count.is_some_and(|n| n > 0)
+}
+
 // Direct results and interrupted calls can carry only a status after streaming.
 // Prefer the client's final output whenever present. Never append a second copy.
 pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mut pb::ShellResult) {
     use pb::shell_result::Result as R;
+    let excerpt = has_shell_excerpt(result);
     let (out, err, combined) = match &mut result.result {
         Some(R::Success(r)) => {
             // Direct replies and handoffs may supply only the ID and reason.
@@ -50,7 +63,8 @@ pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mu
         Some(R::Failure(r)) => (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output),
         _ => return,
     };
-    if out.is_empty()
+    if !excerpt
+        && out.is_empty()
         && err.is_empty()
         && combined.as_ref().is_none_or(String::is_empty)
         && (!pending.stdout.is_empty() || !pending.stderr.is_empty())
@@ -97,6 +111,7 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
                     &success.stdout,
                     &success.stderr,
                     success.interleaved_output.as_deref(),
+                    has_shell_excerpt(value),
                 ),
                 false,
             ));
@@ -122,6 +137,7 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
                 &failure.stdout,
                 &failure.stderr,
                 failure.interleaved_output.as_deref(),
+                has_shell_excerpt(value),
             )
         }
         R::Timeout(timeout) => format!(
@@ -141,6 +157,7 @@ fn shell_text(
     stdout: &str,
     stderr: &str,
     combined: Option<&str>,
+    excerpt: bool,
 ) -> String {
     let mut parts = Vec::new();
     if !status.is_empty() {
@@ -148,6 +165,10 @@ fn shell_text(
     }
     if let Some(path) = path.filter(|path| !path.trim().is_empty()) {
         parts.push(format!("output_file_path={path}"));
+    }
+    if let Some(text) = combined.filter(|text| excerpt && !text.is_empty()) {
+        parts.push(text.to_owned());
+        return parts.join("\n");
     }
     match (stdout.is_empty(), stderr.is_empty()) {
         (false, false) => parts.push(format!("{stdout}\n\n<stderr>\n{stderr}\n</stderr>")),

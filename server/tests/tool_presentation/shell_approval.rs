@@ -606,6 +606,51 @@ async fn combined_only_shell_reply_is_visible_once_without_inventing_stdout() {
 }
 
 #[tokio::test]
+async fn shell_excerpt_reaches_card_history_and_model_without_repeating_the_prefix() {
+    for failed in [false, true] {
+        let mut session = Session::new().await;
+        let head = "开头🙂".repeat(1200);
+        let tail = "末尾".repeat(2300);
+        let result = if failed {
+            pb::shell_result::Result::Failure(pb::ShellFailure {
+                stdout: head.clone(),
+                exit_code: 23,
+                output_head: Some(head.clone()),
+                output_tail: Some(tail.clone()),
+                elided_chars: Some(24680),
+                ..Default::default()
+            })
+        } else {
+            pb::shell_result::Result::Success(pb::ShellSuccess {
+                output_head: Some(head.clone()),
+                output_tail: Some(tail.clone()),
+                elided_chars: Some(24680),
+                ..Default::default()
+            })
+        };
+        session.direct(result).await;
+        let history = session.finish(false).await;
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("missing shell card")
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let preview = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => r.interleaved_output,
+            pb::shell_result::Result::Failure(r) => r.interleaved_output,
+            _ => panic!("missing shell result"),
+        }
+        .expect("the client renders interleaved output");
+        assert!(preview.starts_with(&head) && preview.ends_with(&tail));
+        assert!(preview.contains("24680"));
+        assert_eq!(history[0].is_error, failed);
+        assert_eq!(history[0].content.contains("exit code 23"), failed);
+        assert_eq!(history[0].content.matches(&head).count(), 1);
+        assert!(history[0].content.ends_with(&preview));
+    }
+}
+
+#[tokio::test]
 async fn direct_shell_status_without_text_preserves_buffered_stream_order() {
     let mut session = Session::new().await;
     session

@@ -59,33 +59,42 @@ fn gate_shell(tool: &mut pb::ShellToolCall) {
 
 pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     use pb::shell_result::Result;
-    match result.result.as_mut() {
-        Some(Result::Success(success)) => {
-            success.stdout = truncate_edges("Shell stdout", &success.stdout, SHELL_STREAM_LIMIT);
-            success.stderr = truncate_edges("Shell stderr", &success.stderr, SHELL_STREAM_LIMIT);
-            if let Some(interleaved) = success.interleaved_output.as_mut() {
-                *interleaved = truncate_edges(
-                    "Shell interleaved output",
-                    interleaved,
-                    SHELL_INTERLEAVED_LIMIT,
-                );
-            }
-        }
-        Some(Result::Failure(failure)) => {
-            failure.stdout = truncate_edges("Shell stdout", &failure.stdout, SHELL_STREAM_LIMIT);
-            failure.stderr = truncate_edges("Shell stderr", &failure.stderr, SHELL_STREAM_LIMIT);
-            if let Some(interleaved) = failure.interleaved_output.as_mut() {
-                *interleaved = truncate_edges(
-                    "Shell interleaved output",
-                    interleaved,
-                    SHELL_INTERLEAVED_LIMIT,
-                );
-            }
-        }
+    let (stdout, stderr, combined, head, tail, omitted) = match result.result.as_mut() {
+        Some(Result::Success(r)) => (
+            &mut r.stdout,
+            &mut r.stderr,
+            &mut r.interleaved_output,
+            &mut r.output_head,
+            &mut r.output_tail,
+            r.elided_chars,
+        ),
+        Some(Result::Failure(r)) => (
+            &mut r.stdout,
+            &mut r.stderr,
+            &mut r.interleaved_output,
+            &mut r.output_head,
+            &mut r.output_tail,
+            r.elided_chars,
+        ),
         Some(Result::SpawnError(failure)) => {
             failure.error = truncate_edges("Shell error", &failure.error, SHELL_INTERLEAVED_LIMIT);
+            return;
         }
-        _ => {}
+        _ => return,
+    };
+    *stdout = truncate_edges("Shell stdout", stdout, SHELL_STREAM_LIMIT);
+    *stderr = truncate_edges("Shell stderr", stderr, SHELL_STREAM_LIMIT);
+    // Leave room for the omission marker in the bounded card preview.
+    for part in [head.as_mut(), tail.as_mut()].into_iter().flatten() {
+        *part = truncate_edges("Shell excerpt", part, (SHELL_INTERLEAVED_LIMIT - 128) / 2);
+    }
+    if let Some(text) = combined.as_mut().filter(|text| !text.is_empty()) {
+        *text = truncate_edges("Shell interleaved output", text, SHELL_INTERLEAVED_LIMIT);
+    } else if let (Some(head), Some(tail), Some(count)) = (head, tail, omitted.filter(|n| *n > 0)) {
+        // Cursor renders interleaved_output but does not render the excerpt fields.
+        *combined = Some(format!(
+            "{head}\n[truncated: {count} characters omitted]\n{tail}"
+        ));
     }
 }
 
@@ -619,6 +628,34 @@ fn utf8_suffix(value: &str, limit: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_excerpt_is_bounded_once_and_never_replaces_combined_output() {
+        let mut result = pb::ShellResult {
+            result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                output_head: Some(format!("BEGIN{}", "中🙂".repeat(5000))),
+                output_tail: Some(format!("{}END", "界".repeat(10000))),
+                elided_chars: Some(100_000),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        gate_shell_result(&mut result);
+        let once = result.clone();
+        gate_shell_result(&mut result);
+        assert_eq!(result, once);
+        let Some(pb::shell_result::Result::Success(r)) = &mut result.result else {
+            panic!("expected success")
+        };
+        let preview = r.interleaved_output.as_deref().unwrap();
+        assert!(preview.len() <= SHELL_INTERLEAVED_LIMIT);
+        assert!(preview.starts_with("BEGIN") && preview.ends_with("END"));
+        assert!(preview.contains("100000 characters omitted"));
+        r.interleaved_output = Some("complete output".into());
+        let supplied = result.clone();
+        gate_shell_result(&mut result);
+        assert_eq!(result, supplied);
+    }
 
     fn grep_tool(matches: Vec<String>) -> pb::tool_call::Tool {
         pb::tool_call::Tool::GrepToolCall(pb::GrepToolCall {
