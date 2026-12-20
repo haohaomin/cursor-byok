@@ -49,6 +49,10 @@ pub(super) async fn run(store: Store, mut receiver: mpsc::Receiver<TraceEvent>) 
         tokio::select! {
             event = receiver.recv() => {
                 let Some(event) = event else {
+                    // No sender can fill a remaining sequence gap after EOF.
+                    for (request_id, order) in request_orders {
+                        flush_request_order(&store, &request_id, order).await;
+                    }
                     flush_all(&store, &mut buffers).await;
                     return;
                 };
@@ -197,7 +201,9 @@ async fn process(
             return;
         }
         TraceEvent::Finish { error, .. } => {
-            flush_request_order(store, request_orders, &request_id).await;
+            if let Some(order) = request_orders.remove(&request_id) {
+                flush_request_order(store, &request_id, order).await;
+            }
             flush_one(store, buffers, &request_id).await;
             store
                 .finish_cursor_trace(&request_id, error.as_deref())
@@ -281,14 +287,7 @@ async fn append_request(
     Ok(())
 }
 
-async fn flush_request_order(
-    store: &Store,
-    request_orders: &mut HashMap<String, RequestOrder>,
-    request_id: &str,
-) {
-    let Some(order) = request_orders.remove(request_id) else {
-        return;
-    };
+async fn flush_request_order(store: &Store, request_id: &str, order: RequestOrder) {
     for requests in order.pending.into_values() {
         for request in requests {
             if let Err(error) = store
