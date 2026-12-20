@@ -50,6 +50,7 @@ pub fn prepare_competitor_sources(
             let source = sources
                 .get(&suite.name)
                 .ok_or_else(|| format!("missing source path for {}", suite.name))?;
+            require_full_comparison_source(source)?;
             let target = root.join(&suite.name);
             if target.exists() {
                 fs::remove_dir_all(&target).map_err(|error| {
@@ -74,6 +75,33 @@ pub fn prepare_competitor_sources(
             Ok((suite.name.clone(), target))
         })
         .collect()
+}
+
+// The competitor checks out the full commit, unlike a sparse Semble worktree.
+fn require_full_comparison_source(source: &Path) -> Result<(), String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(source)
+        .args(["ls-files", "-t", "-z"])
+        .output()
+        .map_err(|error| format!("inspect comparison source {}: {error}", source.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot inspect comparison source {}",
+            source.display()
+        ));
+    }
+    if output
+        .stdout
+        .split(|byte| *byte == 0)
+        .any(|record| record.starts_with(b"S "))
+    {
+        return Err(format!(
+            "comparison source {} has skip-worktree entries; use a fully populated checkout or --semble-only",
+            source.display()
+        ));
+    }
+    Ok(())
 }
 
 fn ensure_checkout(path: &Path, suite: &Suite) -> Result<(), String> {
