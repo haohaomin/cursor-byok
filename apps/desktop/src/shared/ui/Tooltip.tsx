@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size, type VirtualElement } from "@floating-ui/dom";
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import styles from "./Tooltip.module.scss";
 
@@ -20,6 +20,9 @@ export function useTooltip() {
 
 export function TooltipProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useState<{ anchor: TooltipAnchor; id?: string; content: ReactNode } | null>(null);
+  const dismissAnchor = useCallback((anchor: TooltipAnchor) => {
+    setActive((current) => current?.anchor === anchor ? null : current);
+  }, []);
   const hideTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const clearHide = () => {
     if (hideTimer.current !== null) {
@@ -46,16 +49,18 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
     <Tooltip
       id={active?.id}
       anchor={active?.anchor ?? null}
+      onAnchorHidden={dismissAnchor}
       onPointerEnter={clearHide}
       onPointerLeave={context.hide}
     >{active?.content}</Tooltip>
   </TooltipContext.Provider>;
 }
 
-export function Tooltip({ id, anchor, children, onPointerEnter, onPointerLeave }: {
+export function Tooltip({ id, anchor, children, onAnchorHidden, onPointerEnter, onPointerLeave }: {
   id?: string;
   anchor: TooltipAnchor | null;
   children: ReactNode;
+  onAnchorHidden?: (anchor: TooltipAnchor) => void;
   onPointerEnter?: () => void;
   onPointerLeave?: () => void;
 }) {
@@ -74,6 +79,11 @@ export function Tooltip({ id, anchor, children, onPointerEnter, onPointerLeave }
     setPosition(null);
     setAvailableHeight(null);
     const updatePosition = () => {
+      const source = anchor.contextElement;
+      if (source && (!source.isConnected || source.getClientRects().length === 0)) {
+        onAnchorHidden?.(anchor);
+        return;
+      }
       void computePosition(anchor, tooltip, {
         placement: "top",
         middleware: [
@@ -91,7 +101,7 @@ export function Tooltip({ id, anchor, children, onPointerEnter, onPointerLeave }
     };
 
     return autoUpdate(anchor, tooltip, updatePosition);
-  }, [anchor]);
+  }, [anchor, onAnchorHidden]);
 
   if (!anchor) return null;
 
