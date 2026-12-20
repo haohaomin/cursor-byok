@@ -117,13 +117,24 @@ fn verify_checkout(path: &Path, expected: &str) -> Result<(), String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(path)
-        .args(["rev-parse", "HEAD"])
+        .args([
+            "rev-parse",
+            "--is-inside-work-tree",
+            "--show-prefix",
+            "HEAD",
+        ])
         .output()
         .map_err(|error| format!("inspect checkout {}: {error}", path.display()))?;
     if !output.status.success() {
         return Err(format!("{} is not a readable Git checkout", path.display()));
     }
-    let actual = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let metadata = String::from_utf8_lossy(&output.stdout);
+    let mut lines = metadata.lines();
+    // Git also resolves HEAD inside a nested directory or a bare repository.
+    if lines.next() != Some("true") || lines.next() != Some("") {
+        return Err(format!("{} is not a Git worktree root", path.display()));
+    }
+    let actual = lines.next().unwrap_or_default();
     if actual != expected {
         return Err(format!(
             "checkout {} is at {actual}, expected {expected}",
