@@ -676,6 +676,118 @@ async fn direct_shell_status_without_text_preserves_buffered_stream_order() {
 }
 
 #[tokio::test]
+async fn direct_shell_partial_reply_keeps_both_matching_streams_in_order() {
+    for failed in [false, true] {
+        let mut session = Session::new().await;
+        session
+            .event(Event::Stderr(pb::ShellStreamStderr {
+                data: "警告".into(),
+            }))
+            .await;
+        session
+            .event(Event::Stdout(pb::ShellStreamStdout {
+                data: "内容".into(),
+            }))
+            .await;
+        session
+            .direct(if failed {
+                pb::shell_result::Result::Failure(pb::ShellFailure {
+                    exit_code: 17,
+                    stderr: "警告".into(),
+                    ..Default::default()
+                })
+            } else {
+                pb::shell_result::Result::Success(pb::ShellSuccess {
+                    stdout: "内容".into(),
+                    interleaved_output: Some(String::new()),
+                    ..Default::default()
+                })
+            })
+            .await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].is_error, failed);
+        assert_eq!(history[0].content.matches("内容").count(), 1);
+        assert_eq!(history[0].content.matches("警告").count(), 1);
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(card)) = &cards[0].tool else {
+            panic!("missing shell card")
+        };
+        assert_eq!(card.result, session.shell_result);
+        let combined = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => r.interleaved_output,
+            pb::shell_result::Result::Failure(r) => r.interleaved_output,
+            _ => panic!("missing shell result"),
+        };
+        assert_eq!(combined.as_deref(), Some("警告内容"));
+    }
+}
+
+#[tokio::test]
+async fn direct_shell_replaced_or_elided_reply_does_not_restore_previous_text() {
+    for reply in [
+        pb::ShellSuccess {
+            stdout: "filtered".into(),
+            ..Default::default()
+        },
+        pb::ShellSuccess {
+            output_head: Some("start".into()),
+            elided_chars: Some(12),
+            ..Default::default()
+        },
+        pb::ShellSuccess {
+            interleaved_output: Some("combined".into()),
+            ..Default::default()
+        },
+    ] {
+        let mut session = Session::new().await;
+        session
+            .event(Event::Stdout(pb::ShellStreamStdout {
+                data: "original".into(),
+            }))
+            .await;
+        session
+            .event(Event::Stderr(pb::ShellStreamStderr {
+                data: "detail".into(),
+            }))
+            .await;
+        let result = pb::shell_result::Result::Success(reply);
+        session.direct(result.clone()).await;
+        let history = session.finish(false).await;
+        assert!(!history[0].content.contains("original"));
+        assert!(!history[0].content.contains("detail"));
+        assert_eq!(session.shell_result.unwrap().result, Some(result));
+    }
+}
+
+#[tokio::test]
+async fn direct_shell_timeout_keeps_diagnostics_for_model_and_native_timeout_card() {
+    let mut session = Session::new().await;
+    session
+        .event(Event::Stderr(pb::ShellStreamStderr {
+            data: "warning".into(),
+        }))
+        .await;
+    session
+        .event(Event::Stdout(pb::ShellStreamStdout {
+            data: "partial".into(),
+        }))
+        .await;
+    let timeout = pb::shell_result::Result::Timeout(pb::ShellTimeout {
+        working_directory: "/tmp/test".into(),
+        timeout_ms: 1500,
+        ..Default::default()
+    });
+    session.direct(timeout.clone()).await;
+    let history = session.finish(false).await;
+    assert!(history[0].is_error);
+    assert_eq!(
+        history[0].content,
+        "shell timed out after 1500ms in /tmp/test\n\nPartial output:\nwarningpartial"
+    );
+    assert_eq!(session.shell_result.unwrap().result, Some(timeout));
+}
+
+#[tokio::test]
 async fn shell_json_field_names_do_not_trigger_a_second_output_limit() {
     let data = serde_json::json!([{"stdout": "中🙂".repeat(2800), "stderr": "note"}]);
     let original = format!("{}\n", serde_json::to_string_pretty(&data).unwrap());

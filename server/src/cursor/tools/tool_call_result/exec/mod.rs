@@ -10,7 +10,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{gate, mcp_state, FileChange, ToolCompletion, ToolImage};
+use super::{mcp_state, FileChange, ToolCompletion, ToolImage};
 use crate::cursor::tools::{
     edit,
     runtime::{ExecStage, PendingExec},
@@ -21,18 +21,6 @@ pub(crate) fn from_exec(
     wire_result: &pb::exec_client_message::Message,
 ) -> Result<ToolCompletion> {
     use pb::{exec_client_message::Message, tool_call::Tool};
-    let mut gated_shell = matches!(
-        wire_result,
-        Message::ShellResult(_) | Message::MiniSweAgentBashResult(_)
-    )
-    .then(|| wire_result.clone());
-    if let Some(Message::ShellResult(shell) | Message::MiniSweAgentBashResult(shell)) =
-        gated_shell.as_mut()
-    {
-        output::restore_shell_result(&mut pending, shell);
-        gate::gate_shell_result(shell);
-    }
-    let wire_result = gated_shell.as_ref().unwrap_or(wire_result);
     let call = &pending.call;
     let mut rendered = match &pending.stage {
         ExecStage::DynamicMcp(definition) => {
@@ -125,16 +113,18 @@ pub(crate) fn from_exec(
             )));
         }
     }
-    let tool = rendered.tool.ok_or_else(|| {
+    let mut tool = rendered.tool.ok_or_else(|| {
         Error::Protocol(format!("tool {} has no Cursor representation", call.name))
     })?;
-    let ((mut content, is_error), read_image) = match &tool {
+    let ((mut content, is_error), read_image) = match &mut tool {
         Tool::ReadToolCall(read) => (output::read(read)?, read_image(read)),
+        Tool::ShellToolCall(shell) => (output::shell(shell, &mut pending)?, None),
         _ => (output::output(wire_result, call)?, None),
     };
     if let Some(image) = &read_image {
         content = format!("Read image file: {}", image.path);
     }
+    let call = &pending.call;
     let mut completion = ToolCompletion::new(
         call,
         pending.started_at_ms,

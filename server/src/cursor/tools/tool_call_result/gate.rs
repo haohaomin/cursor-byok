@@ -57,6 +57,10 @@ fn gate_shell(tool: &mut pb::ShellToolCall) {
     }
 }
 
+pub(super) fn shell_error(text: &str) -> String {
+    truncate_edges("Shell error", text, SHELL_INTERLEAVED_LIMIT)
+}
+
 pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     use pb::shell_result::Result;
     let (stdout, stderr, combined, head, tail, omitted) = match result.result.as_mut() {
@@ -77,7 +81,7 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
             r.elided_chars,
         ),
         Some(Result::SpawnError(failure)) => {
-            failure.error = truncate_edges("Shell error", &failure.error, SHELL_INTERLEAVED_LIMIT);
+            failure.error = shell_error(&failure.error);
             return;
         }
         _ => return,

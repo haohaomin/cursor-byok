@@ -75,6 +75,13 @@ pub(crate) struct PendingExec {
 }
 
 impl PendingExec {
+    pub(crate) fn append_partial_shell_output(&mut self, error: &mut String) {
+        if !self.stdout.is_empty() || !self.stderr.is_empty() {
+            error.push_str("\n\nPartial output:\n");
+            error.push_str(&self.take_shell_output().2);
+        }
+    }
+
     pub(crate) fn take_shell_output(&mut self) -> (String, String, String) {
         let stdout = std::mem::take(&mut self.stdout);
         let stderr = std::mem::take(&mut self.stderr);

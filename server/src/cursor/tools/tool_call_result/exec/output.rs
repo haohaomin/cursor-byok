@@ -1,4 +1,5 @@
 //! Parses and persists command execution output.
+use super::super::gate;
 use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::runtime::TaskTarget},
     model::ToolCall,
@@ -11,7 +12,6 @@ pub(super) fn output(
 ) -> Result<(String, bool)> {
     use pb::exec_client_message::Message;
     match message {
-        Message::ShellResult(value) | Message::MiniSweAgentBashResult(value) => shell(value),
         Message::WriteResult(value) => write(value),
         Message::DeleteResult(value) => delete(value),
         Message::GrepResult(value) => super::grep::output(value),
@@ -27,21 +27,27 @@ pub(super) fn output(
 
 // With a client excerpt the separate streams can contain only their first
 // window. Use the same combined preview for the model and the native card.
-fn has_shell_excerpt(result: &pb::ShellResult) -> bool {
+fn shell_excerpt(result: &pb::ShellResult) -> (bool, bool) {
     use pb::shell_result::Result as R;
     let (head, tail, count) = match &result.result {
         Some(R::Success(r)) => (&r.output_head, &r.output_tail, r.elided_chars),
         Some(R::Failure(r)) => (&r.output_head, &r.output_tail, r.elided_chars),
-        _ => return false,
+        _ => return (false, false),
     };
-    head.is_some() && tail.is_some() && count.is_some_and(|n| n > 0)
+    let omitted = count.is_some_and(|n| n > 0);
+    (
+        head.is_some() || tail.is_some() || omitted,
+        head.is_some() && tail.is_some() && omitted,
+    )
 }
 
-// Direct results and interrupted calls can carry only a status after streaming.
-// Prefer the client's final output whenever present. Never append a second copy.
-pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mut pb::ShellResult) {
+// Only use buffered streams when the client hasn't replaced or shortened them.
+fn restore_shell_result(
+    pending: &mut super::PendingExec,
+    result: &mut pb::ShellResult,
+    excerpt: bool,
+) {
     use pb::shell_result::Result as R;
-    let excerpt = has_shell_excerpt(result);
     let (out, err, combined) = match &mut result.result {
         Some(R::Success(r)) => {
             // Direct replies and handoffs may supply only the ID and reason.
@@ -64,8 +70,8 @@ pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mu
         _ => return,
     };
     if !excerpt
-        && out.is_empty()
-        && err.is_empty()
+        && (out.is_empty() || *out == pending.stdout)
+        && (err.is_empty() || *err == pending.stderr)
         && combined.as_ref().is_none_or(String::is_empty)
         && (!pending.stdout.is_empty() || !pending.stderr.is_empty())
     {
@@ -76,7 +82,14 @@ pub(super) fn restore_shell_result(pending: &mut super::PendingExec, result: &mu
     }
 }
 
-fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
+pub(super) fn shell(
+    tool: &mut pb::ShellToolCall,
+    pending: &mut super::PendingExec,
+) -> Result<(String, bool)> {
+    let value = tool.result.as_mut().ok_or_else(|| missing("shell"))?;
+    let (has_excerpt_fields, complete_excerpt) = shell_excerpt(value);
+    restore_shell_result(pending, value, has_excerpt_fields);
+    gate::gate_shell_result(value);
     use pb::shell_result::Result as R;
     let output = match value.result.as_ref().ok_or_else(|| missing("shell"))? {
         R::Success(success) => {
@@ -111,7 +124,7 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
                     &success.stdout,
                     &success.stderr,
                     success.interleaved_output.as_deref(),
-                    has_shell_excerpt(value),
+                    complete_excerpt,
                 ),
                 false,
             ));
@@ -137,13 +150,18 @@ fn shell(value: &pb::ShellResult) -> Result<(String, bool)> {
                 &failure.stdout,
                 &failure.stderr,
                 failure.interleaved_output.as_deref(),
-                has_shell_excerpt(value),
+                complete_excerpt,
             )
         }
-        R::Timeout(timeout) => format!(
-            "shell timed out after {}ms in {}",
-            timeout.timeout_ms, timeout.working_directory
-        ),
+        R::Timeout(timeout) => {
+            // ShellTimeout has no output fields. Keep the native timeout card intact.
+            let mut text = format!(
+                "shell timed out after {}ms in {}",
+                timeout.timeout_ms, timeout.working_directory
+            );
+            pending.append_partial_shell_output(&mut text);
+            gate::shell_error(&text)
+        }
         R::Rejected(rejected) => rejected.reason.clone(),
         R::SpawnError(error) => error.error.clone(),
         R::PermissionDenied(denied) => denied.error.clone(),

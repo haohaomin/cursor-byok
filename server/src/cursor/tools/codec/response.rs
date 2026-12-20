@@ -208,10 +208,7 @@ pub async fn exec_ended(
         // A transport error can end a running process's stream after live output.
         // Keep the error terminal and include only what arrived before the close.
         let mut error = error.to_owned();
-        if !entry.stdout.is_empty() || !entry.stderr.is_empty() {
-            error.push_str("\n\nPartial output:\n");
-            error.push_str(&entry.take_shell_output().2);
-        }
+        entry.append_partial_shell_output(&mut error);
         let command = entry
             .call
             .arguments
