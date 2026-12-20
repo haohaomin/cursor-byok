@@ -109,6 +109,8 @@ message AgentConversationTurnStructure {
   repeated uint32 send_message_step_indices = 6;
   repeated SubagentDispatchStep subagent_dispatch_steps = 8;
   optional string user_message_id = 10;
+  repeated uint32 assistant_text_step_indices = 13;
+  optional bool assistant_text_steps_recorded = 14;
   optional string thread_id = 18;
 }
 

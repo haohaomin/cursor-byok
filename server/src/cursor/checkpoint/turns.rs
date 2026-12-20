@@ -56,6 +56,7 @@ pub(super) async fn create_turn(
         user_message: user_id.as_bytes().to_vec(),
         request_id: Some(request_id.into()),
         user_message_id: record_input(state, &user.message_id)?,
+        assistant_text_steps_recorded: Some(true),
         thread_id: user.thread_id,
         ..Default::default()
     })
@@ -122,8 +123,8 @@ impl CheckpointBuilder {
                 )
                 .await?;
             }
+            record_step_index(&mut turn.current, step)?;
             if let Some(pb::conversation_step::Message::ToolCall(call)) = &step.message {
-                record_tool_index(&mut turn.current, call)?;
                 edges.extend(read_image_edge(call)?);
             }
             let id = self.sync.persist(&encoded, &edges).await?;
@@ -238,14 +239,23 @@ async fn persist_turn(
     sync.persist(&wrapper.encode_to_vec(), &edges).await
 }
 
-// Cursor groups placeholder cards before fetching the individual step blobs.
-pub(super) fn record_tool_index(
+// Cursor needs the last text step for previews even when a tool ends the turn.
+pub(super) fn record_step_index(
     turn: &mut pb::AgentConversationTurnStructure,
-    call: &pb::ToolCall,
+    step: &pb::ConversationStep,
 ) -> Result<()> {
+    use pb::conversation_step::Message;
     use pb::tool_call::Tool;
     let step_index = u32::try_from(turn.steps.len())
         .map_err(|_| Error::Protocol("Too many conversation steps".into()))?;
+    let call = match &step.message {
+        Some(Message::AssistantMessage(_)) => {
+            turn.assistant_text_step_indices.push(step_index);
+            return Ok(());
+        }
+        Some(Message::ToolCall(call)) => call,
+        _ => return Ok(()),
+    };
     match &call.tool {
         Some(Tool::SendMessageToolCall(_)) => turn.send_message_step_indices.push(step_index),
         Some(Tool::TaskToolCall(task)) => {

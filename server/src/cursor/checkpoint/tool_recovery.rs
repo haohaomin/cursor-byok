@@ -143,15 +143,16 @@ impl CheckpointBuilder {
             let mut steps = Vec::new();
             while !leading.is_empty() {
                 let step = pb::ConversationStep::decode_length_delimited(&mut leading)?;
-                steps.push(step.encode_to_vec());
+                steps.push((step.encode_to_vec(), step));
             }
             // A partially acknowledged turn may already contain this narration.
             let ids = steps
                 .iter()
-                .map(|bytes| BlobId::digest(bytes).as_bytes().to_vec())
+                .map(|(bytes, _)| BlobId::digest(bytes).as_bytes().to_vec())
                 .collect::<Vec<_>>();
             if !turn.steps.ends_with(&ids) {
-                for bytes in steps {
+                for (bytes, step) in steps {
+                    super::turns::record_step_index(turn, &step)?;
                     let id = self.sync.persist(&bytes, &[]).await?;
                     turn.steps.push(id.as_bytes().to_vec());
                 }
@@ -173,7 +174,7 @@ impl CheckpointBuilder {
                 self.sync.publish_stored(&edge.child).await?;
                 edges.push(edge);
             }
-            super::turns::record_tool_index(turn, &tool)?;
+            super::turns::record_step_index(turn, &step)?;
             super::steps::record_read_path(&mut self.base.read_paths, &tool);
             self.record_subagent(&tool);
             let id = self.sync.persist(&encoded, &edges).await?;

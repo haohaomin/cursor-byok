@@ -494,7 +494,8 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
         if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
             wrapper.turn
         {
-            for id in turn.steps {
+            let mut text_indices = Vec::new();
+            for (index, id) in turn.steps.into_iter().enumerate() {
                 let bytes = store
                     .get_blob(&BlobId::from_bytes(&id).unwrap())
                     .await
@@ -503,6 +504,7 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
                 let step = pb::ConversationStep::decode(bytes.as_slice()).unwrap();
                 match step.message.unwrap() {
                     pb::conversation_step::Message::AssistantMessage(m) => {
+                        text_indices.push(index as u32);
                         replay.push(format!("text:{}", m.text))
                     }
                     pb::conversation_step::Message::ThinkingMessage(m) => {
@@ -534,6 +536,8 @@ async fn exercise_with_stdout(outcome: &str, count: usize, stdout: Option<&str>,
                     }
                 }
             }
+            assert_eq!(turn.assistant_text_steps_recorded, Some(true));
+            assert_eq!(turn.assistant_text_step_indices, text_indices);
         }
     }
     assert_eq!(replay, expected);

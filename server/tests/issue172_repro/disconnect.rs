@@ -558,6 +558,8 @@ async fn assert_restored_steps(
         else {
             continue;
         };
+        assert_eq!(turn.assistant_text_steps_recorded, Some(true));
+        let mut text_indices = Vec::new();
         for (index, raw) in turn.steps.iter().enumerate() {
             let bytes = store
                 .get_blob(&BlobId::from_bytes(raw).unwrap())
@@ -565,6 +567,12 @@ async fn assert_restored_steps(
                 .unwrap()
                 .unwrap();
             let step = pb::ConversationStep::decode(bytes.as_slice()).unwrap();
+            if matches!(
+                step.message,
+                Some(pb::conversation_step::Message::AssistantMessage(_))
+            ) {
+                text_indices.push(index as u32);
+            }
             match step.message {
                 Some(pb::conversation_step::Message::AssistantMessage(text))
                     if text.text.contains("COMPLETED_TEXT_172") =>
@@ -591,6 +599,7 @@ async fn assert_restored_steps(
                 _ => {}
             }
         }
+        assert_eq!(turn.assistant_text_step_indices, text_indices);
     }
     assert_eq!(
         visible,
