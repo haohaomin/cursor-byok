@@ -263,11 +263,75 @@ pub async fn update_model_pricing_settings(
 }
 
 fn requested_commit_locale(headers: &HeaderMap) -> CommitPromptLocale {
-    headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok())
-        .map(CommitPromptLocale::from_interface_language)
-        .unwrap_or(CommitPromptLocale::EnUs)
+    // Resolve only the two bundled prompts. A specific q=0 overrides a wildcard;
+    // equal preferences keep the sender's order, then the existing English fallback.
+    let mut matches = [None::<(u8, u16, usize)>; 2];
+    let language_headers = headers.get_all(header::ACCEPT_LANGUAGE);
+    let ranges = language_headers
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','));
+    for (order, range) in ranges.enumerate() {
+        let mut fields = range.split(';').map(str::trim);
+        let language = fields.next().unwrap_or_default();
+        let weight = match fields.next() {
+            None => 1000,
+            Some(param) => {
+                let Some((key, value)) = param.split_once('=') else {
+                    continue;
+                };
+                if fields.next().is_some() || !key.trim().eq_ignore_ascii_case("q") {
+                    continue;
+                }
+                let Some(q) = language_quality(value.trim()) else {
+                    continue;
+                };
+                q
+            }
+        };
+        for (slot, (primary, tag)) in matches.iter_mut().zip([("en", "en-US"), ("zh", "zh-CN")]) {
+            let specificity = if language.eq_ignore_ascii_case(tag) {
+                2
+            } else if language.eq_ignore_ascii_case(primary) {
+                1
+            } else if language == "*" {
+                0
+            } else {
+                continue;
+            };
+            if slot.is_none_or(|(current, q, _)| (specificity, weight) > (current, q)) {
+                *slot = Some((specificity, weight, order));
+            }
+        }
+    }
+    let [english, chinese] = matches.map(|entry| {
+        entry
+            .filter(|(_, q, _)| *q > 0)
+            .map(|(_, q, order)| (q, std::cmp::Reverse(order)))
+    });
+    if chinese > english {
+        CommitPromptLocale::ZhCn
+    } else {
+        CommitPromptLocale::EnUs
+    }
+}
+
+// HTTP quality values range from 0 to 1 with at most three fractional digits.
+fn language_quality(value: &str) -> Option<u16> {
+    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+    if fraction.len() > 3 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let digits = fraction
+        .bytes()
+        .zip([100, 10, 1])
+        .map(|(b, scale)| u16::from(b - b'0') * scale)
+        .sum();
+    match whole {
+        "1" if digits == 0 => Some(1000),
+        "0" => Some(digits),
+        _ => None,
+    }
 }
 
 pub async fn get_theme(
@@ -303,8 +367,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn commit_prompt_negotiates_supported_http_languages() {
+        for (value, expected) in [
+            ("zh-CN,zh;q=0.9,en-US;q=0.6", CommitPromptLocale::ZhCn),
+            ("en-US;q=0.2, zh-CN;q=0.9", CommitPromptLocale::ZhCn),
+            ("pt-BR, zh;q=0.7", CommitPromptLocale::ZhCn),
+            ("zh-CN;q=0, en-US;q=0.2", CommitPromptLocale::EnUs),
+            ("zh-CN;q=0.3, *;q=1", CommitPromptLocale::EnUs),
+            ("en-US;q=0, *;q=1", CommitPromptLocale::ZhCn),
+            ("en-US,zh-CN", CommitPromptLocale::EnUs),
+            ("zh-CN,en-US", CommitPromptLocale::ZhCn),
+            ("en;q=0.998, ZH-CN; Q=0.999", CommitPromptLocale::ZhCn),
+            ("zh-CN;q=1.001, en-US", CommitPromptLocale::EnUs),
+            ("en;q=0, zh;q=0", CommitPromptLocale::EnUs),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT_LANGUAGE, value.parse().unwrap());
+            let view = CommitSettingsView::new(
+                CommitSettings::default(),
+                requested_commit_locale(&headers),
+            );
+            assert!(
+                view.default_prompt == expected.default_prompt(),
+                "wrong built-in commit prompt for {value}"
+            );
+            assert_eq!(view.prompt_locale, CommitSettings::default().prompt_locale);
+        }
+    }
+
+    #[test]
+    fn commit_prompt_negotiates_multiple_http_header_fields() {
+        let mut headers = HeaderMap::new();
+        headers.append(header::ACCEPT_LANGUAGE, "en-US;q=0.3".parse().unwrap());
+        headers.append(header::ACCEPT_LANGUAGE, "zh-CN;q=0.900".parse().unwrap());
+        assert_eq!(requested_commit_locale(&headers), CommitPromptLocale::ZhCn);
+    }
+
+    #[test]
     fn commit_default_prompt_locale_comes_from_interface_language() {
         let mut headers = HeaderMap::new();
+        assert_eq!(requested_commit_locale(&headers), CommitPromptLocale::EnUs);
+
         headers.insert(header::ACCEPT_LANGUAGE, "zh-CN".parse().unwrap());
         assert_eq!(requested_commit_locale(&headers), CommitPromptLocale::ZhCn);
 
