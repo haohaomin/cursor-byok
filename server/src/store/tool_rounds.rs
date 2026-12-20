@@ -301,14 +301,15 @@ impl Store {
         )
         .await?;
 
+        // The checkpoint owns the full result. Keep only settlement metadata
+        // on the call, including the error flag used for task admission.
         sqlx::query(
             "UPDATE tool_round_calls SET status = ?, completion_seq = ?,
-             result_content = ?, result_is_error = ?, committed_checkpoint_id = ?, completed_at_ms = ?
+             result_is_error = ?, committed_checkpoint_id = ?, completed_at_ms = ?
              WHERE round_id = ? AND call_id = ? AND status = 'pending'",
         )
         .bind(status)
         .bind(completion_seq)
-        .bind(&result.content)
         .bind(result.is_error)
         .bind(checkpoint.0)
         .bind(now_ms())

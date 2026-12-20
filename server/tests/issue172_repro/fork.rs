@@ -292,8 +292,8 @@ async fn exercise(link: Link) {
     let child_link: (String, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT run_kind, parent_run_id, parent_tool_call_id FROM runs WHERE conversation_id = 'child'"
     ).fetch_one(store.pool()).await.unwrap();
-    let (run, status, call, content): (String,String,String,Option<String>) = sqlx::query_as(
-        "SELECT r.run_id, r.status, a.status, a.result_content FROM runs r JOIN tool_rounds t USING (run_id)
+    let (run, status, call, checkpoint): (String,String,String,Option<i64>) = sqlx::query_as(
+        "SELECT r.run_id, r.status, a.status, a.committed_checkpoint_id FROM runs r JOIN tool_rounds t USING (run_id)
          JOIN tool_round_calls a USING (round_id) WHERE r.conversation_id = 'conversation' AND a.call_id='branch'"
     ).fetch_one(store.pool()).await.unwrap();
     assert_eq!(status, "cancelled");
@@ -305,7 +305,7 @@ async fn exercise(link: Link) {
         assert_eq!(
             call,
             if late { "unfinished" } else { "completed" },
-            "{status}: {content:?}"
+            "{status} at checkpoint {checkpoint:?}"
         );
     } else {
         assert_eq!(child_link, ("root".into(), None, None));

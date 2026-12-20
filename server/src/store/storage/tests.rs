@@ -515,3 +515,104 @@ async fn failed_deletion_rolls_back_both_payload_types_and_keeps_store_usable() 
     assert_reclaimed(&store, &path, before).await;
     store.pool.close().await;
 }
+
+#[tokio::test]
+async fn tool_output_is_stored_once_and_cleanup_only_reclaims_verified_duplicates() {
+    use crate::model::{RunId, ToolCall, ToolResult, ToolRoundAssistant, ToolRoundId};
+    use crate::store::ToolSettlement;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tools.db");
+    let url = format!("sqlite://{}", path.display());
+    let store = Store::connect(&url).await.unwrap();
+    let conversation = ConversationId::new("large-read");
+    let root = store.ensure_conversation(&conversation).await.unwrap();
+    let run = RunId::new("run");
+    sqlx::query("INSERT INTO runs(run_id,conversation_id,base_checkpoint_id,head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+        VALUES ('run','large-read',?,?,'root','running',1,2)")
+        .bind(root.0).bind(root.0).execute(store.pool()).await.unwrap();
+    sqlx::query("UPDATE conversations SET active_run_id='run' WHERE conversation_id='large-read'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let round = ToolRoundId::new("round");
+    let call = ToolCall {
+        index: 0,
+        call_id: "read".into(),
+        model_call_id: "model".into(),
+        name: "Read".into(),
+        arguments_text: "{}".into(),
+        arguments: serde_json::json!({}),
+        argument_error: None,
+    };
+    store
+        .create_tool_round(
+            &round,
+            &run,
+            root,
+            &ToolRoundAssistant {
+                text: String::new(),
+                thinking: String::new(),
+                model_call_id: "model".into(),
+                replay_state: None,
+            },
+            &[call],
+            None,
+        )
+        .await
+        .unwrap();
+    let result = ToolResult {
+        call_id: "read".into(),
+        content: "第一行\nsecond line\r\n".repeat(8192),
+        is_error: false,
+        image: None,
+    };
+    let checkpoint = store
+        .commit_tool_result(
+            &conversation,
+            &run,
+            &round,
+            ToolSettlement::Completed(&result),
+        )
+        .await
+        .unwrap()
+        .checkpoint_id;
+    let history = store.load_checkpoint_messages(checkpoint).await.unwrap();
+    let crate::model::MessageContent::ToolResult(tool) = &history.last().unwrap().content else {
+        panic!("missing tool result")
+    };
+    assert_eq!(tool.content, result.content);
+    let duplicate = async || {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT result_content FROM tool_round_calls WHERE call_id='read'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+    };
+    assert!(
+        duplicate().await.is_none(),
+        "new settlements duplicated the checkpoint result"
+    );
+
+    for scope in [StatisticsStorageScope::Details, StatisticsStorageScope::All] {
+        for content in ["different", result.content.as_str()] {
+            sqlx::query("UPDATE tool_round_calls SET result_content=? WHERE call_id='read'")
+                .bind(content)
+                .execute(store.pool())
+                .await
+                .unwrap();
+            store.clear_statistics(scope).await.unwrap();
+            assert_eq!(
+                duplicate().await.as_deref(),
+                (content == "different").then_some(content),
+                "{scope:?}"
+            );
+        }
+    }
+    store.pool.close().await;
+    let reopened = Store::connect(&url).await.unwrap();
+    assert_eq!(
+        reopened.load_checkpoint_messages(checkpoint).await.unwrap(),
+        history
+    );
+}

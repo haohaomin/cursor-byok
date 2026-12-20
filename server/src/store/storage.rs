@@ -79,6 +79,25 @@ impl Store {
                     .await?;
             }
         }
+        // Reclaim old duplicate outputs only during explicit maintenance.
+        // Require the same result on this call's own committed checkpoint.
+        sqlx::query(
+            "UPDATE tool_round_calls AS t SET result_content = NULL
+             WHERE t.result_content IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM checkpoint_messages c
+                 JOIN messages m USING (conversation_id, message_id)
+                 WHERE c.checkpoint_id = t.committed_checkpoint_id
+                   AND c.message_id = t.round_id || ':' || t.call_id || ':result'
+                   AND m.role = 'tool'
+                   AND CASE WHEN json_valid(m.payload_json) THEN
+                       json_extract(m.payload_json, '$.content.kind') = 'tool_result'
+                       AND json_extract(m.payload_json, '$.content.call_id') = t.call_id
+                       AND json_extract(m.payload_json, '$.content.content') = t.result_content
+                   END
+             )",
+        )
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         self.reclaim_storage_space().await.map_err(|error| {
             Error::Store(format!(
