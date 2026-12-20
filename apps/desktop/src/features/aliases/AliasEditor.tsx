@@ -6,6 +6,7 @@ import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
 import { Button } from "../../shared/ui/Button";
 import { VirtualList } from "../../shared/virtual/VirtualList";
+import { useAliasSourceOptions } from "./useAliasSourceOptions";
 import styles from "./Aliases.module.scss";
 
 export const sourceId = (source: AliasSource): string | null => source.type === "api" ? source.model_hash : source.model_id;
@@ -17,13 +18,7 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
   const [draft, setDraft] = useState(initial);
   const [dragging, setDragging] = useState<number | null>(null);
   const key = (target: AliasInput["targets"][number]) => target.id || sourceId(target.source)!;
-  const selected = draft.targets.map((target) => sourceId(target.source) || `missing:${target.id}`);
-  const allOptions = [...options];
-  for (const [index, target] of draft.targets.entries()) {
-    if (!allOptions.some((option) => option.value === selected[index])) {
-      allOptions.push({ value: selected[index], label: sourceId(target.source) || t("来源已删除"), group: t("来源不可用") });
-    }
-  }
+  const { selected, allOptions, byValue } = useAliasSourceOptions(options, draft.targets, sourceId);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= draft.targets.length || from === to) return;
     const targets = [...draft.targets]; const [target] = targets.splice(from, 1); targets.splice(to, 0, target);
@@ -48,7 +43,7 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
       <small>{t("从上到下依次尝试；拖动或使用箭头调整优先级。")}</small>
       <VirtualList className={styles.targets} items={draft.targets} itemKey={key} estimatedItemHeight={50} empty={<p>{t("请选择至少一个目标；空组将停用。")}</p>}>
         {(target, index) => <div className={styles.target} draggable={!busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", key(target)); setDragging(index); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !busy) move(dragging, index); setDragging(null); }}>
-          <span className={styles.name}>{index + 1}. {allOptions.find((option) => option.value === selected[index])?.label}</span>
+          <span className={styles.name}>{index + 1}. {byValue.get(selected[index])?.label}</span>
           <Switch label={t("启用目标")} checked={target.enabled} disabled={busy} onChange={(enabled) => setDraft({ ...draft, targets: draft.targets.map((item, i) => i === index ? { ...item, enabled } : item) })} />
           <Button size="small" disabled={busy || index === 0} aria-label={t("上移")} onClick={() => move(index, index - 1)}>↑</Button>
           <Button size="small" disabled={busy || index === draft.targets.length - 1} aria-label={t("下移")} onClick={() => move(index, index + 1)}>↓</Button>
