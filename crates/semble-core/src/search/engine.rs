@@ -121,10 +121,11 @@ impl SearchEngine {
     }
 
     /// Search a persisted upload index with source bodies from the same revision.
+    /// An empty content selection keeps all types present in the prepared index.
     pub fn search_prepared_snapshot(
         &self,
         request: SearchRequest,
-        snapshot: crate::index::IndexSnapshot,
+        mut snapshot: crate::index::IndexSnapshot,
         files: &[SnapshotFile],
     ) -> Result<SearchResponse> {
         validate_query(&request.query, request.top_k)?;
@@ -133,6 +134,11 @@ impl SearchEngine {
             return Err(Error::CorruptIndex(
                 "upload index model or configuration differs".into(),
             ));
+        }
+        if !request.content.is_empty() {
+            snapshot
+                .files
+                .retain(|file| request.content.contains(&file.content_type));
         }
         let mut index = LoadedIndex::from_snapshot(snapshot)?;
         let bodies = files

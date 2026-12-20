@@ -170,3 +170,52 @@ fn invalid_snapshot_paths_and_duplicate_files_fail_before_embedding() {
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn prepared_queries_respect_explicit_content_scope_before_ranking() {
+    use semble_core::ContentType::{Code, Config, Docs};
+
+    let cache = tempfile::tempdir().unwrap();
+    let engine = SearchEngine::with_embedder(
+        SembleConfig::new(cache.path()),
+        Arc::new(ProbeEmbedder {
+            calls: Arc::new(AtomicUsize::new(0)),
+            cancel: None,
+        }),
+    );
+    let files = [
+        file("src/lib.rs", "pub fn only_code() {}\n"),
+        file("guide.md", "fn example_in_guide() {}\n"),
+        file("app.toml", "port = 8000\n"),
+    ];
+    let index = engine.prepare_snapshot(&files, None).unwrap();
+    // Drop runtime-only chunk bodies just as persisted uploaded indexes do.
+    let index = serde_json::to_string(&index).unwrap();
+    let paths = |query: &str, content| {
+        let mut request = SearchRequest::new(query, "/uploaded");
+        request.content = content;
+        let mut paths = engine
+            .search_prepared_snapshot(request, serde_json::from_str(&index).unwrap(), &files)
+            .unwrap()
+            .results
+            .into_iter()
+            .map(|hit| hit.file_path)
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths
+    };
+
+    // A definition in a Markdown code sample must not short-circuit code-only search.
+    assert_eq!(paths("example_in_guide", vec![Code]), ["src/lib.rs"]);
+    assert_eq!(paths("only_code", vec![Docs]), ["guide.md"]);
+    assert_eq!(paths("example_in_guide", vec![Config]), ["app.toml"]);
+    assert_eq!(
+        paths("something unrelated", vec![Docs, Config, Docs]),
+        ["app.toml", "guide.md"]
+    );
+    // The repository RPC passes an empty selector to search its whole prepared index.
+    assert_eq!(
+        paths("something unrelated", vec![]),
+        ["app.toml", "guide.md", "src/lib.rs"]
+    );
+}
