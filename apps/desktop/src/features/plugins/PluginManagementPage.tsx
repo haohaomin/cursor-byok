@@ -206,10 +206,12 @@ function PluginCard({ plugin, onOpen }: {
       const result = await api.importPluginResources(plugin.id, importResource.type, entries);
       await appStore.refreshPlugins();
       const summary = t("导入完成：新增 {added}，更新 {updated}", { added: result.added, updated: result.updated });
+      const notices = [...result.warnings];
       if (result.modelSyncError) {
-        message(t("账号已保存，但同步模型失败：{error}", { error: result.modelSyncError }), { duration: 5000 });
-      } else if (result.warnings.length > 0) {
-        message(`${summary} · ${result.warnings.join("; ")}`, { duration: 5000 });
+        notices.push(t("账号已保存，但同步模型失败：{error}", { error: result.modelSyncError }));
+      }
+      if (notices.length > 0) {
+        message(`${summary} · ${notices.join("; ")}`, { duration: 5000 });
       } else {
         message(summary);
       }
