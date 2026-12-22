@@ -17,7 +17,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
   const [testError, setTestError] = useState("");
   const action = useRef(0);
   const input = () => ({ ...draft, ...(clear ? { token: "" } : token ? { token } : {}) });
-  const valid = /^[A-Za-z0-9_. -]{1,64}$/.test(draft.name.trim()) && /^https?:\/\//.test(draft.url.trim());
+  const valid = /^[A-Za-z0-9_. -]{1,64}$/.test(draft.name.trim()) && /^https?:\/\//i.test(draft.url.trim());
   const test = async () => {
     const current = ++action.current;
     setTesting(true); setTestError("");
