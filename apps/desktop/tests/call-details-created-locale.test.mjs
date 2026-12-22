@@ -110,3 +110,27 @@ test("epoch zero and the existing out-of-range fallback retain the original time
   const actual = createdAt(invalid, "en-US");
   assert.equal(actual.value, invalid + " · " + new Date(invalid).toLocaleString("en-US"));
 });
+
+test("opening call details never reads local history until the user requests it", async () => {
+  const calls = [];
+  const Button = Symbol("Button");
+  const context = vm.createContext({
+    React, Tabs, Button, styles, useI18n: () => ({ locale: "en-US" }), t: key => key,
+    useState: value => [value, () => {}],
+    cursorHistoryView: () => ({ request: null, response: null }), needsCursorHistory: () => true,
+    api: { callCursorHistory: async id => { calls.push(id); return null; } },
+    JsonEditor: Symbol("JsonEditor"), ConversationImages: Symbol("ConversationImages"), result: undefined,
+  });
+  script.runInContext(context, { timeout: 500 });
+  const view = context.result({ detail: {
+    call: { call_id: "explicit", call_kind: "provider_llm", created_at_ms: 1, status: "completed" },
+    request: null, response_chunks: [], cursor_trace: null,
+  } });
+  const [tabs] = find(view, node => node.type === Tabs);
+  const request = tabs.props.items.find(item => item.value === "request");
+  const [lookup] = find(request.content, node => node.type === Button);
+  assert.deepEqual(calls, []);
+  assert.equal(content(lookup), "查询 Cursor 本地历史");
+  await lookup.props.onClick();
+  assert.deepEqual(calls, ["explicit"]);
+});

@@ -1,15 +1,21 @@
 # PR 审查清单
 
-## 2026-12-18 核对结果
+## 2026-12-22 合并范围
 
-本仓库有 **2 个开放 PR**。两者都以 `main` 为目标，GitHub 均报告合并冲突。主线已合入的两批本地修复及验收范围见[工作状态](work-status.md#两批修复)。最新安装包仍为 [v1.2.65](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65)。
+核对 [本仓库 PR](https://github.com/haohaomin/cursor-byok/pulls) 时，#132 至 #340 共 209 项开放。此次纳入 **196 个非草稿**，并保留 [70 个本地修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a)。逐项核对提交历史，196 个分支的末次提交均可从 `30486be2` 追溯，13 个草稿的末次提交均未纳入。
 
-| 本仓库 PR | 最新提交 | 当前处理 | 仍需确认 |
-| --- | --- | --- | --- |
-| [#131 压缩提示词文件](https://github.com/haohaomin/cursor-byok/pull/131) | `30fb85f4` | 主线已[独立实现文件选择](https://github.com/haohaomin/cursor-byok/commit/2ed641c5)和[桌面设置](https://github.com/haohaomin/cursor-byok/commit/fcfe41b8)。手动和自动摘要共用设置，已验证列表达到上限时保留已选项。 | 原 PR 仍开放。无需重复导入整份补丁。按[使用指南](compaction-prompts.md)核对安装版选择与读取。 |
-| [#132 从 Cursor 历史补全调用详情](https://github.com/haohaomin/cursor-byok/pull/132) | `6e204c51` | 未采用。缺少内容时会自动查询另一应用的本机历史，影响关闭详细记录时的数据读取范围。 | 需明确读取授权、匹配边界及查询失败时的提示。保留 BYOK 已记录的原始内容。 |
+| 本仓库 PR | 处理结果 |
+| --- | --- |
+| [#131 压缩提示词文件](https://github.com/haohaomin/cursor-byok/pull/131) | 12 月 19 日关闭，未合并。已有[文件选择](https://github.com/haohaomin/cursor-byok/commit/2ed641c5)和[桌面设置](https://github.com/haohaomin/cursor-byok/commit/fcfe41b8)，见[使用指南](compaction-prompts.md)。 |
+| [#132 从 Cursor 历史补全调用详情](https://github.com/haohaomin/cursor-byok/pull/132) | `6e204c51` 合入 `e6c342e7`。仅本机管理界面主动查询，已有记录优先。多次尝试或上下文归属不明时不推断回复。用临时数据库测试，未读取真实历史。 |
+| [#133](https://github.com/haohaomin/cursor-byok/pull/133) 至 [#190](https://github.com/haohaomin/cursor-byok/pull/190) | 58 个依次依赖的 PR 经 `4021b400` 一次合入 `8366f4db`。保留有作用域的规则，按实际发送位置去重重连时的响应。 |
+| [#191](https://github.com/haohaomin/cursor-byok/pull/191) 至 [#340](https://github.com/haohaomin/cursor-byok/pull/340) | 137 个非草稿逐项合并。价格保留显式覆盖，时间筛选保留毫秒精度。以 `30486be2` 统一修正测试、上下文回包顺序与跨平台构建。 |
 
-[两项投稿的前次评审](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17-pr360-131-132.md)记录旧基线的检查结果。冲突状态已按本次主线重新查询。
+**保留草稿**　#197、#198、#205、#206、#213、#233、#241、#247、#287、#314、#315、#323、#338。
+
+本地验证通过 Rust 格式检查和严格 Clippy。工作区 77 个测试目标共 1,839 项通过，默认跳过 58 项。另跑插件组 127 项全部通过，包含其中 56 项，余下两项需要真实 Semble 模型。Deno 247 项、前端 203 项、发布脚本 45 项、Docker 辅助脚本 4 项及 5 组浏览器回归通过。已完成 macOS 桌面调试构建。跨平台构建和发布结果见 [Actions](https://github.com/haohaomin/cursor-byok/actions)。
+
+[合并前评审](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17-pr360-131-132.md)记录了 #131 和 #132 的初始风险。[工作状态](work-status.md)保留历史验收范围。正式安装包及时间以 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest) 为准。
 
 ## 已进入主线的相关修复
 
