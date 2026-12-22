@@ -277,22 +277,20 @@ impl SearchEngine {
         let dimensions = index.metadata.dimensions;
         let source_start = source_position * dimensions;
         let source_vector = &index.vectors[source_start..source_start + dimensions];
-        let mut ranked =
-            rank_semantic(source_vector, &index.vectors, dimensions, request.top_k + 1)
-                .into_iter()
-                .filter(|position| *position != source_position)
-                .take(request.top_k)
-                .map(|position| {
-                    (
-                        position,
-                        quantized_cosine(
-                            source_vector,
-                            &index.vectors[position * dimensions..(position + 1) * dimensions],
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-        ranked.sort_by(|left, right| right.1.total_cmp(&left.1));
+        // Rounding unit vectors to i8 changes their lengths. Rank by the same
+        // cosine that is reported instead of dropping candidates by raw dot product.
+        let source_squared = source_vector.iter().map(|&v| i64::from(v).pow(2)).sum();
+        let scores = index
+            .vectors
+            .chunks_exact(dimensions)
+            .map(|candidate| quantized_cosine(source_vector, source_squared, candidate))
+            .collect::<Vec<_>>();
+        let ranked = rank_scores(&scores, request.top_k.saturating_add(1), false)
+            .into_iter()
+            .filter(|&position| position != source_position)
+            .take(request.top_k)
+            .map(|position| (position, scores[position]))
+            .collect();
         response(
             &format!("Chunks related to {}:{}", request.file_path, request.line),
             ranked,
@@ -588,8 +586,21 @@ fn quantized_dot(left: &[i8], right: &[i8]) -> f32 {
         .sum::<i32>() as f32
 }
 
-fn quantized_cosine(left: &[i8], right: &[i8]) -> f32 {
-    quantized_dot(left, right) / (127.0 * 127.0)
+fn quantized_cosine(left: &[i8], left_squared: i64, right: &[i8]) -> f32 {
+    if left_squared == 0 {
+        return 0.0;
+    }
+    let (dot, right_squared) =
+        left.iter()
+            .zip(right)
+            .fold((0_i64, 0_i64), |(dot, norm), (&a, &b)| {
+                let b = i64::from(b);
+                (dot + i64::from(a) * b, norm + b * b)
+            });
+    if right_squared == 0 {
+        return 0.0;
+    }
+    (dot as f64 / ((left_squared as f64) * (right_squared as f64)).sqrt()).clamp(-1.0, 1.0) as f32
 }
 
 fn quantize_query(vector: Vec<f32>) -> Vec<i8> {
