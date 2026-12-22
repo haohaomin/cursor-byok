@@ -112,7 +112,12 @@ impl Store {
             + 1;
         for (channel, config) in channels {
             if let Some(existing) = current.channels.iter().find(|c| c.id == channel.id) {
-                if existing.config != config || existing.model_hashes != channel.model_hashes {
+                // Member order follows the destination's local model order. On an
+                // additive restore, newly imported models follow existing models.
+                let existing_members: HashSet<_> = existing.model_hashes.iter().collect();
+                if existing.config != config
+                    || existing_members != channel.model_hashes.iter().collect()
+                {
                     return Err(Error::Config(
                         "backup channel conflicts with an existing channel".into(),
                     ));
