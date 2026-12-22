@@ -28,7 +28,13 @@ pub(crate) async fn interrupted_results(
                 entry,
                 &pb::exec_client_message::Message::ShellResult(result),
             )?,
-            Resolution::TaskResult(result) => background_task(entry, result)?,
+            Resolution::TaskResult(result) => {
+                let completion = background_task(entry, result)?;
+                if let Some(tasks) = &runtime.cli_tasks {
+                    tasks.received(completion.tool_call());
+                }
+                completion
+            }
         };
         completion.exec_id = Some(id);
         results.push(completion.with_hook_additional_contexts(hooks));
@@ -98,6 +104,80 @@ mod tests {
             tool_call_id: id.to_owned(),
             resolution: Some(result),
         }
+    }
+
+    #[tokio::test]
+    async fn cli_await_sees_an_identified_task_from_the_interrupt_receipt() {
+        use crate::cursor::{
+            tools::{await_task, tool_call_result::tool_result_channel},
+            transport::TransportParent,
+        };
+
+        let parents = await_task::cli::Parents::default();
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(parents.open("parent"));
+        let context = ExecContext {
+            allow_subagents: true,
+            ..Default::default()
+        };
+        runtime
+            .reserve_exec(&call("Task", "job"), &context)
+            .await
+            .unwrap();
+        let child = parents
+            .child(
+                &TransportParent {
+                    request_id: Some("parent".into()),
+                    tool_call_id: Some("job".into()),
+                },
+                "worker",
+            )
+            .unwrap();
+        child.settle(Some("finished child".into()));
+
+        let active = HashSet::from(["job".into()]);
+        let resolutions = pb::InterruptedPendingToolCallResolutions {
+            resolutions: vec![receipt(
+                "job",
+                Resolution::TaskResult(pb::TaskResult {
+                    result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                        agent_id: Some("worker".into()),
+                        is_background: true,
+                        background_reason: pb::SubagentBackgroundReason::UserRequest as i32,
+                        ..Default::default()
+                    })),
+                }),
+            )],
+        };
+        let completed = interrupted_results(&runtime, &active, Some(resolutions))
+            .await
+            .unwrap();
+        assert_eq!(completed.len(), 1);
+        assert!(completed[0]
+            .result()
+            .content
+            .contains("Subagent ID: worker"));
+
+        let mut poll = call("Await", "poll");
+        poll.arguments = serde_json::json!({"task_id": "worker", "block_until_ms": 0});
+        poll.arguments_text = poll.arguments.to_string();
+        let (send, mut recv) = tool_result_channel();
+        let started = await_task::start(&runtime, &send, &poll, &context)
+            .await
+            .unwrap();
+        assert!(
+            started.messages.is_empty(),
+            "CLI Await must not launch a new child"
+        );
+        let response = tokio::time::timeout(std::time::Duration::from_secs(1), recv.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(!response.result().is_error, "{}", response.result().content);
+        let body: serde_json::Value = serde_json::from_str(&response.result().content).unwrap();
+        assert_eq!(body["status"], "completed");
+        assert_eq!(body["final_message"], "finished child");
     }
 
     #[tokio::test]
