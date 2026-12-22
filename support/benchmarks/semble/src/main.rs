@@ -1,5 +1,7 @@
 //! Reproducible Semble and CodeGraph comparison on React and Vue.
 
+#[cfg(test)]
+mod cache_size_tests;
 mod case;
 mod codegraph;
 mod gates;
@@ -112,7 +114,9 @@ fn benchmark_suite(
     args: &Args,
 ) -> Result<SuiteReport, String> {
     validate_ground_truth(suite, source)?;
-    let semble = benchmark_semble(suite, source, &args.cache_dir, args.repetitions)?;
+    let semble = benchmark_semble(suite, source, args.repetitions, || {
+        SearchEngine::load_default(SembleConfig::new(&args.cache_dir))
+    })?;
     let mut systems = vec![semble];
     if let Some(codegraph_source) = codegraph_source {
         let codegraph = codegraph::benchmark(
@@ -161,13 +165,11 @@ fn benchmark_suite(
 fn benchmark_semble(
     suite: &Suite,
     source: &Path,
-    cache_dir: &Path,
     repetitions: usize,
+    load: impl Fn() -> semble_core::Result<SearchEngine>,
 ) -> Result<SystemReport, String> {
-    let index_bytes_before = directory_size(&cache_dir.join("indexes"))?;
     let model_started = Instant::now();
-    let engine = SearchEngine::load_default(SembleConfig::new(cache_dir))
-        .map_err(|error| error.to_string())?;
+    let engine = load().map_err(|error| error.to_string())?;
     let model_load_ms = elapsed_ms(model_started.elapsed());
     let cold_started = Instant::now();
     let stats = engine
@@ -185,8 +187,7 @@ fn benchmark_semble(
     drop(engine);
 
     let reload_started = Instant::now();
-    let engine = SearchEngine::load_default(SembleConfig::new(cache_dir))
-        .map_err(|error| error.to_string())?;
+    let engine = load().map_err(|error| error.to_string())?;
     let model_reload_ms = elapsed_ms(reload_started.elapsed());
     let disk_started = Instant::now();
     let disk_stats = engine
@@ -223,7 +224,9 @@ fn benchmark_semble(
         )?,
     ];
     let refresh_symbol_latency = benchmark_refresh_symbol(&engine, source, suite, repetitions)?;
-    let index_bytes_after = directory_size(&cache_dir.join("indexes"))?;
+    let persisted_index_bytes = engine
+        .persisted_local_index_bytes(source, &[ContentType::Code])
+        .map_err(|error| error.to_string())?;
     let cold_seconds = cold_duration.as_secs_f64().max(f64::EPSILON);
     Ok(SystemReport {
         system: "Semble".into(),
@@ -237,7 +240,7 @@ fn benchmark_semble(
             indexed_units: stats.chunk_count,
             indexed_unit: "chunks".into(),
             indexed_edges: None,
-            persisted_index_bytes: index_bytes_after.saturating_sub(index_bytes_before),
+            persisted_index_bytes,
             source_bytes: Some(stats.source_bytes),
             units_per_second: stats.chunk_count as f64 / cold_seconds,
             source_mib_per_second: Some(stats.source_bytes as f64 / 1_048_576.0 / cold_seconds),
@@ -535,6 +538,7 @@ fn elapsed_ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1_000.0
 }
 
+#[cfg(test)]
 fn directory_size(path: &Path) -> Result<u64, String> {
     if !path.exists() {
         return Ok(0);

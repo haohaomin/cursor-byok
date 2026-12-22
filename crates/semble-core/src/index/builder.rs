@@ -50,19 +50,33 @@ impl IndexRepository {
         }
     }
 
+    fn cache_layout(&self, identity: &str, content: &[ContentType]) -> CacheLayout {
+        CacheLayout::new(
+            &self.config.cache_dir,
+            identity,
+            self.embedder.id(),
+            content,
+            self.config.desired_chunk_bytes,
+        )
+    }
+
+    pub(crate) fn persisted_bytes(&self, identity: &str, content: &[ContentType]) -> Result<u64> {
+        let layout = self.cache_layout(identity, content);
+        let size = |path: &Path| match fs::metadata(path) {
+            Ok(metadata) => Ok(metadata.len()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            Err(error) => Err(Error::io(path, error)),
+        };
+        Ok(size(&layout.snapshot)?.saturating_add(size(&layout.runtime)?))
+    }
+
     pub fn load_or_build(
         &self,
         root: &Path,
         identity: &str,
         content: &[ContentType],
     ) -> Result<Arc<LoadedIndex>> {
-        let layout = CacheLayout::new(
-            &self.config.cache_dir,
-            identity,
-            self.embedder.id(),
-            content,
-            self.config.desired_chunk_bytes,
-        );
+        let layout = self.cache_layout(identity, content);
         let files = discover_files(root, content, self.config.max_file_bytes)?;
         if files.is_empty() {
             return Err(Error::EmptyIndex(root.to_path_buf()));
