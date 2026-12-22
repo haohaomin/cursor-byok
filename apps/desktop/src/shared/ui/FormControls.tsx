@@ -1,4 +1,4 @@
-import { useState, type InputHTMLAttributes } from "react";
+import { useCallback, useId, useRef, useState, type InputHTMLAttributes } from "react";
 import { Icon } from "./Icon";
 import { TooltipTrigger } from "./TooltipTrigger";
 import { eyeIcon, eyeOffIcon, informationOutlineIcon } from "./icons";
@@ -19,11 +19,28 @@ export function SecretTextInput({ className, ...props }: InputHTMLAttributes<HTM
 }
 
 export function FormField({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
-  return <label className={[styles.field, className].filter(Boolean).join(" ")}>
+  const hintId = useId();
+  const linked = useRef<HTMLElement | null>(null);
+  const linkHint = useCallback((element: HTMLLabelElement | null) => {
+    const control = hint ? element?.control ?? null : null;
+    const previous = linked.current;
+    if (previous && previous !== control) {
+      const ids = (previous.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== hintId);
+      if (ids.length) previous.setAttribute("aria-describedby", ids.join(" "));
+      else previous.removeAttribute("aria-describedby");
+    }
+    linked.current = control;
+    if (control) {
+      const ids = (control.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      if (!ids.includes(hintId)) control.setAttribute("aria-describedby", [...ids, hintId].join(" "));
+    }
+  }, [hint, hintId]);
+  return <label ref={linkHint} onFocusCapture={(event) => linkHint(event.currentTarget)} className={[styles.field, className].filter(Boolean).join(" ")}>
     <div className={styles.label}>
       <div>{label}</div>
       {hint && <TooltipTrigger label={hint}><div className={styles.hint}><Icon icon={informationOutlineIcon} size="1.1em" /></div></TooltipTrigger>}
     </div>
     {children}
+    {hint && <span className={styles.focusHint} id={hintId} aria-hidden="true">{hint}</span>}
   </label>;
 }

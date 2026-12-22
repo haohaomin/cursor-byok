@@ -1,6 +1,7 @@
 //! Exposes the local desktop application integration.
 mod account;
 mod ca;
+mod cursor_history;
 mod process;
 mod proxy;
 mod settings;
@@ -16,7 +17,15 @@ use crate::{
     Error, Result,
 };
 
+pub(crate) use self::cursor_history::{
+    lookup_cursor_history, CursorHistoryLookup, CursorHistoryReason, CursorHistoryTarget,
+};
+
 use self::{ca::CaManager, proxy::ProxyRuntime};
+
+pub(crate) fn cursor_state_db_path() -> Result<std::path::PathBuf> {
+    account::state_db_path()
+}
 
 pub(crate) fn proxy_host_allowed(host: &str) -> bool {
     proxy::is_cursor_host(host)

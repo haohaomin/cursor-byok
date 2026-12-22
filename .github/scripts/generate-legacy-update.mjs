@@ -54,6 +54,7 @@ async function main() {
     const path = join(assetsDir, filename);
     const info = await stat(path);
     if (!info.isFile()) throw new Error(`release asset is not a file: ${path}`);
+    if (info.size === 0) throw new Error(`release asset is empty: ${path}`);
     platforms[platform] = {
       url: `https://github.com/${repository}/releases/download/v${version}/${basename(path)}`,
       size: info.size,

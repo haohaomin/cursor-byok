@@ -1,10 +1,15 @@
 //! Reproducible Semble and CodeGraph comparison on React and Vue.
 
+#[cfg(test)]
+mod cache_size_tests;
 mod case;
 mod codegraph;
 mod gates;
+#[cfg(test)]
+mod ground_truth_tests;
 mod metrics;
 mod report;
+mod report_output;
 mod repository;
 
 use std::{
@@ -41,6 +46,7 @@ fn run() -> Result<(), String> {
         print_help();
         return Ok(());
     }
+    report_output::validate(&args.json, &args.markdown)?;
     let suites = case::load_suites(&args.cases_dir)?;
     let sources = repository::resolve_sources(&suites, &args.sources_dir, &args.sources)?;
     let codegraph_sources = if args.semble_only {
@@ -108,7 +114,9 @@ fn benchmark_suite(
     args: &Args,
 ) -> Result<SuiteReport, String> {
     validate_ground_truth(suite, source)?;
-    let semble = benchmark_semble(suite, source, &args.cache_dir, args.repetitions)?;
+    let semble = benchmark_semble(suite, source, args.repetitions, || {
+        SearchEngine::load_default(SembleConfig::new(&args.cache_dir))
+    })?;
     let mut systems = vec![semble];
     if let Some(codegraph_source) = codegraph_source {
         let codegraph = codegraph::benchmark(
@@ -157,13 +165,11 @@ fn benchmark_suite(
 fn benchmark_semble(
     suite: &Suite,
     source: &Path,
-    cache_dir: &Path,
     repetitions: usize,
+    load: impl Fn() -> semble_core::Result<SearchEngine>,
 ) -> Result<SystemReport, String> {
-    let index_bytes_before = directory_size(&cache_dir.join("indexes"))?;
     let model_started = Instant::now();
-    let engine = SearchEngine::load_default(SembleConfig::new(cache_dir))
-        .map_err(|error| error.to_string())?;
+    let engine = load().map_err(|error| error.to_string())?;
     let model_load_ms = elapsed_ms(model_started.elapsed());
     let cold_started = Instant::now();
     let stats = engine
@@ -181,8 +187,7 @@ fn benchmark_semble(
     drop(engine);
 
     let reload_started = Instant::now();
-    let engine = SearchEngine::load_default(SembleConfig::new(cache_dir))
-        .map_err(|error| error.to_string())?;
+    let engine = load().map_err(|error| error.to_string())?;
     let model_reload_ms = elapsed_ms(reload_started.elapsed());
     let disk_started = Instant::now();
     let disk_stats = engine
@@ -219,7 +224,9 @@ fn benchmark_semble(
         )?,
     ];
     let refresh_symbol_latency = benchmark_refresh_symbol(&engine, source, suite, repetitions)?;
-    let index_bytes_after = directory_size(&cache_dir.join("indexes"))?;
+    let persisted_index_bytes = engine
+        .persisted_local_index_bytes(source, &[ContentType::Code])
+        .map_err(|error| error.to_string())?;
     let cold_seconds = cold_duration.as_secs_f64().max(f64::EPSILON);
     Ok(SystemReport {
         system: "Semble".into(),
@@ -233,7 +240,7 @@ fn benchmark_semble(
             indexed_units: stats.chunk_count,
             indexed_unit: "chunks".into(),
             indexed_edges: None,
-            persisted_index_bytes: index_bytes_after.saturating_sub(index_bytes_before),
+            persisted_index_bytes,
             source_bytes: Some(stats.source_bytes),
             units_per_second: stats.chunk_count as f64 / cold_seconds,
             source_mib_per_second: Some(stats.source_bytes as f64 / 1_048_576.0 / cold_seconds),
@@ -356,12 +363,18 @@ fn benchmark_semble_query(
 fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, String> {
     let mut samples = Vec::new();
     let mut queries = Vec::with_capacity(track.queries.len());
+    let mut remaining: HashMap<_, _> = suite
+        .queries
+        .iter()
+        .map(|case| (case.id.as_str(), case))
+        .collect();
     for query in &track.queries {
-        let case = suite
-            .queries
-            .iter()
-            .find(|case| case.id == query.id)
-            .ok_or_else(|| format!("CodeGraph returned unknown query id {}", query.id))?;
+        let case = remaining.remove(query.id.as_str()).ok_or_else(|| {
+            format!(
+                "CodeGraph track {} returned an unknown or repeated query id {:?}",
+                track.name, query.id
+            )
+        })?;
         let summaries = query
             .results
             .iter()
@@ -375,6 +388,12 @@ fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, S
             &query.durations_ms,
         ));
         samples.extend(query.durations_ms.iter().copied());
+    }
+    if let Some(id) = remaining.keys().min() {
+        return Err(format!(
+            "CodeGraph track {} omitted query id {id:?}",
+            track.name
+        ));
     }
     Ok(track_report(&track.name, queries, samples))
 }
@@ -444,11 +463,21 @@ fn summarize_codegraph(
         expected,
     );
     if let Some(lines) = result.lines.as_ref() {
-        output.relevant = expected
-            .iter()
-            .any(|location| location.path == result.path && lines.contains(&location.line));
+        output.relevant = expected.iter().any(|location| {
+            same_source_path(&location.path, &result.path) && lines.contains(&location.line)
+        });
     }
     output
+}
+
+// Compare the same path grammar used to open the ground truth, without filesystem I/O.
+// Path equality handles repeated separators and inner dots; drop a leading dot as well.
+fn same_source_path(left: &str, right: &str) -> bool {
+    fn without_leading_dot(path: &str) -> &Path {
+        let path = Path::new(path);
+        path.strip_prefix(".").unwrap_or(path)
+    }
+    left == right || without_leading_dot(left) == without_leading_dot(right)
 }
 
 fn summary(
@@ -466,7 +495,9 @@ fn summary(
         end_line,
         score,
         relevant: expected.iter().any(|location| {
-            location.path == path && start_line <= location.line && location.line <= end_line
+            same_source_path(&location.path, path)
+                && start_line <= location.line
+                && location.line <= end_line
         }),
     }
 }
@@ -507,6 +538,7 @@ fn elapsed_ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1_000.0
 }
 
+#[cfg(test)]
 fn directory_size(path: &Path) -> Result<u64, String> {
     if !path.exists() {
         return Ok(0);
@@ -547,21 +579,9 @@ fn remove_indexes(cache_dir: &Path) -> Result<(), String> {
 }
 
 fn write_report(json: &Path, markdown: &Path, report: &BenchmarkReport) -> Result<(), String> {
-    for path in [json, markdown] {
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent).map_err(|error| {
-                format!("create report directory {}: {error}", parent.display())
-            })?;
-        }
-    }
     let encoded = serde_json::to_vec_pretty(report)
         .map_err(|error| format!("serialize benchmark report: {error}"))?;
-    fs::write(json, encoded).map_err(|error| format!("write {}: {error}", json.display()))?;
-    fs::write(markdown, report::markdown(report))
-        .map_err(|error| format!("write {}: {error}", markdown.display()))
+    report_output::write_both(json, markdown, &encoded, &report::markdown(report))
 }
 
 fn rustc_version() -> String {
@@ -688,6 +708,63 @@ fn print_help() {
 mod tests {
     use super::*;
 
+    fn score_adapter_output(ids: &[&str]) -> Result<TrackReport, String> {
+        let suite = Suite {
+            name: "fixture".into(),
+            repository: "local".into(),
+            commit: "test".into(),
+            queries: ["hit", "miss"]
+                .into_iter()
+                .map(|id| QueryCase {
+                    id: id.into(),
+                    query: id.into(),
+                    literal_query: id.into(),
+                    symbol_query: id.into(),
+                    expected: vec![ExpectedLocation {
+                        path: "lib.rs".into(),
+                        line: 1,
+                    }],
+                })
+                .collect(),
+        };
+        let queries: Vec<_> = ids.iter().map(|&id| {
+            let results = if id == "hit" {
+                vec![serde_json::json!({"path":"lib.rs", "startLine":1, "endLine":1, "score":1.0})]
+            } else { vec![] };
+            serde_json::json!({"id":id, "query":id, "durationsMs":[1.0], "results":results})
+        }).collect();
+        let track: AdapterTrack = serde_json::from_value(serde_json::json!({
+            "name": "symbol", "queries":queries,
+        }))
+        .unwrap();
+        codegraph_track(&track, &suite)
+    }
+
+    #[test]
+    fn adapter_cannot_omit_queries_from_its_quality_denominator() {
+        let result = score_adapter_output(&["hit"]).unwrap_err();
+        assert!(
+            result.contains("symbol") && result.contains("miss"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn repeated_adapter_query_cannot_substitute_for_a_missed_query() {
+        let result = score_adapter_output(&["hit", "hit"]).unwrap_err();
+        assert!(
+            result.contains("symbol") && result.contains("hit"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn no_results_is_a_scored_miss_and_adapter_order_does_not_matter() {
+        let report = score_adapter_output(&["miss", "hit"]).unwrap();
+        assert_eq!(report.effect.query_count, 2);
+        assert_eq!(report.effect.recall_at_1, 0.5);
+    }
+
     #[test]
     fn relevance_requires_path_and_line_overlap() {
         let expected = [ExpectedLocation {
@@ -697,6 +774,65 @@ mod tests {
         assert!(summary(1, "src/lib.rs", 10, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/lib.rs", 16, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/other.rs", 10, 20, 1.0, &expected).relevant);
+    }
+
+    fn empty_report() -> BenchmarkReport {
+        BenchmarkReport {
+            schema_version: 4,
+            generated_at_unix_seconds: 0,
+            environment: Environment {
+                os: "test".into(),
+                architecture: "test".into(),
+                rustc: "test".into(),
+            },
+            configuration: Configuration {
+                top_k: 1,
+                repetitions: 1,
+                tracks: Vec::new(),
+                relevance: String::new(),
+            },
+            overall: Vec::new(),
+            suites: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn report_destinations_must_be_distinct_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("report");
+        let alias = dir.path().join("other-name");
+        let original = b"existing report\x00kept byte-for-byte";
+        fs::write(&json, original).unwrap();
+        fs::hard_link(&json, &alias).unwrap();
+        for other in [&json, &alias] {
+            assert!(write_report(&json, other, &empty_report()).is_err());
+            assert_eq!(fs::read(&json).unwrap(), original);
+            assert_eq!(fs::read(other).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn failing_to_open_markdown_keeps_existing_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("report.json");
+        fs::write(&json, b"prior report").unwrap();
+        assert!(write_report(&json, dir.path(), &empty_report()).is_err());
+        assert_eq!(fs::read(&json).unwrap(), b"prior report");
+    }
+
+    #[test]
+    fn distinct_reports_are_written_in_their_requested_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("nested/report.json");
+        let md = dir.path().join("report.md");
+        fs::write(&md, "outdated".repeat(1024)).unwrap();
+        let report = empty_report();
+        write_report(&json, &md, &report).unwrap();
+        assert_eq!(
+            fs::read(json).unwrap(),
+            serde_json::to_vec_pretty(&report).unwrap()
+        );
+        assert_eq!(fs::read_to_string(md).unwrap(), report::markdown(&report));
     }
 
     #[test]

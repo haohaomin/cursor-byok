@@ -20,6 +20,7 @@ let snapshot: UpdateSnapshot = {
 };
 let availableUpdate: AppUpdate | null = null;
 let pendingCheck: Promise<string | null> | null = null;
+let pendingInstall: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<UpdateSnapshot>) {
@@ -28,6 +29,9 @@ function update(patch: Partial<UpdateSnapshot>) {
 }
 
 async function replaceAvailableUpdate(next: AppUpdate | null) {
+  // A timer/focus check can finish while Settings is using the native update.
+  // Let that install release its handle before publishing a replacement.
+  while (pendingInstall) await pendingInstall.catch(() => {});
   const previous = availableUpdate;
   availableUpdate = next;
   update({ availableVersion: next?.version ?? null });
@@ -64,14 +68,16 @@ export const updateStore = {
   },
 
   async install(): Promise<void> {
+    if (pendingInstall) return pendingInstall;
     const current = availableUpdate;
     if (!current) return;
-    update({ installing: true });
-    try {
-      await installUpdate(current);
-    } finally {
+    const installing = Promise.resolve().then(() => installUpdate(current)).finally(() => {
+      pendingInstall = null;
       update({ installing: false });
-    }
+    });
+    pendingInstall = installing;
+    update({ installing: true });
+    return installing;
   },
 };
 

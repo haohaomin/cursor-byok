@@ -1,4 +1,4 @@
-import type { Alias, AliasInput, AliasSettings } from "../shared/api";
+import { isAliasSettingsPatch, type Alias, type AliasInput, type AliasSettings } from "../shared/api";
 
 let groups: Alias[] = [];
 let settings: AliasSettings = { rate_limit_seconds: 60, transient_seconds: 30, authorization_seconds: 600, connect_timeout_seconds: 10, first_token_timeout_seconds: 60 };
@@ -8,6 +8,12 @@ export function aliasResponse(path: string, method: string, body: unknown): Resp
   if (path === "/aliases/metrics") return Response.json([]);
   if (path === "/aliases/settings") {
     if (method === "PUT") settings = body as AliasSettings;
+    if (method === "PATCH") {
+      if (!isAliasSettingsPatch(body)) {
+        return Response.json({ code: "invalid_argument", message: "Invalid model group timing settings" }, { status: 400 });
+      }
+      if (Object.keys(body).length) settings = { ...settings, ...body };
+    }
     return Response.json(settings);
   }
   if (path === "/aliases/order") {

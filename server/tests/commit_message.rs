@@ -140,26 +140,33 @@ async fn commit_message_is_generated_through_configured_model() {
 }
 
 #[tokio::test]
-async fn custom_prompt_and_model_from_commit_settings_are_used() {
+async fn renamed_commit_model_keeps_its_selection_and_custom_prompt() {
     let (_directory, store) = fixtures::temp_store().await;
     let created = store
         .create_model(&model_input("qwen/qwen3-coder"))
         .await
         .unwrap();
-    store
+    let mut saved_settings = store
         .set_commit_settings(CommitSettings {
-            model_id: created.model_hash,
+            model_id: created.model_hash.clone(),
             prompt: "自定义提交提示词".into(),
             prompt_locale: CommitPromptLocale::ZhCn,
         })
         .await
         .unwrap();
+    let mut input = created.to_input();
+    input.display_name = "Qwen Coder (renamed)".into();
+    let renamed = store
+        .update_model(&created.model_hash, &input)
+        .await
+        .unwrap();
+    assert_ne!(renamed.model_hash, created.model_hash);
     let provider = fake_provider::FakeProvider::default();
     provider.push(vec![
         ModelEvent::TextDelta("chore: 清理旧代码".into()),
         ModelEvent::Done(FinishReason::Stop),
     ]);
-    let router = commit_router(store, provider.clone()).await;
+    let router = commit_router(store.clone(), provider.clone()).await;
 
     let response = post_commit_message(router, diff_request("diff --git a/old.rs")).await;
 
@@ -167,10 +174,51 @@ async fn custom_prompt_and_model_from_commit_settings_are_used() {
     let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
     let decoded: ai::WriteGitCommitMessageResponse = prost::Message::decode(&body[..]).unwrap();
     assert_eq!(decoded.commit_message, "chore: 清理旧代码");
-    assert_eq!(
-        provider.requests()[0].prompt.instructions,
-        "自定义提交提示词"
-    );
+    let requests = provider.requests();
+    assert_eq!(requests[0].model.model_id, renamed.model_hash);
+    assert_eq!(requests[0].prompt.instructions, "自定义提交提示词");
+    saved_settings.model_id = renamed.model_hash;
+    assert_eq!(store.commit_settings().await.unwrap(), saved_settings);
+}
+
+#[tokio::test]
+async fn rekey_does_not_change_unrelated_commit_selections() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let selected_model = store
+        .create_model(&model_input("fixture-selected"))
+        .await
+        .unwrap();
+    let mut edited_model = store
+        .create_model(&model_input("fixture-edited"))
+        .await
+        .unwrap();
+    for (index, selection) in [
+        selected_model.model_hash.as_str(),
+        "",
+        "plugin:fixture:commit",
+        "alias:fixture",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let expected = store
+            .set_commit_settings(CommitSettings {
+                model_id: selection.into(),
+                prompt: "Keep the original instructions".into(),
+                prompt_locale: CommitPromptLocale::EnUs,
+            })
+            .await
+            .unwrap();
+        let mut input = edited_model.to_input();
+        input.display_name = format!("Edited display name {index}");
+        let renamed = store
+            .update_model(&edited_model.model_hash, &input)
+            .await
+            .unwrap();
+        assert_ne!(renamed.model_hash, edited_model.model_hash);
+        assert_eq!(store.commit_settings().await.unwrap(), expected);
+        edited_model = renamed;
+    }
 }
 
 #[tokio::test]

@@ -7,18 +7,36 @@ import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
 import styles from "./ExternalApiSettingsCard.module.scss";
 
+export function externalApiAddress(page: Pick<Location, "hostname" | "protocol" | "origin">, servicePort: number) {
+  // The desktop console is served by the bound listener. The saved port is
+  // only a preference for the next start (zero requests a random port).
+  const loopback = page.hostname === "localhost" || page.hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(page.hostname);
+  return loopback && (page.protocol === "http:" || page.protocol === "https:")
+    ? new URL("/byok/v1", page.origin).href
+    : `http://127.0.0.1:${servicePort}/byok/v1`;
+}
+
 export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }) {
   const message = useMessage();
   const [saved, setSaved] = useState<ExternalApiSettings | null>(null);
   const [draft, setDraft] = useState<ExternalApiSettings>({ enabled: false, api_key: "" });
   const [saving, setSaving] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
     void api.externalApiSettings().then((settings) => {
+      if (!active) return;
       setSaved(settings);
       setDraft(settings);
-    }).catch((cause: unknown) => message(cause instanceof Error ? cause.message : String(cause)));
-  }, [message]);
+    }).catch((cause: unknown) => {
+      if (!active) return;
+      setReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => { active = false; };
+  }, [message, readAttempt]);
 
   const save = async () => {
     try {
@@ -34,13 +52,20 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
     }
   };
 
-  const address = `http://127.0.0.1:${servicePort}/byok/v1`;
+  const address = externalApiAddress(window.location, servicePort);
   const changed = saved && (saved.enabled !== draft.enabled || saved.api_key !== draft.api_key);
 
   return <TitledCard title={t("外部 API")} action={<Button size="small" variant="primary" disabled={!changed || saving} onClick={() => void save()}>
     {saving ? t("保存中…") : t("保存")}
   </Button>}>
     <div className={styles.content}>
+      {!saved && (readFailed || readAttempt > 0) && <div className={styles.row}>
+        <span role="status">{readFailed ? t("来源不可用") : t("加载中…")}</span>
+        <Button size="small" disabled={!readFailed} onClick={() => {
+          setReadFailed(false);
+          setReadAttempt((attempt) => attempt + 1);
+        }}>{t("刷新")}</Button>
+      </div>}
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("开启外部 API")}</strong>

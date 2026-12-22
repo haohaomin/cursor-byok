@@ -29,14 +29,24 @@
 .modelIdentity {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
 
-  strong { overflow-wrap: anywhere; }
+  strong, code {
+    grid-column: 1;
+    overflow-wrap: anywhere;
+  }
+
   code {
     color: var(--vscode-descriptionForeground);
     font-size: type.$font-size-xs;
-    overflow-wrap: anywhere;
   }
+}
+
+.useGlobalPrice {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
 }
 
 .modelFields {

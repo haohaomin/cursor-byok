@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeMap, HashSet},
     convert::Infallible,
+    ops::Range,
 };
 
 use axum::{
@@ -22,6 +23,8 @@ use crate::{
 
 use super::protocol::Protocol;
 
+#[cfg(test)]
+mod messages_tests;
 mod responses;
 
 #[derive(Default)]
@@ -32,9 +35,14 @@ struct ToolOutput {
     arguments: String,
 }
 
+enum Item {
+    Text(Range<usize>),
+    Tool(usize),
+}
+
 #[derive(Default)]
 struct Output {
-    items: Vec<responses::Item>,
+    items: Vec<Item>,
     text_index: usize,
     text_open: bool,
     text: String,
@@ -42,17 +50,27 @@ struct Output {
     tools: BTreeMap<usize, ToolOutput>,
     usage: Option<Usage>,
     finish: Option<FinishReason>,
+    created_at: u64,
 }
 
 impl Output {
+    fn begin_text(&mut self) {
+        if !self.text_open {
+            self.text_open = true;
+            self.text_index = self.items.len();
+            self.items
+                .push(Item::Text(self.text.len()..self.text.len()));
+        }
+    }
+
     fn update(&mut self, protocol: Protocol, event: &ModelEvent) {
         match event {
-            ModelEvent::TextStart if matches!(protocol, Protocol::Responses) => self.begin_text(),
+            ModelEvent::TextStart if !matches!(protocol, Protocol::Chat) => self.begin_text(),
             ModelEvent::TextEnd => self.text_open = false,
             ModelEvent::TextDelta(delta) => {
-                if matches!(protocol, Protocol::Responses) {
+                if !matches!(protocol, Protocol::Chat) {
                     self.begin_text();
-                    if let responses::Item::Text(range) = &mut self.items[self.text_index] {
+                    if let Item::Text(range) = &mut self.items[self.text_index] {
                         range.end += delta.len();
                     }
                 }
@@ -65,8 +83,8 @@ impl Output {
                 name,
             } => {
                 let position = self.items.len();
-                if matches!(protocol, Protocol::Responses) {
-                    self.items.push(responses::Item::Tool(*index));
+                if !matches!(protocol, Protocol::Chat) {
+                    self.items.push(Item::Tool(*index));
                 }
                 self.tools.insert(
                     *index,
@@ -97,21 +115,23 @@ impl Output {
             FinishReason::ToolUse => "tool_calls",
         };
         match protocol {
-            Protocol::Chat => json!({"id":id,"object":"chat.completion","created":0,"model":model,
+            Protocol::Chat => {
+                json!({"id":id,"object":"chat.completion","created":self.created_at,"model":model,
                 "choices":[{"index":0,"message":{"role":"assistant","content":self.text,
                     "tool_calls":self.tools.values().map(|tool| json!({"id":tool.id,"type":"function",
                         "function":{"name":tool.name,"arguments":tool.arguments}})).collect::<Vec<_>>()},"finish_reason":finish}],
-                "usage":usage}),
+                "usage":usage})
+            }
             Protocol::Responses => self.response_json(id, model, usage),
             Protocol::Messages => {
-                let mut content = Vec::new();
-                if !self.text.is_empty() {
-                    content.push(json!({"type":"text","text":self.text}));
-                }
-                content.extend(self.tools.values().map(|tool| {
-                    json!({"type":"tool_use","id":tool.id,"name":tool.name,
-                    "input":serde_json::from_str::<Value>(&tool.arguments).unwrap_or(json!({}))})
-                }));
+                let content: Vec<_> = self.items.iter().map(|item| match item {
+                    Item::Text(range) => json!({"type":"text","text":&self.text[range.clone()]}),
+                    Item::Tool(index) => {
+                        let tool = &self.tools[index];
+                        json!({"type":"tool_use","id":tool.id,"name":tool.name,
+                            "input":serde_json::from_str::<Value>(&tool.arguments).unwrap_or(json!({}))})
+                    }
+                }).collect();
                 json!({"id":id,"type":"message","role":"assistant","model":model,"content":content,
                     "stop_reason":if self.tools.is_empty() { match self.finish { Some(FinishReason::Length) => "max_tokens", _ => "end_turn" } } else { "tool_use" },
                     "stop_sequence":null,"usage":usage})
@@ -169,6 +189,22 @@ impl Output {
             }
         }
     }
+
+    // One wall-clock timestamp for the whole response, before polling the provider.
+    fn new() -> Self {
+        Self {
+            created_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            ..Self::default()
+        }
+    }
+
+    fn chat_chunk(&self, id: &str, model: &str, delta: Value, finish: Value) -> Value {
+        json!({"id":id,"object":"chat.completion.chunk","created":self.created_at,"model":model,
+        "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
+    }
 }
 
 pub(super) async fn complete(
@@ -177,7 +213,7 @@ pub(super) async fn complete(
     id: &str,
     model: &str,
 ) -> Result<Json<Value>> {
-    let mut output = Output::default();
+    let mut output = Output::new();
     while let Some(event) = stream.next().await {
         output.update(protocol, &event?);
     }
@@ -203,14 +239,14 @@ pub(super) fn streamed(
     id: String,
     model: String,
 ) -> Response {
+    let mut output = Output::new();
     let events = async_stream::stream! {
         let _cancel = CancelOnDrop(cancellation);
-        let mut output = Output::default();
         if matches!(protocol, Protocol::Chat) {
-            yield Ok::<Event, Infallible>(Event::default().data(chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
+            yield Ok::<Event, Infallible>(Event::default().data(output.chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
         } else if matches!(protocol, Protocol::Responses) {
-            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
-            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"status":"in_progress","model":model}}).to_string()));
+            yield Ok(Event::default().event("response.created").data(json!({"type":"response.created","response":{"id":id,"status":"in_progress","model":model,"created_at":output.created_at}}).to_string()));
+            yield Ok(Event::default().event("response.in_progress").data(json!({"type":"response.in_progress","response":{"id":id,"status":"in_progress","model":model,"created_at":output.created_at}}).to_string()));
         } else {
             yield Ok(Event::default().event("message_start").data(json!({"type":"message_start","message":{"id":id,"type":"message","role":"assistant","model":model,"content":[],"usage":{"input_tokens":0,"output_tokens":0}}}).to_string()));
         }
@@ -266,11 +302,6 @@ pub(super) fn streamed(
         .into_response()
 }
 
-fn chat_chunk(id: &str, model: &str, delta: Value, finish: Value) -> Value {
-    json!({"id":id,"object":"chat.completion.chunk","created":0,"model":model,
-        "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
-}
-
 fn stream_events(
     protocol: Protocol,
     event: &ModelEvent,
@@ -283,7 +314,7 @@ fn stream_events(
         Protocol::Chat => match event {
             ModelEvent::TextDelta(delta) => vec![(
                 "message",
-                chat_chunk(id, model, json!({"content":delta}), Value::Null),
+                output.chat_chunk(id, model, json!({"content":delta}), Value::Null),
             )],
             ModelEvent::ToolCallStart {
                 index,
@@ -291,7 +322,7 @@ fn stream_events(
                 name,
             } => vec![(
                 "message",
-                chat_chunk(
+                output.chat_chunk(
                     id,
                     model,
                     json!({"tool_calls":[{"index":index,"id":call_id,"type":"function","function":{"name":name,"arguments":""}}]}),
@@ -300,7 +331,7 @@ fn stream_events(
             )],
             ModelEvent::ToolCallArgumentsDelta { index, delta } => vec![(
                 "message",
-                chat_chunk(
+                output.chat_chunk(
                     id,
                     model,
                     json!({"tool_calls":[{"index":index,"function":{"arguments":delta}}]}),
@@ -313,11 +344,11 @@ fn stream_events(
                     FinishReason::Length => "length",
                     FinishReason::ToolUse => "tool_calls",
                 };
-                let mut events = vec![("message", chat_chunk(id, model, json!({}), json!(finish)))];
+                let mut events = vec![("message", output.chat_chunk(id, model, json!({}), json!(finish)))];
                 if output.usage.is_some() {
                     events.push((
                         "message",
-                        json!({"id":id,"object":"chat.completion.chunk","created":0,"model":model,
+                        json!({"id":id,"object":"chat.completion.chunk","created":output.created_at,"model":model,
                             "choices":[],"usage":output.usage_json(protocol)}),
                     ));
                 }
@@ -334,24 +365,19 @@ fn stream_events(
                     *text_started = true;
                     vec![(
                         "content_block_start",
-                        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+                        json!({"type":"content_block_start","index":output.text_index,"content_block":{"type":"text","text":""}}),
                     )]
                 }
             }
-            ModelEvent::TextDelta(delta) => {
-                let mut events = Vec::new();
-                if !*text_started {
-                    *text_started = true;
-                    events.push(("content_block_start",json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}})));
-                }
-                events.push(("content_block_delta",json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":delta}})));
-                events
-            }
+            ModelEvent::TextDelta(delta) => vec![(
+                "content_block_delta",
+                json!({"type":"content_block_delta","index":output.text_index,"delta":{"type":"text_delta","text":delta}}),
+            )],
             ModelEvent::TextEnd => {
-                if *text_started {
+                if std::mem::take(text_started) {
                     vec![(
                         "content_block_stop",
-                        json!({"type":"content_block_stop","index":0}),
+                        json!({"type":"content_block_stop","index":output.text_index}),
                     )]
                 } else {
                     Vec::new()
@@ -363,16 +389,26 @@ fn stream_events(
                 name,
             } => vec![(
                 "content_block_start",
-                json!({"type":"content_block_start","index":index + usize::from(*text_started),"content_block":{"type":"tool_use","id":call_id,"name":name,"input":{}}}),
+                json!({"type":"content_block_start","index":output.tools[index].position,"content_block":{"type":"tool_use","id":call_id,"name":name,"input":{}}}),
             )],
-            ModelEvent::ToolCallArgumentsDelta { index, delta } => vec![(
-                "content_block_delta",
-                json!({"type":"content_block_delta","index":index + usize::from(*text_started),"delta":{"type":"input_json_delta","partial_json":delta}}),
-            )],
-            ModelEvent::ToolCallEnd { index } => vec![(
-                "content_block_stop",
-                json!({"type":"content_block_stop","index":index + usize::from(*text_started)}),
-            )],
+            ModelEvent::ToolCallArgumentsDelta { index, delta } => {
+                let Some(tool) = output.tools.get(index) else {
+                    return Vec::new();
+                };
+                vec![(
+                    "content_block_delta",
+                    json!({"type":"content_block_delta","index":tool.position,"delta":{"type":"input_json_delta","partial_json":delta}}),
+                )]
+            }
+            ModelEvent::ToolCallEnd { index } => {
+                let Some(tool) = output.tools.get(index) else {
+                    return Vec::new();
+                };
+                vec![(
+                    "content_block_stop",
+                    json!({"type":"content_block_stop","index":tool.position}),
+                )]
+            }
             ModelEvent::Done(reason) => {
                 let stop = match reason {
                     FinishReason::Stop => "end_turn",
@@ -391,3 +427,7 @@ fn stream_events(
         },
     }
 }
+
+#[cfg(test)]
+#[path = "output/timestamp_tests.rs"]
+mod timestamp_tests;

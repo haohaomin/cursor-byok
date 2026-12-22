@@ -343,6 +343,11 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         )
     }));
     sections.extend(transcripts);
+    // Pathless, unscoped mirrors of disabled skills must not leak into user rules.
+    let visible_skills = context
+        .agent_skills
+        .iter()
+        .filter(|skill| !skill.disable_model_invocation);
     let skill_contents = context
         .agent_skills
         .iter()
@@ -363,10 +368,7 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         )
     }));
     sections.extend(rules::section(rules));
-    let skills = context
-        .agent_skills
-        .iter()
-        .filter(|skill| !skill.disable_model_invocation)
+    let skills = visible_skills
         .map(|skill| {
             format!(
                 "<agent_skill fullPath=\"{}\">{}</agent_skill>",
@@ -528,14 +530,15 @@ fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool 
     // The client's path separator can differ from the server's.
     let name = rule
         .full_path
+        .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default();
     name.eq_ignore_ascii_case("SKILL.md")
-        || (!name.eq_ignore_ascii_case("AGENTS.md")
-            && !name
-                .rsplit_once('.')
-                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mdc"))
+        || (rule.full_path.is_empty()
+            && rule.r#type.is_none()
+            && rule.scoped_to.is_empty()
+            && rule.frontmatter.is_empty()
             && skill_contents.contains(rule.content.as_str()))
 }
 

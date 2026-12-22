@@ -14,7 +14,7 @@ use super::{IndexedDefinition, IndexedFile};
 
 static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)^\s*(?:(?:export|default|async|declare|public|private|protected|static|pub(?:\([^)]*\))?)\s+)*(?:function|fn|def|class|struct|enum|trait|interface|type|record|module|namespace|protocol)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        r"(?m)^\s*(?:(?:export|default|async|declare|public|private|protected|static|pub(?:\([^)]*\))?)\s+)*(?:function|func|fn|def|class|struct|enum|trait|interface|type|record|module|namespace|protocol)\s+([A-Za-z_][A-Za-z0-9_]*)",
     )
     .expect("static declaration regex")
 });
@@ -240,7 +240,9 @@ impl SymbolIndex {
                 .then_with(|| chunks[left.0].file_path.cmp(&chunks[right.0].file_path))
                 .then_with(|| chunks[right.0].start_line.cmp(&chunks[left.0].start_line))
         });
-        output.dedup_by_key(|item| item.0);
+        // Scores belong to definitions, so hits for the same chunk need not be adjacent.
+        let mut seen = HashSet::new();
+        output.retain(|(chunk, _)| seen.insert(*chunk));
         output.truncate(limit);
         output
     }
@@ -370,10 +372,10 @@ fn is_generic_symbol_part(part: &str) -> bool {
 fn source_priority(path: &str, symbol: &str) -> f32 {
     let normalized = path.replace('\\', "/").to_ascii_lowercase();
     let mut score = 1.0;
-    if normalized.contains("/src/") {
+    let parts = normalized.split('/').collect::<Vec<_>>();
+    if parts.contains(&"src") {
         score += 0.35;
     }
-    let parts = normalized.split('/').collect::<Vec<_>>();
     if let Some(packages) = parts.iter().position(|part| *part == "packages") {
         if parts
             .get(packages + 1)

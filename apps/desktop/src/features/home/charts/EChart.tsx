@@ -31,7 +31,13 @@ export function EChart({ option, className = styles.root, onMouseEnter, onMouseL
 
   useEffect(() => {
     const node = element.current;
-    if (node) getInstanceByDom(node)?.setOption(option, { notMerge: true });
+    const chart = node && getInstanceByDom(node);
+    if (!chart) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => chart.setOption(motion.matches ? { ...option, animation: false } : option, { notMerge: true });
+    apply();
+    motion.addEventListener("change", apply);
+    return () => motion.removeEventListener("change", apply);
   }, [option]);
 
   return <div ref={element} className={className} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave} />;

@@ -89,7 +89,7 @@ async page => {
   await commit.getByRole('button',{name:'筛选项：生成模型，直连',exact:true}).click();
   await page.keyboard.press('Tab');
   check(await page.getByRole('listbox',{name:'生成模型'}).count() === 0, 'single-select Tab trapped focus in the menu');
-  check(await page.locator('section').filter({hasText:'Token 定价'}).last().getByRole('button',{name:'编辑',exact:true}).evaluate(el => el === document.activeElement), 'Tab did not reach the next settings control');
+  check(await page.getByRole('switch',{name:'为 Explore 自动选择单价更低的模型',exact:true}).evaluate(el => el === document.activeElement), 'Tab did not reach the next settings control');
   await commit.getByRole('button',{name:'筛选项：生成模型，直连',exact:true}).click();
   await page.keyboard.press('Shift+Tab');
   check(await page.getByRole('listbox',{name:'生成模型'}).count() === 0, 'single-select Shift+Tab trapped focus');
@@ -100,7 +100,7 @@ async page => {
   await page.getByRole('option',{name:'已改名模型组',exact:true}).click();
   await commit.getByRole('button',{name:'保存',exact:true}).click();
   await commit.getByText('已改名模型组',{exact:true}).waitFor();
-  check(await page.evaluate(() => window.aliasFixture.savedCommit.model_id) === first.id, 'Commit saved the display name instead of the stable group ID');
+  check(await page.evaluate(() => window.aliasFixture.savedCommit?.model_id) === first.id, 'Commit saved the display name instead of the stable group ID');
   await page.getByRole('link',{name:'模型组',exact:true}).click();
   await page.getByText('已改名模型组',{exact:true}).waitFor();
   await page.screenshot({path:'output/playwright/pr496-groups-minimum.png'});

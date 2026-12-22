@@ -91,7 +91,10 @@ pub(crate) fn normalize(input: &AliasInput) -> Result<AliasInput> {
             AliasSource::Api {
                 model_hash: Some(hash),
             } => {
-                if hash.len() != 16
+                // Migration 0004 preserves the old eight-digit model key.
+                // The store still requires exact source identity/existence in its
+                // write transaction; this only validates its shape.
+                if !matches!(hash.len(), 8 | 16)
                     || !hash
                         .bytes()
                         .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))

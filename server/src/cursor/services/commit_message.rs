@@ -350,7 +350,10 @@ fn clean_generated_commit_message(value: &str) -> String {
         let Some(prefix) = PREFIXES.iter().find(|prefix| lower.starts_with(*prefix)) else {
             break;
         };
-        result = result.trim()[prefix.len()..].to_owned();
+        let unlabelled = result.trim()[prefix.len()..].trim();
+        result = unwrap_outer_fence(unlabelled)
+            .unwrap_or(unlabelled)
+            .to_owned();
     }
     let result = result.trim().to_owned();
     if result.lines().all(|line| line.trim().is_empty()) {
@@ -358,6 +361,21 @@ fn clean_generated_commit_message(value: &str) -> String {
     } else {
         result
     }
+}
+
+// After removing an explanatory label, only unwrap a complete fence. An inline
+// code subject or an example later in the commit body is part of the message.
+fn unwrap_outer_fence(value: &str) -> Option<&str> {
+    let (opening, rest) = value.split_once('\n')?;
+    let (body, closing) = rest.rsplit_once('\n').unwrap_or(("", rest));
+    let info = opening.trim_start_matches('`');
+    let width = opening.len() - info.len();
+    let closing = closing.trim();
+    (width >= 3
+        && !info.contains('`')
+        && closing.len() >= width
+        && closing.bytes().all(|byte| byte == b'`'))
+    .then(|| body.trim())
 }
 
 fn strip_code_fence(value: &str) -> String {
@@ -411,6 +429,35 @@ mod tests {
     fn cleaning_strips_fences_and_prefixes() {
         let raw = "```\nCommit message: fix: 修复登录超时问题\n```";
         assert_eq!(clean_generated_commit_message(raw), "fix: 修复登录超时问题");
+    }
+
+    #[test]
+    fn cleaning_unwraps_fenced_messages_after_a_label_without_changing_the_body() {
+        let subject = "fix: 保留正文";
+        // Code fences inside a normal commit body are content, not an outer wrapper.
+        let message = format!("{subject}\n\nExample:\n```rust\nlet value = 1;\n```");
+        assert_eq!(clean_generated_commit_message(&message), message);
+        assert_eq!(
+            clean_generated_commit_message("Message: ```inline```"),
+            "```inline```"
+        );
+        assert_eq!(
+            clean_generated_commit_message("Message:\r\n```txt\r\nsubject\r\n\r\nbody\r\n```"),
+            "subject\r\n\r\nbody"
+        );
+        for plain in [
+            "```rust``` stays literal\n\nActual body",
+            "```text\nnot a closed fence",
+        ] {
+            assert_eq!(
+                clean_generated_commit_message(&format!("Message: {plain}")),
+                plain
+            );
+        }
+        for label in ["Commit message:", "Git commit message:", "MESSAGE:"] {
+            let wrapped = format!("{label}\r\n\r\n````text\r\n{message}\r\n````");
+            assert_eq!(clean_generated_commit_message(&wrapped), message);
+        }
     }
 
     #[test]

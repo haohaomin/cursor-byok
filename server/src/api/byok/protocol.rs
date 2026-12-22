@@ -47,6 +47,7 @@ pub(super) fn parse(protocol: Protocol, body: &Value) -> Result<ParsedRequest> {
             parse_tools(body.get("tools"), protocol, &mut prompt)?;
             model.max_output_tokens = body
                 .get("max_completion_tokens")
+                .filter(|value| !value.is_null())
                 .or_else(|| body.get("max_tokens"))
                 .and_then(Value::as_u64);
         }
@@ -175,6 +176,23 @@ fn parse_parts(value: Option<&Value>) -> Result<Vec<ContentPart>> {
         .collect()
 }
 
+// Keep plain-text results on their existing string path. When an inline image
+// is present, all parts must travel together so their order is preserved.
+fn tool_result_provider_parts(content: Option<&Value>) -> Result<Vec<ContentPart>> {
+    if content.and_then(Value::as_array).is_some_and(|parts| {
+        parts.iter().any(|part| {
+            matches!(
+                part.get("type").and_then(Value::as_str),
+                Some("image" | "input_image")
+            )
+        })
+    }) {
+        parse_parts(content)
+    } else {
+        Ok(Vec::new())
+    }
+}
+
 fn parse_chat_messages(
     value: Option<&Value>,
     prompt: &mut PromptSpec,
@@ -287,7 +305,7 @@ fn parse_responses_input(value: &Value, history: &mut Vec<ProjectedMessage>) -> 
                     content: text_content(item.get("output")).unwrap_or_default(),
                     is_error: false,
                     image: None,
-                    provider_parts: Vec::new(),
+                    provider_parts: tool_result_provider_parts(item.get("output"))?,
                 }),
             }),
             Some("function_call") => {
@@ -389,7 +407,7 @@ fn parse_anthropic_messages(
                                     .and_then(Value::as_bool)
                                     .unwrap_or(false),
                                 image: None,
-                                provider_parts: Vec::new(),
+                                provider_parts: tool_result_provider_parts(block.get("content"))?,
                             }),
                         });
                     }

@@ -12,7 +12,7 @@ export function VirtualPage({ title, sections, className, contentClassName }: { 
   const getKey = useCallback((section: VirtualPageSection) => section.key, []);
   const estimateSize = useCallback((section: VirtualPageSection) => section.estimatedHeight, []);
   const renderItem = useCallback((section: VirtualPageSection, { index }: { index: number }) => <section className={styles.section}>
-    {index === 0 && title != null && <div className={styles.title}>{title}</div>}
+    {index === 0 && title != null && <h1 className={styles.title}>{title}</h1>}
     {section.content}
   </section>, [title]);
 

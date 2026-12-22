@@ -39,6 +39,7 @@ RUN apt-get update && \
 
 COPY --from=server /tmp/cursor-server /usr/local/bin/cursor-server
 COPY --from=web /src/apps/desktop/dist/ /app/console/
+COPY --chmod=0755 support/docker/healthcheck.sh /usr/local/bin/cursor-byok-healthcheck
 
 ENV CURSOR_LISTEN_ADDR=0.0.0.0:3000 \
     CURSOR_DATABASE_URL=sqlite:///data/cursor-server.db \
@@ -49,5 +50,5 @@ USER cursor-byok
 EXPOSE 3000
 VOLUME ["/data"]
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
-    CMD curl --fail --silent http://127.0.0.1:3000/__byok-api__/healthz || exit 1
+    CMD ["/usr/local/bin/cursor-byok-healthcheck"]
 ENTRYPOINT ["/usr/local/bin/cursor-server"]

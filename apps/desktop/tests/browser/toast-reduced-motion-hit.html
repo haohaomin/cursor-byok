@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'none'" />
+    <link rel="icon" href="data:," />
+    <title>Reduced motion toast hit fixture</title>
+    <style>
+      #underlay { position: fixed; inset: 35px auto auto 50%; transform: translateX(-50%); width: 460px; height: 80px; }
+    </style>
+  </head>
+  <body>
+    <button id="underlay" type="button">Inert hit counter</button>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement } from "react";
+      import { createRoot } from "react-dom/client";
+      import { MessageProvider } from "../../src/shared/ui/MessageProvider.tsx";
+      import { message } from "../../src/shared/ui/message.ts";
+      import { applyTheme } from "../../src/shared/theme/theme.ts";
+      import "../../src/styles/globals.scss";
+
+      // Separate, inert page: only a real notification and an underlying counter.
+      const audit = { trustedUnderlay: 0, untrustedUnderlay: 0, requests: 0 };
+      document.getElementById("underlay").addEventListener("click", event => {
+        if (event.isTrusted) audit.trustedUnderlay++; else audit.untrustedUnderlay++;
+      });
+      window.fetch = async () => { audit.requests++; throw new Error("Toast fixture forbids requests"); };
+      Object.defineProperty(window, "syntheticToastHitFixture", {
+        value: Object.freeze({ leave: () => message.clear(), audit: () => ({...audit}) }),
+      });
+      applyTheme("default-dark");
+      createRoot(document.getElementById("root")).render(createElement(MessageProvider));
+      message("Local selection sample notification", { duration: 0 });
+    </script>
+  </body>
+</html>

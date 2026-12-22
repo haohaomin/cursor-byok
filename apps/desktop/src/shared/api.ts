@@ -73,7 +73,7 @@ export interface ModelDiscoveryInput {
 }
 
 export interface LegacyModelImportPreviewItem {
-  model_hash: string;
+  row_id: number;
   display_name: string;
   model_id: string;
   type: ModelType;
@@ -82,6 +82,7 @@ export interface LegacyModelImportPreviewItem {
 
 export interface LegacyModelImportPreview {
   source: string;
+  preview_ticket: string;
   total: number;
   new_models: number;
   existing_models: number;
@@ -157,6 +158,25 @@ export interface AliasSettings {
   authorization_seconds: number;
   connect_timeout_seconds: number;
   first_token_timeout_seconds: number;
+}
+
+export type AliasSettingsPatch = Partial<AliasSettings>;
+
+export const ALIAS_TIMING_RANGES = {
+  rate_limit_seconds: [1, 2_592_000],
+  transient_seconds: [1, 2_592_000],
+  authorization_seconds: [600, 2_592_000],
+  connect_timeout_seconds: [1, 86_400],
+  first_token_timeout_seconds: [1, 86_400],
+} as const satisfies Record<keyof AliasSettings, readonly [number, number]>;
+
+export function isAliasSettingsPatch(value: unknown): value is AliasSettingsPatch {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, seconds]) => {
+    if (!Object.hasOwn(ALIAS_TIMING_RANGES, key) || typeof seconds !== "number" || !Number.isInteger(seconds)) return false;
+    const [min, max] = ALIAS_TIMING_RANGES[key as keyof AliasSettings];
+    return seconds >= min && seconds <= max;
+  });
 }
 
 export type CaState = "missing" | "untrusted" | "ready" | "invalid";
@@ -262,11 +282,15 @@ export interface DesktopSettings {
   show_dock_icon: boolean;
 }
 
+export type DesktopSettingsPatch = Partial<DesktopSettings>;
+
 export interface CommitSettings {
   model_id: string;
   prompt: string;
   prompt_locale: CommitPromptLocale;
 }
+
+export type CommitSettingsPatch = Partial<CommitSettings>;
 
 export interface CommitSettingsView extends CommitSettings {
   default_prompt: string;
@@ -281,6 +305,11 @@ export interface TokenPricingSettings {
 
 export interface ModelTokenPricing extends TokenPricingSettings {
   model_hash: string;
+}
+
+export interface TokenPricingSnapshot {
+  global: TokenPricingSettings;
+  models: ModelTokenPricing[];
 }
 
 export type PluginRuntimeState = "uninitialized" | "initializing" | "ready" | "failed" | "unsupported";
@@ -312,13 +341,17 @@ export type PluginLocalizedText = string | Record<string, string>;
 export function pluginText(value: PluginLocalizedText | null | undefined, locale: string): string {
   if (!value) return "";
   if (typeof value === "string") return value;
-  if (value[locale]) return value[locale];
+  const entries = Object.entries(value);
+  const exact = (tag: string) =>
+    value[tag] ?? entries.find(([key]) => key.toLowerCase() === tag.toLowerCase())?.[1];
+  const preferred = exact(locale);
+  if (preferred) return preferred;
   const language = locale.split("-")[0].toLowerCase();
-  for (const [key, text] of Object.entries(value)) {
+  for (const [key, text] of entries) {
     const normalized = key.toLowerCase();
     if (normalized === language || normalized.startsWith(`${language}-`)) return text;
   }
-  return value["en-US"] ?? value["en"] ?? Object.values(value)[0] ?? "";
+  return exact("en-US") ?? exact("en") ?? entries[0]?.[1] ?? "";
 }
 
 export interface PluginResourceState {
@@ -576,6 +609,50 @@ export interface AliasMetrics {
   failed: number;
 }
 
+export type CursorHistoryStatus = "matched" | "byok_available" | "not_found" | "unavailable";
+
+export type CursorHistoryReason =
+  | "database_missing"
+  | "database_unavailable"
+  | "query_timeout"
+  | "request_id_missing"
+  | "conversation_not_found"
+  | "request_id_not_found"
+  | "call_mapping_ambiguous";
+
+export interface CursorHistoryMessage {
+  role: string;
+  id?: string;
+  content: unknown;
+}
+
+export interface CursorHistoryRequest {
+  request_id: string;
+  model_name: string | null;
+  reconstructed_from: "conversation_state" | "user_bubble";
+  messages: CursorHistoryMessage[];
+}
+
+export type CursorHistoryPart =
+  | { type: "thinking"; text: string }
+  | { type: "text"; text: string }
+  | { type: "tool_call"; id?: string; name?: string; arguments: unknown };
+
+export interface CursorHistoryResponse {
+  provider_call_index: number;
+  reconstructed_from: "conversation_state" | "assistant_bubbles";
+  truncated: boolean;
+  parts: CursorHistoryPart[];
+}
+
+export interface CursorHistoryLookup {
+  status: CursorHistoryStatus;
+  reason: CursorHistoryReason | null;
+  match_kind: "request_id" | null;
+  request: CursorHistoryRequest | null;
+  response: CursorHistoryResponse | null;
+}
+
 export interface CallDetail {
   call: LlmCall;
   request: { headers: unknown; body: unknown; byte_count: number } | null;
@@ -609,10 +686,21 @@ export interface CallDetail {
   } | null;
 }
 
-const packagedDesktop = "__TAURI_INTERNALS__" in window
+export const packagedDesktop = "__TAURI_INTERNALS__" in window
   || window.location.protocol === "tauri:"
   || window.location.hostname === "tauri.localhost";
 const API_ROOT = "/__byok-api__/api";
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -627,13 +715,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body = await response.text();
     let message = body;
+    let code: string | undefined;
     try {
-      const parsed = JSON.parse(body) as { message?: unknown };
-      if (typeof parsed.message === "string") message = parsed.message;
+      const parsed = JSON.parse(body) as { message?: unknown; code?: unknown } | null;
+      if (typeof parsed?.message === "string") message = parsed.message;
+      if (typeof parsed?.code === "string") code = parsed.code;
     } catch {
       // Plain-text errors are already suitable for display.
     }
-    throw new Error(message || `${response.status} ${response.statusText}`);
+    throw new ApiRequestError(message || `${response.status} ${response.statusText}`, response.status, code);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -653,6 +743,7 @@ export const api = {
   reorderAliases: (ids: string[]) => request<Alias[]>("/aliases/order", { method: "PUT", body: JSON.stringify({ ids }) }),
   aliasSettings: () => request<AliasSettings>("/aliases/settings"),
   setAliasSettings: (settings: AliasSettings) => request<AliasSettings>("/aliases/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  patchAliasSettings: (settings: AliasSettingsPatch) => request<AliasSettings>("/aliases/settings", { method: "PATCH", body: JSON.stringify(settings) }),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
   channels: () => request<ModelChannelCatalog>("/channels"),
   createChannel: (input: ModelChannelInput) => request<ModelChannel>("/channels", { method: "POST", body: JSON.stringify(input) }),
@@ -668,12 +759,12 @@ export const api = {
   importModelBackup: (backup: ModelBackup) => request<LegacyModelImportResult>("/models/backup/import", { method: "POST", body: JSON.stringify(backup) }),
   reorderModels: (modelHashes: string[]) => request<Model[]>("/models/order", { method: "PUT", body: JSON.stringify({ model_hashes: modelHashes }) }),
   discoverModels: (input: ModelDiscoveryInput, signal?: AbortSignal) => request<{ models: string[] }>("/models/discover", { method: "POST", signal, body: JSON.stringify(input) }),
-  previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049"),
-  importV0049Models: () => request<LegacyModelImportResult>("/models/import-v0049", { method: "POST" }),
+  previewV0049Models: () => request<LegacyModelImportPreview>("/models/import-v0049", { cache: "no-store" }),
+  confirmV0049Models: (previewTicket: string) => request<LegacyModelImportResult>("/models/import-v0049/confirm", { method: "POST", body: JSON.stringify({ preview_ticket: previewTicket }) }),
   updateModel: (hash: string, model: ModelInput) => request<Model>(`/models/${hash}`, { method: "PUT", body: JSON.stringify(model) }),
   deleteModel: (hash: string) => request<void>(`/models/${hash}`, { method: "DELETE" }),
   testModel: (hash: string, testId: string, signal?: AbortSignal) => request<ModelConnectivityResult>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "POST", signal }),
-  cancelModelTest: (hash: string, testId: string) => request<void>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "DELETE" }),
+  cancelModelTest: (hash: string, testId: string, signal?: AbortSignal) => request<void>(`/models/${encodeURIComponent(hash)}/test/${encodeURIComponent(testId)}`, { method: "DELETE", signal }),
   overview: (filter?: { startMs: number; endMs: number; modelHashes?: string[]; bucketMs?: number }) => {
     const params = new URLSearchParams();
     if (filter) {
@@ -728,9 +819,14 @@ export const api = {
   generatedImageUrl: (id: string, image: number) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images/${image}`,
   generatedArchiveUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images.zip`,
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
+  callCursorHistory: (id: string) => request<CursorHistoryLookup>(`/llm-calls/${encodeURIComponent(id)}/cursor-history`, { method: "POST" }),
   openCallDetails: async (id: string) => {
     const url = new URL(window.location.href);
     url.hash = `/calls/${encodeURIComponent(id)}`;
+    if (!packagedDesktop) {
+      window.location.hash = url.hash;
+      return;
+    }
     await request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url: url.toString() }) });
   },
   openExternalUrl: (url: string) => request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url }) }),
@@ -760,12 +856,16 @@ export const api = {
   setThemePreference: (theme: ThemeId) => request<ThemeId>("/settings/theme", { method: "PUT", body: JSON.stringify(theme) }),
   desktopSettings: () => request<DesktopSettings>("/settings/desktop"),
   setDesktopSettings: (settings: DesktopSettings) => request<DesktopSettings>("/settings/desktop", { method: "PUT", body: JSON.stringify(settings) }),
+  patchDesktopSettings: (patch: DesktopSettingsPatch) => request<DesktopSettings>("/settings/desktop", { method: "PATCH", body: JSON.stringify(patch) }),
   commitSettings: (locale: Locale) => request<CommitSettingsView>("/settings/commit", { headers: { "accept-language": locale } }),
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
+  patchCommitSettings: (patch: CommitSettingsPatch, locale: Locale) => request<CommitSettingsView>("/settings/commit", {
+    method: "PATCH",
+    headers: { "accept-language": locale },
+    body: JSON.stringify(patch),
+  }),
   cheaperExplore: () => request<boolean>("/settings/cheaper-explore"),
   setCheaperExplore: (enabled: boolean) => request<boolean>("/settings/cheaper-explore", { method: "PUT", body: JSON.stringify(enabled) }),
-  pricingSettings: () => request<TokenPricingSettings>("/settings/pricing"),
-  setPricingSettings: (settings: TokenPricingSettings) => request<TokenPricingSettings>("/settings/pricing", { method: "PUT", body: JSON.stringify(settings) }),
-  modelPricingSettings: () => request<ModelTokenPricing[]>("/settings/model-pricing"),
-  setModelPricingSettings: (settings: ModelTokenPricing[]) => request<ModelTokenPricing[]>("/settings/model-pricing", { method: "PUT", body: JSON.stringify(settings) }),
+  tokenPricing: () => request<TokenPricingSnapshot>("/settings/token-pricing"),
+  setTokenPricing: (settings: TokenPricingSnapshot) => request<TokenPricingSnapshot>("/settings/token-pricing", { method: "PUT", body: JSON.stringify(settings) }),
 };

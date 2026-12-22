@@ -9,6 +9,10 @@ mod channels;
 mod responses_input;
 #[path = "external_api/responses_output.rs"]
 mod responses_output;
+#[path = "external_api/token_pricing.rs"]
+mod token_pricing;
+#[path = "external_api/tool_result_images.rs"]
+mod tool_result_images;
 #[path = "external_api/websocket.rs"]
 mod websocket;
 
@@ -877,6 +881,62 @@ async fn duplicate_public_model_ids_use_the_first_configured_model() {
 }
 
 #[tokio::test]
+async fn converted_chat_retains_legacy_token_limit_when_new_limit_is_null() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "synthetic-test-key".into(),
+        })
+        .await
+        .unwrap();
+    for (settings, expected) in [
+        (
+            json!({"max_completion_tokens":null,"max_tokens":64}),
+            Some(64),
+        ),
+        (json!({"max_tokens":64}), Some(64)),
+        (
+            json!({"max_completion_tokens":32,"max_tokens":64}),
+            Some(32),
+        ),
+        (json!({"max_completion_tokens":32}), Some(32)),
+        (json!({"max_completion_tokens":null}), None),
+        (json!({}), None),
+    ] {
+        for stream in [false, true] {
+            let mut request = json!({
+                "model":"work/qwen/model",
+                "stream":stream,
+                "messages":[{"role":"user","content":"Explain drizzle."}]
+            });
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(settings.as_object().unwrap().clone());
+            provider.push(vec![
+                ModelEvent::TextDelta("Light rain.".into()),
+                ModelEvent::Done(FinishReason::Stop),
+            ]);
+            let (status, body) = send(
+                router.clone(),
+                "POST",
+                "/byok/v1/chat/completions",
+                Some("synthetic-test-key"),
+                request,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                provider.requests().last().unwrap().model.max_output_tokens,
+                expected,
+                "{settings}, stream={stream}",
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn all_three_protocols_use_the_public_model_id() {
     let (router, provider, store, _directory) = setup().await;
     store
@@ -950,6 +1010,79 @@ async fn streaming_chat_returns_incremental_sse_and_tool_calls() {
     assert!(body.contains("lookup"));
     assert!(body.contains("tool_calls"));
     assert!(body.contains("[DONE]"));
+}
+
+// Only the converted Chat stream uses this option. Existing callers without it
+// still get the usage trailer, and complete responses still carry usage.
+#[tokio::test]
+async fn chat_stream_honors_explicit_usage_opt_out() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "synthetic-test-key".into(),
+        })
+        .await
+        .unwrap();
+    for (setting, stream, expected) in [
+        (Some(false), true, false),
+        (Some(true), true, true),
+        (None, true, true),
+        (Some(false), false, true),
+    ] {
+        provider.push(vec![
+            ModelEvent::TextDelta("hello".into()),
+            ModelEvent::Usage(Usage {
+                input_tokens: Some(5),
+                output_tokens: Some(2),
+                total_tokens: Some(7),
+                ..Usage::default()
+            }),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let mut request = json!({
+            "model": "work/qwen/model",
+            "stream": stream,
+            "messages": [{"role": "user", "content": "hello"}],
+        });
+        if let Some(include_usage) = setting {
+            request["stream_options"] = json!({"include_usage": include_usage});
+        }
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/byok/v1/chat/completions",
+            Some("synthetic-test-key"),
+            request,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        if stream {
+            let frames: Vec<_> = body
+                .lines()
+                .filter_map(|line| line.strip_prefix("data: "))
+                .collect();
+            assert_eq!(frames.last().copied(), Some("[DONE]"));
+            let chunks: Vec<Value> = frames[..frames.len() - 1]
+                .iter()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(chunks[1]["choices"][0]["delta"]["content"], "hello");
+            assert_eq!(chunks[2]["choices"][0]["finish_reason"], "stop");
+            assert_eq!(
+                chunks.len(),
+                if expected { 4 } else { 3 },
+                "{setting:?}: unexpected usage trailer"
+            );
+            if expected {
+                assert_eq!(chunks[3]["choices"], json!([]));
+                assert_eq!(chunks[3]["usage"]["total_tokens"], 7);
+            }
+        } else {
+            let reply: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(reply["usage"]["total_tokens"], 7);
+        }
+    }
 }
 
 #[tokio::test]

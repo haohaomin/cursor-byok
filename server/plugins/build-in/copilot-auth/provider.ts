@@ -27,6 +27,7 @@ import { AUTH_EXPIRED_MESSAGE, CopilotAuthError } from "./token.ts";
 
 const MAX_ATTEMPTS = 3;
 const RETRY_BASE_DELAY_MS = 500;
+const MAX_LOCAL_RETRY_DELAY_MS = 60_000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
 type HttpError = ChatHttpError | ResponsesHttpError;
@@ -100,10 +101,35 @@ export function isBareForbidden(body: string): boolean {
   return message === "" || /^forbidden[.!]?$/i.test(message);
 }
 
-function isRetryable(error: HttpError): boolean {
-  const status = error.status;
-  return status === 408 || status === 425 || status === 429 || status >= 500 ||
-    (status === 403 && isBareForbidden(error.body));
+function hostCanRetryStatus(status: number): boolean {
+  // Match the host's typed HTTP policy. A bare edge 403 is a plugin-only recovery.
+  return status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599);
+}
+
+// Accept decimal seconds and the standard HTTP date formats, rather than V8's
+// permissive Date.parse accepting numbers, loose dates, or mismatched weekdays.
+function retryAfterDelayMs(header: string | undefined): number | null {
+  const value = header?.trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value) * 1_000;
+  const normalized = value.replace(
+    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2} GMT)$/,
+    (_, weekday, day, month, shortYear, clock) => {
+      const year = Number(shortYear);
+      return `${weekday.slice(0, 3)}, ${day} ${month} ${
+        year < 70 ? 2000 + year : 1900 + year
+      } ${clock}`;
+    },
+  ).replace(
+    /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/,
+    (_, weekday, month, day, clock, year) =>
+      `${weekday}, ${day.padStart(2, "0")} ${month} ${year} ${clock} GMT`,
+  ).replace(/ [+-]0000$/, " GMT");
+  const comparison = normalized.replace(/:60 GMT$/, ":59 GMT");
+  const timestamp = Date.parse(comparison);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toUTCString() !== comparison) return null;
+  const leapSecond = comparison === normalized ? 0 : 1_000;
+  return Math.max(0, timestamp + leapSecond - Date.now());
 }
 
 function isQuotaError(error: HttpError): boolean {
@@ -165,7 +191,12 @@ function classify(error: HttpError, data: AccountData): ProviderResult {
     };
   }
   // 带具体原因的 403(模型策略未启用等)只影响本次请求,不能把账号标为 invalid。
-  return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
+  return {
+    status: "request-error",
+    message: error.message,
+    httpStatus: error.status,
+    retryAfter: error.retryAfter,
+  };
 }
 
 async function invoke(
@@ -251,11 +282,29 @@ async function invoke(
         dirty = true;
         continue;
       }
-      if (attempt < MAX_ATTEMPTS && isRetryable(failure)) {
+      const hostCanRetry = hostCanRetryStatus(failure.status);
+      const bareForbidden = failure.status === 403 && isBareForbidden(failure.body);
+      if (attempt < MAX_ATTEMPTS && (hostCanRetry || bareForbidden)) {
+        const suggestedDelay = retryAfterDelayMs(failure.retryAfter);
+        // Do not hand bare 403 to the host's authorization-error path. Its
+        // recovery stays here, but a local wait must not shorten the hint.
+        if (
+          suggestedDelay !== null && (hostCanRetry || suggestedDelay > MAX_LOCAL_RETRY_DELAY_MS)
+        ) {
+          return finish(classify(failure, data));
+        }
         try {
-          await sleep(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), context.signal);
+          await sleep(
+            Math.max(RETRY_BASE_DELAY_MS * 2 ** (attempt - 1), suggestedDelay ?? 0),
+            context.signal,
+          );
         } catch {
-          return finish({ status: "request-error", message: failure.message, httpStatus: failure.status, retryAfter: failure.retryAfter });
+          return finish({
+            status: "request-error",
+            message: failure.message,
+            httpStatus: failure.status,
+            retryAfter: failure.retryAfter,
+          });
         }
         continue;
       }

@@ -7,7 +7,7 @@ import { TitledCard } from "../../shared/ui/TitledCard";
 import styles from "./AppApiSettingsCard.module.scss";
 
 export function AppApiSettingsCard({ baseUrl, saved, draft, keyDraft, clearKey, saving, changed, keyError,
-  onDraftChange, onKeyChange, onClearKey, onGenerateKey, onCopyKey, onSave,
+  readFailed, readRetrying, onRetryRead, onDraftChange, onKeyChange, onClearKey, onGenerateKey, onCopyKey, onSave,
 }: {
   baseUrl: string;
   saved: AppApiSettings | null;
@@ -17,6 +17,9 @@ export function AppApiSettingsCard({ baseUrl, saved, draft, keyDraft, clearKey, 
   saving: boolean;
   changed: boolean;
   keyError: string;
+  readFailed: boolean;
+  readRetrying: boolean;
+  onRetryRead: () => void;
   onDraftChange: (draft: AppApiSettingsInput) => void;
   onKeyChange: (key: string) => void;
   onClearKey: () => void;
@@ -29,6 +32,10 @@ export function AppApiSettingsCard({ baseUrl, saved, draft, keyDraft, clearKey, 
     {saving ? t("保存中…") : t("保存")}
   </Button>}>
     <div className={styles.content}>
+      {!saved && (readFailed || readRetrying) && <div className={styles.row}>
+        <span role="status">{readFailed ? t("来源不可用") : t("加载中…")}</span>
+        <Button size="small" disabled={readRetrying} onClick={onRetryRead}>{t("刷新")}</Button>
+      </div>}
       <div className={styles.row}>
         <div className={styles.description}>
           <strong>{t("开启应用 API")}</strong>

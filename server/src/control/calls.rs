@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use crate::Result;
+use crate::{local_app::CursorHistoryLookup, Result};
 
 use super::{CallDetail, CallSummary, ControlService};
 
@@ -27,6 +27,13 @@ pub async fn detail(
     Path(call_id): Path<String>,
 ) -> Result<Json<CallDetail>> {
     Ok(Json(service.call(&call_id).await?))
+}
+
+pub async fn cursor_history(
+    State(service): State<ControlService>,
+    Path(call_id): Path<String>,
+) -> Result<Json<CursorHistoryLookup>> {
+    Ok(Json(service.cursor_history(&call_id).await?))
 }
 
 fn default_limit() -> i64 {

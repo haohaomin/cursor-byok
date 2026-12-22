@@ -1,22 +1,7 @@
 //! A Responses index is a position in our output array, not an upstream tool index.
-use super::{json, FinishReason, ModelEvent, Output, Protocol, Value};
-use std::ops::Range;
-
-pub(super) enum Item {
-    Text(Range<usize>),
-    Tool(usize),
-}
+use super::{json, FinishReason, Item, ModelEvent, Output, Protocol, Value};
 
 impl Output {
-    pub(super) fn begin_text(&mut self) {
-        if !self.text_open {
-            self.text_open = true;
-            self.text_index = self.items.len();
-            self.items
-                .push(Item::Text(self.text.len()..self.text.len()));
-        }
-    }
-
     fn response_item(&self, id: &str, position: usize) -> Value {
         let partial = self.finish == Some(FinishReason::Length) && position + 1 == self.items.len();
         let status = if partial { "incomplete" } else { "completed" };
@@ -37,7 +22,7 @@ impl Output {
         let items = (0..self.items.len())
             .map(|i| self.response_item(id, i))
             .collect::<Vec<_>>();
-        let mut body = json!({"id":id,"object":"response","created_at":0,"status":"completed",
+        let mut body = json!({"id":id,"object":"response","created_at":self.created_at,"status":"completed",
             "model":model,"output":items,"output_text":self.text,"usage":usage});
         if self.finish == Some(FinishReason::Length) {
             body["status"] = json!("incomplete");

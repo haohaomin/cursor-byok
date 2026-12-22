@@ -6,11 +6,11 @@ import styles from "./CacheHitRateChart.module.scss";
 const valueColor = "#40c463";
 const trackColor = "rgba(139, 148, 158, 0.20)";
 
-export function CacheHitRateChart({ rate, animationKey = 0 }: { rate: number; animationKey?: number }) {
-  const finiteRate = Number.isFinite(rate) ? rate : 0;
+export function CacheHitRateChart({ rate, animationKey = 0 }: { rate: number | null; animationKey?: number }) {
+  const finiteRate = rate !== null && Number.isFinite(rate) ? rate : 0;
   const percentage = Math.max(0, Math.min(100, finiteRate * 100));
   const [displayedPercentage, setDisplayedPercentage] = useState(0);
-  const label = Number.isFinite(rate) ? `${percentage.toFixed(2)}%` : "--";
+  const label = rate === null ? t("暂无数据") : Number.isFinite(rate) ? `${percentage.toFixed(2)}%` : "--";
 
   useEffect(() => {
     setDisplayedPercentage(0);

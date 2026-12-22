@@ -58,12 +58,13 @@ export function useChannelSections({ models, catalog, pluginModels, disabled, te
     </Card> });
     if (collapsed.has(group.id)) continue;
     if (!group.models.length) sections.push({ key: `empty:${group.id}`, estimatedHeight: 48, content: <div className={styles.empty}>{t("暂无模型；可手动添加或获取目录后选择添加。")}</div> });
+    const hashes = group.models.map((m) => m.model_hash);
+    const reorder = (from: string, to: string) => {
+      const ordered = move(hashes, from, to); if (!ordered) return;
+      const groupHashes = new Set(hashes);
+      let i = 0; onReorderModels(models.map((m) => groupHashes.has(m.model_hash) ? ordered[i++] : m.model_hash));
+    };
     for (const [index, model] of group.models.entries()) {
-      const hashes = group.models.map((m) => m.model_hash);
-      const reorder = (from: string, to: string) => {
-        const ordered = move(hashes, from, to); if (!ordered) return;
-        let i = 0; onReorderModels(models.map((m) => hashes.includes(m.model_hash) ? ordered[i++] : m.model_hash));
-      };
       sections.push({ key: model.model_hash, estimatedHeight: 80, content: <Card className={styles.row} onDragOver={(e) => dragOver(e, "application/x-byok-model")} onDrop={(e) => { e.preventDefault(); if (!disabled) reorder(e.dataTransfer.getData("application/x-byok-model"), model.model_hash); }}>
         <div className={styles.order}>
           <button draggable={!disabled} disabled={disabled} className={styles.drag} aria-label={t("拖动模型 {name} 排序", { name: model.display_name })} onDragStart={(e) => start(e, "application/x-byok-model", model.model_hash)}><Icon icon={dragIcon} /></button>

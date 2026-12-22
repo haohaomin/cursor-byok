@@ -168,6 +168,13 @@
   animation: progress-stripes 0.7s linear infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    animation: none;
+    transition: none;
+  }
+}
+
 @keyframes progress-stripes {
   to {
     background-position: -24px 0;

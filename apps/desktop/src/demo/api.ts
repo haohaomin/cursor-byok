@@ -6,8 +6,12 @@ import type {
   AppApiSettingsInput,
   CallDetail,
   CompactionSettings,
+  CommitSettings,
+  CommitSettingsPatch,
   CursorHarnessStatus,
   CursorPromptSettings,
+  DesktopSettings,
+  DesktopSettingsPatch,
   ExternalApiSettings,
   LlmCall,
   Model,
@@ -16,8 +20,10 @@ import type {
   OverviewTokenUsageBucket,
   ProxySettings,
   StatisticsStorage,
+  StatisticsStorageScope,
   TabSettings,
   TokenPricingSettings,
+  TokenPricingSnapshot,
 } from "../shared/api";
 
 const API_ROOT = "/__byok-api__/api";
@@ -44,6 +50,8 @@ const models: Model[] = [
 
 const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
   const model = models[index % models.length];
+  const protocol = model.type === "anthropic" ? "anthropic"
+    : model.openai_endpoint === "/v1/responses" ? "openai-responses" : "openai-chat";
   const failed = index === 7 || index === 19;
   return {
     alias: null,
@@ -54,9 +62,9 @@ const calls: LlmCall[] = Array.from({ length: 24 }, (_, index) => {
     conversation_id: `mock-conversation-${Math.floor(index / 4) + 1}`,
     provider_call_index: index + 1,
     model_hash: model.model_hash,
-    provider_type: model.type,
+    provider_type: protocol,
     provider_url: model.base_url,
-    request_type: model.type === "anthropic" ? "messages" : "responses",
+    request_type: protocol,
     request_url: model.type === "anthropic" ? `${model.base_url}/v1/messages` : `${model.base_url}${model.openai_endpoint}`,
     model_id: model.model_id,
     display_name: model.display_name,
@@ -95,10 +103,13 @@ let harnessStatus: CursorHarnessStatus = {
   ca_install_command: null,
 };
 
+// Reordering the configured catalog must not move the seeded historical usage between models.
+let orderedModels = models;
 let detailed = true;
 let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
 let cheaperExplore = false;
+let commitSettings: CommitSettings = { model_id: "", prompt: "", prompt_locale: "en-US" };
 let pricing: TokenPricingSettings = {
   input_per_million: 5,
   output_per_million: 25,
@@ -126,9 +137,17 @@ let modelPricing: ModelTokenPricing[] = [{
   cache_read_per_million: 0.15,
   cache_write_per_million: 1.5,
 }];
-let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
+let demoLegacyPreviewTicket: string | null = null;
+// One snapshot for the whole demo session, matching the two cleanup scopes.
+let statisticsCleared: StatisticsStorageScope | null = null;
+
+function statisticsStorage(): StatisticsStorage {
+  const count = statisticsCleared === "all" ? 0 : calls.length;
+  return { call_count: count, trace_count: count };
+}
 
 export function installDemoApi() {
+  let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true };
   const nativeFetch = window.fetch.bind(window);
 
   window.fetch = async (input, init) => {
@@ -143,18 +162,38 @@ export function installDemoApi() {
     if (alias) return alias;
 
     if (path === "/channels" && method === "GET") return json({ channels: [], selection: { mode: "all" } });
-    if (path === "/models" && method === "GET") return json(models);
-    if (path === "/models" && method === "POST") return json(models);
+    if (path === "/models" && (method === "GET" || method === "POST")) return json(orderedModels);
     if (path === "/models/backup/import" && method === "POST") {
       const total = body && typeof body === "object" && Array.isArray((body as { models?: unknown }).models)
         ? (body as { models: unknown[] }).models.length
         : 0;
       return json({ imported: 0, skipped: total, total });
     }
-    if (path === "/models/order") return json(models);
+    if (path === "/models/order") {
+      if (method === "PUT") {
+        const ids = (body as { model_hashes?: unknown } | null)?.model_hashes;
+        const byHash = new Map(orderedModels.map(model => [model.model_hash, model]));
+        if (!Array.isArray(ids) || ids.length !== byHash.size || new Set(ids).size !== byHash.size
+          || !ids.every(id => typeof id === "string" && byHash.has(id))) {
+          return json({ message: "model configuration changed; refresh and try sorting again" }, 400);
+        }
+        const now = Date.now();
+        orderedModels = ids.map((id, i) => ({ ...byHash.get(id)!, sort_order: i + 1, updated_at_ms: now }));
+      }
+      return json(orderedModels);
+    }
     if (path === "/models/discover") return json({ models: models.map((model) => model.model_id) });
     if (path === "/models/import-v0049" && method === "GET") {
-      return json({ source: "demo", total: 0, new_models: 0, existing_models: 0, models: [] });
+      demoLegacyPreviewTicket = crypto.randomUUID();
+      return json({ source: "demo", preview_ticket: demoLegacyPreviewTicket, total: 0, new_models: 0, existing_models: 0, models: [] });
+    }
+    if (path === "/models/import-v0049/confirm" && method === "POST") {
+      const ticket = (body as { preview_ticket?: unknown } | null)?.preview_ticket;
+      if (!demoLegacyPreviewTicket || ticket !== demoLegacyPreviewTicket) {
+        return json({ code: "legacy_import_preview_stale", message: "Refresh the demo import preview before confirming." }, 409);
+      }
+      demoLegacyPreviewTicket = null;
+      return json({ imported: 0, skipped: 0, total: 0 });
     }
     if (path === "/models/import-v0049") return json({ imported: 0, skipped: 0, total: 0 });
     if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) && method === "POST") {
@@ -163,10 +202,19 @@ export function installDemoApi() {
     if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) || /^\/models\/[^/]+$/.test(path)) {
       return method === "DELETE" ? empty() : json(models[0]);
     }
+    if (statisticsCleared === "all" && path.startsWith("/llm-calls/") && !path.endsWith("/images")) {
+      return json({ message: "Call not found" }, 404);
+    }
     if (path === "/overview") return json(createOverview(url.searchParams));
-    if (path === "/llm-calls") return json(calls);
+    if (/^\/llm-calls\/[^/]+\/cursor-history$/.test(path)) {
+      return json({ status: "not_found", reason: "request_id_missing", match_kind: null, request: null, response: null });
+    }
+    if (path === "/llm-calls") return json(statisticsCleared === "all" ? [] : calls);
     if (path.startsWith("/llm-calls/") && path.endsWith("/images")) return json([]);
-    if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
+    if (path.startsWith("/llm-calls/")) {
+      const detail = createCallDetail(path.slice("/llm-calls/".length));
+      return detail ? json(detail) : json({ message: "Call not found" }, 404);
+    }
     if (path === "/harness/cursor/status") return json(harnessStatus);
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
     if (path === "/harness/cursor/enabled") {
@@ -193,6 +241,15 @@ export function installDemoApi() {
       if (method === "PUT") cheaperExplore = body === true;
       return json(cheaperExplore);
     }
+    if (path === "/settings/token-pricing" && method === "GET") return json({ global: pricing, models: modelPricing });
+    if (path === "/settings/token-pricing" && method === "PUT") {
+      const next = body as TokenPricingSnapshot;
+      const models = next.models.map(entry => ({ ...entry, model_hash: entry.model_hash.trim() }))
+        .sort((left, right) => left.model_hash.localeCompare(right.model_hash));
+      pricing = next.global;
+      modelPricing = models;
+      return json({ global: pricing, models: modelPricing });
+    }
     if (path === "/settings/pricing" && method === "GET") return json(pricing);
     if (path === "/settings/pricing") {
       pricing = body as TokenPricingSettings;
@@ -216,11 +273,11 @@ export function installDemoApi() {
       externalApiSettings = body as ExternalApiSettings;
       return json(externalApiSettings);
     }
-    if (path === "/settings/storage/statistics" && method === "GET") return json(storage);
-    if (path === "/settings/storage/statistics") {
-      const scope = (body as { scope?: string } | null)?.scope ?? "details";
-      storage = scope === "all" ? { call_count: 0, trace_count: 0 } : storage;
-      return json(storage);
+    if (path === "/settings/storage/statistics" && method === "GET") return json(statisticsStorage());
+    if (path === "/settings/storage/statistics" && method === "DELETE") {
+      const scope = (body as { scope?: StatisticsStorageScope } | null)?.scope;
+      statisticsCleared = scope === "all" ? "all" : statisticsCleared ?? "details";
+      return json(statisticsStorage());
     }
     if (path === "/settings/proxy" && method === "GET") return json(proxySettings);
     if (path === "/settings/proxy") {
@@ -249,25 +306,31 @@ export function installDemoApi() {
       modelPricing = [...(body as ModelTokenPricing[])].sort((left, right) => left.model_hash.localeCompare(right.model_hash));
       return json(modelPricing);
     }
-    if (path === "/settings/commit" && method === "GET") {
-      return json({ model_id: "", prompt: "", prompt_locale: "en-US", default_prompt: "Write a concise commit message." });
-    }
-    if (path === "/settings/commit") {
-      const next = body as { model_id?: string; prompt?: string; prompt_locale?: string };
-      return json({
-        model_id: next.model_id ?? "",
-        prompt: next.prompt ?? "",
-        prompt_locale: next.prompt_locale ?? "en-US",
-        default_prompt: "Write a concise commit message.",
-      });
+    if (path === "/settings/commit" && (method === "GET" || method === "PATCH")) {
+      if (method === "PATCH") {
+        const patch = body as CommitSettingsPatch;
+        commitSettings = {
+          model_id: patch.model_id ?? commitSettings.model_id,
+          prompt: patch.prompt ?? commitSettings.prompt,
+          prompt_locale: patch.prompt_locale && (patch.prompt !== undefined || !commitSettings.prompt.trim())
+            ? patch.prompt_locale
+            : commitSettings.prompt_locale,
+        };
+      }
+      const language = new Headers(init?.headers).get("accept-language");
+      const default_prompt = language === "zh-CN" ? "编写简洁的提交说明。" : "Write a concise commit message.";
+      return json({ ...commitSettings, default_prompt });
     }
     if (path === "/settings/theme" && method === "GET") return json(themePreference);
     if (path === "/settings/theme" && method === "PUT") {
       themePreference = body as ThemeId;
       return json(themePreference);
     }
-    if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
-    if (path === "/settings/desktop") return json(body);
+    if (path === "/settings/desktop") {
+      if (method === "PUT") desktopSettings = body as DesktopSettings;
+      if (method === "PATCH") desktopSettings = { ...desktopSettings, ...(body as DesktopSettingsPatch) };
+      return json(desktopSettings);
+    }
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {
@@ -331,17 +394,46 @@ function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/re
 function createOverview(params: URLSearchParams): Overview {
   const start = Number(params.get("start_ms"));
   const end = Number(params.get("end_ms"));
+  if (!params.has("bucket_ms") && params.has("start_ms") && params.has("end_ms")
+    && Number.isSafeInteger(start) && Number.isSafeInteger(end) && start < end) {
+    const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+    const duration = end - start;
+    let step = duration <= hour ? minute : duration <= 60 * hour ? hour : day;
+    // Match the control API: include each UTC bucket touching [start, end), once.
+    // Coarsen long custom ranges rather than clipping off their oldest history.
+    const count = () => Math.floor((end - 1) / step) - Math.floor(start / step) + 1;
+    while (count() > 1440) step *= 2;
+    const size = count();
+    const series = createSeries(size, step, (Math.floor((end - 1) / step) + 1) * step);
+    return summarizeOverview(params, step < hour ? "minute" : step < day ? "hour" : "day", series,
+      Math.max(12, Math.round(size * 5.4)));
+  }
+  // Keep the demo's default snapshot and explicit calendar requests unchanged.
   const duration = Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 365 * 86_400_000;
   const granularity = duration <= 2 * 60 * 60_000 ? "minute" : duration <= 2 * 86_400_000 ? "hour" : "day";
   const step = granularity === "minute" ? 60_000 : granularity === "hour" ? 3_600_000 : 86_400_000;
   const count = granularity === "minute" ? Math.min(60, Math.max(10, Math.ceil(duration / step))) : granularity === "hour" ? Math.min(24, Math.max(8, Math.ceil(duration / step))) : Math.min(365, Math.max(7, Math.ceil(duration / step)));
-  const series = createSeries(count, step, Number.isFinite(end) && end > 0 ? end : FIXED_NOW);
+  const requestedEnd = Number.isFinite(end) && end > 0 ? end : FIXED_NOW;
+  // Match the server's aligned UTC buckets for the separate annual calendar request.
+  const bucketEnd = step === 86_400_000 && params.get("bucket_ms") === String(step)
+    ? Math.ceil(requestedEnd / step) * step
+    : requestedEnd;
+  const series = createSeries(count, step, bucketEnd);
   const llmCalls = Math.max(12, Math.round(count * 5.4));
+  return summarizeOverview(params, granularity, series, llmCalls);
+}
+
+function summarizeOverview(
+  params: URLSearchParams, granularity: Overview["token_usage_granularity"],
+  series: OverviewTokenUsageBucket[], llmCalls: number,
+): Overview {
 
   const split = (value: number, index: number) => Math.floor(value / models.length) + (index < value % models.length ? 1 : 0);
   const selected = params.get("model_hashes");
   const hashes: string[] | null = selected ? JSON.parse(selected) : null;
-  const selectedIndexes = models.map((model, index) => ({ model, index })).filter(({ model }) => !hashes || hashes.includes(model.model_hash));
+  const selectedIndexes = statisticsCleared === "all" ? [] : models
+    .map((model, index) => ({ model, index }))
+    .filter(({ model }) => !hashes || hashes.includes(model.model_hash));
   const modelUsage = selectedIndexes.map(({ model, index }) => {
     const total = series.reduce((sum, bucket) => ({
       input: sum.input + split(bucket.input_tokens, index),
@@ -392,16 +484,18 @@ function createSeries(count: number, step: number, end: number): OverviewTokenUs
   });
 }
 
-function createCallDetail(id: string): CallDetail {
-  const call = calls.find((item) => item.call_id === decodeURIComponent(id)) ?? calls[0];
+function createCallDetail(id: string): CallDetail | null {
+  const callId = decodeURIComponent(id);
+  const call = calls.find((item) => item.call_id === callId);
+  if (!call) return null;
   return {
     call,
-    request: {
+    request: statisticsCleared ? null : {
       headers: { authorization: "Bearer sk-demo-••••", "content-type": "application/json" },
       body: { model: call.model_id, stream: true, messages: [{ role: "user", content: "Mock Agent request" }] },
       byte_count: 8_426,
     },
-    response_chunks: [
+    response_chunks: statisticsCleared ? [] : [
       { seq: 1, received_offset_ms: 418, data: "event: response.created", byte_count: 128 },
       { seq: 2, received_offset_ms: 512, data: "event: response.output_text.delta", byte_count: 256 },
     ],

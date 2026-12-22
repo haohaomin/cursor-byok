@@ -1,11 +1,13 @@
-import { useEffect, useState } from "react";
-import { api, type CompactionSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type CompactionSettings, type PortSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { CompactionSettingsCard, type CompactionDraft } from "./CompactionSettingsCard";
+import { parseCompactionInteger } from "./compactionInput";
+import { parseCompactionReserveTokens } from "./compactionReserveInput";
 import { AppApiSettingsCard } from "./AppApiSettingsCard";
 import { useAppApiSettings } from "./useAppApiSettings";
 import { useImageGenerationSettings } from "./useImageGenerationSettings";
@@ -37,68 +39,113 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 }
 
 export function SettingsPage() {
-  const { detailed, ports, theme, themeSaving } = useAppStore();
+  const { busy, detailed, ports, theme, themeSaving } = useAppStore();
   const appApi = useAppApiSettings();
   const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
   const message = useMessage();
   const [proxyPort, setProxyPort] = useState(String(ports.proxy_port));
   const [servicePort, setServicePort] = useState(String(ports.service_port));
-  const [editingPorts, setEditingPorts] = useState(false);
+  const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
   const [storage, setStorage] = useState<StatisticsStorage | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
+  const clearingScope = useRef<StatisticsStorageScope | null>(null);
   const [clearing, setClearing] = useState(false);
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
+  const [proxyReadFailed, setProxyReadFailed] = useState(false);
+  const proxyRead = useRef<symbol | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
+  const proxySavePending = useRef(false);
   const [tabSettings, setTabSettings] = useState<TabSettings | null>(null);
+  const [tabReadFailed, setTabReadFailed] = useState(false);
+  const tabRead = useRef<symbol | null>(null);
   const [tabDraft, setTabDraft] = useState<TabSettings>({ mode: "public", address: "" });
   const [editingTab, setEditingTab] = useState(false);
   const [savingTab, setSavingTab] = useState(false);
+  const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [editingCompaction, setEditingCompaction] = useState(false);
   const [savingCompaction, setSavingCompaction] = useState(false);
+  const readProxySettings = useCallback(async () => {
+    if (proxyRead.current !== null || proxySavePending.current) return;
+    const request = Symbol();
+    proxyRead.current = request;
+    setProxyReadFailed(false);
+    try {
+      const next = await api.proxySettings();
+      // Read updates the confirmed settings only. An open editor keeps its draft.
+      if (proxyRead.current === request) setOutboundProxy(next);
+    } catch (cause: unknown) {
+      if (proxyRead.current !== request) return;
+      setProxyReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (proxyRead.current === request) proxyRead.current = null;
+    }
+  }, [message]);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
-    void api.proxySettings().then((next) => {
-      setOutboundProxy(next);
-      setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
-    }).catch(report);
-    void api.tabSettings().then((next) => {
-      setTabSettings(next);
-      setTabDraft(next);
-    }).catch(report);
+    void readProxySettings();
     void api.compactionSettings().then((next) => {
       setCompaction(next);
       setCompactionDraft(compactionDraftOf(next));
     }).catch(report);
+    return () => { proxyRead.current = null; };
+  }, [message, readProxySettings]);
+  const readTabSettings = useCallback(async () => {
+    if (tabRead.current !== null) return;
+    const request = Symbol();
+    tabRead.current = request;
+    setTabReadFailed(false);
+    try {
+      const next = await api.tabSettings();
+      if (tabRead.current !== request) return;
+      setTabSettings(next);
+      setTabDraft(next);
+    } catch (cause: unknown) {
+      if (tabRead.current !== request) return;
+      setTabReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (tabRead.current === request) tabRead.current = null;
+    }
   }, [message]);
   useEffect(() => {
-    setProxyPort(String(ports.proxy_port));
-    setServicePort(String(ports.service_port));
-  }, [ports.proxy_port, ports.service_port]);
-
+    void readTabSettings();
+    return () => { tabRead.current = null; };
+  }, [readTabSettings]);
   const parsePort = (value: string, label: string) => {
     const port = Number(value);
-    if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    if (value.trim() === "" || !Number.isInteger(port) || port < 0 || port > 65_535) {
       throw new Error(`${label}${t("必须是 0–65535 之间的整数")}`);
     }
     return port;
   };
   const savePorts = async () => {
+    if (!portEditBase) return;
     try {
+      const proxy = parsePort(proxyPort, t("代理端口"));
+      const service = parsePort(servicePort, t("服务端口"));
+      const proxyChanged = proxy !== portEditBase.proxy_port;
+      const serviceChanged = service !== portEditBase.service_port;
+      if (!proxyChanged && !serviceChanged) {
+        setPortEditBase(null);
+        return;
+      }
+      // The draft stays tied to its starting values; preserve newer reads for untouched fields.
       const next = {
-        proxy_port: parsePort(proxyPort, t("代理端口")),
-        service_port: parsePort(servicePort, t("服务端口")),
+        proxy_port: proxyChanged ? proxy : ports.proxy_port,
+        service_port: serviceChanged ? service : ports.service_port,
       };
       setSavingPorts(true);
       if (await appStore.updatePorts(next)) {
-        setEditingPorts(false);
+        setPortEditBase(null);
         message(t("端口设置已保存，重启软件后生效"), { duration: 4_000 });
       }
     } catch (cause) {
@@ -110,23 +157,24 @@ export function SettingsPage() {
   const editPorts = () => {
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
-    setEditingPorts(true);
+    setPortEditBase(ports);
   };
-  const cancelPortEdit = () => {
-    setProxyPort(String(ports.proxy_port));
-    setServicePort(String(ports.service_port));
-    setEditingPorts(false);
-  };
+  const cancelPortEdit = () => setPortEditBase(null);
   const clearStorage = async () => {
+    if (clearingScope.current !== null) return;
+    const scope = clearScope;
+    clearingScope.current = scope;
+    setClearing(true);
     try {
-      setClearing(true);
-      setStorage(await api.clearStatisticsStorage(clearScope));
+      setStorage(await api.clearStatisticsStorage(scope));
       setConfirmClear(false);
       await appStore.refresh();
-      message(clearScope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
+      message(scope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
     } catch (cause) {
+      setClearScope(scope);
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      clearingScope.current = null;
       setClearing(false);
     }
   };
@@ -142,6 +190,9 @@ export function SettingsPage() {
     setEditingProxy(false);
   };
   const saveProxy = async () => {
+    if (proxySavePending.current) return;
+    proxySavePending.current = true;
+    proxyRead.current = null; // An older read must not replace the save's confirmed result.
     try {
       setSavingProxy(true);
       const saved = await api.setProxySettings({ ...proxyDraft, password: proxyDraft.password || undefined });
@@ -152,6 +203,7 @@ export function SettingsPage() {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      proxySavePending.current = false;
       setSavingProxy(false);
     }
   };
@@ -165,6 +217,8 @@ export function SettingsPage() {
     setEditingTab(false);
   };
   const saveTab = async () => {
+    if (tabSavePending.current) return;
+    tabSavePending.current = true;
     try {
       if (tabDraft.mode === "custom" && !tabDraft.address.trim()) throw new Error(t("TAB 服务地址不能为空"));
       setSavingTab(true);
@@ -176,6 +230,7 @@ export function SettingsPage() {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      tabSavePending.current = false;
       setSavingTab(false);
     }
   };
@@ -190,28 +245,32 @@ export function SettingsPage() {
   };
   const saveCompaction = async () => {
     if (savingCompaction || !compaction) return;
-    const reserveTokens = compactionDraft.reserveTokens.trim() === "" ? null : Number(compactionDraft.reserveTokens);
-    if (reserveTokens !== null && (!Number.isSafeInteger(reserveTokens) || reserveTokens < 1 || reserveTokens > 1_000_000)) {
+    const reserveTokens = parseCompactionReserveTokens(compactionDraft.reserveTokens);
+    if (reserveTokens === undefined) {
       message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
       return;
     }
-    const seconds = Number(compactionDraft.timeoutSecs);
-    if (!Number.isInteger(seconds) || seconds < 30 || seconds > 3600) {
+    const seconds = parseCompactionInteger(compactionDraft.timeoutSecs, 30, 3600);
+    if (seconds === null) {
       message(t("自动压缩超时必须是 30 到 3600 之间的整数"));
       return;
     }
-    const outputTokens = Number(compactionDraft.outputTokens);
-    if (!Number.isInteger(outputTokens) || outputTokens < 1024 || outputTokens > 65536) {
+    const outputTokens = parseCompactionInteger(compactionDraft.outputTokens, 1024, 65536);
+    if (outputTokens === null) {
       message(t("自动压缩摘要输出上限必须是 1024 到 65536 之间的整数"));
+      return;
+    }
+    const changes: Partial<CompactionSettings> = {};
+    if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
+    if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
+    if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
+    if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
+    if (Object.keys(changes).length === 0) {
+      setEditingCompaction(false);
       return;
     }
     try {
       setSavingCompaction(true);
-      const changes: Partial<CompactionSettings> = {};
-      if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
-      if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
-      if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
-      if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
       const saved = await api.setCompactionSettings(changes);
       setCompaction(saved);
       setCompactionDraft(compactionDraftOf(saved));
@@ -238,14 +297,14 @@ export function SettingsPage() {
               {t("额外保存完整请求和流响应；默认只保存时间、状态与用量。")}
             </small>
           </div>
-          <Checkbox
-            label={t("详细模式")}
-            checked={detailed}
-            onChange={(checked) => void appStore.updateDetailed(checked)}
-          />
+          {detailed === null ? (
+            <small role="status">{busy ? t("正在加载…") : t("详细模式状态未确认，请刷新。")}</small>
+          ) : (
+            <Checkbox label={t("详细模式")} checked={detailed} onChange={(checked) => void appStore.updateDetailed(checked)} />
+          )}
         </div>
       </TitledCard>
-      <TitledCard title={t("端口设置")} action={editingPorts ? (
+      <TitledCard title={t("端口设置")} action={portEditBase ? (
         <div className={styles.cardActions}>
           <Button size="small" disabled={savingPorts} onClick={cancelPortEdit}>{t("取消")}</Button>
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
@@ -255,7 +314,7 @@ export function SettingsPage() {
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
-            {editingPorts ? <><FormField
+            {portEditBase ? <><FormField
               label={t("代理端口")}
               hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
@@ -264,6 +323,7 @@ export function SettingsPage() {
                 min={0}
                 max={65535}
                 step={1}
+                disabled={savingPorts}
                 value={proxyPort}
                 onChange={(event) => setProxyPort(event.target.value)}
               />
@@ -279,6 +339,7 @@ export function SettingsPage() {
                 min={0}
                 max={65535}
                 step={1}
+                disabled={savingPorts}
                 value={servicePort}
                 onChange={(event) => setServicePort(event.target.value)}
               />
@@ -298,8 +359,12 @@ export function SettingsPage() {
       </TitledCard>
       <ExternalApiSettingsCard servicePort={ports.service_port} />
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
-      <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
-      <TabSettingsCard settings={tabSettings} draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft} onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
+      <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy}
+        retryRead={!outboundProxy && proxyReadFailed ? () => void readProxySettings() : undefined}
+        onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
+      <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
+        draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
+        onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
       <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
@@ -333,6 +398,7 @@ export function SettingsPage() {
             <Select
               value={preference}
               ariaLabel={t("界面语言")}
+              describeSelectedValue
               options={[
                 { value: "system", label: t("跟随系统") },
                 { value: "zh-CN", label: "简体中文" },
@@ -369,7 +435,12 @@ export function SettingsPage() {
           <button
             type="button"
             className={styles.textButton}
-            onClick={() => { setClearScope("details"); setConfirmClear(true); }}
+            disabled={clearing}
+            onClick={() => {
+              if (clearingScope.current !== null) return;
+              setClearScope("details");
+              setConfirmClear(true);
+            }}
           >
             {t("清理存储空间")}
           </button>
@@ -381,18 +452,21 @@ export function SettingsPage() {
         busy={clearing}
         cancelLabel={t("取消")}
         confirmLabel={t("确认清理")}
-        onCancel={() => setConfirmClear(false)}
+        onCancel={() => { if (clearingScope.current === null) setConfirmClear(false); }}
         onConfirm={() => void clearStorage()}
       >
         <div className={styles.confirmContent}>
           <Select
             value={clearScope}
+            disabled={clearing}
             ariaLabel={t("清理范围")}
             options={[
               { value: "details", label: t("仅清理详细记录") },
               { value: "all", label: t("清理全部统计数据") },
             ]}
-            onChange={(value) => setClearScope(value as StatisticsStorageScope)}
+            onChange={(value) => {
+              if (clearingScope.current === null) setClearScope(value as StatisticsStorageScope);
+            }}
           />
           <small>{clearDescription}</small>
         </div>

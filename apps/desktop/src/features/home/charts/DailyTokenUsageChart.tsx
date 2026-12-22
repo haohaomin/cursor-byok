@@ -1,5 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo, useState } from "react";
+import { useI18n } from "../../../i18n/store";
 import type { TokenUsageGranularity } from "../../../shared/api";
 import { formatCompactInteger } from "../../../shared/utils/numberFormat";
 import { EChart } from "./EChart";
@@ -37,29 +38,33 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
-function formatDay(value: Date) {
-  return `${value.getUTCMonth() + 1}/${value.getUTCDate()}`;
+function createDateLabels(locale: string) {
+  const options = { month: "numeric", day: "numeric" } as const;
+  const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  return {
+    formatDay: (value: Date) => utcDay.format(value),
+    formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
+      const value = new Date(bucketStartMs);
+      if (granularity === "day") return utcDay.format(value);
+      // Unlike a cached local formatter, Date follows timezone changes while the window is open.
+      return `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+    },
+  };
 }
 
 function pad(value: number) {
   return String(value).padStart(2, "0");
 }
 
-function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranularity) {
+function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranularity, formatDay: (value: Date) => string) {
   const value = new Date(bucketStartMs);
-  if (granularity === "minute") return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
-  if (granularity === "hour") return `${pad(value.getHours())}:00`;
+  if (granularity === "minute" || granularity === "hour") {
+    return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
+  }
   const day = value.getUTCDay();
   if (day === 6) return t("周六");
   if (day === 0) return t("周日");
   return formatDay(value);
-}
-
-function formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
-  const value = new Date(bucketStartMs);
-  if (granularity === "day") return formatDay(value);
-  const time = `${pad(value.getHours())}:${pad(value.getMinutes())}`;
-  return `${value.getMonth() + 1}/${value.getDate()} ${time}`;
 }
 
 function totalTokens(day: DailyTokenUsage) {
@@ -73,6 +78,8 @@ export function DailyTokenUsageChart({
   data: DailyTokenUsage[];
   granularity: TokenUsageGranularity;
 }) {
+  const { locale } = useI18n();
+  const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
   const [hovered, setHovered] = useState(false);
   const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
   const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
@@ -102,7 +109,7 @@ export function DailyTokenUsageChart({
         const day = data[first.dataIndex];
         return [
           formatTooltipTime(day.bucketStartMs, granularity),
-          `${t("总请求")}：${formatCompactInteger(totalTokens(day))}`,
+          t("Token 用量：{tokens}", { tokens: formatCompactInteger(totalTokens(day)) }),
           `${colorMark(seriesColors.input)}${t("输入（非缓存）")}：${formatCompactInteger(day.inputTokens)}`,
           `${colorMark(seriesColors.cacheRead)}${t("缓存输入")}：${formatCompactInteger(day.cacheReadTokens)}`,
           `${colorMark(seriesColors.cacheWrite)}${t("缓存写入")}：${formatCompactInteger(day.cacheWriteTokens)}`,
@@ -118,7 +125,7 @@ export function DailyTokenUsageChart({
       axisLabel: {
         interval: "auto",
         hideOverlap: true,
-        formatter: (_value: string, index: number) => formatAxisLabel(data[index].bucketStartMs, granularity),
+        formatter: (_value: string, index: number) => formatAxisLabel(data[index].bucketStartMs, granularity, formatDay),
         color: "#8c8c8c",
         fontFamily: "HFKos",
         margin: 14,
@@ -193,7 +200,7 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
     ],
-  }), [averageLevel, axisMaximum, data, emptyBarHeight, granularity, hovered]);
+  }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity, hovered]);
 
   return <EChart
     option={option}

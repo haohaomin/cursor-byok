@@ -1,7 +1,8 @@
 //! Implements model configuration endpoints.
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{header, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
@@ -12,8 +13,8 @@ use crate::{
 };
 
 use super::{
-    ControlService, DiscoveredModels, LegacyModelImportPreview, LegacyModelImportResult,
-    ModelConnectivityResult, ModelDiscoveryInput,
+    ControlService, DiscoveredModels, LegacyModelImportResult, ModelConnectivityResult,
+    ModelDiscoveryInput,
 };
 
 #[derive(Deserialize)]
@@ -114,10 +115,36 @@ pub async fn import_v0049(
     Ok(Json(service.import_v0049_models().await?))
 }
 
-pub async fn preview_v0049(
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyImportConfirmation {
+    #[serde(default)]
+    preview_ticket: String,
+}
+
+pub async fn confirm_v0049(
     State(service): State<ControlService>,
-) -> Result<Json<LegacyModelImportPreview>> {
-    Ok(Json(service.preview_v0049_models().await?))
+    Json(input): Json<LegacyImportConfirmation>,
+) -> Result<Response> {
+    Ok(match service.confirm_v0049_models(&input.preview_ticket).await? {
+        Some(imported) => Json(imported).into_response(),
+        None => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "code": "legacy_import_preview_stale",
+                "message": "Legacy configuration changed or its preview expired; preview it again before importing.",
+            })),
+        )
+            .into_response(),
+    })
+}
+
+pub async fn preview_v0049(State(service): State<ControlService>) -> Result<Response> {
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(service.preview_v0049_models().await?),
+    )
+        .into_response())
 }
 
 pub async fn export_backup(State(service): State<ControlService>) -> Result<Json<ModelBackup>> {

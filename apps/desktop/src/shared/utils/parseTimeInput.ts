@@ -5,18 +5,22 @@ const RELATIVE_UNIT_MS: Record<string, number> = {
   mins: 60_000,
   minute: 60_000,
   minutes: 60_000,
+  minuto: 60_000,
   小时: 60 * 60_000,
   h: 60 * 60_000,
   hour: 60 * 60_000,
   hours: 60 * 60_000,
+  hora: 60 * 60_000,
   天: 24 * 60 * 60_000,
   d: 24 * 60 * 60_000,
   day: 24 * 60 * 60_000,
   days: 24 * 60 * 60_000,
+  dia: 24 * 60 * 60_000,
   周: 7 * 24 * 60 * 60_000,
   w: 7 * 24 * 60 * 60_000,
   week: 7 * 24 * 60 * 60_000,
   weeks: 7 * 24 * 60 * 60_000,
+  semana: 7 * 24 * 60 * 60_000,
 };
 
 function localDate(parts: RegExpMatchArray) {
@@ -35,7 +39,7 @@ function localDate(parts: RegExpMatchArray) {
 export function parseTimeInput(input: string, now = new Date()): number | null {
   const value = input.trim().toLowerCase();
   if (!value) return null;
-  if (value === "现在" || value === "now") return now.getTime();
+  if (value === "现在" || value === "now" || value === "agora") return now.getTime();
 
   if (value === "今天" || value === "today") {
     const start = new Date(now);
@@ -52,6 +56,13 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
   const relative = value.match(/^(\d+(?:\.\d+)?)\s*(分钟|分|mins?|minutes?|min|小时|hours?|h|天|days?|d|周|weeks?|w)\s*(?:前|ago)$/);
   if (relative) return now.getTime() - Number(relative[1]) * RELATIVE_UNIT_MS[relative[2]];
 
+  const portuguese = value.match(/^há\s+(\d+(?:[.,]\d+)?)\s+(minuto|hora|dia|semana)s?$/);
+  if (portuguese) {
+    const duration = Number(portuguese[1].replace(",", ".")) * RELATIVE_UNIT_MS[portuguese[2]];
+    const timestamp = now.getTime() - duration;
+    return new Date(timestamp).getTime() === timestamp ? timestamp : null;
+  }
+
   if (/^\d{10}$/.test(value)) return Number(value) * 1_000;
   if (/^\d{13}$/.test(value)) return Number(value);
 
@@ -66,6 +77,18 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
     .trim();
   const local = normalized.match(/^(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?:[ t]+(\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?)?$/);
   if (local) return localDate(local);
+
+  // Date.parse can roll an invalid date into the next month even with an explicit timezone.
+  const iso = value.match(/^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[ t]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/);
+  if (iso) {
+    const [, yearText, monthText, dayText] = iso;
+    const year = Number(yearText);
+    const month = Number(monthText);
+    const day = Number(dayText);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (day < 1 || day > (monthLengths[month - 1] ?? 0)) return null;
+  }
 
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;

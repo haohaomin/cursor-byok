@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   currentAppVersion,
   hasDockVisibilitySetting,
@@ -23,43 +23,87 @@ export function AppLifecycleSettingsCard() {
   const native = hasNativeAppLifecycle();
   const dockVisibilitySetting = hasDockVisibilitySetting();
   const { availableVersion, checking, installing } = useUpdateStore();
-  const [version, setVersion] = useState("…");
+  const [version, setVersion] = useState<
+    { phase: "loading" } | { phase: "ready"; value: string } | { phase: "error" }
+  >({ phase: "loading" });
+  const versionRead = useRef<symbol | null>(null);
   const [autostart, setAutostart] = useState(false);
   const [loadingAutostart, setLoadingAutostart] = useState(native);
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
-  const [loadingDesktopSettings, setLoadingDesktopSettings] = useState(native);
+  const [savingDesktopSettings, setSavingDesktopSettings] = useState(false);
+  const [desktopLoad, setDesktopLoad] = useState<{ phase: "loading" | "ready" } | { phase: "error"; detail: string }>({ phase: "loading" });
+  const desktopRead = useRef<symbol | null>(null);
+  const desktopSettingsDisabled = desktopLoad.phase !== "ready" || savingDesktopSettings;
   const [quitting, setQuitting] = useState(false);
 
   useEffect(() => {
     let disposed = false;
-    void currentAppVersion().then((next) => { if (!disposed) setVersion(next); });
     if (native) {
       void readAutostart()
         .then((enabled) => { if (!disposed) setAutostart(enabled); })
         .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)))
         .finally(() => { if (!disposed) setLoadingAutostart(false); });
-      void readDesktopSettings()
-        .then((settings) => {
-          if (disposed) return;
-          setSilentStart(settings.silent_start);
-          setDockIconVisible(settings.show_dock_icon);
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (disposed) return;
-          setLoadingDesktopSettings(false);
-        });
     }
     return () => { disposed = true; };
   }, [message, native]);
+
+  const loadDesktopSettings = useCallback(async () => {
+    if (!native || desktopRead.current !== null) return;
+    const read = Symbol();
+    desktopRead.current = read;
+    setDesktopLoad({ phase: "loading" });
+    try {
+      const settings = await readDesktopSettings();
+      if (desktopRead.current !== read) return;
+      setSilentStart(settings.silent_start);
+      setDockIconVisible(settings.show_dock_icon);
+      setDesktopLoad({ phase: "ready" });
+    } catch (cause) {
+      if (desktopRead.current === read) {
+        setDesktopLoad({ phase: "error", detail: cause instanceof Error ? cause.message : String(cause) });
+      }
+    } finally {
+      if (desktopRead.current === read) desktopRead.current = null;
+    }
+  }, [native]);
+
+  useEffect(() => {
+    void loadDesktopSettings();
+    return () => { desktopRead.current = null; };
+  }, [loadDesktopSettings]);
+
+  const loadVersion = useCallback(async () => {
+    if (versionRead.current !== null) return;
+    const read = Symbol();
+    versionRead.current = read;
+    setVersion({ phase: "loading" });
+    try {
+      const value = await currentAppVersion();
+      if (versionRead.current === read) setVersion({ phase: "ready", value });
+    } catch {
+      if (versionRead.current === read) setVersion({ phase: "error" });
+    } finally {
+      if (versionRead.current === read) versionRead.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVersion();
+    return () => { versionRead.current = null; };
+  }, [loadVersion, native]);
 
   const toggleAutostart = async (enabled: boolean) => {
     try {
       setLoadingAutostart(true);
       await writeAutostart(enabled);
-      setAutostart(await readAutostart());
-      message(enabled ? t("已开启开机启动") : t("已关闭开机启动"));
+      const confirmed = await readAutostart();
+      setAutostart(confirmed);
+      if (confirmed !== enabled) {
+        message(t("保存失败"));
+        return;
+      }
+      message(confirmed ? t("已开启开机启动") : t("已关闭开机启动"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -69,27 +113,27 @@ export function AppLifecycleSettingsCard() {
 
   const toggleSilentStart = async (enabled: boolean) => {
     try {
-      setLoadingDesktopSettings(true);
+      setSavingDesktopSettings(true);
       await writeSilentStart(enabled);
       setSilentStart(enabled);
       message(enabled ? t("已开启静默启动") : t("已关闭静默启动"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoadingDesktopSettings(false);
+      setSavingDesktopSettings(false);
     }
   };
 
   const toggleDockIcon = async (visible: boolean) => {
     try {
-      setLoadingDesktopSettings(true);
+      setSavingDesktopSettings(true);
       await writeDockIconVisibility(visible);
       setDockIconVisible(visible);
       message(visible ? t("已显示 Dock 栏图标") : t("已隐藏 Dock 栏图标"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoadingDesktopSettings(false);
+      setSavingDesktopSettings(false);
     }
   };
 
@@ -142,7 +186,7 @@ export function AppLifecycleSettingsCard() {
       </div>
       <Switch
         checked={silentStart}
-        disabled={!native || loadingDesktopSettings}
+        disabled={!native || desktopSettingsDisabled}
         label={t("静默启动")}
         onChange={(enabled) => void toggleSilentStart(enabled)}
       />
@@ -154,26 +198,37 @@ export function AppLifecycleSettingsCard() {
       </div>
       <Switch
         checked={dockIconVisible}
-        disabled={loadingDesktopSettings}
+        disabled={desktopSettingsDisabled}
         label={t("在 Dock 栏显示")}
         onChange={(visible) => void toggleDockIcon(visible)}
       />
     </div>}
+    {native && desktopLoad.phase === "error" && <div className={styles.row}>
+      <small role="alert">{t("应用设置")}: {t("来源不可用")}{desktopLoad.detail && <> ({desktopLoad.detail})</>}</small>
+      <Button size="small" onClick={() => void loadDesktopSettings()}>{t("重试")}</Button>
+    </div>}
     <div className={styles.row}>
       <div>
         <strong>{t("软件更新")}</strong>
-        <small>{availableVersion
-          ? t("版本 {version} 可以安装", { version: availableVersion })
-          : t("当前版本 {version}", { version })}</small>
+        {availableVersion && <small>{t("版本 {version} 可以安装", { version: availableVersion })}</small>}
+        {!native ? <small>{t("网页管理界面未提供版本号")}</small> : version.phase === "error" ? (
+          <small role="alert">{t("当前版本 {version}", { version: t("来源不可用") })}</small>
+        ) : !availableVersion && (
+          <small>{t("当前版本 {version}", { version: version.phase === "ready" ? version.value : "…" })}</small>
+        )}
       </div>
-      {availableVersion
-        ? <Button size="small" variant="primary" disabled={installing || quitting} onClick={() => void updateNow()}>
+      <div className={styles.updateActions}>
+        {version.phase === "error" && <Button size="small" onClick={() => void loadVersion()}>{t("重试")}</Button>}
+        <Button size="small" disabled={!native || checking || installing || quitting} onClick={() => void checkUpdate()}>
+          {checking ? t("检查中…") : t("检查更新")}
+        </Button>
+        {availableVersion && (
+          <Button size="small" variant="primary" disabled={!native || checking || installing || quitting} onClick={() => void updateNow()}>
             {installing ? t("安装中…") : t("下载并安装")}
             <span className={styles.updateDot} aria-hidden="true" />
           </Button>
-        : <Button size="small" disabled={!native || checking || quitting} onClick={() => void checkUpdate()}>
-            {checking ? t("检查中…") : t("检查更新")}
-          </Button>}
+        )}
+      </div>
     </div>
     {hasQuitSetting() && <div className={styles.row}>
       <div>

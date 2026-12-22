@@ -135,4 +135,5 @@ jobs:
       - name: Test plugin credential lifecycle
         env:
           DENO_TEST_EXECUTABLE: deno
-        run: "cargo test --package cursor-server --lib plugin:: -- --include-ignored"
+        # Windows workers can time out starting multiple isolated Deno processes at once.
+        run: "cargo test --package cursor-server --lib plugin:: -- --include-ignored ${{ runner.os == 'Windows' && '--test-threads=1' || '' }}"

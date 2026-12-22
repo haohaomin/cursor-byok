@@ -9,52 +9,90 @@ import styles from "./Select.module.scss";
 
 export type SelectOption = { value: string; label: string; icon?: IconProps["icon"]; iconSrc?: string };
 
-export function Select({ value, options, disabled, ariaLabel, onChange }: { value: string; options: SelectOption[]; disabled?: boolean; ariaLabel: string; onChange: (value: string) => void }) {
+export function Select({ value, options, disabled, ariaLabel, describeSelectedValue, onChange }: { value: string; options: SelectOption[]; disabled?: boolean; ariaLabel: string; describeSelectedValue?: boolean; onChange: (value: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const listApi = useRef<VirtualListApi | null>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // An open menu can receive a fresh catalog; a numeric position can then
+  // refer to an unrelated option.
+  const [activeValue, setActiveValue] = useState<string | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
   const selected = options.find((option) => option.value === value);
+  const activeIndex = options.findIndex((option) => option.value === activeValue);
+  const expanded = open && !disabled;
+  const selectedValueId = describeSelectedValue && !open ? `${menuId}-selected-value` : undefined;
 
   useLayoutEffect(() => {
-    if (!open || !button.current || !menu.current) return;
+    if (!expanded || !button.current || !menu.current) return;
     return autoUpdate(button.current, menu.current, () => void computePosition(button.current!, menu.current!, {
       placement: "bottom-start",
       middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 }), size({ padding: 10, apply: ({ rects, availableHeight }) => setPosition((current) => ({ ...current, width: rects.reference.width, maxHeight: Math.max(120, availableHeight) })) })],
     }).then(({ x, y }) => setPosition((current) => ({ ...current, left: x, top: y }))));
-  }, [open]);
+  }, [expanded]);
   useEffect(() => {
-    if (open && active >= 0) listApi.current?.scrollToIndex(active);
-  }, [active, open]);
+    if (expanded && activeIndex >= 0) listApi.current?.scrollToIndex(activeIndex);
+  }, [activeIndex, expanded]);
   useEffect(() => {
     if (!open) return;
-    const outside = (event: PointerEvent) => { if (!button.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false); };
+    if (disabled) {
+      setOpen(false);
+      return;
+    }
+    const outside = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || button.current?.contains(target) || menu.current?.contains(target)) return;
+      setOpen(false);
+    };
     document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+    // Tab leaves this composite naturally. Only discard the popup once focus
+    // actually reaches something outside its trigger and portaled options.
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open, disabled]);
 
   const move = (step: number) => {
     if (!options.length) return;
+    const current = open ? activeValue : value;
+    const index = options.findIndex((option) => option.value === current);
+    const next = index < 0 ? (step < 0 ? options.length - 1 : 0) : (index + step + options.length) % options.length;
+    setActiveValue(options[next].value);
     setOpen(true);
-    setActive((index) => (index + step + options.length) % options.length);
   };
   const choose = (option: SelectOption) => { onChange(option.value); setOpen(false); button.current?.focus(); };
   return <>
-    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-haspopup="listbox" aria-controls={open ? menuId : undefined} aria-expanded={open} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActive(Math.max(0, options.findIndex((option) => option.value === value))); }} onKeyDown={(event) => {
+    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-describedby={selectedValueId} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActiveValue(selected?.value ?? options[0]?.value ?? null); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open) { event.preventDefault(); choose(options[active]); }
+      if (event.key === "Enter" && open) {
+        event.preventDefault();
+        const highlighted = options[activeIndex];
+        if (highlighted) choose(highlighted);
+      }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
-    }}><span className={styles.optionContent}>{(selected?.icon || selected?.iconSrc) && <Icon icon={selected.icon} src={selected.iconSrc} />}<span>{selected?.label ?? value}</span></span><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
-    {open && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }} style={{ left: position.left, top: position.top, width: position.width }}>
-      <VirtualList items={options} itemKey="value" estimatedItemHeight={30} onReady={(api) => { listApi.current = api; api.scrollToIndex(active); }} style={{ height: Math.min(options.length * 30, Math.max(30, position.maxHeight - 8)) }}>
-        {(option, index) => <button type="button" role="option" aria-selected={option.value === value} data-active={index === active || undefined} onMouseEnter={() => setActive(index)} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
+    }}><span className={styles.optionContent}>{(selected?.icon || selected?.iconSrc) && <Icon icon={selected.icon} src={selected.iconSrc} />}<span id={selectedValueId}>{selected?.label ?? value}</span></span><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, expanded && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
+    {expanded && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }} style={{ left: position.left, top: position.top, width: position.width }}>
+      <VirtualList items={options} itemKey="value" estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (activeIndex >= 0) api.scrollToIndex(activeIndex); }} style={{ height: Math.min(options.length * 30, Math.max(30, position.maxHeight - 8)) }}>
+        {(option) => <button type="button" role="option" aria-selected={option.value === value} data-active={option.value === activeValue || undefined} onMouseEnter={() => setActiveValue(option.value)} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
       </VirtualList>
     </div>, document.body)}
   </>;
+}
+
+const FIRST_COMBO_OPTION = Symbol("first visible combobox option");
+
+function matchingComboOptions(options: string[], value: string) {
+  const query = value.trim().toLocaleLowerCase();
+  return options.filter((option) => !query || option.toLocaleLowerCase().includes(query));
+}
+
+function visibleComboIndex(options: string[], activeValue: string | typeof FIRST_COMBO_OPTION | null) {
+  if (activeValue === FIRST_COMBO_OPTION) return options.length ? 0 : -1;
+  return typeof activeValue === "string" ? options.indexOf(activeValue) : -1;
 }
 
 export type ComboboxHandle = {
@@ -79,23 +117,28 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [filtering, setFiltering] = useState(true);
-  const [active, setActive] = useState(-1);
+  const [activeValue, setActiveValue] = useState<string | typeof FIRST_COMBO_OPTION | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
-  const filtered = useMemo(() => {
-    if (!filtering) return options;
-    const query = value.trim().toLocaleLowerCase();
-    return options.filter((option) => !query || option.toLocaleLowerCase().includes(query));
-  }, [filtering, options, value]);
+  // A model ID is its exact string value; identical entries are one option.
+  const choices = useMemo(() => [...new Set(options)], [options]);
+  const filtered = useMemo(() => filtering ? matchingComboOptions(choices, value) : choices, [filtering, choices, value]);
+  const active = visibleComboIndex(filtered, activeValue);
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (activeValue === FIRST_COMBO_OPTION && filtered[0] !== undefined) setActiveValue(filtered[0]);
+    // Losing a highlighted model is not permission to highlight its neighbor.
+    else if (typeof activeValue === "string" && active < 0) setActiveValue(null);
+  }, [open, active, activeValue, filtered]);
 
   useImperativeHandle(ref, () => ({
     openAll: () => {
       if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
       input.current?.focus();
       setFiltering(false);
-      setActive(0);
+      setActiveValue(choices[0] ?? FIRST_COMBO_OPTION);
       setOpen(true);
     },
-  }), []);
+  }), [choices]);
 
   useLayoutEffect(() => {
     if (!open || !root.current || !menu.current) return;
@@ -118,32 +161,33 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     if (open && active >= 0) listApi.current?.scrollToIndex(active);
   }, [active, open]);
 
-  const openMenu = () => {
-    if (disabled || options.length === 0) return;
-    setFiltering(true);
+  const openMenu = (browseAll = false) => {
+    if (disabled || choices.length === 0) return;
+    setFiltering(!browseAll);
     setOpen(true);
-    const query = value.trim().toLocaleLowerCase();
-    const matchingOptions = options.filter((option) => !query || option.toLocaleLowerCase().includes(query));
-    const selected = matchingOptions.indexOf(value);
-    setActive(selected >= 0 ? selected : 0);
+    const matching = browseAll ? choices : matchingComboOptions(choices, value);
+    setActiveValue(matching.includes(value) ? value : matching[0] ?? FIRST_COMBO_OPTION);
   };
   const choose = (option: string) => { onChange(option); setOpen(false); input.current?.focus(); };
   const move = (step: number) => {
-    if (!open) { openMenu(); return; }
+    if (!open) { openMenu(true); return; }
     if (!filtered.length) return;
-    setActive((index) => (index < 0 ? 0 : (index + step + filtered.length) % filtered.length));
+    setActiveValue((current) => {
+      const index = visibleComboIndex(filtered, current);
+      return filtered[index < 0 ? 0 : (index + step + filtered.length) % filtered.length];
+    });
   };
   return <div className={styles.comboRow}><div ref={root} className={styles.combo}>
-    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={open ? menuId : undefined} aria-expanded={open} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { setFiltering(true); onChange(event.target.value); setActive(0); if (options.length) setOpen(true); }} onKeyDown={(event) => {
+    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={open ? menuId : undefined} aria-expanded={open} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { const query = event.target.value; setFiltering(true); onChange(query); setActiveValue(matchingComboOptions(choices, query)[0] ?? FIRST_COMBO_OPTION); if (choices.length) setOpen(true); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
+      if (event.key === "Enter" && !event.nativeEvent.isComposing && open && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }} />
-    <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={open} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (open) setOpen(false); else { openMenu(); input.current?.focus(); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
+    <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={open} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (open) setOpen(false); else { input.current?.focus(); openMenu(true); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
     {open && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" style={{ left: position.left, top: position.top, width: position.width }}>
       <VirtualList items={filtered} itemKey={(option) => option} estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (active >= 0) api.scrollToIndex(active); }} style={{ height: Math.min(filtered.length * 30, Math.max(30, position.maxHeight - 8)) }}>
-        {(option, index) => <button type="button" role="option" aria-selected={option === value} data-active={index === active || undefined} onMouseEnter={() => setActive(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option}</button>}
+        {(option, index) => <button type="button" role="option" aria-selected={option === value} data-active={index === active || undefined} onMouseEnter={() => setActiveValue(option)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option}</button>}
       </VirtualList>
     </div>, document.body)}
   </div>{append}</div>;

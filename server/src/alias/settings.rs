@@ -1,6 +1,6 @@
 //! Bounded model-group cooldowns and attempt timeouts.
 use crate::{Error, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -10,6 +10,49 @@ pub struct AliasSettings {
     pub authorization_seconds: u64,
     pub connect_timeout_seconds: u64,
     pub first_token_timeout_seconds: u64,
+}
+
+/// Values deliberately edited by the caller; an omitted value is left alone.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AliasSettingsPatch {
+    #[serde(default, deserialize_with = "present_seconds")]
+    rate_limit_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present_seconds")]
+    transient_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present_seconds")]
+    authorization_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present_seconds")]
+    connect_timeout_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present_seconds")]
+    first_token_timeout_seconds: Option<u64>,
+}
+
+fn present_seconds<'de, D>(deserializer: D) -> std::result::Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    u64::deserialize(deserializer).map(Some)
+}
+
+impl AliasSettingsPatch {
+    pub(crate) fn merge(self, current: &AliasSettings) -> AliasSettings {
+        AliasSettings {
+            rate_limit_seconds: self
+                .rate_limit_seconds
+                .unwrap_or(current.rate_limit_seconds),
+            transient_seconds: self.transient_seconds.unwrap_or(current.transient_seconds),
+            authorization_seconds: self
+                .authorization_seconds
+                .unwrap_or(current.authorization_seconds),
+            connect_timeout_seconds: self
+                .connect_timeout_seconds
+                .unwrap_or(current.connect_timeout_seconds),
+            first_token_timeout_seconds: self
+                .first_token_timeout_seconds
+                .unwrap_or(current.first_token_timeout_seconds),
+        }
+    }
 }
 
 impl Default for AliasSettings {

@@ -74,6 +74,13 @@ impl SearchEngine {
         Ok(index_stats(&index))
     }
 
+    /// Bytes in the snapshot and runtime files of this prepared local index only.
+    pub fn persisted_local_index_bytes(&self, repo: &Path, content: &[ContentType]) -> Result<u64> {
+        let root = canonical_source_root(repo)?;
+        self.repository
+            .persisted_bytes(&root.to_string_lossy(), &normalize_content(content))
+    }
+
     /// Rescans source stamps and incrementally refreshes a prepared index.
     pub fn refresh(&self, repo: &Path, content: &[ContentType]) -> Result<IndexStats> {
         let (root, identity) = self.resolve_source(repo)?;
@@ -121,10 +128,11 @@ impl SearchEngine {
     }
 
     /// Search a persisted upload index with source bodies from the same revision.
+    /// An empty content selection keeps all types present in the prepared index.
     pub fn search_prepared_snapshot(
         &self,
         request: SearchRequest,
-        snapshot: crate::index::IndexSnapshot,
+        mut snapshot: crate::index::IndexSnapshot,
         files: &[SnapshotFile],
     ) -> Result<SearchResponse> {
         validate_query(&request.query, request.top_k)?;
@@ -134,22 +142,22 @@ impl SearchEngine {
                 "upload index model or configuration differs".into(),
             ));
         }
+        if !request.content.is_empty() {
+            snapshot
+                .files
+                .retain(|file| request.content.contains(&file.content_type));
+        }
         let mut index = LoadedIndex::from_snapshot(snapshot)?;
         let bodies = files
             .iter()
             .map(|file| (file.relative_path.as_str(), file))
             .collect::<HashMap<_, _>>();
-        for chunk in &mut index.chunks {
-            let file = bodies
-                .get(chunk.file_path.as_str())
-                .ok_or_else(|| Error::CorruptIndex("uploaded source body is missing".into()))?;
-            chunk.content = String::from_utf8_lossy(&file.bytes)
-                .lines()
-                .skip(chunk.start_line.saturating_sub(1))
-                .take(chunk.end_line.saturating_sub(chunk.start_line) + 1)
-                .collect::<Vec<_>>()
-                .join("\n");
-        }
+        restore_prepared_contents(&mut index.chunks, |path| {
+            bodies
+                .get(path)
+                .map(|file| file.bytes.as_slice())
+                .ok_or_else(|| Error::CorruptIndex("uploaded source body is missing".into()))
+        })?;
         self.search_index(&request, &index, SnippetSource::InMemory)
     }
 
@@ -159,10 +167,11 @@ impl SearchEngine {
         index: &LoadedIndex,
         source: SnippetSource<'_>,
     ) -> Result<SearchResponse> {
-        if !request.query.contains(char::is_whitespace) {
+        let trimmed = request.query.trim();
+        if !trimmed.contains(char::is_whitespace) {
             let exact = index
                 .lexical
-                .exact_symbol(&request.query, &index.chunks, request.top_k);
+                .exact_symbol(trimmed, &index.chunks, request.top_k);
             if !exact.is_empty() {
                 return response(
                     &request.query,
@@ -281,22 +290,20 @@ impl SearchEngine {
         let dimensions = index.metadata.dimensions;
         let source_start = source_position * dimensions;
         let source_vector = &index.vectors[source_start..source_start + dimensions];
-        let mut ranked =
-            rank_semantic(source_vector, &index.vectors, dimensions, request.top_k + 1)
-                .into_iter()
-                .filter(|position| *position != source_position)
-                .take(request.top_k)
-                .map(|position| {
-                    (
-                        position,
-                        quantized_cosine(
-                            source_vector,
-                            &index.vectors[position * dimensions..(position + 1) * dimensions],
-                        ),
-                    )
-                })
-                .collect::<Vec<_>>();
-        ranked.sort_by(|left, right| right.1.total_cmp(&left.1));
+        // Rounding unit vectors to i8 changes their lengths. Rank by the same
+        // cosine that is reported instead of dropping candidates by raw dot product.
+        let source_squared = source_vector.iter().map(|&v| i64::from(v).pow(2)).sum();
+        let scores = index
+            .vectors
+            .chunks_exact(dimensions)
+            .map(|candidate| quantized_cosine(source_vector, source_squared, candidate))
+            .collect::<Vec<_>>();
+        let ranked = rank_scores(&scores, request.top_k.saturating_add(1), false)
+            .into_iter()
+            .filter(|&position| position != source_position)
+            .take(request.top_k)
+            .map(|position| (position, scores[position]))
+            .collect();
         response(
             &format!("Chunks related to {}:{}", request.file_path, request.line),
             ranked,
@@ -325,6 +332,28 @@ impl SearchEngine {
     }
 }
 
+fn restore_prepared_contents<'a>(
+    chunks: &mut [crate::Chunk],
+    mut read_body: impl FnMut(&str) -> Result<&'a [u8]>,
+) -> Result<()> {
+    // LoadedIndex flattens chunks one file at a time. Index its lines once,
+    // rather than decoding the same body and skipping its prefix for every chunk.
+    for group in chunks.chunk_by_mut(|a, b| a.file_path == b.file_path) {
+        let body = String::from_utf8_lossy(read_body(&group[0].file_path)?);
+        let lines = body.lines().collect::<Vec<_>>();
+        for chunk in group {
+            let start = chunk.start_line.saturating_sub(1);
+            let rest = lines.get(start..).unwrap_or_default();
+            let count = chunk
+                .end_line
+                .saturating_sub(chunk.start_line)
+                .saturating_add(1);
+            chunk.content = rest[..count.min(rest.len())].join("\n");
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum SnippetSource<'a> {
     Local(&'a Path),
@@ -336,7 +365,10 @@ impl SnippetSource<'_> {
         match self {
             Self::Local(root) => {
                 let path = root.join(relative_path);
-                std::fs::read_to_string(&path).map_err(|error| Error::io(path, error))
+                let bytes = std::fs::read(&path).map_err(|error| Error::io(path, error))?;
+                // Rehydrate text with the same replacement policy used during indexing.
+                Ok(String::from_utf8(bytes)
+                    .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
             }
             Self::InMemory => Err(Error::CorruptIndex(
                 "request snapshot chunk is missing its source body".into(),
@@ -567,8 +599,21 @@ fn quantized_dot(left: &[i8], right: &[i8]) -> f32 {
         .sum::<i32>() as f32
 }
 
-fn quantized_cosine(left: &[i8], right: &[i8]) -> f32 {
-    quantized_dot(left, right) / (127.0 * 127.0)
+fn quantized_cosine(left: &[i8], left_squared: i64, right: &[i8]) -> f32 {
+    if left_squared == 0 {
+        return 0.0;
+    }
+    let (dot, right_squared) =
+        left.iter()
+            .zip(right)
+            .fold((0_i64, 0_i64), |(dot, norm), (&a, &b)| {
+                let b = i64::from(b);
+                (dot + i64::from(a) * b, norm + b * b)
+            });
+    if right_squared == 0 {
+        return 0.0;
+    }
+    (dot as f64 / ((left_squared as f64) * (right_squared as f64)).sqrt()).clamp(-1.0, 1.0) as f32
 }
 
 fn quantize_query(vector: Vec<f32>) -> Vec<i8> {
@@ -587,44 +632,63 @@ fn response(
 ) -> Result<SearchResponse> {
     Ok(SearchResponse {
         query: query.to_owned(),
-        results: ranked
-            .into_iter()
-            .map(|(position, score)| {
-                let chunk = &index.chunks[position];
-                Ok(SearchResult {
-                    file_path: chunk.file_path.clone(),
-                    start_line: chunk.start_line,
-                    end_line: chunk.end_line,
-                    score,
-                    content: chunk_content(source, chunk, max_lines)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?,
+        results: collect_hits(ranked, &index.chunks, max_lines, |path| source.read(path))?,
     })
 }
 
-fn chunk_content(
-    source: SnippetSource<'_>,
-    chunk: &crate::Chunk,
-    lines: Option<usize>,
-) -> Result<Option<String>> {
-    if lines == Some(0) {
-        return Ok(None);
+fn collect_hits(
+    ranked: Vec<(usize, f32)>,
+    chunks: &[crate::Chunk],
+    max_lines: Option<usize>,
+    mut read_file: impl FnMut(&str) -> Result<String>,
+) -> Result<Vec<SearchResult>> {
+    let mut results = Vec::with_capacity(ranked.len());
+    let mut pending = Vec::new();
+    for (position, score) in ranked {
+        let chunk = &chunks[position];
+        let content = if chunk.content.is_empty() {
+            if max_lines != Some(0) {
+                pending.push((
+                    chunk.file_path.as_str(),
+                    chunk.start_line.max(1),
+                    results.len(),
+                ));
+            }
+            None
+        } else {
+            snippet(&chunk.content, max_lines)
+        };
+        results.push(SearchResult {
+            file_path: chunk.file_path.clone(),
+            start_line: chunk.start_line,
+            end_line: chunk.end_line,
+            score,
+            content,
+        });
     }
-    if !chunk.content.is_empty() {
-        return Ok(snippet(&chunk.content, lines));
+
+    // Read each file once, keep only that file in memory, and walk forward
+    // through its requested starts. Write snippets back at their original rank.
+    pending.sort_unstable();
+    for group in pending.chunk_by(|a, b| a.0 == b.0) {
+        let body = read_file(group[0].0)?;
+        let mut lines = body.lines();
+        let mut at = 1;
+        for &(_, start, slot) in group {
+            if start > at {
+                lines.nth(start - at - 1);
+                at = start;
+            }
+            let hit = &mut results[slot];
+            let available = hit
+                .end_line
+                .saturating_sub(hit.start_line)
+                .saturating_add(1);
+            let count = max_lines.unwrap_or(available).min(available);
+            hit.content = Some(lines.clone().take(count).collect::<Vec<_>>().join("\n"));
+        }
     }
-    let source = source.read(&chunk.file_path)?;
-    let available = chunk.end_line.saturating_sub(chunk.start_line) + 1;
-    let limit = lines.unwrap_or(available).min(available);
-    Ok(Some(
-        source
-            .lines()
-            .skip(chunk.start_line.saturating_sub(1))
-            .take(limit)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    ))
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -632,6 +696,38 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn restores_overlapping_chunk_lines_with_one_source_read_per_file() {
+        let chunk = |file: &str, start_line, end_line| crate::Chunk {
+            file_path: file.into(),
+            start_line,
+            end_line,
+            language: None,
+            content: String::new(),
+        };
+        let mut chunks = [
+            chunk("a.sh", 1, 2),
+            chunk("a.sh", 2, 4),
+            chunk("b.sh", 1, 1),
+            chunk("b.sh", 2, 2),
+        ];
+        let mut reads = Vec::new();
+        restore_prepared_contents(&mut chunks, |name| {
+            reads.push(name.to_owned());
+            Ok(match name {
+                "a.sh" => "start\r\n中文\r\n\r\nlast".as_bytes(),
+                "b.sh" => b"old_\xff\r\nend\n",
+                _ => unreachable!(),
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            chunks.map(|chunk| chunk.content),
+            ["start\n中文", "中文\n\nlast", "old_�", "end"],
+        );
+        assert_eq!(reads, ["a.sh", "b.sh"]);
+    }
 
     struct KeywordEmbedder;
 
@@ -679,6 +775,29 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    fn surrounding_whitespace_preserves_exact_symbol_results() {
+        let (source, _cache, engine) = fixture();
+        let search = |query| {
+            engine
+                .search(SearchRequest::new(query, source.path()))
+                .unwrap()
+        };
+        let exact = search("authenticate_request");
+        assert_eq!(exact.results.len(), 1);
+        assert_eq!(exact.results[0].file_path, "src/auth.rs");
+        for query in [
+            " authenticate_request",
+            "authenticate_request\t",
+            "\nmodule::authenticate_request\u{a0}",
+        ] {
+            let padded = search(query);
+            assert_eq!(padded.query, query);
+            assert_eq!(padded.results, exact.results);
+        }
+        assert!(search("authenticate request").results.len() > 1);
     }
 
     #[test]
@@ -814,6 +933,43 @@ mod tests {
     }
 
     #[test]
+    fn cached_snippets_match_fresh_search_for_legacy_text() {
+        for (note, expected) in [
+            (&b"caf\xc3\xa9"[..], "café"),
+            (&b"caf\xe9"[..], "caf\u{fffd}"),
+        ] {
+            let (source, cache, engine) = fixture();
+            let path = source.path().join("src/billing.rs");
+            let bytes = [
+                &b"pub fn billing_label() {\r\n    // "[..],
+                note,
+                b"\r\n}\r\n",
+            ]
+            .concat();
+            fs::write(&path, &bytes).unwrap();
+            let search = |engine: &SearchEngine| {
+                let mut request = SearchRequest::new("billing_label", source.path());
+                request.top_k = 1;
+                engine.search(request).unwrap().results.remove(0)
+            };
+            let fresh = search(&engine);
+            assert_eq!(fresh.file_path, "src/billing.rs");
+            assert_eq!((fresh.start_line, fresh.end_line), (1, 3));
+            assert_eq!(
+                fresh.content,
+                Some(format!("pub fn billing_label() {{\n    // {expected}\n}}"))
+            );
+            drop(engine);
+            let reopened = SearchEngine::with_embedder(
+                SembleConfig::new(cache.path()),
+                Arc::new(KeywordEmbedder),
+            );
+            assert_eq!(search(&reopened), fresh);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
     fn disk_loaded_indexes_read_result_snippets_from_source() {
         let (source, cache, engine) = fixture();
         engine.prepare(source.path(), &[ContentType::Code]).unwrap();
@@ -859,6 +1015,21 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.results[0].file_path, "src/tracing.rs");
+    }
+
+    #[test]
+    fn warm_search_discovers_a_new_file_without_an_explicit_refresh() {
+        let (source, _cache, engine) = fixture();
+        engine.prepare(source.path(), &[ContentType::Code]).unwrap();
+        fs::write(
+            source.path().join("src/fresh_probe.rs"),
+            "pub fn freshly_added_probe() {}\n",
+        )
+        .unwrap();
+        let response = engine
+            .search(SearchRequest::new("freshly_added_probe", source.path()))
+            .unwrap();
+        assert_eq!(response.results[0].file_path, "src/fresh_probe.rs");
     }
 
     #[test]
@@ -954,6 +1125,61 @@ mod tests {
             .unwrap();
         assert_eq!(response.results.len(), 1);
         assert_ne!(response.results[0].file_path, "src/auth.rs");
+    }
+
+    #[test]
+    fn disk_snippets_read_each_file_once_without_reordering_ranked_hits() {
+        let chunk = |path: &str, start_line, end_line, content: &str| crate::Chunk {
+            file_path: path.into(),
+            start_line,
+            end_line,
+            language: None,
+            content: content.into(),
+        };
+        let chunks = [
+            chunk("a.rs", 3, 4, ""),
+            chunk("b.rs", 2, 3, ""),
+            chunk("a.rs", 2, 3, ""),
+            chunk("resident.rs", 1, 2, "first\nsecond"),
+            chunk("a.rs", 6, 8, ""),
+        ];
+        let ranking = vec![(0, 5.0), (1, 4.0), (2, 3.0), (3, 2.0), (4, 1.0)];
+        for (limit, expected) in [
+            (
+                None,
+                ["three\nfour", "β\n", "two\nthree", "first\nsecond", ""],
+            ),
+            (Some(1), ["three", "β", "two", "first", ""]),
+        ] {
+            let mut reads = Vec::new();
+            let hits = collect_hits(ranking.clone(), &chunks, limit, |path| {
+                reads.push(path.to_owned());
+                Ok(match path {
+                    "a.rs" => "one\r\ntwo\r\nthree\r\nfour",
+                    "b.rs" => "α\nβ\n\n",
+                    _ => panic!("resident chunk unexpectedly read"),
+                }
+                .into())
+            })
+            .unwrap();
+            assert_eq!(
+                hits.iter()
+                    .map(|hit| hit.content.as_deref().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(
+                hits.iter().map(|hit| hit.score).collect::<Vec<_>>(),
+                [5.0, 4.0, 3.0, 2.0, 1.0]
+            );
+            reads.sort();
+            assert_eq!(reads, ["a.rs", "b.rs"]);
+        }
+        let hidden = collect_hits(ranking, &chunks, Some(0), |_| {
+            panic!("unrequested file read")
+        })
+        .unwrap();
+        assert!(hidden.iter().all(|hit| hit.content.is_none()));
     }
 
     #[test]

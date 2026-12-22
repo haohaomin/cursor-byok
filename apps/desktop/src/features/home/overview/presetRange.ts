@@ -1,5 +1,4 @@
-import type { OverviewRangePreset } from "./OverviewTimeRangeFilter";
-
+export type OverviewRangePreset = "ten-minutes" | "hour" | "today" | "week" | "month" | "custom";
 export type TimeRange = { startMs: number; endMs: number };
 
 export function presetRange(preset: Exclude<OverviewRangePreset, "custom">, now = new Date()): TimeRange {

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Switch contrast fixture</title>
+    <style>
+      body { background: var(--vscode-editor-background); }
+      main { display: grid; align-items: start; grid-template-columns: 84px; gap: 14px; margin: 24px; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement as h, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { Switch } from "../../src/shared/ui/Switch.tsx";
+      import "../../src/styles/globals.scss";
+
+      document.documentElement.dataset.theme = window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "default-dark" : "default-light";
+      function Probe() {
+        const [off, setOff] = useState(false);
+        const [on, setOn] = useState(true);
+        const [writes, setWrites] = useState(0);
+        const [disabledWrites, setDisabledWrites] = useState(0);
+        const change = (set) => (next) => { set(next); setWrites((count) => count + 1); };
+        const disabledChange = () => setDisabledWrites((count) => count + 1);
+        return h("main", { "data-fixture-changes": writes, "data-fixture-disabled-changes": disabledWrites },
+          h("button", { type: "button" }, "Before switches"),
+          h(Switch, { label: "Toggle off", checked: off, onChange: change(setOff) }),
+          h(Switch, { label: "Toggle on", checked: on, onChange: change(setOn) }),
+          h(Switch, { label: "Disabled off", checked: false, disabled: true, onChange: disabledChange }),
+          h(Switch, { label: "Disabled on", checked: true, disabled: true, onChange: disabledChange }),
+          h("button", { type: "button" }, "After switches"),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(Probe));
+    </script>
+  </body>
+</html>

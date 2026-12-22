@@ -9,4 +9,4 @@
 }
 
 .completed { color: #56b870; }
-.failed { color: var(--vscode-errorForeground, #f48771); }
+.failed, .error { color: var(--vscode-errorForeground, #f48771); }

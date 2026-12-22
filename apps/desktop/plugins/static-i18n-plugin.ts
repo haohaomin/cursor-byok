@@ -12,8 +12,7 @@ const SOURCE_LOCALE = "zh-CN"
 const SUPPORTED_LOCALES = ["zh-CN", "en-US", "pt-BR", "ru-RU"]
 const CHINESE_SOURCE_PATTERN = /[\u3400-\u9fff]/u
 const PLACEHOLDER_PATTERN = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g
-const AUTO_IMPORT_NAME = "__staticI18nT"
-const AUTO_IMPORT = `import { t as ${AUTO_IMPORT_NAME} } from "/src/i18n/runtime";\n`
+const RUNTIME_IMPORT = 'import { t } from "/src/i18n/runtime";'
 
 const BABEL_PLUGINS = [
   "jsx",
@@ -46,11 +45,6 @@ interface MergedEntry {
   refs: SourceRef[]
 }
 
-interface CallReplacement {
-  start: number
-  end: number
-}
-
 interface BabelArgument {
   type: string
   value?: string
@@ -64,7 +58,7 @@ interface BabelObjectProperty {
 }
 
 interface BabelCallNode {
-  callee: { type: string; name?: string; start?: number | null; end?: number | null }
+  callee: { type: string; name?: string }
   arguments: BabelArgument[]
   loc?: { start: { line: number; column: number } | null } | null
 }
@@ -355,9 +349,8 @@ function analyzeTCalls(
   code: string,
   filePath: string,
   sourceRoot: string
-): { records: MessageRecord[]; replacements: CallReplacement[] } {
+): MessageRecord[] {
   const records: MessageRecord[] = []
-  const replacements: CallReplacement[] = []
   const ast = parseProgram(code, filePath)
 
   traverse(ast, {
@@ -393,15 +386,9 @@ function analyzeTCalls(
       records.push(
         buildMessageRecord(filePath, sourceRoot, firstArg.value, placeholders, loc)
       )
-
-      const { start, end } = node.callee
-      if (start == null || end == null) {
-        throw new Error(`[static-i18n] ${location} 无法定位 t 调用`)
-      }
-      replacements.push({ start, end })
     }
   })
-  return { records, replacements }
+  return records
 }
 
 function collectCatalog(sourceRoot: string) {
@@ -410,7 +397,7 @@ function collectCatalog(sourceRoot: string) {
     const cleanPath = normalizePath(filePath)
     if (!isSourceFile(cleanPath) || isExcludedFile(sourceRoot, cleanPath)) return
     records.push(
-      ...analyzeTCalls(fs.readFileSync(cleanPath, "utf8"), cleanPath, sourceRoot).records
+      ...analyzeTCalls(fs.readFileSync(cleanPath, "utf8"), cleanPath, sourceRoot)
     )
   })
   return mergeMessageRecords(records)
@@ -428,17 +415,6 @@ function syncCatalogFiles(
       mergeLocaleMessages(readJSONFile(localePath), catalog.entries, locale)
     )
   }
-}
-
-function injectRuntimeImport(code: string, replacements: CallReplacement[]): string {
-  let transformed = code
-  for (const replacement of replacements.sort((a, b) => b.start - a.start)) {
-    transformed =
-      transformed.slice(0, replacement.start) +
-      AUTO_IMPORT_NAME +
-      transformed.slice(replacement.end)
-  }
-  return AUTO_IMPORT + transformed
 }
 
 export function staticI18nPlugin(): Plugin {
@@ -459,9 +435,9 @@ export function staticI18nPlugin(): Plugin {
     },
     transform(code, id) {
       if (!isSourceFile(id) || isExcludedFile(sourceRoot, id)) return null
-      const analysis = analyzeTCalls(code, normalizePath(stripQuery(id)), sourceRoot)
-      if (!analysis.replacements.length) return null
-      return { code: injectRuntimeImport(code, analysis.replacements), map: null }
+      if (!analyzeTCalls(code, normalizePath(stripQuery(id)), sourceRoot).length) return null
+      // t() is verified unbound. Imports are hoisted, so leave all authored locations intact.
+      return { code: `${code}\n${RUNTIME_IMPORT}\n`, map: null }
     }
   }
 }

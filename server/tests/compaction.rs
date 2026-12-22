@@ -475,7 +475,18 @@ async fn stalled_automatic_compaction_preserves_small_history() {
     provider.push_error(cursor_server::Error::Provider(
         "context_length_exceeded".into(),
     ));
-    provider.push_pending();
+    // The provider reports usage before stalling instead of sending Done.
+    provider.push_events_then_pending(vec![
+        ModelEvent::Start {
+            model_call_id: "stalled-summary".into(),
+        },
+        ModelEvent::Usage(Usage {
+            input_tokens: Some(100),
+            output_tokens: Some(10),
+            total_tokens: Some(110),
+            ..Default::default()
+        }),
+    ]);
     provider.push(text_response(
         "continued after stalled compaction",
         20_000,
@@ -526,6 +537,15 @@ async fn stalled_automatic_compaction_preserves_small_history() {
     );
     assert_eq!(second.summary_started, 1);
     assert_eq!(second.summary_completed, 0);
+    let raw: String = sqlx::query_scalar(
+        "SELECT turn_usage_json FROM runs WHERE conversation_id = ? AND status = 'failed'",
+    )
+    .bind("stalled-compaction-conversation")
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    let observed: Option<Usage> = serde_json::from_str(&raw).unwrap();
+    assert_eq!(observed.and_then(|u| u.total_tokens), Some(110));
     let stored = store
         .load_current_messages(&ConversationId::new("stalled-compaction-conversation"))
         .await

@@ -1,8 +1,8 @@
 # Issue 清单
 
-## 2026-12-20 进度
+## 2026-12-22 进度
 
-授权的 39 个提交已推送至 `b301e1f4`。后续修复只提交到本地 main，未推送、未发包。
+此前 39 个提交已进入 `b301e1f4`。后续 [70 个修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a) 与 [196 个非草稿 PR](pull-requests.md) 纳入同一批次。以下保留各轮验证时的记录。尚需真实平台或渠道复测的项目继续单列，发布状态见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest)。
 
 | 本地修复 | 验证结果 |
 | --- | --- |

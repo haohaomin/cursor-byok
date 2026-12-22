@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Overview chart motion preference</title>
+<button type="button" id="update">Update synthetic metrics</button>
+<div id="root"></div>
+<script type="module">
+  import { createElement as h } from "react";
+  import { createRoot } from "react-dom/client";
+  import { getInstanceByDom } from "echarts/core";
+  import { DailyTokenUsageChart } from "../../src/features/home/charts/DailyTokenUsageChart";
+  import { CacheHitRateChart } from "../../src/features/home/metrics/CacheHitRateChart";
+
+  const root = createRoot(document.querySelector("#root"));
+  let value = 10;
+  const render = () => root.render([
+    h(DailyTokenUsageChart, { key: "bar", granularity: "day", data: [{
+      bucketStartMs: Date.UTC(2026, 0, 1), inputTokens: value, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+    }] }),
+    h(CacheHitRateChart, { key: "gauge", rate: value / 100 }),
+  ]);
+  document.querySelector("#update").onclick = () => { value += 10; render(); };
+  window.readOverviewCharts = () => Array.from(document.querySelectorAll("[_echarts_instance_]")).map(node => {
+    const series = getInstanceByDom(node).getModel().getSeries();
+    return {
+      type: series[0].subType,
+      animation: series.some(item => item.isAnimationEnabled()),
+      value: series[0].subType === "gauge" ? series[0].getData().get("value", 0) : series[1].getData().get("y", 0),
+    };
+  });
+  render();
+</script>

@@ -27,6 +27,16 @@
   }
 }
 
+.focusHint {
+  display: none;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.field:focus-within > .focusHint {
+  display: block;
+}
+
 .input {
   width: 100%;
   color: var(--vscode-input-foreground);

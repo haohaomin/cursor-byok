@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -9,15 +9,24 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   cache_write_per_million: 6.25,
 };
 
+type AliasReadStatus = "unknown" | "ready" | "unavailable";
+type PluginListSettled = "ready" | "unavailable";
+export type PluginListRead =
+  | { status: PluginListSettled }
+  | { status: "pending"; generation: number; previous: PluginListSettled | null };
+
 export type AppSnapshot = {
   models: Model[];
   modelChannels: ModelChannelCatalog;
   aliases: Alias[];
-  aliasMetrics: AliasMetrics[];
   aliasSettings: AliasSettings | null;
+  aliasConfigStatus: AliasReadStatus;
+  aliasMetrics: AliasMetrics[];
+  aliasMetricsStatus: AliasReadStatus;
+  aliasMetricsError: string | null;
   calls: LlmCall[];
   overview: Overview;
-  detailed: boolean;
+  detailed: boolean | null;
   ports: PortSettings;
   pricing: TokenPricingSettings;
   modelPricing: ModelTokenPricing[];
@@ -29,6 +38,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  pluginListRead: PluginListRead;
 };
 
 const savedTheme = (): ThemeId => {
@@ -40,8 +50,11 @@ let snapshot: AppSnapshot = {
   models: [],
   modelChannels: { channels: [], selection: { mode: "all" } },
   aliases: [],
-  aliasMetrics: [],
   aliasSettings: null,
+  aliasConfigStatus: "unknown",
+  aliasMetrics: [],
+  aliasMetricsStatus: "unknown",
+  aliasMetricsError: null,
   calls: [],
   overview: {
     metrics: {
@@ -59,7 +72,7 @@ let snapshot: AppSnapshot = {
     token_usage_granularity: "day",
     token_usage_series: [],
   },
-  detailed: false,
+  detailed: null,
   ports: { proxy_port: 0, service_port: 0 },
   pricing: DEFAULT_TOKEN_PRICING,
   modelPricing: [],
@@ -71,12 +84,31 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  pluginListRead: { status: "pending", generation: 0, previous: null },
 };
 
+let detailedSaveRevision = 0;
 let pluginRevision = 0;
 let pluginSnapshotRevision = 0;
+let pluginRuntimeReadRevision = 0;
+let publishedPluginRuntimeRead = 0;
 let refreshRevision = 0;
+let modelCatalogRevision = 0;
 let aliasRevision = 0;
+let aliasConfigReadRevision = 0;
+let aliasConfigPublishedRevision = 0;
+let aliasMetricsReadRevision = 0;
+let portsRevision = 0;
+let pricingRevision = 0;
+let callsRevision = 0;
+let publishedCallsRevision = 0;
+
+export function pluginListStatus(read: PluginListRead): PluginListRead["status"] {
+  // A retired read no longer owns the directory indicator.
+  return read.status === "pending" && read.generation !== pluginRevision
+    ? read.previous ?? "unavailable"
+    : read.status;
+}
 
 const listeners = new Set<() => void>();
 
@@ -85,12 +117,93 @@ function update(patch: Partial<AppSnapshot>) {
   listeners.forEach((listener) => listener());
 }
 
+function pluginRuntimeReadCanPublish(revision: number, request: number) {
+  return revision === pluginRevision && request > publishedPluginRuntimeRead;
+}
+
+function acceptPluginRuntimeRead(revision: number, request: number) {
+  if (!pluginRuntimeReadCanPublish(revision, request)) return false;
+  // A slow poll may publish while a newer one is pending, but never afterwards.
+  publishedPluginRuntimeRead = request;
+  return true;
+}
+
+function publishPluginRuntimeAction(pluginRuntime: PluginRuntimeStatus) {
+  // A confirmed action supersedes all runtime snapshots already in flight.
+  publishedPluginRuntimeRead = pluginRuntimeReadRevision;
+  update({ pluginRuntime });
+}
+
+function publishSavedModel(previousHash: string, saved: Model) {
+  const nextHash = saved.model_hash;
+  const matches = (model: Model) => model.model_hash === previousHash || model.model_hash === nextHash;
+  const index = snapshot.models.findIndex(matches);
+  const models = index === -1
+    ? [...snapshot.models, saved]
+    : snapshot.models.flatMap((model, i) => i === index ? [saved] : matches(model) ? [] : [model]);
+  modelCatalogRevision += 1;
+  if (previousHash === nextHash) {
+    update({ models });
+    return;
+  }
+
+  // The model update cascades its ID to both channel membership and API alias targets.
+  const modelChannels = {
+    ...snapshot.modelChannels,
+    channels: snapshot.modelChannels.channels.map((channel) => channel.model_hashes.includes(previousHash)
+      ? { ...channel, model_hashes: channel.model_hashes.map((hash) => hash === previousHash ? nextHash : hash) }
+      : channel),
+  };
+  const aliases = snapshot.aliases.map((alias) => {
+    const targets = alias.targets.map((target) => target.source.type === "api" && target.source.model_hash === previousHash
+      ? { ...target, source: { ...target.source, model_hash: nextHash } }
+      : target);
+    return targets.some((target, i) => target !== alias.targets[i]) ? { ...alias, targets } : alias;
+  });
+  aliasRevision += 1;
+  update({ models, modelChannels, aliases });
+}
+
 async function perform(task: () => Promise<void>) {
   update({ error: null });
   try {
     await task();
   } catch (cause) {
     update({ error: cause instanceof Error ? cause.message : String(cause) });
+  }
+}
+
+function readAliasConfiguration() {
+  const revision = ++aliasConfigReadRevision;
+  const savedRevision = aliasRevision;
+  // An earlier read may contribute progress, but may not overwrite a newer
+  // confirmed configuration, explicit failure or already-saved user edit.
+  const canPublish = () => revision > aliasConfigPublishedRevision && savedRevision === aliasRevision;
+  const result = Promise.all([api.aliases(), api.aliasSettings()]).catch((cause) => {
+    if (!canPublish()) return null;
+    aliasConfigPublishedRevision = revision;
+    update({ aliasConfigStatus: "unavailable" });
+    throw cause;
+  });
+  const accept = (received: Awaited<typeof result>): Partial<AppSnapshot> => {
+    if (!received || !canPublish()) return {};
+    aliasConfigPublishedRevision = revision;
+    const [aliases, aliasSettings] = received;
+    return { aliases, aliasSettings, aliasConfigStatus: "ready" };
+  };
+  return { result, accept };
+}
+
+async function refreshAliasStatistics() {
+  const revision = ++aliasMetricsReadRevision;
+  try {
+    const aliasMetrics = await api.aliasMetrics();
+    if (revision === aliasMetricsReadRevision) update({ aliasMetrics, aliasMetricsStatus: "ready", aliasMetricsError: null });
+  } catch (cause) {
+    if (revision === aliasMetricsReadRevision) update({
+      aliasMetricsStatus: "unavailable",
+      aliasMetricsError: cause instanceof Error ? cause.message : String(cause),
+    });
   }
 }
 
@@ -112,48 +225,63 @@ export const appStore = {
   },
 
   async refreshAliases() {
-    const revision = ++aliasRevision;
-    const [aliases, aliasMetrics, aliasSettings] = await Promise.all([api.aliases(), api.aliasMetrics(), api.aliasSettings()]);
-    if (revision === aliasRevision) update({ aliases, aliasMetrics, aliasSettings });
+    void refreshAliasStatistics();
+    const configuration = readAliasConfiguration();
+    const changes = configuration.accept(await configuration.result);
+    if (changes.aliasConfigStatus) update(changes);
   },
 
   async refresh() {
+    const detailedSaveAtStart = detailedSaveRevision;
     const refreshId = ++refreshRevision;
+    const modelCatalogRevisionAtStart = modelCatalogRevision;
     const pluginRevisionAtStart = pluginRevision;
-    const aliasRevisionAtStart = aliasRevision;
+    const pluginRuntimeRequest = ++pluginRuntimeReadRevision;
+    const portsRevisionAtStart = portsRevision;
+    const pricingRevisionAtStart = pricingRevision;
     update({ busy: true, error: null });
+    // Optional model-group statistics must not gate configuration or global refresh.
+    void refreshAliasStatistics();
     try {
-      const [models, calls, overview, settings, ports, pricing, modelPricing, cursorHarness, pluginRuntime, aliases, aliasMetrics, aliasSettings, modelChannels] = await Promise.all([
+      const configuration = readAliasConfiguration();
+      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
         api.models(),
-        api.calls(),
         api.overview(),
-        api.observability(),
+        api.observability().then(({ detailed }) => ({ detailed })),
         api.ports(),
-        api.pricingSettings(),
-        api.modelPricingSettings(),
+        api.tokenPricing(),
         api.cursorHarness(),
         api.pluginRuntime().catch((cause) => {
           // Runtime failures belong to the plugin lifecycle. Keep them out of
           // the aggregate catch, which also handles unrelated model/settings IO.
-          if (refreshId === refreshRevision && pluginRevisionAtStart === pluginRevision) {
+          if (refreshId === refreshRevision && pluginRuntimeRequest === pluginRuntimeReadRevision
+              && pluginRuntimeReadCanPublish(pluginRevisionAtStart, pluginRuntimeRequest)) {
             update({ error: cause instanceof Error ? cause.message : String(cause) });
           }
           return null;
         }),
-        api.aliases(),
-        api.aliasMetrics(),
-        api.aliasSettings(),
         api.channels(),
+        configuration.result,
+        // Both the global and polling paths publish through one ordering gate.
+        appStore.refreshCalls(),
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
       ]);
       if (refreshId === refreshRevision) {
+        // This refresh owns its copy of the GET value. Reconcile at publication,
+        // not when the GET resolves: another member of Promise.all may still be pending.
+        if (detailedSaveAtStart !== detailedSaveRevision && snapshot.detailed !== null) {
+          settings.detailed = snapshot.detailed;
+        }
         update({
-          models, calls, overview, modelChannels,
-          ...(aliasRevisionAtStart === aliasRevision ? { aliases, aliasMetrics, aliasSettings } : {}),
-          detailed: settings.detailed, ports, pricing, modelPricing, cursorHarness,
-          ...(pluginRevisionAtStart === pluginRevision && pluginRuntime ? { pluginRuntime } : {}),
+          overview,
+          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
+          ...configuration.accept(aliasConfiguration),
+          detailed: settings.detailed, cursorHarness,
+          ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
+          ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),
+          ...(pluginRuntime && acceptPluginRuntimeRead(pluginRevisionAtStart, pluginRuntimeRequest) ? { pluginRuntime } : {}),
         });
       }
     } catch (cause) {
@@ -202,7 +330,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.initializePluginRuntime();
       if (revision !== pluginRevision) return null;
-      update({ pluginRuntime });
+      publishPluginRuntimeAction(pluginRuntime);
       if (pluginRuntime.state === "ready") await appStore.refreshPlugins();
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
@@ -215,10 +343,11 @@ export const appStore = {
   },
   async refreshPluginRuntime() {
     const revision = pluginRevision;
+    const request = ++pluginRuntimeReadRevision;
     try {
-      const wasReady = snapshot.pluginRuntime?.state === "ready";
       const pluginRuntime = await api.pluginRuntime();
-      if (revision !== pluginRevision) return null;
+      if (!acceptPluginRuntimeRead(revision, request)) return null;
+      const wasReady = snapshot.pluginRuntime?.state === "ready";
       update({ pluginRuntime });
       if (!wasReady && pluginRuntime.state === "ready") {
         await appStore.refreshPlugins();
@@ -226,7 +355,7 @@ export const appStore = {
       if (revision !== pluginRevision) return null;
       return pluginRuntime;
     } catch (cause) {
-      if (revision === pluginRevision) {
+      if (request === pluginRuntimeReadRevision && pluginRuntimeReadCanPublish(revision, request)) {
         update({ error: cause instanceof Error ? cause.message : String(cause) });
       }
       return null;
@@ -237,7 +366,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.cancelPluginRuntimeInitialization();
       if (revision !== pluginRevision) return null;
-      update({ pluginRuntime });
+      publishPluginRuntimeAction(pluginRuntime);
       return pluginRuntime;
     } catch (cause) {
       if (revision === pluginRevision) {
@@ -249,12 +378,21 @@ export const appStore = {
   async refreshPlugins() {
     const revision = pluginRevision;
     const request = ++pluginSnapshotRevision;
+    const list = snapshot.pluginListRead;
+    update({
+      pluginListRead: {
+        status: "pending", generation: revision,
+        previous: list.status === "pending" ? list.previous : list.status,
+      },
+    });
     try {
       const plugins = await api.plugins();
-      if (revision === pluginRevision && request === pluginSnapshotRevision) update({ plugins });
-    } catch (cause) {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ error: cause instanceof Error ? cause.message : String(cause) });
+        update({ plugins, pluginListRead: { status: "ready" } });
+      }
+    } catch {
+      if (revision === pluginRevision && request === pluginSnapshotRevision) {
+        update({ pluginListRead: { status: "unavailable" } });
       }
     }
   },
@@ -292,21 +430,19 @@ export const appStore = {
       return null;
     } finally { update({ cursorBusy: false }); }
   },
-  async importV0049Models() {
+  async confirmV0049Models(previewTicket: string) {
     update({ cursorBusy: true, error: null });
     try {
-      const result = await api.importV0049Models();
+      const result = await api.confirmV0049Models(previewTicket);
       await appStore.refresh();
       return result;
-    } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-      return null;
     } finally { update({ cursorBusy: false }); }
   },
   async updateCursorModel(hash: string, model: ModelInput) {
     update({ cursorBusy: true, error: null });
     try {
       const updated = await api.updateModel(hash, model);
+      publishSavedModel(hash, updated);
       await appStore.refresh();
       return updated;
     } catch (cause) {
@@ -336,7 +472,8 @@ export const appStore = {
       return true;
     } catch (cause) {
       update({
-        models: previous,
+        // Do not roll back a catalog that replaced our optimistic order.
+        ...(snapshot.models === reordered ? { models: previous } : {}),
         error: cause instanceof Error ? cause.message : String(cause),
       });
       return false;
@@ -346,10 +483,19 @@ export const appStore = {
   },
 
   async refreshCalls() {
+    const revision = ++callsRevision;
     try {
-      update({ calls: await api.calls() });
+      const calls = await api.calls();
+      // Faster polling than the server can respond must not starve the table.
+      // Publish progress until a newer snapshot actually arrives.
+      if (revision > publishedCallsRevision) {
+        publishedCallsRevision = revision;
+        update({ calls });
+      }
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (revision === callsRevision) {
+        update({ error: cause instanceof Error ? cause.message : String(cause) });
+      }
     }
   },
 
@@ -357,32 +503,32 @@ export const appStore = {
     await perform(() => api.openCallDetails(callId));
   },
   async updateDetailed(detailed: boolean) {
-    await perform(async () => update(await api.setObservability(detailed)));
+    await perform(async () => {
+      const saved = await api.setObservability(detailed);
+      detailedSaveRevision += 1;
+      update(saved);
+    });
   },
   async updatePorts(ports: PortSettings) {
     try {
       update({ error: null });
-      update({ ports: await api.setPorts(ports) });
+      const saved = await api.setPorts(ports);
+      // A refresh already in flight must not restore ports from before this save.
+      portsRevision += 1;
+      update({ ports: saved });
       return true;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
       return false;
     }
   },
-  async updatePricingSettings(pricing: TokenPricingSettings) {
+  async updateTokenPricing(settings: TokenPricingSnapshot) {
     try {
       update({ error: null });
-      update({ pricing: await api.setPricingSettings(pricing) });
-      return true;
-    } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-      return false;
-    }
-  },
-  async updateModelPricingSettings(modelPricing: ModelTokenPricing[]) {
-    try {
-      update({ error: null });
-      update({ modelPricing: await api.setModelPricingSettings(modelPricing) });
+      const saved = await api.setTokenPricing(settings);
+      // A global refresh that started before this save cannot roll back either rate.
+      pricingRevision += 1;
+      update({ pricing: saved.global, modelPricing: saved.models });
       return true;
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });

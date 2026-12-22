@@ -115,7 +115,7 @@ fn backup_path() -> Result<PathBuf> {
     Ok(crate::config::managed_data_dir()?.join(BACKUP_FILE_NAME))
 }
 
-fn state_db_path() -> Result<PathBuf> {
+pub(super) fn state_db_path() -> Result<PathBuf> {
     let home = dirs::home_dir()
         .ok_or_else(|| Error::Config("cannot resolve user home directory".into()))?;
     match std::env::consts::OS {

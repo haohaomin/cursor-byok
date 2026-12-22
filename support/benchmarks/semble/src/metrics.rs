@@ -85,18 +85,21 @@ pub fn latency(samples_ms: &[f64]) -> LatencyMetrics {
         max_ms: sorted.last().copied().unwrap_or_default(),
         mean_ms: mean,
         stddev_ms: variance.sqrt(),
-        p50_ms: percentile(&sorted, 0.50),
-        p95_ms: percentile(&sorted, 0.95),
-        p99_ms: percentile(&sorted, 0.99),
+        p50_ms: percentile(&sorted, 50),
+        p95_ms: percentile(&sorted, 95),
+        p99_ms: percentile(&sorted, 99),
     }
 }
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+fn percentile(sorted: &[f64], percent: u8) -> f64 {
+    debug_assert!((1..=100).contains(&percent));
     if sorted.is_empty() {
         return 0.0;
     }
-    let index = ((sorted.len() - 1) as f64 * fraction).ceil() as usize;
-    sorted[index]
+    // Nearest rank is ceil(N * p / 100), counted from one. Widen before
+    // multiplying to keep the exact boundary without floating-point rounding.
+    let rank = (sorted.len() as u128 * u128::from(percent)).div_ceil(100);
+    sorted[rank as usize - 1]
 }
 
 #[cfg(test)]
@@ -121,5 +124,22 @@ mod tests {
         assert_eq!(metrics.p95_ms, 5.0);
         assert_eq!(metrics.p99_ms, 5.0);
         assert!((metrics.stddev_ms - 2.0_f64.sqrt()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reports_the_observation_at_each_exact_percentile_boundary() {
+        // The published report uses one-based nearest ranks. In a set of 100
+        // observations, P95 is the 95th value, not the 96th.
+        let samples: Vec<_> = (1..=100).rev().map(f64::from).collect();
+        let report = serde_json::to_value(latency(&samples)).unwrap();
+        assert_eq!(report["p50_ms"], 50.0);
+        assert_eq!(report["p95_ms"], 95.0);
+        assert_eq!(report["p99_ms"], 99.0);
+
+        let pair = latency(&[9.0, 1.0]);
+        assert_eq!(pair.p50_ms, 1.0);
+        assert_eq!(pair.p95_ms, 9.0);
+        assert_eq!(latency(&[]).p50_ms, 0.0);
+        assert_eq!(latency(&[7.5]).p99_ms, 7.5);
     }
 }

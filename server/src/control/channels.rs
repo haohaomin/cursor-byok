@@ -11,7 +11,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 #[derive(Deserialize)]
 pub struct Order {
@@ -19,12 +19,22 @@ pub struct Order {
 }
 #[derive(Deserialize)]
 pub struct Move {
+    #[serde(deserialize_with = "explicit_optional_string")]
     pub channel_id: Option<String>,
     pub model_hashes: Vec<String>,
 }
 #[derive(Deserialize)]
 pub struct Reasoning {
+    #[serde(deserialize_with = "explicit_optional_string")]
     pub effort: Option<String>,
+}
+
+// A present null is a deliberate detach/reset. Don't give the serde fields a
+// default: an omitted name must be rejected rather than interpreted as null.
+fn explicit_optional_string<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(deserializer)
 }
 
 pub async fn list(State(service): State<ControlService>) -> Result<Json<ModelChannelCatalog>> {

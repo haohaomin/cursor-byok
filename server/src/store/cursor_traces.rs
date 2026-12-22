@@ -320,8 +320,13 @@ impl Store {
             "{TRACE_SELECT}
              JOIN runs r ON r.cursor_request_id = t.request_id
              WHERE r.run_id = ? AND r.conversation_id = ?
-               AND t.route = 'local_byok' AND t.conversation_id = r.conversation_id
+               AND t.route = 'local_byok' AND (t.conversation_id IS NULL OR t.conversation_id = r.conversation_id)
                AND (t.finished_at_ms IS NULL OR r.created_at_ms <= t.finished_at_ms)
+               AND NOT EXISTS (
+                   SELECT 1 FROM runs other
+                   WHERE other.cursor_request_id = t.request_id
+                     AND other.conversation_id != r.conversation_id
+               )
                AND NOT EXISTS (
                    SELECT 1 FROM cursor_run_trace_artifacts a
                    WHERE a.request_id = t.request_id AND a.source = 'cursor_client'

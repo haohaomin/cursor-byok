@@ -1,18 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
+import { modelOverrides, overrideDrafts, toDraft, toSettings, type PricingDraft } from "./pricingDrafts";
 import styles from "./PricingSettingsCard.module.scss";
-
-type PricingDraft = {
-  input_per_million: string;
-  output_per_million: string;
-  cache_read_per_million: string;
-  cache_write_per_million: string;
-};
 
 type ModelPricingRow = {
   model_hash: string;
@@ -20,50 +14,11 @@ type ModelPricingRow = {
   model_id: string;
 };
 
-type ModelPricingState = {
-  rows: ModelPricingRow[];
-  drafts: Record<string, PricingDraft>;
-};
-
-function toDraft(pricing: TokenPricingSettings): PricingDraft {
-  return {
-    input_per_million: String(pricing.input_per_million),
-    output_per_million: String(pricing.output_per_million),
-    cache_read_per_million: String(pricing.cache_read_per_million),
-    cache_write_per_million: String(pricing.cache_write_per_million),
-  };
-}
-
 function formatPrice(value: number) {
   return `$${value}`;
 }
 
-function parsePrice(value: string, label: string) {
-  const price = Number(value);
-  if (!Number.isFinite(price) || price < 0) {
-    throw new Error(t("{label}必须是非负数", { label }));
-  }
-  return price;
-}
-
-function toSettings(draft: PricingDraft): TokenPricingSettings {
-  return {
-    input_per_million: parsePrice(draft.input_per_million, t("输入价格")),
-    output_per_million: parsePrice(draft.output_per_million, t("输出价格")),
-    cache_read_per_million: parsePrice(draft.cache_read_per_million, t("缓存读取价格")),
-    cache_write_per_million: parsePrice(draft.cache_write_per_million, t("缓存写入价格")),
-  };
-}
-
-function samePricing(left: TokenPricingSettings, right: TokenPricingSettings) {
-  return left.input_per_million === right.input_per_million
-    && left.output_per_million === right.output_per_million
-    && left.cache_read_per_million === right.cache_read_per_million
-    && left.cache_write_per_million === right.cache_write_per_million;
-}
-
-function modelPricingState(global: TokenPricingSettings, saved: ModelTokenPricing[], models: Model[]): ModelPricingState {
-  const savedByHash = new Map(saved.map((entry) => [entry.model_hash, entry]));
+function modelPricingRows(saved: ModelTokenPricing[], models: Model[]): ModelPricingRow[] {
   const rows = models.map((model) => ({
     model_hash: model.model_hash,
     display_name: model.display_name,
@@ -75,59 +30,64 @@ function modelPricingState(global: TokenPricingSettings, saved: ModelTokenPricin
       rows.push({ model_hash: entry.model_hash, display_name: entry.model_hash, model_id: "" });
     }
   }
-  return {
-    rows,
-    drafts: Object.fromEntries(rows.map((row) => [
-      row.model_hash,
-      toDraft(savedByHash.get(row.model_hash) ?? global),
-    ])),
-  };
+  return rows;
+}
+
+const PRICE_FIELDS = Object.keys(DEFAULT_TOKEN_PRICING) as Array<keyof TokenPricingSettings>;
+
+function hasPriceValues(rates: TokenPricingSettings | null | undefined) {
+  return rates != null && PRICE_FIELDS.every((key) => Number.isFinite(rates[key]));
 }
 
 export function PricingSettingsCard() {
-  const { pricing, modelPricing, models } = useAppStore();
+  const { pricing, modelPricing, models, busy } = useAppStore();
+  // The startup fallback is the shared object; an accepted API snapshot can have identical values.
+  const pricingReady = pricing !== DEFAULT_TOKEN_PRICING && hasPriceValues(pricing) && Array.isArray(modelPricing)
+    && modelPricing.every((entry) => hasPriceValues(entry) && typeof entry.model_hash === "string" && entry.model_hash.trim() !== "");
   const message = useMessage();
-  const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricing));
+  const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricingReady ? pricing : DEFAULT_TOKEN_PRICING));
   const [modelDrafts, setModelDrafts] = useState<Record<string, PricingDraft>>(
-    () => modelPricingState(pricing, modelPricing, models).drafts,
+    () => pricingReady ? overrideDrafts(modelPricing) : {},
   );
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const modelRows = modelPricingState(pricing, modelPricing, models).rows;
+  const savePending = useRef(false);
+  const modelRows = pricingReady ? modelPricingRows(modelPricing, models) : [];
 
   useEffect(() => {
-    if (!editing) {
+    if (pricingReady && !editing) {
       setDraft(toDraft(pricing));
-      setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+      setModelDrafts(overrideDrafts(modelPricing));
     }
-  }, [pricing, modelPricing, models, editing]);
+  }, [pricingReady, pricing, modelPricing, editing]);
 
   const edit = () => {
+    if (!pricingReady) return;
     setDraft(toDraft(pricing));
-    setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+    setModelDrafts(overrideDrafts(modelPricing));
     setEditing(true);
   };
 
   const cancel = () => {
     setDraft(toDraft(pricing));
-    setModelDrafts(modelPricingState(pricing, modelPricing, models).drafts);
+    setModelDrafts(overrideDrafts(modelPricing));
     setEditing(false);
   };
 
   const save = async () => {
+    if (!pricingReady || savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
     try {
-      setSaving(true);
-      const next = toSettings(draft);
-      const modelOverrides = modelRows
-        .map((row) => ({ model_hash: row.model_hash, ...toSettings(modelDrafts[row.model_hash] ?? toDraft(next)) }))
-        .filter((entry) => !samePricing(entry, next));
-      if (!await appStore.updatePricingSettings(next)) return;
-      if (!await appStore.updateModelPricingSettings(modelOverrides)) return;
+      const global = toSettings(draft);
+      const models = modelOverrides(modelDrafts);
+      if (!await appStore.updateTokenPricing({ global, models })) return;
       setEditing(false);
       message(t("定价设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      savePending.current = false;
       setSaving(false);
     }
   };
@@ -136,7 +96,15 @@ export function PricingSettingsCard() {
     setDraft(toDraft(DEFAULT_TOKEN_PRICING));
   };
 
-  const action = editing ? (
+  const clearModelOverride = (modelHash: string) => {
+    setModelDrafts((current) => {
+      const next = { ...current };
+      delete next[modelHash];
+      return next;
+    });
+  };
+
+  const action = pricingReady && editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={saving} onClick={restoreDefault}>{t("恢复默认")}</Button>
       <Button size="small" disabled={saving} onClick={cancel}>{t("取消")}</Button>
@@ -145,19 +113,22 @@ export function PricingSettingsCard() {
       </Button>
     </div>
   ) : (
-    <button type="button" className={styles.headerAction} onClick={edit}>{t("编辑")}</button>
+    <button type="button" className={styles.headerAction} disabled={!pricingReady} onClick={edit}>{t("编辑")}</button>
   );
 
   return (
     <TitledCard title={t("Token 定价")} action={action}>
       <div className={styles.content}>
         <small>{t("用于首页价值估算的 Token 单价，单位：美元 / 百万 Token。")}</small>
-        {editing ? (
+        {!pricingReady ? (
+          <small role="status">{busy ? t("加载中…") : t("暂无数据")}</small>
+        ) : editing ? (
           <>
             <div className={styles.customFields}>
               <FormField label={t("输入价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.input_per_million}
@@ -167,6 +138,7 @@ export function PricingSettingsCard() {
               <FormField label={t("输出价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.output_per_million}
@@ -176,6 +148,7 @@ export function PricingSettingsCard() {
               <FormField label={t("缓存读取价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.cache_read_per_million}
@@ -185,6 +158,7 @@ export function PricingSettingsCard() {
               <FormField label={t("缓存写入价格（$/1M）")}>
                 <TextInput
                   type="number"
+                  disabled={saving}
                   min={0}
                   step="any"
                   value={draft.cache_write_per_million}
@@ -198,11 +172,18 @@ export function PricingSettingsCard() {
                 <small>{t("未设置覆盖的模型使用全局单价；插件模型暂不提供单独定价。")}</small>
               </div>
               {modelRows.length === 0 ? <small>{t("暂无已配置模型")}</small> : modelRows.map((row) => {
-                const rowDraft = modelDrafts[row.model_hash] ?? draft;
-                return <div className={styles.modelRow} key={row.model_hash}>
+                const explicit = Object.hasOwn(modelDrafts, row.model_hash);
+                const rowDraft = explicit ? modelDrafts[row.model_hash] : draft;
+                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={row.display_name}>
                   <div className={styles.modelIdentity}>
                     <strong title={row.model_id}>{row.display_name}</strong>
                     <code>{row.model_hash}</code>
+                    {explicit && <Button
+                      className={styles.useGlobalPrice}
+                      size="small"
+                      disabled={saving}
+                      onClick={() => clearModelOverride(row.model_hash)}
+                    >{t("使用全局单价")}</Button>}
                   </div>
                   <div className={styles.modelFields}>
                     {[
@@ -216,6 +197,7 @@ export function PricingSettingsCard() {
                         <span>{label}</span>
                         <TextInput
                           type="number"
+                          disabled={saving}
                           min={0}
                           step="any"
                           value={rowDraft[field]}

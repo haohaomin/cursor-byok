@@ -37,27 +37,31 @@ export function normalizeTauriUpdate(manifest, release, repository, version) {
   }
 
   const assetsBySourceUrl = new Map();
-  const publicAssetUrls = new Set();
   for (const asset of release.assets ?? []) {
     if (!asset?.id || !asset?.name) continue;
     const publicUrl = `https://github.com/${repository}/releases/download/v${version}/${encodeURIComponent(asset.name)}`;
+    const source = { asset, publicUrl };
+    assetsBySourceUrl.set(publicUrl, source);
     assetsBySourceUrl.set(
       `https://api.github.com/repos/${repository}/releases/assets/${asset.id}`,
-      publicUrl,
+      source,
     );
     if (asset.browser_download_url) {
-      assetsBySourceUrl.set(asset.browser_download_url, publicUrl);
+      assetsBySourceUrl.set(asset.browser_download_url, source);
     }
-    publicAssetUrls.add(publicUrl);
   }
 
   for (const [platform, entry] of Object.entries(manifest.platforms)) {
-    if (!entry?.signature || !entry?.url) {
+    if (typeof entry?.signature !== "string" || !entry.signature.trim() || !entry.url) {
       throw new Error(`updater platform ${platform} is missing its URL or signature`);
     }
-    const publicUrl = assetsBySourceUrl.get(entry.url) ?? entry.url;
-    if (!publicAssetUrls.has(publicUrl)) {
+    const source = assetsBySourceUrl.get(entry.url);
+    if (!source) {
       throw new Error(`updater platform ${platform} references an unknown release asset`);
+    }
+    const { asset, publicUrl } = source;
+    if (asset.state !== "uploaded" || !Number.isSafeInteger(asset.size) || asset.size <= 0) {
+      throw new Error(`updater platform ${platform} requires an uploaded, non-empty asset: ${asset.name}`);
     }
     entry.url = publicUrl;
   }

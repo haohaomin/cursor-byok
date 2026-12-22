@@ -1,5 +1,8 @@
 //! Adapter lifecycle for benchmarking an installed CodeGraph distribution.
 
+#[cfg(test)]
+mod explicit_launcher_test;
+
 use std::{
     fs,
     io::Write,
@@ -11,6 +14,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::case::Suite;
+
+mod adapter_tracks;
 
 #[derive(Debug)]
 pub struct CodeGraphRun {
@@ -87,7 +92,7 @@ pub fn benchmark(
     top_k: usize,
 ) -> Result<CodeGraphRun, String> {
     let executable = locate_executable(executable)?;
-    let distribution = distribution_root(&executable)?;
+    let distribution = distribution_root(&executable, resolve_npm_bundle)?;
     let node = distribution.join("node");
     let library = distribution.join("lib");
     if !node.is_file() || !library.is_dir() {
@@ -181,8 +186,7 @@ pub fn benchmark(
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    let adapter = serde_json::from_slice(&output.stdout)
-        .map_err(|error| format!("parse CodeGraph benchmark output: {error}"))?;
+    let adapter = adapter_tracks::parse(&output.stdout)?;
     Ok(CodeGraphRun {
         version,
         cold_index_ms,
@@ -192,15 +196,34 @@ pub fn benchmark(
 }
 
 fn locate_executable(name: &str) -> Result<PathBuf, String> {
-    let output = command_output(
-        Command::new("which").arg(name),
-        "locate CodeGraph executable",
-    )?;
-    fs::canonicalize(output)
-        .map_err(|error| format!("resolve CodeGraph executable symlink: {error}"))
+    let requested = Path::new(name);
+    let path = if requested.is_absolute() || requested.components().count() > 1 {
+        requested.to_path_buf()
+    } else {
+        command_output(
+            Command::new("which").arg(name),
+            "locate CodeGraph executable",
+        )?
+        .into()
+    };
+    let executable = fs::canonicalize(path)
+        .map_err(|error| format!("resolve CodeGraph executable symlink: {error}"))?;
+    if !executable.is_file() {
+        return Err(format!(
+            "CodeGraph executable is not a file: {}",
+            executable.display()
+        ));
+    }
+    Ok(executable)
 }
 
-fn distribution_root(executable: &Path) -> Result<PathBuf, String> {
+fn distribution_root(
+    executable: &Path,
+    resolve_npm: impl FnOnce(&Path) -> Result<PathBuf, String>,
+) -> Result<PathBuf, String> {
+    if executable.ends_with("@colbymchenry/codegraph/npm-shim.js") {
+        return resolve_npm(executable);
+    }
     executable
         .parent()
         .and_then(Path::parent)
@@ -211,6 +234,30 @@ fn distribution_root(executable: &Path) -> Result<PathBuf, String> {
                 executable.display()
             )
         })
+}
+
+fn resolve_npm_bundle(shim: &Path) -> Result<PathBuf, String> {
+    // Resolve relative to the npm shim, not the benchmark's working directory.
+    // Use the bundle's own Node and library, just as with a standalone install.
+    // Resolving the installed files does not trigger the shim's download fallback.
+    const RESOLVE: &str = r#"
+const { createRequire } = require("node:module");
+const { dirname } = require("node:path");
+const fromShim = createRequire(process.argv[1]);
+const pkg = "@colbymchenry/codegraph-" + process.platform + "-" + process.arch;
+const index = fromShim.resolve(pkg + "/lib/dist/index.js");
+process.stdout.write(dirname(dirname(dirname(index))));
+"#;
+    command_output(
+        Command::new("node").args(["-e", RESOLVE, "--"]).arg(shim),
+        "resolve CodeGraph npm platform bundle",
+    )
+    .map(PathBuf::from)
+    .map_err(|error| {
+        format!(
+            "{error}; install the matching npm platform package, or pass a standalone launcher with --codegraph"
+        )
+    })
 }
 
 fn command_status(command: &mut Command, action: &str) -> Result<(), String> {
@@ -255,4 +302,37 @@ fn directory_size(path: &Path) -> Result<u64, String> {
         }
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distribution_root_resolves_the_npm_shim_to_its_installed_bundle() {
+        let root = tempfile::tempdir().unwrap();
+        let scope = root.path().join("node_modules/@colbymchenry");
+        let shim = scope.join("codegraph/npm-shim.js");
+        let bundle = scope.join("codegraph-linux-x64");
+        assert_eq!(
+            distribution_root(&shim, |path| {
+                assert_eq!(path, shim);
+                Ok(bundle.clone())
+            })
+            .unwrap(),
+            bundle
+        );
+    }
+
+    #[test]
+    fn distribution_root_for_a_standalone_launcher_does_not_require_npm() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            distribution_root(&root.path().join("bin/codegraph"), |_| {
+                panic!("standalone layout must not use the npm resolver")
+            })
+            .unwrap(),
+            root.path()
+        );
+    }
 }

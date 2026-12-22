@@ -1,4 +1,6 @@
 //! Verifies BreakMessages, cancellation, shutdown, and Finalizing races.
+#[path = "interrupt/cancel_usage.rs"]
+mod cancel_usage;
 #[path = "support/fake_provider.rs"]
 mod fake_provider;
 #[path = "support/fixtures.rs"]

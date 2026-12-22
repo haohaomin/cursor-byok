@@ -1,3 +1,4 @@
+import { setNumberFormatLocale } from "../shared/utils/numberFormat";
 import { useSyncExternalStore } from "react";
 import { setRuntimeLocale, type Locale } from "./runtime";
 
@@ -44,6 +45,7 @@ function applyPreference(preference: LocalePreference, notify: boolean) {
   const changed = snapshot.preference !== preference || snapshot.locale !== locale;
   snapshot = { preference, locale };
   setRuntimeLocale(locale);
+  setNumberFormatLocale(locale);
   document.documentElement.lang = locale;
   if (notify && changed) listeners.forEach((listener) => listener());
 }

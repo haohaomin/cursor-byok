@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
 import { DailyTokenUsageChart } from "./charts/DailyTokenUsageChart";
@@ -6,37 +6,36 @@ import { ModelUsageDialog, type UsageMetric } from "./metrics/ModelUsageDialog";
 import { HomeMetrics } from "./metrics/HomeMetrics";
 import { PageContent } from "../../shell/layout/PageContent";
 import type { VirtualPageSection } from "../../shell/layout/VirtualPage";
-import { presetRange, type TimeRange } from "./overview/presetRange";
-import { OverviewTimeRangeFilter, type OverviewRangePreset, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { OverviewTimeRangeFilter, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
+import { annualUsageDays, annualUsageRange, type AnnualUsageDay, type AnnualUsageRange } from "./overview/annualUsage";
+import { presetRange, type OverviewRangePreset, type TimeRange } from "./overview/presetRange";
+import { isValidOverviewTimestamp } from "./overview/overviewTimestamp";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { formatTimeInput, parseTimeInput } from "../../shared/utils/parseTimeInput";
 import { modelProviderName } from "../../shared/utils/modelProvider";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
+import { Card } from "../../shared/ui/Card";
+import controls from "../../shared/ui/Controls.module.scss";
 import { useI18n } from "../../i18n/store";
 import { aggregateUsageCosts, costsForMetrics } from "../../shared/utils/tokenPricing";
+import styles from "./HomePage.module.scss";
 
-const CALENDAR_DAYS = 365;
-const DAY_MS = 24 * 60 * 60_000;
+type AppliedTimeText = {
+  start: string;
+  end: string;
+  exactStartMs?: number;
+  exactEndMs?: number;
+};
 
-function contributionCalendarData(overview: Overview, endMs: number) {
-  const tokensByDate = new Map<string, number>();
-  for (const bucket of overview.token_usage_series) {
-    const date = new Date(bucket.bucket_start_ms).toISOString().slice(0, 10);
-    const tokens = bucket.input_tokens + bucket.cache_read_tokens + bucket.cache_write_tokens + bucket.output_tokens;
-    tokensByDate.set(date, (tokensByDate.get(date) ?? 0) + tokens);
-  }
-  const lastDay = new Date(Math.max(0, endMs - 1));
-  lastDay.setUTCHours(0, 0, 0, 0);
-  const firstDayMs = lastDay.getTime() - (CALENDAR_DAYS - 1) * DAY_MS;
-  return Array.from({ length: CALENDAR_DAYS }, (_, offset) => {
-    const date = new Date(firstDayMs + offset * DAY_MS).toISOString().slice(0, 10);
-    return { date, tokens: tokensByDate.get(date) ?? 0 };
-  });
-}
+type OverviewRequest = TimeRange & { modelHashes: string[] };
+type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | { error: string });
+
+type CalendarRequest = AnnualUsageRange & { modelHashes: string[] };
+type CalendarResult = { request: CalendarRequest } & ({ days: AnnualUsageDay[] } | { error: string | null });
 
 export function HomePage() {
-  const { overview, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
+  const { overview: globalOverview, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
   const { locale } = useI18n();
   const [usageMetric, setUsageMetric] = useState<UsageMetric | null>(null);
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
@@ -45,44 +44,65 @@ export function HomePage() {
   const [customOpen, setCustomOpen] = useState(false);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
+  const [appliedTimeText, setAppliedTimeText] = useState<AppliedTimeText | null>(null);
   const [selectedModels, setSelectedModels] = useState<string[]>([]);
   const [appliedModels, setAppliedModels] = useState<string[]>([]);
-  const [rangeOverview, setRangeOverview] = useState<Overview | null>(null);
-  const [rangeBusy, setRangeBusy] = useState(false);
+  const [rangeResult, setRangeResult] = useState<OverviewResult | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const selectedRange = preset === "custom" ? customRange : presetRange(preset);
+  const [calendarVersion, setCalendarVersion] = useState(0);
+  const [calendarResult, setCalendarResult] = useState<CalendarResult | null>(null);
+  // Global refreshes invalidate the range query but never supply its data.
+  const request = useMemo(() => {
+    const range = preset === "custom" ? customRange : presetRange(preset);
+    return range && { ...range, modelHashes: appliedModels };
+  }, [preset, customRange, appliedModels, globalOverview, refreshVersion]);
 
   useEffect(() => {
-    if (!selectedRange) return;
+    if (!request) return;
     let active = true;
-    setRangeOverview(null);
     setUsageMetric(null);
-    setRangeBusy(true);
-    void api.overview({
-      ...selectedRange,
-      modelHashes: appliedModels,
-    }).then((next) => {
-      if (active) setRangeOverview(next);
-    }).finally(() => {
-      if (active) setRangeBusy(false);
+    void api.overview(request).then((overview) => {
+      if (active) setRangeResult({ request, overview });
+    }).catch((cause: unknown) => {
+      if (active) setRangeResult({ request, error: cause instanceof Error ? cause.message : String(cause) });
     });
     return () => { active = false; };
-  }, [preset, customRange, overview, refreshVersion, appliedModels]);
+  }, [request]);
 
-  const filteredOverview = rangeOverview ?? overview;
-  const modelUsage = filteredOverview.model_usage ?? [];
-  const costs = modelUsage.length > 0
-    ? aggregateUsageCosts(modelUsage, pricing, modelPricing)
-    : costsForMetrics(filteredOverview.metrics, pricing);
-  const dailyTokenUsage = filteredOverview.token_usage_series.map((bucket) => ({
+  const calendarEndMs = request?.endMs;
+  const calendarRequest = useMemo(() => {
+    if (calendarEndMs === undefined) return null;
+    const range = annualUsageRange(calendarEndMs);
+    return range && { ...range, modelHashes: appliedModels };
+  }, [calendarEndMs, appliedModels, globalOverview, refreshVersion, calendarVersion]);
+
+  useEffect(() => {
+    if (!calendarRequest) return;
+    let active = true;
+    void api.overview(calendarRequest).then((overview) => {
+      if (!active) return;
+      const days = annualUsageDays(overview, calendarRequest);
+      setCalendarResult(days ? { request: calendarRequest, days } : { request: calendarRequest, error: null });
+    }).catch((cause: unknown) => {
+      if (active) setCalendarResult({ request: calendarRequest, error: cause instanceof Error ? cause.message : String(cause) });
+    });
+    return () => { active = false; };
+  }, [calendarRequest]);
+
+  const calendar = calendarResult?.request === calendarRequest ? calendarResult : null;
+  const result = rangeResult?.request === request ? rangeResult : null;
+  const rangeBusy = request !== null && result === null;
+  const rangeError = result && "error" in result ? result.error : null;
+  const filteredOverview = result && "overview" in result ? result.overview : null;
+  const modelUsage = filteredOverview?.model_usage ?? [];
+  const dailyTokenUsage = filteredOverview?.token_usage_series.map((bucket) => ({
     bucketStartMs: bucket.bucket_start_ms,
     inputTokens: bucket.input_tokens,
     cacheReadTokens: bucket.cache_read_tokens,
     cacheWriteTokens: bucket.cache_write_tokens,
     outputTokens: bucket.output_tokens,
-  }));
-  const contribution = contributionCalendarData(filteredOverview, selectedRange?.endMs ?? Date.now());
-  const metrics = {
+  })) ?? [];
+  const metrics = filteredOverview ? {
     llmCalls: filteredOverview.metrics.llm_calls,
     successfulCalls: filteredOverview.metrics.successful_calls,
     failedCalls: filteredOverview.metrics.failed_calls,
@@ -90,21 +110,35 @@ export function HomePage() {
     promptTokens: filteredOverview.metrics.prompt_tokens,
     cacheReadTokens: filteredOverview.metrics.cache_read_tokens,
     cacheWriteTokens: filteredOverview.metrics.cache_write_tokens,
-    costs,
-  };
+    costs: modelUsage.length > 0
+      ? aggregateUsageCosts(modelUsage, pricing, modelPricing)
+      : costsForMetrics(filteredOverview.metrics, pricing),
+  } : null;
   const openCustom = (open: boolean) => {
-    if (open && !customStart && !customEnd) {
+    if (open) {
+      // Draft inputs belong to this opening. Restore the last applied text
+      // rather than reformatting the range and dropping accepted seconds.
       const now = new Date();
-      setCustomEnd(formatTimeInput(now));
-      setCustomStart(formatTimeInput(new Date(now.getTime() - 60 * 60_000)));
+      setCustomStart(appliedTimeText?.start ?? formatTimeInput(new Date(now.getTime() - 60 * 60_000)));
+      setCustomEnd(appliedTimeText?.end ?? formatTimeInput(now));
+      setSelectedModels(appliedModels);
     }
     setCustomOpen(open);
   };
+  const resolveCustomRange = () => {
+    // Shortcut text may omit seconds or refer to a repeated minute during a clock change.
+    const exactStartMs = customStart === appliedTimeText?.start ? appliedTimeText?.exactStartMs : undefined;
+    const exactEndMs = customEnd === appliedTimeText?.end ? appliedTimeText?.exactEndMs : undefined;
+    const now = new Date();
+    const startMs = exactStartMs ?? parseTimeInput(customStart, now);
+    const endMs = exactEndMs ?? parseTimeInput(customEnd, now);
+    return { startMs, endMs, exactStartMs, exactEndMs };
+  };
   const applyCustom = () => {
-    const startMs = parseTimeInput(customStart);
-    const endMs = parseTimeInput(customEnd);
-    if (startMs === null || endMs === null || startMs >= endMs) return;
+    const { startMs, endMs, exactStartMs, exactEndMs } = resolveCustomRange();
+    if (!isValidOverviewTimestamp(startMs) || !isValidOverviewTimestamp(endMs) || startMs >= endMs) return;
     setCustomRange({ startMs, endMs });
+    setAppliedTimeText({ start: customStart, end: customEnd, exactStartMs, exactEndMs });
     setAppliedModels(selectedModels);
     setQuick(null);
     setPreset("custom");
@@ -113,9 +147,14 @@ export function HomePage() {
   const selectQuick = (durationMs: number) => {
     const end = new Date();
     const start = new Date(end.getTime() - durationMs);
-    setCustomStart(formatTimeInput(start));
-    setCustomEnd(formatTimeInput(end));
-    setCustomRange({ startMs: start.getTime(), endMs: end.getTime() });
+    const range = { startMs: start.getTime(), endMs: end.getTime() };
+    setAppliedTimeText({
+      start: formatTimeInput(start),
+      end: formatTimeInput(end),
+      exactStartMs: range.startMs,
+      exactEndMs: range.endMs,
+    });
+    setCustomRange(range);
     setAppliedModels(selectedModels);
     setQuick(durationMs === 4 * 60 * 60_000 ? "four-hours" : "twenty-four-hours");
     setPreset("custom");
@@ -126,9 +165,10 @@ export function HomePage() {
     setQuick(null);
     setCustomOpen(false);
   };
+  const retryOverview = () => setRefreshVersion((version) => version + 1);
   const refresh = async () => {
     await appStore.refresh();
-    setRefreshVersion((version) => version + 1);
+    retryOverview();
   };
   const iconFor = (type: string) => type === "anthropic" ? claudeIcon : openAiIcon;
   const modelOptions = [
@@ -149,7 +189,7 @@ export function HomePage() {
       })) : [],
     )),
   ];
-  const sections: VirtualPageSection[] = [
+  const sections: VirtualPageSection[] = filteredOverview && metrics && request ? [
     {
       key: "daily-token-usage",
       estimatedHeight: 240,
@@ -164,16 +204,40 @@ export function HomePage() {
       content: <HomeMetrics
         data={metrics}
         refreshVersion={refreshVersion}
-        onOpen={rangeOverview && !rangeBusy ? setUsageMetric : undefined}
+        onOpen={setUsageMetric}
       />,
     },
 
     {
       key: "activity",
       estimatedHeight: 106,
-      content: <ContributionCalendarChart data={contribution} />,
+      content: calendar && "days" in calendar
+        ? <ContributionCalendarChart data={calendar.days} />
+        : <Card as="section" aria-label={t("过去一年的 Token 用量")} className={styles.status}>
+          {!calendarRequest
+            ? <span role="alert">{t("年度用量数据不完整")}</span>
+            : calendar && "error" in calendar
+            ? <>
+              <span role="alert">{calendar.error === null
+                ? t("年度用量数据不完整")
+                : t("无法加载年度用量：{error}", { error: calendar.error })}</span>
+              <button type="button" className={controls.secondary} onClick={() => setCalendarVersion((version) => version + 1)}>{t("重试")}</button>
+            </>
+            : <span role="status">{t("正在加载…")}</span>}
+        </Card>,
     },
-  ];
+  ] : [{
+    key: "overview-status",
+    estimatedHeight: 56,
+    content: <Card className={styles.status}>
+      {rangeError !== null
+        ? <>
+          <span role="alert">{t("无法加载概览：{error}", { error: rangeError })}</span>
+          <button type="button" className={controls.secondary} onClick={retryOverview}>{t("重试")}</button>
+        </>
+        : <span role="status">{t("正在加载概览…")}</span>}
+    </Card>,
+  }];
 
   return <>
     <PageActions><OverviewTimeRangeFilter
@@ -182,6 +246,7 @@ export function HomePage() {
       customOpen={customOpen}
       customStart={customStart}
       customEnd={customEnd}
+      customRange={resolveCustomRange()}
       modelOptions={modelOptions}
       selectedModels={selectedModels}
       busy={busy || rangeBusy}
@@ -196,7 +261,7 @@ export function HomePage() {
     /></PageActions>
     <PageContent title={t("概览")} sections={sections} />
     <ModelUsageDialog
-      metric={rangeOverview && !rangeBusy ? usageMetric : null}
+      metric={filteredOverview ? usageMetric : null}
       rows={modelUsage}
       pricing={pricing}
       modelPricing={modelPricing}

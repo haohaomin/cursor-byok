@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { api, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
+import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
-import { appStore, useAppStore } from "../../shared/store/appStore";
+import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";
 import { ActionMenu, type ActionMenuItem } from "../../shared/ui/ActionMenu";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -18,7 +18,7 @@ import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
-  const { pluginRuntime, plugins, error } = useAppStore();
+  const { pluginRuntime, plugins, pluginListRead, error } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -27,6 +27,7 @@ export function PluginManagementPage() {
   const [starting, setStarting] = useState(false);
   const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
   const cancelRequested = useRef(false);
+  const runtimePollPending = useRef(false);
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
 
   useEffect(() => {
@@ -36,7 +37,12 @@ export function PluginManagementPage() {
   useEffect(() => {
     if (resetting || pluginRuntime?.state !== "initializing") return;
     if (!cancelRequested.current) setProgressOpen(true);
-    const timer = window.setInterval(() => void appStore.refreshPluginRuntime(), 300);
+    const timer = window.setInterval(() => {
+      // A slow read may outlive this effect when the cached page is hidden.
+      if (runtimePollPending.current) return;
+      runtimePollPending.current = true;
+      void appStore.refreshPluginRuntime().finally(() => { runtimePollPending.current = false; });
+    }, 300);
     return () => window.clearInterval(timer);
   }, [pluginRuntime?.state, resetting]);
 
@@ -77,15 +83,19 @@ export function PluginManagementPage() {
   };
 
   const content = pluginRuntime?.state === "ready"
-    ? <PluginCards plugins={plugins} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
+    ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
+      onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
+  const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
+    ? t("请在桌面应用中选择插件目录")
+    : undefined;
   const estimatedHeight = plugins.length > 0
     ? Math.max(320, Math.ceil(plugins.length / 3) * 180)
     : 320;
 
   return <>
     <PageActions>
-      <PluginInstallAction disabled={resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} />
+      <PluginInstallAction disabled={installing || resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} directoryHint={directoryHint} />
       <Button disabled={installing || resetting || starting || pluginRuntime === null} onClick={() => setResetOpen(true)}>
         {t("恢复未初始化状态")}
       </Button>
@@ -104,7 +114,8 @@ export function PluginManagementPage() {
     </ConfirmDialog>
     <PageContent
       title={t("插件配置")}
-      sections={[{ key: "installed-plugins", estimatedHeight, content }]}
+      sections={[{ key: "installed-plugins", estimatedHeight,
+        content: directoryHint ? <><p>{directoryHint}</p>{content}</> : content }]}
     />
     <RuntimeProgressModal
       open={progressOpen}
@@ -157,19 +168,31 @@ function RuntimeGate({ status, starting, onInitialize }: { status: PluginRuntime
   </div>;
 }
 
-function PluginCards({ plugins, onOpen }: {
+function PluginCards({ plugins, status, onOpen }: {
   plugins: PluginDescriptor[];
+  status: PluginListRead["status"];
   onOpen: (pluginId: string, mode: "add" | "settings") => void;
 }) {
-  if (plugins.length === 0) {
-    return <div className={styles.empty}>
-      <strong>{t("还没有安装插件")}</strong>
-      <span>{t("安装插件后会显示在这里。")}</span>
-    </div>;
-  }
-  return <div className={styles.pluginGrid}>
-    {plugins.map((plugin) => <PluginCard key={plugin.id} plugin={plugin} onOpen={onOpen} />)}
-  </div>;
+  const pending = status === "pending";
+  const unavailable = status === "unavailable";
+  const retry = () => {
+    if (pluginListStatus(appStore.getSnapshot().pluginListRead) === "unavailable") {
+      void appStore.refreshPlugins();
+    }
+  };
+  return <>
+    {(status !== "ready" || plugins.length === 0) && <div className={plugins.length === 0 ? styles.empty : undefined}>
+      <strong role={pending ? "status" : unavailable ? "alert" : undefined}>
+        {pending ? t("正在加载…") : unavailable ? t("来源不可用") : t("暂无数据")}
+      </strong>
+      {unavailable && <Button size="small" aria-label={`${t("刷新")}: ${t("插件配置")}`} onClick={retry}>
+        {t("刷新")}
+      </Button>}
+    </div>}
+    {plugins.length > 0 && <div className={styles.pluginGrid}>
+      {plugins.map((plugin) => <PluginCard key={plugin.id} plugin={plugin} onOpen={onOpen} />)}
+    </div>}
+  </>;
 }
 
 function PluginCard({ plugin, onOpen }: {
@@ -202,10 +225,12 @@ function PluginCard({ plugin, onOpen }: {
       const result = await api.importPluginResources(plugin.id, importResource.type, entries);
       await appStore.refreshPlugins();
       const summary = t("导入完成：新增 {added}，更新 {updated}", { added: result.added, updated: result.updated });
+      const notices = [...result.warnings];
       if (result.modelSyncError) {
-        message(t("账号已保存，但同步模型失败：{error}", { error: result.modelSyncError }), { duration: 5000 });
-      } else if (result.warnings.length > 0) {
-        message(`${summary} · ${result.warnings.join("; ")}`, { duration: 5000 });
+        notices.push(t("账号已保存，但同步模型失败：{error}", { error: result.modelSyncError }));
+      }
+      if (notices.length > 0) {
+        message(`${summary} · ${notices.join("; ")}`, { duration: 5000 });
       } else {
         message(summary);
       }
@@ -257,7 +282,7 @@ function PluginCard({ plugin, onOpen }: {
     <Card className={styles.pluginCard}>
       {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
-        <img className={styles.pluginIcon} src={plugin.icon} />
+        <img className={styles.pluginIcon} src={plugin.icon} alt="" />
         <div className={styles.pluginIdentity}>
           <span className={styles.pluginName}>{plugin.name}</span>
           <span className={styles.pluginId}>{subtitle}</span>
@@ -318,7 +343,7 @@ function RuntimeProgressModal({ open, status, starting, onClose }: { open: boole
   const initializing = starting || status?.state === "initializing";
   const downloaded = status?.downloaded_bytes ?? 0;
   const total = status?.total_bytes ?? null;
-  const percent = total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
+  const percent = total && total > 0 ? Math.min(downloaded < total ? 99 : 100, Math.round((downloaded / total) * 100)) : null;
   const stage = status?.state === "ready"
     ? t("插件运行时初始化完成")
     : status?.state === "failed"
@@ -370,7 +395,7 @@ function phaseText(phase: PluginRuntimePhase | null) {
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
+  const units = ["KiB", "MiB", "GiB"];
   let value = bytes / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {

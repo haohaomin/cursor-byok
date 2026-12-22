@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   api,
   pluginText,
@@ -17,7 +17,8 @@ import { appStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { FormField, TextInput } from "../../shared/ui/FormControls";
+import { TextInput } from "../../shared/ui/FormControls";
+import fieldStyles from "../../shared/ui/FormControls.module.scss";
 import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
 import { PluginAutomationControl } from "./PluginAutomationControl";
@@ -252,12 +253,13 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       {error && <span className={styles.error} role="alert">{error}</span>}
     </ConfirmDialog>}
     {modelProvider && <ModelManagementModal
+      key={modelProvider.id}
       provider={modelProvider}
       busy={busy !== null}
       onClose={() => setModelProviderId(null)}
       onSubmit={(enabledByModel) => void run("models", async () => {
         for (const model of modelProvider.models) {
-          const enabled = enabledByModel[model.id] ?? model.enabled;
+          const enabled = enabledByModel.get(model.id) ?? model.enabled;
           if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
         }
       })}
@@ -290,7 +292,7 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
         {" · "}
         {provider.models.length > 0 ? t("{count} 个模型", { count: provider.models.length }) : t("尚未同步模型")}
         {" · "}
-        {provider.configured ? t("可调用") : t("未就绪")}
+        {provider.configured ? t("已配置") : t("未配置")}
       </span>
     </div>
     {provider.hasModels && <div className={styles.actions}>
@@ -306,17 +308,27 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
   provider: PluginProviderDescriptor;
   busy: boolean;
   onClose: () => void;
-  onSubmit: (enabledByModel: Record<string, boolean>) => void;
+  onSubmit: (enabledByModel: ReadonlyMap<string, boolean>) => void;
 }) {
   const { locale } = useI18n();
-  const [enabledByModel, setEnabledByModel] = useState<Record<string, boolean>>({});
+  const [enabledByModel, setEnabledByModel] = useState(() => new Map<string, boolean>());
 
   useEffect(() => {
-    setEnabledByModel(Object.fromEntries(provider.models.map((model) => [model.id, model.enabled])));
+    // Polls replace the catalogue even if contents are identical. Keep only
+    // unconfirmed choices for models still in this provider.
+    setEnabledByModel((current) => {
+      const pending = new Map<string, boolean>();
+      for (const model of provider.models) {
+        const draft = current.get(model.id);
+        if (draft !== undefined && draft !== model.enabled) pending.set(model.id, draft);
+      }
+      return pending.size === current.size ? current : pending;
+    });
   }, [provider.models]);
 
   const setAll = (enabled: boolean) => {
-    setEnabledByModel(Object.fromEntries(provider.models.map((model) => [model.id, enabled])));
+    setEnabledByModel(new Map(provider.models.flatMap((model) =>
+      model.enabled === enabled ? [] : [[model.id, enabled] as const])));
   };
 
   return <Modal
@@ -342,10 +354,15 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
               {model.description && <span>{model.description}</span>}
             </div></td>
             <td><Switch
-              checked={enabledByModel[model.id] ?? model.enabled}
+              checked={enabledByModel.get(model.id) ?? model.enabled}
               disabled={busy}
               label={t("启用 {model}", { model: model.displayName })}
-              onChange={(enabled) => setEnabledByModel((current) => ({ ...current, [model.id]: enabled }))}
+              onChange={(enabled) => setEnabledByModel((current) => {
+                const next = new Map(current);
+                if (enabled === model.enabled) next.delete(model.id);
+                else next.set(model.id, enabled);
+                return next;
+              })}
             /></td>
           </tr>)}
         </tbody>
@@ -368,29 +385,43 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   onDelete: (item: PluginResourceView) => void;
 }) {
   const { locale } = useI18n();
+  const labelId = useId();
   const [query, setQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
+  const queryText = query.trim().toLowerCase();
   const filtered = useMemo(
-    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(query.trim().toLowerCase())),
-    [resource.resources, query],
+    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(queryText)),
+    [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const visible = filtered.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
+  const visiblePage = Math.min(page, pageCount);
+  const visible = filtered.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
 
   useEffect(() => setPage(1), [query]);
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
 
-  return <FormField label={pluginText(resource.displayName, locale)}>
+  const movePage = (step: -1 | 1) => {
+    setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
+  };
+
+  return <div role="group" aria-labelledby={labelId} className={fieldStyles.field}>
+    <div id={labelId} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
     <div className={styles.resourceSection}>
       {resource.selection && <div className={styles.selectionControl}>
-        <div className={styles.toolbar}>
+        <label className={styles.toolbar}>
           <Switch checked={resource.selection.autoSwitch} disabled={busy || resource.resources.length === 0}
             label={t("自动切换账号")} onChange={onAutoSwitchChange} />
           <span>{t("自动切换账号")}</span>
-        </div>
+        </label>
         <span>{t("默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。")}</span>
       </div>}
-      {resource.resources.length > PAGE_SIZE && <div className={styles.toolbar}>
-        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      {(resource.resources.length > PAGE_SIZE || queryText.length > 0 || searchFocused) && <div className={styles.toolbar}>
+        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query}
+          onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
+          onChange={(event) => setQuery(event.target.value)} />
       </div>}
       <div className={styles.resourceList}>
         {visible.map((item) => <ResourceRow
@@ -410,15 +441,18 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
         />)}
-        {visible.length === 0 && <span className={styles.empty}>{t("还没有资源，请先添加。")}</span>}
+        {visible.length === 0 && <span className={styles.empty} role="status">{resource.resources.length === 0
+          ? t("还没有资源，请先添加。")
+          : t("筛选项：{label}，{summary}", { label: t("搜索资源"), summary: t("共 {count} 条", { count: filtered.length }) })
+        }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
-        <Button size="small" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>{t("上一页")}</Button>
-        <span>{t("第 {page} / {total} 页", { page: Math.min(page, pageCount), total: pageCount })}</span>
-        <Button size="small" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("下一页")}</Button>
+        <Button size="small" disabled={visiblePage <= 1} onClick={() => movePage(-1)}>{t("上一页")}</Button>
+        <span>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
+        <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
       </div>}
     </div>
-  </FormField>;
+  </div>;
 }
 
 function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, selectable, selected, disabled, refreshing, onAction, onEnabledChange, onSelect, onRefresh, onDelete }: {
@@ -450,7 +484,8 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
         {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}
       {actions.map((action) => <PluginAutomationControl key={action.id} pluginId={pluginId} resourceType={resourceType} resourceId={item.id}
-        action={action} state={item.automations[action.id]} disabled={disabled} />)}
+        action={action} state={item.automations[action.id]} resourceAllowsScheduledRetry={item.enabled && item.state.status !== "invalid"}
+        disabled={disabled} />)}
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
     <div className={styles.actions}>
@@ -480,15 +515,17 @@ function ResourceActionModal({ action, cardAction, result, busy, error, onClose,
   const [pendingCard, setPendingCard] = useState<PluginResourceActionCard | null>(null);
   const title = result ? pluginText(result.title, locale) : action ? pluginText(action.displayName, locale) : t("资源详情");
   const cardActions = cardAction ? [cardAction] : [];
+  const description = result?.description ? pluginText(result.description, locale) : "";
 
   return <>
     <Modal compact open title={title} busy={busy} onClose={onClose} submitLabel={t("关闭")} onSubmit={onClose}>
       <div className={styles.actionBody}>
-        {result?.description && <span className={styles.actionDescription}>{pluginText(result.description, locale)}</span>}
+        {description.trim() && <span className={styles.actionDescription}>{description}</span>}
         {busy && <span className={styles.empty}>{t("正在加载…")}</span>}
         {error && <span className={styles.error} role="alert">{error}</span>}
-        {!busy && !error && result && result.cards.length === 0 && <span className={styles.empty}>{t("没有可用的重置卡。")}</span>}
-        {!busy && !error && result && <div className={styles.actionCardList}>
+        {!busy && !error && result && result.cards.length === 0 && (cardAction || !description.trim()) &&
+          <span className={styles.empty} role="status">{cardAction ? t("没有可用的重置卡。") : t("暂无数据")}</span>}
+        {!busy && !error && result && result.cards.length > 0 && <div className={styles.actionCardList}>
         {result.cards.map((card) => <Card key={card.id} className={styles.actionCard}>
           <div className={styles.actionCardMain}>
             <strong>{pluginText(card.title, locale)}</strong>

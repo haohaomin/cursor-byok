@@ -1,18 +1,16 @@
 //! Synchronizes content-addressed blobs with Cursor.
 use std::{
     collections::{HashMap, HashSet},
-    sync::{
-        atomic::{AtomicU32, Ordering},
-        Arc,
-    },
+    sync::Arc,
     time::Duration,
 };
 
-use tokio::sync::{oneshot, Mutex};
+use parking_lot::Mutex;
+use tokio::sync::{oneshot, Mutex as AsyncMutex};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    cursor::protocol::proto::agent::v1 as pb,
+    cursor::protocol::{message_ids::MessageIds, proto::agent::v1 as pb},
     cursor::services::observability::CursorTraceRecorder,
     cursor::transport::TransportHandle,
     store::{BlobEdge, BlobId, Store},
@@ -33,10 +31,11 @@ struct Inner {
     request_id: String,
     store: Store,
     handle: TransportHandle,
-    next_id: AtomicU32,
+    // KV replies have their own correlation IDs, separate from exec messages.
+    ids: MessageIds,
     set_requests: Mutex<HashMap<u32, PendingSet>>,
-    acked_blobs: Mutex<HashSet<BlobId>>,
-    get_requests: parking_lot::Mutex<HashMap<u32, PendingGet>>,
+    acked_blobs: AsyncMutex<HashSet<BlobId>>,
+    get_requests: Mutex<HashMap<u32, PendingGet>>,
 }
 
 struct PendingSet {
@@ -51,16 +50,24 @@ struct PendingGet {
     result: oneshot::Sender<Result<Option<Vec<u8>>>>,
 }
 
-// A failed history read drops its sibling futures before they receive replies.
-// Release their registrations even on early return or transport cancellation.
-struct GetRegistration<'a> {
-    inner: &'a Inner,
+// Losing an outer select drops the waiter before its own timeout/error arm
+// can run. IDs aren't reused on this transport, so removing this slot cannot
+// remove another waiter's reply.
+struct PendingBlobRequest<'a, T> {
+    requests: &'a Mutex<HashMap<u32, T>>,
     id: u32,
 }
 
-impl Drop for GetRegistration<'_> {
+impl<'a, T> PendingBlobRequest<'a, T> {
+    fn register(requests: &'a Mutex<HashMap<u32, T>>, id: u32, request: T) -> Self {
+        requests.lock().insert(id, request);
+        Self { requests, id }
+    }
+}
+
+impl<T> Drop for PendingBlobRequest<'_, T> {
     fn drop(&mut self) {
-        self.inner.get_requests.lock().remove(&self.id);
+        self.requests.lock().remove(&self.id);
     }
 }
 
@@ -71,10 +78,10 @@ impl BlobSynchronizer {
                 request_id,
                 store,
                 handle,
-                next_id: AtomicU32::new(1),
+                ids: MessageIds::default(),
                 set_requests: Mutex::new(HashMap::new()),
-                acked_blobs: Mutex::new(HashSet::new()),
-                get_requests: Default::default(),
+                acked_blobs: AsyncMutex::new(HashSet::new()),
+                get_requests: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -175,9 +182,10 @@ impl BlobSynchronizer {
         if self.inner.acked_blobs.lock().await.contains(blob_id) {
             return Ok(());
         }
-        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.inner.ids.next()?;
         let (sender, mut receiver) = oneshot::channel();
-        self.inner.set_requests.lock().await.insert(
+        let _pending = PendingBlobRequest::register(
+            &self.inner.set_requests,
             id,
             PendingSet {
                 blob_id: blob_id.clone(),
@@ -186,7 +194,7 @@ impl BlobSynchronizer {
                 stop: stop.cloned(),
             },
         );
-        if let Err(error) = self.inner.handle.emit(&pb::AgentServerMessage {
+        self.inner.handle.emit(&pb::AgentServerMessage {
             ttft_breakdown: None,
             message: Some(pb::agent_server_message::Message::KvServerMessage(
                 pb::KvServerMessage {
@@ -200,12 +208,9 @@ impl BlobSynchronizer {
                     )),
                 },
             )),
-        }) {
-            self.inner.set_requests.lock().await.remove(&id);
-            return Err(error);
-        }
+        })?;
         let cancellation = self.inner.handle.disconnect_token();
-        let result = tokio::select! {
+        tokio::select! {
             result = &mut receiver => result.map_err(|_| Error::Protocol("KV SET response channel closed".into()))?,
             _ = async { if let Some(stop) = stop { stop.cancelled().await } }, if stop.is_some() => {
                 // The transport processes KV replies and stop actions in order.
@@ -214,11 +219,7 @@ impl BlobSynchronizer {
             },
             _ = cancellation.cancelled() => Err(Error::Cancelled),
             _ = tokio::time::sleep(SET_TIMEOUT) => Err(Error::Protocol(format!("KV SET timed out: {}", blob_id.to_base64()))),
-        };
-        if result.is_err() {
-            self.inner.set_requests.lock().await.remove(&id);
         }
-        result
     }
 
     pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
@@ -237,19 +238,16 @@ impl BlobSynchronizer {
             }
             return Ok(Some(data));
         }
-        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.inner.ids.next()?;
         let (sender, receiver) = oneshot::channel();
-        self.inner.get_requests.lock().insert(
+        let _pending = PendingBlobRequest::register(
+            &self.inner.get_requests,
             id,
             PendingGet {
                 blob_id: blob_id.clone(),
                 result: sender,
             },
         );
-        let _registration = GetRegistration {
-            inner: &self.inner,
-            id,
-        };
         self.inner.handle.emit(&pb::AgentServerMessage {
             ttft_breakdown: None,
             message: Some(pb::agent_server_message::Message::KvServerMessage(
@@ -328,7 +326,8 @@ impl BlobSynchronizer {
     pub async fn handle_client(&self, message: pb::KvClientMessage) -> Result<()> {
         match message.message {
             Some(pb::kv_client_message::Message::SetBlobResult(result)) => {
-                if let Some(pending) = self.inner.set_requests.lock().await.remove(&message.id) {
+                let pending = self.inner.set_requests.lock().remove(&message.id);
+                if let Some(pending) = pending {
                     if pending
                         .stop
                         .as_ref()
@@ -415,5 +414,136 @@ mod tests {
     #[test]
     fn get_timeout_allows_slow_cursor_responses() {
         assert_eq!(GET_TIMEOUT, Duration::from_secs(10 * 60));
+    }
+
+    const FIXTURE_BLOB: &[u8] = b"ordinary fixture blob contents";
+
+    async fn blob_fixture() -> (
+        BlobSynchronizer,
+        tokio::sync::mpsc::UnboundedReceiver<bytes::Bytes>,
+    ) {
+        use crate::cursor::{services::observability::CursorTraceService, transport::OutputHub};
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let id = "blob-receipt-fixture";
+        let (commands, _receiver) = tokio::sync::mpsc::channel(1);
+        let handle = TransportHandle::new(
+            id.into(),
+            commands,
+            Arc::new(OutputHub::default()),
+            CursorTraceService::new(store.clone()).recorder(id),
+        );
+        let output = handle.subscribe();
+        (BlobSynchronizer::new(id.into(), store, handle), output)
+    }
+
+    async fn next_blob_request(
+        output: &mut tokio::sync::mpsc::UnboundedReceiver<bytes::Bytes>,
+    ) -> pb::KvServerMessage {
+        use crate::cursor::protocol::connect;
+        use prost::Message;
+        let frame = tokio::time::timeout(Duration::from_secs(1), output.recv())
+            .await
+            .expect("local Blob request was not emitted")
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags, 0);
+        let Some(pb::agent_server_message::Message::KvServerMessage(request)) =
+            pb::AgentServerMessage::decode(payload).unwrap().message
+        else {
+            panic!("expected a Blob request");
+        };
+        request
+    }
+
+    async fn reply_with_blob(sync: &BlobSynchronizer, id: u32) {
+        sync.handle_client(pb::KvClientMessage {
+            id,
+            message: Some(pb::kv_client_message::Message::GetBlobResult(
+                pb::GetBlobResult {
+                    blob_data: Some(FIXTURE_BLOB.to_vec()),
+                    error: None,
+                },
+            )),
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn acknowledge_blob(sync: &BlobSynchronizer, id: u32) {
+        sync.handle_client(pb::KvClientMessage {
+            id,
+            message: Some(pb::kv_client_message::Message::SetBlobResult(
+                pb::SetBlobResult { error: None },
+            )),
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropping_a_blob_get_releases_only_its_own_pending_request() {
+        let (sync, mut output) = blob_fixture().await;
+        let blob = BlobId::digest(FIXTURE_BLOB);
+        let request = || {
+            let sync = sync.clone();
+            let blob = blob.clone();
+            tokio::spawn(async move { sync.get(&blob).await })
+        };
+
+        let abandoned = request();
+        let first = next_blob_request(&mut output).await.id;
+        let retained = request();
+        let second = next_blob_request(&mut output).await.id;
+        assert_ne!(first, second);
+        abandoned.abort();
+        assert!(abandoned.await.unwrap_err().is_cancelled());
+        {
+            let pending = sync.inner.get_requests.try_lock().unwrap();
+            assert!(
+                !pending.contains_key(&first),
+                "dropped GET left a pending receipt"
+            );
+            assert!(
+                pending.contains_key(&second),
+                "the other GET lost its receipt"
+            );
+        }
+
+        reply_with_blob(&sync, first).await;
+        assert!(sync.inner.store.get_blob(&blob).await.unwrap().is_none());
+        assert!(!retained.is_finished());
+        reply_with_blob(&sync, second).await;
+        assert_eq!(
+            retained.await.unwrap().unwrap(),
+            Some(FIXTURE_BLOB.to_vec())
+        );
+        assert!(sync.inner.get_requests.try_lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn dropping_a_blob_set_does_not_acknowledge_a_retry() {
+        let (sync, mut output) = blob_fixture().await;
+        let blob = BlobId::digest(FIXTURE_BLOB);
+        let request = || {
+            let sync = sync.clone();
+            let blob = blob.clone();
+            tokio::spawn(async move { sync.set_until(&blob, FIXTURE_BLOB, None).await })
+        };
+
+        let abandoned = request();
+        let first = next_blob_request(&mut output).await.id;
+        abandoned.abort();
+        assert!(abandoned.await.unwrap_err().is_cancelled());
+        assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
+
+        acknowledge_blob(&sync, first).await;
+        assert!(!sync.inner.acked_blobs.lock().await.contains(&blob));
+        let retry = request();
+        let second = next_blob_request(&mut output).await.id;
+        assert_ne!(first, second);
+        acknowledge_blob(&sync, second).await;
+        retry.await.unwrap().unwrap();
+        assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
+        assert!(sync.inner.acked_blobs.lock().await.contains(&blob));
     }
 }

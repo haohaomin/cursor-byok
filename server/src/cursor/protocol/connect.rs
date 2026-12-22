@@ -131,6 +131,36 @@ pub fn decode_unary<M: Message + Default>(body: &[u8]) -> Result<M> {
     Ok(M::decode(body)?)
 }
 
+pub(crate) fn is_end_stream_frame(frame: &Bytes) -> bool {
+    frame
+        .first()
+        .is_some_and(|flags| flags & END_STREAM_FLAG != 0)
+}
+
+pub(crate) fn end_stream_error(frame: &[u8]) -> Option<String> {
+    decode_frames(frame)
+        .ok()?
+        .into_iter()
+        .find_map(|(flags, payload)| {
+            if flags & END_STREAM_FLAG == 0 {
+                return None;
+            }
+            let value = serde_json::from_slice::<serde_json::Value>(&payload).ok()?;
+            let error = value.get("error")?;
+            let code = error.get("code").and_then(serde_json::Value::as_str);
+            let message = error
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .filter(|message| !message.is_empty());
+            Some(match (code, message) {
+                (Some(code), Some(message)) => format!("{code}: {message}"),
+                (Some(code), None) => code.to_string(),
+                (None, Some(message)) => message.to_string(),
+                (None, None) => error.to_string(),
+            })
+        })
+}
+
 pub fn decode_frames(mut body: &[u8]) -> Result<Vec<(u8, Bytes)>> {
     let mut frames = Vec::new();
     while !body.is_empty() {
