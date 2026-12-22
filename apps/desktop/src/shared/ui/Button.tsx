@@ -18,7 +18,12 @@ export function Button({
     <button
       {...props}
       type={type}
-      className={[controls[variant], size === "small" && controls.small, className].filter(Boolean).join(" ")}
+      className={[
+        controls[variant],
+        variant === "primary" && controls.sharedPrimaryButton,
+        size === "small" && controls.small,
+        className,
+      ].filter(Boolean).join(" ")}
     />
   );
 }
