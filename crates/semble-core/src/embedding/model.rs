@@ -81,6 +81,23 @@ impl StaticEmbedder {
                 .ok_or_else(|| Error::Model("unknown token missing from vocabulary".into()))
         })
         .transpose()?;
+        // Each encoding is pooled separately. Fixed or rounded padding is not
+        // source text, and can even displace real IDs from the 512-token limit.
+        let mut tokenizer = tokenizer;
+        let id = if tokenizer
+            .get_padding()
+            .is_some_and(|padding| match padding.strategy {
+                tokenizers::PaddingStrategy::Fixed(length) => length > 0,
+                tokenizers::PaddingStrategy::BatchLongest => {
+                    padding.pad_to_multiple_of.is_some_and(|n| n > 1)
+                }
+            }) {
+            tokenizer.with_padding(None);
+            // Reuse existing indexes for configurations that never padded one input.
+            format!("{id}:unpadded-pooling-v1")
+        } else {
+            id
+        };
         Ok(Self {
             id,
             unknown,
