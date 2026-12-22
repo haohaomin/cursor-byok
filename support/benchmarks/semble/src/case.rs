@@ -38,12 +38,25 @@ pub fn load_suites(directory: &Path) -> Result<Vec<Suite>, String> {
         .collect::<Vec<_>>();
     paths.sort();
     let mut suites = Vec::with_capacity(paths.len());
+    // Source checkouts and their lookup map are both keyed by the suite name.
+    let mut first_by_name = std::collections::HashMap::<String, usize>::new();
     for path in paths {
         let bytes = fs::read(&path)
             .map_err(|error| format!("read benchmark suite {}: {error}", path.display()))?;
         let suite = serde_json::from_slice::<Suite>(&bytes)
             .map_err(|error| format!("parse benchmark suite {}: {error}", path.display()))?;
         validate_suite(&suite)?;
+        if let Some(&first) = first_by_name.get(&suite.name) {
+            let prior: &Suite = &suites[first];
+            if prior.repository != suite.repository || prior.commit != suite.commit {
+                return Err(format!(
+                    "suite name {:?} has conflicting sources; use distinct names for different repositories or commits",
+                    suite.name
+                ));
+            }
+        } else {
+            first_by_name.insert(suite.name.clone(), suites.len());
+        }
         suites.push(suite);
     }
     if suites.is_empty() {
@@ -99,6 +112,47 @@ fn validate_suite(suite: &Suite) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_case(dir: &Path, file: &str, name: &str, repository: &str, commit: &str) {
+        let suite = serde_json::json!({
+            "name": name, "repository": repository, "commit": commit,
+            "queries": [{
+                "id": file, "query": "marker", "literal_query": "revision marker",
+                "symbol_query": "revision_marker", "expected": [{"path": "marker.rs", "line": 1}],
+            }],
+        });
+        fs::write(dir.join(file), serde_json::to_vec(&suite).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn one_suite_name_cannot_select_conflicting_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        write_case(dir, "a.json", "fixture", "local-source", "first-pin");
+        for (repository, pin) in [
+            ("local-source", "second-pin"),
+            ("other-source", "first-pin"),
+        ] {
+            write_case(dir, "b.json", "fixture", repository, pin);
+            let message = load_suites(dir).expect_err("a source directory cannot hold both pins");
+            assert!(message.contains("fixture"), "{message}");
+            assert!(message.contains("conflicting"), "{message}");
+        }
+    }
+
+    #[test]
+    fn different_names_and_supplemental_cases_on_one_pin_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        write_case(dir, "a.json", "alpha", "local-source", "first-pin");
+        write_case(dir, "b.json", "beta", "local-source", "second-pin");
+        write_case(dir, "c.json", "alpha", "local-source", "first-pin");
+        let suites = load_suites(dir).unwrap();
+        assert_eq!(suites.len(), 3);
+        assert_eq!(suites[0].name, "alpha");
+        assert_eq!(suites[1].name, "beta");
+        assert_eq!(suites[2].queries[0].id, "c.json");
+    }
 
     #[test]
     fn rejects_locations_without_a_line_number() {
