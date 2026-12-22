@@ -44,13 +44,15 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
     { value: "twenty-four-hours", label: t("近24小时") },
   ];
   const customButton = useRef<HTMLButtonElement>(null);
+  const compactSelect = useRef<HTMLSelectElement>(null);
+  const rangeAnchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
   const popoverId = useId();
   const [position, setPosition] = useState({ left: 0, top: 0, width: 300, maxHeight: 480 });
 
   useLayoutEffect(() => {
-    if (!customOpen || !customButton.current || !popover.current) return;
-    return autoUpdate(customButton.current, popover.current, () => void computePosition(customButton.current!, popover.current!, {
+    if (!customOpen || !rangeAnchor.current || !popover.current) return;
+    return autoUpdate(rangeAnchor.current, popover.current, () => void computePosition(rangeAnchor.current!, popover.current!, {
       placement: "bottom-end",
       middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 }), size({
         padding: 10,
@@ -66,7 +68,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
     if (!customOpen) return;
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!customButton.current?.contains(target) && !popover.current?.contains(target)) onCustomOpenChange(false);
+      if (!rangeAnchor.current?.contains(target) && !popover.current?.contains(target)) onCustomOpenChange(false);
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
@@ -81,22 +83,42 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   const startId = popoverId + "-start";
   const endId = popoverId + "-end";
   return <div className={styles.root} aria-label={t("概览时间范围")}>
-    <div className={styles.presets}>
-      {presets.map((preset) => <button
-        key={preset.value}
-        type="button"
-        aria-pressed={value === preset.value}
-        onClick={() => onSelect(preset.value)}
-      >{preset.label}</button>)}
-      <button
-        ref={customButton}
-        type="button"
-        aria-haspopup="dialog"
-        aria-controls={customOpen ? popoverId : undefined}
-        aria-expanded={customOpen}
-        aria-pressed={value === "custom"}
-        onClick={() => onCustomOpenChange(!customOpen)}
-      >{t("自定义")}</button>
+    <div ref={rangeAnchor}>
+      <select
+        ref={compactSelect}
+        className={styles.compactSelect}
+        aria-label={t("概览时间范围")}
+        value={value === "custom" ? "applied-custom" : value}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          if (next === "custom") onCustomOpenChange(true);
+          else {
+            const preset = presets.find((item) => item.value === next);
+            if (preset) onSelect(preset.value);
+          }
+        }}
+      >
+        {value === "custom" && <option value="applied-custom" hidden>{t("自定义")}</option>}
+        {presets.map((preset) => <option key={preset.value} value={preset.value}>{preset.label}</option>)}
+        <option value="custom">{t("自定义")}…</option>
+      </select>
+      <div className={styles.presets}>
+        {presets.map((preset) => <button
+          key={preset.value}
+          type="button"
+          aria-pressed={value === preset.value}
+          onClick={() => onSelect(preset.value)}
+        >{preset.label}</button>)}
+        <button
+          ref={customButton}
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls={customOpen ? popoverId : undefined}
+          aria-expanded={customOpen}
+          aria-pressed={value === "custom"}
+          onClick={() => onCustomOpenChange(!customOpen)}
+        >{t("自定义")}</button>
+      </div>
     </div>
     <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={onRefresh}>
       <Icon className={busy ? controls.spin : ""} icon={refreshIcon} size="1.1em" />
@@ -113,7 +135,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
         if (event.key === "Escape") {
           event.preventDefault();
           onCustomOpenChange(false);
-          customButton.current?.focus();
+          (compactSelect.current?.getClientRects().length ? compactSelect.current : customButton.current)?.focus();
         }
       }}
     >
