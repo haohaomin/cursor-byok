@@ -33,7 +33,7 @@ export function CursorPromptsCard() {
   return <>
     <TitledCard title={t("Cursor 模式提示词")} action={<Button size="small" disabled={state.loading} onClick={() => void state.open()}>{state.loading ? t("加载中…") : t("编辑提示词")}</Button>}>
       <div className={styles.summary}>
-        <span>{view ? view.settings.enabled ? t("自定义注入已启用") : t("使用默认提示词") : t("加载中…")}</span>
+        <span role="status">{view ? view.settings.enabled ? t("自定义注入已启用") : t("使用默认提示词") : state.loading ? t("加载中…") : t("来源不可用")}</span>
         <small>{t("编辑公共前缀及各模式的完整系统提示词。保存只影响新任务，正在运行的任务保持原有指令。")}</small>
       </div>
     </TitledCard>
