@@ -53,6 +53,8 @@ export function SettingsPage() {
   const clearingScope = useRef<StatisticsStorageScope | null>(null);
   const [clearing, setClearing] = useState(false);
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
+  const [proxyReadFailed, setProxyReadFailed] = useState(false);
+  const proxyRead = useRef<symbol | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
@@ -68,18 +70,33 @@ export function SettingsPage() {
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [editingCompaction, setEditingCompaction] = useState(false);
   const [savingCompaction, setSavingCompaction] = useState(false);
+  const readProxySettings = useCallback(async () => {
+    if (proxyRead.current !== null || proxySavePending.current) return;
+    const request = Symbol();
+    proxyRead.current = request;
+    setProxyReadFailed(false);
+    try {
+      const next = await api.proxySettings();
+      // Read updates the confirmed settings only. An open editor keeps its draft.
+      if (proxyRead.current === request) setOutboundProxy(next);
+    } catch (cause: unknown) {
+      if (proxyRead.current !== request) return;
+      setProxyReadFailed(true);
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (proxyRead.current === request) proxyRead.current = null;
+    }
+  }, [message]);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
-    void api.proxySettings().then((next) => {
-      setOutboundProxy(next);
-      setProxyDraft({ mode: next.mode, address: next.address, auth_enabled: next.auth_enabled, username: next.username, password: "" });
-    }).catch(report);
+    void readProxySettings();
     void api.compactionSettings().then((next) => {
       setCompaction(next);
       setCompactionDraft(compactionDraftOf(next));
     }).catch(report);
-  }, [message]);
+    return () => { proxyRead.current = null; };
+  }, [message, readProxySettings]);
   const readTabSettings = useCallback(async () => {
     if (tabRead.current !== null) return;
     const request = Symbol();
@@ -174,6 +191,7 @@ export function SettingsPage() {
   const saveProxy = async () => {
     if (proxySavePending.current) return;
     proxySavePending.current = true;
+    proxyRead.current = null; // An older read must not replace the save's confirmed result.
     try {
       setSavingProxy(true);
       const saved = await api.setProxySettings({ ...proxyDraft, password: proxyDraft.password || undefined });
@@ -340,7 +358,9 @@ export function SettingsPage() {
       </TitledCard>
       <ExternalApiSettingsCard servicePort={ports.service_port} />
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
-      <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy} onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
+      <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy}
+        retryRead={!outboundProxy && proxyReadFailed ? () => void readProxySettings() : undefined}
+        onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />

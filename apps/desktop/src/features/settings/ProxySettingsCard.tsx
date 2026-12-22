@@ -12,6 +12,7 @@ export function ProxySettingsCard({
   draft,
   editing,
   saving,
+  retryRead,
   onDraftChange,
   onEdit,
   onCancel,
@@ -21,12 +22,15 @@ export function ProxySettingsCard({
   draft: ProxySettingsInput;
   editing: boolean;
   saving: boolean;
+  retryRead?: () => void;
   onDraftChange: (draft: ProxySettingsInput) => void;
   onEdit: () => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
   const fieldId = useId();
+  const title = t("代理设置");
+  const unavailable = !settings && retryRead !== undefined;
   const custom = draft.mode === "custom";
   const modeLabel = (mode: ProxySettingsInput["mode"]) => mode === "default" ? t("默认") : t("自定义");
   const action = editing ? (
@@ -34,13 +38,15 @@ export function ProxySettingsCard({
       <Button size="small" disabled={saving} onClick={onCancel}>{t("取消")}</Button>
       <Button variant="primary" size="small" disabled={saving} onClick={onSave}>{saving ? t("保存中…") : t("保存")}</Button>
     </div>
+  ) : unavailable ? (
+    <Button size="small" aria-label={`${t("刷新")}: ${title}`} onClick={retryRead}>{t("刷新")}</Button>
   ) : (
     <button type="button" className={styles.headerAction} disabled={!settings} onClick={onEdit}>
       {t("编辑")}
     </button>
   );
 
-  return <TitledCard title={t("代理设置")} action={action}>
+  return <TitledCard title={title} action={action}>
     <div className={styles.content}>
       {editing ? <>
         <div className={styles.row}>
@@ -68,7 +74,12 @@ export function ProxySettingsCard({
           </div>}
         </div>}
       </> : <>
-        <div className={styles.row}><strong>{t("代理方式")}</strong><span className={styles.value}>{settings ? modeLabel(settings.mode) : t("加载中…")}</span></div>
+        <div className={styles.row}>
+          <strong>{t("代理方式")}</strong>
+          <span className={styles.value} role={settings ? undefined : unavailable ? "alert" : "status"}>
+            {settings ? modeLabel(settings.mode) : unavailable ? t("来源不可用") : t("加载中…")}
+          </span>
+        </div>
         {settings?.mode === "custom" && <div className={styles.customFields}>
           <div className={styles.row}><strong>{t("代理地址")}</strong><span className={styles.value}>{settings.address}</span></div>
           <div className={styles.row}><strong>{t("认证")}</strong><span className={styles.value}>{settings.auth_enabled ? t("已启用") : t("未启用")}</span></div>
