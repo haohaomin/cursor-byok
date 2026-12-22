@@ -119,5 +119,9 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
       />
     </section> });
 
-  return <div className={styles.root}><Tabs items={tabs} /></div>;
+  // Official captures live in Cursor trace. Only expose an extra provider panel when it has data.
+  const visibleTabs = call.call_kind === "cursor_official"
+    ? tabs.filter(({ value }) => (value !== "request" || request !== null) && (value !== "response" || chunks.length > 0))
+    : tabs;
+  return <div className={styles.root}><Tabs items={visibleTabs} /></div>;
 }
