@@ -240,7 +240,9 @@ impl SymbolIndex {
                 .then_with(|| chunks[left.0].file_path.cmp(&chunks[right.0].file_path))
                 .then_with(|| chunks[right.0].start_line.cmp(&chunks[left.0].start_line))
         });
-        output.dedup_by_key(|item| item.0);
+        // Scores belong to definitions, so hits for the same chunk need not be adjacent.
+        let mut seen = HashSet::new();
+        output.retain(|(chunk, _)| seen.insert(*chunk));
         output.truncate(limit);
         output
     }
