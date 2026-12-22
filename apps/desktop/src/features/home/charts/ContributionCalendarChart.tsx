@@ -160,6 +160,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
     chart.on("mouseover", handleMouseOver);
     chart.on("mouseout", handleMouseOut);
 
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const cellRects = new Map<string, Rect>();
     let drawFrame = 0;
     let lastAvailableWidth = -1;
@@ -229,10 +230,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
         if (current) {
           current.extra = extra;
           current.stopAnimation();
-          current.animateTo(
-            { shape, style: { fill: levelColors[cell.level] } },
-            { duration: CALENDAR_CONFIG.resizeTransitionMs, easing: "cubicOut" },
-          );
+          const target = { shape, style: { fill: levelColors[cell.level] } };
+          if (reducedMotion.matches) current.attr(target);
+          else current.animateTo(target, { duration: CALENDAR_CONFIG.resizeTransitionMs, easing: "cubicOut" });
           continue;
         }
 
@@ -255,12 +255,20 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       window.cancelAnimationFrame(drawFrame);
       drawFrame = window.requestAnimationFrame(draw);
     };
+    const onMotionChange = () => {
+      if (!reducedMotion.matches) return;
+      // Finish an active resize at its target even if the chart dimensions didn't change.
+      lastLayout = null;
+      scheduleDraw();
+    };
+    reducedMotion.addEventListener("change", onMotionChange);
     scheduleDrawRef.current = scheduleDraw;
     const observer = new ResizeObserver(scheduleDraw);
     observer.observe(scroller);
     scheduleDraw();
 
     return () => {
+      reducedMotion.removeEventListener("change", onMotionChange);
       observer.disconnect();
       window.cancelAnimationFrame(drawFrame);
       scheduleDrawRef.current = () => undefined;
