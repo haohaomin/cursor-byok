@@ -28,9 +28,37 @@ pub fn resolve_sources(
             } else {
                 ensure_checkout(&path, suite)?;
             }
+            // Semble reads this worktree; CodeGraph checks out the committed tree.
+            require_clean_worktree(&path)?;
             Ok((suite.name.clone(), path))
         })
         .collect()
+}
+
+fn require_clean_worktree(path: &Path) -> Result<(), String> {
+    let status = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(path)
+        .args([
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ])
+        .output()
+        .map_err(|error| format!("inspect worktree {}: {error}", path.display()))?;
+    if !status.status.success() {
+        return Err(format!("cannot inspect worktree {}", path.display()));
+    }
+    if !status.stdout.is_empty() {
+        return Err(format!(
+            "benchmark source {} is not clean; use a clean checkout at the pinned commit",
+            path.display()
+        ));
+    }
+    Ok(())
 }
 
 pub fn prepare_competitor_sources(
