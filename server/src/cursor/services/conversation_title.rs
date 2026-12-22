@@ -262,3 +262,28 @@ fn proto(message: impl Message) -> Result<Response<Body>> {
         .insert(header::CONTENT_TYPE, "application/proto".parse().unwrap());
     Ok(response)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::clean_title;
+
+    #[test]
+    fn clean_title_skips_lines_that_normalize_to_empty() {
+        assert_eq!(
+            clean_title("标题：\n“分析启动缓慢”。\n下一行"),
+            "分析启动缓慢"
+        );
+        assert_eq!(
+            clean_title("Title:\r\nFixing   slow startup\r\nOther line"),
+            "Fixing slow startup"
+        );
+        assert_eq!(clean_title("标题：\nTitle:\n```"), "");
+    }
+
+    #[test]
+    fn clean_title_keeps_first_content_line_and_character_limit() {
+        assert_eq!(clean_title("```txt\n标题：短标题。\n注释\n```"), "短标题");
+        let input = format!("{}\nAnother title", "界".repeat(60));
+        assert_eq!(clean_title(&input), "界".repeat(48));
+    }
+}
