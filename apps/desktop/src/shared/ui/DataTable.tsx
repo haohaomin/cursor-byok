@@ -63,7 +63,11 @@ function PaginatedDataTable<T>({ rows, columns, rowKey, minWidth, emptyText = t(
       </ScrollableContent>
       {tableRows.length === 0 && <div className={styles.emptyState}>{emptyText}</div>}
     </div>
-    <Pagination page={visiblePage} pageCount={pageCount} pageSize={pageSize} total={tableRows.length} onPageChange={changePage} onPageSizeChange={(nextPageSize) => { setPageSize(nextPageSize); changePage(1); }} />
+    <Pagination page={visiblePage} pageCount={pageCount} pageSize={pageSize} total={tableRows.length} onPageChange={changePage} onPageSizeChange={(nextPageSize) => {
+      if (nextPageSize === pageSize) return;
+      setPageSize(nextPageSize);
+      changePage(1);
+    }} />
   </div>;
 }
 
