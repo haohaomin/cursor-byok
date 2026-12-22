@@ -1,4 +1,5 @@
 import { createContext, useContext, type MouseEventHandler, type ReactNode } from "react";
+import { configuredPluginModels } from "../../shared/api";
 import { useAppStore } from "../../shared/store/appStore";
 import controls from "../../shared/ui/Controls.module.scss";
 import styles from "./CursorSettings.module.scss";
@@ -30,8 +31,7 @@ export function CursorCaGate({ busy, waitingForRefresh, onInitialize, onRefresh,
 
 export function CursorModelProvider({ children }: { children: ReactNode }) {
   const { models, plugins } = useAppStore();
-  const hasConfiguredPlugin = plugins.some((plugin) => plugin.providers.some((provider) => provider.configured));
-  return <ModelsReady.Provider value={models.length > 0 || hasConfiguredPlugin}>{children}</ModelsReady.Provider>;
+  return <ModelsReady.Provider value={models.length > 0 || configuredPluginModels(plugins).length > 0}>{children}</ModelsReady.Provider>;
 }
 
 export function CursorModelGate({ busy, previewingImport, onAdd, onImport, children }: { busy: boolean; previewingImport: boolean; onAdd: () => void; onImport: MouseEventHandler<HTMLButtonElement>; children: ReactNode }) {
