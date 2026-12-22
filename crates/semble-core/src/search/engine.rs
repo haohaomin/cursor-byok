@@ -159,10 +159,11 @@ impl SearchEngine {
         index: &LoadedIndex,
         source: SnippetSource<'_>,
     ) -> Result<SearchResponse> {
-        if !request.query.contains(char::is_whitespace) {
+        let trimmed = request.query.trim();
+        if !trimmed.contains(char::is_whitespace) {
             let exact = index
                 .lexical
-                .exact_symbol(&request.query, &index.chunks, request.top_k);
+                .exact_symbol(trimmed, &index.chunks, request.top_k);
             if !exact.is_empty() {
                 return response(
                     &request.query,
@@ -679,6 +680,29 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    fn surrounding_whitespace_preserves_exact_symbol_results() {
+        let (source, _cache, engine) = fixture();
+        let search = |query| {
+            engine
+                .search(SearchRequest::new(query, source.path()))
+                .unwrap()
+        };
+        let exact = search("authenticate_request");
+        assert_eq!(exact.results.len(), 1);
+        assert_eq!(exact.results[0].file_path, "src/auth.rs");
+        for query in [
+            " authenticate_request",
+            "authenticate_request\t",
+            "\nmodule::authenticate_request\u{a0}",
+        ] {
+            let padded = search(query);
+            assert_eq!(padded.query, query);
+            assert_eq!(padded.results, exact.results);
+        }
+        assert!(search("authenticate request").results.len() > 1);
     }
 
     #[test]
