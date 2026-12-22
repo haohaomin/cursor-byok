@@ -13,11 +13,16 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{future::ready, StreamExt};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    model::ModelInvocation, plugin::PluginRegistry, provider::Provider, store::Store, Error,
+    model::ModelInvocation,
+    plugin::PluginRegistry,
+    provider::{ModelEvent, Provider, ProviderStream},
+    store::Store,
+    Error,
 };
 
 use self::protocol::Protocol;
@@ -212,6 +217,18 @@ async fn generate(
     let cancellation = CancellationToken::new();
     let stream = state.provider.stream(invocation, cancellation.clone());
     if parsed.stream {
+        // Converted chat streams historically include usage by default. Honor
+        // an explicit opt-out without changing accounting or other protocols.
+        let stream: ProviderStream = if matches!(protocol, Protocol::Chat)
+            && body
+                .pointer("/stream_options/include_usage")
+                .and_then(Value::as_bool)
+                == Some(false)
+        {
+            Box::pin(stream.filter(|event| ready(!matches!(event, Ok(ModelEvent::Usage(_))))))
+        } else {
+            stream
+        };
         output::streamed(protocol, stream, cancellation, id, parsed.public_model_id)
     } else {
         match output::complete(protocol, stream, &id, &parsed.public_model_id).await {
