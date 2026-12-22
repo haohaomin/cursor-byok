@@ -303,3 +303,43 @@ async fn official_catalog_keeps_unknown_fields_and_framing_when_appending_local_
     worker.abort();
     registry.shutdown().await;
 }
+
+#[tokio::test]
+async fn available_catalog_follows_the_saved_image_input_setting() {
+    let endpoint = axum::Router::new().fallback(|| async { Body::empty() });
+    let (registry, proxy, mut id, worker) = catalog_with_upstream(endpoint).await;
+    for strip in [false, true, false] {
+        let mut input = registry
+            .store()
+            .model(&id)
+            .await
+            .unwrap()
+            .unwrap()
+            .to_input();
+        input.strip_images = strip;
+        id = registry
+            .store()
+            .update_model(&id, &input)
+            .await
+            .unwrap()
+            .model_hash;
+        let catalog: AvailableModelsAddition = decode(
+            available_models(
+                State(registry.clone()),
+                Extension(proxy.clone()),
+                Request::new(Body::empty()),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        let model = catalog
+            .models
+            .iter()
+            .find(|entry| entry.name == id)
+            .unwrap();
+        assert_eq!(model.supports_images, Some(!strip), "strip_images={strip}");
+    }
+    worker.abort();
+    registry.shutdown().await;
+}
