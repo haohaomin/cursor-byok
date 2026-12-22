@@ -289,7 +289,10 @@ fn skill_disabled_for_model_does_not_suppress_identical_scoped_rule() {
 
 #[test]
 fn skill_enabled_for_model_still_deduplicates_identical_rule_content() {
-    let rule = scoped_rule("frontend/**/*.tsx");
+    let rule = pb::CursorRule {
+        content: "Use the module's conventions.".into(),
+        ..Default::default()
+    };
     let mut request = request_context(rule.clone());
     request
         .agent_skills
