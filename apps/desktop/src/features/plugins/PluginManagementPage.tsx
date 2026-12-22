@@ -261,7 +261,7 @@ function PluginCard({ plugin, onOpen }: {
     <Card className={styles.pluginCard}>
       {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
-        <img className={styles.pluginIcon} src={plugin.icon} />
+        <img className={styles.pluginIcon} src={plugin.icon} alt="" />
         <div className={styles.pluginIdentity}>
           <span className={styles.pluginName}>{plugin.name}</span>
           <span className={styles.pluginId}>{subtitle}</span>
