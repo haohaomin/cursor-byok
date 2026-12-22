@@ -160,6 +160,71 @@ async fn model_details_share_half_open_time_and_model_filters() {
     assert_eq!(empty["metrics"]["token_usage"], 0);
 }
 
+#[test]
+fn automatic_overview_keeps_partial_edges_at_each_granularity() {
+    let aligned = 20_000 * DAY_MS;
+    for (bucket, granularity, span) in [
+        (MINUTE_MS, TokenUsageGranularity::Minute, HOUR_MS),
+        (HOUR_MS, TokenUsageGranularity::Hour, 60 * HOUR_MS),
+        (DAY_MS, TokenUsageGranularity::Day, 365 * DAY_MS),
+    ] {
+        let start = aligned + 30_250;
+        assert_eq!(token_usage_buckets(Some(start), Some(start + span), None),
+            (granularity, bucket, aligned, span / bucket + 1));
+        assert_eq!(token_usage_buckets(Some(aligned), Some(aligned + span), None),
+            (granularity, bucket, aligned, span / bucket));
+    }
+    for (start, end, first, count) in [
+        (1 - HOUR_MS, 1, -HOUR_MS, 61),
+        (0, 1, 0, 1),
+        (0, HOUR_MS, 0, 60),
+        (MINUTE_MS - 1, HOUR_MS, 0, 60),
+        (MINUTE_MS - 1, HOUR_MS + 1, 0, 61),
+    ] {
+        assert_eq!(token_usage_buckets(Some(start), Some(end), None),
+            (TokenUsageGranularity::Minute, MINUTE_MS, first, count));
+    }
+}
+
+#[tokio::test]
+async fn automatic_overview_counts_both_partial_edges_with_the_same_filters_as_metrics() {
+    let (_dir, store) = store().await;
+    let aligned = 20_000 * DAY_MS;
+    let start = aligned + 30_250;
+    let end = start + HOUR_MS;
+    for (id, time, model) in [
+        ("before-start", start - 1, "a"),
+        ("at-start", start, "a"),
+        ("last-in-range", end - 1, "a"),
+        ("exclusive-end", end, "a"),
+        ("other-model", start + 1, "b"),
+    ] {
+        call(&store, id, Some(model), "openai", "completed", time).await;
+    }
+    let value = store
+        .overview(Some(start), Some(end), Some(r#"["a"]"#), None)
+        .await
+        .unwrap();
+    let series = value.token_usage_series;
+    assert_eq!(value.metrics.llm_calls, 2);
+    assert_eq!(value.metrics.token_usage, 240);
+    assert_eq!(
+        series.len(),
+        61
+    );
+    assert_eq!(series.first().unwrap().bucket_start_ms, aligned);
+    assert_eq!(series.first().unwrap().total_tokens(), 120);
+    assert_eq!(series.last().unwrap().bucket_start_ms, aligned + HOUR_MS);
+    assert_eq!(series.last().unwrap().total_tokens(), 120);
+    assert_eq!(
+        series
+            .iter()
+            .map(|bucket| bucket.total_tokens())
+            .sum::<i64>(),
+        value.metrics.token_usage,
+    );
+}
+
 #[tokio::test]
 async fn chart_includes_both_partial_buckets_and_all_days_of_custom_ranges() {
     let (_dir, store) = store().await;
