@@ -131,8 +131,8 @@ pub fn markdown(report: &BenchmarkReport) -> String {
     for item in &report.overall {
         output.push_str(&format!(
             "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.3} |\n",
-            item.system,
-            item.track,
+            table_cell(&item.system),
+            table_cell(&item.track),
             item.effect.recall_at_1 * 100.0,
             item.effect.recall_at_5 * 100.0,
             item.effect.recall_at_10 * 100.0,
@@ -151,9 +151,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             let symbol = track(system, "symbol");
             output.push_str(&format!(
                 "| {} | {} {} | {:.1} ms | {:.1} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {} | {} / {} {}{} | {:.2} MiB |\n",
-                suite.name,
-                system.system,
-                system.version,
+                table_cell(&suite.name),
+                table_cell(&system.system),
+                table_cell(&system.version),
                 system.index.cold_ready_ms,
                 system.index.cached_load_ms,
                 natural.query_latency.p50_ms,
@@ -172,7 +172,7 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                     .unwrap_or_else(|| "—".into()),
                 system.index.indexed_files,
                 system.index.indexed_units,
-                system.index.indexed_unit,
+                table_cell(&system.index.indexed_unit),
                 system
                     .index
                     .indexed_edges
@@ -190,9 +190,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             for track in &system.tracks {
                 output.push_str(&format!(
                     "| {} | {} | {} | {:.1}% / {:.1}% / {:.1}% | {:.3} | {:.3} |\n",
-                    suite.name,
-                    system.system,
-                    track.name,
+                    table_cell(&suite.name),
+                    table_cell(&system.system),
+                    table_cell(&track.name),
                     track.effect.recall_at_1 * 100.0,
                     track.effect.recall_at_5 * 100.0,
                     track.effect.recall_at_10 * 100.0,
@@ -225,12 +225,12 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                         .unwrap_or_else(|| "—".into());
                     output.push_str(&format!(
                         "| `{}` | {} | {:.2} / {:.2} / {:.2} ms | `{}` |\n",
-                        query.id,
+                        table_cell(&query.id),
                         rank,
                         query.latency.p50_ms,
                         query.latency.p95_ms,
                         query.latency.stddev_ms,
-                        top
+                        table_cell(&top)
                     ));
                 }
             }
@@ -253,6 +253,19 @@ fn track<'a>(system: &'a SystemReport, name: &str) -> &'a TrackReport {
         .expect("every system report contains all benchmark tracks")
 }
 
+/// GFM table syntax still recognizes a pipe inside an inline-code span.
+fn table_cell(value: &str) -> std::borrow::Cow<'_, str> {
+    if value.contains(['|', '\r', '\n']) {
+        value
+            .replace("\r\n", " ")
+            .replace(['\r', '\n'], " ")
+            .replace('|', r"\|")
+            .into()
+    } else {
+        value.into()
+    }
+}
+
 fn as_mib(bytes: u64) -> f64 {
     bytes as f64 / 1_048_576.0
 }
@@ -260,6 +273,77 @@ fn as_mib(bytes: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn markdown_keeps_query_ids_and_result_paths_in_their_own_table_cells() {
+        let mut symbol = track_report("symbol");
+        symbol.queries.push(QueryReport {
+            id: "react|vue".into(),
+            query: "target".into(),
+            first_relevant_rank: Some(1),
+            latency: symbol.query_latency.clone(),
+            expected: vec!["src/a|b.rs:1".into()],
+            results: vec![ResultSummary {
+                rank: 1,
+                path: "src/a|b.rs".into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                relevant: true,
+            }],
+        });
+        let report = BenchmarkReport {
+            schema_version: 4,
+            generated_at_unix_seconds: 0,
+            environment: Environment {
+                os: "test".into(),
+                architecture: "test".into(),
+                rustc: "test".into(),
+            },
+            configuration: Configuration {
+                top_k: 10,
+                repetitions: 1,
+                tracks: vec![],
+                relevance: "fixture".into(),
+            },
+            overall: vec![],
+            suites: vec![SuiteReport {
+                name: "unix|mac".into(),
+                repository: "local".into(),
+                commit: "fixture".into(),
+                systems: vec![SystemReport {
+                    system: "Semble".into(),
+                    version: "1.0\r\ncustom".into(),
+                    index: IndexMetrics {
+                        cold_ready_ms: 0.,
+                        cold_index_ms: 0.,
+                        cached_load_ms: 0.,
+                        in_memory_prepare_ms: None,
+                        indexed_files: 1,
+                        indexed_units: 1,
+                        indexed_unit: "chunks".into(),
+                        indexed_edges: None,
+                        persisted_index_bytes: 0,
+                        source_bytes: None,
+                        units_per_second: 0.,
+                        source_mib_per_second: None,
+                    },
+                    refresh_symbol_latency: None,
+                    tracks: vec![
+                        track_report("natural_language"),
+                        track_report("literal"),
+                        symbol,
+                    ],
+                }],
+            }],
+        };
+        let md = markdown(&report);
+        assert!(md.contains("| unix\\|mac | Semble 1.0 custom |"), "{md}");
+        assert!(
+            md.contains("| `react\\|vue` | 1 | 1.00 / 1.00 / 0.00 ms | `src/a\\|b.rs:1-1` |"),
+            "{md}"
+        );
+    }
 
     fn effect() -> EffectMetrics {
         EffectMetrics {
