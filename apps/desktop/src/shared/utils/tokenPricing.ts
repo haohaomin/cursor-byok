@@ -43,13 +43,21 @@ export function aggregateUsageCosts(
   global: TokenPricingSettings,
   overrides: ModelTokenPricing[],
 ): TokenCosts {
-  return rows.reduce((total, row) => {
-    const costs = costsForUsage(row, global, overrides);
-    return {
-      input: total.input + costs.input,
-      output: total.output + costs.output,
-      cacheRead: total.cacheRead + costs.cacheRead,
-      cacheWrite: total.cacheWrite + costs.cacheWrite,
-    };
-  }, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+  const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  if (rows.length === 0) return total;
+  const byHash = new Map<string, ModelTokenPricing>();
+  for (const override of overrides) {
+    const hash = override.model_hash;
+    // Match pricingForModel's first-match rule, even for duplicate overrides.
+    if (!byHash.has(hash)) byHash.set(hash, override);
+  }
+  for (const row of rows) {
+    const pricing = row.model_hash === null ? global : byHash.get(row.model_hash) ?? global;
+    const costs = costsForMetrics(row.metrics, pricing);
+    total.input += costs.input;
+    total.output += costs.output;
+    total.cacheRead += costs.cacheRead;
+    total.cacheWrite += costs.cacheWrite;
+  }
+  return total;
 }
