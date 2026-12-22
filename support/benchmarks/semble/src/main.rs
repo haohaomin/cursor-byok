@@ -5,6 +5,7 @@ mod codegraph;
 mod gates;
 mod metrics;
 mod report;
+mod report_output;
 mod repository;
 
 use std::{
@@ -41,6 +42,7 @@ fn run() -> Result<(), String> {
         print_help();
         return Ok(());
     }
+    report_output::validate(&args.json, &args.markdown)?;
     let suites = case::load_suites(&args.cases_dir)?;
     let sources = repository::resolve_sources(&suites, &args.sources_dir, &args.sources)?;
     let codegraph_sources = if args.semble_only {
@@ -547,21 +549,9 @@ fn remove_indexes(cache_dir: &Path) -> Result<(), String> {
 }
 
 fn write_report(json: &Path, markdown: &Path, report: &BenchmarkReport) -> Result<(), String> {
-    for path in [json, markdown] {
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent).map_err(|error| {
-                format!("create report directory {}: {error}", parent.display())
-            })?;
-        }
-    }
     let encoded = serde_json::to_vec_pretty(report)
         .map_err(|error| format!("serialize benchmark report: {error}"))?;
-    fs::write(json, encoded).map_err(|error| format!("write {}: {error}", json.display()))?;
-    fs::write(markdown, report::markdown(report))
-        .map_err(|error| format!("write {}: {error}", markdown.display()))
+    report_output::write_both(json, markdown, &encoded, &report::markdown(report))
 }
 
 fn rustc_version() -> String {
@@ -697,6 +687,65 @@ mod tests {
         assert!(summary(1, "src/lib.rs", 10, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/lib.rs", 16, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/other.rs", 10, 20, 1.0, &expected).relevant);
+    }
+
+    fn empty_report() -> BenchmarkReport {
+        BenchmarkReport {
+            schema_version: 4,
+            generated_at_unix_seconds: 0,
+            environment: Environment {
+                os: "test".into(),
+                architecture: "test".into(),
+                rustc: "test".into(),
+            },
+            configuration: Configuration {
+                top_k: 1,
+                repetitions: 1,
+                tracks: Vec::new(),
+                relevance: String::new(),
+            },
+            overall: Vec::new(),
+            suites: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn report_destinations_must_be_distinct_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("report");
+        let alias = dir.path().join("other-name");
+        let original = b"existing report\x00kept byte-for-byte";
+        fs::write(&json, original).unwrap();
+        fs::hard_link(&json, &alias).unwrap();
+        for other in [&json, &alias] {
+            assert!(write_report(&json, other, &empty_report()).is_err());
+            assert_eq!(fs::read(&json).unwrap(), original);
+            assert_eq!(fs::read(other).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn failing_to_open_markdown_keeps_existing_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("report.json");
+        fs::write(&json, b"prior report").unwrap();
+        assert!(write_report(&json, dir.path(), &empty_report()).is_err());
+        assert_eq!(fs::read(&json).unwrap(), b"prior report");
+    }
+
+    #[test]
+    fn distinct_reports_are_written_in_their_requested_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let json = dir.path().join("nested/report.json");
+        let md = dir.path().join("report.md");
+        fs::write(&md, "outdated".repeat(1024)).unwrap();
+        let report = empty_report();
+        write_report(&json, &md, &report).unwrap();
+        assert_eq!(
+            fs::read(json).unwrap(),
+            serde_json::to_vec_pretty(&report).unwrap()
+        );
+        assert_eq!(fs::read_to_string(md).unwrap(), report::markdown(&report));
     }
 
     #[test]
