@@ -77,7 +77,8 @@ pub fn prepare_competitor_sources(
 }
 
 fn ensure_checkout(path: &Path, suite: &Suite) -> Result<(), String> {
-    if !path.join(".git").exists() {
+    let newly_cloned = !path.join(".git").exists();
+    if newly_cloned {
         if path.exists() {
             fs::remove_dir_all(path).map_err(|error| {
                 format!("remove incomplete checkout {}: {error}", path.display())
@@ -92,17 +93,23 @@ fn ensure_checkout(path: &Path, suite: &Suite) -> Result<(), String> {
         )?;
     }
     if verify_checkout(path, &suite.commit).is_ok() {
-        return Ok(());
+        if !newly_cloned {
+            // Never re-checkout an existing worktree merely to hydrate an old cache:
+            // it may belong to someone with staged, unstaged or untracked work.
+            return require_managed_index(path);
+        }
+        // --no-checkout points HEAD at the default commit without populating files.
+    } else {
+        run(
+            Command::new("git").arg("-C").arg(path).args([
+                "fetch",
+                "--depth=1",
+                "origin",
+                &suite.commit,
+            ]),
+            "fetch pinned commit",
+        )?;
     }
-    run(
-        Command::new("git").arg("-C").arg(path).args([
-            "fetch",
-            "--depth=1",
-            "origin",
-            &suite.commit,
-        ]),
-        "fetch pinned commit",
-    )?;
     run(
         Command::new("git")
             .arg("-C")
@@ -111,6 +118,37 @@ fn ensure_checkout(path: &Path, suite: &Suite) -> Result<(), String> {
         "checkout pinned commit",
     )?;
     verify_checkout(path, &suite.commit)
+}
+
+fn require_managed_index(path: &Path) -> Result<(), String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["rev-parse", "--git-path", "index"])
+        .output()
+        .map_err(|error| format!("locate index in {}: {error}", path.display()))?;
+    if !output.status.success() {
+        return Err(format!("cannot locate index in {}", path.display()));
+    }
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let bytes = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+    #[cfg(unix)]
+    let index = {
+        use std::os::unix::ffi::OsStrExt;
+        Path::new(std::ffi::OsStr::from_bytes(bytes))
+    };
+    #[cfg(not(unix))]
+    let index = Path::new(
+        std::str::from_utf8(bytes)
+            .map_err(|error| format!("read index path for {}: {error}", path.display()))?,
+    );
+    if !path.join(index).is_file() {
+        return Err(format!(
+            "checkout {} has no Git index; use a fresh --sources-dir; existing files were not changed",
+            path.display()
+        ));
+    }
+    Ok(())
 }
 
 fn verify_checkout(path: &Path, expected: &str) -> Result<(), String> {
@@ -141,5 +179,106 @@ fn run(command: &mut Command, action: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{action} failed with {status}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "-c",
+                "commit.gpgSign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn local_suite(root: &Path) -> Suite {
+        let origin = root.join("fixture-origin");
+        fs::create_dir(&origin).unwrap();
+        git(&origin, &["init", "-q", "--template="]);
+        fs::write(origin.join("marker.rs"), b"pub fn fixture_marker() {}\n").unwrap();
+        git(&origin, &["add", "marker.rs"]);
+        git(&origin, &["commit", "-qm", "fixture"]);
+        Suite {
+            name: "fixture".into(),
+            repository: origin.to_str().unwrap().into(),
+            commit: git(&origin, &["rev-parse", "HEAD"]),
+            queries: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn managed_clone_materializes_pinned_remote_head_without_touching_existing_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let suite = local_suite(root.path());
+        let checkout = root.path().join("managed");
+        ensure_checkout(&checkout, &suite).unwrap();
+        assert_eq!(
+            fs::read(checkout.join("marker.rs")).unwrap(),
+            b"pub fn fixture_marker() {}\n"
+        );
+        git(&checkout, &["checkout", "-qb", "fixture-local-work"]);
+        git(&checkout, &["config", "fixture.marker", "preserved"]);
+        fs::write(checkout.join("marker.rs"), b"staged change").unwrap();
+        git(&checkout, &["add", "marker.rs"]);
+        fs::write(checkout.join("marker.rs"), b"unstaged change").unwrap();
+        fs::write(checkout.join("local-note"), b"untracked change").unwrap();
+        ensure_checkout(&checkout, &suite).unwrap();
+        assert_eq!(
+            git(&checkout, &["symbolic-ref", "--short", "HEAD"]),
+            "fixture-local-work"
+        );
+        assert_eq!(git(&checkout, &["config", "fixture.marker"]), "preserved");
+        assert_eq!(git(&checkout, &["show", ":marker.rs"]), "staged change");
+        assert_eq!(
+            fs::read(checkout.join("marker.rs")).unwrap(),
+            b"unstaged change"
+        );
+        assert_eq!(
+            fs::read(checkout.join("local-note")).unwrap(),
+            b"untracked change"
+        );
+    }
+
+    #[test]
+    fn a_preexisting_unpopulated_checkout_is_reported_and_left_untouched() {
+        let root = tempfile::tempdir().unwrap();
+        let suite = local_suite(root.path());
+        git(
+            root.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--no-checkout",
+                &suite.repository,
+                "existing",
+            ],
+        );
+        let existing = root.path().join("existing");
+        fs::write(existing.join("local-note"), b"keep me").unwrap();
+        let head = git(&existing, &["symbolic-ref", "HEAD"]);
+        let err = ensure_checkout(&existing, &suite).unwrap_err();
+        assert!(err.contains("--sources-dir"), "{err}");
+        assert_eq!(git(&existing, &["symbolic-ref", "HEAD"]), head);
+        assert!(!existing.join(".git/index").exists());
+        assert!(!existing.join("marker.rs").exists());
+        assert_eq!(fs::read(existing.join("local-note")).unwrap(), b"keep me");
     }
 }
