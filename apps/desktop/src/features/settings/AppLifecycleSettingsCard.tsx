@@ -18,6 +18,10 @@ import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
 import styles from "./AppLifecycleSettingsCard.module.scss";
 
+type AutostartState =
+  | { phase: "loading" | "error" }
+  | { phase: "ready" | "saving"; value: boolean };
+
 export function AppLifecycleSettingsCard() {
   const message = useMessage();
   const native = hasNativeAppLifecycle();
@@ -27,8 +31,11 @@ export function AppLifecycleSettingsCard() {
     { phase: "loading" } | { phase: "ready"; value: string } | { phase: "error" }
   >({ phase: "loading" });
   const versionRead = useRef<symbol | null>(null);
-  const [autostart, setAutostart] = useState(false);
-  const [loadingAutostart, setLoadingAutostart] = useState(native);
+  const [autostart, setAutostart] = useState<AutostartState>({ phase: "loading" });
+  const autostartOperation = useRef<symbol | null>(null);
+  const pendingAutostartWrite = useRef<Promise<void> | null>(null);
+  const autostartLabel = t("开机启动");
+  const autostartValue = autostart.phase === "ready" || autostart.phase === "saving" ? autostart.value : null;
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
   const [savingDesktopSettings, setSavingDesktopSettings] = useState(false);
@@ -37,16 +44,36 @@ export function AppLifecycleSettingsCard() {
   const desktopSettingsDisabled = desktopLoad.phase !== "ready" || savingDesktopSettings;
   const [quitting, setQuitting] = useState(false);
 
-  useEffect(() => {
-    let disposed = false;
-    if (native) {
-      void readAutostart()
-        .then((enabled) => { if (!disposed) setAutostart(enabled); })
-        .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)))
-        .finally(() => { if (!disposed) setLoadingAutostart(false); });
+  const loadAutostart = useCallback(async () => {
+    if (!native || autostartOperation.current !== null) return;
+    const operation = Symbol();
+    autostartOperation.current = operation;
+    setAutostart({ phase: "loading" });
+    try {
+      // A native write can finish after this view was hidden. Read only after
+      // that write settles, so a returning view cannot confirm the old value.
+      const pendingWrite = pendingAutostartWrite.current;
+      if (pendingWrite) await pendingWrite.catch(() => {});
+      if (autostartOperation.current !== operation) return;
+      const value = await readAutostart();
+      if (autostartOperation.current === operation) setAutostart({ phase: "ready", value });
+    } catch (cause) {
+      if (autostartOperation.current === operation) {
+        setAutostart({ phase: "error" });
+        message(cause instanceof Error ? cause.message : String(cause));
+      }
+    } finally {
+      if (autostartOperation.current === operation) autostartOperation.current = null;
     }
-    return () => { disposed = true; };
   }, [message, native]);
+
+  useEffect(() => {
+    void loadAutostart();
+    return () => {
+      // Invalidate UI results, not an already issued native write.
+      autostartOperation.current = null;
+    };
+  }, [loadAutostart]);
 
   const loadDesktopSettings = useCallback(async () => {
     if (!native || desktopRead.current !== null) return;
@@ -94,20 +121,34 @@ export function AppLifecycleSettingsCard() {
   }, [loadVersion, native]);
 
   const toggleAutostart = async (enabled: boolean) => {
+    if (!native || autostart.phase !== "ready" || autostartOperation.current !== null || pendingAutostartWrite.current !== null) return;
+    const operation = Symbol();
+    autostartOperation.current = operation;
+    setAutostart({ phase: "saving", value: autostart.value });
     try {
-      setLoadingAutostart(true);
-      await writeAutostart(enabled);
+      const write = writeAutostart(enabled);
+      pendingAutostartWrite.current = write;
+      try {
+        await write;
+      } finally {
+        if (pendingAutostartWrite.current === write) pendingAutostartWrite.current = null;
+      }
+      if (autostartOperation.current !== operation) return;
       const confirmed = await readAutostart();
-      setAutostart(confirmed);
+      if (autostartOperation.current !== operation) return;
+      setAutostart({ phase: "ready", value: confirmed });
       if (confirmed !== enabled) {
         message(t("保存失败"));
         return;
       }
       message(confirmed ? t("已开启开机启动") : t("已关闭开机启动"));
     } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause));
+      if (autostartOperation.current === operation) {
+        setAutostart({ phase: "error" });
+        message(cause instanceof Error ? cause.message : String(cause));
+      }
     } finally {
-      setLoadingAutostart(false);
+      if (autostartOperation.current === operation) autostartOperation.current = null;
     }
   };
 
@@ -169,17 +210,25 @@ export function AppLifecycleSettingsCard() {
   return <TitledCard title={t("应用设置")}>
     <div className={styles.row}>
       <div>
-        <strong>{t("开机启动")}</strong>
+        <strong>{autostartLabel}</strong>
         <small>{t("登录系统后自动启动 Cursor BYOK。")}</small>
+        {native && autostart.phase === "loading" && <small role="status">{t("加载中…")}</small>}
+        {native && autostart.phase === "saving" && <small role="status">{t("保存中…")}</small>}
+        {native && autostart.phase === "error" && <small role="alert">{t("来源不可用")}</small>}
       </div>
-      <Switch
-        checked={autostart}
-        disabled={!native || loadingAutostart}
-        label={t("开机启动")}
+      {(!native || autostartValue !== null) && <Switch
+        checked={native && autostartValue === true}
+        disabled={!native || autostart.phase !== "ready"}
+        label={autostartLabel}
         onChange={(enabled) => void toggleAutostart(enabled)}
-      />
+      />}
+      {native && autostart.phase === "error" && (
+        <Button size="small" aria-label={`${t("刷新")}: ${autostartLabel}`} onClick={() => void loadAutostart()}>
+          {t("刷新")}
+        </Button>
+      )}
     </div>
-    {autostart && <div className={styles.row}>
+    {native && autostartValue === true && <div className={styles.row}>
       <div>
         <strong>{t("静默启动")}</strong>
         <small>{t("开机启动时不显示主窗口，仅保留系统托盘图标。")}</small>
