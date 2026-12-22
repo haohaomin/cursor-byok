@@ -149,7 +149,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 48,
+          "line": 55,
           "column": 122
         },
         {
@@ -517,12 +517,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 45,
+          "line": 55,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 45,
+          "line": 55,
           "column": 78
         }
       ]
@@ -702,7 +702,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 154,
+          "line": 176,
           "column": 28
         }
       ]
@@ -747,9 +747,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/aliases/AliasEditor.tsx",
-          "line": 24,
-          "column": 83
+          "file": "features/aliases/useAliasSourceOptions.ts",
+          "line": 6,
+          "column": 24
         }
       ]
     },
@@ -772,13 +772,13 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 107,
+          "line": 130,
           "column": 27
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 107,
-          "column": 99
+          "line": 132,
+          "column": 24
         }
       ]
     },
@@ -1138,7 +1138,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 227,
+          "line": 276,
           "column": 27
         }
       ]
@@ -1240,13 +1240,13 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 47,
+          "line": 57,
           "column": 27
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 105,
-          "column": 45
+          "line": 124,
+          "column": 34
         }
       ]
     },
@@ -1353,7 +1353,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 61,
+          "line": 68,
           "column": 25
         },
         {
@@ -1528,7 +1528,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 38,
+          "line": 45,
           "column": 9
         }
       ]
@@ -1648,7 +1648,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 153,
+          "line": 194,
           "column": 29
         }
       ]
@@ -1734,7 +1734,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 99,
+          "line": 119,
           "column": 42
         },
         {
@@ -1817,12 +1817,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 215,
+          "line": 264,
           "column": 32
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 217,
+          "line": 266,
           "column": 19
         }
       ]
@@ -1923,7 +1923,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 144,
+          "line": 166,
           "column": 105
         },
         {
@@ -2201,7 +2201,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 52,
+          "line": 59,
           "column": 117
         },
         {
@@ -2216,7 +2216,7 @@
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 96,
+          "line": 116,
           "column": 130
         },
         {
@@ -2284,12 +2284,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 46,
+          "line": 56,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 46,
+          "line": 56,
           "column": 81
         }
       ]
@@ -2359,7 +2359,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 236,
+          "line": 285,
           "column": 17
         }
       ]
@@ -2371,7 +2371,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 214,
+          "line": 263,
           "column": 28
         }
       ]
@@ -2503,7 +2503,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 110,
+          "line": 138,
           "column": 126
         }
       ]
@@ -2694,8 +2694,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 107,
-          "column": 162
+          "line": 133,
+          "column": 43
         },
         {
           "file": "features/models/channels/useChannelSections.tsx",
@@ -2728,7 +2728,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 132,
+          "line": 173,
           "column": 45
         }
       ]
@@ -2841,7 +2841,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 60,
+          "line": 67,
           "column": 350
         }
       ]
@@ -2950,7 +2950,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 43,
+          "line": 53,
           "column": 25
         }
       ]
@@ -3061,7 +3061,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 235,
+          "line": 284,
           "column": 18
         }
       ]
@@ -3137,7 +3137,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 185,
+          "line": 234,
           "column": 17
         }
       ]
@@ -3230,7 +3230,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 213,
+          "line": 262,
           "column": 38
         }
       ]
@@ -3256,12 +3256,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 40,
+          "line": 47,
           "column": 22
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 42,
+          "line": 49,
           "column": 80
         },
         {
@@ -3288,6 +3288,11 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 36,
           "column": 56
+        },
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 215,
+          "column": 75
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",
@@ -3405,7 +3410,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 239,
+          "line": 288,
           "column": 10
         }
       ]
@@ -3434,7 +3439,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 51,
+          "line": 58,
           "column": 252
         },
         {
@@ -3555,7 +3560,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 111,
+          "line": 139,
           "column": 148
         },
         {
@@ -3584,8 +3589,18 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 99,
-          "column": 9
+          "line": 101,
+          "column": 71
+        },
+        {
+          "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
+          "line": 103,
+          "column": 33
+        },
+        {
+          "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
+          "line": 120,
+          "column": 11
         },
         {
           "file": "features/settings/ProxySettingsCard.tsx",
@@ -3678,7 +3693,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 137,
+          "line": 159,
           "column": 52
         }
       ]
@@ -4013,7 +4028,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 89,
+          "line": 109,
           "column": 70
         }
       ]
@@ -4156,7 +4171,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 106,
+          "line": 144,
           "column": 42
         }
       ]
@@ -4243,7 +4258,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 120,
+          "line": 142,
           "column": 56
         }
       ]
@@ -4346,7 +4361,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 110,
+          "line": 138,
           "column": 45
         }
       ]
@@ -4370,12 +4385,12 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 49,
+          "line": 52,
           "column": 59
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 103,
+          "line": 141,
           "column": 17
         }
       ]
@@ -4404,7 +4419,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 96,
+          "line": 116,
           "column": 52
         },
         {
@@ -4421,7 +4436,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 145,
+          "line": 167,
           "column": 109
         }
       ]
@@ -4469,7 +4484,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 807,
+          "line": 812,
           "column": 43
         }
       ]
@@ -4493,7 +4508,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 212,
+          "line": 261,
           "column": 18
         }
       ]
@@ -4647,12 +4662,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 196,
+          "line": 245,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 202,
+          "line": 251,
           "column": 16
         }
       ]
@@ -4688,12 +4703,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 41,
+          "line": 48,
           "column": 102
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 60,
+          "line": 67,
           "column": 106
         },
         {
@@ -4751,7 +4766,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 129,
+          "line": 151,
           "column": 35
         }
       ]
@@ -4763,7 +4778,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 51,
+          "line": 58,
           "column": 264
         },
         {
@@ -4825,24 +4840,24 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/aliases/AliasEditor.tsx",
-          "line": 24,
-          "column": 102
-        },
-        {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 41,
+          "line": 48,
           "column": 117
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 43,
+          "line": 50,
           "column": 84
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 54,
-          "column": 175
+          "line": 61,
+          "column": 143
+        },
+        {
+          "file": "features/aliases/useAliasSourceOptions.ts",
+          "line": 7,
+          "column": 24
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
@@ -4856,12 +4871,17 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 207,
+          "line": 217,
+          "column": 72
+        },
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 256,
           "column": 41
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 215,
+          "line": 264,
           "column": 63
         },
         {
@@ -4955,7 +4975,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 56,
+          "line": 63,
           "column": 182
         }
       ]
@@ -4967,7 +4987,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 153,
+          "line": 194,
           "column": 78
         }
       ]
@@ -5089,7 +5109,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 48,
+          "line": 58,
           "column": 15
         }
       ]
@@ -5197,7 +5217,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 153,
+          "line": 175,
           "column": 29
         }
       ]
@@ -5209,17 +5229,17 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 44,
+          "line": 54,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 44,
+          "line": 54,
           "column": 75
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 47,
+          "line": 54,
           "column": 22
         }
       ]
@@ -5231,7 +5251,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 802,
+          "line": 807,
           "column": 43
         }
       ]
@@ -5243,12 +5263,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 42,
+          "line": 49,
           "column": 66
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 43,
+          "line": 50,
           "column": 70
         },
         {
@@ -5394,7 +5414,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 223,
+          "line": 272,
           "column": 35
         }
       ]
@@ -5495,7 +5515,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 708,
+          "line": 713,
           "column": 21
         }
       ]
@@ -5585,13 +5605,8 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 172,
-          "column": 18
-        },
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 178,
-          "column": 16
+          "line": 37,
+          "column": 26
         }
       ]
     },
@@ -5667,7 +5682,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 119,
+          "line": 160,
           "column": 25
         }
       ]
@@ -6104,7 +6119,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 156,
+          "line": 197,
           "column": 15
         }
       ]
@@ -6288,6 +6303,11 @@
       ],
       "refs": [
         {
+          "file": "features/models/channels/useChannelControls.tsx",
+          "line": 125,
+          "column": 37
+        },
+        {
           "file": "shared/ui/ModelSelect.tsx",
           "line": 188,
           "column": 64
@@ -6426,13 +6446,13 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 47,
+          "line": 57,
           "column": 50
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 105,
-          "column": 68
+          "line": 125,
+          "column": 90
         }
       ]
     },
@@ -6496,7 +6516,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 42,
+          "line": 52,
           "column": 56
         }
       ]
@@ -6554,7 +6574,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 119,
+          "line": 160,
           "column": 40
         }
       ]
@@ -6566,7 +6586,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 130,
+          "line": 152,
           "column": 54
         }
       ]
@@ -6750,12 +6770,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 169,
+          "line": 210,
           "column": 29
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 207,
+          "line": 256,
           "column": 28
         }
       ]
@@ -6767,12 +6787,12 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 184,
+          "line": 233,
           "column": 18
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 190,
+          "line": 239,
           "column": 16
         }
       ]
@@ -6796,7 +6816,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 93,
+          "line": 113,
           "column": 170
         },
         {
@@ -6973,7 +6993,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 52,
+          "line": 62,
           "column": 26
         }
       ]
@@ -7143,7 +7163,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 165,
+          "line": 206,
           "column": 15
         }
       ]
@@ -7254,7 +7274,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 89,
+          "line": 109,
           "column": 28
         }
       ]
@@ -7266,7 +7286,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 106,
+          "line": 144,
           "column": 27
         }
       ]
@@ -7295,7 +7315,7 @@
         },
         {
           "file": "shared/api.ts",
-          "line": 779,
+          "line": 784,
           "column": 43
         }
       ]
@@ -7307,7 +7327,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 227,
+          "line": 276,
           "column": 39
         }
       ]
@@ -7355,7 +7375,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 197,
+          "line": 246,
           "column": 17
         }
       ]
@@ -7367,12 +7387,12 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 101,
+          "line": 123,
           "column": 28
         },
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 101,
+          "line": 123,
           "column": 89
         },
         {
@@ -7404,6 +7424,16 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 37,
           "column": 77
+        },
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 226,
+          "column": 45
+        },
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 227,
+          "column": 12
         },
         {
           "file": "features/settings/ExternalApiSettingsCard.tsx",
@@ -7521,7 +7551,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 39,
+          "line": 49,
           "column": 29
         }
       ]
@@ -7677,7 +7707,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 97,
+          "line": 117,
           "column": 11
         }
       ]
@@ -7689,7 +7719,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 132,
+          "line": 173,
           "column": 25
         }
       ]
@@ -7824,12 +7854,12 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 208,
+          "line": 257,
           "column": 72
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 221,
+          "line": 270,
           "column": 96
         },
         {
@@ -7873,7 +7903,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 155,
+          "line": 177,
           "column": 26
         }
       ]
@@ -8157,8 +8187,13 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 83,
+          "line": 85,
           "column": 51
+        },
+        {
+          "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
+          "line": 90,
+          "column": 21
         }
       ]
     },
@@ -8279,7 +8314,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 64,
+          "line": 71,
           "column": 63
         }
       ]
@@ -8315,7 +8350,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 93,
+          "line": 113,
           "column": 55
         },
         {
@@ -8390,7 +8425,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 111,
+          "line": 139,
           "column": 82
         },
         {
@@ -8441,7 +8476,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 142,
+          "line": 164,
           "column": 77
         }
       ]
@@ -8489,7 +8524,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 781,
+          "line": 786,
           "column": 86
         }
       ]
@@ -8850,7 +8885,7 @@
       "refs": [
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 173,
+          "line": 214,
           "column": 17
         }
       ]
@@ -9069,7 +9104,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 88,
+          "line": 108,
           "column": 42
         }
       ]
@@ -9211,7 +9246,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 40,
+          "line": 47,
           "column": 102
         }
       ]
@@ -9401,7 +9436,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 106,
+          "line": 129,
           "column": 78
         },
         {
@@ -9770,12 +9805,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 54,
-          "column": 98
+          "line": 64,
+          "column": 117
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 50,
+          "line": 57,
           "column": 100
         }
       ]
@@ -10229,7 +10264,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 107,
+          "line": 130,
           "column": 44
         }
       ]
@@ -10241,7 +10276,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 49,
+          "line": 59,
           "column": 119
         }
       ]
@@ -10342,7 +10377,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 136,
+          "line": 158,
           "column": 33
         }
       ]
@@ -10472,12 +10507,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 53,
-          "column": 75
+          "line": 63,
+          "column": 94
         },
         {
           "file": "features/aliases/AliasesPage.tsx",
-          "line": 49,
+          "line": 56,
           "column": 77
         }
       ]
@@ -10489,7 +10524,7 @@
       "refs": [
         {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
-          "line": 109,
+          "line": 131,
           "column": 19
         }
       ]
@@ -10650,7 +10685,7 @@
         },
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 223,
+          "line": 272,
           "column": 23
         }
       ]
@@ -10732,8 +10767,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 99,
-          "column": 116
+          "line": 119,
+          "column": 99
         },
         {
           "file": "features/models/CursorModelRows.tsx",
@@ -10932,7 +10967,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 93,
+          "line": 113,
           "column": 67
         },
         {
@@ -10951,6 +10986,11 @@
           "file": "features/settings/AppApiSettingsCard.tsx",
           "line": 32,
           "column": 15
+        },
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 216,
+          "column": 74
         },
         {
           "file": "features/settings/CommitSettingsCard.tsx",

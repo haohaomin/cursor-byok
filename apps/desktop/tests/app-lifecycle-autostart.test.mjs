@@ -98,7 +98,7 @@ function fixture({ native = true, locale = "zh-CN", dock = false } = {}) {
   const Card = loadCard({
     ...hooks, styles, t, Switch, Button, useMessage: () => message,
     TitledCard: ({ title, children }) => createElement("section", {}, createElement("h2", {}, title), children),
-    hasNativeAppLifecycle: () => native, hasDockVisibilitySetting: () => dock,
+    hasNativeAppLifecycle: () => native, hasDockVisibilitySetting: () => dock, hasQuitSetting: () => false, quitApp: abort,
     readAutostart: () => {
       const next = deferred();
       reads.push(next);

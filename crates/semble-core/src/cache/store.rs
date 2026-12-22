@@ -58,26 +58,17 @@ where
         .parent()
         .ok_or_else(|| Error::InvalidRequest("snapshot path has no parent".into()))?;
     fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
-    let temporary = parent.join(format!(".cache-{}-{}.tmp", std::process::id(), now_nanos()));
     let bytes = bincode::serde::encode_to_vec(value, bincode::config::standard())
         .map_err(|error| Error::Serialization(error.to_string()))?;
-    let mut file = fs::File::create(&temporary).map_err(|error| Error::io(&temporary, error))?;
+    let mut file =
+        tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
     file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|error| Error::io(&temporary, error))?;
-    drop(file);
-    // Both names have the same parent. Replacing in one operation keeps the
-    // published index readable; an unsuccessful replacement must not unlink it.
-    fs::rename(&temporary, path).map_err(|error| {
-        let _ = fs::remove_file(&temporary);
-        Error::io(path, error)
-    })
-}
-
-fn now_nanos() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |value| value.as_nanos())
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|error| Error::io(file.path(), error))?;
+    // Publish in one step so concurrent readers never see a missing index.
+    file.persist(path)
+        .map_err(|error| Error::io(path, error.error))?;
+    Ok(())
 }
 
 #[cfg(test)]

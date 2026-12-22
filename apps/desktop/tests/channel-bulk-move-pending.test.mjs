@@ -59,7 +59,7 @@ function fixture(){
     },
   },{get:(o,k)=>Object.hasOwn(o,k)?o[k]:forbid});
   const deps={
-    el,fragment,useState,useRef:x=>useState(()=>({current:x}))[0],api,appStore,useAppStore:()=>status,
+    el,fragment,useState,useMemo:compute=>compute(),useEffect:effect=>effect(),useRef:x=>useState(()=>({current:x}))[0],api,appStore,useAppStore:()=>status,
     useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditor,ConfirmDialog,
     emptyChannelDraft:forbid,channelInput:forbid,modelProviderName:()=>"fake",
     t:(s,d={})=>s.replace(/\{(\w+)\}/g,(_,k)=>d[k]),styles:{},

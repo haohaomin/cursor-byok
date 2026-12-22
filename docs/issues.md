@@ -2,7 +2,7 @@
 
 ## 2026-12-22 进度
 
-此前 39 个提交已进入 `b301e1f4`。后续 [70 个修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a) 与 [196 个非草稿 PR](pull-requests.md) 纳入同一批次。以下保留各轮验证时的记录。尚需真实平台或渠道复测的项目继续单列，发布状态见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest)。
+此前 39 个提交已进入 `b301e1f4`。后续 [70 个修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a) 与 196 个非草稿 PR 一起合入，随后补齐 13 个草稿。详见 [209 个 PR 的审查和验证记录](pull-requests.md)。以下保留各轮验证时的记录。尚需真实平台或渠道复测的项目继续单列，发布状态见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest)。
 
 | 本地修复 | 验证结果 |
 | --- | --- |
