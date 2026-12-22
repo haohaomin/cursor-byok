@@ -322,7 +322,7 @@ function RuntimeProgressModal({ open, status, starting, onClose }: { open: boole
   const initializing = starting || status?.state === "initializing";
   const downloaded = status?.downloaded_bytes ?? 0;
   const total = status?.total_bytes ?? null;
-  const percent = total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
+  const percent = total && total > 0 ? Math.min(downloaded < total ? 99 : 100, Math.round((downloaded / total) * 100)) : null;
   const stage = status?.state === "ready"
     ? t("插件运行时初始化完成")
     : status?.state === "failed"
