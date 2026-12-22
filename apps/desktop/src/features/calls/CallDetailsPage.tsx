@@ -50,7 +50,7 @@ export function CallDetailsPage() {
       <div role="alert" style={{ padding: 16 }}>{current.message}</div>
     </TitledCard>
     : detail
-      ? <CallDetails detail={detail} />
+      ? <CallDetails key={callId} detail={detail} />
       : <TitledCard title={t("调用详情")}><div role="status" style={{ padding: 16 }}>{t("正在加载调用详情…")}</div></TitledCard>;
 
   return <main className={styles.root}>

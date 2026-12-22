@@ -609,6 +609,50 @@ export interface AliasMetrics {
   failed: number;
 }
 
+export type CursorHistoryStatus = "matched" | "byok_available" | "not_found" | "unavailable";
+
+export type CursorHistoryReason =
+  | "database_missing"
+  | "database_unavailable"
+  | "query_timeout"
+  | "request_id_missing"
+  | "conversation_not_found"
+  | "request_id_not_found"
+  | "call_mapping_ambiguous";
+
+export interface CursorHistoryMessage {
+  role: string;
+  id?: string;
+  content: unknown;
+}
+
+export interface CursorHistoryRequest {
+  request_id: string;
+  model_name: string | null;
+  reconstructed_from: "conversation_state" | "user_bubble";
+  messages: CursorHistoryMessage[];
+}
+
+export type CursorHistoryPart =
+  | { type: "thinking"; text: string }
+  | { type: "text"; text: string }
+  | { type: "tool_call"; id?: string; name?: string; arguments: unknown };
+
+export interface CursorHistoryResponse {
+  provider_call_index: number;
+  reconstructed_from: "conversation_state" | "assistant_bubbles";
+  truncated: boolean;
+  parts: CursorHistoryPart[];
+}
+
+export interface CursorHistoryLookup {
+  status: CursorHistoryStatus;
+  reason: CursorHistoryReason | null;
+  match_kind: "request_id" | null;
+  request: CursorHistoryRequest | null;
+  response: CursorHistoryResponse | null;
+}
+
 export interface CallDetail {
   call: LlmCall;
   request: { headers: unknown; body: unknown; byte_count: number } | null;
@@ -648,8 +692,13 @@ export const packagedDesktop = "__TAURI_INTERNALS__" in window
 const API_ROOT = "/__byok-api__/api";
 
 export class ApiRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -770,6 +819,7 @@ export const api = {
   generatedImageUrl: (id: string, image: number) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images/${image}`,
   generatedArchiveUrl: (id: string) => `${API_ROOT}/llm-calls/${encodeURIComponent(id)}/images.zip`,
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
+  callCursorHistory: (id: string) => request<CursorHistoryLookup>(`/llm-calls/${encodeURIComponent(id)}/cursor-history`, { method: "POST" }),
   openCallDetails: async (id: string) => {
     const url = new URL(window.location.href);
     url.hash = `/calls/${encodeURIComponent(id)}`;

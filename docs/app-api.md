@@ -39,6 +39,8 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/settings/compaction/prompt-files` | GET | 开发版返回本机提示词目录 `directory` 和文件名数组 `files` |
 | `/harness/cursor/status` | GET | 查询 Cursor 接入状态 |
 
+调用详情中的“查询 Cursor 本地历史”只在本机管理界面提供，App API 不开放此能力。用户主动查询时按请求 ID 只读查找缺失内容，已有记录始终优先。若同一请求有多次调用或无法核实回复所属的用户消息，则不展示推测的回复。
+
 完整路由见 [管理接口实现](../server/src/control/mod.rs)。该入口不包含桌面专用 IPC 或窗口操作。自定义插件安装仍须通过原生目录选择取得安装授权，应用 API 密钥不能替代该授权。
 
 v1.2.45 起提供模型组 `/aliases`（GET/POST）、`/aliases/{id}`（PUT/DELETE）、`/aliases/order`（PUT，`ids` 数组）、`/aliases/settings`（GET/PUT/PATCH）和 `/aliases/metrics`（GET）。创建/更新体为 `display_name`、`description`、`enabled`、`sticky`、`return_mode` 和有序 `targets`；成员含稳定 `id`、`enabled` 与 `source`（`{"type":"api","model_hash":"..."}` 或 `{"type":"plugin","model_id":"..."}`）。创建成员时省略 `id`，更新时保留返回的值。行为与统计口径见 [模型组说明](model-groups.md)。

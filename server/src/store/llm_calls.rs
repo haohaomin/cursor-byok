@@ -291,6 +291,40 @@ impl Store {
             .transpose()
     }
 
+    pub(crate) async fn cursor_history_link(
+        &self,
+        call_id: &str,
+    ) -> Result<(Option<String>, bool)> {
+        let link = sqlx::query_as(
+            "SELECT r.cursor_request_id, EXISTS (
+                SELECT 1 FROM runs other JOIN llm_calls sibling ON sibling.run_id = other.run_id
+                WHERE other.cursor_request_id = r.cursor_request_id AND sibling.call_id != c.call_id
+            )
+            FROM llm_calls c JOIN runs r ON r.run_id = c.run_id AND c.conversation_id = r.conversation_id
+            WHERE c.call_id = ?",
+        )
+        .bind(call_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(link.unwrap_or_default())
+    }
+
+    pub async fn llm_call_detail_presence(&self, call_id: &str) -> Result<(bool, bool)> {
+        let request = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM llm_call_requests WHERE call_id = ?)",
+        )
+        .bind(call_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let response = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM llm_call_response_chunks WHERE call_id = ?)",
+        )
+        .bind(call_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((request, response))
+    }
+
     pub async fn llm_call_request(&self, call_id: &str) -> Result<Option<LlmCallRequest>> {
         let row = sqlx::query(
             "SELECT headers_json, body_json, byte_count FROM llm_call_requests WHERE call_id = ?",

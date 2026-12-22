@@ -129,7 +129,16 @@ pub fn api_router(service: ControlService) -> Router {
     Router::new()
         .nest(
             "/__byok-api__/api",
-            management_routes(service.clone()).merge(service::gallery::routes(service)),
+            management_routes(service.clone())
+                .merge(
+                    Router::new()
+                        .route(
+                            "/llm-calls/{call_id}/cursor-history",
+                            post(calls::cursor_history),
+                        )
+                        .with_state(service.clone()),
+                )
+                .merge(service::gallery::routes(service)),
         )
         .nest("/byok/app/v1", app_routes)
         // Axum's nest without a trailing slash does not match this exact path.

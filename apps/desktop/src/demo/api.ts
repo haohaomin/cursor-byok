@@ -206,6 +206,9 @@ export function installDemoApi() {
       return json({ message: "Call not found" }, 404);
     }
     if (path === "/overview") return json(createOverview(url.searchParams));
+    if (/^\/llm-calls\/[^/]+\/cursor-history$/.test(path)) {
+      return json({ status: "not_found", reason: "request_id_missing", match_kind: null, request: null, response: null });
+    }
     if (path === "/llm-calls") return json(statisticsCleared === "all" ? [] : calls);
     if (path.startsWith("/llm-calls/") && path.endsWith("/images")) return json([]);
     if (path.startsWith("/llm-calls/")) {
