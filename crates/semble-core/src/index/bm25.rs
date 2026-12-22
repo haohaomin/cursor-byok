@@ -1,6 +1,6 @@
 //! Incremental BM25 document data and a compact runtime inverted index.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -71,20 +71,23 @@ impl Bm25Index {
         if limit == 0 || self.document_lengths.is_empty() {
             return Vec::new();
         }
-        let mut query_terms = HashMap::<String, u32>::new();
+        // A stable term order and wide accumulators keep tied documents tied;
+        // a one-ULP drift can otherwise switch the top result after rank fusion.
+        let mut query_terms = BTreeMap::<String, u32>::new();
         for term in tokenize(query) {
             *query_terms.entry(term).or_default() += 1;
         }
         let corpus_size = self.document_lengths.len() as f32;
         let average_length = self.average_document_length.max(f32::EPSILON);
-        let mut scores = HashMap::<usize, f32>::new();
-        let mut matched_weight = HashMap::<usize, f32>::new();
+        let mut scores = HashMap::<usize, f64>::new();
+        let mut matched_weight = HashMap::<usize, f64>::new();
         let mut query_weight = 0.0;
         for (term, query_frequency) in query_terms {
             let postings = self.postings.get(&term);
             let document_frequency = postings.map_or(0.0, |values| values.len() as f32);
-            let inverse_document_frequency =
-                (1.0 + (corpus_size - document_frequency + 0.5) / (document_frequency + 0.5)).ln();
+            let inverse_document_frequency = f64::from(
+                (1.0 + (corpus_size - document_frequency + 0.5) / (document_frequency + 0.5)).ln(),
+            );
             query_weight += inverse_document_frequency;
             let Some(postings) = postings else {
                 continue;
@@ -94,8 +97,9 @@ impl Bm25Index {
                 let document_length = self.document_lengths[posting.document] as f32;
                 let normalized_frequency = term_frequency
                     / (K1 * (1.0 - B + B * document_length / average_length) + term_frequency);
-                *scores.entry(posting.document).or_default() +=
-                    query_frequency as f32 * inverse_document_frequency * normalized_frequency;
+                *scores.entry(posting.document).or_default() += f64::from(query_frequency)
+                    * inverse_document_frequency
+                    * f64::from(normalized_frequency);
                 *matched_weight.entry(posting.document).or_default() += inverse_document_frequency;
             }
         }
@@ -104,9 +108,9 @@ impl Bm25Index {
             .filter(|(_, score)| *score > 0.0)
             .map(|(document, score)| Bm25Match {
                 document,
-                score,
-                coverage: matched_weight.get(&document).copied().unwrap_or_default()
-                    / query_weight.max(f32::EPSILON),
+                score: score as f32,
+                coverage: (matched_weight.get(&document).copied().unwrap_or_default()
+                    / query_weight.max(f64::from(f32::EPSILON))) as f32,
             })
             .collect::<Vec<_>>();
         ranked.sort_by(|left, right| {
@@ -197,6 +201,35 @@ mod tests {
         assert_eq!(matches[0].coverage, 1.0);
         assert!(matches[1].coverage < matches[0].coverage);
         assert!(index.search("missing_identifier", 3).is_empty());
+    }
+
+    #[test]
+    fn symmetric_term_frequencies_have_equal_scores_and_stable_document_order() {
+        // Each term has identical document frequency. Every seven-token document
+        // has the same frequency multiset, regardless of the order terms are visited.
+        let file = indexed_file(&[
+            "alpha alpha alpha alpha beta gamma delta",
+            "alpha beta beta beta beta gamma delta",
+            "alpha beta gamma gamma gamma gamma delta",
+            "alpha beta gamma delta delta delta delta",
+        ]);
+        let index = Bm25Index::from_files(&mut [file]);
+        for query in [
+            "alpha beta gamma delta",
+            "delta gamma beta alpha",
+            "alpha_beta_gamma_delta",
+        ] {
+            let hits = index.search(query, 4);
+            assert_eq!(hits.len(), 4);
+            for hit in &hits {
+                assert_eq!(hit.score, hits[0].score);
+                assert_eq!(hit.coverage, hits[0].coverage);
+            }
+            assert_eq!(
+                hits.iter().map(|hit| hit.document).collect::<Vec<_>>(),
+                [0, 1, 2, 3]
+            );
+        }
     }
 
     #[test]
