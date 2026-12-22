@@ -1938,12 +1938,12 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 20,
+          "line": 23,
           "column": 25
         },
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 21,
+          "line": 24,
           "column": 28
         }
       ]
@@ -4735,8 +4735,8 @@
         },
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 32,
-          "column": 62
+          "line": 36,
+          "column": 75
         }
       ]
     },
@@ -4759,12 +4759,12 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 15,
+          "line": 18,
           "column": 14
         },
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 16,
+          "line": 19,
           "column": 22
         }
       ]
@@ -5837,8 +5837,8 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 30,
-          "column": 38
+          "line": 34,
+          "column": 53
         }
       ]
     },
@@ -7880,7 +7880,7 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 19,
+          "line": 22,
           "column": 35
         }
       ]
@@ -7923,7 +7923,7 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 26,
+          "line": 29,
           "column": 25
         }
       ]
@@ -7988,7 +7988,7 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 22,
+          "line": 25,
           "column": 37
         }
       ]
@@ -9851,7 +9851,7 @@
       "refs": [
         {
           "file": "features/models/SystemPromptField.tsx",
-          "line": 23,
+          "line": 26,
           "column": 36
         }
       ]
