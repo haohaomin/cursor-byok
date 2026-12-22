@@ -9,6 +9,7 @@ import type { VirtualPageSection } from "../../shell/layout/VirtualPage";
 import { OverviewTimeRangeFilter, type QuickPreset } from "./overview/OverviewTimeRangeFilter";
 import { annualUsageDays, annualUsageRange, type AnnualUsageDay, type AnnualUsageRange } from "./overview/annualUsage";
 import { presetRange, type OverviewRangePreset, type TimeRange } from "./overview/presetRange";
+import { isValidOverviewTimestamp } from "./overview/overviewTimestamp";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { formatTimeInput, parseTimeInput } from "../../shared/utils/parseTimeInput";
@@ -131,14 +132,11 @@ export function HomePage() {
     const now = new Date();
     const startMs = exactStartMs ?? parseTimeInput(customStart, now);
     const endMs = exactEndMs ?? parseTimeInput(customEnd, now);
-    return startMs !== null && endMs !== null && startMs < endMs
-      ? { startMs, endMs, exactStartMs, exactEndMs }
-      : null;
+    return { startMs, endMs, exactStartMs, exactEndMs };
   };
   const applyCustom = () => {
-    const range = resolveCustomRange();
-    if (!range) return;
-    const { startMs, endMs, exactStartMs, exactEndMs } = range;
+    const { startMs, endMs, exactStartMs, exactEndMs } = resolveCustomRange();
+    if (!isValidOverviewTimestamp(startMs) || !isValidOverviewTimestamp(endMs) || startMs >= endMs) return;
     setCustomRange({ startMs, endMs });
     setAppliedTimeText({ start: customStart, end: customEnd, exactStartMs, exactEndMs });
     setAppliedModels(selectedModels);
@@ -248,7 +246,7 @@ export function HomePage() {
       customOpen={customOpen}
       customStart={customStart}
       customEnd={customEnd}
-      customValid={customOpen && resolveCustomRange() !== null}
+      customRange={resolveCustomRange()}
       modelOptions={modelOptions}
       selectedModels={selectedModels}
       busy={busy || rangeBusy}

@@ -7,6 +7,7 @@ import { ModelSelect, type ModelSelectOption } from "../../../shared/ui/ModelSel
 import { TooltipTrigger } from "../../../shared/ui/TooltipTrigger";
 import { refreshIcon } from "../../../shared/ui/icons";
 import styles from "./OverviewTimeRangeFilter.module.scss";
+import { isValidOverviewTimestamp } from "./overviewTimestamp";
 
 import type { OverviewRangePreset } from "./presetRange";
 
