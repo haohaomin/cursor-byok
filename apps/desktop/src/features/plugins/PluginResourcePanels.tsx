@@ -481,7 +481,8 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
         {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}
       {actions.map((action) => <PluginAutomationControl key={action.id} pluginId={pluginId} resourceType={resourceType} resourceId={item.id}
-        action={action} state={item.automations[action.id]} disabled={disabled} />)}
+        action={action} state={item.automations[action.id]} resourceAllowsScheduledRetry={item.enabled && item.state.status !== "invalid"}
+        disabled={disabled} />)}
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
     <div className={styles.actions}>
