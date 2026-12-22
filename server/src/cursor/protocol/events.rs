@@ -50,12 +50,15 @@ pub fn response_event(
 }
 
 pub fn thinking_completed(elapsed: Duration) -> pb::AgentServerMessage {
-    let milliseconds = elapsed.as_millis().clamp(1, i32::MAX as u128) as i32;
     server_interaction(pb::interaction_update::Message::ThinkingCompleted(
-        pb::ThinkingCompletedUpdate {
-            thinking_duration_ms: milliseconds,
-        },
+        thinking_completion(elapsed),
     ))
+}
+
+pub(crate) fn thinking_completion(elapsed: Duration) -> pb::ThinkingCompletedUpdate {
+    pb::ThinkingCompletedUpdate {
+        thinking_duration_ms: elapsed.as_millis().clamp(1, i32::MAX as u128) as i32,
+    }
 }
 
 pub fn heartbeat() -> pb::AgentServerMessage {
