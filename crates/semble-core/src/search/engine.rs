@@ -337,7 +337,10 @@ impl SnippetSource<'_> {
         match self {
             Self::Local(root) => {
                 let path = root.join(relative_path);
-                std::fs::read_to_string(&path).map_err(|error| Error::io(path, error))
+                let bytes = std::fs::read(&path).map_err(|error| Error::io(path, error))?;
+                // Rehydrate text with the same replacement policy used during indexing.
+                Ok(String::from_utf8(bytes)
+                    .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
             }
             Self::InMemory => Err(Error::CorruptIndex(
                 "request snapshot chunk is missing its source body".into(),
@@ -835,6 +838,43 @@ mod tests {
         assert_eq!(stats.chunk_count, 2);
         assert!(stats.source_bytes > 0);
         assert_eq!(stats.dimensions, 3);
+    }
+
+    #[test]
+    fn cached_snippets_match_fresh_search_for_legacy_text() {
+        for (note, expected) in [
+            (&b"caf\xc3\xa9"[..], "café"),
+            (&b"caf\xe9"[..], "caf\u{fffd}"),
+        ] {
+            let (source, cache, engine) = fixture();
+            let path = source.path().join("src/billing.rs");
+            let bytes = [
+                &b"pub fn billing_label() {\r\n    // "[..],
+                note,
+                b"\r\n}\r\n",
+            ]
+            .concat();
+            fs::write(&path, &bytes).unwrap();
+            let search = |engine: &SearchEngine| {
+                let mut request = SearchRequest::new("billing_label", source.path());
+                request.top_k = 1;
+                engine.search(request).unwrap().results.remove(0)
+            };
+            let fresh = search(&engine);
+            assert_eq!(fresh.file_path, "src/billing.rs");
+            assert_eq!((fresh.start_line, fresh.end_line), (1, 3));
+            assert_eq!(
+                fresh.content,
+                Some(format!("pub fn billing_label() {{\n    // {expected}\n}}"))
+            );
+            drop(engine);
+            let reopened = SearchEngine::with_embedder(
+                SembleConfig::new(cache.path()),
+                Arc::new(KeywordEmbedder),
+            );
+            assert_eq!(search(&reopened), fresh);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
     }
 
     #[test]
