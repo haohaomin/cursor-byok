@@ -1,6 +1,12 @@
 //! Incremental index builder that reuses unchanged chunks and embeddings.
 
-use std::{collections::HashMap, fs, num::NonZeroUsize, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    fs,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use lru::LruCache;
 use parking_lot::Mutex;
@@ -12,7 +18,7 @@ use crate::{
     embedding::Embedder,
     index::extract_definitions,
     language::{content_type_for_path, detect_language},
-    source::{discover_files, FileStamp, SnapshotFile},
+    source::{discover_files, FileStamp, SnapshotFile, SourceFile},
     ContentType, Error, Result,
 };
 
@@ -22,7 +28,14 @@ pub struct IndexRepository {
     config: SembleConfig,
     embedder: Arc<dyn Embedder>,
     build_lock: Mutex<()>,
-    loaded: Mutex<LruCache<std::path::PathBuf, Arc<LoadedIndex>>>,
+    loaded: Mutex<LruCache<PathBuf, CachedIndex>>,
+}
+
+struct CachedIndex {
+    index: Arc<LoadedIndex>,
+    // Includes unchanged binary and whitespace-only files discovered but not indexed.
+    // The order is the same as the path-sorted source inventory.
+    source_stamps: Vec<(String, FileStamp)>,
 }
 
 impl IndexRepository {
@@ -73,7 +86,7 @@ impl IndexRepository {
             });
         if let Some(runtime) = runtime {
             let loaded = Arc::new(runtime);
-            self.store_loaded(layout.snapshot, loaded.clone());
+            self.store_loaded(layout.snapshot, loaded.clone(), files);
             return Ok(loaded);
         }
         let previous = load_snapshot(&layout.snapshot)
@@ -100,7 +113,7 @@ impl IndexRepository {
             let snapshot = previous.expect("current snapshot exists");
             let loaded = Arc::new(LoadedIndex::from_snapshot(snapshot)?);
             save_runtime(&layout.runtime, &loaded)?;
-            self.store_loaded(layout.snapshot, loaded.clone());
+            self.store_loaded(layout.snapshot, loaded.clone(), files);
             return Ok(loaded);
         }
         let mut old = previous
@@ -113,7 +126,7 @@ impl IndexRepository {
             })
             .unwrap_or_default();
         let mut indexed = Vec::new();
-        for file in files {
+        for file in &files {
             if let Some(cached) = old
                 .remove(&file.relative_path)
                 .filter(|cached| cached.stamp == file.stamp)
@@ -144,7 +157,7 @@ impl IndexRepository {
         save_snapshot(&layout.snapshot, &snapshot)?;
         let loaded = Arc::new(LoadedIndex::from_snapshot(snapshot)?);
         save_runtime(&layout.runtime, &loaded)?;
-        self.store_loaded(layout.snapshot, loaded.clone());
+        self.store_loaded(layout.snapshot, loaded.clone(), files);
         Ok(loaded)
     }
 
@@ -292,19 +305,34 @@ impl IndexRepository {
         }))
     }
 
-    fn store_loaded(&self, snapshot: std::path::PathBuf, index: Arc<LoadedIndex>) {
-        self.loaded.lock().put(snapshot, index);
+    fn store_loaded(&self, snapshot: PathBuf, index: Arc<LoadedIndex>, files: Vec<SourceFile>) {
+        let source_stamps = files
+            .into_iter()
+            .map(|file| (file.relative_path, file.stamp))
+            .collect();
+        self.loaded.lock().put(
+            snapshot,
+            CachedIndex {
+                index,
+                source_stamps,
+            },
+        );
     }
 
     fn checked_if_unchanged(
         &self,
         snapshot: &Path,
-        files: &[crate::source::SourceFile],
+        files: &[SourceFile],
     ) -> Option<Arc<LoadedIndex>> {
         let mut loaded = self.loaded.lock();
         let cached = loaded.get(snapshot)?;
-        if unchanged_loaded(files, &cached.metadata.files) {
-            Some(cached.clone())
+        if files.len() == cached.source_stamps.len()
+            && files
+                .iter()
+                .zip(&cached.source_stamps)
+                .all(|(file, (path, stamp))| file.relative_path == *path && file.stamp == *stamp)
+        {
+            Some(cached.index.clone())
         } else {
             None
         }
