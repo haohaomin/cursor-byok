@@ -6,8 +6,12 @@ import type {
   AppApiSettingsInput,
   CallDetail,
   CompactionSettings,
+  CommitSettings,
+  CommitSettingsPatch,
   CursorHarnessStatus,
   CursorPromptSettings,
+  DesktopSettings,
+  DesktopSettingsPatch,
   ExternalApiSettings,
   LlmCall,
   Model,
@@ -18,6 +22,7 @@ import type {
   StatisticsStorage,
   TabSettings,
   TokenPricingSettings,
+  TokenPricingSnapshot,
 } from "../shared/api";
 
 const API_ROOT = "/__byok-api__/api";
@@ -99,6 +104,7 @@ let detailed = true;
 let themePreference: ThemeId = "system";
 let portSettings = { proxy_port: 0, service_port: 0 };
 let cheaperExplore = false;
+let commitSettings: CommitSettings = { model_id: "", prompt: "", prompt_locale: "en-US" };
 let pricing: TokenPricingSettings = {
   input_per_million: 5,
   output_per_million: 25,
@@ -126,9 +132,11 @@ let modelPricing: ModelTokenPricing[] = [{
   cache_read_per_million: 0.15,
   cache_write_per_million: 1.5,
 }];
+let demoLegacyPreviewTicket: string | null = null;
 let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
 
 export function installDemoApi() {
+  let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true };
   const nativeFetch = window.fetch.bind(window);
 
   window.fetch = async (input, init) => {
@@ -154,7 +162,16 @@ export function installDemoApi() {
     if (path === "/models/order") return json(models);
     if (path === "/models/discover") return json({ models: models.map((model) => model.model_id) });
     if (path === "/models/import-v0049" && method === "GET") {
-      return json({ source: "demo", total: 0, new_models: 0, existing_models: 0, models: [] });
+      demoLegacyPreviewTicket = crypto.randomUUID();
+      return json({ source: "demo", preview_ticket: demoLegacyPreviewTicket, total: 0, new_models: 0, existing_models: 0, models: [] });
+    }
+    if (path === "/models/import-v0049/confirm" && method === "POST") {
+      const ticket = (body as { preview_ticket?: unknown } | null)?.preview_ticket;
+      if (!demoLegacyPreviewTicket || ticket !== demoLegacyPreviewTicket) {
+        return json({ code: "legacy_import_preview_stale", message: "Refresh the demo import preview before confirming." }, 409);
+      }
+      demoLegacyPreviewTicket = null;
+      return json({ imported: 0, skipped: 0, total: 0 });
     }
     if (path === "/models/import-v0049") return json({ imported: 0, skipped: 0, total: 0 });
     if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) && method === "POST") {
@@ -192,6 +209,15 @@ export function installDemoApi() {
     if (path === "/settings/cheaper-explore") {
       if (method === "PUT") cheaperExplore = body === true;
       return json(cheaperExplore);
+    }
+    if (path === "/settings/token-pricing" && method === "GET") return json({ global: pricing, models: modelPricing });
+    if (path === "/settings/token-pricing" && method === "PUT") {
+      const next = body as TokenPricingSnapshot;
+      const models = next.models.map(entry => ({ ...entry, model_hash: entry.model_hash.trim() }))
+        .sort((left, right) => left.model_hash.localeCompare(right.model_hash));
+      pricing = next.global;
+      modelPricing = models;
+      return json({ global: pricing, models: modelPricing });
     }
     if (path === "/settings/pricing" && method === "GET") return json(pricing);
     if (path === "/settings/pricing") {
@@ -249,8 +275,20 @@ export function installDemoApi() {
       modelPricing = [...(body as ModelTokenPricing[])].sort((left, right) => left.model_hash.localeCompare(right.model_hash));
       return json(modelPricing);
     }
-    if (path === "/settings/commit" && method === "GET") {
-      return json({ model_id: "", prompt: "", prompt_locale: "en-US", default_prompt: "Write a concise commit message." });
+    if (path === "/settings/commit" && (method === "GET" || method === "PATCH")) {
+      if (method === "PATCH") {
+        const patch = body as CommitSettingsPatch;
+        commitSettings = {
+          model_id: patch.model_id ?? commitSettings.model_id,
+          prompt: patch.prompt ?? commitSettings.prompt,
+          prompt_locale: patch.prompt_locale && (patch.prompt !== undefined || !commitSettings.prompt.trim())
+            ? patch.prompt_locale
+            : commitSettings.prompt_locale,
+        };
+      }
+      const language = new Headers(init?.headers).get("accept-language");
+      const default_prompt = language === "zh-CN" ? "编写简洁的提交说明。" : "Write a concise commit message.";
+      return json({ ...commitSettings, default_prompt });
     }
     if (path === "/settings/commit") {
       const next = body as { model_id?: string; prompt?: string; prompt_locale?: string };
@@ -266,8 +304,11 @@ export function installDemoApi() {
       themePreference = body as ThemeId;
       return json(themePreference);
     }
-    if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
-    if (path === "/settings/desktop") return json(body);
+    if (path === "/settings/desktop") {
+      if (method === "PUT") desktopSettings = body as DesktopSettings;
+      if (method === "PATCH") desktopSettings = { ...desktopSettings, ...(body as DesktopSettingsPatch) };
+      return json(desktopSettings);
+    }
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {
@@ -335,7 +376,12 @@ function createOverview(params: URLSearchParams): Overview {
   const granularity = duration <= 2 * 60 * 60_000 ? "minute" : duration <= 2 * 86_400_000 ? "hour" : "day";
   const step = granularity === "minute" ? 60_000 : granularity === "hour" ? 3_600_000 : 86_400_000;
   const count = granularity === "minute" ? Math.min(60, Math.max(10, Math.ceil(duration / step))) : granularity === "hour" ? Math.min(24, Math.max(8, Math.ceil(duration / step))) : Math.min(365, Math.max(7, Math.ceil(duration / step)));
-  const series = createSeries(count, step, Number.isFinite(end) && end > 0 ? end : FIXED_NOW);
+  const requestedEnd = Number.isFinite(end) && end > 0 ? end : FIXED_NOW;
+  // Match the server's aligned UTC buckets for the separate annual calendar request.
+  const bucketEnd = step === 86_400_000 && params.get("bucket_ms") === String(step)
+    ? Math.ceil(requestedEnd / step) * step
+    : requestedEnd;
+  const series = createSeries(count, step, bucketEnd);
   const llmCalls = Math.max(12, Math.round(count * 5.4));
 
   const split = (value: number, index: number) => Math.floor(value / models.length) + (index < value % models.length ? 1 : 0);

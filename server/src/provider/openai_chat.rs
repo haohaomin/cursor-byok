@@ -516,7 +516,9 @@ pub(crate) fn openai_usage(value: &Value) -> Usage {
         cache_read_tokens: value
             .pointer("/prompt_tokens_details/cached_tokens")
             .and_then(Value::as_u64),
-        cache_write_tokens: None,
+        cache_write_tokens: value
+            .pointer("/prompt_tokens_details/cache_write_tokens")
+            .and_then(Value::as_u64),
         reasoning_tokens: value
             .pointer("/completion_tokens_details/reasoning_tokens")
             .and_then(Value::as_u64),

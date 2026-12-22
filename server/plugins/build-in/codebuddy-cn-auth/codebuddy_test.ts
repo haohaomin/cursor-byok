@@ -72,7 +72,10 @@ function snapshot(privateData: JsonValue): ResourceSnapshot {
 }
 
 async function* sse(lines: string[]): AsyncGenerator<string> {
-  for (const line of lines) yield line;
+  for (const line of lines) {
+    yield line;
+    if (line.startsWith("data:")) yield "";
+  }
 }
 
 function request(): LlmRequest {

@@ -54,4 +54,8 @@
     animation: none;
     transition: none;
   }
+
+  .message.leaving {
+    pointer-events: none;
+  }
 }

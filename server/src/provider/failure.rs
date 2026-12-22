@@ -123,15 +123,26 @@ pub(crate) fn stream_error(
 }
 
 /// Retry-After accepts either delta seconds or an HTTP date. Invalid values do
-/// not influence routing; cooldown policy applies its own upper/lower bounds.
+/// not influence routing; retry and cooldown policies apply their own bounds.
 pub(crate) fn retry_after_seconds(value: &str, now: std::time::SystemTime) -> Option<u64> {
     let value = value.trim();
-    if let Ok(seconds) = value.parse() {
-        return Some(seconds);
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        // An oversized delay is still a delay, not a missing header that permits an early retry.
+        return Some(value.parse().unwrap_or(u64::MAX));
     }
-    let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
-    let now: chrono::DateTime<chrono::Utc> = now.into();
-    Some(date.signed_duration_since(now).num_seconds().max(0) as u64)
+    let duration = if let Ok(date) = httpdate::parse_http_date(value) {
+        date.duration_since(now).unwrap_or_default()
+    } else {
+        // Keep accepting the RFC 2822 spellings already tolerated by the native adapters.
+        let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+        let now: chrono::DateTime<chrono::Utc> = now.into();
+        date.signed_duration_since(now).to_std().unwrap_or_default()
+    };
+    Some(
+        duration
+            .as_secs()
+            .saturating_add(u64::from(duration.subsec_nanos() != 0)),
+    )
 }
 
 pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
@@ -171,5 +182,45 @@ mod tests {
             Some(0)
         );
         assert_eq!(retry_after_seconds("try again in 503 seconds", now), None);
+    }
+
+    #[test]
+    fn retry_after_accepts_legacy_http_date_spellings() {
+        use std::time::Duration;
+        let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(784_111_717);
+        assert_eq!(
+            retry_after_seconds("Sunday, 06-Nov-94 08:49:37 GMT", now),
+            Some(60)
+        );
+        assert_eq!(
+            retry_after_seconds("Sun Nov  6 08:49:37 1994", now),
+            Some(60)
+        );
+    }
+
+    #[test]
+    fn retry_after_never_treats_an_oversized_delay_as_absent() {
+        let now = std::time::SystemTime::UNIX_EPOCH;
+        assert_eq!(retry_after_seconds(" 0 ", now), Some(0));
+        assert_eq!(
+            retry_after_seconds("184467440737095516160", now),
+            Some(u64::MAX)
+        );
+        assert_eq!(retry_after_seconds("+120", now), None);
+        assert_eq!(retry_after_seconds("", now), None);
+    }
+
+    #[test]
+    fn retry_after_date_never_rounds_down_the_minimum_wait() {
+        use std::time::Duration;
+        let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(1_445_412_420_250);
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", now),
+            Some(60)
+        );
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:27:00 GMT", now),
+            Some(0)
+        );
     }
 }

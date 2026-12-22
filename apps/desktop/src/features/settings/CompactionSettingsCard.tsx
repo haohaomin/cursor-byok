@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import type { CompactionSettings } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { TextInput } from "../../shared/ui/FormControls";
@@ -31,6 +32,9 @@ export function CompactionSettingsCard({
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const saveOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && !saving) onSave();
+  };
   const action = editing ? (
     <div className={styles.actionGroup}>
       <Button size="small" disabled={saving} onClick={onCancel}>{t("取消")}</Button>
@@ -56,7 +60,7 @@ export function CompactionSettingsCard({
             placeholder={t("自动（上下文的 10%）")}
             aria-label={t("自动压缩预留空间（token）")}
             onChange={(event) => onDraftChange({ ...draft, reserveTokens: event.target.value })}
-            onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
+            onKeyDown={saveOnEnter}
           /></div>
         </div>
         <div className={styles.row}>
@@ -69,8 +73,8 @@ export function CompactionSettingsCard({
             disabled={saving}
             inputMode="numeric"
             aria-label={t("自动压缩超时（秒）")}
-            onChange={(event) => onDraftChange({ ...draft, timeoutSecs: event.target.value.replace(/[^0-9]/g, "") })}
-            onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
+            onChange={(event) => onDraftChange({ ...draft, timeoutSecs: event.target.value })}
+            onKeyDown={saveOnEnter}
           /></div>
         </div>
         <div className={styles.row}>
@@ -83,8 +87,8 @@ export function CompactionSettingsCard({
             disabled={saving}
             inputMode="numeric"
             aria-label={t("自动压缩摘要输出上限（token）")}
-            onChange={(event) => onDraftChange({ ...draft, outputTokens: event.target.value.replace(/[^0-9]/g, "") })}
-            onKeyDown={(event) => { if (event.key === "Enter" && !saving) onSave(); }}
+            onChange={(event) => onDraftChange({ ...draft, outputTokens: event.target.value })}
+            onKeyDown={saveOnEnter}
           /></div>
         </div>
       </> : <>

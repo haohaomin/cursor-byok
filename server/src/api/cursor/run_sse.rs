@@ -12,21 +12,31 @@ use tokio_stream::StreamExt;
 use super::proxy::{self, CursorProxy};
 use crate::{
     cursor::{
-        protocol::connect::{self, END_STREAM_FLAG},
+        protocol::connect::end_stream_error,
         services::observability::CursorTraceRecorder,
         transport::{TransportHandle, TransportRegistry},
     },
     Result,
 };
 
+pub(super) use crate::cursor::protocol::connect::is_end_stream_frame;
+
 pub fn stream(handle: TransportHandle) -> Result<Response<Body>> {
     let guard = LocalRunGuard::new(handle)?;
     let handle = &guard.handle;
     let receiver = handle.subscribe();
-    let trace = handle.trace().cloned();
-    if let Some(trace) = &trace {
-        trace.response_started(StatusCode::OK.as_u16());
-    }
+    let status = StatusCode::OK.as_u16();
+    let trace = if handle.trace_response_started(status) {
+        // Split RunSSE replays output into each subscription. The transport
+        // records it once, and no subscription can finish another one's trace.
+        None
+    } else {
+        let trace = handle.trace().cloned();
+        if let Some(trace) = &trace {
+            trace.response_started(status);
+        }
+        trace
+    };
     let body_stream = local_body_stream(receiver, guard, trace);
     let mut response = Response::new(Body::from_stream(body_stream));
     *response.status_mut() = StatusCode::OK;
@@ -70,36 +80,6 @@ fn local_body_stream(
             trace.finish(None);
         }
     }
-}
-
-pub(super) fn is_end_stream_frame(frame: &Bytes) -> bool {
-    frame
-        .first()
-        .is_some_and(|flags| flags & END_STREAM_FLAG != 0)
-}
-
-fn end_stream_error(frame: &Bytes) -> Option<String> {
-    connect::decode_frames(frame)
-        .ok()?
-        .into_iter()
-        .find_map(|(flags, payload)| {
-            if flags & END_STREAM_FLAG == 0 {
-                return None;
-            }
-            let value = serde_json::from_slice::<serde_json::Value>(&payload).ok()?;
-            let error = value.get("error")?;
-            let code = error.get("code").and_then(serde_json::Value::as_str);
-            let message = error
-                .get("message")
-                .and_then(serde_json::Value::as_str)
-                .filter(|message| !message.is_empty());
-            Some(match (code, message) {
-                (Some(code), Some(message)) => format!("{code}: {message}"),
-                (Some(code), None) => code.to_string(),
-                (None, Some(message)) => message.to_string(),
-                (None, None) => error.to_string(),
-            })
-        })
 }
 
 struct LocalRunGuard {

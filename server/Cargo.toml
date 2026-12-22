@@ -30,6 +30,7 @@ hex = "0.4"
 globset = "0.4"
 hudsucker = { version = "0.25", features = ["http2"] }
 http-body-util = "0.1"
+httpdate = "1"
 hyper-tls = "0.6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 include_dir = "0.7"

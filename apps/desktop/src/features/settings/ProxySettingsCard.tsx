@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ProxySettings, ProxySettingsInput } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
@@ -25,6 +26,7 @@ export function ProxySettingsCard({
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const fieldId = useId();
   const custom = draft.mode === "custom";
   const modeLabel = (mode: ProxySettingsInput["mode"]) => mode === "default" ? t("默认") : t("自定义");
   const action = editing ? (
@@ -43,25 +45,25 @@ export function ProxySettingsCard({
       {editing ? <>
         <div className={styles.row}>
           <strong>{t("代理方式")}</strong>
-          <div className={styles.control}><Select ariaLabel={t("代理方式")} value={draft.mode} options={[{ value: "default", label: t("默认") }, { value: "custom", label: t("自定义") }]} onChange={(mode) => onDraftChange({ ...draft, mode: mode as ProxySettingsInput["mode"] })} /></div>
+          <div className={styles.control}><Select disabled={saving} ariaLabel={t("代理方式")} value={draft.mode} options={[{ value: "default", label: t("默认") }, { value: "custom", label: t("自定义") }]} onChange={(mode) => onDraftChange({ ...draft, mode: mode as ProxySettingsInput["mode"] })} /></div>
         </div>
         {custom && <div className={styles.customFields}>
           <div className={styles.row}>
-            <strong>{t("代理地址")}</strong>
-            <div className={styles.control}><TextInput value={draft.address} placeholder="http://127.0.0.1:7890" onChange={(event) => onDraftChange({ ...draft, address: event.target.value })} /></div>
+            <label htmlFor={`${fieldId}-address`}><strong>{t("代理地址")}</strong></label>
+            <div className={styles.control}><TextInput id={`${fieldId}-address`} disabled={saving} value={draft.address} placeholder="http://127.0.0.1:7890" onChange={(event) => onDraftChange({ ...draft, address: event.target.value })} /></div>
           </div>
           <div className={styles.row}>
             <strong>{t("认证")}</strong>
-            <Checkbox checked={draft.auth_enabled} label={t("代理需要认证")} onChange={(auth_enabled) => onDraftChange({ ...draft, auth_enabled })} />
+            <Checkbox disabled={saving} checked={draft.auth_enabled} label={t("代理需要认证")} onChange={(auth_enabled) => onDraftChange({ ...draft, auth_enabled })} />
           </div>
           {draft.auth_enabled && <div className={styles.customFields}>
             <div className={styles.row}>
-              <strong>{t("用户名")}</strong>
-              <div className={styles.control}><TextInput value={draft.username} autoComplete="off" onChange={(event) => onDraftChange({ ...draft, username: event.target.value })} /></div>
+              <label htmlFor={`${fieldId}-username`}><strong>{t("用户名")}</strong></label>
+              <div className={styles.control}><TextInput id={`${fieldId}-username`} disabled={saving} value={draft.username} autoComplete="off" onChange={(event) => onDraftChange({ ...draft, username: event.target.value })} /></div>
             </div>
             <div className={styles.row}>
-              <strong>{t("密码")}</strong>
-              <div className={styles.control}><TextInput type="password" value={draft.password ?? ""} autoComplete="new-password" placeholder={settings?.has_password ? t("留空表示保留当前密码") : ""} onChange={(event) => onDraftChange({ ...draft, password: event.target.value })} /></div>
+              <label htmlFor={`${fieldId}-password`}><strong>{t("密码")}</strong></label>
+              <div className={styles.control}><TextInput id={`${fieldId}-password`} disabled={saving} type="password" value={draft.password ?? ""} autoComplete="new-password" placeholder={settings?.has_password ? t("留空表示保留当前密码") : ""} onChange={(event) => onDraftChange({ ...draft, password: event.target.value })} /></div>
             </div>
           </div>}
         </div>}

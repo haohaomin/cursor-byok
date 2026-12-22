@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, ProviderRefusal, streamError } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -158,14 +158,15 @@ function updateTool(
 
 function usageEvent(value: unknown): ModelEvent {
   const usage = record(value) ?? {};
+  const inputDetails = record(usage.prompt_tokens_details);
   return {
     type: "usage",
     usage: {
       inputTokens: count(usage.prompt_tokens),
       outputTokens: count(usage.completion_tokens),
       totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(record(usage.prompt_tokens_details)?.cached_tokens),
-      cacheWriteTokens: null,
+      cacheReadTokens: count(inputDetails?.cached_tokens),
+      cacheWriteTokens: count(inputDetails?.cache_write_tokens),
       reasoningTokens: count(record(usage.completion_tokens_details)?.reasoning_tokens),
     },
   };
@@ -217,9 +218,8 @@ export async function streamOpenAiChat(
   let finish: "stop" | "length" | "tool-use" | null = null;
   let sawDoneMarker = false;
 
-  for await (const line of response.lines) {
-    if (!line.startsWith("data:")) continue;
-    const payload = line.slice(5).trim();
+  for await (const data of streamPayloads(response.lines)) {
+    const payload = data.trim();
     if (!payload) continue;
     if (payload === "[DONE]") {
       sawDoneMarker = true;

@@ -1,0 +1,163 @@
+import type { PluginContext } from "cursor-byok:plugin";
+import { type LlmRequest, type ModelEvent, ProviderStreamError } from "cursor-byok:provider";
+import { streamOpenAiChat } from "cursor-byok:protocol/openai-chat";
+import { streamOpenAiResponses } from "cursor-byok:protocol/openai-responses";
+
+const request: LlmRequest = {
+  instructions: "Fixture only",
+  messages: [],
+  tools: [],
+  reasoning: { enabled: false, effort: null },
+  latency: "standard",
+  maxOutputTokens: null,
+  cacheKey: null,
+};
+
+const protocols = [
+  {
+    name: "Chat",
+    stream: streamOpenAiChat,
+    delta: ['{"choices":[', '{"index":0,"delta":{"content":"hello"}}]}'],
+    terminal: ['{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}', "[DONE]"],
+    failure: { error: { type: "server_error", message: "fixture upstream error" } },
+  },
+  {
+    name: "Responses",
+    stream: streamOpenAiResponses,
+    delta: ['{"type":"response.output_text.delta",', '"delta":"hello"}'],
+    terminal: ['{"type":"response.completed","response":{"status":"completed"}}'],
+    failure: {
+      type: "response.failed",
+      response: { error: { code: "server_error", message: "fixture upstream error" } },
+    },
+  },
+] as const;
+
+type Protocol = (typeof protocols)[number];
+
+function assert(condition: unknown, message = "assertion failed"): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+function frame(data: string): string[] {
+  return ["data: " + data, ""];
+}
+
+async function run(protocol: Protocol, lines: string[], tailError?: Error) {
+  const events: ModelEvent[] = [];
+  let error: unknown;
+  const context: PluginContext = {
+    signal: new AbortController().signal,
+    network: {
+      fetch: () => {
+        throw new Error("no auxiliary request expected");
+      },
+      stream: () =>
+        Promise.resolve({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          lines: (async function* () {
+            for (const line of lines) yield line;
+            if (tailError) throw tailError;
+          })(),
+        }),
+    },
+  };
+  try {
+    await protocol.stream(
+      { url: "https://example.invalid/fixture", model: "fixture", request },
+      { emit: (event) => events.push(event) },
+      context,
+    );
+  } catch (failure) {
+    error = failure;
+  }
+  return { events, error };
+}
+
+function assertStopped(result: Awaited<ReturnType<typeof run>>) {
+  assert(result.error === undefined, String(result.error));
+  const text = result.events.filter((event) => event.type === "text-delta").map((event) =>
+    event.text
+  ).join("");
+  assert(text === "hello", text);
+  const terminal = result.events.at(-1);
+  assert(terminal?.type === "done" && terminal.reason === "stop");
+}
+
+for (const protocol of protocols) {
+  Deno.test(protocol.name + " HTTP SDK SSE accepts single and multi-line data events", async () => {
+    const prelude = ["\ufeff: preface", "", "event: metadata-only", "", "data:", ""];
+    for (const multiline of [false, true]) {
+      for (const finalBlankLine of [false, true]) {
+        const textLines = multiline
+          ? [
+            "event: message",
+            "data: " + protocol.delta[0],
+            ": comment",
+            "data: " + protocol.delta[1],
+            "",
+          ]
+          : frame(protocol.delta.join(""));
+        const endLines = protocol.terminal.flatMap(frame);
+        if (!finalBlankLine) endLines.pop();
+        assertStopped(await run(protocol, [...prelude, ...textLines, ...endLines]));
+      }
+    }
+  });
+
+  Deno.test(
+    protocol.name + " HTTP SDK SSE preserves upstream failures and rejects incomplete data",
+    async () => {
+      const text = frame(protocol.delta.join(""));
+      const failure = JSON.stringify(protocol.failure);
+      const rejected = await run(protocol, [...text, "data: {", "data: " + failure.slice(1), ""]);
+      assert(rejected.error instanceof ProviderStreamError, String(rejected.error));
+      assert(rejected.error.message.includes("fixture upstream error"));
+      assert(!rejected.events.some((event) => event.type === "done"));
+
+      const partial = await run(protocol, [...text, 'data: {"unfinished":']);
+      assert(partial.error instanceof Error && partial.error.message.includes("invalid JSON"));
+      assert(!partial.events.some((event) => event.type === "done"));
+
+      const interruption = new Error("fixture transport interrupted before delimiter");
+      const disconnected = await run(
+        protocol,
+        [...text, "data: " + protocol.terminal[0]],
+        interruption,
+      );
+      assert(disconnected.error === interruption);
+      assert(!disconnected.events.some((event) => event.type === "done"));
+    },
+  );
+
+  Deno.test(
+    protocol.name + " HTTP SDK SSE does not read past a delimited terminal event",
+    async () => {
+      assertStopped(
+        await run(
+          protocol,
+          [...frame(protocol.delta.join("")), ...protocol.terminal.flatMap(frame)],
+          new Error("fixture was read past its terminal event"),
+        ),
+      );
+    },
+  );
+}
+
+Deno.test("Responses HTTP SDK SSE preserves clean EOF after a completed item", async () => {
+  assertStopped(
+    await run(
+      protocols[1],
+      frame(JSON.stringify({
+        type: "response.output_item.done",
+        output_index: 0,
+        item: {
+          type: "message",
+          status: "completed",
+          content: [{ type: "output_text", text: "hello" }],
+        },
+      })),
+    ),
+  );
+});

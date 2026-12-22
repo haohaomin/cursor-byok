@@ -15,6 +15,8 @@ export function useAppApiSettings() {
 
   useEffect(() => {
     mounted.current = true;
+    // A save may have settled while this cached page was hidden.
+    setSaving(pendingSave.current);
     let active = true;
     void api.appApiSettings().then((settings) => {
       if (!active) return;

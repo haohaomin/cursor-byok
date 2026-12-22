@@ -343,9 +343,13 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         )
     }));
     sections.extend(transcripts);
-    let skill_contents = context
+    // A hidden skill is not a model-visible replacement for a rule.
+    let visible_skills = context
         .agent_skills
         .iter()
+        .filter(|skill| !skill.disable_model_invocation);
+    let skill_contents = visible_skills
+        .clone()
         .map(|skill| skill.content.as_str())
         .filter(|content| !content.is_empty())
         .collect::<HashSet<_>>();
@@ -363,10 +367,7 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         )
     }));
     sections.extend(rules::section(rules));
-    let skills = context
-        .agent_skills
-        .iter()
-        .filter(|skill| !skill.disable_model_invocation)
+    let skills = visible_skills
         .map(|skill| {
             format!(
                 "<agent_skill fullPath=\"{}\">{}</agent_skill>",
@@ -528,6 +529,7 @@ fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool 
     // The client's path separator can differ from the server's.
     let name = rule
         .full_path
+        .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default();

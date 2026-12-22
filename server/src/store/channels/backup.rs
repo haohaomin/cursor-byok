@@ -1,7 +1,9 @@
 //! Snapshot export and atomic additive restore. Conflicts never overwrite settings.
 use super::super::models::{insert_model, model_from_row, model_in, MODEL_COLUMNS};
 use super::*;
-use crate::model::{model_hash, normalize_model_input, ModelBackup, ModelChannelBackup};
+use crate::model::{
+    model_hash, normalize_model_input, ModelBackup, ModelChannelBackup, ModelConfigInput,
+};
 use std::collections::HashMap;
 
 impl Store {
@@ -126,6 +128,15 @@ impl Store {
                 .await?
                 .into_iter()
                 .collect();
+        let legacy = if existing_hashes.iter().any(|key| key.len() == 8)
+            && models
+                .iter()
+                .any(|(hash, _)| !existing_hashes.contains(hash) && !members.contains(hash))
+        {
+            legacy_models_by_current_hash(&mut tx).await?
+        } else {
+            HashMap::new()
+        };
         let mut model_order: i64 =
             sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM model_configs")
                 .fetch_one(&mut *tx)
@@ -141,6 +152,21 @@ impl Store {
                     ));
                 }
             } else {
+                // A standalone model preserved by migration 0004 still has its
+                // old key. A matching current hash alone is not equality:
+                // compare every stored setting except the locally owned order.
+                // Never adopt a legacy key for a new channel member.
+                if !members.contains(&hash)
+                    && legacy.get(&hash).is_some_and(|candidates| {
+                        candidates.iter().any(|existing| {
+                            let mut existing = existing.clone();
+                            existing.sort_order = input.sort_order;
+                            existing == input
+                        })
+                    })
+                {
+                    continue;
+                }
                 input.sort_order = model_order;
                 model_order += 1;
                 insert_model(&mut tx, &hash, &input, now_ms()).await?;
@@ -170,4 +196,29 @@ impl Store {
         tx.commit().await?;
         Ok(imported)
     }
+}
+
+async fn legacy_models_by_current_hash(
+    tx: &mut Transaction<'_, Sqlite>,
+) -> Result<HashMap<String, Vec<ModelConfigInput>>> {
+    // Schema 1 required an eight-character key; migration 0004 copied it as
+    // is. Only index reconstructible old rows, without modifying their keys,
+    // settings, or anything that still refers to them.
+    let rows = sqlx::query(&format!(
+        "SELECT {MODEL_COLUMNS} FROM model_configs WHERE length(model_hash) = 8
+         AND NOT EXISTS (SELECT 1 FROM model_channel_members
+                         WHERE model_channel_members.model_hash = model_configs.model_hash)"
+    ))
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut by_hash = HashMap::<String, Vec<ModelConfigInput>>::new();
+    for row in rows {
+        if let Ok(model) = model_from_row(row) {
+            let input = model.to_input();
+            if let Ok(hash) = model_hash(&input) {
+                by_hash.entry(hash).or_default().push(input);
+            }
+        }
+    }
+    Ok(by_hash)
 }

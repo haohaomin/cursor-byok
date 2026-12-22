@@ -299,15 +299,21 @@ impl ConversationRuntime {
                         continue
                     }
                     TransportCommand::Disconnect | TransportCommand::DisconnectIfUnsubscribed => {
-                        disconnect(&handle, current.as_ref()).await;
+                        // A generation without a RunHandle may still be preparing.
+                        // Read its state before disconnect itself can end the Run.
                         let turn_completed = waiting_for_action
                             || current.as_ref().is_some_and(|generation| {
-                                generation
-                                    .run
-                                    .lock()
-                                    .as_ref()
-                                    .is_none_or(|run| run.phase() != RunPhase::Running)
+                                generation.run.lock().as_ref().map_or_else(
+                                    || generation.finished.is_cancelled(),
+                                    |run| run.phase() != RunPhase::Running,
+                                )
                             });
+                        disconnect(&handle, current.as_ref()).await;
+                        // Cleanup may race the drain of an already selected
+                        // outcome. Preserve that result for the same generation.
+                        if finish_pending(&handle, &current, pending_finish.take()) {
+                            break;
+                        }
                         if turn_completed {
                             super::finish_success(&handle);
                         } else {
@@ -964,9 +970,9 @@ fn finish_pending(
     handle: &TransportHandle,
     current: &Option<RunGeneration>,
     pending: Option<(Option<u64>, TransportFinish)>,
-) {
+) -> bool {
     let Some((generation, finish)) = pending else {
-        return;
+        return false;
     };
     if current.as_ref().map(|current| current.id) == generation {
         // TurnEnded still permits more appends. The CLI will reject a Task
@@ -982,6 +988,9 @@ fn finish_pending(
                 child.settle(success.then(|| generation.cli_answer.clone()));
             }
         }
+        true
+    } else {
+        false
     }
 }
 

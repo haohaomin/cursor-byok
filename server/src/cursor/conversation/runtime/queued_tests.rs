@@ -77,11 +77,17 @@ async fn cli_wait_does_not_finish_while_a_child_can_still_accept_a_followup() {
     delayed_follow_up(Delay::Cli).await;
 }
 
+#[tokio::test]
+async fn disconnect_after_turn_ended_preserves_success() {
+    delayed_follow_up(Delay::Disconnect).await;
+}
+
 enum Delay {
     Cli,
     Admission,
     Sequence,
     Both,
+    Disconnect,
 }
 
 async fn delayed_follow_up(delay: Delay) {
@@ -194,7 +200,12 @@ async fn delayed_follow_up(delay: Delay) {
                 }
                 Some(pb::interaction_update::Message::TurnEnded(_)) => {
                     turns += 1;
-                    if turns == 1 && matches!(delay, Delay::Sequence) {
+                    if matches!(delay, Delay::Disconnect) {
+                        handle
+                            .command(TransportCommand::DisconnectIfUnsubscribed)
+                            .await
+                            .unwrap();
+                    } else if turns == 1 && matches!(delay, Delay::Sequence) {
                         append(seqno + 1, Client::ConversationAction(action("late-input")))
                             .await
                             .unwrap();
@@ -262,9 +273,15 @@ async fn delayed_follow_up(delay: Delay) {
             .unwrap();
         assert_eq!(*status.borrow(), Turn::Completed("second-output".into()));
     }
-    assert_eq!(confirmed, ["late-input"]);
-    assert_eq!(turns, 2);
-    assert_eq!(text, "first-outputsecond-output");
+    if matches!(delay, Delay::Disconnect) {
+        assert!(confirmed.is_empty());
+        assert_eq!(turns, 1);
+        assert_eq!(text, "first-output");
+    } else {
+        assert_eq!(confirmed, ["late-input"]);
+        assert_eq!(turns, 2);
+        assert_eq!(text, "first-outputsecond-output");
+    }
 }
 
 #[tokio::test]
@@ -311,4 +328,222 @@ async fn missing_first_sequence_times_out_despite_later_appends() {
             .contains("sequence 0"),
         "{error}"
     );
+}
+
+#[tokio::test]
+async fn disconnect_while_initializing_reports_cancellation() {
+    let registry = TransportRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(Echo),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    for (id, disconnect) in [
+        ("shutdown-during-preparation", TransportCommand::Disconnect),
+        (
+            "disconnect-during-preparation",
+            TransportCommand::DisconnectIfUnsubscribed,
+        ),
+    ] {
+        let handle = registry.get_or_create(id).await.unwrap();
+        let mut output = handle.subscribe();
+        // Queue both on the current-thread scheduler before the Run task starts.
+        handle
+            .command(TransportCommand::Append {
+                seqno: 0,
+                message: Box::new(pb::AgentClientMessage {
+                    message: Some(pb::agent_client_message::Message::RunRequest(
+                        pb::AgentRunRequest {
+                            conversation_id: Some(id.into()),
+                            requested_model: Some(pb::RequestedModel {
+                                model_id: "test".into(),
+                                ..Default::default()
+                            }),
+                            action: Some(action("first-input")),
+                            ..Default::default()
+                        },
+                    )),
+                }),
+            })
+            .await
+            .unwrap();
+        handle.command(disconnect).await.unwrap();
+
+        let frame = tokio::time::timeout(Duration::from_secs(1), output.recv())
+            .await
+            .expect("disconnect should terminate the stream")
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags, connect::END_STREAM_FLAG);
+        let end: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(end["error"]["code"], "canceled", "{id} got {end}");
+        assert!(output.recv().await.is_none());
+    }
+    registry.shutdown().await;
+}
+
+// Preserve the already selected terminal outcome while previously admitted work drains.
+async fn pending_finish_fixture() -> TransportRegistry {
+    TransportRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(Echo),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    )
+}
+
+async fn append_fixture_input(
+    handle: &TransportHandle,
+    message: pb::agent_client_message::Message,
+) {
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(pb::AgentClientMessage {
+                message: Some(message),
+            }),
+        })
+        .await
+        .unwrap();
+}
+
+fn fixture_prewarm() -> pb::agent_client_message::Message {
+    pb::agent_client_message::Message::PrewarmRequest(pb::PrewarmRequest {
+        requested_model: Some(pb::RequestedModel {
+            model_id: "test".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+async fn wait_for_selected_finish(handle: &TransportHandle, limit: Duration) {
+    // In these fixtures the prewarm expiry or RunFinished transitions to Closing.
+    // The callers can hold an admission to keep publication blocked after this gate.
+    tokio::time::timeout(limit, async {
+        while handle.accepting_appends() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the actor did not select a terminal outcome");
+}
+
+async fn terminal_payload(output: &mut mpsc::UnboundedReceiver<bytes::Bytes>) -> serde_json::Value {
+    let end = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let frame = output.recv().await.expect("closed before EndStream");
+            for (flags, payload) in connect::decode_frames(&frame).unwrap() {
+                if flags & connect::END_STREAM_FLAG != 0 {
+                    return serde_json::from_slice(&payload).unwrap();
+                }
+            }
+        }
+    })
+    .await
+    .expect("disconnect did not publish a terminal frame");
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), output.recv())
+            .await
+            .unwrap()
+            .is_none(),
+        "transport emitted more output after its terminal frame"
+    );
+    end
+}
+
+#[tokio::test]
+async fn shutdown_preserves_a_prewarm_already_draining_successfully() {
+    let registry = pending_finish_fixture().await;
+    let handle = registry.get_or_create("prewarm-shutdown").await.unwrap();
+    // An output observer alone is not an HTTP subscription.
+    let mut output = handle.subscribe();
+    let admission = handle.admit().unwrap();
+
+    tokio::time::pause();
+    append_fixture_input(&handle, fixture_prewarm()).await;
+    wait_for_selected_finish(&handle, APPEND_WAIT + Duration::from_secs(1)).await;
+    assert!(matches!(
+        output.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    // Keep the admitted append in flight so shutdown arrives before normal drain.
+    handle.disconnect().await;
+    assert_eq!(terminal_payload(&mut output).await, serde_json::json!({}));
+    drop(admission);
+    tokio::time::resume();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn disconnect_does_not_replace_an_already_selected_run_failure() {
+    let registry = pending_finish_fixture().await;
+    let id = "failed-run-disconnect";
+    let handle = registry.get_or_create(id).await.unwrap();
+    let original_route = registry.wait_route(id).await.unwrap();
+    let mut output = handle.subscribe();
+    let admission = handle.admit().unwrap();
+    // Let real preparation reject a missing UserMessage before a provider Run
+    // starts; don't race a fabricated RunFinished against the real generation.
+    append_fixture_input(
+        &handle,
+        pb::agent_client_message::Message::RunRequest(pb::AgentRunRequest {
+            conversation_id: Some(id.into()),
+            requested_model: Some(pb::RequestedModel {
+                model_id: "test".into(),
+                ..Default::default()
+            }),
+            action: Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::UserMessageAction(
+                    pb::UserMessageAction::default(),
+                )),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    )
+    .await;
+    wait_for_selected_finish(&handle, Duration::from_secs(2)).await;
+    assert!(matches!(
+        output.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
+    handle
+        .command(TransportCommand::DisconnectIfUnsubscribed)
+        .await
+        .unwrap();
+
+    let end = terminal_payload(&mut output).await;
+    assert_eq!(end["error"]["code"], "invalid_argument", "{end}");
+    assert!(end["error"]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("Cursor user message action has no UserMessage")));
+    drop(admission);
+
+    // A legitimate retry on the same ID gets a new transport, not the stale error.
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while registry.local(id).await.is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("completed transport remained registered");
+    let retry = registry.get_or_create(id).await.unwrap();
+    assert_ne!(registry.wait_route(id).await.unwrap(), original_route);
+    let mut retry_output = retry.subscribe();
+    tokio::time::pause();
+    append_fixture_input(&retry, fixture_prewarm()).await;
+    wait_for_selected_finish(&retry, APPEND_WAIT + Duration::from_secs(1)).await;
+    assert_eq!(
+        terminal_payload(&mut retry_output).await,
+        serde_json::json!({})
+    );
+    tokio::time::resume();
+    let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM runs")
+        .fetch_one(registry.store().pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        runs, 0,
+        "a fixture prewarm or rejected preparation started a model Run"
+    );
+    registry.shutdown().await;
 }

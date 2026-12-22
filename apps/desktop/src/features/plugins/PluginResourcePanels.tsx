@@ -290,7 +290,7 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
         {" · "}
         {provider.models.length > 0 ? t("{count} 个模型", { count: provider.models.length }) : t("尚未同步模型")}
         {" · "}
-        {provider.configured ? t("可调用") : t("未就绪")}
+        {provider.configured ? t("已配置") : t("未配置")}
       </span>
     </div>
     {provider.hasModels && <div className={styles.actions}>
@@ -369,15 +369,25 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
 }) {
   const { locale } = useI18n();
   const [query, setQuery] = useState("");
+  const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
+  const queryText = query.trim().toLowerCase();
   const filtered = useMemo(
-    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(query.trim().toLowerCase())),
-    [resource.resources, query],
+    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(queryText)),
+    [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const visible = filtered.slice((Math.min(page, pageCount) - 1) * PAGE_SIZE, Math.min(page, pageCount) * PAGE_SIZE);
+  const visiblePage = Math.min(page, pageCount);
+  const visible = filtered.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
 
   useEffect(() => setPage(1), [query]);
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount));
+  }, [pageCount]);
+
+  const movePage = (step: -1 | 1) => {
+    setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
+  };
 
   return <FormField label={pluginText(resource.displayName, locale)}>
     <div className={styles.resourceSection}>
@@ -389,8 +399,10 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         </div>
         <span>{t("默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。")}</span>
       </div>}
-      {resource.resources.length > PAGE_SIZE && <div className={styles.toolbar}>
-        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query} onChange={(event) => setQuery(event.target.value)} />
+      {(resource.resources.length > PAGE_SIZE || queryText.length > 0 || searchFocused) && <div className={styles.toolbar}>
+        <TextInput aria-label={t("搜索资源")} placeholder={t("搜索资源")} value={query}
+          onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
+          onChange={(event) => setQuery(event.target.value)} />
       </div>}
       <div className={styles.resourceList}>
         {visible.map((item) => <ResourceRow
@@ -410,12 +422,15 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
         />)}
-        {visible.length === 0 && <span className={styles.empty}>{t("还没有资源，请先添加。")}</span>}
+        {visible.length === 0 && <span className={styles.empty} role="status">{resource.resources.length === 0
+          ? t("还没有资源，请先添加。")
+          : t("筛选项：{label}，{summary}", { label: t("搜索资源"), summary: t("共 {count} 条", { count: filtered.length }) })
+        }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
-        <Button size="small" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>{t("上一页")}</Button>
-        <span>{t("第 {page} / {total} 页", { page: Math.min(page, pageCount), total: pageCount })}</span>
-        <Button size="small" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("下一页")}</Button>
+        <Button size="small" disabled={visiblePage <= 1} onClick={() => movePage(-1)}>{t("上一页")}</Button>
+        <span>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
+        <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
       </div>}
     </div>
   </FormField>;

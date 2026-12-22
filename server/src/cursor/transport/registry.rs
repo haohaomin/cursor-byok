@@ -199,11 +199,11 @@ impl TransportRegistry {
             }
         }
         let (commands, receiver) = mpsc::channel(128);
+        let trace = self.inner.traces.recorder(request_id);
         let output = Arc::new(match mode {
             LocalMode::Duplex => OutputHub::duplex(),
-            LocalMode::Split | LocalMode::Internal => OutputHub::default(),
+            LocalMode::Split | LocalMode::Internal => OutputHub::with_trace(trace.clone()),
         });
-        let trace = self.inner.traces.recorder(request_id);
         // HTTP handlers begin logging once route admission succeeds. A
         // premature resume would disable the handle before its first Run.
         if mode == LocalMode::Internal {
@@ -419,7 +419,8 @@ impl TransportRegistry {
             .filter(|route| route.generation == generation)
         {
             route.streams -= 1;
-            if route.streams == 0 {
+            // An in-flight upload still owns the route even if its stream left.
+            if route.streams == 0 && route.pending_uploads == 0 {
                 self.trace(request_id).finish(error);
                 routes.upstream.remove(request_id);
             }
@@ -450,5 +451,47 @@ impl TransportRegistry {
             )
             .await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        cursor::{prompting::PromptAssets, transport::APPEND_WAIT},
+        model::ModelInvocation,
+        provider::ProviderStream,
+    };
+
+    use tokio_util::sync::CancellationToken;
+
+    struct NoProvider;
+    impl Provider for NoProvider {
+        fn stream(&self, _: ModelInvocation, _: CancellationToken) -> ProviderStream {
+            panic!("route state must not call a model")
+        }
+    }
+
+    #[tokio::test]
+    async fn upstream_stream_can_rejoin_after_dropping_during_upload() {
+        let registry = TransportRegistry::new(
+            Store::connect("sqlite::memory:").await.unwrap(),
+            Arc::new(NoProvider),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        );
+        let id = "official-reconnect";
+        let generation = registry.mark_upstream(id).unwrap();
+        registry.subscribe_upstream(id, generation).unwrap();
+        registry.unsubscribe_upstream(id, generation);
+        assert_eq!(
+            registry.route(id),
+            Some(TransportRoute::Upstream(generation))
+        );
+
+        registry.accept_upstream(id, generation, APPEND_WAIT);
+        registry.subscribe_upstream(id, generation).unwrap();
+        registry.unsubscribe_upstream(id, generation);
+        assert!(!registry.upstream(id));
+        registry.shutdown().await;
     }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
+import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { PageActions } from "../../shell/PageActions";
@@ -79,13 +79,16 @@ export function PluginManagementPage() {
   const content = pluginRuntime?.state === "ready"
     ? <PluginCards plugins={plugins} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
+  const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
+    ? t("请在桌面应用中选择插件目录")
+    : undefined;
   const estimatedHeight = plugins.length > 0
     ? Math.max(320, Math.ceil(plugins.length / 3) * 180)
     : 320;
 
   return <>
     <PageActions>
-      <PluginInstallAction disabled={resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} />
+      <PluginInstallAction disabled={installing || resetting || starting || pluginRuntime?.state !== "ready"} onBusyChange={setInstalling} directoryHint={directoryHint} />
       <Button disabled={installing || resetting || starting || pluginRuntime === null} onClick={() => setResetOpen(true)}>
         {t("恢复未初始化状态")}
       </Button>
@@ -104,7 +107,8 @@ export function PluginManagementPage() {
     </ConfirmDialog>
     <PageContent
       title={t("插件配置")}
-      sections={[{ key: "installed-plugins", estimatedHeight, content }]}
+      sections={[{ key: "installed-plugins", estimatedHeight,
+        content: directoryHint ? <><p>{directoryHint}</p>{content}</> : content }]}
     />
     <RuntimeProgressModal
       open={progressOpen}

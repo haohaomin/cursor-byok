@@ -193,6 +193,10 @@
   }
 }
 
+.resourceRow > div:first-child > strong {
+  overflow-wrap: anywhere;
+}
+
 .ready, .cooling, .invalid { white-space: nowrap; }
 
 .actionBody {

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type * as Monaco from "monaco-editor/editor/editor.api";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
+import { formatJsonLayout } from "./formatJsonLayout";
 import styles from "./JsonEditor.module.scss";
 
 type MonacoApi = typeof Monaco;
@@ -103,11 +104,13 @@ function applyEditorTheme(monaco: MonacoApi) {
   monaco.editor.setTheme("cursor-byok");
 }
 
-export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, detail = false, ariaLabel }: {
+export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, showFormatButton = true, detail = false, preserveJsonTokens = false, ariaLabel }: {
   value: string;
   onChange?: (value: string) => void;
   readOnly?: boolean;
   autoFormat?: boolean;
+  showFormatButton?: boolean;
+  preserveJsonTokens?: boolean;
   detail?: boolean;
   ariaLabel: string;
 }) {
@@ -119,19 +122,25 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   const valueRef = useRef(value);
   const readOnlyRef = useRef(readOnly);
   const autoFormatRef = useRef(autoFormat);
+  const preserveJsonTokensRef = useRef(preserveJsonTokens);
   const ariaLabelRef = useRef(ariaLabel);
   const changingRef = useRef(false);
   onChangeRef.current = onChange;
   valueRef.current = value;
   readOnlyRef.current = readOnly;
   autoFormatRef.current = autoFormat;
+  preserveJsonTokensRef.current = preserveJsonTokens;
   ariaLabelRef.current = ariaLabel;
+
+  const formatEdit = (text: string) => preserveJsonTokensRef.current && !readOnlyRef.current
+    ? formatJsonLayout(text) : formatStructuredText(text);
 
   const format = () => {
     const model = modelRef.current;
     if (!model) return;
-    const formatted = formatStructuredText(model.getValue());
-    if (formatted === model.getValue()) return;
+    const current = model.getValue();
+    const formatted = formatEdit(current);
+    if (formatted === current) return;
     changingRef.current = true;
     model.setValue(formatted);
     changingRef.current = false;
@@ -152,7 +161,7 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       const rootStyles = getComputedStyle(root);
       const fontSize = Number.parseFloat(rootStyles.getPropertyValue("--json-editor-font-size"));
       const fontFamily = rootStyles.getPropertyValue("--oa-code-font").trim();
-      const initialValue = autoFormatRef.current ? formatStructuredText(valueRef.current) : valueRef.current;
+      const initialValue = autoFormatRef.current ? formatEdit(valueRef.current) : valueRef.current;
       const model = monaco.editor.createModel(initialValue, "json");
       const editor = monaco.editor.create(host, {
         model,
@@ -224,9 +233,9 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
   }, [ariaLabel, readOnly]);
 
   return <div ref={rootRef} className={[styles.root, detail && styles.detail].filter(Boolean).join(" ")}>
-    <div className={styles.toolbar}>
+    {showFormatButton && <div className={styles.toolbar}>
       <button type="button" className={styles.formatButton} onClick={format}>{t("格式化")}</button>
-    </div>
+    </div>}
     <div ref={hostRef} className={styles.host} />
   </div>;
 }

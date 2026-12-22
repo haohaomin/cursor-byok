@@ -283,6 +283,55 @@ impl PluginRegistry {
         models
     }
 
+    /// Validate a configured selection from disk. Unlike `model_descriptor`,
+    /// this doesn't load plugin code or start account preparation on a cold cache.
+    pub(crate) async fn has_enabled_saved_model(&self, model_id: &str) -> Result<bool> {
+        let Some((plugin_id, provider_id, upstream_id)) = parse_model_id(model_id) else {
+            return Ok(false);
+        };
+        if super::manifest::validate_id(plugin_id, "plugin id").is_err()
+            || super::manifest::validate_id(provider_id, "plugin provider id").is_err()
+        {
+            return Ok(false);
+        }
+        let _operation = self.begin_operation()?;
+        if self
+            .inner
+            .entries
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|entries| {
+                !entries.iter().any(|entry| {
+                    entry.manifest.id == plugin_id
+                        && entry
+                            .definition
+                            .providers
+                            .iter()
+                            .any(|provider| provider.id == provider_id)
+                })
+            })
+        {
+            return Ok(false);
+        }
+        let catalog = self.inner.catalog.clone();
+        let installed_id = plugin_id.to_owned();
+        let installed = tokio::task::spawn_blocking(move || catalog.has_manifest(&installed_id))
+            .await
+            .map_err(|_| Error::Store("Could not check the installed plugin catalog".into()))?;
+        if !installed {
+            return Ok(false);
+        }
+        Ok(self
+            .inner
+            .state
+            .models(plugin_id, provider_id)
+            .await
+            .map_err(|_| Error::Store("Could not read the saved plugin model catalog".into()))?
+            .iter()
+            .any(|model| model.enabled && model.id == upstream_id))
+    }
+
     pub async fn model_descriptor(&self, model_id: &str) -> Result<PluginModelDescriptor> {
         let _operation = self.begin_operation()?;
         let (plugin_id, provider_id, upstream_id) = parse_model_id(model_id)

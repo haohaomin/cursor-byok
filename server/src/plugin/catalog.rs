@@ -138,6 +138,19 @@ impl PluginCatalog {
         plugins.into_values().collect()
     }
 
+    /// Read installation metadata without evaluating any plugin definition.
+    pub(super) fn has_manifest(&self, plugin_id: &str) -> bool {
+        self.roots.iter().any(|root| {
+            child_directories(root)
+                .unwrap_or_default()
+                .iter()
+                .any(|directory| {
+                    read_manifest(directory, &self.app_version)
+                        .is_ok_and(|manifest| manifest.id == plugin_id)
+                })
+        })
+    }
+
     pub(crate) fn manifests(&self) -> Vec<(PluginManifest, String)> {
         let mut plugins = BTreeMap::new();
         for root in &self.roots {
@@ -147,10 +160,7 @@ impl PluginCatalog {
             directories.sort();
             for directory in directories {
                 let loaded = (|| -> Result<_> {
-                    let manifest: PluginManifest =
-                        serde_json::from_slice(&fs::read(directory.join(MANIFEST_FILE_NAME))?)?;
-                    manifest.validate(&directory)?;
-                    require_app_version(&manifest, &self.app_version)?;
+                    let manifest = read_manifest(&directory, &self.app_version)?;
                     let icon = icon_data_url(&directory, &manifest.icon)?;
                     Ok((manifest, icon))
                 })();
@@ -193,16 +203,21 @@ fn require_app_version(manifest: &PluginManifest, app_version: &str) -> Result<(
     )))
 }
 
+fn read_manifest(directory: &Path, app_version: &str) -> Result<PluginManifest> {
+    let manifest: PluginManifest =
+        serde_json::from_slice(&fs::read(directory.join(MANIFEST_FILE_NAME))?)?;
+    manifest.validate(directory)?;
+    require_app_version(&manifest, app_version)?;
+    Ok(manifest)
+}
+
 pub(super) async fn load_plugin(
     directory: &Path,
     loader: &PluginDefinitionLoader,
     executable: &Path,
     app_version: &str,
 ) -> Result<PluginEntry> {
-    let manifest: PluginManifest =
-        serde_json::from_slice(&fs::read(directory.join(MANIFEST_FILE_NAME))?)?;
-    manifest.validate(directory)?;
-    require_app_version(&manifest, app_version)?;
+    let manifest = read_manifest(directory, app_version)?;
     let icon = icon_data_url(directory, &manifest.icon)?;
     let entry = directory.join(&manifest.entry).canonicalize()?;
     let definition = loader.load(executable, directory, &entry).await?;

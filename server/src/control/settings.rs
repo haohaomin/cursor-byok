@@ -2,16 +2,17 @@
 use crate::Result;
 use axum::{
     extract::State,
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::store::{
-    CommitPromptLocale, CommitSettings, CompactionSettings, CompactionSettingsUpdate,
-    DesktopSettings, ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings,
-    ProxySettingsInput, StatisticsStorage, StatisticsStorageScope, TabSettings,
-    TokenPricingSettings,
+    CommitPromptLocale, CommitSettings, CommitSettingsPatch, CompactionSettings,
+    CompactionSettingsUpdate, DesktopSettings, DesktopSettingsPatch, ExternalApiSettings,
+    ModelTokenPricing, PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage,
+    StatisticsStorageScope, TabSettings, TokenPricingSettings, TokenPricingSnapshot,
 };
 
 use super::{ControlService, ObservabilitySettings};
@@ -194,6 +195,19 @@ pub async fn update_desktop(
     get_desktop(State(service)).await
 }
 
+pub(super) async fn patch_desktop(
+    State(service): State<ControlService>,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<DesktopSettings>> {
+    if !body.is_object() {
+        return Err(crate::Error::Config(
+            "Desktop settings changes must be a JSON object with named fields".into(),
+        ));
+    }
+    let settings: DesktopSettingsPatch = serde_json::from_value(body)?;
+    Ok(Json(service.patch_desktop_settings(settings).await?))
+}
+
 /// Settings view for commit message generation. Empty `model_id` means 直连
 /// (forward the original Cursor RPC). A non-empty value is a configured
 /// built-in or plugin model identifier. Empty `prompt` means "use the built-in default".
@@ -234,6 +248,39 @@ pub async fn update_commit(
     let saved = service.set_commit_settings(settings).await?;
     let default_locale = saved.prompt_locale;
     Ok(Json(CommitSettingsView::new(saved, default_locale)))
+}
+
+pub(super) async fn patch_commit(
+    State(service): State<ControlService>,
+    headers: HeaderMap,
+    Json(patch): Json<CommitSettingsPatch>,
+) -> Result<Response> {
+    Ok(match service.patch_commit_settings(patch).await? {
+        Some(saved) => {
+            Json(CommitSettingsView::new(saved, requested_commit_locale(&headers))).into_response()
+        }
+        None => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "code": "commit_model_unavailable",
+                "message": "The selected commit model is no longer available. Refresh and choose an available model.",
+            })),
+        )
+            .into_response(),
+    })
+}
+
+pub async fn get_token_pricing_snapshot(
+    State(service): State<ControlService>,
+) -> Result<Json<TokenPricingSnapshot>> {
+    Ok(Json(service.token_pricing_snapshot().await?))
+}
+
+pub async fn update_token_pricing_snapshot(
+    State(service): State<ControlService>,
+    Json(snapshot): Json<TokenPricingSnapshot>,
+) -> Result<Json<TokenPricingSnapshot>> {
+    Ok(Json(service.set_token_pricing_snapshot(snapshot).await?))
 }
 
 pub async fn get_pricing_settings(

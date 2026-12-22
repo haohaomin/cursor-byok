@@ -10,6 +10,7 @@ image = sys.argv[1]
 name = 'cursor-byok-smoke-' + uuid.uuid4().hex[:12]
 volume = name + '-data'
 containers = []
+ports = {}
 
 
 def docker(*args, check=True):
@@ -21,19 +22,20 @@ def request(container, path, method='GET', body=None):
             '--write-out', '\n%{http_code}', '--request', method]
     if body is not None:
         args += ['--header', 'Content-Type: application/json', '--data', json.dumps(body)]
-    result = docker(*args, 'http://127.0.0.1:3000' + path, check=False)
+    result = docker(*args, f'http://127.0.0.1:{ports[container]}' + path, check=False)
     if result.returncode:
         return 0, result.stderr
     content, status = result.stdout.rsplit('\n', 1)
     return int(status), content
 
 
-def start(suffix, loopback=False):
+def start(suffix, loopback=False, port=3000):
     container = name + suffix
+    ports[container] = port
     args = ['run', '--detach', '--name', container, '--network', 'none',
             '--mount', 'type=volume,source=' + volume + ',target=/data']
     if loopback:
-        args += ['--env', 'CURSOR_LISTEN_ADDR=127.0.0.1:3000']
+        args += ['--env', f'CURSOR_LISTEN_ADDR=127.0.0.1:{port}']
     docker(*args, image)
     containers.append(container)
     deadline = time.monotonic() + 45
@@ -79,7 +81,8 @@ try:
     print('PASS loopback console, built assets and settings write', flush=True)
     stop(container)
 
-    container = start('-restart', loopback=True)
+    # Both application traffic and Docker's own healthcheck must follow the new port.
+    container = start('-restart', loopback=True, port=3100)
     status, body = request(container, path)
     assert status == 200 and json.loads(body)['auto_compaction_timeout_secs'] == 601, (status, body)
     assert docker('exec', container, 'cat', '/data/.cursor-byok-v3/docker-smoke-marker').stdout == 'durable'

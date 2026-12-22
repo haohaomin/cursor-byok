@@ -4,14 +4,19 @@ import { Switch } from "../../shared/ui/Switch";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import styles from "./SettingsPage.module.scss";
 
-export function ImageGenerationSettingsCard({ keepOriginals, onKeepOriginalsChange, enabled, directory, invalid, saving, loaded, changed, onChange, onDirectoryChange, onSave }: {
+export function ImageGenerationSettingsCard({ keepOriginals, onKeepOriginalsChange, enabled, directory, invalid, saving, loaded, changed, readError, onRetry, onChange, onDirectoryChange, onSave }: {
   keepOriginals: boolean; onKeepOriginalsChange: (value: boolean) => void;
   directory: string; invalid: boolean; onDirectoryChange: (value: string) => void;
   enabled: boolean; saving: boolean; loaded: boolean; changed: boolean;
+  readError: string | null; onRetry: () => void;
   onChange: (enabled: boolean) => void; onSave: () => void;
 }) {
   return <TitledCard title={t("Cursor 官方生图")} action={<Button size="small" variant="primary"
     disabled={!loaded || saving || invalid || !changed} onClick={onSave}>{saving ? t("保存中…") : t("保存")}</Button>}>
+    {readError !== null && <div className={styles.settingRow}>
+      <small role="alert">{t("Cursor 官方生图")}: {t("来源不可用")}{readError && <> ({readError})</>}</small>
+      <Button size="small" onClick={onRetry}>{t("重试")}</Button>
+    </div>}
     <div className={styles.settingRow}>
       <div>
         <strong>{t("在 BYOK 对话中使用官方生图")}</strong>

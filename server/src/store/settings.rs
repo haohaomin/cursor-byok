@@ -2,8 +2,12 @@
 mod app_api;
 pub(crate) use app_api::AppApiConfig;
 pub use app_api::{AppApiAuthMethod, AppApiSettings, AppApiSettingsInput};
+#[cfg(test)]
+mod commit_patch_tests;
 mod compaction;
 mod cursor_prompts;
+#[cfg(test)]
+mod desktop_patch_tests;
 mod explore;
 mod image_generation;
 mod mcp;
@@ -17,6 +21,7 @@ use std::collections::BTreeSet;
 pub use theme::ThemePreference;
 
 use serde::{Deserialize, Deserializer, Serialize};
+use sqlx::{Executor, Sqlite, Transaction};
 
 use crate::Result;
 
@@ -75,11 +80,37 @@ impl Default for TokenPricingSettings {
     }
 }
 
+impl TokenPricingSettings {
+    fn validate(&self, scope: &str) -> Result<()> {
+        for (label, value) in [
+            ("input_per_million", self.input_per_million),
+            ("output_per_million", self.output_per_million),
+            ("cache_read_per_million", self.cache_read_per_million),
+            ("cache_write_per_million", self.cache_write_per_million),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(crate::Error::Config(format!(
+                    "{scope} pricing {label} must be a finite non-negative number"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ModelTokenPricing {
     pub model_hash: String,
     #[serde(flatten)]
     pub pricing: TokenPricingSettings,
+}
+
+/// The global rates and explicit per-model overrides visible to the desktop.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenPricingSnapshot {
+    pub global: TokenPricingSettings,
+    pub models: Vec<ModelTokenPricing>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -117,6 +148,21 @@ pub struct DesktopSettings {
     pub silent_start: bool,
     #[serde(default = "default_true")]
     pub show_dock_icon: bool,
+}
+
+/// Values intentionally edited by a native or App API client. An omitted
+/// flag stays unchanged; explicit null is not a reset.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DesktopSettingsPatch {
+    #[serde(default, deserialize_with = "present_bool")]
+    pub silent_start: Option<bool>,
+    #[serde(default, deserialize_with = "present_bool")]
+    pub show_dock_icon: Option<bool>,
+}
+
+fn present_bool<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
 }
 
 impl Default for DesktopSettings {
@@ -205,6 +251,70 @@ impl CommitSettings {
     }
 }
 
+/// Fields deliberately edited by the caller. Omitted fields retain the saved value;
+/// explicit nulls are errors rather than an implicit reset or direct connection.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CommitSettingsPatch {
+    #[serde(default, deserialize_with = "present_string")]
+    pub model_id: Option<String>,
+    #[serde(default, deserialize_with = "present_string")]
+    pub prompt: Option<String>,
+    #[serde(default, deserialize_with = "present_commit_locale")]
+    pub prompt_locale: Option<CommitPromptLocale>,
+}
+
+impl CommitSettingsPatch {
+    pub(crate) fn requested_model_id(&self) -> Result<Option<&str>> {
+        let Some(id) = self.model_id.as_deref() else {
+            return Ok(None);
+        };
+        let trimmed = id.trim();
+        if !id.is_empty() && trimmed.is_empty() {
+            return Err(crate::Error::Config(
+                "Use an empty model ID to explicitly select the direct connection.".into(),
+            ));
+        }
+        Ok(Some(trimmed))
+    }
+}
+
+fn present_commit_locale<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<CommitPromptLocale>, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    match value.as_str() {
+        "zh-CN" => Ok(Some(CommitPromptLocale::ZhCn)),
+        "en-US" => Ok(Some(CommitPromptLocale::EnUs)),
+        _ => Err(serde::de::Error::unknown_variant(
+            &value,
+            &["zh-CN", "en-US"],
+        )),
+    }
+}
+
+/// Built-in commit models are selected by configuration hash, so preserve the
+/// selection when the model is edited. Keep this in the model's transaction.
+pub(super) async fn rekey_commit_model(
+    transaction: &mut Transaction<'_, Sqlite>,
+    current_hash: &str,
+    next_hash: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE service_settings
+         SET value_json = json_replace(value_json, '$.model_id', ?), updated_at_ms = ?
+         WHERE setting_key = ?
+           AND CASE WHEN json_valid(value_json) THEN json_extract(value_json, '$.model_id') END = ?",
+    )
+    .bind(next_hash)
+    .bind(now_ms())
+    .bind(COMMIT_SETTINGS_KEY)
+    .bind(current_hash)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct ProxySettingsInput {
     pub mode: ProxyMode,
@@ -246,6 +356,148 @@ fn read_proxy_settings(value: &str) -> ProxySettingsSecret {
         tracing::warn!(%error, "ignoring unreadable outbound proxy settings");
         ProxySettingsSecret::default()
     })
+}
+
+async fn read_desktop_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<DesktopSettings> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(DESKTOP_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?;
+    value
+        .map(|value| serde_json::from_str(&value).map_err(Into::into))
+        .unwrap_or_else(|| Ok(DesktopSettings::default()))
+}
+
+async fn write_desktop_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: DesktopSettings,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(DESKTOP_SETTINGS_KEY)
+    .bind(serde_json::to_string(&settings)?)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+async fn read_commit_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<CommitSettings> {
+    let value: Option<String> =
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(COMMIT_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?;
+    value
+        .map(|value| serde_json::from_str(&value).map_err(Into::into))
+        .unwrap_or_else(|| Ok(CommitSettings::default()))
+}
+
+async fn write_commit_settings<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: &CommitSettings,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(COMMIT_SETTINGS_KEY)
+    .bind(serde_json::to_string(settings)?)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+async fn model_pricing_json<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT value_json FROM service_settings WHERE setting_key = ?")
+            .bind(MODEL_PRICING_SETTINGS_KEY)
+            .fetch_optional(executor)
+            .await?,
+    )
+}
+
+async fn write_price_row<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    key: &'static str,
+    value_json: String,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
+    )
+    .bind(key)
+    .bind(value_json)
+    .bind(now_ms())
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+fn validate_model_pricing(settings: &mut [ModelTokenPricing]) -> Result<()> {
+    let mut model_hashes = BTreeSet::new();
+    for entry in settings {
+        entry.model_hash = entry.model_hash.trim().to_owned();
+        if entry.model_hash.is_empty() {
+            return Err(crate::Error::Config(
+                "model pricing requires a model hash".into(),
+            ));
+        }
+        if !model_hashes.insert(entry.model_hash.clone()) {
+            return Err(crate::Error::Config(format!(
+                "duplicate model pricing for {}",
+                entry.model_hash
+            )));
+        }
+        entry.pricing.validate("model")?;
+    }
+    Ok(())
+}
+
+async fn write_model_pricing<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    settings: &mut [ModelTokenPricing],
+) -> Result<()> {
+    settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
+    let value_json = serde_json::to_string(settings)?;
+    write_price_row(executor, MODEL_PRICING_SETTINGS_KEY, value_json).await
+}
+
+/// Carry an explicit price to a renamed configuration, without replacing a
+/// destination price that the user set separately.
+pub(super) async fn rekey_model_pricing(
+    transaction: &mut Transaction<'_, Sqlite>,
+    current_hash: &str,
+    next_hash: &str,
+) -> Result<()> {
+    let Some(value) = model_pricing_json(&mut **transaction).await? else {
+        return Ok(());
+    };
+    let mut settings = match serde_json::from_str::<Vec<ModelTokenPricing>>(&value) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!(%error, "ignoring unreadable model pricing during a display name change");
+            return Ok(());
+        }
+    };
+    if settings.iter().any(|entry| entry.model_hash == next_hash) {
+        return Ok(());
+    }
+    let Some(entry) = settings
+        .iter_mut()
+        .find(|entry| entry.model_hash == current_hash)
+    else {
+        return Ok(());
+    };
+    entry.model_hash = next_hash.to_owned();
+    write_model_pricing(&mut **transaction, &mut settings).await
 }
 
 impl Store {
@@ -452,41 +704,34 @@ impl Store {
     }
 
     pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or_else(|| Ok(DesktopSettings::default()))
+        read_desktop_settings(&self.pool).await
     }
 
     pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
-        let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        write_desktop_settings(&self.pool, settings).await
+    }
+
+    pub(crate) async fn patch_desktop_settings(
+        &self,
+        patch: DesktopSettingsPatch,
+    ) -> Result<DesktopSettings> {
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_desktop_settings(&mut *tx).await?;
+        let saved = DesktopSettings {
+            silent_start: patch.silent_start.unwrap_or(current.silent_start),
+            show_dock_icon: patch.show_dock_icon.unwrap_or(current.show_dock_icon),
+        };
+        if saved != current {
+            write_desktop_settings(&mut *tx, saved).await?;
+        }
+        tx.commit().await?;
+        Ok(saved)
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(COMMIT_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or_else(|| Ok(CommitSettings::default()))
+        read_commit_settings(&self.pool).await
     }
 
     pub async fn set_commit_settings(&self, settings: CommitSettings) -> Result<CommitSettings> {
@@ -495,17 +740,79 @@ impl Store {
             prompt: settings.prompt.trim().to_owned(),
             prompt_locale: settings.prompt_locale,
         };
-        let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(COMMIT_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
+        write_commit_settings(&self.pool, &settings).await?;
         Ok(settings)
+    }
+
+    /// Returns `None` for an explicitly requested model that is no longer available.
+    pub(crate) async fn patch_commit_settings(
+        &self,
+        patch: CommitSettingsPatch,
+        verified_plugin_model_id: Option<&str>,
+    ) -> Result<Option<CommitSettings>> {
+        let requested_model = patch.requested_model_id()?;
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_commit_settings(&mut *tx).await?;
+        let mut saved = current.clone();
+        if let Some(model_id) = requested_model {
+            let available = if model_id.is_empty() {
+                true
+            } else if model_id.starts_with(crate::plugin::ADAPTER_ID_PREFIX) {
+                // The plugin catalog lives outside SQLite; ControlService checks
+                // the exact ID before this write. Generation still checks it at use.
+                verified_plugin_model_id == Some(model_id)
+            } else {
+                let sql = if model_id.starts_with(crate::alias::ALIAS_ID_PREFIX) {
+                    // A retained member without an API source (or a disabled
+                    // member) is not a selectable target. Keep trusting an
+                    // enabled plugin candidate structurally: checking live
+                    // plugin availability is outside this settings transaction.
+                    "SELECT EXISTS (
+                         SELECT 1 FROM model_aliases AS group_config
+                         WHERE group_config.alias_id = ? AND group_config.enabled
+                         AND EXISTS (
+                             SELECT 1 FROM model_alias_targets AS target
+                             WHERE target.alias_id = group_config.alias_id AND target.enabled
+                               AND ((target.source_type = 'api' AND EXISTS (
+                                       SELECT 1 FROM model_configs AS model
+                                       WHERE model.model_hash = target.model_hash
+                                    ))
+                                    OR (target.source_type = 'plugin'
+                                        AND target.plugin_model_id IS NOT NULL))
+                         )
+                     )"
+                } else {
+                    "SELECT EXISTS(SELECT 1 FROM model_configs WHERE model_hash = ?)"
+                };
+                sqlx::query_scalar::<_, bool>(sql)
+                    .bind(model_id)
+                    .fetch_one(&mut *tx)
+                    .await?
+            };
+            if !available {
+                tx.rollback().await?;
+                return Ok(None);
+            }
+            saved.model_id = model_id.to_owned();
+        }
+        // A background locale-only sync applies to the default prompt, not a
+        // stale client's view of a custom prompt saved by another window.
+        if let Some(locale) = patch
+            .prompt_locale
+            .filter(|_| patch.prompt.is_some() || current.prompt.trim().is_empty())
+        {
+            saved.prompt_locale = locale;
+        }
+        if let Some(prompt) = patch.prompt {
+            saved.prompt = prompt.trim().to_owned();
+        }
+        if saved != current {
+            write_commit_settings(&mut *tx, &saved).await?;
+        }
+        tx.commit().await?;
+        Ok(Some(saved))
     }
 
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {
@@ -526,25 +833,13 @@ impl Store {
     ) -> Result<TokenPricingSettings> {
         let value_json = serde_json::to_string(&settings)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(PRICING_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
+        write_price_row(&self.pool, PRICING_SETTINGS_KEY, value_json).await?;
         Ok(settings)
     }
 
     pub async fn model_pricing_settings(&self) -> Result<Vec<ModelTokenPricing>> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(MODEL_PRICING_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
+        model_pricing_json(&self.pool)
+            .await?
             .map(|value| serde_json::from_str(&value).map_err(Into::into))
             .unwrap_or_else(|| Ok(Vec::new()))
     }
@@ -553,51 +848,45 @@ impl Store {
         &self,
         mut settings: Vec<ModelTokenPricing>,
     ) -> Result<Vec<ModelTokenPricing>> {
-        let mut model_hashes = BTreeSet::new();
-        for entry in &mut settings {
-            entry.model_hash = entry.model_hash.trim().to_owned();
-            if entry.model_hash.is_empty() {
-                return Err(crate::Error::Config(
-                    "model pricing requires a model hash".into(),
-                ));
-            }
-            if !model_hashes.insert(entry.model_hash.clone()) {
-                return Err(crate::Error::Config(format!(
-                    "duplicate model pricing for {}",
-                    entry.model_hash
-                )));
-            }
-            for (label, value) in [
-                ("input_per_million", entry.pricing.input_per_million),
-                ("output_per_million", entry.pricing.output_per_million),
-                (
-                    "cache_read_per_million",
-                    entry.pricing.cache_read_per_million,
-                ),
-                (
-                    "cache_write_per_million",
-                    entry.pricing.cache_write_per_million,
-                ),
-            ] {
-                if !value.is_finite() || value < 0.0 {
-                    return Err(crate::Error::Config(format!(
-                        "model pricing {label} must be a finite non-negative number"
-                    )));
-                }
+        validate_model_pricing(&mut settings)?;
+        let _write = self.writes.lock().await;
+        write_model_pricing(&self.pool, &mut settings).await?;
+        Ok(settings)
+    }
+
+    pub async fn token_pricing_snapshot(&self) -> Result<TokenPricingSnapshot> {
+        // A single SQLite read snapshot cannot mix rates from different saves.
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT setting_key, value_json FROM service_settings WHERE setting_key IN (?, ?)",
+        )
+        .bind(PRICING_SETTINGS_KEY)
+        .bind(MODEL_PRICING_SETTINGS_KEY)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut snapshot = TokenPricingSnapshot::default();
+        for (key, value) in rows {
+            if key == PRICING_SETTINGS_KEY {
+                snapshot.global = serde_json::from_str(&value)?;
+            } else {
+                snapshot.models = serde_json::from_str(&value)?;
             }
         }
-        settings.sort_by(|left, right| left.model_hash.cmp(&right.model_hash));
-        let value_json = serde_json::to_string(&settings)?;
+        Ok(snapshot)
+    }
+
+    pub async fn set_token_pricing_snapshot(
+        &self,
+        mut snapshot: TokenPricingSnapshot,
+    ) -> Result<TokenPricingSnapshot> {
+        snapshot.global.validate("global")?;
+        validate_model_pricing(&mut snapshot.models)?;
+        let global_json = serde_json::to_string(&snapshot.global)?;
         let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(MODEL_PRICING_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(settings)
+        let mut tx = self.pool.begin().await?;
+        write_price_row(&mut *tx, PRICING_SETTINGS_KEY, global_json).await?;
+        write_model_pricing(&mut *tx, &mut snapshot.models).await?;
+        tx.commit().await?;
+        Ok(snapshot)
     }
 }
 

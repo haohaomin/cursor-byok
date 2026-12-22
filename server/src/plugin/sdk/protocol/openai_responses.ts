@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, streamError } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, streamError, streamPayloads } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Responses Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_responses";
@@ -261,19 +261,19 @@ function requiredIndex(value: Record<string, unknown>): number {
   return index;
 }
 
-function usageEvent(value: unknown): ModelEvent {
-  const usage = record(value) ?? {};
-  return {
-    type: "usage",
-    usage: {
-      inputTokens: count(usage.input_tokens),
-      outputTokens: count(usage.output_tokens),
-      totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(record(usage.input_tokens_details)?.cached_tokens),
-      cacheWriteTokens: null,
-      reasoningTokens: count(record(usage.output_tokens_details)?.reasoning_tokens),
-    },
+function usageEvent(value: unknown): ModelEvent | null {
+  const usage = record(value);
+  if (!usage) return null;
+  const inputDetails = record(usage.input_tokens_details);
+  const counts = {
+    inputTokens: count(usage.input_tokens),
+    outputTokens: count(usage.output_tokens),
+    totalTokens: count(usage.total_tokens),
+    cacheReadTokens: count(inputDetails?.cached_tokens),
+    cacheWriteTokens: count(inputDetails?.cache_write_tokens),
+    reasoningTokens: count(record(usage.output_tokens_details)?.reasoning_tokens),
   };
+  return Object.values(counts).some((value) => value !== null) ? { type: "usage", usage: counts } : null;
 }
 
 async function readBody(lines: AsyncIterable<string>): Promise<string> {
@@ -392,9 +392,8 @@ export async function streamOpenAiResponses(
     }
   };
 
-  for await (const line of response.lines) {
-    if (!line.startsWith("data:")) continue;
-    const payload = line.slice(5).trim();
+  for await (const data of streamPayloads(response.lines, websocket ? "message" : "sse")) {
+    const payload = data.trim();
     if (!payload) continue;
     if (payload === "[DONE]") break;
     let value: Record<string, unknown>;
@@ -500,7 +499,8 @@ export async function streamOpenAiResponses(
         if (status != null && status !== "completed") {
           throw new Error("OpenAI Responses completion has conflicting response status");
         }
-        if (usage !== undefined) output.emit(usageEvent(usage));
+        const reportedUsage = usageEvent(usage);
+        if (reportedUsage) output.emit(reportedUsage);
         closeThinking();
         if (Array.isArray(items)) {
           const reasoning = items.filter((item) => record(item)?.type === "reasoning");
@@ -531,6 +531,8 @@ export async function streamOpenAiResponses(
         closeThinking();
         closeText();
         endStartedTools();
+        const reportedUsage = usageEvent(record(value.response)?.usage);
+        if (reportedUsage) output.emit(reportedUsage);
         await completeTransport();
         terminal = true;
         output.emit({ type: "done", reason: "length" });

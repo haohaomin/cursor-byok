@@ -156,7 +156,9 @@ fn management_routes(service: ControlService) -> Router {
         .route("/aliases/order", put(aliases::reorder))
         .route(
             "/aliases/settings",
-            get(aliases::settings).put(aliases::save_settings),
+            get(aliases::settings)
+                .put(aliases::save_settings)
+                .patch(aliases::patch_settings),
         )
         .route(
             "/aliases/{id}",
@@ -172,6 +174,7 @@ fn management_routes(service: ControlService) -> Router {
             "/models/import-v0049",
             get(models::preview_v0049).post(models::import_v0049),
         )
+        .route("/models/import-v0049/confirm", post(models::confirm_v0049))
         .route("/models/order", put(models::reorder))
         .route("/overview", get(overview::get))
         .route(
@@ -291,15 +294,23 @@ fn management_routes(service: ControlService) -> Router {
         .route("/settings/theme.js", get(settings::theme_script))
         .route(
             "/settings/desktop",
-            get(settings::get_desktop).put(settings::update_desktop),
+            get(settings::get_desktop)
+                .put(settings::update_desktop)
+                .patch(settings::patch_desktop),
         )
         .route(
             "/settings/commit",
-            get(settings::get_commit).put(settings::update_commit),
+            get(settings::get_commit)
+                .put(settings::update_commit)
+                .patch(settings::patch_commit),
         )
         .route(
             "/settings/cheaper-explore",
             get(settings::get_cheaper_explore).put(settings::set_cheaper_explore),
+        )
+        .route(
+            "/settings/token-pricing",
+            get(settings::get_token_pricing_snapshot).put(settings::update_token_pricing_snapshot),
         )
         .route(
             "/settings/pricing",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Alias, type AliasInput, type AliasSettings } from "../../shared/api";
+import { api, type Alias, type AliasInput, type AliasSettingsPatch } from "../../shared/api";
 import { useKeepAliveContext } from "keepalive-for-react";
 
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -10,7 +10,10 @@ export function aliasInput(alias: Alias): AliasInput {
 }
 
 export function useAliases() {
-  const { aliases, aliasMetrics: metrics, aliasSettings: settings } = useAppStore();
+  const {
+    aliases, aliasConfigStatus, aliasMetrics: metrics, aliasMetricsStatus,
+    aliasMetricsError, aliasSettings: settings,
+  } = useAppStore();
   const { active } = useKeepAliveContext();
   const revision = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -34,8 +37,8 @@ export function useAliases() {
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false; }
     finally { setBusy(false); }
   };
-  return { aliases, settings, metrics, loading, busy, error, refresh,
-    saveSettings: (settings: AliasSettings) => mutate(async () => { appStore.updateAliasSettings(await api.setAliasSettings(settings)); }),
+  return { aliases, settings, metrics, aliasConfigStatus, aliasMetricsStatus, aliasMetricsError, loading, busy, error, refresh,
+    saveSettings: (changes: AliasSettingsPatch) => mutate(async () => { appStore.updateAliasSettings(await api.patchAliasSettings(changes)); }),
     save: (id: string | null, input: AliasInput) => mutate(async () => {
       const saved = id ? await api.updateAlias(id, input) : await api.createAlias(input);
       appStore.updateAliases((current) => id ? current.map((alias) => alias.id === id ? saved : alias) : [...current, saved]);

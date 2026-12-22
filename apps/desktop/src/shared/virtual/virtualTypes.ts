@@ -28,6 +28,7 @@ export interface VirtualListProps<TItem> {
   minThumbSize?: number
   scrollbarVisibility?: "auto" | "always" | "hidden"
   scrollbarInsetTop?: CSSProperties["top"]
+  keyboardScrollLabel?: string
   className?: string
   contentClassName?: string
   style?: CSSProperties

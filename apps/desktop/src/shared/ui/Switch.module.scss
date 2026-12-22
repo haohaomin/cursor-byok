@@ -26,3 +26,34 @@
 
   &[data-checked] span { transform: translateX(16px); }
 }
+
+@media (forced-colors: active) {
+  .root {
+    box-sizing: border-box;
+    background: ButtonFace;
+    border: 1px solid ButtonText;
+
+    &[data-checked] {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    &:focus-visible { outline-color: Highlight; }
+
+    span {
+      top: 1px;
+      left: 1px;
+      background: ButtonText;
+    }
+
+    &[data-checked] span { background: HighlightText; }
+
+    &:disabled {
+      opacity: 1;
+      background: ButtonFace;
+      border-color: GrayText;
+
+      span { background: GrayText; }
+    }
+  }
+}

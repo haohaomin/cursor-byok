@@ -3,10 +3,13 @@
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
+use crate::cursor::{protocol::connect, services::observability::CursorTraceRecorder};
+
 #[derive(Default)]
 pub struct OutputHub {
     state: parking_lot::Mutex<OutputState>,
     live_only: bool,
+    trace: Option<CursorTraceRecorder>,
 }
 
 #[derive(Default)]
@@ -14,6 +17,7 @@ struct OutputState {
     history: Vec<Bytes>,
     subscribers: Vec<mpsc::UnboundedSender<Bytes>>,
     closed: bool,
+    response_started: bool,
 }
 
 impl OutputHub {
@@ -26,6 +30,26 @@ impl OutputHub {
         }
     }
 
+    pub(crate) fn with_trace(trace: CursorTraceRecorder) -> Self {
+        Self {
+            trace: Some(trace),
+            ..Self::default()
+        }
+    }
+
+    // True means that this transport, rather than the HTTP body, owns tracing.
+    pub(crate) fn trace_response_started(&self, status: u16) -> bool {
+        let Some(trace) = &self.trace else {
+            return false;
+        };
+        let mut state = self.state.lock();
+        if !state.response_started && !state.closed {
+            state.response_started = true;
+            trace.response_started(status);
+        }
+        true
+    }
+
     pub fn emit(&self, frame: Bytes) -> bool {
         let mut state = self.state.lock();
         if state.closed {
@@ -33,6 +57,14 @@ impl OutputHub {
         }
         if !self.live_only {
             state.history.push(frame.clone());
+        }
+        if let Some(trace) = &self.trace {
+            // The trace is queued without I/O at the same serialization point as
+            // the history, so replays do not change its order or byte count.
+            trace.response_chunk("byok_server", frame.clone());
+            if connect::is_end_stream_frame(&frame) {
+                trace.finish(connect::end_stream_error(&frame).as_deref());
+            }
         }
         state
             .subscribers

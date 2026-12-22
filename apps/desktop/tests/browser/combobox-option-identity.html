@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Combobox model identity fixture</title>
+    <style>body { background: var(--vscode-editor-background); } main { padding: 24px; width: 780px; } section { margin-bottom: 12px; }</style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement as h, useRef, useState } from "react";
+      import { createRoot } from "react-dom/client";
+      import { initializeI18n } from "../../src/i18n/store";
+      import { CursorModelEditor, emptyCursorModelDraft } from "../../src/features/models/CursorModelEditor";
+      import { Combobox, Select } from "../../src/shared/ui/Select";
+      import { TooltipProvider } from "../../src/shared/ui/Tooltip";
+      import "../../src/styles/globals.scss";
+
+      initializeI18n();
+      const labels = [
+        { value: "plain-initial", label: "Plain initial" },
+        { value: "plain-left", label: "Plain repeated label" },
+        { value: "plain-right", label: "Plain repeated label" },
+      ];
+      const settleLater = (update, value) => new Promise((settled) =>
+        setTimeout(() => { update(value); settled(); }, 12));
+      function Probe() {
+        const [draft, setDraft] = useState(emptyCursorModelDraft);
+        const [editor, setEditor] = useState(["alpha-preset", "beta-preset", "gamma-preset"]);
+        const [bare, setBare] = useState([]);
+        const [typed, setTyped] = useState("");
+        const [plain, setPlain] = useState("plain-initial");
+        const [plainOptions, setPlainOptions] = useState(labels);
+        const changes = useRef({ editor: [], bare: [], plain: [], discoveryAttempts: 0 });
+        const bareRef = useRef(null);
+        window.__comboIdentityFixture = {
+          editor: (options) => settleLater(setEditor, options),
+          bare: (options) => settleLater(setBare, options),
+          reorderPlain: () => settleLater(setPlainOptions, [labels[0], labels[2], labels[1]]),
+          openAll: () => bareRef.current.openAll(),
+          read: () => ({ emptyAddress: draft.model.base_url === "", emptyKey: draft.model.api_key === "",
+            editor: [...changes.current.editor], bare: [...changes.current.bare], plain: [...changes.current.plain],
+            discoveryAttempts: changes.current.discoveryAttempts }),
+        };
+        return h("main", null,
+          h("section", null, h(Combobox, { ref: bareRef, placeholder: "Synthetic model input", value: typed,
+            options: bare, onChange: (value) => { changes.current.bare.push(value); setTyped(value); } })),
+          h("section", null, h(Select, { ariaLabel: "Plain synthetic selector", value: plain,
+            options: plainOptions, onChange: (value) => { changes.current.plain.push(value); setPlain(value); } })),
+          h(CursorModelEditor, { draft, discovering: false, modelOptions: editor,
+            onChange: (next) => { changes.current.editor.push(next.model.model_id); setDraft(next); },
+            onDiscover: async () => { changes.current.discoveryAttempts++; throw Error("Real discovery is disabled in this fixture"); } }),
+        );
+      }
+      createRoot(document.getElementById("root")).render(h(TooltipProvider, null, h(Probe)));
+    </script>
+  </body>
+</html>

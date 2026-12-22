@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { init, Rect, type ElementEvent } from "zrender";
 import type { Locale } from "../../../i18n/runtime";
 import { useI18n } from "../../../i18n/store";
@@ -27,6 +27,8 @@ type CellExtra = CalendarCell & {
   width: number;
   height: number;
 };
+
+type CellSize = { width: number; height: number };
 
 type AxisLabel = {
   key: string;
@@ -89,6 +91,22 @@ function buildCalendarLayout(data: ContributionDay[], locale: Locale) {
   return { cells, columnCount, monthTicks };
 }
 
+function dayIndex(cells: CalendarCell[], date: string | null) {
+  if (date === null) return cells.length - 1;
+  const exact = cells.findIndex((day) => day.date === date);
+  if (exact !== -1) return exact;
+  const stamp = parseDate(date).getTime();
+  let nearest = 0;
+  let distance = Infinity;
+  for (const [index, cell] of cells.entries()) {
+    const next = Math.abs(parseDate(cell.date).getTime() - stamp);
+    if (next >= distance) continue;
+    nearest = index;
+    distance = next;
+  }
+  return nearest;
+}
+
 export function ContributionCalendarChart({ data }: ContributionCalendarChartProps) {
   const { locale } = useI18n();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -97,8 +115,15 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
   const scheduleDrawRef = useRef<() => void>(() => undefined);
   const { show: showTooltip, hide: hideTooltip } = useTooltip();
   const [axisLabels, setAxisLabels] = useState<AxisLabel[]>([]);
+  const [cellSize, setCellSize] = useState<CellSize | null>(null);
+  const [viewedDate, setViewedDate] = useState<string | null>(null);
+  const dateExplorerId = useId();
+  const dateReadoutId = `${dateExplorerId}-readout`;
   const layout = useMemo(() => buildCalendarLayout(data, locale), [data, locale]);
   const tokenFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  const explorerDateFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
+    year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
+  }), [locale]);
   layoutRef.current = layout;
 
   useLayoutEffect(() => {
@@ -124,7 +149,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
         },
       };
       showTooltip(anchor, undefined, <div className={styles.tooltipContent}>
-        <strong>{extra.date}</strong>
+        <strong>{extra.date} UTC</strong>
         <span>{t("Token 用量：{tokens}", { tokens: tokenFormatter.format(extra.tokens) })}</span>
       </div>);
     };
@@ -168,6 +193,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
         node.style.width = "100%";
         node.style.height = `${height}px`;
         chart.resize({ width, height });
+        setCellSize({ width: cellWidth, height: cellHeight });
         lastAvailableWidth = availableWidth;
         lastCanvasHeight = height;
       }
@@ -247,6 +273,11 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
   }, [layout]);
 
   if (!layout) return null;
+  const viewedIndex = dayIndex(layout.cells, viewedDate);
+  const viewedCell = layout.cells[viewedIndex];
+  const dateText = explorerDateFormatter.format(parseDate(viewedCell.date));
+  const tokenText = t("Token 用量：{tokens}", { tokens: tokenFormatter.format(viewedCell.tokens) });
+  const readout = `${dateText} UTC · ${tokenText}`;
 
   return (
     <section className={styles.root} aria-label={t("过去一年的 Token 用量")}>
@@ -257,9 +288,36 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
           role="img"
           aria-label={t("过去一年的 Token 用量日历")}
         />
+        {cellSize && <span aria-hidden="true" className={styles.exploredCell} style={{
+          left: cellOffset(viewedCell.column, cellSize.width),
+          top: cellOffset(viewedCell.row, cellSize.height),
+          width: cellSize.width,
+          height: cellSize.height,
+        }} />}
         <div className={styles.axis} aria-hidden="true">
           {axisLabels.map((label) => <span key={label.key} style={{ left: label.left }}>{label.text}</span>)}
         </div>
+      </div>
+      <div className={styles.dateExplorer}>
+        <label htmlFor={dateExplorerId}>{t("按日期查看 Token 用量")}</label>
+        <span id={dateReadoutId} aria-hidden="true" className={styles.dateReadout}>{readout}</span>
+        <input
+          className={styles.dateRange}
+          id={dateExplorerId}
+          type="range"
+          min={0}
+          max={layout.cells.length - 1}
+          step={1}
+          value={viewedIndex}
+          // Some native accessibility trees expose only the numeric index as the
+          // slider value. Also associate the same visible, non-live readout.
+          aria-describedby={dateReadoutId}
+          aria-valuetext={readout}
+          onChange={(event) => {
+            const day = layout.cells[event.currentTarget.valueAsNumber];
+            if (day) setViewedDate(day.date);
+          }}
+        />
       </div>
     </section>
   );

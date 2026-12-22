@@ -1,7 +1,7 @@
 //! Model-group management through the same Store used by provider routing.
 use super::ControlService;
 use crate::{
-    alias::{Alias, AliasInput, AliasSettings},
+    alias::{Alias, AliasInput, AliasSettings, AliasSettingsPatch},
     Result,
 };
 
@@ -38,5 +38,12 @@ impl ControlService {
     pub async fn set_alias_settings(&self, settings: &AliasSettings) -> Result<AliasSettings> {
         self.store.set_alias_settings(settings).await?;
         Ok(settings.clone())
+    }
+
+    pub(crate) async fn patch_alias_settings(
+        &self,
+        patch: AliasSettingsPatch,
+    ) -> Result<AliasSettings> {
+        self.store.patch_alias_settings(patch).await
     }
 }

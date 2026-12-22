@@ -7,6 +7,7 @@ mod settings;
 
 pub use configuration::*;
 pub use settings::AliasSettings;
+pub(crate) use settings::AliasSettingsPatch;
 
 #[cfg(test)]
 mod routing_tests;

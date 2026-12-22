@@ -252,6 +252,77 @@ fn empty_and_skill_rules_stay_excluded_while_plain_rules_keep_their_content() {
     assert!(context::compile_context(&pb::RequestContext::default(), "2026-10-14").is_empty());
 }
 
+fn review_skill(content: &str, disabled: bool) -> pb::AgentSkill {
+    pb::AgentSkill {
+        full_path: "/repo/.cursor/skills/review/SKILL.md".into(),
+        content: content.into(),
+        description: "Review module conventions.".into(),
+        disable_model_invocation: disabled,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn skill_disabled_for_model_does_not_suppress_identical_scoped_rule() {
+    let rule = scoped_rule("frontend/**/*.tsx");
+    let expected = context::compile_context(&request_context(rule.clone()), "2026-10-14");
+    assert!(expected.contains("<glob>frontend/**/*.tsx</glob>"));
+    assert!(expected.contains("<scope>/repo</scope>"));
+
+    for non_file in [false, true] {
+        let mut request = pb::RequestContext {
+            agent_skills: vec![review_skill(&rule.content, true)],
+            ..Default::default()
+        };
+        if non_file {
+            request.non_file_rules.push(rule.clone());
+        } else {
+            request.rules.push(rule.clone());
+        }
+        let rendered = context::compile_context(&request, "2026-10-14");
+        assert_eq!(
+            rendered, expected,
+            "a disabled skill cannot replace an independently scoped rule (non_file={non_file})"
+        );
+    }
+}
+
+#[test]
+fn skill_enabled_for_model_still_deduplicates_identical_rule_content() {
+    let rule = scoped_rule("frontend/**/*.tsx");
+    let mut request = request_context(rule.clone());
+    request
+        .agent_skills
+        .push(review_skill(&rule.content, false));
+    let rendered = context::compile_context(&request, "2026-10-14");
+    assert!(rendered.contains(concat!(
+        "<agent_skill fullPath=\"/repo/.cursor/skills/review/SKILL.md\">",
+        "Review module conventions.</agent_skill>"
+    )));
+    assert!(!rendered.contains("<user_rule"));
+    assert!(!rendered.contains(&rule.content));
+}
+
+#[test]
+fn skill_mirror_is_not_rendered_as_rule_even_when_the_skill_is_disabled() {
+    for full_path in [
+        "/repo/.cursor/skills/review/SKILL.md",
+        r"C:\repo\.cursor\skills\review\SKILL.md",
+    ] {
+        let mut rule = scoped_rule("frontend/**/*.tsx");
+        let mut skill = review_skill(&rule.content, true);
+        rule.full_path = full_path.into();
+        skill.full_path = full_path.into();
+        let mut request = request_context(rule);
+        request.agent_skills.push(skill);
+        let rendered = context::compile_context(&request, "2026-10-14");
+        assert!(
+            rendered.is_empty(),
+            "unexpected skill mirror for {full_path}: {rendered}"
+        );
+    }
+}
+
 #[test]
 fn matching_skill_body_does_not_hide_a_directory_rule() {
     let path = r"C:\repo\frontend\AGENTS.md";

@@ -4,6 +4,8 @@ mod channels;
 pub use channels::ChannelDiscovery;
 mod discovery;
 pub(super) mod gallery;
+mod legacy_import;
+pub use legacy_import::{LegacyModelImportPreview, LegacyModelImportResult};
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -28,9 +30,10 @@ use crate::{
     plugin::{PluginDescriptor, PluginRegistry, PluginRuntime, PluginRuntimeStatus},
     provider::{is_valid_response_event, ModelEvent, Provider},
     store::{
-        CommitSettings, CompactionSettings, CompactionSettingsUpdate, DesktopSettings,
-        ExternalApiSettings, ModelTokenPricing, PortSettings, ProxySettings, ProxySettingsInput,
-        StatisticsStorage, Store, TabSettings, TokenPricingSettings,
+        CommitSettings, CommitSettingsPatch, CompactionSettings, CompactionSettingsUpdate,
+        DesktopSettings, DesktopSettingsPatch, ExternalApiSettings, ModelTokenPricing,
+        PortSettings, ProxySettings, ProxySettingsInput, StatisticsStorage, Store, TabSettings,
+        TokenPricingSettings, TokenPricingSnapshot,
     },
     Error, Result,
 };
@@ -45,6 +48,7 @@ pub struct ControlService {
     clients: crate::network::NetworkClients,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
     plugin_install_authorizer: PluginInstallAuthorizer,
+    legacy_import: Arc<legacy_import::LegacyModelImport>,
 }
 
 /// One short-lived capability is issued by the native folder picker and is
@@ -96,32 +100,6 @@ impl PluginInstallAuthorizer {
 #[derive(Clone, Debug, Serialize)]
 pub struct DiscoveredModels {
     pub models: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportResult {
-    pub imported: usize,
-    pub skipped: usize,
-    pub total: usize,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportPreview {
-    pub source: String,
-    pub total: usize,
-    pub new_models: usize,
-    pub existing_models: usize,
-    pub models: Vec<LegacyModelImportPreviewItem>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct LegacyModelImportPreviewItem {
-    pub model_hash: String,
-    pub display_name: String,
-    pub model_id: String,
-    #[serde(rename = "type")]
-    pub model_type: ModelType,
-    pub existing: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -212,6 +190,9 @@ impl ControlService {
             clients,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
             plugin_install_authorizer: PluginInstallAuthorizer::default(),
+            legacy_import: Arc::new(legacy_import::LegacyModelImport::new(
+                crate::config::v0049_config_path()?,
+            )),
         })
     }
 
@@ -547,7 +528,7 @@ impl ControlService {
                         output.push_str(&delta);
                     }
                     ModelEvent::Usage(usage) => {
-                        if let Some(tokens) = usage.output_tokens.filter(|tokens| *tokens > 0) {
+                        if let Some(tokens) = usage.output_tokens {
                             output_tokens = Some(
                                 output_tokens.map_or(tokens, |current: u64| current.max(tokens)),
                             );
@@ -596,6 +577,9 @@ impl ControlService {
                 "model connectivity test received no valid response".into(),
             ));
         }
+        // A zero alongside visible output can be an initial provider counter
+        // whose final usage was omitted, not a count of that output.
+        let output_tokens = output_tokens.filter(|tokens| *tokens > 0 || output.is_empty());
         let tokens_estimated = output_tokens.is_none();
         let output_tokens = output_tokens.unwrap_or_else(|| estimate_output_tokens(&output));
         Ok(ModelConnectivityResult {
@@ -642,46 +626,12 @@ impl ControlService {
         .await
     }
 
-    pub async fn import_v0049_models(&self) -> Result<LegacyModelImportResult> {
-        let path = crate::config::v0049_config_path()?;
-        let outcome = self.store.import_v0049_model_config(&path).await?;
-        Ok(LegacyModelImportResult {
-            imported: outcome.imported,
-            skipped: outcome.skipped,
-            total: outcome.total,
-        })
-    }
-
     pub async fn import_model_backup(&self, backup: &crate::model::ModelBackup) -> Result<usize> {
         self.store.import_model_backup(backup).await
     }
 
     pub async fn export_model_backup(&self) -> Result<crate::model::ModelBackup> {
         self.store.export_model_backup().await
-    }
-
-    pub async fn preview_v0049_models(&self) -> Result<LegacyModelImportPreview> {
-        let path = crate::config::v0049_config_path()?;
-        let plan = self.store.preview_v0049_model_config(&path).await?;
-        let total = plan.models.len();
-        let existing_models = plan.models.iter().filter(|model| model.existing).count();
-        Ok(LegacyModelImportPreview {
-            source: path.display().to_string(),
-            total,
-            new_models: total - existing_models,
-            existing_models,
-            models: plan
-                .models
-                .into_iter()
-                .map(|model| LegacyModelImportPreviewItem {
-                    model_hash: model.model_hash,
-                    display_name: model.input.display_name,
-                    model_id: model.input.model_id,
-                    model_type: model.input.model_type,
-                    existing: model.existing,
-                })
-                .collect(),
-        })
     }
 
     pub async fn calls(&self, limit: i64) -> Result<Vec<CallSummary>> {
@@ -925,6 +875,13 @@ impl ControlService {
         self.store.set_desktop_settings(settings).await
     }
 
+    pub(super) async fn patch_desktop_settings(
+        &self,
+        settings: DesktopSettingsPatch,
+    ) -> Result<DesktopSettings> {
+        self.store.patch_desktop_settings(settings).await
+    }
+
     pub async fn commit_settings(&self) -> Result<CommitSettings> {
         self.store.commit_settings().await
     }
@@ -933,12 +890,43 @@ impl ControlService {
         self.store.set_commit_settings(settings).await
     }
 
+    pub(super) async fn patch_commit_settings(
+        &self,
+        patch: CommitSettingsPatch,
+    ) -> Result<Option<CommitSettings>> {
+        let verified_plugin = if let Some(id) = patch
+            .requested_model_id()?
+            .filter(|id| id.starts_with(crate::plugin::ADAPTER_ID_PREFIX))
+        {
+            if !self.plugins.has_enabled_saved_model(id).await? {
+                return Ok(None);
+            }
+            Some(id.to_owned())
+        } else {
+            None
+        };
+        self.store
+            .patch_commit_settings(patch, verified_plugin.as_deref())
+            .await
+    }
+
     pub(super) async fn cheaper_explore(&self) -> Result<bool> {
         self.store.cheaper_explore().await
     }
 
     pub(super) async fn set_cheaper_explore(&self, enabled: bool) -> Result<()> {
         self.store.set_cheaper_explore(enabled).await
+    }
+
+    pub async fn token_pricing_snapshot(&self) -> Result<TokenPricingSnapshot> {
+        self.store.token_pricing_snapshot().await
+    }
+
+    pub async fn set_token_pricing_snapshot(
+        &self,
+        snapshot: TokenPricingSnapshot,
+    ) -> Result<TokenPricingSnapshot> {
+        self.store.set_token_pricing_snapshot(snapshot).await
     }
 
     pub async fn pricing_settings(&self) -> Result<TokenPricingSettings> {
