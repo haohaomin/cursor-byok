@@ -20,6 +20,7 @@ import type {
   OverviewTokenUsageBucket,
   ProxySettings,
   StatisticsStorage,
+  StatisticsStorageScope,
   TabSettings,
   TokenPricingSettings,
   TokenPricingSnapshot,
@@ -137,7 +138,13 @@ let modelPricing: ModelTokenPricing[] = [{
   cache_write_per_million: 1.5,
 }];
 let demoLegacyPreviewTicket: string | null = null;
-let storage: StatisticsStorage = { call_count: calls.length, trace_count: calls.length };
+// One snapshot for the whole demo session, matching the two cleanup scopes.
+let statisticsCleared: StatisticsStorageScope | null = null;
+
+function statisticsStorage(): StatisticsStorage {
+  const count = statisticsCleared === "all" ? 0 : calls.length;
+  return { call_count: count, trace_count: count };
+}
 
 export function installDemoApi() {
   let desktopSettings: DesktopSettings = { silent_start: false, show_dock_icon: true };
@@ -195,8 +202,11 @@ export function installDemoApi() {
     if (/^\/models\/[^/]+\/test\/[^/]+$/.test(path) || /^\/models\/[^/]+$/.test(path)) {
       return method === "DELETE" ? empty() : json(models[0]);
     }
+    if (statisticsCleared === "all" && path.startsWith("/llm-calls/") && !path.endsWith("/images")) {
+      return json({ message: "Call not found" }, 404);
+    }
     if (path === "/overview") return json(createOverview(url.searchParams));
-    if (path === "/llm-calls") return json(calls);
+    if (path === "/llm-calls") return json(statisticsCleared === "all" ? [] : calls);
     if (path.startsWith("/llm-calls/") && path.endsWith("/images")) return json([]);
     if (path.startsWith("/llm-calls/")) {
       const detail = createCallDetail(path.slice("/llm-calls/".length));
@@ -260,11 +270,11 @@ export function installDemoApi() {
       externalApiSettings = body as ExternalApiSettings;
       return json(externalApiSettings);
     }
-    if (path === "/settings/storage/statistics" && method === "GET") return json(storage);
-    if (path === "/settings/storage/statistics") {
-      const scope = (body as { scope?: string } | null)?.scope ?? "details";
-      storage = scope === "all" ? { call_count: 0, trace_count: 0 } : storage;
-      return json(storage);
+    if (path === "/settings/storage/statistics" && method === "GET") return json(statisticsStorage());
+    if (path === "/settings/storage/statistics" && method === "DELETE") {
+      const scope = (body as { scope?: StatisticsStorageScope } | null)?.scope;
+      statisticsCleared = scope === "all" ? "all" : statisticsCleared ?? "details";
+      return json(statisticsStorage());
     }
     if (path === "/settings/proxy" && method === "GET") return json(proxySettings);
     if (path === "/settings/proxy") {
@@ -427,7 +437,9 @@ function summarizeOverview(
   const split = (value: number, index: number) => Math.floor(value / models.length) + (index < value % models.length ? 1 : 0);
   const selected = params.get("model_hashes");
   const hashes: string[] | null = selected ? JSON.parse(selected) : null;
-  const selectedIndexes = models.map((model, index) => ({ model, index })).filter(({ model }) => !hashes || hashes.includes(model.model_hash));
+  const selectedIndexes = statisticsCleared === "all" ? [] : models
+    .map((model, index) => ({ model, index }))
+    .filter(({ model }) => !hashes || hashes.includes(model.model_hash));
   const modelUsage = selectedIndexes.map(({ model, index }) => {
     const total = series.reduce((sum, bucket) => ({
       input: sum.input + split(bucket.input_tokens, index),
@@ -484,12 +496,12 @@ function createCallDetail(id: string): CallDetail | null {
   if (!call) return null;
   return {
     call,
-    request: {
+    request: statisticsCleared ? null : {
       headers: { authorization: "Bearer sk-demo-••••", "content-type": "application/json" },
       body: { model: call.model_id, stream: true, messages: [{ role: "user", content: "Mock Agent request" }] },
       byte_count: 8_426,
     },
-    response_chunks: [
+    response_chunks: statisticsCleared ? [] : [
       { seq: 1, received_offset_ms: 418, data: "event: response.created", byte_count: 128 },
       { seq: 2, received_offset_ms: 512, data: "event: response.output_text.delta", byte_count: 256 },
     ],
