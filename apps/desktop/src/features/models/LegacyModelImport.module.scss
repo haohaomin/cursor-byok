@@ -57,6 +57,10 @@
     gap: 3px;
   }
 
+  strong {
+    overflow-wrap: anywhere;
+  }
+
   small {
     overflow: hidden;
     color: var(--vscode-descriptionForeground);
