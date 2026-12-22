@@ -170,6 +170,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn relative_seconds_to_an_absolute_retry_date_never_expire_early() {
+        use std::time::{Duration, SystemTime};
+        let date = "Wed, 21 Oct 2015 07:28:00 GMT";
+        let target = SystemTime::UNIX_EPOCH + Duration::from_secs(1_445_412_480);
+        for (remaining, expected) in [
+            (Duration::from_nanos(1), 1),
+            (Duration::from_millis(59_250), 60),
+            (Duration::from_secs(60), 60),
+            (Duration::ZERO, 0),
+        ] {
+            assert_eq!(
+                retry_after_seconds(date, target - remaining),
+                Some(expected),
+                "remaining time: {remaining:?}"
+            );
+        }
+        assert_eq!(
+            retry_after_seconds(date, target + Duration::from_nanos(1)),
+            Some(0)
+        );
+    }
+
+    #[test]
     fn retry_after_preserves_delta_and_http_date_without_parsing_error_text() {
         let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_445_412_420);
         assert_eq!(retry_after_seconds("120", now), Some(120));
