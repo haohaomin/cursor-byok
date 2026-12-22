@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   api,
   pluginText,
@@ -17,7 +17,8 @@ import { appStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { FormField, TextInput } from "../../shared/ui/FormControls";
+import { TextInput } from "../../shared/ui/FormControls";
+import fieldStyles from "../../shared/ui/FormControls.module.scss";
 import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
 import { PluginAutomationControl } from "./PluginAutomationControl";
@@ -384,6 +385,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   onDelete: (item: PluginResourceView) => void;
 }) {
   const { locale } = useI18n();
+  const labelId = useId();
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
@@ -405,14 +407,15 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
     setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
   };
 
-  return <FormField label={pluginText(resource.displayName, locale)}>
+  return <div role="group" aria-labelledby={labelId} className={fieldStyles.field}>
+    <div id={labelId} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
     <div className={styles.resourceSection}>
       {resource.selection && <div className={styles.selectionControl}>
-        <div className={styles.toolbar}>
+        <label className={styles.toolbar}>
           <Switch checked={resource.selection.autoSwitch} disabled={busy || resource.resources.length === 0}
             label={t("自动切换账号")} onChange={onAutoSwitchChange} />
           <span>{t("自动切换账号")}</span>
-        </div>
+        </label>
         <span>{t("默认使用当前账号；开启后，仅在模型开始输出前切换到其他可用账号。")}</span>
       </div>}
       {(resource.resources.length > PAGE_SIZE || queryText.length > 0 || searchFocused) && <div className={styles.toolbar}>
@@ -449,7 +452,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
       </div>}
     </div>
-  </FormField>;
+  </div>;
 }
 
 function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, selectable, selected, disabled, refreshing, onAction, onEnabledChange, onSelect, onRefresh, onDelete }: {
