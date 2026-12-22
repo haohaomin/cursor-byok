@@ -1,22 +1,7 @@
 //! A Responses index is a position in our output array, not an upstream tool index.
-use super::{json, FinishReason, ModelEvent, Output, Protocol, Value};
-use std::ops::Range;
-
-pub(super) enum Item {
-    Text(Range<usize>),
-    Tool(usize),
-}
+use super::{json, FinishReason, Item, ModelEvent, Output, Protocol, Value};
 
 impl Output {
-    pub(super) fn begin_text(&mut self) {
-        if !self.text_open {
-            self.text_open = true;
-            self.text_index = self.items.len();
-            self.items
-                .push(Item::Text(self.text.len()..self.text.len()));
-        }
-    }
-
     fn response_item(&self, id: &str, position: usize) -> Value {
         let partial = self.finish == Some(FinishReason::Length) && position + 1 == self.items.len();
         let status = if partial { "incomplete" } else { "completed" };
