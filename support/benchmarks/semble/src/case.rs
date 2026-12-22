@@ -1,6 +1,6 @@
 //! Version-pinned benchmark suites and hand-labelled implementation locations.
 
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +63,7 @@ fn validate_suite(suite: &Suite) -> Result<(), String> {
     {
         return Err(format!("suite {:?} is missing required fields", suite.name));
     }
+    let mut ids = HashSet::with_capacity(suite.queries.len());
     for query in &suite.queries {
         if query.id.trim().is_empty()
             || query.query.trim().is_empty()
@@ -73,6 +74,12 @@ fn validate_suite(suite: &Suite) -> Result<(), String> {
             return Err(format!(
                 "suite {} contains an incomplete query case",
                 suite.name
+            ));
+        }
+        if !ids.insert(query.id.as_str()) {
+            return Err(format!(
+                "suite {} contains duplicate query id {:?}",
+                suite.name, query.id
             ));
         }
         if query
@@ -111,5 +118,29 @@ mod tests {
             }],
         };
         assert!(validate_suite(&suite).is_err());
+    }
+
+    #[test]
+    fn query_ids_must_be_unique_within_each_suite() {
+        let query = |id: &str, path: &str| QueryCase {
+            id: id.into(),
+            query: format!("find {path}"),
+            literal_query: "find impl".into(),
+            symbol_query: "find".into(),
+            expected: vec![ExpectedLocation {
+                path: path.into(),
+                line: 1,
+            }],
+        };
+        let mut suite = Suite {
+            name: "fixture".into(),
+            repository: "https://example.test/repo".into(),
+            commit: "abc".into(),
+            queries: vec![query("q1", "one.rs"), query("q1", "two.rs")],
+        };
+        let error = validate_suite(&suite).unwrap_err();
+        assert!(error.contains("fixture") && error.contains("q1"));
+        suite.queries[1].id = "Q1".into();
+        assert!(validate_suite(&suite).is_ok());
     }
 }
