@@ -10,6 +10,10 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
 };
 
 type AliasReadStatus = "unknown" | "ready" | "unavailable";
+type PluginListSettled = "ready" | "unavailable";
+export type PluginListRead =
+  | { status: PluginListSettled }
+  | { status: "pending"; generation: number; previous: PluginListSettled | null };
 
 export type AppSnapshot = {
   models: Model[];
@@ -34,6 +38,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  pluginListRead: PluginListRead;
 };
 
 const savedTheme = (): ThemeId => {
@@ -79,6 +84,7 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  pluginListRead: { status: "pending", generation: 0, previous: null },
 };
 
 let detailedSaveRevision = 0;
@@ -96,6 +102,13 @@ let portsRevision = 0;
 let pricingRevision = 0;
 let callsRevision = 0;
 let publishedCallsRevision = 0;
+
+export function pluginListStatus(read: PluginListRead): PluginListRead["status"] {
+  // A retired read no longer owns the directory indicator.
+  return read.status === "pending" && read.generation !== pluginRevision
+    ? read.previous ?? "unavailable"
+    : read.status;
+}
 
 const listeners = new Set<() => void>();
 
@@ -365,12 +378,21 @@ export const appStore = {
   async refreshPlugins() {
     const revision = pluginRevision;
     const request = ++pluginSnapshotRevision;
+    const list = snapshot.pluginListRead;
+    update({
+      pluginListRead: {
+        status: "pending", generation: revision,
+        previous: list.status === "pending" ? list.previous : list.status,
+      },
+    });
     try {
       const plugins = await api.plugins();
-      if (revision === pluginRevision && request === pluginSnapshotRevision) update({ plugins });
-    } catch (cause) {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ error: cause instanceof Error ? cause.message : String(cause) });
+        update({ plugins, pluginListRead: { status: "ready" } });
+      }
+    } catch {
+      if (revision === pluginRevision && request === pluginSnapshotRevision) {
+        update({ pluginListRead: { status: "unavailable" } });
       }
     }
   },

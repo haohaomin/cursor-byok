@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/store";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
-import { appStore, useAppStore } from "../../shared/store/appStore";
+import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";
 import { ActionMenu, type ActionMenuItem } from "../../shared/ui/ActionMenu";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -18,7 +18,7 @@ import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
-  const { pluginRuntime, plugins, error } = useAppStore();
+  const { pluginRuntime, plugins, pluginListRead, error } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -83,7 +83,8 @@ export function PluginManagementPage() {
   };
 
   const content = pluginRuntime?.state === "ready"
-    ? <PluginCards plugins={plugins} onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
+    ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
+      onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
@@ -167,19 +168,31 @@ function RuntimeGate({ status, starting, onInitialize }: { status: PluginRuntime
   </div>;
 }
 
-function PluginCards({ plugins, onOpen }: {
+function PluginCards({ plugins, status, onOpen }: {
   plugins: PluginDescriptor[];
+  status: PluginListRead["status"];
   onOpen: (pluginId: string, mode: "add" | "settings") => void;
 }) {
-  if (plugins.length === 0) {
-    return <div className={styles.empty}>
-      <strong>{t("还没有安装插件")}</strong>
-      <span>{t("安装插件后会显示在这里。")}</span>
-    </div>;
-  }
-  return <div className={styles.pluginGrid}>
-    {plugins.map((plugin) => <PluginCard key={plugin.id} plugin={plugin} onOpen={onOpen} />)}
-  </div>;
+  const pending = status === "pending";
+  const unavailable = status === "unavailable";
+  const retry = () => {
+    if (pluginListStatus(appStore.getSnapshot().pluginListRead) === "unavailable") {
+      void appStore.refreshPlugins();
+    }
+  };
+  return <>
+    {(status !== "ready" || plugins.length === 0) && <div className={plugins.length === 0 ? styles.empty : undefined}>
+      <strong role={pending ? "status" : unavailable ? "alert" : undefined}>
+        {pending ? t("正在加载…") : unavailable ? t("来源不可用") : t("暂无数据")}
+      </strong>
+      {unavailable && <Button size="small" aria-label={`${t("刷新")}: ${t("插件配置")}`} onClick={retry}>
+        {t("刷新")}
+      </Button>}
+    </div>}
+    {plugins.length > 0 && <div className={styles.pluginGrid}>
+      {plugins.map((plugin) => <PluginCard key={plugin.id} plugin={plugin} onOpen={onOpen} />)}
+    </div>}
+  </>;
 }
 
 function PluginCard({ plugin, onOpen }: {
