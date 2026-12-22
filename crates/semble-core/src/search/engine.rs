@@ -626,44 +626,63 @@ fn response(
 ) -> Result<SearchResponse> {
     Ok(SearchResponse {
         query: query.to_owned(),
-        results: ranked
-            .into_iter()
-            .map(|(position, score)| {
-                let chunk = &index.chunks[position];
-                Ok(SearchResult {
-                    file_path: chunk.file_path.clone(),
-                    start_line: chunk.start_line,
-                    end_line: chunk.end_line,
-                    score,
-                    content: chunk_content(source, chunk, max_lines)?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?,
+        results: collect_hits(ranked, &index.chunks, max_lines, |path| source.read(path))?,
     })
 }
 
-fn chunk_content(
-    source: SnippetSource<'_>,
-    chunk: &crate::Chunk,
-    lines: Option<usize>,
-) -> Result<Option<String>> {
-    if lines == Some(0) {
-        return Ok(None);
+fn collect_hits(
+    ranked: Vec<(usize, f32)>,
+    chunks: &[crate::Chunk],
+    max_lines: Option<usize>,
+    mut read_file: impl FnMut(&str) -> Result<String>,
+) -> Result<Vec<SearchResult>> {
+    let mut results = Vec::with_capacity(ranked.len());
+    let mut pending = Vec::new();
+    for (position, score) in ranked {
+        let chunk = &chunks[position];
+        let content = if chunk.content.is_empty() {
+            if max_lines != Some(0) {
+                pending.push((
+                    chunk.file_path.as_str(),
+                    chunk.start_line.max(1),
+                    results.len(),
+                ));
+            }
+            None
+        } else {
+            snippet(&chunk.content, max_lines)
+        };
+        results.push(SearchResult {
+            file_path: chunk.file_path.clone(),
+            start_line: chunk.start_line,
+            end_line: chunk.end_line,
+            score,
+            content,
+        });
     }
-    if !chunk.content.is_empty() {
-        return Ok(snippet(&chunk.content, lines));
+
+    // Read each file once, keep only that file in memory, and walk forward
+    // through its requested starts. Write snippets back at their original rank.
+    pending.sort_unstable();
+    for group in pending.chunk_by(|a, b| a.0 == b.0) {
+        let body = read_file(group[0].0)?;
+        let mut lines = body.lines();
+        let mut at = 1;
+        for &(_, start, slot) in group {
+            if start > at {
+                lines.nth(start - at - 1);
+                at = start;
+            }
+            let hit = &mut results[slot];
+            let available = hit
+                .end_line
+                .saturating_sub(hit.start_line)
+                .saturating_add(1);
+            let count = max_lines.unwrap_or(available).min(available);
+            hit.content = Some(lines.clone().take(count).collect::<Vec<_>>().join("\n"));
+        }
     }
-    let source = source.read(&chunk.file_path)?;
-    let available = chunk.end_line.saturating_sub(chunk.start_line) + 1;
-    let limit = lines.unwrap_or(available).min(available);
-    Ok(Some(
-        source
-            .lines()
-            .skip(chunk.start_line.saturating_sub(1))
-            .take(limit)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    ))
+    Ok(results)
 }
 
 #[cfg(test)]
@@ -1100,6 +1119,61 @@ mod tests {
             .unwrap();
         assert_eq!(response.results.len(), 1);
         assert_ne!(response.results[0].file_path, "src/auth.rs");
+    }
+
+    #[test]
+    fn disk_snippets_read_each_file_once_without_reordering_ranked_hits() {
+        let chunk = |path: &str, start_line, end_line, content: &str| crate::Chunk {
+            file_path: path.into(),
+            start_line,
+            end_line,
+            language: None,
+            content: content.into(),
+        };
+        let chunks = [
+            chunk("a.rs", 3, 4, ""),
+            chunk("b.rs", 2, 3, ""),
+            chunk("a.rs", 2, 3, ""),
+            chunk("resident.rs", 1, 2, "first\nsecond"),
+            chunk("a.rs", 6, 8, ""),
+        ];
+        let ranking = vec![(0, 5.0), (1, 4.0), (2, 3.0), (3, 2.0), (4, 1.0)];
+        for (limit, expected) in [
+            (
+                None,
+                ["three\nfour", "β\n", "two\nthree", "first\nsecond", ""],
+            ),
+            (Some(1), ["three", "β", "two", "first", ""]),
+        ] {
+            let mut reads = Vec::new();
+            let hits = collect_hits(ranking.clone(), &chunks, limit, |path| {
+                reads.push(path.to_owned());
+                Ok(match path {
+                    "a.rs" => "one\r\ntwo\r\nthree\r\nfour",
+                    "b.rs" => "α\nβ\n\n",
+                    _ => panic!("resident chunk unexpectedly read"),
+                }
+                .into())
+            })
+            .unwrap();
+            assert_eq!(
+                hits.iter()
+                    .map(|hit| hit.content.as_deref().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(
+                hits.iter().map(|hit| hit.score).collect::<Vec<_>>(),
+                [5.0, 4.0, 3.0, 2.0, 1.0]
+            );
+            reads.sort();
+            assert_eq!(reads, ["a.rs", "b.rs"]);
+        }
+        let hidden = collect_hits(ranking, &chunks, Some(0), |_| {
+            panic!("unrequested file read")
+        })
+        .unwrap();
+        assert!(hidden.iter().all(|hit| hit.content.is_none()));
     }
 
     #[test]
