@@ -246,3 +246,54 @@ async fn reusing_a_closed_request_id_cannot_append_to_the_previous_trace() {
     assert_eq!(original.response_event_count, 0);
     assert!(store.cursor_trace_artifacts(id).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn closing_trace_service_drains_accepted_requests_with_sequence_gaps() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    {
+        let traces = CursorTraceService::new(store.clone());
+        // Each accepted request above a missing sequence number remains buffered.
+        // Dropping the final sender must drain those records without inventing a Finish.
+        for id in ["closing-a", "closing-b"] {
+            let recorder = traces.recorder(id);
+            recorder.begin(None, "local_byok", None);
+            for seqno in [3, 1] {
+                recorder.request(
+                    "bidi_request",
+                    Bytes::from_static(b"sample"),
+                    serde_json::json!({
+                        "append_seqno": seqno,
+                        "accepted": true,
+                        "route_outcome": "local"
+                    }),
+                );
+            }
+        }
+    }
+
+    for id in ["closing-a", "closing-b"] {
+        let artifacts = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let artifacts = store.cursor_trace_artifacts(id).await.unwrap();
+                if artifacts.len() >= 2 {
+                    break artifacts;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("worker closed without flushing accepted requests");
+        let order: Vec<_> = artifacts
+            .iter()
+            .map(|a| a.metadata["append_seqno"].as_i64().unwrap())
+            .collect();
+        assert_eq!(order, [1, 3]);
+        let trace = store.cursor_trace(id).await.unwrap().unwrap();
+        assert_eq!(trace.request_bytes, 12);
+        assert_eq!(
+            trace.status, "running",
+            "queue shutdown is not a protocol Finish"
+        );
+    }
+}
