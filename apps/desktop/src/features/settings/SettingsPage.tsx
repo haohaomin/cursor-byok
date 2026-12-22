@@ -241,13 +241,17 @@ export function SettingsPage() {
       message(t("自动压缩摘要输出上限必须是 1024 到 65536 之间的整数"));
       return;
     }
+    const changes: Partial<CompactionSettings> = {};
+    if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
+    if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
+    if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
+    if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
+    if (Object.keys(changes).length === 0) {
+      setEditingCompaction(false);
+      return;
+    }
     try {
       setSavingCompaction(true);
-      const changes: Partial<CompactionSettings> = {};
-      if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
-      if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
-      if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
-      if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
       const saved = await api.setCompactionSettings(changes);
       setCompaction(saved);
       setCompactionDraft(compactionDraftOf(saved));
