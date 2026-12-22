@@ -6,6 +6,8 @@ import sys
 import time
 import uuid
 
+from smoke_cleanup import remove_resources
+
 image = sys.argv[1]
 name = 'cursor-byok-smoke-' + uuid.uuid4().hex[:12]
 volume = name + '-data'
@@ -105,10 +107,4 @@ try:
     stop(container)
     print('PASS database and managed-file persistence across replacement, Docker health, graceful shutdown', flush=True)
 finally:
-    for container in containers:
-        result = docker('rm', '--force', container, check=False)
-        if result.returncode:
-            print(result.stderr, file=sys.stderr)
-    result = docker('volume', 'rm', volume, check=False)
-    if result.returncode:
-        print(result.stderr, file=sys.stderr)
+    remove_resources(docker, containers, volume, primary_failed=sys.exc_info()[0] is not None)
