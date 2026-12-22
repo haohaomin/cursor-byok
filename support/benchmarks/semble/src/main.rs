@@ -360,12 +360,18 @@ fn benchmark_semble_query(
 fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, String> {
     let mut samples = Vec::new();
     let mut queries = Vec::with_capacity(track.queries.len());
+    let mut remaining: HashMap<_, _> = suite
+        .queries
+        .iter()
+        .map(|case| (case.id.as_str(), case))
+        .collect();
     for query in &track.queries {
-        let case = suite
-            .queries
-            .iter()
-            .find(|case| case.id == query.id)
-            .ok_or_else(|| format!("CodeGraph returned unknown query id {}", query.id))?;
+        let case = remaining.remove(query.id.as_str()).ok_or_else(|| {
+            format!(
+                "CodeGraph track {} returned an unknown or repeated query id {:?}",
+                track.name, query.id
+            )
+        })?;
         let summaries = query
             .results
             .iter()
@@ -379,6 +385,12 @@ fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, S
             &query.durations_ms,
         ));
         samples.extend(query.durations_ms.iter().copied());
+    }
+    if let Some(id) = remaining.keys().min() {
+        return Err(format!(
+            "CodeGraph track {} omitted query id {id:?}",
+            track.name
+        ));
     }
     Ok(track_report(&track.name, queries, samples))
 }
@@ -691,6 +703,63 @@ fn print_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn score_adapter_output(ids: &[&str]) -> Result<TrackReport, String> {
+        let suite = Suite {
+            name: "fixture".into(),
+            repository: "local".into(),
+            commit: "test".into(),
+            queries: ["hit", "miss"]
+                .into_iter()
+                .map(|id| QueryCase {
+                    id: id.into(),
+                    query: id.into(),
+                    literal_query: id.into(),
+                    symbol_query: id.into(),
+                    expected: vec![ExpectedLocation {
+                        path: "lib.rs".into(),
+                        line: 1,
+                    }],
+                })
+                .collect(),
+        };
+        let queries: Vec<_> = ids.iter().map(|&id| {
+            let results = if id == "hit" {
+                vec![serde_json::json!({"path":"lib.rs", "startLine":1, "endLine":1, "score":1.0})]
+            } else { vec![] };
+            serde_json::json!({"id":id, "query":id, "durationsMs":[1.0], "results":results})
+        }).collect();
+        let track: AdapterTrack = serde_json::from_value(serde_json::json!({
+            "name": "symbol", "queries":queries,
+        }))
+        .unwrap();
+        codegraph_track(&track, &suite)
+    }
+
+    #[test]
+    fn adapter_cannot_omit_queries_from_its_quality_denominator() {
+        let result = score_adapter_output(&["hit"]).unwrap_err();
+        assert!(
+            result.contains("symbol") && result.contains("miss"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn repeated_adapter_query_cannot_substitute_for_a_missed_query() {
+        let result = score_adapter_output(&["hit", "hit"]).unwrap_err();
+        assert!(
+            result.contains("symbol") && result.contains("hit"),
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn no_results_is_a_scored_miss_and_adapter_order_does_not_matter() {
+        let report = score_adapter_output(&["miss", "hit"]).unwrap();
+        assert_eq!(report.effect.query_count, 2);
+        assert_eq!(report.effect.recall_at_1, 0.5);
+    }
 
     #[test]
     fn relevance_requires_path_and_line_overlap() {
