@@ -97,7 +97,7 @@ jobs:
         os:
           - windows-latest
           # Match the ARM image used for release builds.
-          - macos-15
+          - macos-26
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
