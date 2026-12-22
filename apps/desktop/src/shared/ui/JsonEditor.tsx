@@ -142,7 +142,14 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
     const formatted = formatEdit(current);
     if (formatted === current) return;
     changingRef.current = true;
-    model.setValue(formatted);
+    const editor = editorRef.current;
+    if (editor && !readOnlyRef.current) {
+      editor.pushUndoStop();
+      editor.executeEdits("format", [{ range: model.getFullModelRange(), text: formatted }]);
+      editor.pushUndoStop();
+    } else {
+      model.setValue(formatted);
+    }
     changingRef.current = false;
     onChangeRef.current?.(formatted);
   };
