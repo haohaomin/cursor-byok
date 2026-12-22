@@ -318,15 +318,6 @@ export function installDemoApi() {
       const default_prompt = language === "zh-CN" ? "编写简洁的提交说明。" : "Write a concise commit message.";
       return json({ ...commitSettings, default_prompt });
     }
-    if (path === "/settings/commit") {
-      const next = body as { model_id?: string; prompt?: string; prompt_locale?: string };
-      return json({
-        model_id: next.model_id ?? "",
-        prompt: next.prompt ?? "",
-        prompt_locale: next.prompt_locale ?? "en-US",
-        default_prompt: "Write a concise commit message.",
-      });
-    }
     if (path === "/settings/theme" && method === "GET") return json(themePreference);
     if (path === "/settings/theme" && method === "PUT") {
       themePreference = body as ThemeId;
