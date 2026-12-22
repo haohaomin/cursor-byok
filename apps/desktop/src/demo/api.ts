@@ -372,6 +372,21 @@ function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/re
 function createOverview(params: URLSearchParams): Overview {
   const start = Number(params.get("start_ms"));
   const end = Number(params.get("end_ms"));
+  if (!params.has("bucket_ms") && params.has("start_ms") && params.has("end_ms")
+    && Number.isSafeInteger(start) && Number.isSafeInteger(end) && start < end) {
+    const minute = 60_000, hour = 60 * minute, day = 24 * hour;
+    const duration = end - start;
+    let step = duration <= hour ? minute : duration <= 60 * hour ? hour : day;
+    // Match the control API: include each UTC bucket touching [start, end), once.
+    // Coarsen long custom ranges rather than clipping off their oldest history.
+    const count = () => Math.floor((end - 1) / step) - Math.floor(start / step) + 1;
+    while (count() > 1440) step *= 2;
+    const size = count();
+    const series = createSeries(size, step, (Math.floor((end - 1) / step) + 1) * step);
+    return summarizeOverview(params, step < hour ? "minute" : step < day ? "hour" : "day", series,
+      Math.max(12, Math.round(size * 5.4)));
+  }
+  // Keep the demo's default snapshot and explicit calendar requests unchanged.
   const duration = Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 365 * 86_400_000;
   const granularity = duration <= 2 * 60 * 60_000 ? "minute" : duration <= 2 * 86_400_000 ? "hour" : "day";
   const step = granularity === "minute" ? 60_000 : granularity === "hour" ? 3_600_000 : 86_400_000;
@@ -383,6 +398,13 @@ function createOverview(params: URLSearchParams): Overview {
     : requestedEnd;
   const series = createSeries(count, step, bucketEnd);
   const llmCalls = Math.max(12, Math.round(count * 5.4));
+  return summarizeOverview(params, granularity, series, llmCalls);
+}
+
+function summarizeOverview(
+  params: URLSearchParams, granularity: Overview["token_usage_granularity"],
+  series: OverviewTokenUsageBucket[], llmCalls: number,
+): Overview {
 
   const split = (value: number, index: number) => Math.floor(value / models.length) + (index < value % models.length ? 1 : 0);
   const selected = params.get("model_hashes");
