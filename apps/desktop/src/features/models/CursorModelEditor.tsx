@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
+import { usePresetModelMetadata } from "./usePresetModelMetadata";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
 import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
 import { Button } from "../../shared/ui/Button";
@@ -60,7 +61,7 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
   anthropicExtraParamsText: "{}",
 });
 
-export function CursorModelEditor({ draft, modelOptions, discovering, onChange, onDiscover, onBatchAdd, batchAdding = false, channelName }: {
+export function CursorModelEditor({ draft, modelOptions, discovering, onChange: commit, onDiscover, onBatchAdd, batchAdding = false, channelName }: {
   draft: CursorModelDraft;
   modelOptions: string[];
   discovering: boolean;
@@ -168,6 +169,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
     </FormField>;
   };
   const canDiscover = Boolean(draft.model.base_url.trim() && draft.model.api_key.trim());
+  const { onChange, rememberPreset } = usePresetModelMetadata(draft, commit);
   // 选中预设后，把该服务商已知的模型 id 并入下拉，方便直接选（仍可用「获取模型」发现）
   const presetModelOptions = modelPresets
     .filter((preset) => {
@@ -232,6 +234,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange, 
       },
       customHeadersText: endpoint.customHeaders ? JSON.stringify(endpoint.customHeaders, null, 2) : draft.customHeadersText,
     });
+    rememberPreset(preset);
   };
   const requestUrlPlaceholder = draft.model.use_full_url
     ? draft.model.type === "anthropic"
