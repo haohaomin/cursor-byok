@@ -58,23 +58,17 @@ where
         .parent()
         .ok_or_else(|| Error::InvalidRequest("snapshot path has no parent".into()))?;
     fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
-    let temporary = parent.join(format!(".cache-{}-{}.tmp", std::process::id(), now_nanos()));
     let bytes = bincode::serde::encode_to_vec(value, bincode::config::standard())
         .map_err(|error| Error::Serialization(error.to_string()))?;
-    let mut file = fs::File::create(&temporary).map_err(|error| Error::io(&temporary, error))?;
+    let mut file =
+        tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
     file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|error| Error::io(&temporary, error))?;
-    if path.exists() {
-        fs::remove_file(path).map_err(|error| Error::io(path, error))?;
-    }
-    fs::rename(&temporary, path).map_err(|error| Error::io(path, error))
-}
-
-fn now_nanos() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |value| value.as_nanos())
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|error| Error::io(file.path(), error))?;
+    // Publish in one step so concurrent readers never see a missing index.
+    file.persist(path)
+        .map_err(|error| Error::io(path, error.error))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -125,6 +119,69 @@ mod tests {
         bytes.push(0xff);
         fs::write(&path, bytes).unwrap();
         assert!(matches!(load_snapshot(&path), Err(Error::CorruptIndex(_))));
+    }
+
+    #[test]
+    fn published_snapshots_remain_readable_during_replacement() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Barrier,
+        };
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("index.bin");
+        let first = snapshot();
+        let mut second = first.clone();
+        second.source_identity = "updated".into();
+        save_snapshot(&path, &first).unwrap();
+        let ready = Barrier::new(2);
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let reader = scope.spawn(|| {
+                ready.wait();
+                let mut missing = 0;
+                loop {
+                    match load_snapshot(&path) {
+                        Ok(Some(value)) => assert!(matches!(
+                            value.source_identity.as_str(),
+                            "source" | "updated"
+                        )),
+                        Ok(None) => missing += 1,
+                        Err(Error::Io { source, .. })
+                            if source.kind() == std::io::ErrorKind::NotFound =>
+                        {
+                            missing += 1
+                        }
+                        Err(error) => panic!("could not read published snapshot: {error}"),
+                    }
+                    if done.load(Ordering::Acquire) {
+                        return missing;
+                    }
+                }
+            });
+            ready.wait();
+            let writes = (0..128)
+                .try_for_each(|i| save_snapshot(&path, if i % 2 == 0 { &first } else { &second }));
+            done.store(true, Ordering::Release);
+            writes.unwrap();
+            assert_eq!(reader.join().unwrap(), 0, "published snapshot disappeared");
+        });
+        assert_eq!(
+            load_snapshot(&path).unwrap().unwrap().source_identity,
+            "updated"
+        );
+    }
+
+    #[test]
+    fn failed_replacement_discards_staging_without_removing_the_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("index.bin");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("keep"), b"original").unwrap();
+
+        assert!(save_snapshot(&path, &snapshot()).is_err());
+        assert_eq!(fs::read(path.join("keep")).unwrap(), b"original");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[test]

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Deferred virtual rows</title></head>
+<body>
+  <div id="host" hidden></div>
+  <script type="module">
+    import { createElement as h } from "react";
+    import { createRoot } from "react-dom/client";
+    import { VirtualList } from "../../src/shared/virtual/VirtualListEngine";
+    const root = createRoot(document.querySelector("#host"));
+    const f = window.rowFixture = {
+      api: null,
+      items: Array.from({ length: 20 }, (_, i) => "row-" + i),
+      deferred: true,
+      draw() {
+        root.render(h(VirtualList, {
+          key: f.deferred ? "deferred" : "eager",
+          items: f.items, deferInitialRender: f.deferred,
+          getKey: key => key, estimateSize: () => 40, overscan: 1,
+          renderItem: key => h("input", {
+            "aria-label": key,
+            style: { boxSizing: "border-box", display: "block", height: 40 },
+          }),
+          style: { height: 120 },
+          onReady: api => { f.api = api; },
+        }));
+      },
+    };
+    f.draw();
+  </script>
+</body>
+</html>

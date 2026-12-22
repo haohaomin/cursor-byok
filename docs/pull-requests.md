@@ -2,7 +2,7 @@
 
 ## 2026-12-22 合并范围
 
-核对 [本仓库 PR](https://github.com/haohaomin/cursor-byok/pulls) 时，#132 至 #340 共 209 项开放。此次纳入 **196 个非草稿**，并保留 [70 个本地修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a)。逐项核对提交历史，196 个分支的末次提交均可从 `30486be2` 追溯，13 个草稿的末次提交均未纳入。
+[本仓库](https://github.com/haohaomin/cursor-byok/pulls) 开始审查时有 **209 个开放 PR**（#132 至 #340）。第一批 [91866f34](https://github.com/haohaomin/cursor-byok/commit/91866f34) 纳入 196 个非草稿和 [70 个本地修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a)。第二批逐项审查并纳入剩余 13 个草稿。两批合并后，全部 209 个 PR 的末次提交均可从 `a2b519a8` 追溯。
 
 | 本仓库 PR | 处理结果 |
 | --- | --- |
@@ -11,9 +11,22 @@
 | [#133](https://github.com/haohaomin/cursor-byok/pull/133) 至 [#190](https://github.com/haohaomin/cursor-byok/pull/190) | 58 个依次依赖的 PR 经 `4021b400` 一次合入 `8366f4db`。保留有作用域的规则，按实际发送位置去重重连时的响应。 |
 | [#191](https://github.com/haohaomin/cursor-byok/pull/191) 至 [#340](https://github.com/haohaomin/cursor-byok/pull/340) | 137 个非草稿逐项合并。价格保留显式覆盖，时间筛选保留毫秒精度。以 `30486be2` 统一修正测试、上下文回包顺序与跨平台构建。 |
 
-**保留草稿**　#197、#198、#205、#206、#213、#233、#241、#247、#287、#314、#315、#323、#338。
+第一批本地验证通过 Rust 格式检查和严格 Clippy。工作区 77 个测试目标共 1,839 项通过，默认跳过 58 项。另跑插件组 127 项全部通过，包含其中 56 项，余下两项需要真实 Semble 模型。Deno 247 项、前端 203 项、发布脚本 45 项、Docker 辅助脚本 4 项及 5 组浏览器回归通过。已完成 macOS 桌面调试构建。跨平台构建和发布结果见 [Actions](https://github.com/haohaomin/cursor-byok/actions)。
 
-本地验证通过 Rust 格式检查和严格 Clippy。工作区 77 个测试目标共 1,839 项通过，默认跳过 58 项。另跑插件组 127 项全部通过，包含其中 56 项，余下两项需要真实 Semble 模型。Deno 247 项、前端 203 项、发布脚本 45 项、Docker 辅助脚本 4 项及 5 组浏览器回归通过。已完成 macOS 桌面调试构建。跨平台构建和发布结果见 [Actions](https://github.com/haohaomin/cursor-byok/actions)。
+第一批 [CI 通过](https://github.com/haohaomin/cursor-byok/actions/runs/51060087302)。[发布工作流](https://github.com/haohaomin/cursor-byok/actions/runs/51066911326) 未能分配 macOS ARM 运行器，`v1.2.66` 保留为未公开的发布草稿。
+
+### 第二批草稿处理结果
+
+| PR 与审查提交 | 合并后的行为 |
+| --- | --- |
+| [#197](https://github.com/haohaomin/cursor-byok/pull/197) `18287e4f`、[#206](https://github.com/haohaomin/cursor-byok/pull/206) `d671de23` | 开机启动读取失败可重试，写入后回读确认。批量移动模型时锁定选择，失败后恢复可编辑状态并过滤失效模型。 |
+| [#198](https://github.com/haohaomin/cursor-byok/pull/198) `7435a597`、[#314](https://github.com/haohaomin/cursor-byok/pull/314) `244bd395` | 保留时间范围两端的部分统计桶和主线的桶数上限。小窗口可选择预设或重新打开自定义筛选。 |
+| [#205](https://github.com/haohaomin/cursor-byok/pull/205) `4f067e65` | 健康检查跟随监听端口，保留 IPv6 支持并在调用 curl 前拒绝无效端口。 |
+| [#213](https://github.com/haohaomin/cursor-byok/pull/213) `104d901a`、[#233](https://github.com/haohaomin/cursor-byok/pull/233) `77e23100`、[#241](https://github.com/haohaomin/cursor-byok/pull/241) `edd2c17c`、[#247](https://github.com/haohaomin/cursor-byok/pull/247) `59806706` | 提高主按钮对比度。输入法处理 Escape 或切换缓存页面时保留草稿，保存受阻时标明超限的提示词文档。 |
+| [#287](https://github.com/haohaomin/cursor-byok/pull/287) `e12fc067`、[#323](https://github.com/haohaomin/cursor-byok/pull/323) `f30d2aee`、[#338](https://github.com/haohaomin/cursor-byok/pull/338) `4455c498` | 模型组调整优先级后保留键盘焦点。按来源索引查找模型，避免每次输入都扫描整个目录。 |
+| [#315](https://github.com/haohaomin/cursor-byok/pull/315) `42e8b3d4` | Semble 在同一目录写入临时文件并原子替换缓存，写入或替换失败时自动清理临时文件。 |
+
+第二批本地验证通过 Rust 格式检查、严格 Clippy、Semble 76 项、概览 9 项、前端 224 项、13 组浏览器回归和 macOS 桌面调试构建。浏览器使用合成数据，概览筛选覆盖 4 种语言及 4 种窗口宽度。Docker 辅助脚本 6 项通过，本机未安装 Docker，未启动真实容器。
 
 [合并前评审](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17-pr360-131-132.md)记录了 #131 和 #132 的初始风险。[工作状态](work-status.md)保留历史验收范围。正式安装包及时间以 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest) 为准。
 

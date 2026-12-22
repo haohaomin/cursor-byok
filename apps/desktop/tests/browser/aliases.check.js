@@ -76,7 +76,11 @@ async page => {
   await groups.nth(0).getByRole('button', {name:'删除',exact:true}).click();
   await page.getByRole('alertdialog').getByRole('button',{name:'确认',exact:true}).click();
   await page.getByRole('link',{name:'数据概览',exact:true}).click();
-  await page.getByRole('button',{name:'自定义',exact:true}).click();
+  const compactRange = page.getByRole('combobox', {name:'概览时间范围',exact:true});
+  const wideCustom = page.getByRole('button',{name:'自定义',exact:true});
+  await compactRange.or(wideCustom).first().waitFor();
+  if (await compactRange.isVisible()) await compactRange.selectOption('custom');
+  else await wideCustom.click();
   await page.getByRole('dialog',{name:'自定义概览筛选'}).getByRole('button',{name:'筛选项：模型，全部',exact:true}).click();
   await page.getByRole('option',{name:'已改名模型组',exact:true}).click();
   await page.keyboard.press('Escape');

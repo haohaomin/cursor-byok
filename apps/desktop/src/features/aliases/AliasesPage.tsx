@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { pluginText, type Alias, type AliasInput } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { useAppStore } from "../../shared/store/appStore";
@@ -25,10 +25,17 @@ export function AliasesPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
-  const options = [
-    ...models.map((model) => ({ value: model.model_hash, label: model.display_name, group: modelProviderName(model) })),
-    ...plugins.flatMap((plugin) => plugin.providers.filter((provider) => provider.configured).flatMap((provider) => provider.models.filter((model) => model.enabled).map((model) => ({ value: model.id, label: model.displayName, group: pluginText(provider.displayName, locale) || plugin.name })))),
-  ];
+  const { options, sourceLabels } = useMemo(() => {
+    const options = [
+      ...models.map((model) => ({ value: model.model_hash, label: model.display_name, group: modelProviderName(model) })),
+      ...plugins.flatMap((plugin) => plugin.providers.filter((provider) => provider.configured).flatMap((provider) => provider.models.filter((model) => model.enabled).map((model) => ({ value: model.id, label: model.displayName, group: pluginText(provider.displayName, locale) || plugin.name })))),
+    ];
+    const sourceLabels = new Map<string | null, string>();
+    for (const { value, label } of options) {
+      if (!sourceLabels.has(value)) sourceLabels.set(value, label);
+    }
+    return { options, sourceLabels };
+  }, [models, plugins, locale]);
   const move = (index: number, delta: number) => {
     const ids = state.aliases.map((alias) => alias.id); const to = index + delta;
     const [id] = ids.splice(index, 1); ids.splice(to, 0, id);
@@ -51,7 +58,7 @@ export function AliasesPage() {
       <Button size="small" disabled={state.busy || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
       <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => setDeleting(alias)}>{t("删除")}</Button>
     </div>
-    <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${options.find((option) => option.value === sourceId(target.source))?.label || t("来源不可用")}`).join(" → ")}</p>
+    <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${sourceLabels.get(sourceId(target.source)) || t("来源不可用")}`).join(" → ")}</p>
     {alias.description && <small>{alias.description}</small>}
     {state.aliasMetricsStatus === "ready" && state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
     <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.testing.has(alias.id)} />

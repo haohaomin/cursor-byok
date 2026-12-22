@@ -243,6 +243,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     const estimatedSizes = itemSnapshot.map((item) => item.estimatedSize)
     rangeMapRef.current.reset(estimatedSizes)
     itemSignatureRef.current = itemSignature
+    renderRangeRef.current = { start: 0, end: 0 }
     shouldResetScrollRef.current = true
   }
 
@@ -257,7 +258,8 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
   const initialRenderCount = Math.max(1, overscan * 2 + 1)
   let renderRange: RenderRange
   if (deferInitialRender && scrollState.viewportHeight <= 0) {
-    renderRange = { start: 0, end: 0 }
+    // Empty on first mount; retain the mounted rows when a cached route detaches.
+    renderRange = renderRangeRef.current
   } else if (scrollState.viewportHeight > 0) {
     renderRange = getRenderRange(
       rangeMap,
@@ -281,6 +283,9 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
 
   const measure = useCallback((index: number, node: HTMLElement | null) => {
     if (!node) return
+    const rowHeight = node.getBoundingClientRect().height
+    // A detached or display:none row has no layout box; zero is not a new measurement.
+    if (deferInitialRender && rowHeight === 0 && !node.getClientRects().length) return
 
     const rangeMap = rangeMapRef.current
     const currentScrollState = scrollStateRef.current
@@ -296,7 +301,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     const measuredGap = index < items.length - 1 ? itemGap : 0
     const sizeDelta = rangeMap.updateSize(
       index,
-      node.getBoundingClientRect().height + measuredGap
+      rowHeight + measuredGap
     )
     if (sizeDelta === 0) return
 
@@ -311,7 +316,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     }
 
     forceUpdate((current) => current + 1)
-  }, [contentInsetTop, itemGap, items.length])
+  }, [contentInsetTop, deferInitialRender, itemGap, items.length])
 
   const handleScroll = useCallback(
     (nextState: ScrollAreaState) => {
