@@ -221,6 +221,20 @@ async fn scenario(interrupt: bool, summary: Summary) {
         provider.requests().len(),
         3 + usize::from(interrupt) + usize::from(!fail)
     );
+    // Run usage counts the model work already observed, even if the completed
+    // summary is too large to commit. It is not a context-window estimate.
+    let raw: String = sqlx::query_scalar("SELECT turn_usage_json FROM runs WHERE run_id = ?")
+        .bind("summary-live-input")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    let usage: Option<Usage> = serde_json::from_str(&raw).unwrap();
+    let expected_tokens = match summary {
+        Summary::Success => Some(220),  // summary and continuation
+        Summary::TooLarge => Some(110), // completed summary, rejected replacement
+        Summary::Rejected => None,      // no provider supplied usage
+    };
+    assert_eq!(usage.and_then(|u| u.total_tokens), expected_tokens);
     let causes = events.await.unwrap();
     assert_eq!(
         causes

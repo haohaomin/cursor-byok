@@ -295,15 +295,19 @@ impl RunEngine {
                     return (client_failure(), usage);
                 }
                 match self
-                    .auto_compact(&compaction_run, checkpoint, &messages, client, cancellation)
+                    .auto_compact(
+                        &compaction_run,
+                        checkpoint,
+                        &messages,
+                        client,
+                        cancellation,
+                        &mut usage,
+                    )
                     .await
                 {
-                    Ok((next_checkpoint, compaction_usage)) => {
+                    Ok(next_checkpoint) => {
                         checkpoint = next_checkpoint;
                         context_usage_anchor = None;
-                        if let Some(compaction_usage) = compaction_usage {
-                            accumulate_usage(&mut usage, compaction_usage);
-                        }
                         continue 'model;
                     }
                     Err(outcome) => return (outcome, usage),
@@ -589,15 +593,13 @@ impl RunEngine {
                                     &messages,
                                     client,
                                     cancellation,
+                                    &mut usage,
                                 )
                                 .await
                             {
-                                Ok((next_checkpoint, compaction_usage)) => {
+                                Ok(next_checkpoint) => {
                                     checkpoint = next_checkpoint;
                                     context_usage_anchor = None;
-                                    if let Some(compaction_usage) = compaction_usage {
-                                        accumulate_usage(&mut usage, compaction_usage);
-                                    }
                                     continue 'model;
                                 }
                                 Err(outcome) => return (outcome, usage),
