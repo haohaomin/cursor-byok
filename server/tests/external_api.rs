@@ -881,6 +881,62 @@ async fn duplicate_public_model_ids_use_the_first_configured_model() {
 }
 
 #[tokio::test]
+async fn converted_chat_retains_legacy_token_limit_when_new_limit_is_null() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "synthetic-test-key".into(),
+        })
+        .await
+        .unwrap();
+    for (settings, expected) in [
+        (
+            json!({"max_completion_tokens":null,"max_tokens":64}),
+            Some(64),
+        ),
+        (json!({"max_tokens":64}), Some(64)),
+        (
+            json!({"max_completion_tokens":32,"max_tokens":64}),
+            Some(32),
+        ),
+        (json!({"max_completion_tokens":32}), Some(32)),
+        (json!({"max_completion_tokens":null}), None),
+        (json!({}), None),
+    ] {
+        for stream in [false, true] {
+            let mut request = json!({
+                "model":"work/qwen/model",
+                "stream":stream,
+                "messages":[{"role":"user","content":"Explain drizzle."}]
+            });
+            request
+                .as_object_mut()
+                .unwrap()
+                .extend(settings.as_object().unwrap().clone());
+            provider.push(vec![
+                ModelEvent::TextDelta("Light rain.".into()),
+                ModelEvent::Done(FinishReason::Stop),
+            ]);
+            let (status, body) = send(
+                router.clone(),
+                "POST",
+                "/byok/v1/chat/completions",
+                Some("synthetic-test-key"),
+                request,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                provider.requests().last().unwrap().model.max_output_tokens,
+                expected,
+                "{settings}, stream={stream}",
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn all_three_protocols_use_the_public_model_id() {
     let (router, provider, store, _directory) = setup().await;
     store

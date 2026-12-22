@@ -47,6 +47,7 @@ pub(super) fn parse(protocol: Protocol, body: &Value) -> Result<ParsedRequest> {
             parse_tools(body.get("tools"), protocol, &mut prompt)?;
             model.max_output_tokens = body
                 .get("max_completion_tokens")
+                .filter(|value| !value.is_null())
                 .or_else(|| body.get("max_tokens"))
                 .and_then(Value::as_u64);
         }
