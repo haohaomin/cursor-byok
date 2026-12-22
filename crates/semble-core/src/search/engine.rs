@@ -139,17 +139,12 @@ impl SearchEngine {
             .iter()
             .map(|file| (file.relative_path.as_str(), file))
             .collect::<HashMap<_, _>>();
-        for chunk in &mut index.chunks {
-            let file = bodies
-                .get(chunk.file_path.as_str())
-                .ok_or_else(|| Error::CorruptIndex("uploaded source body is missing".into()))?;
-            chunk.content = String::from_utf8_lossy(&file.bytes)
-                .lines()
-                .skip(chunk.start_line.saturating_sub(1))
-                .take(chunk.end_line.saturating_sub(chunk.start_line) + 1)
-                .collect::<Vec<_>>()
-                .join("\n");
-        }
+        restore_prepared_contents(&mut index.chunks, |path| {
+            bodies
+                .get(path)
+                .map(|file| file.bytes.as_slice())
+                .ok_or_else(|| Error::CorruptIndex("uploaded source body is missing".into()))
+        })?;
         self.search_index(&request, &index, SnippetSource::InMemory)
     }
 
@@ -324,6 +319,28 @@ impl SearchEngine {
             .encode(&[query.to_owned()])
             .map(|mut values| values.remove(0))
     }
+}
+
+fn restore_prepared_contents<'a>(
+    chunks: &mut [crate::Chunk],
+    mut read_body: impl FnMut(&str) -> Result<&'a [u8]>,
+) -> Result<()> {
+    // LoadedIndex flattens chunks one file at a time. Index its lines once,
+    // rather than decoding the same body and skipping its prefix for every chunk.
+    for group in chunks.chunk_by_mut(|a, b| a.file_path == b.file_path) {
+        let body = String::from_utf8_lossy(read_body(&group[0].file_path)?);
+        let lines = body.lines().collect::<Vec<_>>();
+        for chunk in group {
+            let start = chunk.start_line.saturating_sub(1);
+            let rest = lines.get(start..).unwrap_or_default();
+            let count = chunk
+                .end_line
+                .saturating_sub(chunk.start_line)
+                .saturating_add(1);
+            chunk.content = rest[..count.min(rest.len())].join("\n");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -636,6 +653,38 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn restores_overlapping_chunk_lines_with_one_source_read_per_file() {
+        let chunk = |file: &str, start_line, end_line| crate::Chunk {
+            file_path: file.into(),
+            start_line,
+            end_line,
+            language: None,
+            content: String::new(),
+        };
+        let mut chunks = [
+            chunk("a.sh", 1, 2),
+            chunk("a.sh", 2, 4),
+            chunk("b.sh", 1, 1),
+            chunk("b.sh", 2, 2),
+        ];
+        let mut reads = Vec::new();
+        restore_prepared_contents(&mut chunks, |name| {
+            reads.push(name.to_owned());
+            Ok(match name {
+                "a.sh" => "start\r\n中文\r\n\r\nlast".as_bytes(),
+                "b.sh" => b"old_\xff\r\nend\n",
+                _ => unreachable!(),
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            chunks.map(|chunk| chunk.content),
+            ["start\n中文", "中文\n\nlast", "old_�", "end"],
+        );
+        assert_eq!(reads, ["a.sh", "b.sh"]);
+    }
 
     struct KeywordEmbedder;
 
