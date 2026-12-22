@@ -25,18 +25,12 @@ pub fn stream(handle: TransportHandle) -> Result<Response<Body>> {
     let guard = LocalRunGuard::new(handle)?;
     let handle = &guard.handle;
     let receiver = handle.subscribe();
-    let status = StatusCode::OK.as_u16();
-    let trace = if handle.trace_response_started(status) {
-        // Split RunSSE replays output into each subscription. The transport
-        // records it once, and no subscription can finish another one's trace.
-        None
-    } else {
-        let trace = handle.trace().cloned();
-        if let Some(trace) = &trace {
-            trace.response_started(status);
-        }
-        trace
-    };
+    // trace_delivery claims each frame position once across all subscriptions.
+    // Frames queued without an HTTP reader have not been delivered.
+    let trace = handle.trace().cloned();
+    if let Some(trace) = &trace {
+        trace.response_started(StatusCode::OK.as_u16());
+    }
     let body_stream = local_body_stream(receiver, guard, trace);
     let mut response = Response::new(Body::from_stream(body_stream));
     *response.status_mut() = StatusCode::OK;

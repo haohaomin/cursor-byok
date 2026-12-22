@@ -113,7 +113,11 @@ mod tests {
             transport::TransportParent,
         };
 
-        let parents = await_task::cli::Parents::default();
+        let parents = await_task::cli::Parents::new(
+            crate::store::Store::connect("sqlite::memory:")
+                .await
+                .unwrap(),
+        );
         let mut runtime = CursorToolRuntime::default();
         runtime.cli_tasks = Some(parents.open("parent"));
         let context = ExecContext {

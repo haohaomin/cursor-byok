@@ -7,8 +7,8 @@ import { parseTimeInput } from "../src/shared/utils/parseTimeInput.ts";
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const home = read("../src/features/home/HomePage.tsx");
 const filter = read("../src/features/home/overview/OverviewTimeRangeFilter.tsx");
-const applySource = home.match(/const applyCustom = \(\) => \{[\s\S]*?\n  \};/)?.[0];
-const validSource = filter.match(/const parsedStart = parseTimeInput\(customStart\);\n  const parsedEnd = parseTimeInput\(customEnd\);\n  const customValid = [^\n]+;/)?.[0];
+const applySource = home.match(/const resolveCustomRange = \(\) => \{[\s\S]*?const applyCustom = [\s\S]*?\n  \};/)?.[0];
+const validSource = filter.match(/const \{ startMs: parsedStart, endMs: parsedEnd \} = customRange;\n  const customValid = [^\n]+;/)?.[0];
 assert(applySource && validSource && filter.includes("disabled={!customValid}"));
 const usesGuard = applySource.includes("isValidOverviewTimestamp(");
 assert.equal(usesGuard, validSource.includes("isValidOverviewTimestamp("));
@@ -24,6 +24,8 @@ const blocked = { enabled: false, ranges: [], models: [] };
 function inspect(customStart, customEnd, parser = parse) {
   const ranges = [], models = [];
   const scope = {
+    appliedTimeText: null, setAppliedTimeText() {},
+    customRange: { startMs: parser(customStart), endMs: parser(customEnd) },
     customStart, customEnd, parseTimeInput: parser, isValidOverviewTimestamp: guard,
     selectedModels: ["fixture-model"],
     setCustomRange: ({ startMs, endMs }) => ranges.push([startMs, endMs]),
@@ -49,6 +51,7 @@ test("a relative time with fractional milliseconds cannot be applied as the star
   const raw = "0.000001 min ago";
   const parsed = parse(raw);
   assert(Number.isFinite(parsed) && !Number.isInteger(parsed));
+  assert.deepEqual(numbers(0.1, 1), blocked);
   assert.deepEqual(inspect(raw, "now"), blocked);
 });
 

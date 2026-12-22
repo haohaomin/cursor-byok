@@ -43,7 +43,7 @@ function setup({ runtime = ready } = {}) {
       if (portsFailure) throw new Error("fixture unrelated ports read failure");
       return { proxy_port: 0, service_port: 0 };
     },
-    pricingSettings: async () => current.getSnapshot().pricing, modelPricingSettings: async () => [],
+    tokenPricing: async () => ({ global: current.getSnapshot().pricing, models: [] }),
     channels: async () => ({ channels: [], selection: { mode: "all" } }),
   }, { get: (o, key) => {
     assert(Object.hasOwn(o,key), "non-read API access forbidden: " + String(key));
@@ -53,7 +53,7 @@ function setup({ runtime = ready } = {}) {
   current = appStore;
   const Page = loadPage({
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,
-    useAppStore: appStore.getSnapshot, useI18n: () => ({ locale: "zh-CN" }),
+    packagedDesktop: false, useAppStore: appStore.getSnapshot, useI18n: () => ({ locale: "zh-CN" }),
     useEffect, useRef, useState, useMessage: () => stop, Button,
     ConfirmDialog: skip, PageActions: skip, PluginInstallAction: skip, Modal: skip,
     ActionMenu: stop, TruncatedButton: stop, PluginAddPanel: stop, PluginSettingsPanel: stop, PluginBatchAction: stop,
@@ -66,7 +66,8 @@ function setup({ runtime = ready } = {}) {
     return html;
   }
   function retry() {
-    const item = walk(directory.type(directory.props)).find(node => node.type === Button && node.props.children === "刷新");
+    const cards = walk(directory).find(node => node.type?.name === "PluginCards");
+    const item = walk(cards.type(cards.props)).find(node => node.type === Button && node.props.children === "刷新");
     assert(item, "the real directory must offer a read-only Refresh");
     return Button(item.props);
   }

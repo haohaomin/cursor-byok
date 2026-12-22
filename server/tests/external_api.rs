@@ -5,14 +5,14 @@ mod fixtures;
 
 #[path = "external_api/channels.rs"]
 mod channels;
-#[path = "external_api/tool_result_images.rs"]
-mod tool_result_images;
 #[path = "external_api/responses_input.rs"]
 mod responses_input;
 #[path = "external_api/responses_output.rs"]
 mod responses_output;
 #[path = "external_api/token_pricing.rs"]
 mod token_pricing;
+#[path = "external_api/tool_result_images.rs"]
+mod tool_result_images;
 #[path = "external_api/websocket.rs"]
 mod websocket;
 

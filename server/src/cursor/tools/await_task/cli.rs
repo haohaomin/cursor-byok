@@ -393,7 +393,11 @@ mod tests {
     use crate::cursor::transport::TransportParent;
 
     impl Parents {
-        fn child(&self, parent: &TransportParent, agent: &str) -> Option<Arc<Child>> {
+        pub(in crate::cursor::tools) fn child(
+            &self,
+            parent: &TransportParent,
+            agent: &str,
+        ) -> Option<Arc<Child>> {
             let transport = TransportLifecycle::new();
             transport.attach_stream();
             Some(self.local_slot(parent, agent)?.connect(

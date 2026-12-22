@@ -1,3 +1,4 @@
+import { isValidOverviewTimestamp } from "../src/features/home/overview/overviewTimestamp.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -7,14 +8,16 @@ import { parseTimeInput } from "../src/shared/utils/parseTimeInput.ts";
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const home = read("../src/features/home/HomePage.tsx");
 const timeFilter = read("../src/features/home/overview/OverviewTimeRangeFilter.tsx");
-const apply = home.match(/  const applyCustom = \(\) => \{[\s\S]*?\n  \};/)?.[0];
-const validate = timeFilter.match(/  const parsedStart = parseTimeInput\(customStart\);\n  const parsedEnd = parseTimeInput\(customEnd\);\n  const customValid = [^\n]+;/)?.[0];
+const apply = home.match(/  const resolveCustomRange = \(\) => \{[\s\S]*?const applyCustom = [\s\S]*?\n  \};/)?.[0];
+const validate = timeFilter.match(/  const \{ startMs: parsedStart, endMs: parsedEnd \} = customRange;\n  const customValid = [^\n]+;/)?.[0];
 assert(apply && validate, "the overview test must use the actual validation and Apply callback");
 
 function observe(customStart, customEnd) {
   const events = [];
   const selectedModels = ["fixture-model"];
   const scope = {
+    appliedTimeText: null, setAppliedTimeText() {},
+    isValidOverviewTimestamp, customRange: { startMs: parseTimeInput(customStart), endMs: parseTimeInput(customEnd) },
     customStart, customEnd, parseTimeInput, selectedModels,
     setCustomRange: ({ startMs, endMs }) => events.push(["range", startMs, endMs]),
     setAppliedModels: ids => events.push(["models", ...ids]),

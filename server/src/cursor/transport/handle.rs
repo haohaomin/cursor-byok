@@ -259,10 +259,6 @@ impl TransportHandle {
         self.lifecycle.disconnect_if_unsubscribed()
     }
 
-    pub(crate) fn trace_response_started(&self, status: u16) -> bool {
-        self.output.trace_response_started(status)
-    }
-
     pub fn subscribe(&self) -> tokio::sync::mpsc::UnboundedReceiver<Bytes> {
         self.output.subscribe()
     }

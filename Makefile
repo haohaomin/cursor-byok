@@ -2,7 +2,9 @@ LOCAL_TAURI_SIGNING_KEY := .tauri/cursor-byok.local.key
 # Escape Make's prerequisite syntax before quoting the path in the recipes.
 _key_empty :=
 _key_space := $(_key_empty) $(_key_empty)
-_local_key_target := $(subst :,\:,$(subst $(_key_space),\$(_key_space),$(LOCAL_TAURI_SIGNING_KEY)))
+_key_path := $(subst $(_key_space),\$(_key_space),$(LOCAL_TAURI_SIGNING_KEY))
+_local_key_target := $(subst :,\:,$(_key_path))
+.SECONDEXPANSION:
 
 .PHONY: check dev-web dev-server dev-desktop build-web build-server build-desktop build-docker
 
@@ -31,7 +33,7 @@ ifeq ($(OS),Windows_NT)
 $(_local_key_target):
 	@powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path ([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath('$@'))) | Out-Null; & './apps/desktop/node_modules/.bin/tauri.cmd' signer generate --ci --write-keys '$@'"
 
-build-desktop: $(_local_key_target)
+build-desktop: $$(_key_path)
 	@node -e "const { spawnSync } = require('node:child_process'); const result = spawnSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'build', '--bundles', 'nsis'], { cwd: 'apps/desktop', stdio: 'inherit', env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY: require('node:path').resolve(process.argv[1]), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: '' } }); process.exit(result.status ?? 1)" "$(LOCAL_TAURI_SIGNING_KEY)"
 else
 $(_local_key_target):
@@ -39,7 +41,7 @@ $(_local_key_target):
 	@apps/desktop/node_modules/.bin/tauri signer generate --ci --write-keys "$@" >/dev/null
 	@chmod 600 "$@" "$@.pub"
 
-build-desktop: $(_local_key_target)
+build-desktop: $$(_key_path)
 	TAURI_SIGNING_PRIVATE_KEY="$$(node -p 'require("node:path").resolve(process.argv[1])' -- "$(LOCAL_TAURI_SIGNING_KEY)")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm --prefix apps/desktop run tauri:build
 endif
 

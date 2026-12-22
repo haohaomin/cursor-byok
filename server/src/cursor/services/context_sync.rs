@@ -4,6 +4,7 @@ use std::{sync::Arc, time::Duration};
 use parking_lot::Mutex;
 use prost::Message;
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     cursor::{protocol::proto::agent::v1 as pb, transport::TransportHandle},
@@ -14,6 +15,7 @@ use crate::{
 struct PendingContext {
     id: u32,
     sender: oneshot::Sender<Result<pb::RequestContext>>,
+    stream_closed: CancellationToken,
 }
 
 /// A cancelled or superseded load must release its slot without touching a
@@ -75,6 +77,7 @@ impl RequestContextSynchronizer {
     pub(crate) async fn load(&self, conversation_id: &str) -> Result<pb::RequestContext> {
         let id = self.handle.message_ids().next()?;
         let (sender, receiver) = oneshot::channel();
+        let stream_closed = CancellationToken::new();
         {
             let mut pending = self.pending.lock();
             if pending.is_some() {
@@ -82,7 +85,11 @@ impl RequestContextSynchronizer {
                     "Cursor request context is already being loaded".into(),
                 ));
             }
-            *pending = Some(PendingContext { id, sender });
+            *pending = Some(PendingContext {
+                id,
+                sender,
+                stream_closed: stream_closed.clone(),
+            });
         }
         let _pending = PendingLoad {
             id,
@@ -113,8 +120,15 @@ impl RequestContextSynchronizer {
 
         let cancellation = self.handle.disconnect_token();
         tokio::select! {
+            biased;
             result = receiver => result.map_err(|_| Error::Protocol("request context response channel closed".into()))?,
             _ = cancellation.cancelled() => Err(Error::Cancelled),
+            // Cursor may send StreamClose just before the separate result append.
+            // Keep the same ID registered briefly without blocking the command loop.
+            _ = async {
+                stream_closed.cancelled().await;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            } => Err(Error::Protocol("Cursor request context stream closed before returning a result".into())),
             _ = tokio::time::sleep(Duration::from_secs(60)) => Err(Error::Protocol("request context timed out".into())),
         }
     }
@@ -155,14 +169,11 @@ impl RequestContextSynchronizer {
     }
 
     pub(crate) async fn handle_stream_close(&self, id: u32) -> bool {
-        // A normal result consumes its waiter before the final stream close.
-        // A matching close while still pending therefore has no result to wait for.
-        let Some(request) = self.take(id) else {
+        let pending = self.pending.lock();
+        let Some(request) = pending.as_ref().filter(|request| request.id == id) else {
             return false;
         };
-        let _ = request.sender.send(Err(Error::Protocol(
-            "Cursor request context stream closed before returning a result".into(),
-        )));
+        request.stream_closed.cancel();
         true
     }
 
@@ -302,6 +313,21 @@ mod close_tests {
                 ..Default::default()
             })
             .await
+        );
+    }
+
+    #[tokio::test]
+    async fn a_result_can_follow_the_close_of_its_own_stream() {
+        let (sync, mut output) = fixture().await;
+        tokio::time::pause();
+        let (id, waiter) = start(&sync, &mut output).await;
+        assert!(sync.handle_stream_close(id).await);
+        tokio::time::advance(Duration::from_millis(100)).await;
+        assert!(sync.handle_stream_close(id).await);
+        complete(&sync, id, "after close").await;
+        assert_eq!(
+            waiter.await.unwrap().unwrap().cloud_rule.as_deref(),
+            Some("after close")
         );
     }
 

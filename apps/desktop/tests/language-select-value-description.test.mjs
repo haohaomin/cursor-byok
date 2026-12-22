@@ -1,3 +1,4 @@
+import { setNumberFormatLocale } from "../src/shared/utils/numberFormat.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -54,7 +55,7 @@ function stage(locale) {
     setItem: (k, v) => { writes.push([k, v]); values.set(k, v); },
     removeItem: k => values.delete(k) };
   const i18n = loadStore({ document, window, navigator: { languages: [locale] }, localStorage,
-    useSyncExternalStore: (_, get) => get(), setRuntimeLocale });
+    useSyncExternalStore: (_, get) => get(), setNumberFormatLocale, setRuntimeLocale });
   i18n.initializeI18n();
   const TitledCard = ({ title, children }) => createElement("section", {}, createElement("h2", {}, title), children);
   const leafNames = ["PageContent", "LegacyModelImport", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",

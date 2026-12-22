@@ -50,7 +50,8 @@ function hooks() {
     useId: () => "test-page-size-listbox",
     render(component, props) {
       cursor = 0;
-      const element = component(props);
+      let element = component(props);
+      if (element.type?.name === "PaginatedDataTable") element = element.type(element.props);
       pending.splice(0).forEach(effect => effect());
       return element;
     },
@@ -75,7 +76,7 @@ function keys(from, to) {
 }
 
 function fixture() {
-  const SelectHooks = hooks(), TableHooks = hooks();
+  const SelectHooks = hooks(), TableHooks = hooks(), PagerHooks = hooks();
   const env = { el, frag, t: trans, styles, controls: styles, Icon: leaf };
   const Select = vm.runInNewContext(selectSource, {
     ...env, ...SelectHooks, forwardRef: render => render,
@@ -83,7 +84,7 @@ function fixture() {
     document: { body: {}, addEventListener() {}, removeEventListener() {} },
   });
   const Pagination = vm.runInNewContext(paginationSource, {
-    ...env, Select, TooltipTrigger: leaf,
+    ...env, ...PagerHooks, Select, TooltipTrigger: leaf,
     chevronDoubleLeftIcon: "", chevronDoubleRightIcon: "", chevronLeftIcon: "", chevronRightIcon: "",
   });
   const DataTable = vm.runInNewContext(tableSource, {
@@ -96,8 +97,8 @@ function fixture() {
   function snapshot() {
     const tree = TableHooks.render(DataTable, tableProps);
     const props = one(tree, node => node.type === Pagination).props;
-    const controls = Pagination(props);
-    const tbody = one(tree, node => node.type === "tbody");
+    const controls = PagerHooks.render(Pagination, props);
+    const tbody = one(tree, node => node.type?.name === "PageBody");
     return {
       page: props.page, pageSize: props.pageSize, pageCount: props.pageCount,
       rows: nodes(tbody).filter(node => node.type === "td").map(node => node.children[0]),
@@ -111,7 +112,7 @@ function fixture() {
     press(name) {
       const control = snapshot().button(name);
       assert.equal(control.props.disabled, false);
-      control.props.onClick();
+      control.props.onClick({ detail: 1 });
       return snapshot();
     },
     choose(size, input = "click") {

@@ -1,3 +1,4 @@
+import { isValidOverviewTimestamp } from "../src/features/home/overview/overviewTimestamp.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -18,7 +19,7 @@ const locales = ["zh-CN", "en-US", "pt-BR", "ru-RU"];
 const dictionaries = Object.fromEntries(locales.map((locale, i) => [
   ["zhCN", "enUS", "ptBR", "ruRU"][i], JSON.parse(read("../src/i18n/locales/" + locale + ".json")),
 ]));
-const apply = read("../src/features/home/HomePage.tsx").match(/const applyCustom = \(\) => \{[\s\S]*?\n  \};/)?.[0];
+const apply = read("../src/features/home/HomePage.tsx").match(/const resolveCustomRange = \(\) => \{[\s\S]*?const applyCustom = [\s\S]*?\n  \};/)?.[0];
 assert(apply);
 
 const nodes = value => Array.isArray(value) ? Array.from(value).flatMap(nodes)
@@ -31,7 +32,7 @@ function view(locale, customStart, customEnd, id = "fake-overview") {
   const { t } = lang;
   const Filter = vm.runInNewContext(component, {
     el: (type, props, ...children) => ({ type, props: props ?? {}, children }),
-    frag: Symbol("fragment"), t, parseTimeInput, styles: style, controls: style,
+    frag: Symbol("fragment"), t, isValidOverviewTimestamp, styles: style, controls: style,
     useRef: current => ({ current }), useId: () => id, useState: value => [value, noOp],
     useEffect: noOp, useLayoutEffect: noOp, createPortal: node => node, document: { body: {} },
     ModelSelect: noOp, TooltipTrigger: noOp, Icon: noOp, refreshIcon: "",
@@ -39,12 +40,14 @@ function view(locale, customStart, customEnd, id = "fake-overview") {
   const events = [];
   const selectedModels = ["fake-model"];
   const onCustomApply = vm.runInNewContext(apply + "\napplyCustom", {
+    appliedTimeText: null, setAppliedTimeText: noOp, isValidOverviewTimestamp,
     parseTimeInput, customStart, customEnd, selectedModels,
     setCustomRange: ({ startMs, endMs }) => events.push(["range", startMs, endMs]),
     setAppliedModels: ids => events.push(["apply-models", ...ids]),
     setQuick: noOp, setPreset: noOp, setCustomOpen: flag => events.push(["open", flag]),
   });
   const items = nodes(Filter({
+    customRange: { startMs: parseTimeInput(customStart), endMs: parseTimeInput(customEnd) },
     value: "custom", quick: null, customOpen: true, customStart, customEnd,
     selectedModels, modelOptions: [], busy: false, onCustomApply,
     onCustomStartChange: noOp, onCustomEndChange: noOp, onSelectedModelsChange: noOp,

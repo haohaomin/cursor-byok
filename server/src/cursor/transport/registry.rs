@@ -202,7 +202,7 @@ impl TransportRegistry {
         let trace = self.inner.traces.recorder(request_id);
         let output = Arc::new(match mode {
             LocalMode::Duplex => OutputHub::duplex(),
-            LocalMode::Split | LocalMode::Internal => OutputHub::with_trace(trace.clone()),
+            LocalMode::Split | LocalMode::Internal => OutputHub::default(),
         });
         // HTTP handlers begin logging once route admission succeeds. A
         // premature resume would disable the handle before its first Run.
@@ -482,7 +482,7 @@ mod tests {
         let id = "official-reconnect";
         let generation = registry.mark_upstream(id).unwrap();
         registry.subscribe_upstream(id, generation).unwrap();
-        registry.unsubscribe_upstream(id, generation);
+        registry.unsubscribe_upstream(id, generation, None);
         assert_eq!(
             registry.route(id),
             Some(TransportRoute::Upstream(generation))
@@ -490,7 +490,7 @@ mod tests {
 
         registry.accept_upstream(id, generation, APPEND_WAIT);
         registry.subscribe_upstream(id, generation).unwrap();
-        registry.unsubscribe_upstream(id, generation);
+        registry.unsubscribe_upstream(id, generation, None);
         assert!(!registry.upstream(id));
         registry.shutdown().await;
     }

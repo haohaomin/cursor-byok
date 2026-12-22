@@ -1,3 +1,4 @@
+import { parseCompactionInteger } from "../src/features/settings/compactionInput.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -91,7 +92,7 @@ async function editAndSave(field, raw, by = "button") {
   const requests = [], messages = [];
   function render() {
     const save = makeSave({
-      parseCompactionReserveTokens, compactionDraftOf, compaction: settingsBefore, compactionDraft: draft,
+      parseCompactionInteger, parseCompactionReserveTokens, compactionDraftOf, compaction: settingsBefore, compactionDraft: draft,
       savingCompaction: false, setSavingCompaction: () => {}, setCompaction: () => {},
       setCompactionDraft: () => {}, setEditingCompaction: () => {}, message: text => messages.push(text),
       api: Object.freeze({ setCompactionSettings: async changes => {

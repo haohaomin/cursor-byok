@@ -39,6 +39,8 @@ function createdAt(epoch, locale) {
     }
   }
   const context = vm.createContext({
+    useState: value => [value, () => {}], Button: Symbol("Button"),
+    cursorHistoryView: () => ({ request: null, response: null }), needsCursorHistory: () => true,
     React, Tabs, styles, useI18n: () => ({ locale }), Date: ObservedDate, t: key => key,
     JsonEditor: Symbol("JsonEditor"), ConversationImages: Symbol("ConversationImages"), result: undefined,
   });

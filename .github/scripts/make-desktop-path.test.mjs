@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,7 +8,7 @@ import test from 'node:test';
 function checkout(t) {
   const root = mkdtempSync(join(tmpdir(), 'make-desktop-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cwd = join(root, 'project with spaces');
+  const cwd = join(realpathSync(root), 'project with spaces');
   mkdirSync(join(cwd, '.tauri'), { recursive: true });
   copyFileSync(new URL('../../Makefile', import.meta.url), join(cwd, 'Makefile'));
   const key = join(cwd, '.tauri', 'cursor-byok.local.key');
@@ -42,7 +42,7 @@ test('Windows recipe generates only missing keys and passes the full path to the
   writeFileSync(key, 'fixture');
   const warm = plan();
   assert.doesNotMatch(warm, /signer generate/);
-  assert.ok(warm.includes('"' + key + '"'));
+  assert.ok(warm.includes('".tauri/cursor-byok.local.key"'));
   // PowerShell is unnecessary for a warm build. Exercise the actual Node wrapper
   // with a stub CLI that checks its argv, cwd and the path handed to the signer.
   const cli = join(cwd, 'apps', 'desktop', 'node_modules', '@tauri-apps', 'cli');

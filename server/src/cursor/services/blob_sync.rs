@@ -527,7 +527,7 @@ mod tests {
         let request = || {
             let sync = sync.clone();
             let blob = blob.clone();
-            tokio::spawn(async move { sync.ensure_set(&blob, FIXTURE_BLOB).await })
+            tokio::spawn(async move { sync.set_until(&blob, FIXTURE_BLOB, None).await })
         };
 
         let abandoned = request();

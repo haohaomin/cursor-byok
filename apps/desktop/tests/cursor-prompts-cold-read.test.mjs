@@ -40,7 +40,8 @@ function hookFixture() {
     }
   };
   return {
-    useState, useCallback, useEffect: effect(passive),
+    useState, useCallback, useEffect: effect(passive), useLayoutEffect: effect(passive),
+    useKeepAliveContext: () => ({ active: true }), useRef: current => useState({ current })[0],
     render(Card) { index = 0; const tree = Card(); for (const runEffect of passive.splice(0)) runEffect(); return tree; },
     unmount() { for (const slot of slots) slot?.dispose?.(); }
   };

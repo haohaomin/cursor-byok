@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { parse } from "@babel/parser";
-import { createElement, Fragment, useRef, useState } from "react";
+import { createElement, Fragment, useId, useRef, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
 
@@ -19,7 +19,7 @@ async function load(path, name) {
   const compiled = new vm.Script(code);
   return (lang, extra = {}) => {
     const realm = vm.createContext({
-      React: { createElement, Fragment }, styles, useRef, useState, useEffect: denied,
+      React: { createElement, Fragment }, styles, useId, useRef, useState, useEffect: denied,
       useI18n: () => ({ locale: lang }), useAppStore: () => ({ ports: { service_port: 0 } }), useMessage: () => denied,
       t: (key, params = {}) => (lang === "en-US" && key === "对话图片" ? "Conversation image" : key)
         .replace(/\{(\w+)\}/g, (_whole, token) => String(params[token])),
