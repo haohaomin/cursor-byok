@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
@@ -43,6 +43,7 @@ export function useChannelControls() {
     return result?.key === measurementKey(channel) ? [[channel.id, result]] : [];
   }));
   const [measuringAll, setMeasuringAll] = useState(false);
+  const pendingMeasurements = useRef(new Map<string, { key: string; request: Promise<void> }>());
   const change = async (task: () => Promise<unknown>) => {
     const success = await appStore.changeChannels(task);
     if (!success) message(appStore.getSnapshot().error || t("保存失败"));
@@ -51,14 +52,24 @@ export function useChannelControls() {
   const measure = async (channel: ModelChannel) => {
     const current = appStore.getSnapshot().modelChannels.channels.find((item) => item.id === channel.id);
     if (!current) return;
-    const pending = { key: measurementKey(current), pending: true };
+    const key = measurementKey(current);
+    // Manual and batch checks can target the same unchanged channel at once.
+    const existing = pendingMeasurements.current.get(channel.id);
+    if (existing?.key === key) return existing.request;
+
+    const pending = { key, pending: true };
     setAttempts((old) => ({ ...old, [channel.id]: pending }));
-    const finish = (result: CatalogMeasurement) => setAttempts((old) => old[channel.id] === pending ? { ...old, [channel.id]: { key: pending.key, ...result } } : old);
+    const finish = (result: CatalogMeasurement) => setAttempts((old) => old[channel.id] === pending ? { ...old, [channel.id]: { key, ...result } } : old);
+    const request = api.discoverChannel(channel.id).then(
+      (result) => finish({ elapsed: result.elapsed_ms, count: result.models.length }),
+      (cause) => finish({ error: cause instanceof Error ? cause.message : String(cause) }),
+    );
+    const entry = { key, request };
+    pendingMeasurements.current.set(channel.id, entry);
     try {
-      const result = await api.discoverChannel(channel.id);
-      finish({ elapsed: result.elapsed_ms, count: result.models.length });
-    } catch (cause) {
-      finish({ error: cause instanceof Error ? cause.message : String(cause) });
+      await request;
+    } finally {
+      if (pendingMeasurements.current.get(channel.id) === entry) pendingMeasurements.current.delete(channel.id);
     }
   };
   const measureAll = async () => {
