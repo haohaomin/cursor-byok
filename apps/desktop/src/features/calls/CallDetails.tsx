@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useI18n } from "../../i18n/store";
 import type { CallDetail } from "../../shared/api";
 import { Checkbox } from "../../shared/ui/Checkbox";
 import { JsonEditor } from "../../shared/ui/JsonEditor";
@@ -37,6 +38,7 @@ function ResponseStream({ raw, chunkCount, byteCount }: { raw: string; chunkCoun
 }
 
 export function CallDetails({ detail }: { detail: CallDetail }) {
+  const { locale } = useI18n();
   const { call, request, response_chunks: chunks, cursor_trace: cursorTrace } = detail;
   const responseBody = chunks.map((chunk) => chunk.data).join("");
   const responseBytes = chunks.reduce((total, chunk) => total + chunk.byte_count, 0);
@@ -59,7 +61,7 @@ export function CallDetails({ detail }: { detail: CallDetail }) {
     [t("状态"), call.status],
     ["Finish Reason", show(call.finish_reason)],
     ["HTTP Status", show(call.http_status)],
-    ["Created At", `${call.created_at_ms} · ${new Date(call.created_at_ms).toLocaleString()}`],
+    ["Created At", `${call.created_at_ms} · ${new Date(call.created_at_ms).toLocaleString(locale)}`],
     [t("耗时"), timing(call.duration_ms)],
     ["TTFB", timing(call.ttfb_ms)],
     ["TTFR", timing(call.ttfr_ms)],
