@@ -27,6 +27,7 @@ export function PluginManagementPage() {
   const [starting, setStarting] = useState(false);
   const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
   const cancelRequested = useRef(false);
+  const runtimePollPending = useRef(false);
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
 
   useEffect(() => {
@@ -36,7 +37,12 @@ export function PluginManagementPage() {
   useEffect(() => {
     if (resetting || pluginRuntime?.state !== "initializing") return;
     if (!cancelRequested.current) setProgressOpen(true);
-    const timer = window.setInterval(() => void appStore.refreshPluginRuntime(), 300);
+    const timer = window.setInterval(() => {
+      // A slow read may outlive this effect when the cached page is hidden.
+      if (runtimePollPending.current) return;
+      runtimePollPending.current = true;
+      void appStore.refreshPluginRuntime().finally(() => { runtimePollPending.current = false; });
+    }, 300);
     return () => window.clearInterval(timer);
   }, [pluginRuntime?.state, resetting]);
 
