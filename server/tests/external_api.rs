@@ -29,8 +29,8 @@ use cursor_server::{
     api::byok,
     control,
     model::{
-        ModelConfigInput, ModelType, ProjectedContent, Usage, OPENAI_CHAT_ENDPOINT,
-        OPENAI_RESPONSES_ENDPOINT,
+        ModelConfigInput, ModelType, ProjectedContent, ProviderReplayState, Usage,
+        OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT,
     },
     network::NetworkClients,
     plugin::{PluginRegistry, PluginRuntime},
@@ -1086,7 +1086,7 @@ async fn chat_stream_honors_explicit_usage_opt_out() {
 }
 
 #[tokio::test]
-async fn chat_tool_result_keeps_the_assistant_function_name() {
+async fn chat_tool_result_keeps_the_assistant_function_name_and_native_reasoning() {
     let (router, provider, store, _directory) = setup().await;
     store
         .set_external_api_settings(ExternalApiSettings {
@@ -1095,32 +1095,63 @@ async fn chat_tool_result_keeps_the_assistant_function_name() {
         })
         .await
         .unwrap();
-    provider.push(vec![
-        ModelEvent::TextDelta("done".into()),
-        ModelEvent::Done(FinishReason::Stop),
-    ]);
-    let body = json!({"model":"work/qwen/model","messages":[
-        {"role":"user","content":"find it"},
-        {"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{\"q\":1}"}}]},
-        {"role":"tool","tool_call_id":"call_1","content":"found"}
-    ]});
-    assert_eq!(
-        send(
-            router,
+    for (mut assistant, expected) in [
+        (json!({}), None),
+        (json!({"reasoning_content":null}), None),
+        (json!({"reasoning_content":false}), None),
+        (
+            json!({"reasoning_content":"","reasoning":"ignored"}),
+            Some(""),
+        ),
+        (json!({"reasoning_content":"native"}), Some("native")),
+        (json!({"reasoning":""}), Some("")),
+    ] {
+        provider.push(vec![
+            ModelEvent::TextDelta("done".into()),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        assistant["role"] = json!("assistant");
+        assistant["thinking"] = json!("display only");
+        assistant["tool_calls"] = json!([{"id":"call_1","type":"function",
+            "function":{"name":"lookup","arguments":"{\"q\":1}"}}]);
+        let body = json!({"model":"work/qwen/model","messages":[
+            {"role":"user","content":"find it"}, assistant,
+            {"role":"tool","tool_call_id":"call_1","content":"found"}
+        ]});
+        let (status, reply) = send(
+            router.clone(),
             "POST",
             "/byok/v1/chat/completions",
             Some("secret"),
-            body
+            body,
         )
-        .await
-        .0,
-        StatusCode::OK
-    );
-    let requests = provider.requests();
-    let ProjectedContent::ToolResult(result) = &requests[0].history[2].content else {
-        panic!("expected tool result");
-    };
-    assert_eq!(result.name, "lookup");
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        let requests = provider.requests();
+        let history = &requests.last().unwrap().history;
+        let ProjectedContent::ToolResult(result) = &history[2].content else {
+            panic!("expected tool result");
+        };
+        assert_eq!(result.name, "lookup");
+        let ProjectedContent::Assistant {
+            replay_state,
+            calls,
+            thinking,
+            ..
+        } = &history[1].content
+        else {
+            panic!("expected assistant");
+        };
+        assert_eq!(calls[0].call_id, result.call_id);
+        assert!(thinking.is_empty());
+        assert_eq!(
+            *replay_state,
+            expected.map(|text| ProviderReplayState {
+                provider_kind: "openai_chat".into(),
+                value: json!({"reasoning_content":text}),
+            })
+        );
+    }
 }
 
 #[tokio::test]
@@ -1364,7 +1395,7 @@ async fn all_protocols_preserve_cached_usage_in_streaming_and_complete_responses
 }
 
 #[tokio::test]
-async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
+async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage_and_isolate_chat_replay() {
     let (_directory, store) = fixtures::temp_store().await;
     store.create_model(&model_input()).await.unwrap();
     store
@@ -1457,6 +1488,15 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
                     ModelEvent::TextStart,
                     ModelEvent::TextDelta("world".into()),
                     ModelEvent::TextEnd,
+                    ModelEvent::ThinkingDelta("display only".into()),
+                    ModelEvent::ProviderReplayState(ProviderReplayState {
+                        provider_kind: "openai_responses".into(),
+                        value: json!({"reasoning_content":"private", "encrypted_content":"private"}),
+                    }),
+                    ModelEvent::ProviderReplayState(ProviderReplayState {
+                        provider_kind: "openai_chat".into(),
+                        value: json!({"reasoning_content":if stream { "" } else { "native reasoning" }, "other":"private"}),
+                    }),
                     ModelEvent::ToolCallStart {
                         index: 0,
                         call_id: "call_1".into(),
@@ -1496,6 +1536,36 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
                     body.contains("lookup") && body.contains("call_1"),
                     "{path} -> {group} stream={stream}: {body}"
                 );
+                assert!(
+                    !body.contains("display only") && !body.contains("private"),
+                    "{body}"
+                );
+                if path.ends_with("/chat/completions") && group == "bridge-chat" {
+                    if stream {
+                        let chunks: Vec<Value> = body
+                            .lines()
+                            .filter_map(|line| line.strip_prefix("data: "))
+                            .filter(|data| *data != "[DONE]")
+                            .map(|data| serde_json::from_str(data).unwrap())
+                            .collect();
+                        let values: Vec<_> = chunks
+                            .iter()
+                            .filter_map(|chunk| chunk.pointer("/choices/0/delta/reasoning_content"))
+                            .collect();
+                        assert_eq!(values, [&json!("")]);
+                    } else {
+                        let reply: Value = serde_json::from_str(&body).unwrap();
+                        assert_eq!(
+                            reply["choices"][0]["message"]["reasoning_content"],
+                            "native reasoning"
+                        );
+                    }
+                } else {
+                    assert!(
+                        !body.contains("reasoning_content") && !body.contains("native reasoning"),
+                        "{body}"
+                    );
+                }
                 let requests = fake.requests();
                 let forwarded = requests.last().unwrap();
                 assert_eq!(

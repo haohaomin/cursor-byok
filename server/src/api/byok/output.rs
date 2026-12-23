@@ -46,7 +46,7 @@ struct Output {
     text_index: usize,
     text_open: bool,
     text: String,
-    thinking: String,
+    chat_reasoning: Option<String>,
     tools: BTreeMap<usize, ToolOutput>,
     usage: Option<Usage>,
     finish: Option<FinishReason>,
@@ -76,7 +76,13 @@ impl Output {
                 }
                 self.text.push_str(delta);
             }
-            ModelEvent::ThinkingDelta(delta) => self.thinking.push_str(delta),
+            ModelEvent::ProviderReplayState(state) if matches!(protocol, Protocol::Chat) => {
+                if let Some(text) = state.chat_reasoning() {
+                    self.chat_reasoning
+                        .get_or_insert_with(String::new)
+                        .push_str(text);
+                }
+            }
             ModelEvent::ToolCallStart {
                 index,
                 call_id,
@@ -116,10 +122,14 @@ impl Output {
         };
         match protocol {
             Protocol::Chat => {
-                json!({"id":id,"object":"chat.completion","created":self.created_at,"model":model,
-                "choices":[{"index":0,"message":{"role":"assistant","content":self.text,
+                let mut message = json!({"role":"assistant","content":self.text,
                     "tool_calls":self.tools.values().map(|tool| json!({"id":tool.id,"type":"function",
-                        "function":{"name":tool.name,"arguments":tool.arguments}})).collect::<Vec<_>>()},"finish_reason":finish}],
+                        "function":{"name":tool.name,"arguments":tool.arguments}})).collect::<Vec<_>>()});
+                if let Some(reasoning) = &self.chat_reasoning {
+                    message["reasoning_content"] = json!(reasoning);
+                }
+                json!({"id":id,"object":"chat.completion","created":self.created_at,"model":model,
+                "choices":[{"index":0,"message":message,"finish_reason":finish}],
                 "usage":usage})
             }
             Protocol::Responses => self.response_json(id, model, usage),
@@ -318,6 +328,10 @@ fn stream_events(
 ) -> Vec<(&'static str, Value)> {
     match protocol {
         Protocol::Chat => match event {
+            ModelEvent::ProviderReplayState(state) => state.chat_reasoning().map(|text| (
+                "message",
+                output.chat_chunk(id, model, json!({"reasoning_content":text}), Value::Null),
+            )).into_iter().collect(),
             ModelEvent::TextDelta(delta) => vec![(
                 "message",
                 output.chat_chunk(id, model, json!({"content":delta}), Value::Null),

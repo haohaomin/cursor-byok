@@ -4,7 +4,8 @@ use serde_json::Value;
 use crate::{
     model::{
         ContentPart, ModelLatency, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage,
-        PromptSpec, ProviderType, Role, ToolCallContent, ToolDefinition, ToolResultContent,
+        PromptSpec, ProviderReplayState, ProviderType, Role, ToolCallContent, ToolDefinition,
+        ToolResultContent,
     },
     Error, Result,
 };
@@ -281,7 +282,11 @@ fn parse_chat_messages(
                     content: ProjectedContent::Assistant {
                         text,
                         thinking: String::new(),
-                        replay_state: None,
+                        replay_state: message
+                            .get("reasoning_content")
+                            .and_then(Value::as_str)
+                            .or_else(|| message.get("reasoning").and_then(Value::as_str))
+                            .map(ProviderReplayState::openai_chat),
                         calls,
                     },
                 });

@@ -71,6 +71,22 @@ pub struct ProviderReplayState {
     pub value: Value,
 }
 
+impl ProviderReplayState {
+    pub(crate) fn openai_chat(reasoning: &str) -> Self {
+        Self {
+            provider_kind: "openai_chat".into(),
+            value: json!({"reasoning_content": reasoning}),
+        }
+    }
+
+    pub(crate) fn chat_reasoning(&self) -> Option<&str> {
+        if self.provider_kind != "openai_chat" {
+            return None;
+        }
+        self.value.get("reasoning_content")?.as_str()
+    }
+}
+
 /// Combines replay states emitted by one model cycle without discarding a
 /// later state. Providers normally emit one state, but a streamed assistant
 /// turn can contain several signed reasoning blocks.
@@ -115,14 +131,11 @@ pub fn merge_replay_states(
             "openai_chat" => {
                 let reasoning = states
                     .iter()
-                    .map(|state| state.value.get("reasoning_content").and_then(Value::as_str))
+                    .map(ProviderReplayState::chat_reasoning)
                     .collect::<Option<Vec<_>>>()
                     .map(|parts| parts.concat());
                 if let Some(reasoning) = reasoning {
-                    return Some(ProviderReplayState {
-                        provider_kind: provider_kind.into(),
-                        value: json!({"reasoning_content": reasoning}),
-                    });
+                    return Some(ProviderReplayState::openai_chat(&reasoning));
                 }
             }
             "cursor_opaque" if states.iter().all(|state| state.value.is_string()) => {

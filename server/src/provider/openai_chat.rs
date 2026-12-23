@@ -242,10 +242,7 @@ impl Provider for OpenAiChatProvider {
             }
             if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
             if let Some(reasoning) = reasoning {
-                yield ModelEvent::ProviderReplayState(crate::model::ProviderReplayState {
-                    provider_kind: "openai_chat".into(),
-                    value: json!({"reasoning_content": reasoning}),
-                });
+                yield ModelEvent::ProviderReplayState(ProviderReplayState::openai_chat(&reasoning));
             }
             if require_explicit_completion && !explicit_normal_stop {
                 Err(Error::Provider("Approval requires an explicit normal OpenAI Chat finish reason".into()))?;
@@ -345,12 +342,8 @@ fn openai_chat_messages(
 
 fn chat_reasoning(state: Option<&ProviderReplayState>, model_id: &str) -> Option<String> {
     let state = state?;
-    if state.provider_kind == "openai_chat" {
-        return state
-            .value
-            .get("reasoning_content")?
-            .as_str()
-            .map(str::to_owned);
+    if let Some(reasoning) = state.chat_reasoning() {
+        return Some(reasoning.to_owned());
     }
     let model = model_id.rsplit('/').next()?.to_ascii_lowercase();
     if state.provider_kind != "openai_responses" || !model.starts_with("deepseek-") {
