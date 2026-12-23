@@ -109,6 +109,14 @@ impl HtmlEngine {
         let link = selector(&self.link)?;
         let snippet = selector(&self.snippet)?;
         let document = Html::parse_document(body);
+        if self.id == "duckduckgo"
+            && document
+                .select(&selector("form#challenge-form")?)
+                .next()
+                .is_some()
+        {
+            return Err("human verification required".into());
+        }
         Ok(document
             .select(&result)
             .filter_map(|item| self.parse_item(item, &title, &link, &snippet, response_url))

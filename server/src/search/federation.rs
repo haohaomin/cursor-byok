@@ -187,6 +187,10 @@ mod tests {
             match uri.path() {
                 "/empty" => (StatusCode::OK, String::new()),
                 "/down" => (StatusCode::SERVICE_UNAVAILABLE, "private-body".into()),
+                "/duckduckgo" => (
+                    StatusCode::ACCEPTED,
+                    r#"<form id="challenge-form">private-body</form>"#.into(),
+                ),
                 "/working" => (StatusCode::OK, format!(
                     r#"<div class="item"><a href="https://example.org/result">{label}</a></div>"#
                 )),
@@ -206,7 +210,11 @@ mod tests {
         .await
         .unwrap();
         let mut web = WebSearch::managed(store.clone());
-        web.engines = vec![test_engine("down"), test_engine("working")];
+        web.engines = vec![
+            test_engine("down"),
+            test_engine("duckduckgo"),
+            test_engine("working"),
+        ];
         for label in ["first", "second"] {
             let proxy = set_test_proxy(&store, label).await;
             let hits = web.search("private-query").await.unwrap();
@@ -228,11 +236,19 @@ mod tests {
         .unwrap();
         let proxy = set_test_proxy(&store, "unused").await;
         let mut web = WebSearch::managed(store);
-        web.engines = vec![test_engine("empty"), test_engine("down")];
+        web.engines = vec![
+            test_engine("empty"),
+            test_engine("down"),
+            test_engine("duckduckgo"),
+        ];
         let error = web.search("private-query").await.unwrap_err().to_string();
         proxy.abort();
         assert!(error.contains("down (HTTP 503"), "{error}");
         assert!(error.contains("empty (no results)"), "{error}");
+        assert!(
+            error.contains("duckduckgo (human verification required)"),
+            "{error}"
+        );
         assert!(!error.contains("private"));
         assert!(!error.contains("search.invalid"));
     }

@@ -446,7 +446,7 @@ pub fn render_tool_call(call: &ToolCall, completed: bool) -> Result<pb::ToolCall
         }
         Some(pb::tool_call::Tool::WebSearchToolCall(tool)) => {
             tool.args = Some(pb::WebSearchArgs {
-                search_term: aliased(&["search_term", "query"]),
+                search_term: super::web_search_term(call).unwrap_or_default().into(),
                 tool_call_id: call.call_id.clone(),
             })
         }

@@ -302,3 +302,109 @@ async fn web_fetch_denial_and_preapproval_cancellation_never_read_cache() {
             .is_err()
     );
 }
+
+fn search_call(arguments: serde_json::Value) -> ToolCall {
+    ToolCall {
+        index: 0,
+        call_id: "search".into(),
+        model_call_id: "model".into(),
+        name: "WebSearch".into(),
+        arguments_text: arguments.to_string(),
+        arguments,
+        argument_error: None,
+    }
+}
+
+fn approve_search(id: u32) -> pb::InteractionResponse {
+    pb::InteractionResponse {
+        id,
+        result: Some(pb::interaction_response::Result::WebSearchRequestResponse(
+            pb::WebSearchRequestResponse {
+                result: Some(pb::web_search_request_response::Result::Approved(
+                    Default::default(),
+                )),
+            },
+        )),
+    }
+}
+
+#[tokio::test]
+async fn web_search_approval_card_and_outbound_term_agree() {
+    use crate::search::HtmlEngine;
+    use axum::{extract::Query, Router};
+    use std::collections::HashMap;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let web = WebSearch::with_engines([HtmlEngine::new(
+        "test",
+        format!("http://{address}/?q={{query}}"),
+        ".hit",
+        "a",
+        "a",
+        "p",
+    )]);
+    let router = Router::new().fallback(|Query(q): Query<HashMap<String, String>>| async move {
+        format!(
+            r#"<div class="hit"><a href="https://example.org/item">{}</a></div>"#,
+            q["q"]
+        )
+    });
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let runtime = CursorToolRuntime::default();
+    let (results, mut receiver) = result::tool_result_channel();
+    for args in [
+        json!({"search_term":"  ","query":" C++ 中文 "}),
+        json!({"search_term":" C++ 中文 ","query":"other"}),
+    ] {
+        let call = search_call(args);
+        let started = start(&runtime, &call, &ExecContext::default())
+            .await
+            .unwrap();
+        let Some(pb::agent_server_message::Message::InteractionQuery(query)) =
+            started.messages[0].message.as_ref()
+        else {
+            panic!("approval")
+        };
+        let Some(pb::interaction_query::Query::WebSearchRequestQuery(approval)) = &query.query
+        else {
+            panic!("web search")
+        };
+        let pending = runtime.take_interaction(query.id).await.unwrap();
+        resume(
+            &results,
+            &web,
+            &WebFetch::built_in(),
+            pending,
+            &approve_search(query.id),
+        )
+        .await
+        .unwrap();
+        let completed = tokio::time::timeout(std::time::Duration::from_secs(5), receiver.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(
+            completed.result().content.starts_with("1. C++ 中文\n"),
+            "{:?}",
+            completed.result()
+        );
+        assert_eq!(approval.args.as_ref().unwrap().search_term, "C++ 中文");
+        let Some(pb::tool_call::Tool::WebSearchToolCall(card)) = &completed.tool_call().tool else {
+            panic!("search card")
+        };
+        assert_eq!(card.args, approval.args);
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn web_search_without_a_term_never_leaves_an_approval() {
+    for args in [json!({}), json!({"search_term":" ", "query":"\t"})] {
+        let runtime = CursorToolRuntime::default();
+        assert!(start(&runtime, &search_call(args), &ExecContext::default())
+            .await
+            .is_err());
+        assert!(runtime.take_interaction(1).await.is_none());
+    }
+}

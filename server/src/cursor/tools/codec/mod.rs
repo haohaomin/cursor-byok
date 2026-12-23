@@ -27,6 +27,16 @@ use render::{
     tool_started as builtin_tool_started,
 };
 
+/// Approval, tool cards and the outbound request must use the same term.
+pub(crate) fn web_search_term(call: &ToolCall) -> Result<&str> {
+    ["search_term", "query"]
+        .into_iter()
+        .filter_map(|name| call.arguments.get(name)?.as_str())
+        .map(str::trim)
+        .find(|term| !term.is_empty())
+        .ok_or_else(|| Error::Protocol("WebSearch is missing search_term".into()))
+}
+
 pub fn tool_placeholder(name: &str, call_id: &str) -> Result<pb::ToolCall> {
     match builtin_tool_placeholder(name, call_id) {
         Ok(tool) => Ok(tool),

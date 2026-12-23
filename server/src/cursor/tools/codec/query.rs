@@ -12,18 +12,6 @@ pub fn tool_query(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
             .map(str::to_string)
             .ok_or_else(|| Error::Protocol(format!("{} is missing {name}", call.name)))
     };
-    // Claude 系模型常按 Claude Code 习惯输出别名参数(如 query),逐个回退兼容。
-    let string_aliased = |names: &[&str]| -> Result<String> {
-        for name in names {
-            if let Some(value) = call.arguments.get(name).and_then(Value::as_str) {
-                return Ok(value.to_string());
-            }
-        }
-        Err(Error::Protocol(format!(
-            "{} is missing {}",
-            call.name, names[0]
-        )))
-    };
     let optional_string = |name: &str| {
         call.arguments
             .get(name)
@@ -92,7 +80,7 @@ pub fn tool_query(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
         }
         "websearch" => Query::WebSearchRequestQuery(pb::WebSearchRequestQuery {
             args: Some(pb::WebSearchArgs {
-                search_term: string_aliased(&["search_term", "query"])?,
+                search_term: super::web_search_term(call)?.into(),
                 tool_call_id: call.call_id.clone(),
             }),
         }),

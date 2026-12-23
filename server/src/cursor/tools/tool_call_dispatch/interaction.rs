@@ -8,7 +8,7 @@ use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::codec as interaction},
     model::ToolCall,
     search::{WebFetch, WebFetchRequest, WebSearch},
-    Error, Result,
+    Result,
 };
 
 use super::{normalized, InteractionContinuation, ToolStart};
@@ -22,9 +22,15 @@ pub(super) async fn start(
     call: &ToolCall,
     context: &ExecContext,
 ) -> Result<ToolStart> {
-    // Validate before reserving so invalid cache IDs never leave a pending approval.
-    if normalized(&call.name) == "webfetch" {
-        WebFetchRequest::from_arguments(&call.arguments)?;
+    // Validate before reserving so invalid requests never leave a pending approval.
+    match normalized(&call.name).as_str() {
+        "webfetch" => {
+            WebFetchRequest::from_arguments(&call.arguments)?;
+        }
+        "websearch" => {
+            interaction::web_search_term(call)?;
+        }
+        _ => {}
     }
     let id = runtime.reserve_interaction(call, context).await?;
     Ok(ToolStart {
@@ -95,19 +101,7 @@ fn start_web_search(
     search: WebSearch,
     pending: PendingInteraction,
 ) -> Result<()> {
-    // Claude Code 习惯的 query 作为 search_term 的别名兼容。
-    let query = ["search_term", "query"]
-        .iter()
-        .find_map(|name| {
-            pending
-                .call
-                .arguments
-                .get(name)
-                .and_then(serde_json::Value::as_str)
-                .filter(|value| !value.trim().is_empty())
-        })
-        .ok_or_else(|| Error::Protocol("WebSearch is missing search_term".into()))?
-        .to_string();
+    let query = interaction::web_search_term(&pending.call)?.to_owned();
     tokio::spawn(async move {
         let outcome = search
             .search(&query)
