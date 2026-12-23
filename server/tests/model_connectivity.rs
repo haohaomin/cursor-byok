@@ -1,4 +1,4 @@
-//! Tests model connectivity through the control service and actual Responses HTTP/SSE.
+//! Tests model connectivity through the control service over HTTP/SSE and WebSocket.
 #[path = "support/fixtures.rs"]
 mod fixtures;
 #[path = "support/proxy.rs"]
@@ -69,6 +69,67 @@ async fn connectivity_omits_cache_key_for_gpt_model() {
     for endpoint in [OPENAI_RESPONSES_ENDPOINT, OPENAI_CHAT_ENDPOINT] {
         check_connectivity_model(true, "gpt-test", endpoint).await;
     }
+}
+
+#[tokio::test]
+async fn websocket_connectivity_sends_instructions_and_an_independent_user_prompt() {
+    use futures_util::{SinkExt, StreamExt};
+    use hudsucker::tokio_tungstenite::{accept_async, tungstenite::Message};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (_directory, store) = fixtures::temp_store().await;
+    let mut input = model_input();
+    input.base_url = format!("ws://{}", listener.local_addr().unwrap());
+    input.model_id = "gpt-test".into();
+    let model = store.create_model(&input).await.unwrap();
+    let control = connectivity_control(store);
+    let peer = async {
+        let (tcp, _) = listener.accept().await.unwrap();
+        let mut socket = accept_async(tcp).await.unwrap();
+        let message = socket.next().await.unwrap().unwrap();
+        let frame: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(frame["type"], "response.create");
+        assert_eq!(frame["model"], "gpt-test");
+        assert!(frame["instructions"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty()));
+        let messages = frame["input"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["role"], "user");
+        assert_eq!(messages[0]["content"][0]["text"], EXPECTED_PROMPT);
+        for field in [
+            "tools",
+            "prompt_cache_key",
+            "previous_response_id",
+            "stream",
+        ] {
+            assert!(frame.get(field).is_none(), "unexpected {field}");
+        }
+        for event in [
+            json!({"type":"response.created","response":{"id":"resp_test","status":"in_progress"}}),
+            json!({"type":"response.completed","response":{"id":"resp_test","status":"completed",
+                "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"1 2 3"}]}],
+                "usage":{"input_tokens":25,"output_tokens":3}}}),
+        ] {
+            socket
+                .send(Message::Text(event.to_string().into()))
+                .await
+                .unwrap();
+        }
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            control.test_model(&model.model_hash, "ws-connectivity"),
+            peer
+        )
+    })
+    .await
+    .unwrap();
+    let result = result.unwrap();
+    assert_eq!(result.output, "1 2 3");
+    assert_eq!(result.output_tokens, 3);
+    assert!(!result.tokens_estimated);
+    assert!(result.first_valid_response_ms.is_some());
 }
 
 #[tokio::test]
@@ -359,6 +420,8 @@ async fn replay_images(strip_images: bool, missing: bool) {
         .starts_with(&history));
 }
 
+const EXPECTED_PROMPT: &str = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation.";
+
 async fn check_connectivity(require_instructions: bool) {
     check_connectivity_model(
         require_instructions,
@@ -429,18 +492,17 @@ async fn check_connectivity_model(
     assert_eq!(request["stream"], true);
     assert!(request.get("tools").is_none());
     assert!(request.get("prompt_cache_key").is_none());
-    let expected_prompt = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation.";
     if endpoint == OPENAI_CHAT_ENDPOINT {
         let messages = request["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0]["role"], "system");
         assert_eq!(messages[1]["role"], "user");
-        assert_eq!(messages[1]["content"], expected_prompt);
+        assert_eq!(messages[1]["content"], EXPECTED_PROMPT);
     } else {
         let messages = request["input"].as_array().unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0]["role"], "user");
-        assert_eq!(messages[0]["content"][0]["text"], expected_prompt);
+        assert_eq!(messages[0]["content"][0]["text"], EXPECTED_PROMPT);
     }
 }
 

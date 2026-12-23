@@ -57,6 +57,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#514](https://github.com/leookun/cursor-byok/pull/514) 补测 Responses WebSocket 模型连通性。控制服务发送的首帧未携带缓存键，非空指令和独立请求也已核对，见 [#88](issues.md)。
 - [#423](https://github.com/leookun/cursor-byok/pull/423) 复测覆盖拒绝后不执行工具、保留已收到的用量。另补修同一流中后到的缓存计数，见 [#99 统计回归](issues.md#2026-12-24-本地复测)。仅用模拟 Anthropic 服务。
 - #360 单实例再次启动还覆盖了退出期间的行为。服务已开始关闭时，第二次启动和托盘打开均不再创建窗口。见 [#314 原生菜单复测](issues.md#2026-12-24-本地复测)。
 - [#420](https://github.com/leookun/cursor-byok/pull/420) 和 [#447](https://github.com/leookun/cursor-byok/pull/447) 的 MCP 参数部分沿用主线实现。[整数约束](../server/src/cursor/compile/context.rs)和 [#199 空 required](../server/src/cursor/compile/tool_schema_tests.rs)在本地复测通过。另为 [#482](issues.md#2026-12-24-本地复测) 补充流式错误中的工具名。模型接口、工具声明、错误处理及后台任务相关测试共 242 项通过，包含与 #421 重叠的协议测试。未验证原网关。
