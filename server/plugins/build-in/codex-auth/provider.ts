@@ -55,7 +55,11 @@ function invalidResult(message: string, stateMessage: string): ProviderResult {
   };
 }
 
-function headers(data: AccountData, cacheKey: string | null, websocket: boolean): Record<string, string> {
+function headers(
+  data: AccountData,
+  cacheKey: string | null,
+  websocket: boolean,
+): Record<string, string> {
   const result: Record<string, string> = {
     authorization: `Bearer ${data.accessToken}`,
     originator: "codex_cli_rs",
@@ -114,10 +118,12 @@ async function invoke(
     );
     return { status: "completed" };
   } catch (error) {
+    if (
+      (error instanceof HttpError || error instanceof ProviderStreamError) && error.status === 401
+    ) {
+      return { status: "auth-error", message: error.message };
+    }
     if (error instanceof HttpError) {
-      if (error.status === 401) {
-        return { status: "auth-error", message: error.message };
-      }
       if (isQuotaHttpError(error)) {
         return {
           status: "resource-error",
@@ -125,7 +131,12 @@ async function invoke(
           patch: quotaExhaustedPatch(data, error.body),
         };
       }
-      return { status: "request-error", message: error.message, httpStatus: error.status, retryAfter: error.retryAfter };
+      return {
+        status: "request-error",
+        message: error.message,
+        httpStatus: error.status,
+        retryAfter: error.retryAfter,
+      };
     }
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof ProviderStreamError ? error.quotaExhausted : isQuotaError(message)) {
@@ -158,10 +169,11 @@ export const codexWebSocketProvider: ProviderSupport = {
     "zh-CN": "通过 Responses WebSocket 在每次 Agent 运行内复用连接。",
   },
   models: {
-    list: async (input, context) => (await codexModels.list(input, context)).map((model) => ({
-      ...model,
-      displayName: `${model.displayName} (WebSocket)`,
-    })),
+    list: async (input, context) =>
+      (await codexModels.list(input, context)).map((model) => ({
+        ...model,
+        displayName: `${model.displayName} (WebSocket)`,
+      })),
   },
   invoke: (...args) => invoke(RESPONSES_URL.replace("https:", "wss:"), ...args),
 };

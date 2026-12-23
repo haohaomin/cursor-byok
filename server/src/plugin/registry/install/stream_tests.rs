@@ -308,6 +308,10 @@ async fn structured_stream_error_retains_context_overflow_without_echoing_the_en
             "responses",
             json!({"type":"response.failed","response":{"instructions":"PRIVATE_FIXTURE","error":{"code":"context_length_exceeded","message":"rejected"}}}),
         ),
+        (
+            "responses",
+            json!({"type":"error","status":400,"code":"context_length_exceeded","error":{"message":"rejected","input":"PRIVATE_FIXTURE"}}),
+        ),
     ] {
         let failure = sdk_stream_failure(protocol, event).await;
         assert!(!failure.retryable, "{failure:?}");

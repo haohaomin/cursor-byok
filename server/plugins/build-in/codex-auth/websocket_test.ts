@@ -205,9 +205,25 @@ Deno.test("Codex WebSocket keeps account authorization, Fast and subscription re
   assert(opened && result.status === "auth-error");
 });
 
-Deno.test("WebSocket structured error statuses reach account refresh and rate-limit handling", async () => {
-  for (const status of [401, 429, "401", 401.5]) {
+Deno.test("WebSocket error events preserve overflow, authentication and quota signals", async () => {
+  for (
+    const [status, code] of [
+      [400, "context_length_exceeded"],
+      [401],
+      [429],
+      [429, "usage_limit_reached"],
+      ["401"],
+      [401.5],
+    ] as const
+  ) {
     let committed = false;
+    const event = {
+      type: "error",
+      status,
+      code,
+      error: { message: "request rejected", input: "PRIVATE_FIXTURE", reset_after_seconds: 600 },
+    };
+    const start = Date.now();
     const result = await codexWebSocketProvider.invoke(
       {
         model: { id: "gpt-test", displayName: "Test" },
@@ -229,9 +245,7 @@ Deno.test("WebSocket structured error statuses reach account refresh and rate-li
         status: 101,
         headers: {},
         lines: (async function* () {
-          yield `data: ${
-            JSON.stringify({ type: "error", status, error: { message: "request rejected" } })
-          }`;
+          yield `data: ${JSON.stringify(event)}`;
         })(),
         complete: () => {
           committed = true;
@@ -240,8 +254,16 @@ Deno.test("WebSocket structured error statuses reach account refresh and rate-li
       }),
     );
     assert(!committed);
+    assert(result.status !== "completed" && !result.message.includes("PRIVATE_FIXTURE"));
     if (status === 401) {
       assert(result.status === "auth-error", "structured 401 lost authorization classification");
+    } else if (status === 400) {
+      assert(result.status === "request-error");
+      assert(result.httpStatus === 400 && result.streamCode === "context_length_exceeded");
+    } else if (code === "usage_limit_reached") {
+      assert(result.status === "resource-error" && result.patch.state?.status === "cooling");
+      const retry = result.patch.state.retryAtMs;
+      assert(retry !== undefined && retry >= start + 600000 && retry <= Date.now() + 600000);
     } else {
       assert(result.status === "request-error");
       assert(result.httpStatus === (status === 429 ? 429 : undefined));

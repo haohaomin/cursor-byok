@@ -61,6 +61,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#378](https://github.com/leookun/cursor-byok/pull/378) 和 [#510](https://github.com/leookun/cursor-byok/pull/510) 相关复测。[Copilot 插件](../server/plugins/build-in/copilot-auth/copilot_test.ts)将流内失败交给宿主，原有 HTTP 建连重试不变。[Codex WebSocket](../server/plugins/build-in/codex-auth/websocket_test.ts) 区分超限、401、普通 429 和额度耗尽，保留重置时间。内置 Codex 插件版本调整为 0.1.15，旧缓存会在安装时更新。五个内置插件 261 项、服务端单测 907 项、9 组集成测试 195 项通过。见 [#373 和 #174](issues.md#2026-12-24-本地复测)。
 - 上游 [#237](https://github.com/leookun/cursor-byok/pull/237) 的 `ef060ea5` 仍开放。本仓库 [#24](https://github.com/haohaomin/cursor-byok/pull/24) 已在 `4e90dce8` 合入独立实现。本轮补修模型选择期间超时失效、普通标题请求等待插件加载。见 [#223 本地复测](issues.md#2026-12-24-本地复测)。
 - [#423](https://github.com/leookun/cursor-byok/pull/423)（`ba7bf466`）在本地补测工具块内混入签名、迟到签名、重复索引和重复开始四种异常。分别搭配普通工具完成、拒绝、长度截断，[12 组回放](../server/tests/anthropic_refusal.rs)均不交付工具，保留用量。服务端 902 项单测与 11 组集成测试 296 项通过。
 - [#437](https://github.com/leookun/cursor-byok/pull/437)、[#466](https://github.com/leookun/cursor-byok/pull/466)、[#497](https://github.com/leookun/cursor-byok/pull/497) 相关的[旧安装刷新测试](../server/src/plugin/builtin.rs)已覆盖主线缓存版本。Google、Codex、Grok 的内置插件版本分别更新为 `0.1.15`、`0.1.14`、`0.1.10`。本轮服务端单测 902 项、10 组集成测试 192 项和 5 个插件 260 项通过，未发布。

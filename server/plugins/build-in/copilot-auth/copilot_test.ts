@@ -1051,6 +1051,30 @@ Deno.test("premium quota 429 cools the account after retries", async () => {
   });
 });
 
+Deno.test("Responses stream status after text cannot replay the same request", async () => {
+  const events: ModelEvent[] = [];
+  let calls = 0;
+  const result = await copilotProvider.invoke(
+    { model: responsesModel, resource: snapshot(account()), request: request() },
+    output(events),
+    context({
+      stream: () => {
+        calls++;
+        return streamOf(200, [
+          'data: {"type":"response.output_text.delta","delta":"partial"}',
+          'data: {"type":"error","status":503,"error":{"message":"unavailable"}}',
+        ]);
+      },
+    }),
+  );
+  assertEquals(calls, 1);
+  assertEquals(events.filter((e) => e.type === "text-delta"), [
+    { type: "text-delta", text: "partial" },
+  ]);
+  assert(result.status === "request-error");
+  assertEquals(result.httpStatus, 503);
+});
+
 Deno.test("in-stream errors are not retried", async () => {
   let calls = 0;
   const result = await copilotProvider.invoke(

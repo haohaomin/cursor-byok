@@ -502,7 +502,8 @@ mod tests {
         let previous = [
             ("antigravity-auth", "0.1.14", "provider.ts"),
             ("antigravity-auth", "0.1.14", "quota.ts"),
-            ("codex-auth", "0.1.13", "resources.ts"),
+            ("codex-auth", "0.1.14", "resources.ts"),
+            ("codex-auth", "0.1.14", "provider.ts"),
             ("grok-auth", "0.1.9", "resources.ts"),
         ];
         for (plugin, version, module) in previous {

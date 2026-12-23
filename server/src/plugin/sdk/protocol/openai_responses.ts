@@ -412,9 +412,8 @@ export async function streamOpenAiResponses(
     } catch {
       throw new Error("OpenAI Responses SSE returned invalid JSON");
     }
-    if (value.type === "error" && typeof value.status === "number" && Number.isInteger(value.status) && value.status >= 400 && value.status <= 599) {
-      throw new HttpError(value.status, JSON.stringify(value.error ?? value.message ?? "request failed"));
-    }
+    // A status inside the stream can follow model output. Only the initial
+    // transport response may enter a plugin's pre-output HTTP retry loop.
     const error = streamError("OpenAI Responses", value);
     if (error) throw error;
     if (
