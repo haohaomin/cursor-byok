@@ -378,7 +378,12 @@ async fn configured_plugin_models(registry: &TransportRegistry) -> Vec<PluginMod
 
 pub(super) async fn configured_default_model_id(registry: &TransportRegistry) -> Result<String> {
     let models = registry.store().cursor_models().await?;
-    let plugins = configured_plugin_models(registry).await;
+    // Published API models take precedence. Discover plugins only when needed.
+    let plugins = if models.is_empty() {
+        configured_plugin_models(registry).await
+    } else {
+        Vec::new()
+    };
     let id = default_model_id(&models, &plugins);
     if id.is_empty() {
         return Err(crate::Error::Config(

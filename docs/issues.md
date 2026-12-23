@@ -35,6 +35,7 @@
 | [#110](https://github.com/leookun/cursor-byok/issues/110) / [#126](https://github.com/leookun/cursor-byok/issues/126) 相关复测，Anthropic 工具调用和失败回执 | 工具块混入签名时仍能生成 Read 调用，失败回执也会丢失 `is_error`。现在[拦截冲突片段](../server/tests/anthropic_refusal.rs)，拒绝与长度截断优先且不重试。按 [Anthropic 说明](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)补发错误标记，验证纯文本与带图片的回执，成功回执保持原样。未证实与原帖现象同因。 |
 | #505 / #290 相关复测，外部 Messages 接口转其他协议 | 含 `thinking` 的助手历史原先在[转换时](../server/src/api/byok/protocol.rs)返回 400。现在忽略仅用于原生协议的思考与遮蔽块，不生成空助手消息。流式和非流式均保留正文、Read 参数、配对结果和错误标记。相同协议的 HTTP 直通保留完整原生块。用户角色携带思考或未知块仍拒绝。[外部接口 43 项](../server/tests/external_api.rs)通过。 |
 | [#297](https://github.com/leookun/cursor-byok/issues/297) 长会话恢复重复读取、逐轮等待 | 用[临时库](../server/src/cursor/conversation/registry_tests.rs)构造 20 轮、12 份摘要归档，含重复引用和反向确认。在 `8f69b140` 读取 120 次、等待 33 批回执。改为[按依赖分批](../server/src/cursor/checkpoint/presentation.rs)后只读 96 次、等待 14 批，96 个不同块均只交付一次。每批最多 8 块，超过 4 MiB 的单块独发，依赖确认后才发送回合与归档。未测原帖 Agent 窗口的实际延迟或内存峰值。 |
+| [#223](https://github.com/leookun/cursor-byok/issues/223) 本地生成标题在选择模型时卡住 | 在 `27cdeb8a` 上占满临时数据库连接，客户端限时 20 ms 的 NameTab 在 1 秒后仍等待。锁住插件目录时，已配置普通 API 模型的 NameAgent 等待超过 2 秒。现在[标题请求](../server/src/cursor/services/conversation_title.rs)的模型选择和生成共用时限。[三个入口](../server/src/api/cursor/title_tests.rs)等待超时均未调用模型，释放连接后重试成功。普通模型优先时[不等待插件](../server/src/plugin/registry/output_budget_tests.rs)，隐藏普通渠道后仍能选中插件。与旧版 404 分开记录，未在 Windows 列表验收。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

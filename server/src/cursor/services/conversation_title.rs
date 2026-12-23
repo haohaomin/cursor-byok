@@ -6,7 +6,8 @@ use axum::{
 };
 use futures_util::StreamExt;
 use prost::Message;
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -23,7 +24,7 @@ use crate::{
         ContentPart, ModelInvocation, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage,
         PromptSpec, Role,
     },
-    provider::{FinishReason, ModelEvent, Provider},
+    provider::{FinishReason, ModelEvent},
     Error, Result,
 };
 
@@ -38,7 +39,7 @@ pub async fn name_tab(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let deadline = title_timeout(&request);
+    let deadline = title_deadline(&request);
     // Cursor includes images on the first message. The router already limits
     // both wire and decoded bytes. Only text reaches the title provider.
     let request: ai::NameTabRequest = decode(request, usize::MAX).await?;
@@ -64,25 +65,26 @@ pub async fn name_agent(
     if !local_app::request_uses_local_cursor_token(request.headers()) {
         return proxy::forward(Extension(upstream), request).await;
     }
-    let deadline = title_timeout(&request);
+    let deadline = title_deadline(&request);
     let request: agent::NameAgentRequest = decode(request, usize::MAX).await?;
     proto(agent::NameAgentResponse {
         name: title(registry, request.user_message.trim(), deadline).await?,
     })
 }
 
-fn title_timeout(request: &Request<Body>) -> Duration {
-    request
+fn title_deadline(request: &Request<Body>) -> Instant {
+    let timeout = request
         .headers()
         .get("connect-timeout-ms")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok())
         .map(Duration::from_millis)
         .unwrap_or(TIMEOUT)
-        .min(TIMEOUT)
+        .min(TIMEOUT);
+    Instant::now() + timeout
 }
 
-async fn title(registry: TransportRegistry, source: &str, deadline: Duration) -> Result<String> {
+async fn title_request(registry: &TransportRegistry, source: &str) -> Result<ModelInvocation> {
     if source.is_empty() {
         return Err(Error::Protocol(
             "conversation user message text is required".into(),
@@ -91,13 +93,13 @@ async fn title(registry: TransportRegistry, source: &str, deadline: Duration) ->
     let source: String = source.chars().take(2_000).collect();
     let settings = registry.store().commit_settings().await?;
     let model_id = if settings.is_direct() {
-        super::model_catalog::configured_default_model_id(&registry).await?
+        super::model_catalog::configured_default_model_id(registry).await?
     } else {
-        super::commit_message::ensure_configured_model(&registry, &settings.model_id).await?;
+        super::commit_message::ensure_configured_model(registry, &settings.model_id).await?;
         settings.model_id
     };
     let id = format!("conversation-title-{}", uuid::Uuid::new_v4());
-    let invocation = ModelInvocation {
+    Ok(ModelInvocation {
         require_explicit_completion: false,
         call_state: Default::default(),
         call_id: id.clone(),
@@ -126,19 +128,15 @@ async fn title(registry: TransportRegistry, source: &str, deadline: Duration) ->
                 }]),
             }],
         },
-    };
-    let provider = registry.conversations().dependencies().provider.clone();
-    generate(provider, invocation, deadline).await
+    })
 }
 
-async fn generate(
-    provider: Arc<dyn Provider>,
-    invocation: ModelInvocation,
-    deadline: Duration,
-) -> Result<String> {
+async fn title(registry: TransportRegistry, source: &str, deadline: Instant) -> Result<String> {
     let cancellation = CancellationToken::new();
     let _cancel_on_drop = cancellation.clone().drop_guard();
-    tokio::time::timeout(deadline, async {
+    tokio::time::timeout_at(deadline, async {
+        let invocation = title_request(&registry, source).await?;
+        let provider = registry.conversations().dependencies().provider.clone();
         let mut stream = provider.stream(invocation, cancellation);
         let mut text = String::new();
         while let Some(event) = stream.next().await {

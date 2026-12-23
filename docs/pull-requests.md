@@ -59,6 +59,7 @@
 
 ### 2026-12-24 本地复测
 
+- 上游 [#237](https://github.com/leookun/cursor-byok/pull/237) 的 `ef060ea5` 仍开放。本仓库 [#24](https://github.com/haohaomin/cursor-byok/pull/24) 已在 `4e90dce8` 合入独立实现。本轮补修模型选择期间超时失效、普通标题请求等待插件加载。见 [#223 本地复测](issues.md#2026-12-24-本地复测)。
 - [#423](https://github.com/leookun/cursor-byok/pull/423)（`ba7bf466`）在本地补测工具块内混入签名、迟到签名、重复索引和重复开始四种异常。分别搭配普通工具完成、拒绝、长度截断，[12 组回放](../server/tests/anthropic_refusal.rs)均不交付工具，保留用量。服务端 902 项单测与 11 组集成测试 296 项通过。
 - [#437](https://github.com/leookun/cursor-byok/pull/437)、[#466](https://github.com/leookun/cursor-byok/pull/466)、[#497](https://github.com/leookun/cursor-byok/pull/497) 相关的[旧安装刷新测试](../server/src/plugin/builtin.rs)已覆盖主线缓存版本。Google、Codex、Grok 的内置插件版本分别更新为 `0.1.15`、`0.1.14`、`0.1.10`。本轮服务端单测 902 项、10 组集成测试 192 项和 5 个插件 260 项通过，未发布。
 - [#437](https://github.com/leookun/cursor-byok/pull/437) 的 Google 插件复测扩展到 [#126、#470、#440 和 #99](issues.md#2026-12-24-本地复测)。按 [Google 返回字段说明](https://ai.google.dev/api/generate-content)区分拒绝、模型工具错误、长度截断和正常完成，保留分帧用量。另按[并行工具规则](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures)核对签名和调用结果顺序。20 项插件调用测试、9 项宿主 Google 测试通过。没有调用真实账号。

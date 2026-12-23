@@ -546,3 +546,53 @@ async fn anthropic_title_wire_has_no_tools_or_disabled_thinking_parameter() {
     assert_eq!(wire["model"], "claude-test");
     assert_eq!(wire["messages"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn title_deadline_includes_model_lookup_before_invocation() {
+    use std::time::Duration;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    model(&store).await;
+    let provider = TitleProvider::default();
+    let app = router(store.clone(), provider.clone()).await;
+    let mut connections = Vec::new();
+    for _ in 0..store.pool().options().get_max_connections() {
+        connections.push(store.pool().acquire().await.unwrap());
+    }
+    for path in [NAME, AGENT_NAMES[0], AGENT_NAMES[1]] {
+        let body = if path == NAME {
+            title_request("subject").encode_to_vec()
+        } else {
+            agent::NameAgentRequest {
+                user_message: "subject".into(),
+            }
+            .encode_to_vec()
+        };
+        let request = Request::post(path)
+            .header(
+                header::AUTHORIZATION,
+                crate::local_app::local_cursor_authorization(),
+            )
+            .header("connect-timeout-ms", "20")
+            .body(Body::from(body))
+            .unwrap();
+        let response = tokio::time::timeout(Duration::from_secs(1), app.clone().oneshot(request))
+            .await
+            .expect("model selection outlived the client deadline")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let body = to_bytes(response.into_body(), 8192).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("title generation timed out"));
+    }
+    drop(connections);
+    assert!(provider.invocations.lock().unwrap().is_empty());
+    let response = post_proto(
+        app,
+        NAME,
+        title_request("subject"),
+        "http://127.0.0.1:1",
+        true,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(provider.invocations.lock().unwrap().len(), 1);
+}

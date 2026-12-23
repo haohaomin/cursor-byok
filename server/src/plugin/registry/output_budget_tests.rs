@@ -8,8 +8,7 @@ use crate::{
 };
 use serde_json::json;
 
-#[tokio::test]
-async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary_cap() {
+async fn metadata_fixture() -> (tempfile::TempDir, Store, PluginRegistry) {
     let root = tempfile::tempdir().unwrap();
     let store = Store::connect(&format!(
         "sqlite://{}",
@@ -52,6 +51,12 @@ async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary
         )
         .await
         .unwrap();
+    (root, store, plugins)
+}
+
+#[tokio::test]
+async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary_cap() {
+    let (_root, store, plugins) = metadata_fixture().await;
     let router = ProviderRouter::new(
         store.clone(),
         plugins,
@@ -97,4 +102,84 @@ async fn plugin_metadata_limit_is_resolved_before_dispatch_and_preserves_summary
         .unwrap();
         assert_eq!(wire["maxOutputTokens"], cap);
     }
+}
+
+#[tokio::test]
+async fn title_uses_published_api_model_without_waiting_for_plugin_discovery() {
+    use crate::{
+        cursor::{
+            prompting::{PromptAssets, PromptCompiler},
+            protocol::proto::agent::v1 as pb,
+            transport::TransportRegistry,
+        },
+        model::{ModelChannelSelection, ModelConfigInput},
+        provider::FinishReason,
+    };
+    use axum::{
+        body::Body,
+        http::{header, Request, StatusCode},
+    };
+    use prost::Message;
+    use tower::ServiceExt;
+
+    struct Title(tokio::sync::mpsc::UnboundedSender<String>);
+    impl Provider for Title {
+        fn stream(&self, invocation: ModelInvocation, _: CancellationToken) -> ProviderStream {
+            self.0.send(invocation.request.model.model_id).unwrap();
+            Box::pin(futures_util::stream::iter([
+                Ok(ModelEvent::TextDelta("Example".into())),
+                Ok(ModelEvent::Done(FinishReason::Stop)),
+            ]))
+        }
+    }
+    let (root, store, plugins) = metadata_fixture().await;
+    let (tx, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    let registry = TransportRegistry::with_plugins(
+        store.clone(),
+        Arc::new(Title(tx)),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        Default::default(),
+        plugins.clone(),
+        root.path().join("rules"),
+    );
+    let app =
+        crate::api::cursor::router(registry.clone(), NetworkClients::new(store.clone())).unwrap();
+    let title = || {
+        app.clone().oneshot(
+            Request::post("/aiserver.v1.AiService/NameAgent")
+                .header(
+                    header::AUTHORIZATION,
+                    crate::local_app::local_cursor_authorization(),
+                )
+                .header("connect-timeout-ms", "500")
+                .body(Body::from(
+                    pb::NameAgentRequest {
+                        user_message: "test".into(),
+                    }
+                    .encode_to_vec(),
+                ))
+                .unwrap(),
+        )
+    };
+    let model: ModelConfigInput = serde_json::from_value(json!({
+        "display_name":"Title", "type":"openai", "base_url":"http://127.0.0.1:1",
+        "api_key":"test", "tooltip_data":"Title", "model_id":"api-title"
+    }))
+    .unwrap();
+    let configured = store.create_model(&model).await.unwrap();
+    let loading = plugins.inner.entries.write().await;
+    let response = tokio::time::timeout(Duration::from_secs(2), title())
+        .await
+        .expect("API title waited for an unrelated plugin")
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(calls.try_recv().unwrap(), configured.model_hash);
+    drop(loading);
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    assert_eq!(title().await.unwrap().status(), StatusCode::OK);
+    assert_eq!(calls.try_recv().unwrap(), "plugin:dev.budget/fake/model");
+    registry.shutdown().await;
 }
