@@ -135,6 +135,54 @@ function sanitizeSchema(value: unknown): unknown {
   return clean;
 }
 
+// Offsets refer to the visible assistant text. Store only the part boundaries
+// and provider metadata, never another copy of the text or tool arguments.
+type ReplayPart =
+  | { offset: number; length: number; thoughtSignature: string }
+  | { offset: number; index: number; id?: string; thoughtSignature?: string };
+
+function assistantParts(
+  msg: Extract<LlmMessage, { role: "assistant" }>,
+  calls: Map<string, { index: number; id?: string }>,
+) {
+  const parts: Array<Record<string, unknown>> = [];
+  const replay = msg.replayState?.providerKind === "antigravity"
+    ? (msg.replayState.value as { parts?: ReplayPart[] } | null)?.parts
+    : null;
+  let cursor = 0;
+  let nextCall = 0;
+  const appendCall = (id?: string, thoughtSignature?: string) => {
+    const call = msg.toolCalls[nextCall];
+    if (!call) throw new Error("Google replay references a missing tool call");
+    calls.set(call.callId, { index: nextCall++, id });
+    parts.push({
+      functionCall: { ...(id ? { id } : {}), name: call.name, args: call.arguments },
+      ...(thoughtSignature ? { thoughtSignature } : {}),
+    });
+  };
+  for (const part of replay ?? []) {
+    if (part.offset < cursor || part.offset > msg.text.length) {
+      throw new Error("Invalid Google replay position");
+    }
+    if (part.offset > cursor) parts.push({ text: msg.text.slice(cursor, part.offset) });
+    cursor = part.offset;
+    if ("index" in part) {
+      if (part.index !== nextCall) throw new Error("Invalid Google tool replay order");
+      appendCall(part.id, part.thoughtSignature);
+    } else {
+      cursor += part.length;
+      if (cursor > msg.text.length) throw new Error("Incomplete Google replay text");
+      parts.push({
+        text: msg.text.slice(part.offset, cursor),
+        thoughtSignature: part.thoughtSignature,
+      });
+    }
+  }
+  if (cursor < msg.text.length) parts.push({ text: msg.text.slice(cursor) });
+  while (nextCall < msg.toolCalls.length) appendCall();
+  return parts;
+}
+
 function convertToCloudCodeContents(
   instructions: string,
   messages: LlmMessage[],
@@ -145,7 +193,9 @@ function convertToCloudCodeContents(
   const rawContents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = [];
   let systemText = instructions || "";
 
-  for (const msg of messages) {
+  const calls = new Map<string, { index: number; id?: string }>();
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
     if (msg.role === "system") {
       const txt = msg.content
         .map((p) => (p.type === "text" ? p.text : ""))
@@ -158,44 +208,31 @@ function convertToCloudCodeContents(
     }
 
     if (msg.role === "assistant") {
-      const parts: Array<Record<string, unknown>> = [];
-      if (msg.text) {
-        parts.push({ text: msg.text });
-      }
-
-      const replayVal = msg.replayState?.providerKind === "antigravity"
-        ? (msg.replayState.value as Record<string, unknown> | null)
-        : null;
-      const sig = typeof replayVal?.thoughtSignature === "string"
-        ? replayVal.thoughtSignature
-        : null;
-
-      for (const call of msg.toolCalls) {
-        parts.push({
-          functionCall: {
-            name: call.name,
-            args: typeof call.arguments === "object" && call.arguments !== null
-              ? call.arguments
-              : {},
-          },
-          thoughtSignature: sig || "skip_thought_signature_validator",
-        });
-      }
-
+      calls.clear();
+      const parts = assistantParts(msg, calls);
       if (parts.length > 0) {
         rawContents.push({ role: "model", parts });
       }
     } else if (msg.role === "tool") {
+      const results = [msg];
+      while (messages[i + 1]?.role === "tool") {
+        results.push(messages[++i] as typeof msg);
+      }
+      results.sort((a, b) =>
+        (calls.get(a.callId)?.index ?? Infinity) - (calls.get(b.callId)?.index ?? Infinity)
+      );
       rawContents.push({
         role: "user",
-        parts: [
-          {
+        parts: results.map((result) => {
+          const id = calls.get(result.callId)?.id;
+          return {
             functionResponse: {
-              name: msg.name || "function",
-              response: { result: msg.content },
+              ...(id ? { id } : {}),
+              name: result.name || "function",
+              response: { result: result.content },
             },
-          },
-        ],
+          };
+        }),
       });
     } else if (msg.role === "user") {
       const parts: Array<Record<string, unknown>> = [];
@@ -395,7 +432,8 @@ async function streamCloudCode(
       let finishReason: string | null = null;
       let hasTools = false;
       let toolIndex = 0;
-      let lastThoughtSignature: string | null = null;
+      let textLength = 0;
+      const replay: ReplayPart[] = [];
 
       for await (const payload of streamPayloads(response.lines)) {
         const raw = payload.trim();
@@ -443,13 +481,18 @@ async function streamCloudCode(
 
         if (parts) {
           for (const part of parts) {
-            const sig = typeof part.thoughtSignature === "string" ? part.thoughtSignature : null;
-            if (sig) {
-              lastThoughtSignature = sig;
-            }
-
+            const sig = typeof part.thoughtSignature === "string"
+              ? part.thoughtSignature
+              : undefined;
             const isThought = part.thought === true;
             const textPart = typeof part.text === "string" ? part.text : null;
+            if (!isThought && sig && !part.functionCall) {
+              replay.push({
+                offset: textLength,
+                length: textPart?.length ?? 0,
+                thoughtSignature: sig,
+              });
+            }
 
             if (isThought && textPart) {
               const cleanThought = textPart.replace(/<\/?think>/gi, "");
@@ -470,9 +513,12 @@ async function streamCloudCode(
                 output.emit({ type: "text-start" });
               }
               output.emit({ type: "text-delta", text: textPart });
+              textLength += textPart.length;
             }
 
-            const fnCall = part.functionCall as { name: string; args: unknown } | undefined;
+            const fnCall = part.functionCall as
+              | { id?: string; name: string; args: unknown }
+              | undefined;
             if (fnCall) {
               if (typeof fnCall.name !== "string" || !fnCall.name.trim()) {
                 throw new Error("Google function call is missing a name");
@@ -488,7 +534,9 @@ async function streamCloudCode(
               }
               hasTools = true;
               const currentIdx = toolIndex++;
-              const callId = `call_${Date.now()}_${currentIdx}`;
+              const id = typeof fnCall.id === "string" && fnCall.id.trim() ? fnCall.id : undefined;
+              const callId = id ?? `call_${Date.now()}_${currentIdx}`;
+              replay.push({ offset: textLength, index: currentIdx, id, thoughtSignature: sig });
               output.emit({
                 type: "tool-call-start",
                 index: currentIdx,
@@ -518,11 +566,11 @@ async function streamCloudCode(
       if (textStarted) {
         output.emit({ type: "text-end" });
       }
-      if (lastThoughtSignature) {
+      if (replay.length > 0) {
         output.emit({
           type: "replay-state",
           providerKind: "antigravity",
-          value: { thoughtSignature: lastThoughtSignature },
+          value: { parts: replay },
         });
       }
       emitUsage();

@@ -381,24 +381,26 @@ Deno.test("an unset catalog limit from the host does not become a zero token lim
   assertEquals(call.tokens, 128);
 });
 
-async function invokeLines(lines: string[]) {
+async function invokeLines(lines: string[], input = request()) {
   const events: ModelEvent[] = [];
+  let body = "";
   let attempts = 0;
   const result = await antigravityProvider.invoke(
     {
       model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
       resource: snapshot({ accessToken: "test-access", projectId: "test-project" }),
-      request: request(),
+      request: input,
     },
     { emit: (event) => events.push(event) },
     context({
-      stream: () => {
+      stream: (_url, init) => {
+        body = init?.body ?? "";
         attempts++;
         return { status: 200, headers: {}, lines: sse(lines) };
       },
     }),
   );
-  return { result, events, attempts };
+  return { result, events, attempts, contents: JSON.parse(body).request.contents };
 }
 
 function data(value: unknown): string[] {
@@ -408,6 +410,89 @@ function data(value: unknown): string[] {
 function candidate(parts: unknown[], finishReason?: string): string[] {
   return data({ response: { candidates: [{ content: { parts }, finishReason }] } });
 }
+
+Deno.test("Google replays parallel calls with their own signatures, IDs and ordered results", async () => {
+  for (const ids of [true, false]) {
+    const parts = ["A", "B"].map((key, index) => ({
+      functionCall: { ...(ids ? { id: "native_" + key } : {}), name: "Read", args: { path: key } },
+      ...(index === 0 ? { thoughtSignature: "first-only" } : {}),
+    }));
+    const { events, result } = await invokeLines(candidate(parts, "STOP"));
+    assertEquals(result.status, "completed");
+    const replayState = events.find((e) => e.type === "replay-state");
+    assert(replayState);
+    const calls = events.filter((e) => e.type === "tool-call-start");
+    assertEquals(calls.length, 2);
+    if (ids) assertEquals(calls.map((c) => c.callId), ["native_A", "native_B"]);
+    assert(calls[0].callId !== calls[1].callId);
+    const input = request();
+    input.messages.push({
+      role: "assistant",
+      text: "",
+      thinking: "",
+      replayState,
+      toolCalls: calls.map(({ index, callId, name }) => ({
+        index,
+        callId,
+        name,
+        arguments: parts[index].functionCall.args,
+      })),
+    });
+    for (const { index, callId, name } of calls.toReversed()) {
+      input.messages.push({
+        role: "tool",
+        callId,
+        name,
+        content: "result-" + index,
+        parts: [],
+        isError: false,
+      });
+    }
+    const replay = await invokeLines(candidate([{ text: "ok" }], "STOP"), input);
+    assertEquals(replay.contents[1], { role: "model", parts });
+    assertEquals(replay.contents[2], {
+      role: "user",
+      parts: parts.map(({ functionCall }, index) => ({
+        functionResponse: {
+          ...(ids ? { id: functionCall.id } : {}),
+          name: "Read",
+          response: { result: "result-" + index },
+        },
+      })),
+    });
+  }
+});
+
+Deno.test("Google preserves signed text boundaries without moving signatures onto calls", async () => {
+  const parts = [
+    { text: "开始" },
+    { text: "🌏", thoughtSignature: "text-only" },
+    { text: "", thoughtSignature: "empty-part" },
+    { functionCall: { name: "Read", args: {} }, thoughtSignature: "call-only" },
+    { text: "尾", thoughtSignature: "tail-only" },
+  ];
+  const { events } = await invokeLines(candidate(parts, "STOP"));
+  const replayState = events.find((e) => e.type === "replay-state");
+  const call = events.find((e) => e.type === "tool-call-start");
+  assert(replayState && call);
+  const input = request();
+  input.messages.push({
+    role: "assistant",
+    text: "开始🌏尾",
+    thinking: "display only",
+    replayState,
+    toolCalls: [{ index: 0, callId: call.callId, name: call.name, arguments: {} }],
+  }, {
+    role: "tool",
+    callId: call.callId,
+    name: call.name,
+    content: "ok",
+    parts: [],
+    isError: false,
+  });
+  const replay = await invokeLines(candidate([{ text: "ok" }], "STOP"), input);
+  assertEquals(replay.contents[1], { role: "model", parts });
+});
 
 Deno.test("Google never changes malformed MCP arguments into empty calls", async () => {
   for (const args of [false, 0, null, [], "", "null", "[]", "{"]) {

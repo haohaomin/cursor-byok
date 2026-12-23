@@ -182,6 +182,53 @@ async fn google_errors_and_refusals_never_dispatch_pending_tools() {
 
 #[tokio::test]
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_parallel_tool_ids_and_signed_parts_survive_pending_checkpoint() {
+    use crate::{
+        cursor::checkpoint::messages::{decode_pending, staged_tool_round},
+        model::ToolRoundAssistant,
+    };
+    let (_root, registry) = fixture("inference").await;
+    let frames = json!([{"response":{"candidates":[{"content":{"parts":[
+        {"text":"先读"},
+        {"functionCall":{"id":"native-a","name":"Read","args":{"path":"a"}},"thoughtSignature":"first"},
+        {"functionCall":{"id":"native-b","name":"Read","args":{"path":"b"}}}
+    ]},"finishReason":"STOP"}]}}]);
+    let cycle = google_cycle(&registry, "parallel", frames).await;
+    stop_workers(&registry).await;
+    let cycle = cycle.unwrap();
+    let assistant = ToolRoundAssistant {
+        model_call_id: cycle.model_call_id,
+        text: cycle.text,
+        thinking: cycle.reasoning,
+        replay_state: cycle.replay_state,
+    };
+    let pending = staged_tool_round(
+        &assistant,
+        &cycle.calls,
+        "gemini",
+        &["Read".into()],
+        &Default::default(),
+        42,
+    )
+    .unwrap();
+    let restored = decode_pending(&pending).unwrap();
+    assert_eq!(restored.calls.len(), 2);
+    assert_eq!(restored.calls[0].call_id, "native-a");
+    assert_eq!(restored.calls[1].call_id, "native-b");
+    assert_eq!(restored.assistant.text, "先读");
+    let replay = restored.assistant.replay_state.unwrap();
+    assert_eq!(replay.provider_kind, "antigravity");
+    assert_eq!(
+        replay.value["parts"],
+        json!([
+            {"offset":2,"index":0,"id":"native-a","thoughtSignature":"first"},
+            {"offset":2,"index":1,"id":"native-b"}
+        ])
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn google_failed_empty_or_malformed_discovery_preserves_persisted_catalog() {
     for mode in ["failure", "empty", "malformed"] {
         let (_root, registry) = fixture(mode).await;
