@@ -57,6 +57,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#437](https://github.com/leookun/cursor-byok/pull/437)、[#466](https://github.com/leookun/cursor-byok/pull/466)、[#497](https://github.com/leookun/cursor-byok/pull/497) 相关的[旧安装刷新测试](../server/src/plugin/builtin.rs)已覆盖主线缓存版本。Google、Codex、Grok 的内置插件版本分别更新为 `0.1.15`、`0.1.14`、`0.1.10`。本轮服务端单测 902 项、10 组集成测试 192 项和 5 个插件 260 项通过，未发布。
 - [#437](https://github.com/leookun/cursor-byok/pull/437) 的 Google 插件复测扩展到 [#126、#470、#440 和 #99](issues.md#2026-12-24-本地复测)。按 [Google 返回字段说明](https://ai.google.dev/api/generate-content)区分拒绝、模型工具错误、长度截断和正常完成，保留分帧用量。另按[并行工具规则](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures)核对签名和调用结果顺序。20 项插件调用测试、9 项宿主 Google 测试通过。没有调用真实账号。
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 追加 Responses 工具与未完成正文、推理混排的回归。即使顶层状态为完成，仍核对各项状态，插件对矛盾回包不确认 WebSocket 续接。见 [#379 和 #102](issues.md#2026-12-24-本地复测)。
 - [#514](https://github.com/leookun/cursor-byok/pull/514) 补测 Responses WebSocket 模型连通性。控制服务发送的首帧未携带缓存键，非空指令和独立请求也已核对，见 [#88](issues.md)。

@@ -497,6 +497,40 @@ mod tests {
     }
 
     #[test]
+    fn installed_provider_and_quota_modules_refresh_from_previous_bundle_versions() {
+        let root = tempfile::tempdir().unwrap();
+        let previous = [
+            ("antigravity-auth", "0.1.14", "provider.ts"),
+            ("antigravity-auth", "0.1.14", "quota.ts"),
+            ("codex-auth", "0.1.13", "resources.ts"),
+            ("grok-auth", "0.1.9", "resources.ts"),
+        ];
+        for (plugin, version, module) in previous {
+            let dir = root.path().join(plugin);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("plugin.json"),
+                serde_json::json!({"version":version}).to_string(),
+            )
+            .unwrap();
+            std::fs::write(dir.join(module), "// previous bundle").unwrap();
+        }
+        install(root.path()).unwrap();
+        let stale: Vec<_> = previous
+            .into_iter()
+            .filter(|(plugin, _, module)| {
+                let files = PLUGINS.iter().find(|(name, _)| name == plugin).unwrap().1;
+                let expected = files.iter().find(|(name, _)| name == module).unwrap().1;
+                std::fs::read_to_string(root.path().join(plugin).join(module)).unwrap() != expected
+            })
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "installed modules did not refresh: {stale:?}"
+        );
+    }
+
+    #[test]
     fn install_is_version_gated_and_syncs_on_version_change() {
         let root = tempfile::tempdir().unwrap();
         let plugin = root.path().join("codex-auth");
