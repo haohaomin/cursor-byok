@@ -308,9 +308,14 @@ impl NativeSummary {
                 .or_else(|| value.get("usage")),
         }
         .filter(|usage| !usage.is_null())
-        .map(|usage| crate::provider::native_usage(protocol.provider_type(), usage));
+        .map(|usage| crate::provider::native_usage(protocol.provider_type(), usage))
+        .filter(|usage| *usage != Usage::default());
         if let Some(usage) = usage {
-            self.usage.get_or_insert_default().update_snapshot(usage);
+            let current = self.usage.get_or_insert_default();
+            match protocol {
+                Protocol::Messages => crate::provider::merge_anthropic_usage(current, usage),
+                Protocol::Chat | Protocol::Responses => current.update_snapshot(usage),
+            }
         }
         let reason = match protocol {
             Protocol::Chat => value
@@ -364,4 +369,26 @@ async fn observe_events(
         }
     }
     summary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn forwarded_messages_count_late_cache_usage_once() {
+        let mut summary = NativeSummary::from_value(Protocol::Messages, &json!({"usage":{}}));
+        assert_eq!(summary.usage, None);
+        summary.observe(
+            Protocol::Messages,
+            &json!({"message":{"usage":{"input_tokens":3}}}),
+        );
+        let delta = json!({"usage":{"cache_read_input_tokens":20,"cache_creation_input_tokens":30,"output_tokens":2}});
+        summary.observe(Protocol::Messages, &delta);
+        summary.observe(Protocol::Messages, &delta);
+        let usage = summary.usage.unwrap();
+        assert_eq!(usage.context_input_tokens, Some(53));
+        assert_eq!(usage.total_tokens, Some(55));
+    }
 }

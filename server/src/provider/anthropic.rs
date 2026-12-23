@@ -141,7 +141,7 @@ impl Provider for AnthropicProvider {
             let mut explicit_normal_stop = false;
             let mut refused = false;
             let mut terminal = false;
-            let mut final_usage = None::<Usage>;
+            let mut final_usage = Usage::default();
             while let Some(event) = tokio::select! {
                 _ = cancellation.cancelled() => { return; }
                 event = source.next() => event,
@@ -167,7 +167,7 @@ impl Provider for AnthropicProvider {
                 }
                 match kind {
                     "message_start" => if let Some(usage) = value.pointer("/message/usage") {
-                        merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
+                        merge_usage(&mut final_usage, anthropic_usage(usage));
                     },
                     "content_block_start" => {
                         let index = required_u64(&value, "index")? as usize;
@@ -260,7 +260,7 @@ impl Provider for AnthropicProvider {
                     }
                     "message_delta" => {
                         if let Some(usage) = value.get("usage") {
-                            merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
+                            merge_usage(&mut final_usage, anthropic_usage(usage));
                         }
                         let stop_reason = value.pointer("/delta/stop_reason").and_then(Value::as_str);
                         if stop_reason.is_some() {
@@ -295,8 +295,8 @@ impl Provider for AnthropicProvider {
                                 },
                             );
                         }
-                        if let Some(usage) = final_usage {
-                            yield ModelEvent::Usage(usage);
+                        if final_usage != Usage::default() {
+                            yield ModelEvent::Usage(final_usage);
                         }
                         yield ModelEvent::Done(tools.finish(finish, refused)?);
                     }
@@ -315,7 +315,7 @@ impl Provider for AnthropicProvider {
                         value: json!({"blocks": std::mem::take(&mut thinking_blocks).into_values().collect::<Vec<_>>()}),
                     });
                 }
-                if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
+                if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
                 terminal = true;
                 yield ModelEvent::Done(tools.finish(finish, refused)?);
             }
@@ -377,14 +377,15 @@ fn apply_model(body: &mut Value, model: &crate::model::ModelSpec) -> Result<()> 
     Ok(())
 }
 
-fn merge_usage(total: &mut Usage, update: Usage) {
+pub(crate) fn merge_usage(total: &mut Usage, update: Usage) {
     merge_usage_field(&mut total.input_tokens, update.input_tokens);
-    merge_usage_field(&mut total.context_input_tokens, update.context_input_tokens);
     merge_usage_field(&mut total.output_tokens, update.output_tokens);
     merge_usage_field(&mut total.total_tokens, update.total_tokens);
     merge_usage_field(&mut total.cache_read_tokens, update.cache_read_tokens);
     merge_usage_field(&mut total.cache_write_tokens, update.cache_write_tokens);
     merge_usage_field(&mut total.reasoning_tokens, update.reasoning_tokens);
+    // Cached input can arrive in a later delta without another input_tokens field.
+    total.context_input_tokens = context_input_tokens(total);
     if let Some(request_tokens) = total
         .context_input_tokens
         .zip(total.output_tokens)
@@ -541,26 +542,27 @@ fn required_u64(value: &Value, name: &str) -> Result<u64> {
         .ok_or_else(|| Error::Provider(format!("Anthropic event is missing {name}")))
 }
 
-pub(crate) fn anthropic_usage(value: &Value) -> Usage {
-    let input_tokens = value.get("input_tokens").and_then(Value::as_u64);
-    let cache_read_tokens = value.get("cache_read_input_tokens").and_then(Value::as_u64);
-    let cache_write_tokens = value
-        .get("cache_creation_input_tokens")
-        .and_then(Value::as_u64);
-    let context_input_tokens = input_tokens.map(|input| {
+fn context_input_tokens(usage: &Usage) -> Option<u64> {
+    usage.input_tokens.map(|input| {
         input
-            .saturating_add(cache_read_tokens.unwrap_or_default())
-            .saturating_add(cache_write_tokens.unwrap_or_default())
-    });
-    Usage {
-        input_tokens,
-        context_input_tokens,
+            .saturating_add(usage.cache_read_tokens.unwrap_or_default())
+            .saturating_add(usage.cache_write_tokens.unwrap_or_default())
+    })
+}
+
+pub(crate) fn anthropic_usage(value: &Value) -> Usage {
+    let mut usage = Usage {
+        input_tokens: value.get("input_tokens").and_then(Value::as_u64),
         output_tokens: value.get("output_tokens").and_then(Value::as_u64),
         total_tokens: value.get("total_tokens").and_then(Value::as_u64),
-        cache_read_tokens,
-        cache_write_tokens,
-        reasoning_tokens: None,
-    }
+        cache_read_tokens: value.get("cache_read_input_tokens").and_then(Value::as_u64),
+        cache_write_tokens: value
+            .get("cache_creation_input_tokens")
+            .and_then(Value::as_u64),
+        ..Usage::default()
+    };
+    usage.context_input_tokens = context_input_tokens(&usage);
+    usage
 }
 
 /// Collapses the reported stop reason against the blocks actually streamed.

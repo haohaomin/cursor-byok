@@ -51,6 +51,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#423](https://github.com/leookun/cursor-byok/pull/423) 复测覆盖拒绝后不执行工具、保留已收到的用量。另补修同一流中后到的缓存计数，见 [#99 统计回归](issues.md#2026-12-24-本地复测)。仅用模拟 Anthropic 服务。
 - #360 单实例再次启动还覆盖了退出期间的行为。服务已开始关闭时，第二次启动和托盘打开均不再创建窗口。见 [#314 原生菜单复测](issues.md#2026-12-24-本地复测)。
 - [#420](https://github.com/leookun/cursor-byok/pull/420) 和 [#447](https://github.com/leookun/cursor-byok/pull/447) 的 MCP 参数部分沿用主线实现。[整数约束](../server/src/cursor/compile/context.rs)和 [#199 空 required](../server/src/cursor/compile/tool_schema_tests.rs)在本地复测通过。另为 [#482](issues.md#2026-12-24-本地复测) 补充流式错误中的工具名。模型接口、工具声明、错误处理及后台任务相关测试共 242 项通过，包含与 #421 重叠的协议测试。未验证原网关。
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 分段正文补全。插件在正文仅由 `response.content_part.done` 补齐时，预期“甲一乙二”只收到“甲”。[插件 SDK](../server/src/plugin/sdk/protocol/openai_responses.ts)现与服务端按输出位置和分段位置补齐，重复回包不重发，推理内容不进入正文。另补 [#379 冲突回归](issues.md#2026-12-24-本地复测)。五个内置插件共 248 项 Deno 测试、127 项宿主插件测试和 65 项 Responses 测试通过。未连接真实供应商。

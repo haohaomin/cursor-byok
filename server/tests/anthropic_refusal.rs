@@ -149,6 +149,29 @@ async fn cycle(events: Vec<Value>) -> Result<ModelCycleResult, Box<ModelCycleFai
 }
 
 #[tokio::test]
+async fn late_cache_counts_reach_the_cycle_with_or_without_message_stop() {
+    for terminal in [true, false] {
+        let mut events = response(&["end_turn"], false, true, terminal);
+        events[4]["usage"]["cache_read_input_tokens"] = json!(20);
+        events[4]["usage"]["cache_creation_input_tokens"] = json!(30);
+        let usage = cycle(events).await.unwrap().usage.unwrap();
+        assert_eq!(usage.input_tokens, Some(3));
+        assert_eq!(usage.context_input_tokens, Some(53));
+        assert_eq!(usage.total_tokens, Some(55));
+    }
+}
+
+#[tokio::test]
+async fn empty_anthropic_usage_is_not_a_measured_zero() {
+    for terminal in [true, false] {
+        let mut events = response(&["end_turn"], false, true, terminal);
+        events[0]["message"]["usage"] = Value::Null;
+        events[4]["usage"] = json!({});
+        assert_eq!(cycle(events).await.unwrap().usage, None);
+    }
+}
+
+#[tokio::test]
 async fn refusal_with_tools_fails_the_execution_gate_for_both_stream_endings() {
     for terminal in [true, false] {
         for close_block in [true, false] {

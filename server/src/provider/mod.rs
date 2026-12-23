@@ -21,6 +21,7 @@ use crate::{
     Result,
 };
 
+pub(crate) use anthropic::merge_usage as merge_anthropic_usage;
 pub use anthropic::AnthropicProvider;
 pub use event::*;
 pub use openai_chat::OpenAiChatProvider;
