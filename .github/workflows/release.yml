@@ -120,7 +120,7 @@ jobs:
             args: "--bundles nsis"
             target: ""
           - platform: macos-aarch64
-            os: macos-26
+            os: xcode-27
             args: "--target aarch64-apple-darwin"
             target: aarch64-apple-darwin
           - platform: macos-x86_64
