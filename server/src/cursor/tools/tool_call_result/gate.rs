@@ -60,6 +60,18 @@ pub(super) fn shell_error(text: &str) -> String {
     truncate_edges("Shell error", text, SHELL_INTERLEAVED_LIMIT)
 }
 
+// Chat and Responses only receive the text, without the native error variant.
+fn shell_diagnostic(text: &mut String, description: &str) {
+    if text
+        .trim_matches(super::super::text::js_whitespace)
+        .is_empty()
+    {
+        *text = description.into();
+    } else if text.len() > SHELL_INTERLEAVED_LIMIT {
+        *text = shell_error(text);
+    }
+}
+
 pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     use pb::shell_result::Result;
     let (stdout, stderr, combined, head, tail, omitted) = match result.result.as_mut() {
@@ -80,7 +92,15 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
             r.elided_chars,
         ),
         Some(Result::SpawnError(failure)) => {
-            failure.error = shell_error(&failure.error);
+            shell_diagnostic(&mut failure.error, "Shell command failed to start");
+            return;
+        }
+        Some(Result::PermissionDenied(denied)) => {
+            shell_diagnostic(&mut denied.error, "Shell permission denied");
+            return;
+        }
+        Some(Result::Rejected(rejected)) => {
+            shell_diagnostic(&mut rejected.reason, "Shell command rejected");
             return;
         }
         _ => return,

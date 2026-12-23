@@ -363,6 +363,49 @@ async fn shell_rejection_after_approval_wait_is_terminal_without_start() {
 }
 
 #[tokio::test]
+async fn shell_errors_without_a_reason_keep_their_kind_on_the_card_and_in_history() {
+    use pb::shell_result::Result as R;
+    for (result, expected) in [
+        (
+            R::SpawnError(Default::default()),
+            "Shell command failed to start",
+        ),
+        (
+            R::Rejected(pb::ShellRejected {
+                reason: "  \n".into(),
+                ..Default::default()
+            }),
+            "Shell command rejected",
+        ),
+        (
+            R::PermissionDenied(Default::default()),
+            "Shell permission denied",
+        ),
+    ] {
+        let mut session = Session::new().await;
+        let kind = std::mem::discriminant(&result);
+        session.direct(result).await;
+        let results = session.finish(false).await;
+        assert!(results[0].is_error);
+        assert_eq!(results[0].content, expected);
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(card)) = &cards[0].tool else {
+            panic!("expected Shell card");
+        };
+        assert_eq!(card.result, session.shell_result);
+        let error = card.result.as_ref().unwrap().result.as_ref().unwrap();
+        assert_eq!(std::mem::discriminant(error), kind);
+        let reason = match error {
+            R::SpawnError(r) => &r.error,
+            R::Rejected(r) => &r.reason,
+            R::PermissionDenied(r) => &r.error,
+            _ => unreachable!(),
+        };
+        assert_eq!(reason, expected);
+    }
+}
+
+#[tokio::test]
 async fn shell_cancel_during_approval_wait_aborts_once_without_resuming_model() {
     let mut session = Session::new().await;
     session.assert_waiting().await;

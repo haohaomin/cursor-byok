@@ -5,6 +5,7 @@
 | 问题 | 修复与验证范围 |
 | --- | --- |
 | [#301](https://github.com/leookun/cursor-byok/issues/301) Shell 单侧预览为空 | 客户端仅返回开头或结尾并提供省略字数时，模型原先收到无输出。现在保留该片段和省略位置，已有输出优先。[模拟回执](../server/tests/tool_presentation/shell_approval.rs)覆盖成功、失败、中文和已过滤内容，核对卡片、存档及下一轮模型输入。仍需在原帖桌面环境确认气泡。 |
+| #301 Shell 失败回执没有说明 | 直接回执和流式回执共 12 组复现空错误。现在[按原错误类型补充说明](../server/src/cursor/tools/tool_call_result/gate.rs)，区分启动失败、拒绝和权限不足。[卡片和历史回归](../server/tests/tool_presentation/shell_approval.rs)及 Chat、Responses 30 组回放通过，包含空白、已有中文说明和超长文本。Cursor 3.34.8 的卡片转换函数能显示启动错误，但权限不足分支始终生成空输出。原帖单行 JSON 和跨 8192 字节中文边界的 4 组回放通过，未复现原帖桌面空白气泡。两处 Shell 修复合测 1,052 项通过，包含服务端单测、等待、工具卡片与回合。 |
 | [#244](https://github.com/leookun/cursor-byok/issues/244) Await 漏读就绪行 | 正则先命中空行时继续查找非空匹配。[LF 回放](../server/tests/await_tools.rs)读取次数从 2 次降为 1 次，[CRLF 回归](../server/src/cursor/tools/await_task/tests.rs)确认空行不会唤醒，后续 READY 可唤醒且进程仍在运行。 |
 | #244 Await 把文件头结束线误当成退出记录开头 | 有文件头的命令正文以单独一条 `---` 收尾时，原先会漏掉 `READY`，正文里的 `exit_code: 77` 甚至能使任务误报完成。[结束标记解析](../server/src/cursor/tools/await_task/shell.rs)现在只在文件头之后查找成对标记。[传输测试](../server/tests/await_tools.rs)从读取 2 次降为 1 次。模拟 Chat、Responses 各测 5 种输入的 LF 和 CRLF，共 20 组，核对模型、原生卡片、历史和时长。无输出时紧接文件头的退出记录仍可读，成对元数据不参与正则匹配。 |
 | #244 CLI 前台续发结束后仍接受子连接 | [回执测试](../server/src/cursor/tools/await_task/cli.rs)复现前台答复缺少代理 ID 时遗留注册。现在按调用 ID 注销，迟到的连接无法再接入。未验证完整 Projects 编排。 |
