@@ -16,8 +16,12 @@ pub(crate) struct EditWrite {
     pub after: String,
 }
 
+pub(super) fn is_notebook(call: &ToolCall) -> bool {
+    normalized(&call.name) == "editnotebook"
+}
+
 pub(crate) fn path(call: &ToolCall) -> Result<String> {
-    if normalized(&call.name) == "editnotebook" {
+    if is_notebook(call) {
         string(call, "target_notebook")
     } else {
         // Claude 系模型常按 Claude Code 习惯输出 file_path/filePath,做别名兼容。

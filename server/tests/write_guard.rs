@@ -310,6 +310,61 @@ async fn targeted_edits_keep_native_per_edit_race_detection_without_whole_file_g
 }
 
 #[tokio::test]
+async fn notebook_success_reports_the_cell_without_replaying_other_cells() {
+    let before = json!({"nbformat":4,"nbformat_minor":5,"metadata":{},"cells":[
+        {"cell_type":"markdown","metadata":{},"id":"a","source":["UNRELATED"]},
+        {"cell_type":"markdown","metadata":{},"id":"b","source":["original"]}
+    ]});
+    for (insert, action) in [(true, "Inserted"), (false, "Edited")] {
+        for include_text in [true, false] {
+            let args = json!({"target_notebook":"file.ipynb","cell_idx":1,
+                "is_new_cell":insert,"cell_language":"markdown",
+                "old_string":if insert { "" } else { "original" },"new_string":"修改"});
+            let (runtime, write) = edit("EditNotebook", args, &before.to_string()).await;
+            let Some(pb::exec_server_message::Message::WriteArgs(payload)) = write.message else {
+                panic!("expected write")
+            };
+            let success = pb::WriteSuccess {
+                path: "/remote/file.ipynb".into(),
+                file_content_after_write: include_text
+                    .then(|| payload.file_text.replace("修改", "客户端修改")),
+                ..Default::default()
+            };
+            let response = pb::ExecClientMessage {
+                id: write.id,
+                message: Some(pb::exec_client_message::Message::WriteResult(
+                    pb::WriteResult {
+                        result: Some(pb::write_result::Result::Success(success)),
+                    },
+                )),
+                ..Default::default()
+            };
+            let codec::ClientExecEvent::Completed(done) =
+                codec::client_event(&response, &runtime).await.unwrap()
+            else {
+                panic!("expected completion")
+            };
+            assert!(!done.result().is_error);
+            assert_eq!(
+                done.result().content,
+                format!("{action} cell 1 in /remote/file.ipynb")
+            );
+            let Some(pb::tool_call::Tool::EditToolCall(card)) = &done.tool_call().tool else {
+                panic!("expected edit card")
+            };
+            let Some(pb::edit_result::Result::Success(result)) =
+                card.result.as_ref().and_then(|r| r.result.as_ref())
+            else {
+                panic!("expected success")
+            };
+            let diff = result.diff_string.as_deref().unwrap();
+            assert!(diff.contains("修改"));
+            assert_eq!(diff.contains("客户端修改"), include_text);
+        }
+    }
+}
+
+#[tokio::test]
 async fn client_write_refusal_preserves_reason_in_model_result_and_native_card() {
     let (runtime, write) = edit(
         "Write",

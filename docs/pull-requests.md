@@ -61,6 +61,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#354](https://github.com/leookun/cursor-byok/pull/354) 的 `b8c7696c` 仍开放，无审查意见和 CI 结果。继续沿用[完成时限制工具结果的方案](history/pull-requests/2026-11-29-pr354-current-review.md)。本地独立补修 [EditNotebook 回执](issues.md#2026-12-24-本地复测)，保留 Review 的文件快照。仅影响之后成功的笔记本编辑，不重新截断已存历史，未合入原补丁。
 - [#512](https://github.com/leookun/cursor-byok/pull/512) 的 `08f5c335` 仍开放，本仓库 [#103](https://github.com/haohaomin/cursor-byok/pull/103) 已在 `b4076482` 合入独立实现。补修[网页请求的中断处理](issues.md#2026-12-24-本地复测)。[模拟自动审批](../server/src/cursor/tools/auto_review/tests.rs)放行 WebFetch 后仍等待客户端回执，确认后成功读取当前对话缓存。
 - [#378](https://github.com/leookun/cursor-byok/pull/378) 和 [#510](https://github.com/leookun/cursor-byok/pull/510) 相关复测。[Copilot 插件](../server/plugins/build-in/copilot-auth/copilot_test.ts)将流内失败交给宿主，原有 HTTP 建连重试不变。[Codex WebSocket](../server/plugins/build-in/codex-auth/websocket_test.ts) 区分超限、401、普通 429 和额度耗尽，保留重置时间。内置 Codex 插件版本调整为 0.1.15，旧缓存会在安装时更新。五个内置插件 261 项、服务端单测 907 项、9 组集成测试 195 项通过。见 [#373 和 #174](issues.md#2026-12-24-本地复测)。
 - 上游 [#237](https://github.com/leookun/cursor-byok/pull/237) 的 `ef060ea5` 仍开放。本仓库 [#24](https://github.com/haohaomin/cursor-byok/pull/24) 已在 `4e90dce8` 合入独立实现。本轮补修模型选择期间超时失效、普通标题请求等待插件加载。见 [#223 本地复测](issues.md#2026-12-24-本地复测)。

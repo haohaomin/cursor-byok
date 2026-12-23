@@ -12,7 +12,7 @@ pub(super) fn output(
 ) -> Result<(String, bool)> {
     use pb::exec_client_message::Message;
     match message {
-        Message::WriteResult(value) => write(value),
+        Message::WriteResult(value) => write(value, call),
         Message::DeleteResult(value) => delete(value),
         Message::GrepResult(value) => super::grep::output(value),
         Message::DiagnosticsResult(value) => diagnostics(value, call),
@@ -225,9 +225,19 @@ pub(super) fn read(value: &pb::ReadToolCall) -> Result<(String, bool)> {
     }
 }
 
-fn write(value: &pb::WriteResult) -> Result<(String, bool)> {
+fn write(value: &pb::WriteResult, call: &ToolCall) -> Result<(String, bool)> {
     use pb::write_result::Result as R;
     match value.result.as_ref().ok_or_else(|| missing("write"))? {
+        // The client returns the entire notebook for Review, including unrelated cell outputs.
+        R::Success(success) if super::edit::is_notebook(call) => {
+            let action = if call.arguments["is_new_cell"] == true {
+                "Inserted"
+            } else {
+                "Edited"
+            };
+            let index = &call.arguments["cell_idx"];
+            Ok((format!("{action} cell {index} in {}", success.path), false))
+        }
         R::Success(success) => Ok((
             success.file_content_after_write.clone().unwrap_or_else(|| {
                 format!(
