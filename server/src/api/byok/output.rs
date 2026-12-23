@@ -151,7 +151,10 @@ impl Output {
                 let mut value = json!({"prompt_tokens":input,"completion_tokens":output,
                     "total_tokens":usage.total_tokens.unwrap_or(input.saturating_add(output))});
                 if let Some(cached) = usage.cache_read_tokens {
-                    value["prompt_tokens_details"] = json!({"cached_tokens":cached});
+                    value["prompt_tokens_details"]["cached_tokens"] = json!(cached);
+                }
+                if let Some(written) = usage.cache_write_tokens {
+                    value["prompt_tokens_details"]["cache_write_tokens"] = json!(written);
                 }
                 if let Some(reasoning) = usage.reasoning_tokens {
                     value["completion_tokens_details"] = json!({"reasoning_tokens":reasoning});
@@ -162,7 +165,10 @@ impl Output {
                 let mut value = json!({"input_tokens":input,"output_tokens":output,
                     "total_tokens":usage.total_tokens.unwrap_or(input.saturating_add(output))});
                 if let Some(cached) = usage.cache_read_tokens {
-                    value["input_tokens_details"] = json!({"cached_tokens":cached});
+                    value["input_tokens_details"]["cached_tokens"] = json!(cached);
+                }
+                if let Some(written) = usage.cache_write_tokens {
+                    value["input_tokens_details"]["cache_write_tokens"] = json!(written);
                 }
                 if let Some(reasoning) = usage.reasoning_tokens {
                     value["output_tokens_details"] = json!({"reasoning_tokens":reasoning});

@@ -21,6 +21,7 @@
 | [#314](https://github.com/leookun/cursor-byok/issues/314) 退出期间重开主窗口 | `af6c5610` 在 macOS 27.0.1 用临时 HOME 和未传完的 HTTP 请求复现，监听已关闭时点托盘打开、再次启动均新建 1 个窗口。[窗口入口](../apps/desktop/src-tauri/src/desktop.rs)现检查服务的退出信号。应用菜单和托盘两种退出方式各测两种重开，窗口均为 0，正常运行时关闭再打开均为 1。主动断开 3 次，持有至服务超时 1 次（10.024 秒），另测立即退出 2 次。6 次均返回 0 并写入退出日志。原帖 macOS 15.7.3 卡死仍待复现。 |
 | [#99](https://github.com/leookun/cursor-byok/issues/99) Chat 流末尾空用量导致漏计 | `f0576c83` 上，模拟接口已报输入 31、输出 7，随后空对象使两项变为缺失。现在同一次调用按字段保留最新计数，明确的 0 可覆盖旧值，只有空记录时仍可估算。[原生路由](../server/src/provider/router.rs)验证分段、空记录、零值及临时库概览合计 38，[插件 SDK](../server/plugins/build-in/copilot-auth/openai_sse_test.ts)验证只上报一次。服务端单测 897 项、外部 API 与连通性 51 项、内置插件 249 项通过。未改写历史记录，原帖历史清零原因仍待核实。 |
 | #99 Anthropic 分批返回的缓存用量没有计入上下文 | `3abdb5ed` 上首帧输入 3，后续缓存读取 20、写入 30，原生调用仍记为 3。合并各帧再计算后，上下文为 53，含输出 2 合计 55。[两种流结束路径](../server/tests/anthropic_refusal.rs)均覆盖空用量和延迟计数，[直接转发](../server/src/api/byok/direct.rs)覆盖重复回包。服务端单测 898 项、Anthropic 拒绝与签名 24 项、缓存键 1 项、连通性 9 项均通过。 |
+| #99 跨协议转发丢失缓存写入明细 | `cee8a73b` 上模拟返回缓存读取 800、写入 20。Chat 回包缺少写入字段，下一跳的调用记录也为空。[Chat 和 Responses 输出](../server/src/api/byok/output.rs)现按各自输入明细对象保留两项计数，不改变输入总数。[外部 API](../server/tests/external_api.rs)共 42 项通过，含 3 种入口 × 3 种上游 × 流式和非流式的 18 种组合。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

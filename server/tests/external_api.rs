@@ -1349,6 +1349,9 @@ async fn all_protocols_preserve_cached_usage_in_streaming_and_complete_responses
             );
             if path == "/byok/v1/messages" {
                 assert_eq!(usage["cache_creation_input_tokens"], 20, "{body}");
+            } else {
+                let details = format!("{input_field}_details");
+                assert_eq!(usage[details]["cache_write_tokens"], 20, "{body}");
             }
             if stream && path == "/byok/v1/chat/completions" {
                 let finished = body.find("\"finish_reason\":\"stop\"").unwrap();
@@ -1470,6 +1473,7 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
                         output_tokens: Some(50),
                         total_tokens: Some(1_050),
                         cache_read_tokens: Some(800),
+                        cache_write_tokens: Some(20),
                         ..Usage::default()
                     }),
                     ModelEvent::Done(FinishReason::ToolUse),
@@ -1514,6 +1518,11 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage() {
                 assert_eq!(
                     call.cache_read_tokens,
                     Some(800),
+                    "{path} -> {group} stream={stream}"
+                );
+                assert_eq!(
+                    call.cache_write_tokens,
+                    Some(20),
                     "{path} -> {group} stream={stream}"
                 );
             }
