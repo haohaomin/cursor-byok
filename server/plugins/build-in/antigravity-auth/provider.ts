@@ -1,4 +1,4 @@
-import { requestError } from "cursor-byok:provider";
+import { ProviderRefusal, requestError, streamError, streamPayloads } from "cursor-byok:provider";
 import type {
   LlmContentPart,
   LlmMessage,
@@ -241,6 +241,32 @@ function convertToCloudCodeContents(
   };
 }
 
+function toolArguments(args: unknown): string {
+  if (args === undefined) return "{}";
+  if (typeof args === "string") {
+    try {
+      args = JSON.parse(args);
+    } catch {
+      throw new Error("Google function call returned invalid JSON arguments");
+    }
+  }
+  if (args === null || typeof args !== "object" || Array.isArray(args)) {
+    throw new Error("Google function call arguments must be an object");
+  }
+  return JSON.stringify(args);
+}
+
+const REFUSALS = new Set([
+  "SAFETY",
+  "RECITATION",
+  "BLOCKLIST",
+  "PROHIBITED_CONTENT",
+  "SPII",
+  "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "IMAGE_RECITATION",
+]);
+
 async function streamCloudCode(
   accessToken: string,
   projectId: string,
@@ -309,11 +335,9 @@ async function streamCloudCode(
   }
 
   let lastError: Error | null = null;
-  let hasEmittedAnyChunk = false;
 
   for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
-    if (hasEmittedAnyChunk) break;
-
+    let receivedPayload = false;
     try {
       const response = await context.network.stream(
         `${endpoint}/v1internal:streamGenerateContent?alt=sse`,
@@ -355,10 +379,10 @@ async function streamCloudCode(
         cacheReadTokens: number | null;
       } | null = null;
 
-      for await (const line of response.lines) {
-        if (!line.startsWith("data:")) continue;
-        const raw = line.slice(5).trim();
+      for await (const payload of streamPayloads(response.lines)) {
+        const raw = payload.trim();
         if (!raw) continue;
+        receivedPayload = true;
         if (raw === "[DONE]") {
           finishReason = "STOP";
           break;
@@ -368,11 +392,20 @@ async function streamCloudCode(
         try {
           json = JSON.parse(raw) as Record<string, unknown>;
         } catch {
-          continue;
+          throw new Error("Google SSE returned invalid JSON");
         }
 
         const resp = (json.response as Record<string, unknown> | undefined) ?? json;
-        if (!resp) continue;
+        const error = (json.error ?? resp.error) as { code?: unknown } | undefined;
+        if (typeof error?.code === "number" && error.code >= 400 && error.code <= 599) {
+          throw new HttpError(error.code, JSON.stringify({ error }));
+        }
+        const failure = streamError("Google", json) ?? streamError("Google", resp);
+        if (failure) throw failure;
+        const feedback = resp.promptFeedback as { blockReason?: string } | undefined;
+        if (feedback?.blockReason) {
+          throw new ProviderRefusal("Google blocked the prompt: " + feedback.blockReason);
+        }
 
         const usage = resp.usageMetadata as Record<string, number> | undefined;
         if (usage) {
@@ -390,6 +423,14 @@ async function streamCloudCode(
 
         const candidates = resp.candidates as Array<Record<string, unknown>> | undefined;
         const candidate = candidates?.[0];
+        const finish = candidate?.finishReason;
+        if (typeof finish === "string" && finish && finish !== "FINISH_REASON_UNSPECIFIED") {
+          if (REFUSALS.has(finish)) throw new ProviderRefusal("Google declined output: " + finish);
+          if (finish !== "STOP" && finish !== "MAX_TOKENS") {
+            throw new Error("Google generation failed: " + finish);
+          }
+          finishReason = finish;
+        }
         const content = candidate?.content as Record<string, unknown> | undefined;
         const parts = content?.parts as Array<Record<string, unknown>> | undefined;
 
@@ -406,7 +447,6 @@ async function streamCloudCode(
             if (isThought && textPart) {
               const cleanThought = textPart.replace(/<\/?think>/gi, "");
               if (cleanThought) {
-                hasEmittedAnyChunk = true;
                 if (!thinkingStarted) {
                   thinkingStarted = true;
                   output.emit({ type: "thinking-start" });
@@ -418,20 +458,19 @@ async function streamCloudCode(
                 thinkingStarted = false;
                 output.emit({ type: "thinking-end" });
               }
-              const cleanText = textPart.replace(/<\/?think>/gi, "");
-              if (cleanText) {
-                hasEmittedAnyChunk = true;
-                if (!textStarted) {
-                  textStarted = true;
-                  output.emit({ type: "text-start" });
-                }
-                output.emit({ type: "text-delta", text: cleanText });
+              if (!textStarted) {
+                textStarted = true;
+                output.emit({ type: "text-start" });
               }
+              output.emit({ type: "text-delta", text: textPart });
             }
 
             const fnCall = part.functionCall as { name: string; args: unknown } | undefined;
             if (fnCall) {
-              hasEmittedAnyChunk = true;
+              if (typeof fnCall.name !== "string" || !fnCall.name.trim()) {
+                throw new Error("Google function call is missing a name");
+              }
+              const argsStr = toolArguments(fnCall.args);
               if (thinkingStarted) {
                 thinkingStarted = false;
                 output.emit({ type: "thinking-end" });
@@ -449,9 +488,6 @@ async function streamCloudCode(
                 callId,
                 name: fnCall.name,
               });
-              const argsStr = typeof fnCall.args === "string"
-                ? fnCall.args
-                : JSON.stringify(fnCall.args || {});
               output.emit({
                 type: "tool-call-arguments-delta",
                 index: currentIdx,
@@ -465,10 +501,7 @@ async function streamCloudCode(
           }
         }
 
-        if (typeof candidate?.finishReason === "string" && candidate.finishReason) {
-          finishReason = candidate.finishReason;
-          break;
-        }
+        if (finishReason) break;
       }
 
       if (!finishReason) throw new Error("Google response stream ended before completion");
@@ -507,7 +540,7 @@ async function streamCloudCode(
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
-      if (hasEmittedAnyChunk || lastError instanceof HttpError || isQuotaError(lastError.message)) {
+      if (receivedPayload || lastError instanceof HttpError || isQuotaError(lastError.message)) {
         throw lastError;
       }
     }

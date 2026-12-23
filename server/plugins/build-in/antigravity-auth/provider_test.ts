@@ -98,7 +98,9 @@ Deno.test("provider parses usage metadata including cachedContentTokenCount as c
           headers: {},
           lines: sse([
             'data: {"response":{"candidates":[{"content":{"parts":[{"thought":true,"text":"Thinking..."}]}}]}}',
+            "",
             'data: {"response":{"candidates":[{"content":{"parts":[{"text":"Hello world"}]}}]}}',
+            "",
             'data: {"response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":15,"totalTokenCount":135,"cachedContentTokenCount":80}}}',
           ]),
         };
@@ -399,6 +401,94 @@ async function invokeLines(lines: string[]) {
   return { result, events, attempts };
 }
 
+function data(value: unknown): string[] {
+  return ["data: " + JSON.stringify(value), ""];
+}
+
+function candidate(parts: unknown[], finishReason?: string): string[] {
+  return data({ response: { candidates: [{ content: { parts }, finishReason }] } });
+}
+
+Deno.test("Google never changes malformed MCP arguments into empty calls", async () => {
+  for (const args of [false, 0, null, [], "", "null", "[]", "{"]) {
+    const part = { functionCall: { name: "mcp__test__lookup", args } };
+    const { result, events, attempts } = await invokeLines(candidate([part], "STOP"));
+    assertEquals(result.status, "request-error");
+    assertEquals(attempts, 1);
+    assert(!events.some((e) => e.type === "tool-call-start" || e.type === "done"));
+  }
+  for (const args of [undefined, {}, { q: "hello" }, '{"q":"hello"}']) {
+    const part = { functionCall: { name: "mcp__test__lookup", args } };
+    const { result, events } = await invokeLines(candidate([part], "STOP"));
+    assertEquals(result.status, "completed");
+    const delta = events.find((e) => e.type === "tool-call-arguments-delta");
+    assert(delta);
+    assertEquals(JSON.parse(delta.delta), typeof args === "string" ? JSON.parse(args) : args ?? {});
+    assertEquals(events.at(-1), { type: "done", reason: "tool-use" });
+  }
+});
+
+Deno.test("Google blocks, invalid tools and stream errors never complete a pending call", async () => {
+  const tool = { functionCall: { name: "Read", args: { path: "x" } } };
+  for (
+    const reason of [
+      "SAFETY",
+      "RECITATION",
+      "MALFORMED_FUNCTION_CALL",
+      "UNEXPECTED_TOOL_CALL",
+      "OTHER",
+    ]
+  ) {
+    const { result, events, attempts } = await invokeLines([
+      ...candidate([tool]),
+      ...candidate([], reason),
+      "data: [DONE]",
+    ]);
+    assert(result.status === "request-error" && result.message.includes(reason), reason);
+    assertEquals(!!result.refusal, reason === "SAFETY" || reason === "RECITATION");
+    assertEquals(attempts, 1);
+    assert(!events.some((e) => e.type === "done"));
+  }
+  const blocked = await invokeLines(
+    data({ response: { promptFeedback: { blockReason: "SAFETY" } } }),
+  );
+  assert(blocked.result.status === "request-error" && blocked.result.refusal);
+  assertEquals(blocked.attempts, 1);
+});
+
+Deno.test("Google keeps upstream errors and rejects damaged SSE before DONE", async () => {
+  const error = { code: 400, status: "INVALID_ARGUMENT", message: "bad tool schema" };
+  for (const event of [{ error }, { response: { error } }]) {
+    const { result, events, attempts } = await invokeLines([...data(event), "data: [DONE]"]);
+    assert(result.status === "request-error" && result.message.includes(error.message));
+    assertEquals(result.httpStatus, 400);
+    assertEquals(attempts, 1);
+    assertEquals(events, []);
+  }
+  const broken = await invokeLines([
+    ...candidate([{ text: "partial" }]),
+    "data: {",
+    "",
+    "data: [DONE]",
+  ]);
+  assertEquals(broken.attempts, 1);
+  assertEquals(broken.result.status, "request-error");
+  assert(!broken.events.some((e) => e.type === "done"));
+});
+
+Deno.test("Google accepts multiline SSE and preserves literal think tags in user-visible text", async () => {
+  const { result, events } = await invokeLines([
+    '\ufeffdata: {"response":{"candidates":[',
+    ": comment",
+    'data: {"content":{"parts":[{"text":"<think>literal</think>"}]},"finishReason":"STOP"}]}}',
+    "",
+  ]);
+  assertEquals(result.status, "completed");
+  assertEquals(events.filter((e) => e.type === "text-delta"), [
+    { type: "text-delta", text: "<think>literal</think>" },
+  ]);
+});
+
 Deno.test("Google token limits take precedence over partial text and tool calls", async () => {
   for (const part of [{ text: "partial" }, { functionCall: { name: "Read", args: {} } }]) {
     for (const finishReason of ["MAX_TOKENS", "STOP"]) {
@@ -425,7 +515,7 @@ Deno.test("a partial Google response without a terminal event cannot report succ
   assertEquals(result.status, "request-error");
   assert(events.some((e) => e.type === "text-delta"));
   assert(!events.some((e) => e.type === "done"));
-  const complete = await invokeLines([text, "data: [DONE]"]);
+  const complete = await invokeLines([text, "", "data: [DONE]"]);
   assertEquals(complete.result.status, "completed");
   assertEquals(complete.events.at(-1), { type: "done", reason: "stop" });
 });

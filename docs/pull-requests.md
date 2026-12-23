@@ -57,6 +57,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#437](https://github.com/leookun/cursor-byok/pull/437) 的 Google 插件复测扩展到 [#126 和 #470](issues.md#2026-12-24-本地复测)。按 [Google 返回字段说明](https://ai.google.dev/api/generate-content)区分拒绝、模型工具错误、长度截断和正常完成。17 项插件调用测试、8 项宿主 Google 测试通过。没有调用真实账号。
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 追加 Responses 工具与未完成正文、推理混排的回归。即使顶层状态为完成，仍核对各项状态，插件对矛盾回包不确认 WebSocket 续接。见 [#379 和 #102](issues.md#2026-12-24-本地复测)。
 - [#514](https://github.com/leookun/cursor-byok/pull/514) 补测 Responses WebSocket 模型连通性。控制服务发送的首帧未携带缓存键，非空指令和独立请求也已核对，见 [#88](issues.md)。
 - [#423](https://github.com/leookun/cursor-byok/pull/423) 复测覆盖拒绝后不执行工具、保留已收到的用量。另补修同一流中后到的缓存计数，见 [#99 统计回归](issues.md#2026-12-24-本地复测)。仅用模拟 Anthropic 服务。

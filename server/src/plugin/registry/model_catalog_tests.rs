@@ -26,6 +26,20 @@ export default defineProviderPlugin({
         },
         stream: async (_url, init) => {
           const { project, model, request } = JSON.parse(init.body);
+          if (model === "model") {
+            const frames = JSON.parse(input.request.instructions);
+            return {
+              status: 200, headers: {},
+              lines: (async function* () {
+                for (const frame of frames) {
+                  yield "data: " + JSON.stringify(frame);
+                  yield "";
+                }
+                yield "data: [DONE]";
+                yield "";
+              })(),
+            };
+          }
           const limit = request.generationConfig.maxOutputTokens;
           const valid = project === "project" && model === input.model.id &&
             limit === catalog[model]?.maxOutputTokens;
@@ -100,6 +114,63 @@ async fn stored_models(registry: &PluginRegistry) -> serde_json::Value {
     let reopened =
         PluginStateStore::new(PluginDataStore::for_test(registry.inner.root.join("data")).unwrap());
     serde_json::to_value(reopened.models("dev.refresh", "catalog").await.unwrap()).unwrap()
+}
+
+async fn google_cycle(
+    registry: &PluginRegistry,
+    id: &str,
+    frames: serde_json::Value,
+) -> Result<crate::run::ModelCycleResult, Box<crate::run::ModelCycleFailure>> {
+    let cancellation = CancellationToken::new();
+    let stream = auth_retry_tests::model_stream_on_provider(
+        registry,
+        "catalog",
+        &frames.to_string(),
+        cancellation.clone(),
+        Default::default(),
+        id,
+    )
+    .await;
+    let (sender, _receiver) = tokio::sync::mpsc::channel(32);
+    crate::run::consume_model_cycle(stream, &sender, &cancellation, &Default::default()).await
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_errors_and_refusals_never_dispatch_pending_tools() {
+    let (_root, registry) = fixture("inference").await;
+    let pending = json!({"response":{"candidates":[{"content":{"parts":[
+        {"functionCall":{"name":"Read","args":{"path":"test.txt"}}}
+    ]}}]}});
+    let refusal = google_cycle(
+        &registry,
+        "refusal",
+        json!([pending,
+            {"response":{"candidates":[{"finishReason":"SAFETY"}]}}
+        ]),
+    )
+    .await;
+    let error = google_cycle(
+        &registry,
+        "error",
+        json!([pending,
+            {"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad tool schema"}}
+        ]),
+    )
+    .await;
+    stop_workers(&registry).await;
+    let refusal = refusal.unwrap_err();
+    assert!(
+        matches!(refusal.failure, crate::run::RunFailure::ProviderRefusal(_)),
+        "{refusal:?}"
+    );
+    assert!(!refusal.retryable);
+    let error = error.unwrap_err();
+    assert!(
+        format!("{:?}", error.failure).contains("bad tool schema"),
+        "{error:?}"
+    );
+    assert!(!error.retryable);
 }
 
 #[tokio::test]
