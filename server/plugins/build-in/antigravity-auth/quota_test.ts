@@ -90,7 +90,7 @@ Deno.test("quota summary delivers each window to account metrics and retains zer
       ["gemini-weekly", 60],
       ["3p-5h", 90],
       ["3p-weekly", 0],
-      ["new-bucket", 13],
+      ["new-bucket", 12.5],
     ]),
     "all windows must have stable identities and order",
   );
@@ -201,7 +201,8 @@ Deno.test("partial summary probes the next endpoint and retains the tighter dupl
         groups: [{
           buckets: [
             { bucketId: "3p-5h", remainingFraction: 0.4, resetTime: "2027-01-01T06:00:00Z" },
-            { bucketId: "3p-weekly", remainingFraction: 0.2 },
+            { bucketId: "3p-weekly", remainingFraction: 0.004, resetTime: "2027-01-01T06:00:00Z" },
+            { bucketId: "gemini-5h", remainingFraction: 0.004 },
           ],
         }],
       });
@@ -211,7 +212,13 @@ Deno.test("partial summary probes the next endpoint and retains the tighter dupl
   const result = await queryAccountQuota("synthetic", ctx.network);
   assert(calls.length === 3, "partial 200 must query another summary endpoint");
   const metrics = presentAccount(resource(result.quota)).metrics!;
-  assert(metrics.find((m) => m.id === "gemini-5h")?.value === 80, "missing Gemini window restored");
+  const weekly = metrics.find((m) => m.id === "3p-weekly");
+  assert(
+    weekly?.value === 0 && weekly.resetAtMs == null,
+    "0% must replace 0.4% and its reset time",
+  );
+  assert(metrics.find((m) => m.id === "gemini-5h")?.value === 0.4, "retain fractional quota");
+  assert(metrics.find((m) => m.id === "gemini-weekly")?.value === 60, "missing window restored");
   assert(metrics.find((m) => m.id === "3p-5h")?.value === 40, "later 90% cannot overwrite 40%");
   assert(
     metrics.find((m) => m.id === "3p-5h")?.resetAtMs === Date.parse("2027-01-01T06:00:00Z"),

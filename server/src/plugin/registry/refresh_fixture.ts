@@ -46,7 +46,7 @@ const codexContext: PluginContext = {
     fetch: async url => {
       codexCalls.push(url.split("/").at(-1)!);
       if (url.endsWith("/usage")) return { status: 200, headers: {}, body: JSON.stringify({
-        rate_limit: { primary_window: { used_percent: 25 } },
+        rate_limit: { primary_window: { used_percent: 25, reset_at: Date.parse("2099-03-01T00:00:00Z") + 0.5 } },
         rate_limit_reset_credits: { available_count: 7 },
       }) };
       if (!url.endsWith("/rate-limit-reset-credits")) throw new Error("unexpected Codex endpoint");
@@ -83,7 +83,7 @@ const googleContext: PluginContext = {
       return { status, headers: {}, body: JSON.stringify({
         cloudaicompanionProject: "synthetic-project",
         groups: [{ buckets: [
-          { bucketId: "3p-weekly", remainingFraction: 0.25 },
+          { bucketId: "3p-weekly", remainingFraction: 0.004 },
           { bucketId: "gemini-5h", remainingFraction: 0.75, resetTime: "2027-01-01T05:00:00Z" },
           { bucketId: "3p-5h", remainingFraction: 0 },
           { bucketId: "gemini-weekly", remainingFraction: 0.5 },

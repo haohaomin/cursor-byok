@@ -147,6 +147,20 @@ Deno.test("usage maps secondary to weekly and primary to five-hour quota", () =>
   assertEquals(quotaState(quota, 1_700_000_000_000), { status: "ready" });
 });
 
+Deno.test("quota reset times cross the host boundary as valid integer milliseconds", () => {
+  const now = 1_700_000_000_000;
+  const quota = parseCodexUsage({
+    primary_window: { used_percent: 100, reset_at: 1_800_000_000.1235 },
+    secondary_window: { used_percent: 25, reset_after_seconds: 12.3456 },
+  }, now);
+  assertEquals(quota.fiveHour?.resetAtMs, 1_800_000_000_123);
+  assertEquals(quota.weekly?.resetAtMs, now + 12345);
+  for (const key of ["reset_at", "reset_after_seconds"]) {
+    const invalid = parseCodexUsage({ primary_window: { [key]: 1e300 } }, now);
+    assertEquals(invalid.weekly?.resetAtMs, null);
+  }
+});
+
 Deno.test("exhausted quota projects a cooling state until the latest reset", () => {
   const quota = parseCodexUsage({
     rate_limit: {
@@ -421,12 +435,13 @@ Deno.test("invoke maps quota failures to a cooling resource error", async () => 
       stream: () => ({
         status: 429,
         headers: {},
-        lines: sse(['{"detail":"usage_limit_reached","reset_after_seconds":600}']),
+        lines: sse(['{"detail":"usage_limit_reached","reset_after_seconds":600.0005}']),
       }),
     }),
   );
   assert(result.status === "resource-error", `expected resource-error, received ${result.status}`);
   assert(result.patch.state?.status === "cooling", "quota failure should cool the resource");
+  assert(Number.isSafeInteger(result.patch.state.retryAtMs));
   assert(
     result.patch.state.retryAtMs !== undefined && result.patch.state.retryAtMs > Date.now(),
     "cooling should carry the parsed reset time",

@@ -48,6 +48,7 @@
 - [#360 新增 26 个提交](https://github.com/leookun/cursor-byok/compare/9685250645e82543d30c149609dd9c0e4ac5d40a...dc728a0a58c65f5c13935857de8d8c388a002e52)。本轮只复测静默启动期间再次手动打开窗口。[桌面入口](../apps/desktop/src-tauri/src/desktop.rs)将窗口查询和创建安排到主线程执行，避免与初始化并发。未移植整包，未验证其他平台或低内存白屏。
 - macOS ARM 调试版使用独立应用标识和数据目录。开启静默启动，持有 SQLite 写锁，等单实例监听建立后再次启动，再释放锁。按主进程统计可见窗口，修前在服务就绪后仍为 0，需再手动打开。修后提前手动打开一次（重复测两组）或连续打开两次，均为 1。纯静默和重复自启动均为 0。五组在就绪后再手动打开均为 1。
 - [#245](https://github.com/leookun/cursor-byok/pull/245) 沿用当前 Rust 实现，补修 Shell 等待及 CLI 续发回执，见 [#244 回归](issues.md#2026-12-24-本地复测)。未移植旧版编排补丁。
+- [#466](https://github.com/leookun/cursor-byok/pull/466) 和 [#497](https://github.com/leookun/cursor-byok/pull/497) 相关额度展示复测发现 Google 窗口取整过早、Codex 重置时间可能无法反序列化。本地修复并核对持久化及四种语言的展示，见 [#191 回归](issues.md#2026-12-24-本地复测)。未操作真实账号或重置卡。
 
 ## 历史评审
 

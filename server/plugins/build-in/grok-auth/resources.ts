@@ -254,7 +254,10 @@ function clampPercent(value: number): number {
 
 function resetAtMs(value: unknown): number | null {
   const numeric = number(value);
-  if (numeric !== null) return numeric > 10_000_000_000 ? numeric : numeric * 1000;
+  if (numeric !== null) {
+    const timestamp = new Date(numeric > 10_000_000_000 ? numeric : numeric * 1000).getTime();
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
   if (typeof value === "string") {
     const parsed = Date.parse(value);
     if (Number.isFinite(parsed)) return parsed;
@@ -371,7 +374,8 @@ export async function refreshAccount(
   if (response.status < 200 || response.status >= 300) {
     if (response.status === 401) {
       return {
-        status: "auth-error", message: "Grok usage authorization rejected (HTTP 401)",
+        status: "auth-error",
+        message: "Grok usage authorization rejected (HTTP 401)",
       };
     }
     if (

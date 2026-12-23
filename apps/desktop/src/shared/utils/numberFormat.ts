@@ -3,6 +3,7 @@ import type { Locale } from "../../i18n/runtime";
 function makeNumberFormatters(locale: Locale) {
   return {
     integer: new Intl.NumberFormat(locale),
+    percentage: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
     compact: new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false }),
   };
 }
@@ -26,6 +27,14 @@ function normalizeInteger(value: number) {
 
 export function formatInteger(value: number) {
   return formatters.integer.format(normalizeInteger(value));
+}
+
+// The translated metric label supplies the percent sign.
+export function formatPercentageValue(value: number) {
+  const { percentage } = formatters;
+  if (value > 0 && value < 0.01) return `<${percentage.format(0.01)}`;
+  if (value > 99.99 && value < 100) return `>${percentage.format(99.99)}`;
+  return percentage.format(value);
 }
 
 export function formatCompactInteger(value: number) {

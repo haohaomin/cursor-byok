@@ -186,15 +186,12 @@ function clampPercent(value: number): number {
 }
 
 function resetAtMs(window: Record<string, unknown>, nowMs: number): number | null {
-  const resetAt = window.reset_at ?? window.resetAt;
-  const numeric = number(resetAt);
-  if (numeric !== null) return numeric > 10_000_000_000 ? numeric : numeric * 1000;
-  if (typeof resetAt === "string") {
-    const parsed = Date.parse(resetAt);
-    if (Number.isFinite(parsed)) return parsed;
-  }
+  const resetAt = timestampMs(window.reset_at ?? window.resetAt);
+  if (resetAt !== null) return resetAt;
   const afterSeconds = number(window.reset_after_seconds ?? window.resetAfterSeconds);
-  return afterSeconds === null ? null : nowMs + afterSeconds * 1000;
+  if (afterSeconds === null) return null;
+  const timestamp = new Date(nowMs + afterSeconds * 1000).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 function quotaWindow(value: unknown, nowMs: number): QuotaWindow | null {
@@ -282,17 +279,9 @@ export function quotaState(quota: AccountQuota | null, nowMs = Date.now()): Reso
 /** 从上游错误文本中提取重置时间;拿不到时回退 5 小时。 */
 function resetFromError(error: string, nowMs: number): number {
   const resetAt = error.match(/["']?reset_at["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i)?.[1];
-  if (resetAt) {
-    const value = Number(resetAt);
-    if (Number.isFinite(value)) return value > 10_000_000_000 ? value : value * 1000;
-  }
   const resetAfter = error.match(/["']?reset_after_seconds["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i)
     ?.[1];
-  if (resetAfter) {
-    const value = Number(resetAfter);
-    if (Number.isFinite(value)) return nowMs + value * 1000;
-  }
-  return nowMs + FIVE_HOURS_MS;
+  return resetAtMs({ resetAt, resetAfterSeconds: resetAfter }, nowMs) ?? nowMs + FIVE_HOURS_MS;
 }
 
 /** 额度耗尽时的资源补丁:标记 5 小时窗口耗尽并按重置时间进入冷却。 */

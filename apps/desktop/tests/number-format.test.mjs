@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatCompactInteger, formatInteger, setNumberFormatLocale } from "../src/shared/utils/numberFormat.ts";
+import { formatCompactInteger, formatInteger, formatPercentageValue, setNumberFormatLocale } from "../src/shared/utils/numberFormat.ts";
+
+test("remaining percentages preserve real endpoints and use the active decimal separator", () => {
+  try {
+    for (const locale of ["zh-CN", "en-US", "pt-BR", "ru-RU"]) {
+      setNumberFormatLocale(locale);
+      const decimal = locale === "pt-BR" || locale === "ru-RU" ? "," : ".";
+      assert.deepEqual(
+        [0, 0.001, 0.01, 0.4, 12.5, 100 - 99.9, 99.8, 99.99, 99.999, 100].map(formatPercentageValue),
+        ["0", "<0.01", "0.01", "0.4", "12.5", "0.1", "99.8", "99.99", ">99.99", "100"]
+          .map((value) => value.replace(".", decimal)),
+        locale,
+      );
+    }
+  } finally {
+    setNumberFormatLocale("en-US");
+  }
+});
 
 test("exact and compact counts follow the active display language", () => {
   try {

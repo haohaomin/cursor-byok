@@ -7,6 +7,8 @@
 | [#301](https://github.com/leookun/cursor-byok/issues/301) Shell 单侧预览为空 | 客户端仅返回开头或结尾并提供省略字数时，模型原先收到无输出。现在保留该片段和省略位置，已有输出优先。[模拟回执](../server/tests/tool_presentation/shell_approval.rs)覆盖成功、失败、中文和已过滤内容，核对卡片、存档及下一轮模型输入。仍需在原帖桌面环境确认气泡。 |
 | [#244](https://github.com/leookun/cursor-byok/issues/244) Await 漏读就绪行 | 正则先命中空行时继续查找非空匹配。[LF 回放](../server/tests/await_tools.rs)读取次数从 2 次降为 1 次，[CRLF 回归](../server/src/cursor/tools/await_task/tests.rs)确认空行不会唤醒，后续 READY 可唤醒且进程仍在运行。 |
 | #244 CLI 前台续发结束后仍接受子连接 | [回执测试](../server/src/cursor/tools/await_task/cli.rs)复现前台答复缺少代理 ID 时遗留注册。现在按调用 ID 注销，迟到的连接无法再接入。未验证完整 Projects 编排。 |
+| [#191](https://github.com/leookun/cursor-byok/issues/191) 少量额度显示为零，重复窗口选错重置时间 | [Google 插件](../server/plugins/build-in/antigravity-auth/quota_test.ts)按实际余量合并，0% 能替换 0.4% 及其重置时间。[桌面](../apps/desktop/tests/number-format.test.mjs)最多显示两位小数，极小余量标为 `<0.01%`，接近满额标为 `>99.99%`。四种语言在 820×558 浏览器窗口用模拟账号复测，0%、0.4%、99.8% 和 100% 可区分，计数不变。 |
+| #191 重置时间带小数时账号指标消失 | [宿主测试](../server/src/plugin/registry/manual_refresh_tests.rs)复现 Codex 重置时间含半毫秒时读不到周额度。Codex、Grok 的重置和冷却时间现在使用整数毫秒。三种插件共 162 项测试及 127 项宿主测试通过。未接入真实账号。 |
 
 ## 2026-12-22 进度
 
@@ -224,7 +226,7 @@
 | --- | --- | --- | --- | --- |
 | ☑ | [#445](https://github.com/leookun/cursor-byok/issues/445) [Bug] Grok 登录令牌到期后不会自动续期，已保存的 refresh_token 未使用 | A | 本地续期、轮换和取消缺口已修复；PR #4 合入、CI 通过并随 v1.1.0 发布 | 基线探针先复现失败；Grok 23 项脚本及宿主跨平台测试通过，覆盖自动/手动续期和不透明 token。真实 Grok 账号未验收；见 [记录](history/issues/2026-10-27-issue445-check.md)。 |
 | ☑ | [#481](https://github.com/leookun/cursor-byok/issues/481) GPT和Gemini账号令牌过期 | B | 本地 Codex/Google 续期缺口已修复；PR #6 合入、CI 通过并随 v1.1.0 发布 | Google 手动刷新失效状态、401 被吞及失败误报成功均有回归；Linux/macOS 宿主各 41 项、Windows 42 项及 Google 16 项脚本通过。真实 GPT/Google 账号未验收；见 [复查记录](history/issues/2026-10-28-issue481-check.md)。 |
-| ◐ | [#191](https://github.com/leookun/cursor-byok/issues/191) 额度显示 | C | 插件账号指标、重置/冷却时间已有；真实账号待验 | Google 窗口、Codex 账号额度等已有交付；原需求未指定供应商，普通 API Key 不保证提供余额。复用历史验证，本轮未进行新账号测试。[覆盖范围](history/issues/2026-12-04-feature-coverage-check.md)。 |
+| ◐ | [#191](https://github.com/leookun/cursor-byok/issues/191) 额度显示 | C | 已有插件账号指标、重置和冷却时间，真实账号待验。 | [本地复测](#2026-12-24-本地复测)覆盖 Google、Codex、Grok 的小数额度或时间。原需求未指定供应商，普通 API Key 不保证提供余额。[覆盖范围](history/issues/2026-12-04-feature-coverage-check.md)。 |
 
 ### 安装、桌面界面与数据（11 项）
 

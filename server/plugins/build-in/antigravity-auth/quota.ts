@@ -48,7 +48,7 @@ export function parseQuotaSummary(root: Record<string, unknown>): AccountQuota["
       }
       const resetAtMs = typeof bucket?.resetTime === "string" ? Date.parse(bucket.resetTime) : NaN;
       buckets.set(id, {
-        remainingPercent: Math.round(fraction * 100),
+        remainingPercent: fraction * 100,
         resetAtMs: Number.isFinite(resetAtMs) ? resetAtMs : null,
         label: typeof bucket?.displayName === "string" ? bucket.displayName.trim() || null : null,
         ...(bucket?.disabled === true ? { disabled: true } : {}),

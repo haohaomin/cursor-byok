@@ -138,13 +138,14 @@ Deno.test("credit usage percent is inverted to remaining and drives cooling", ()
   assertEquals(quotaState(quota, 1_700_000_000_000), { status: "ready" });
 
   const exhausted = parseGrokUsage({
-    config: { creditUsagePercent: 100, currentPeriod: { end: 1_900_000_000 } },
+    config: { creditUsagePercent: 100, currentPeriod: { end: 1_900_000_000.0005 } },
   }, 1_700_000_000_000);
   assertEquals(quotaState(exhausted, 1_700_000_000_000), {
     status: "cooling",
     retryAtMs: 1_900_000_000_000,
     message: "Grok credits are exhausted",
   });
+  assertEquals(parseGrokUsage({ billingPeriodEnd: 1e300 }).resetAtMs, null);
 });
 
 Deno.test("missing usage with a billing period counts as unused", () => {
