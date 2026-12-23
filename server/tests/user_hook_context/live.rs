@@ -85,6 +85,49 @@ fn contexts(request: &ModelRequest) -> Vec<&ProjectedMessage> {
 }
 
 #[tokio::test]
+async fn live_plain_and_injected_messages_resolve_text_before_delivery() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut followups = Vec::new();
+    for inject in [false, true] {
+        let id = if inject { "injected" } else { "plain" };
+        let mut update = action(id, None, inject, false);
+        let user = match update.action.as_mut().unwrap() {
+            pb::conversation_action::Action::UserMessageAction(a) => {
+                a.user_message.as_mut().unwrap()
+            }
+            pb::conversation_action::Action::InjectContextAction(a) => {
+                let Some(pb::inject_context_action::Payload::UserContext(ctx)) = a.payload.as_mut()
+                else {
+                    unreachable!()
+                };
+                ctx.user_message.as_mut().unwrap()
+            }
+            _ => unreachable!(),
+        };
+        let blob = store.put_blob(user.text.as_bytes(), &[]).await.unwrap();
+        user.text.clear();
+        user.text_blob_id = Some(blob.as_bytes().to_vec());
+        followups.push(update);
+    }
+    exchange_actions(
+        store,
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        followups,
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    for (pair, body) in requests.windows(2).zip(["steer-plain", "steer-injected"]) {
+        assert_eq!(pair[0].prompt, pair[1].prompt);
+        assert!(pair[1].history.starts_with(&pair[0].history));
+        assert_eq!(runtime(&pair[1]).matches(body).count(), 1, "{body}");
+    }
+}
+
+#[tokio::test]
 async fn active_actions_project_inline_and_dynamic_context_before_the_user() {
     for (inject, dynamic) in [(false, false), (true, false), (false, true), (true, true)] {
         let (_dir, store) = fixtures::temp_store().await;

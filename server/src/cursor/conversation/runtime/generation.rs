@@ -136,8 +136,45 @@ pub(super) fn spawn_run_request(
                 None
             };
             let background_request = _completion_guard.is_some();
+            let activate = |activation| {
+                *generation.run.lock() = Some(run_handle.clone());
+                registry.activate(
+                    reserved_conversation_id.clone(),
+                    reserved_run_id.clone(),
+                    run_handle.clone(),
+                    generation.finished.clone(),
+                    superseded.clone(),
+                    activation,
+                )
+            };
+            // A client KV read may block. Claim this Run before asking for text,
+            // and defer background follow-ups until we can rule out /summarize.
+            let mut reserved = false;
             let restore_goal = if continuation.is_none() {
-                match crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await {
+                let prepare = async {
+                    let pending = request.action.as_mut().and_then(|a| a.action.as_mut())
+                        .and_then(|action| match action {
+                            pb::conversation_action::Action::UserMessageAction(user) => Some(user),
+                            _ => None,
+                        })
+                        .filter(|user| user.user_message.iter().chain(&user.prepend_user_messages)
+                            .any(|message| message.pending_text_blob().is_some()));
+                    if let Some(user) = pending {
+                        reserved = activate(Activation::Compact).await;
+                        tokio::select! {
+                            biased;
+                            _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
+                            _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
+                            result = blob_sync.hydrate_user_action(user, &mut request.pre_fetched_blobs) => result?,
+                        }
+                        if !request.action.as_ref().and_then(|a| a.action.as_ref()).is_some_and(compile::is_compaction) {
+                            registry.allow_background_followups(&reserved_conversation_id, &reserved_run_id).await;
+                        }
+                    }
+                    crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await
+                };
+                match prepare.await {
+                    Err(_) if generation.superseded.is_cancelled() => return,
                     Ok(GoalAction::Run { restore }) => restore,
                     result => {
                         let reply = match result {
@@ -155,6 +192,7 @@ pub(super) fn spawn_run_request(
                         };
                         let finish = match reply {
                             Ok(_) => TransportFinish::Acknowledged,
+                            Err(crate::Error::Cancelled) => TransportFinish::Cancelled,
                             Err(error) => TransportFinish::Failed(error),
                         };
                         let _ = handle
@@ -169,26 +207,16 @@ pub(super) fn spawn_run_request(
             } else {
                 false
             };
-            if !background_request {
-                *generation.run.lock() = Some(run_handle.clone());
-                if !registry
-                    .activate(
-                        reserved_conversation_id.clone(),
-                        reserved_run_id.clone(),
-                        run_handle.clone(),
-                        generation.finished.clone(),
-                        superseded.clone(),
-                        if automatic_goal || continuation.is_some() {
-                            Activation::IfIdle
-                        } else if request.action.as_ref().and_then(|action| action.action.as_ref())
-                            .is_some_and(compile::is_compaction) {
-                            Activation::Compact
-                        } else {
-                            Activation::Replace
-                        },
-                    )
-                    .await
-                {
+            if !background_request && !reserved {
+                let activation = if automatic_goal || continuation.is_some() {
+                    Activation::IfIdle
+                } else if request.action.as_ref().and_then(|action| action.action.as_ref())
+                    .is_some_and(compile::is_compaction) {
+                    Activation::Compact
+                } else {
+                    Activation::Replace
+                };
+                if !activate(activation).await {
                     let _ = handle
                         .command(TransportCommand::RunFinished {
                             generation: generation.id,
@@ -359,18 +387,7 @@ pub(super) fn spawn_run_request(
                         return;
                     }
                 }
-                *generation.run.lock() = Some(run_handle.clone());
-                if !registry
-                    .activate(
-                        reserved_conversation_id.clone(),
-                        reserved_run_id.clone(),
-                        run_handle.clone(),
-                        generation.finished.clone(),
-                        superseded.clone(),
-                        Activation::IfIdle,
-                    )
-                    .await
-                {
+                if !activate(Activation::IfIdle).await {
                     let _ = handle
                         .command(TransportCommand::RunFinished {
                             generation: generation.id,

@@ -131,7 +131,7 @@ pub(crate) async fn prepare(
         .map(str::to_owned);
     let compiler = compiler.with_overrides(prompt_settings)?;
     let compiler = &compiler;
-    checkpoint
+    blob_sync
         .import_prefetched(&request.pre_fetched_blobs)
         .await?;
     let conversation_id = ConversationId::new(

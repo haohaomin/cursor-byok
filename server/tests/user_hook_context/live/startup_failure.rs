@@ -119,6 +119,52 @@ fn answer(id: &str) -> Vec<ModelEvent> {
     ]
 }
 
+#[tokio::test]
+async fn opening_text_requires_a_matching_kv_reply_before_model_dispatch() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let bytes = "\u{feff}读取用户输入".as_bytes();
+    let id = BlobId::digest(bytes);
+    let mut input = user("referenced", "USER_HOOK");
+    input.text.clear();
+    input.text_blob_id = Some(id.as_bytes().to_vec());
+    for (key, data, error) in [
+        ("missing", None, Some("missing user message text Blob")),
+        (
+            "corrupt",
+            Some(b"incorrect".as_slice()),
+            Some("Blob hash mismatch"),
+        ),
+        ("correct", Some(bytes), None),
+    ] {
+        if error.is_none() {
+            provider.push(answer(key));
+        }
+        drive_with_reply(
+            &registry,
+            &store,
+            key,
+            request(input.clone()),
+            error,
+            Some((&id, data)),
+        )
+        .await;
+        assert_eq!(provider.requests().len(), usize::from(error.is_none()));
+        assert_eq!(
+            store.get_blob(&id).await.unwrap().is_some(),
+            error.is_none()
+        );
+    }
+    let message = text(provider.requests()[0].history.last().unwrap());
+    assert!(message.contains("读取用户输入") && !message.contains('\u{feff}'));
+    registry.shutdown().await;
+}
+
 async fn drive(
     registry: &TransportRegistry,
     store: &Store,
@@ -126,6 +172,26 @@ async fn drive(
     request: pb::AgentRunRequest,
     fails: bool,
 ) {
+    drive_with_reply(
+        registry,
+        store,
+        id,
+        request,
+        fails.then_some("fixture startup failure"),
+        None,
+    )
+    .await;
+}
+
+async fn drive_with_reply(
+    registry: &TransportRegistry,
+    store: &Store,
+    id: &str,
+    request: pb::AgentRunRequest,
+    error: Option<&str>,
+    mut reply: Option<(&BlobId, Option<&[u8]>)>,
+) {
+    let reading_text = reply.is_some();
     let handle = registry.get_or_create(id).await.unwrap();
     let mut output = handle.subscribe();
     let mut seq = 0;
@@ -143,12 +209,17 @@ async fn drive(
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
             let terminal: serde_json::Value = serde_json::from_slice(&payload).unwrap();
-            assert_eq!(terminal.get("error").is_some(), fails, "{terminal}");
-            if fails {
-                assert!(
-                    terminal.to_string().contains("fixture startup failure"),
-                    "{terminal}"
-                );
+            assert!(reply.is_none(), "missing KV GET");
+            assert_eq!(
+                terminal.get("error").is_some(),
+                error.is_some(),
+                "{terminal}"
+            );
+            if let Some(error) = error {
+                assert!(terminal.to_string().contains(error), "{terminal}");
+                if reading_text {
+                    assert_eq!(terminal["error"]["code"], "invalid_argument");
+                }
             }
             return;
         }
@@ -160,11 +231,15 @@ async fn drive(
                     pb::kv_client_message::Message::SetBlobResult(pb::SetBlobResult { error: None })
                 }
                 pb::kv_server_message::Message::GetBlobArgs(args) => {
+                    let id = BlobId::from_bytes(&args.blob_id).unwrap();
+                    let blob_data = if let Some((expected, data)) = reply.take() {
+                        assert_eq!(&id, expected);
+                        data.map(<[u8]>::to_vec)
+                    } else {
+                        store.get_blob(&id).await.unwrap()
+                    };
                     pb::kv_client_message::Message::GetBlobResult(pb::GetBlobResult {
-                        blob_data: store
-                            .get_blob(&BlobId::from_bytes(&args.blob_id).unwrap())
-                            .await
-                            .unwrap(),
+                        blob_data,
                         error: None,
                     })
                 }

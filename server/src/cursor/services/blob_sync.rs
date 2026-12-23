@@ -222,6 +222,43 @@ impl BlobSynchronizer {
         }
     }
 
+    pub(crate) async fn import_prefetched(&self, blobs: &[pb::PreFetchedBlob]) -> Result<()> {
+        for blob in blobs {
+            self.cache_received(&BlobId::from_bytes(&blob.id)?, &blob.value)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn hydrate_user_action(
+        &self,
+        action: &mut pb::UserMessageAction,
+        prefetched: &mut Vec<pb::PreFetchedBlob>,
+    ) -> Result<()> {
+        self.import_prefetched(&std::mem::take(prefetched)).await?;
+        for user in action
+            .user_message
+            .iter_mut()
+            .chain(&mut action.prepend_user_messages)
+        {
+            self.hydrate_user_text(user).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn hydrate_user_text(&self, user: &mut pb::UserMessage) -> Result<()> {
+        let Some(raw) = user.pending_text_blob() else {
+            return Ok(());
+        };
+        let id = BlobId::from_bytes(raw)?;
+        let bytes = self.get(&id).await?.ok_or_else(|| {
+            Error::Protocol(format!("missing user message text Blob {}", id.to_base64()))
+        })?;
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+        user.text = String::from_utf8_lossy(bytes).into_owned();
+        Ok(())
+    }
+
     pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
         if let Some(data) = self.inner.store.get_blob(blob_id).await? {
             if let Some(trace) = self.inner.handle.trace() {

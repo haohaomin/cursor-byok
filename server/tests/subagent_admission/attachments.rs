@@ -5,6 +5,71 @@ use cursor_server::{
     model::{ContentPart, ProjectedContent, ToolCall},
 };
 
+#[tokio::test]
+async fn idless_child_uses_resolved_text_for_turns_and_retries() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut previous = vec![];
+    for (i, (body, preface, inline, turns)) in [
+        ("检查前端", "first", false, 1),
+        ("检查前端", "first", true, 1),
+        ("检查后端", "first", false, 2),
+        ("检查后端", "second", false, 3),
+        ("检查后端", "second", true, 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let mut set_text = |user: &mut pb::UserMessage, value: &str| {
+            if inline {
+                user.text = value.into();
+                // Inline text wins even when the client left an unrelated reference.
+                user.text_blob_id = Some(vec![1]);
+            } else {
+                user.text.clear();
+                let id = BlobId::digest(value.as_bytes()).as_bytes().to_vec();
+                user.text_blob_id = Some(id.clone());
+                req.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                    id,
+                    value: value.as_bytes().to_vec(),
+                });
+            }
+        };
+        set_text(action.user_message.as_mut().unwrap(), body);
+        let mut prepended = pb::UserMessage::default();
+        set_text(&mut prepended, preface);
+        action.prepend_user_messages.push(prepended);
+        let registry = registry(&store, &provider);
+        let uid = format!("text-{i}");
+        let state = complete(&registry, &provider, &uid, &[], input).await;
+        registry.shutdown().await;
+        assert_eq!(state.turns.len(), turns, "{uid}");
+        let history = provider.requests().last().unwrap().history.clone();
+        assert!(history.starts_with(&previous), "{uid}");
+        assert_eq!(history == previous, inline, "{uid}");
+        let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
+            panic!()
+        };
+        let [ContentPart::Text { text }] = parts.as_slice() else {
+            panic!()
+        };
+        assert!(
+            text.contains(body) && text.contains(preface),
+            "{uid}: {text}"
+        );
+        previous = history;
+    }
+}
+
 fn task_selection(paths: &[&str]) -> pb::SelectedContext {
     let arguments = serde_json::json!({"model":"child","prompt":"review","file_attachments":paths});
     let call = ToolCall {

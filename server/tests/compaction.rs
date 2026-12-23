@@ -48,15 +48,20 @@ use prost::Message;
 
 #[tokio::test]
 async fn summarize_replaces_model_history_and_preserves_cursor_history() {
-    check_summary_history(true).await;
+    check_summary_history(true, false).await;
 }
 
 #[tokio::test]
 async fn summarize_without_client_state_archives_the_last_published_roots() {
-    check_summary_history(false).await;
+    check_summary_history(false, false).await;
 }
 
-async fn check_summary_history(client_state: bool) {
+#[tokio::test]
+async fn summarize_from_prefetched_text_still_archives_history() {
+    check_summary_history(true, true).await;
+}
+
+async fn check_summary_history(client_state: bool, referenced: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&ModelConfigInput {
@@ -137,12 +142,27 @@ async fn check_summary_history(client_state: bool) {
     assert!(old_roots.len() >= 3);
 
     let mut summary = summary_request("conversation", &model.model_hash, first_state);
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut summary.message else {
+        unreachable!();
+    };
     if !client_state {
-        let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut summary.message
-        else {
-            unreachable!();
-        };
         request.conversation_state = None;
+    }
+    if referenced {
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            request.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        let value = std::mem::take(&mut user.text).into_bytes();
+        let id = cursor_server::store::BlobId::digest(&value)
+            .as_bytes()
+            .to_vec();
+        user.text_blob_id = Some(id.clone());
+        request
+            .pre_fetched_blobs
+            .push(pb::PreFetchedBlob { id, value });
     }
     let compacted = run(&registry, "compact", summary).await;
     assert_eq!(compacted.summary_started, 1);

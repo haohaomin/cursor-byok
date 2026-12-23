@@ -14,6 +14,7 @@
 | [#511](https://github.com/leookun/cursor-byok/issues/511) 清空统计后仍重试写入已经删除的请求 | [临时库回归](../server/src/cursor/services/observability/worker.rs)复现乱序请求触发外键错误、响应分块在清理后反复重试。现在只向未结束的记录写入，删除后释放队列，不生成孤立数据块。[补测](../server/tests/cursor_trace_queue.rs)确认迟到事件保留原错误，写入失败回滚计数，仅清理详情时保留汇总并可继续记录。未访问用户库，原帖 19.09 GB 占用来源仍未知。 |
 | [#508](https://github.com/leookun/cursor-byok/issues/508) 快速切回代理后模型仍走临时地址 | [隔离回环测试](../server/tests/network_proxy_refresh.rs)先用 A，再在两秒内切到 B 建立模型连接池并切回 A。修前超过刷新间隔仍走 B。现在新建连接池时同步核对代理，原有流保持可读。四组代理测试通过，含连接复用、代理不可达与认证变化。未改动系统设置，未实测图形界面切换。 |
 | [#55](https://github.com/leookun/cursor-byok/issues/55) 同文技能遮掉本地规则，环境限制未送达模型 | [规则回归](../server/src/cursor/compile/rule_scope_tests.rs)复现禁用技能时独立保存的同文全局规则也消失。修后覆盖技能开关、客户端有无同文副本和重复合并，独立规则均出现一次。适用及禁用环境分别传给模型，仅环境变化也追加新上下文，检查点往返后历史前缀不变。未验证原帖图形窗口中前后端目录串用。 |
+| [#477](https://github.com/leookun/cursor-byok/issues/477) 只带正文引用的子任务向模型提交空问题 | [子任务回放](../server/tests/subagent_admission/attachments.rs)复现缺少内联正文时问题为空。现在先读取正文和前置消息，内联非空时优先。5 次独立连接交替发送引用和内联文本，轮数为 1→1→2→3→3。另测[追加和注入](../server/tests/user_hook_context/live.rs)、旧连接迟到回包、缺失和损坏内容以及[摘要命令](../server/tests/compaction.rs)。未确认与 Windows 原帖卡住同因。 |
 
 ## 2026-12-22 进度
 

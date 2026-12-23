@@ -30,6 +30,12 @@ impl agent::v1::AgentRunRequest {
 }
 
 impl agent::v1::UserMessage {
+    pub(crate) fn pending_text_blob(&self) -> Option<&[u8]> {
+        self.text_blob_id
+            .as_deref()
+            .filter(|id| self.text.is_empty() && !id.is_empty())
+    }
+
     pub(crate) fn external_sender(&self) -> Option<&agent::v1::MessageSender> {
         use agent::v1::message_sender::Kind;
         self.sender.as_ref().filter(|sender| {

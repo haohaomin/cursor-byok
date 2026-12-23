@@ -227,6 +227,21 @@ impl ConversationRegistry {
         true
     }
 
+    /// Until the client supplies the opening text it could be a summary command.
+    pub(super) async fn allow_background_followups(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+    ) {
+        let mut current = self.inner.current.lock().await;
+        if let Some(active) = current
+            .get_mut(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        {
+            active.compacting = false;
+        }
+    }
+
     pub(crate) async fn forget(&self, conversation_id: &ConversationId, run_id: &RunId) {
         let mut current = self.inner.current.lock().await;
         if current

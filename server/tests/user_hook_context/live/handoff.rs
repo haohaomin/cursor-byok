@@ -17,6 +17,11 @@ async fn replacement_cancels_initial_context_preparation() {
 }
 
 #[tokio::test]
+async fn replacement_cancels_the_opening_text_read() {
+    exercise(Handoff::PreparingText).await;
+}
+
+#[tokio::test]
 async fn failed_preparation_releases_conversation_ownership() {
     exercise(Handoff::FailedPreparation).await;
 }
@@ -36,6 +41,7 @@ enum Handoff {
     HydratingInput,
     QueuedInput,
     PreparingRun,
+    PreparingText,
     FailedPreparation,
     CancelledReplacement,
     FailedReplacement,
@@ -47,7 +53,9 @@ async fn exercise(case: Handoff) {
         Handoff::CancelledReplacement | Handoff::FailedReplacement
     );
     let queue_before_replace = matches!(case, Handoff::QueuedInput) || interrupted_replacement;
-    let preparing = matches!(case, Handoff::PreparingRun | Handoff::FailedPreparation);
+    let reading_text = matches!(case, Handoff::PreparingText);
+    let preparing =
+        reading_text || matches!(case, Handoff::PreparingRun | Handoff::FailedPreparation);
     let fails = matches!(case, Handoff::FailedPreparation);
     let (_dir, store) = fixtures::temp_store().await;
     let provider = HandoffProvider::default();
@@ -88,7 +96,18 @@ async fn exercise(case: Handoff) {
     references.rules_blob_id = BlobId::digest(&rules).as_bytes().to_vec();
     references.rules_byte_length = rules.len() as u32;
     let mut first = initial("OLD_RUN_CONTEXT");
-    if preparing {
+    let late_text = b"OBSOLETE_USER_INPUT";
+    let late_id = BlobId::digest(late_text).as_bytes().to_vec();
+    if reading_text {
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            first.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.text.clear();
+        user.text_blob_id = Some(late_id.clone());
+    } else if preparing {
         let mut user = action("initial", Some(snapshot("OLD_RUN_CONTEXT")), false, true);
         user.request_context_parts = delayed.request_context_parts.clone();
         first.action = Some(user);
@@ -125,7 +144,10 @@ async fn exercise(case: Handoff) {
         // model starts, so its commit cannot race ahead of replacement preparation.
         if provider.requests().iter().any(is_replacement) && !new_started {
             new_started = true;
-            if !queue_before_replace && !fails {
+            if reading_text {
+                assert_eq!(held_old_replies.len(), 1);
+                context_sent = true;
+            } else if !queue_before_replace && !fails {
                 let id = context_id.expect("new Run starts after the old context request");
                 send_old_reply(&old, &mut seq[0], context_reply(id, rule.clone())).await;
                 context_sent = true;
@@ -259,6 +281,16 @@ async fn exercise(case: Handoff) {
                             error: None,
                         })
                     }
+                    pb::kv_server_message::Message::GetBlobArgs(args)
+                        if reading_text && index == 0 =>
+                    {
+                        assert_eq!(args.blob_id, late_id);
+                        replace(&new, &mut seq[1]).await;
+                        pb::kv_client_message::Message::GetBlobResult(pb::GetBlobResult {
+                            blob_data: Some(late_text.to_vec()),
+                            error: None,
+                        })
+                    }
                     pb::kv_server_message::Message::GetBlobArgs(args) => {
                         pb::kv_client_message::Message::GetBlobResult(pb::GetBlobResult {
                             blob_data: store
@@ -274,7 +306,10 @@ async fn exercise(case: Handoff) {
                         id: kv.id,
                         message: Some(message),
                     });
-                if index == 0 && queue_before_replace && queued > 0 && !new_started {
+                if index == 0
+                    && (reading_text || (queue_before_replace && queued > 0))
+                    && !new_started
+                {
                     held_old_replies.push(reply);
                 } else if index == 0 {
                     send_old_reply(handle, &mut seq[index], reply).await;
@@ -368,6 +403,10 @@ async fn exercise(case: Handoff) {
         assert_eq!(new_requests[0].prompt, requests[0].prompt);
     }
     let next_history = serde_json::to_string(&new_requests[0].history).unwrap();
+    if reading_text {
+        assert_eq!(requests.len(), 1);
+        assert!(!next_history.contains("OBSOLETE_USER_INPUT"));
+    }
     assert!(next_history.contains("CURRENT_NEW_CONTEXT"));
     assert_eq!(
         next_history.contains("STALE_INPUT_CONTEXT"),

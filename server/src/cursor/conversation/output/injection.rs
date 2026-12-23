@@ -45,6 +45,13 @@ impl ConversationOutput {
             // UserMessageAppended. This receipt does not create a checkpoint turn.
             return self.confirm_persisted_input(injection_id, Some(user_message.clone()));
         }
+        for message in action
+            .prepend_user_messages
+            .iter_mut()
+            .chain(std::iter::once(&mut *user_message))
+        {
+            self.blob_sync.hydrate_user_text(message).await?;
+        }
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())
             .await?;
@@ -105,16 +112,13 @@ impl ConversationOutput {
             self.inputs.mark_seen(action.injection_id);
             return Ok(());
         }
-        let mut user_message = match action.payload.as_ref() {
+        let user_message = match action.payload.as_ref() {
             Some(pb::inject_context_action::Payload::UserContext(context)) => {
-                context.user_message.clone().map(|mut user| {
-                    user.turn_steer = Some(true);
-                    user
-                })
+                context.user_message.as_ref()
             }
             _ => None,
         };
-        if let Some(user) = &user_message {
+        if let Some(user) = user_message {
             let original = format!("user-message:{}", user.message_id);
             if !user.message_id.is_empty() && self.inputs.contains(&original) {
                 let id = action.injection_id;
@@ -128,31 +132,35 @@ impl ConversationOutput {
         }
         if self.inputs.saved_injection(
             &action.injection_id,
-            user_message.as_ref().map(|user| user.message_id.as_str()),
+            user_message.map(|user| user.message_id.as_str()),
         ) {
             return self.confirm_persisted_input(action.injection_id, None);
         }
         // Runtime actions can arrive before the initial commit. Wait for its
         // receipt without starting another turn or interrupting a tool.
-        if user_message
-            .as_ref()
-            .is_some_and(|user| self.is_initial_user(&user.message_id))
-        {
+        if user_message.is_some_and(|user| self.is_initial_user(&user.message_id)) {
             if self.inputs.mark_seen(action.injection_id.clone()) {
                 self.initial_claims.push(action.injection_id);
             }
             return Ok(());
         }
-        if let Some(pb::inject_context_action::Payload::UserContext(context)) =
+        let user_message = if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_mut()
         {
+            if let Some(user) = context.user_message.as_mut() {
+                self.blob_sync.hydrate_user_text(user).await?;
+            }
             context.request_context = self
                 .hydrate_live_context(context.request_context.as_ref(), parts.as_ref())
                 .await?;
-            if let Some(user) = user_message.as_mut() {
+            context.user_message.clone().map(|mut user| {
+                user.turn_steer = Some(true);
                 user.mode = self.live_mode(user.mode);
-            }
-        }
+                user
+            })
+        } else {
+            None
+        };
         let mode = user_message
             .as_ref()
             .map_or(self.queued_mode, |user| user.mode);
