@@ -20,6 +20,13 @@ use cursor_server::{
 use prost::Message;
 use serde_json::{json, Value};
 
+const ANTHROPIC: &str = "/v1/messages";
+
+#[tokio::test]
+async fn subagent_options_reach_anthropic_without_openai_effort_sentinels() {
+    check_reasoning(ANTHROPIC).await;
+}
+
 #[tokio::test]
 async fn subagent_options_reach_openai_chat_without_using_display_labels() {
     check_reasoning(OPENAI_CHAT_ENDPOINT).await;
@@ -38,7 +45,14 @@ async fn check_reasoning(endpoint: &'static str) {
             let captured = captured.clone();
             async move {
                 captured.send(body).unwrap();
-                let response = if endpoint == OPENAI_CHAT_ENDPOINT {
+                let response = if endpoint == ANTHROPIC {
+                    concat!(
+                        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"DONE\"}}\n\n",
+                        "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                        "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n",
+                        "data: {\"type\":\"message_stop\"}\n\n",
+                    )
+                } else if endpoint == OPENAI_CHAT_ENDPOINT {
                     "data: {\"choices\":[{\"delta\":{\"content\":\"DONE\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
                 } else {
                     "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"DONE\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\n"
@@ -77,6 +91,7 @@ async fn check_reasoning(endpoint: &'static str) {
         (false, Some("max"), "low", None, Some("max")),
         (false, Some("disabled"), "high", None, Some("none")),
         (true, Some("disabled"), "high", Some(false), Some("none")),
+        (true, Some("none"), "high", None, Some("none")),
         (true, Some("high"), "low", None, Some("high")),
         (true, Some("max"), "low", None, Some("max")),
         (true, None, "medium", None, Some("medium")),
@@ -87,13 +102,21 @@ async fn check_reasoning(endpoint: &'static str) {
     .into_iter()
     .enumerate()
     {
-        let input: ModelConfigInput = serde_json::from_value(json!({
+        let mut input: ModelConfigInput = serde_json::from_value(json!({
             "display_name":format!("Configured label High Fast {index}"),
             "type":"openai", "base_url":format!("http://{address}/v1"),
             "api_key":"test-only", "tooltip_data":"fixture", "model_id":"gpt-test",
             "openai_endpoint":endpoint, "reasoning_effort":configured
         }))
         .unwrap();
+        if endpoint == ANTHROPIC {
+            if configured == "none" {
+                continue; // Only OpenAI models have a configured "omit effort" setting.
+            }
+            input.model_type = cursor_server::model::ModelType::Anthropic;
+            input.anthropic_thinking_effort = Some(configured.into());
+            input.reasoning_effort = None;
+        }
         let model = store.create_model(&input).await.unwrap();
         let id = format!("reasoning-{index}");
         let handle = registry.get_or_create(&id).await.unwrap();
@@ -183,6 +206,17 @@ async fn check_reasoning(endpoint: &'static str) {
         }
         let body = requests.try_recv().expect("one actual HTTP request");
         assert_eq!(body["model"], "gpt-test");
+        if endpoint == ANTHROPIC {
+            if expected == Some("none") {
+                assert!(body.get("thinking").is_none());
+                assert_eq!(body.pointer("/output_config/effort"), None);
+            } else {
+                assert_eq!(body["thinking"]["type"], "adaptive");
+                assert_eq!(body["output_config"]["effort"], expected.unwrap());
+            }
+            assert!(requests.try_recv().is_err());
+            continue;
+        }
         // Max mode and a "Fast" display label do not opt into Fast service.
         // Only the child's explicit structured fast=true selects it.
         assert_eq!(

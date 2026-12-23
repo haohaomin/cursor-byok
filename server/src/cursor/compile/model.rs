@@ -67,7 +67,7 @@ fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<
         match parameter.id.as_str() {
             "effort" | "reasoning" => {
                 let effort = parameter.value.trim();
-                if effort.eq_ignore_ascii_case("disabled") || effort == "none" {
+                if effort.eq_ignore_ascii_case("disabled") || effort.eq_ignore_ascii_case("none") {
                     // Treat an explicit off selection as no reasoning. OpenAI-
                     // compatible endpoints accept "none", not "disabled".
                     spec.reasoning.effort = Some("none".into());
@@ -77,7 +77,12 @@ fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<
                     spec.reasoning.enabled = true;
                 }
             }
-            "thinking" => spec.reasoning.enabled |= parse_bool(parameter)?,
+            "thinking" => {
+                let enabled = parse_bool(parameter)?;
+                if spec.reasoning.effort.is_none() {
+                    spec.reasoning.enabled |= enabled;
+                }
+            }
             "context" => {
                 spec.context_window_tokens =
                     Some(parse_token_count(&parameter.value).ok_or_else(|| {
@@ -208,6 +213,30 @@ mod tests {
             let mut spec = ModelSpec::new("test-model");
             apply_parameters(&mut spec, &model).unwrap();
             assert_eq!(spec.latency, latency);
+        }
+    }
+
+    #[test]
+    fn explicit_off_is_independent_of_the_thinking_flag_order() {
+        for values in [
+            [("thinking", "true"), ("reasoning", "disabled")],
+            [("reasoning", "disabled"), ("thinking", "true")],
+            [("effort", "NONE"), ("thinking", "true")],
+        ] {
+            let requested = pb::RequestedModel {
+                max_mode: true,
+                parameters: values
+                    .map(|(id, value)| pb::requested_model::ModelParameterValue {
+                        id: id.into(),
+                        value: value.into(),
+                    })
+                    .into(),
+                ..Default::default()
+            };
+            let mut spec = ModelSpec::new("test-model");
+            apply_parameters(&mut spec, &requested).unwrap();
+            assert!(!spec.reasoning.enabled);
+            assert_eq!(spec.reasoning.effort.as_deref(), Some("none"));
         }
     }
 

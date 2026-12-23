@@ -371,7 +371,8 @@ fn apply_model(body: &mut Value, model: &crate::model::ModelSpec) -> Result<()> 
             json!({"type":"adaptive", "display":"summarized"}),
         );
     }
-    if let Some(effort) = &model.reasoning.effort {
+    // Cursor's explicit off selection maps to "none" for OpenAI only.
+    if let Some(effort) = model.reasoning.effort.as_deref().filter(|v| *v != "none") {
         object.insert("output_config".into(), json!({"effort":effort}));
     }
     Ok(())

@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#3](https://github.com/haohaomin/cursor-byok/pull/3) 原有 Chat 和 Responses 回归已扩展到 Anthropic，覆盖关闭思考时的子代理请求，详见 [#337 和 #346](issues.md#2026-12-24-本地复测)。服务端单测 899 项及 6 组集成测试 101 项通过，包含 30 项子任务准入测试。
+
 与本仓库 [#45](https://github.com/haohaomin/cursor-byok/pull/45) 同属 [#99](issues.md#2026-12-24-本地复测) 的统计问题，本轮补修 Chat 流式用量被空记录覆盖。批量添加模型的功能未改动。
 
 本仓库开放 PR 为 0。[#1](https://github.com/haohaomin/cursor-byok/pull/1) 和 [#2](https://github.com/haohaomin/cursor-byok/pull/2) 早已合入。针对清空统计后仍在运行的请求，以及首条消息经上下文注入重传的情况，分别在 `11294e8a`、`1d0e2524` 本地补修。见 [#511 和 #504 回归](issues.md#2026-12-24-本地复测)。
