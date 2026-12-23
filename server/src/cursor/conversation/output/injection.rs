@@ -12,6 +12,15 @@ use crate::{
 };
 
 impl ConversationOutput {
+    fn is_initial_user(&self, id: &str) -> bool {
+        !id.is_empty()
+            && self
+                .context
+                .turn_users
+                .iter()
+                .any(|user| user.message_id == id)
+    }
+
     pub(super) async fn forward_user_message(
         &mut self,
         mut action: pb::UserMessageAction,
@@ -25,13 +34,9 @@ impl ConversationOutput {
         // A new transport sequence number can redeliver an already accepted
         // input. Persistence deduplication is too late: queue_injection aborts
         // active tools before the runtime message reaches the Store.
-        if !user_message.message_id.is_empty()
-            && (self.inputs.contains_user(&user_message.message_id)
-                || self
-                    .context
-                    .turn_users
-                    .iter()
-                    .any(|initial| initial.message_id == user_message.message_id))
+        if self.is_initial_user(&user_message.message_id)
+            || (!user_message.message_id.is_empty()
+                && self.inputs.contains_user(&user_message.message_id))
         {
             return Ok(());
         }
@@ -127,6 +132,17 @@ impl ConversationOutput {
         ) {
             return self.confirm_persisted_input(action.injection_id, None);
         }
+        // Runtime actions can arrive before the initial commit. Wait for its
+        // receipt without starting another turn or interrupting a tool.
+        if user_message
+            .as_ref()
+            .is_some_and(|user| self.is_initial_user(&user.message_id))
+        {
+            if self.inputs.mark_seen(action.injection_id.clone()) {
+                self.initial_claims.push(action.injection_id);
+            }
+            return Ok(());
+        }
         if let Some(pb::inject_context_action::Payload::UserContext(context)) =
             action.payload.as_mut()
         {
@@ -189,13 +205,17 @@ impl ConversationOutput {
         Ok(context)
     }
 
+    pub(super) fn deliver_claim(&self, id: String) -> Result<()> {
+        self.handle.emit(&events::context_injection_delivered(
+            id.clone(),
+            id,
+            crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64,
+        ))
+    }
+
     fn confirm_persisted_input(&self, id: String, user: Option<pb::UserMessage>) -> Result<()> {
         if self.inputs.mark_seen(id.clone()) {
-            self.handle.emit(&events::context_injection_delivered(
-                id.clone(),
-                id,
-                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64,
-            ))?;
+            self.deliver_claim(id)?;
             if let Some(user) = user {
                 self.handle.emit(&events::user_message_appended(user))?;
             }

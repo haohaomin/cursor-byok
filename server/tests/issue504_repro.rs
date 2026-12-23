@@ -234,12 +234,17 @@ fn read_success(id: u32) -> pb::AgentClientMessage {
 
 #[tokio::test]
 async fn duplicate_runtime_user_message_does_not_abort_the_active_tool() {
-    duplicate_input(false).await;
+    duplicate_input(Replay::FollowUp).await;
 }
 
 #[tokio::test]
 async fn redelivery_of_the_initial_user_message_does_not_abort_the_active_tool() {
-    duplicate_input(true).await;
+    duplicate_input(Replay::Initial).await;
+}
+
+#[tokio::test]
+async fn injection_claiming_the_initial_user_message_does_not_abort_the_active_tool() {
+    duplicate_input(Replay::InitialClaim).await;
 }
 
 #[tokio::test]
@@ -289,7 +294,85 @@ async fn identical_text_with_a_new_message_id_is_a_new_instruction() {
     registry.shutdown().await;
 }
 
-async fn duplicate_input(initial: bool) {
+fn initial_claim() -> pb::AgentClientMessage {
+    let mut retry = action("initial", "INITIAL_504");
+    let Some(pb::conversation_action::Action::UserMessageAction(user)) = retry.action else {
+        unreachable!()
+    };
+    retry.action = Some(pb::conversation_action::Action::InjectContextAction(
+        pb::InjectContextAction {
+            injection_id: "initial-claim".into(),
+            expected_run_id: "delivery-504".into(),
+            payload: Some(pb::inject_context_action::Payload::UserContext(
+                pb::UserContextInjection {
+                    user_message: user.user_message,
+                    request_context: None,
+                },
+            )),
+        },
+    ));
+    pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ConversationAction(retry)),
+    }
+}
+
+#[tokio::test]
+async fn initial_claim_during_preparation_waits_for_the_first_commit() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(response("first", None));
+    let (_directory, registry, mut client) = setup(&provider).await;
+    // Queue both claims on the same executor turn as the Run, before preparation.
+    client.send(initial_claim()).await;
+    client.send(initial_claim()).await;
+    let mut delivered = 0;
+    while !client.ended {
+        let frame = client.next(Duration::from_secs(5)).await;
+        assert!(frame.is_some() || client.ended);
+        if let Some(pb::agent_server_message::Message::InteractionUpdate(update)) = frame {
+            if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
+                update.message
+            {
+                assert_eq!(update.injection_id, "initial-claim");
+                assert!(matches!(
+                    update.state.and_then(|s| s.state),
+                    Some(pb::context_injection_state::State::Delivered(_))
+                ));
+                let history = registry
+                    .store()
+                    .load_current_messages(&cursor_server::model::ConversationId::new(
+                        "conversation-504",
+                    ))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    serde_json::to_string(&history)
+                        .unwrap()
+                        .matches("INITIAL_504")
+                        .count(),
+                    1
+                );
+                delivered += 1;
+            }
+        }
+    }
+    assert_eq!(delivered, 1);
+    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(
+        client.checkpoint.unwrap().recent_user_message_ids,
+        ["initial"]
+    );
+    registry.shutdown().await;
+}
+
+enum Replay {
+    Initial,
+    InitialClaim,
+    FollowUp,
+}
+
+async fn duplicate_input(replay: Replay) {
+    let initial = !matches!(replay, Replay::FollowUp);
+    let claim = matches!(replay, Replay::InitialClaim);
     let provider = fake_provider::FakeProvider::default();
     if !initial {
         provider.push_pending();
@@ -310,11 +393,18 @@ async fn duplicate_input(initial: bool) {
         ("follow-up", "FOLLOW_UP_504")
     };
     let exec_id = client.wait_for_read().await;
-    client.send(runtime_user(id, text)).await;
+    if claim {
+        let message = initial_claim();
+        client.send(message.clone()).await;
+        client.send(message).await;
+    } else {
+        client.send(runtime_user(id, text)).await;
+    }
     // Leave the original tool pending while the redelivery is handled. It must
     // neither be aborted nor re-queued as another user instruction.
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
     let mut queued_again = false;
+    let mut receipts = Vec::new();
     while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
         let Some(message) = client.next(remaining).await else {
             break;
@@ -329,14 +419,20 @@ async fn duplicate_input(initial: bool) {
             if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
                 update.message
             {
-                queued_again |= matches!(
-                    update.state.and_then(|state| state.state),
-                    Some(pb::context_injection_state::State::Queued(_))
-                );
+                match update.state.and_then(|state| state.state) {
+                    Some(pb::context_injection_state::State::Queued(_)) => queued_again = true,
+                    Some(pb::context_injection_state::State::Delivered(_)) => {
+                        receipts.push(update.injection_id);
+                    }
+                    _ => {}
+                }
             }
         }
     }
     assert!(!queued_again, "duplicate user input was queued again");
+    if claim {
+        assert_eq!(receipts, ["initial-claim"]);
+    }
     client.send(read_success(exec_id)).await;
     client.finish().await;
     let checkpoint = client.checkpoint.as_ref().unwrap();
@@ -366,6 +462,7 @@ async fn duplicate_input(initial: bool) {
         &message.content, ProjectedContent::ToolResult(result) if result.call_id == "read-once" && !result.is_error
     )).count(), 1);
     for pair in requests.windows(2) {
+        assert_eq!(pair[0].prompt, pair[1].prompt);
         assert!(pair[1].history.starts_with(&pair[0].history));
     }
     registry.shutdown().await;

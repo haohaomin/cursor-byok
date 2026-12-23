@@ -62,6 +62,7 @@ pub struct ConversationOutput {
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
     inputs: super::inputs::Inputs,
+    initial_claims: Vec<String>,
     pending_steers: HashSet<String>,
     superseded: CancellationToken,
     user_stop: std::sync::Arc<super::UserStop>,
@@ -120,6 +121,7 @@ impl ConversationOutput {
             blob_sync: runtime.blob_sync,
             context_sync: runtime.context_sync,
             inputs: runtime.inputs,
+            initial_claims: Vec::new(),
             pending_steers: HashSet::new(),
             superseded: runtime.superseded,
             user_stop: runtime.user_stop,
@@ -146,6 +148,12 @@ impl ConversationOutput {
         // be accepted into a receiver that will never process it.
         self.runtime_actions.close();
         self.reject_pending_inputs();
+        for id in self.initial_claims.drain(..) {
+            let _ = self.handle.emit(&events::context_injection_rejected(
+                id,
+                "The Run ended before confirming the initial user message".into(),
+            ));
+        }
         if let Err(error) = &result {
             if !self.superseded.is_cancelled() {
                 self.abort_execs().await;
@@ -649,6 +657,8 @@ impl ConversationOutput {
                         };
                         if initial {
                             for user in &self.context.turn_users {
+                                self.inputs
+                                    .mark_seen(format!("user-message:{}", user.message_id));
                                 if follow_up_id.as_ref() == Some(&user.message_id)
                                     || user.simulated_msg_reason
                                         == Some(
@@ -658,6 +668,9 @@ impl ConversationOutput {
                                     self.handle
                                         .emit(&events::user_message_appended(user.clone()))?;
                                 }
+                            }
+                            for id in std::mem::take(&mut self.initial_claims) {
+                                self.deliver_claim(id)?;
                             }
                             self.registry
                                 .confirm_initial_messages(
