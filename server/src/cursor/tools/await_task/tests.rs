@@ -738,6 +738,23 @@ async fn shell_crlf_metadata_is_not_output_and_a_finished_task_is_not_running() 
 }
 
 #[tokio::test]
+async fn shell_success_keeps_stdout_ending_in_a_single_separator() {
+    let (runtime, mut receiver, started) = begin(json!({
+        "task_id":"12","block_until_ms":0,"pattern":"^READY$"
+    }))
+    .await;
+    let file = "---\r\nstatus: succeeded\r\nrunning_for_ms: 410\r\n---\r\nstdout\r\nREADY\r\nelapsed_ms: 1\r\n---\r\n";
+    reply(&runtime, &started.messages[0], read(file)).await;
+    let completion = done(&mut receiver).await;
+    let pb::await_success::AwaitResult::Complete(value) = success(&completion) else {
+        panic!("expected succeeded task")
+    };
+    assert_eq!(value.exit_code, None);
+    assert_eq!(value.runtime_ms, 410);
+    assert_eq!(value.regex_match.as_deref(), Some("READY"));
+}
+
+#[tokio::test]
 async fn shell_terminal_success_without_footer_never_invents_an_exit_code() {
     let (runtime, mut receiver, started) = begin(json!({"task_id":"12","block_until_ms":0})).await;
     let file = "---\nstatus: succeeded\nrunning_for_ms: 410\n---\nfinished\n";

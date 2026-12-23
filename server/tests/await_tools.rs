@@ -133,6 +133,8 @@ async fn shell_await_matches_anchored_output_on_lf_and_crlf() {
         "shell_regex_crlf",
         "shell_regex_literal_crlf",
         "shell_regex_empty_before_ready",
+        "shell_regex_trailing_separator",
+        "shell_regex_printed_exit",
     ] {
         check_await_round(kind).await;
     }
@@ -173,6 +175,16 @@ async fn check_await_round(kind: &str) {
         "shell_regex_empty_before_ready" => Some((
             "---\nstatus: running\n---\nstarting\n\nREADY\n",
             "^$|^READY$",
+            "READY",
+        )),
+        "shell_regex_trailing_separator" => Some((
+            "---\npid: 10\n---\nstarting\nREADY\n---\n",
+            "^READY$",
+            "READY",
+        )),
+        "shell_regex_printed_exit" => Some((
+            "---\npid: 10\n---\nstarting\nREADY\nexit_code: 77\n---\n",
+            "^READY$",
             "READY",
         )),
         _ => None,

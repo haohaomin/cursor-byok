@@ -206,9 +206,8 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
     if status == Some("running") {
         return Ok(state);
     }
-    // Parse completion on the original file. Stripping its header first can
-    // consume the opening newline of a footer for a task with no stdout.
-    let footer = terminal_footer(text).filter(|(_, fields)| {
+    // The header's closing separator cannot also open an exit record.
+    let footer = terminal_footer(state.body).filter(|(_, fields)| {
         // On EOF or abort without an exit event Cursor changes the header
         // but writes no footer. A dated terminal's real exit record has an
         // end time, unlike ordinary stdout or a previous task's output.
@@ -235,8 +234,7 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
         if !state.completed {
             state.runtime_ms = None;
         }
-        let body_start = text.len() - state.body.len();
-        state.body = text.get(body_start..prefix.len()).unwrap_or_default();
+        state.body = prefix;
     }
     // Cursor can also write "exit_code: unknown" after failure or cancellation.
     // Only a numeric exit code gives a failed command a usable result.
@@ -256,7 +254,10 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
 
 fn terminal_footer(text: &str) -> Option<(&str, &str)> {
     let text = text.trim_end().strip_suffix("\n---")?;
-    let (prefix, tail) = text.rsplit_once("\n---")?;
+    // Empty stdout can put the footer at the very start of the body.
+    let (prefix, tail) = text
+        .rsplit_once("\n---")
+        .or_else(|| text.strip_prefix("---").map(|tail| ("", tail)))?;
     let footer = tail
         .strip_prefix("\r\n")
         .or_else(|| tail.strip_prefix('\n'))?;
