@@ -183,6 +183,8 @@ impl Provider for OpenAiResponsesProvider {
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);
                 let non_tool = match kind {
                     "response.output_text.delta" | "response.output_text.done"
+                    | "response.reasoning_text.delta" | "response.reasoning_text.done"
+                    | "response.reasoning_summary_text.delta" | "response.reasoning_summary_text.done"
                     | "response.content_part.added" | "response.content_part.done" => true,
                     "response.output_item.added" | "response.output_item.done" =>
                         value.pointer("/item/type").and_then(Value::as_str).is_some_and(|t| t != "function_call"),

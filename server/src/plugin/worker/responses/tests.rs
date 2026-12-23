@@ -118,6 +118,11 @@ async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
             let item = json!({"type":"function_call","id":"item-one","call_id":"call-one","name":"read","arguments":"{}"});
             events.push(json!({"type":"response.output_item.done","output_index":0,"item":item}));
             events.push(json!({"type":"response.completed","response":{"id":id,"output":[item]}}));
+        } else if body["model"] == "tool" {
+            // Only the content part carries the final text after the tool result.
+            events.push(json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"已"}));
+            events.push(json!({"type":"response.content_part.done","output_index":0,"content_index":0,"part":{"type":"output_text","text":"已读取"}}));
+            events.push(json!({"type":"response.completed","response":{"id":id}}));
         } else if body["model"] != "hold" {
             let terminal = if body["model"] == "incomplete" {
                 "response.incomplete"
@@ -406,6 +411,7 @@ async invoke(input,output,context) {{
             .await
             .unwrap();
         let mut done = false;
+        let mut text = String::new();
         loop {
             match tokio::time::timeout(Duration::from_secs(20), items.recv())
                 .await
@@ -413,6 +419,9 @@ async invoke(input,output,context) {{
                 .unwrap()
             {
                 WorkerStreamItem::Event(event) => {
+                    if event["type"] == "text-delta" {
+                        text.push_str(event["text"].as_str().unwrap());
+                    }
                     if event["type"] == "done" {
                         done = true;
                     }
@@ -428,7 +437,11 @@ async invoke(input,output,context) {{
         connections.push(connection);
         if turn == 1 {
             assert!(frame.get("previous_response_id").is_some());
-            assert_eq!(frame["input"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                frame["input"],
+                json!([{"type":"function_call_output","call_id":"call-one","output":"data"}])
+            );
+            assert_eq!(text, "已读取");
         }
         messages.extend([json!({"role":"assistant","text":"","thinking":"","replayState":null,"toolCalls":[{"index":0,"callId":"call-one","name":"read","arguments":{}}]}),json!({"role":"tool","callId":"call-one","name":"read","content":"data","isError":false,"parts":[]})]);
     }

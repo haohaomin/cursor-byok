@@ -49,6 +49,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#421](https://github.com/leookun/cursor-byok/pull/421) 分段正文补全。插件在正文仅由 `response.content_part.done` 补齐时，预期“甲一乙二”只收到“甲”。[插件 SDK](../server/src/plugin/sdk/protocol/openai_responses.ts)现与服务端按输出位置和分段位置补齐，重复回包不重发，推理内容不进入正文。另补 [#379 冲突回归](issues.md#2026-12-24-本地复测)。五个内置插件共 248 项 Deno 测试、127 项宿主插件测试和 65 项 Responses 测试通过。未连接真实供应商。
 - [#484](https://github.com/leookun/cursor-byok/pull/484) 的父请求头不完整和子任务缺消息 ID 已有处理。本轮另复现 [#477 正文丢失](issues.md#2026-12-24-本地复测)，本地按实际正文识别重试。模拟客户端回传数据时，[缺失或内容不符](../server/tests/user_hook_context/live/startup_failure.rs)均在调用模型前终止，[新连接替换旧请求](../server/tests/user_hook_context/live/handoff.rs)后仅新请求进入模型。未移植原补丁，未验证原帖 Windows 窗口。
 - [#345](https://github.com/leookun/cursor-byok/pull/345) 的全局规则在 `211205a2` 补修同文技能遮挡，见 [#55](issues.md#2026-12-24-本地复测)。另在[临时规则目录](../server/src/cursor/services/knowledge/mod.rs)复现上游限量返回 1 条导致本地 2 条变 1 条。修后依次请求完整列表、1 条和 0 条，重新打开目录仍有 2 条，返回的正文可更新。只有完整列表才清理缺失的已同步记录。[存储测试](../server/src/cursor/services/knowledge/store.rs)核对手写文件、同名冲突、本地临时规则和 Git 来源保留，已删除的远端记录可清理。仅用模拟上游，未操作正式规则目录。
 - [#474](https://github.com/leookun/cursor-byok/pull/474) 的定时代理检查还需要覆盖两次检查之间新建的连接池。本地在 [HTTP 客户端](../server/src/network.rs)和 [WebSocket 客户端](../server/src/network/websocket.rs)共用创建时的代理核对逻辑，已有连接仍按两秒间隔复查。[#508 回归](issues.md#2026-12-24-本地复测)使用子进程环境变量和两个本机代理。

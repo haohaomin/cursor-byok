@@ -178,8 +178,14 @@ function updateTool(
   let tool = tools.calls.get(index);
   if (!tool) {
     tool = {
-      itemId: null, callId: null, name: null, arguments: "", emitted: 0,
-      argumentsDone: false, started: false, ended: false,
+      itemId: null,
+      callId: null,
+      name: null,
+      arguments: "",
+      emitted: 0,
+      argumentsDone: false,
+      started: false,
+      ended: false,
     };
     tools.calls.set(index, tool);
   }
@@ -407,7 +413,12 @@ export async function streamOpenAiResponses(
     }
     const error = streamError("OpenAI Responses", value);
     if (error) throw error;
-    if (value.type === "response.output_text.delta" || value.type === "response.output_text.done") {
+    if (
+      value.type === "response.output_text.delta" || value.type === "response.output_text.done" ||
+      value.type === "response.reasoning_text.delta" || value.type === "response.reasoning_text.done" ||
+      value.type === "response.reasoning_summary_text.delta" || value.type === "response.reasoning_summary_text.done" ||
+      value.type === "response.content_part.added" || value.type === "response.content_part.done"
+    ) {
       tools.nonTool(count(value.output_index));
     } else if (value.type === "response.output_item.added" || value.type === "response.output_item.done") {
       const kind = record(value.item)?.type;
@@ -427,8 +438,15 @@ export async function streamOpenAiResponses(
         }
         break;
       }
-      case "response.output_text.done": {
-        const finalText = text(value.text);
+      case "response.output_text.done":
+      case "response.content_part.done": {
+        let snapshot = value;
+        if (value.type === "response.content_part.done") {
+          const part = record(value.part);
+          if (part?.type !== "output_text") break;
+          snapshot = part;
+        }
+        const finalText = text(snapshot.text);
         if (finalText !== null) reconcileText(selectText(value), finalText);
         closeText();
         break;

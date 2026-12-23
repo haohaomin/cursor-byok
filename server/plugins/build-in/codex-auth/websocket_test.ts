@@ -323,6 +323,8 @@ Deno.test("Responses snapshot delivers each tool once with text and native reaso
           arguments: finalCall.arguments,
         }, final],
         [
+          { type: "response.reasoning_summary_text.delta", output_index: 0, delta: "plan" },
+          { type: "response.reasoning_summary_text.done", output_index: 0, text: "plan" },
           { type: "response.output_item.done", output_index: 0, item: reasoning },
           { type: "response.output_text.delta", output_index: 1, delta: "Up" },
           item,
@@ -423,6 +425,35 @@ Deno.test("Responses tool cannot move or change kind during stream", async () =>
         [
           done(0, finalCall),
           { type: "response.output_text.done", output_index: 0, text: "only" },
+          complete(),
+        ],
+        [
+          { type: "response.content_part.added", output_index: 0, part: { type: "output_text" } },
+          done(0, finalCall),
+          complete(),
+        ],
+        [
+          done(0, finalCall),
+          { type: "response.content_part.done", output_index: 0, part: message.content[0] },
+          complete(),
+        ],
+        [
+          { type: "response.reasoning_summary_text.delta", output_index: 0, delta: "thinking" },
+          done(0, finalCall),
+          complete(),
+        ],
+        [
+          done(0, finalCall),
+          { type: "response.reasoning_text.done", output_index: 0, text: "thinking" },
+          complete(),
+        ],
+        [
+          { type: "response.reasoning_text.delta", output_index: 0, delta: "thinking" },
+          complete(finalCall),
+        ],
+        [
+          done(0, finalCall),
+          { type: "response.reasoning_summary_text.done", output_index: 0, text: "thinking" },
           complete(),
         ],
       ]
@@ -756,6 +787,12 @@ Deno.test("Responses repairs each content part exactly once on HTTP and WebSocke
     content_index,
     delta,
   });
+  const part = (content_index: number, text: string, type = "output_text") => ({
+    type: "response.content_part.done",
+    output_index: 0,
+    content_index,
+    part: { type, text },
+  });
   const message = {
     type: "message",
     content: ["甲一", "乙二"].map((text) => ({ type: "output_text", text })),
@@ -770,6 +807,9 @@ Deno.test("Responses repairs each content part exactly once on HTTP and WebSocke
         [[delta(0, "甲"), delta(1, "乙"), item, done(0, "甲一"), snapshot], "甲乙一二"],
         [[done(0, "ok"), done(1, "ok"), done(1, "ok"), end], "okok"],
         [[{ type: "response.output_text.delta", delta: "甲一乙" }, item, snapshot], "甲一乙二"],
+        [[delta(0, "甲"), part(0, "甲一"), part(0, "甲一"), part(1, "乙二"), end], "甲一乙二"],
+        [[part(0, "甲一"), done(0, "甲一"), part(1, "乙二"), item, snapshot], "甲一乙二"],
+        [[part(0, "private", "reasoning_text"), part(1, "正文"), end], "正文"],
       ] as [unknown[], string][]
     ) {
       const events: ModelEvent[] = [];

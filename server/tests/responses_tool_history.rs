@@ -456,6 +456,22 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
             done(0, &first),
             json!({"type":"response.content_part.done","output_index":0,"part":{"type":"output_text","text":"only"}}),
         ],
+        vec![
+            json!({"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"thinking"}),
+            done(0, &first),
+        ],
+        vec![
+            done(0, &first),
+            json!({"type":"response.reasoning_text.done","output_index":0,"text":"thinking"}),
+        ],
+        vec![
+            json!({"type":"response.reasoning_text.delta","output_index":0,"delta":"thinking"}),
+            complete(json!([first])),
+        ],
+        vec![
+            done(0, &first),
+            json!({"type":"response.reasoning_summary_text.done","output_index":0,"text":"thinking"}),
+        ],
     ] {
         let source = Endpoint::new(frames).await;
         let error = try_cycle_model(
@@ -470,6 +486,18 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
             "{error:?}"
         );
     }
+    let source = Endpoint::new(vec![
+        json!({"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"thinking"}),
+        json!({"type":"response.reasoning_summary_text.done","output_index":0,"text":"thinking"}),
+        done(1, &first),
+        complete(json!([])),
+    ])
+    .await;
+    let accepted = cycle(source.provider(ProviderKind::OpenAiResponses).as_ref(), &[]).await;
+    assert_eq!(accepted.reasoning, "thinking");
+    assert_eq!(accepted.calls.len(), 1);
+    assert_eq!(accepted.calls[0].call_id, CALL_ID);
+    assert_eq!(accepted.calls[0].index, 1);
 }
 
 #[tokio::test]
