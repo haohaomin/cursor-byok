@@ -7,23 +7,12 @@ use typed_path::Utf8TypedPath;
 
 pub(super) fn filename(value: Option<&str>) -> Result<String> {
     let name = value.unwrap_or("generated-image");
-    if name.is_empty()
-        || name.len() > 160
-        || name.starts_with('.')
-        || name.ends_with(['.', ' '])
-        || name
-            .chars()
-            .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
-    {
+    if name.len() > 160 || name.starts_with('.') || !crate::config::valid_path_component(name) {
         return Err(Error::Protocol(
-            "GenerateImage filename must be a filename without directories or reserved characters"
-                .into(),
+            "GenerateImage requires a valid filename without directories or reserved names".into(),
         ));
     }
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    if stem.is_empty() {
-        return Err(Error::Protocol("GenerateImage filename is empty".into()));
-    }
     Ok(stem.to_owned())
 }
 

@@ -27,7 +27,11 @@ impl Provider for NoProvider {
 }
 
 fn png() -> Vec<u8> {
-    let image = image::DynamicImage::new_rgba8(32, 24);
+    png_with_width(32)
+}
+
+fn png_with_width(width: u32) -> Vec<u8> {
+    let image = image::DynamicImage::new_rgba8(width, 24);
     let mut out = std::io::Cursor::new(Vec::new());
     image.write_to(&mut out, image::ImageFormat::Png).unwrap();
     out.into_inner()
@@ -50,6 +54,10 @@ impl Drop for Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with_first_model("official-parent-model").await
+}
+
+async fn harness_with_first_model(first_model: &'static str) -> Harness {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let registry = TransportRegistry::new(
         store.clone(),
@@ -66,23 +74,34 @@ async fn harness() -> Harness {
         move |uri: axum::http::Uri, headers: HeaderMap, body: Bytes| {
             let record = record.clone();
             async move {
-                record
-                    .lock()
-                    .await
-                    .push((uri.path().into(), headers, body.to_vec()));
+                let mut record = record.lock().await;
+                let first = record.is_empty();
+                record.push((uri.path().into(), headers, body.to_vec()));
+                drop(record);
                 let data = if uri.path().ends_with("GetDefaultModel") {
                     ai::GetDefaultModelResponse {
-                        model: "official-parent-model".into(),
+                        model: if first {
+                            first_model
+                        } else {
+                            "official-parent-model"
+                        }
+                        .into(),
                         max_mode: true,
                         ..Default::default()
                     }
                     .encode_to_vec()
                 } else {
                     assert!(uri.path().ends_with("RunGenerateImage"));
+                    let request = ai::RunGenerateImageRequest::decode(body).unwrap();
+                    let data = if request.description == "approved wide icon" {
+                        png_with_width(48)
+                    } else {
+                        png()
+                    };
                     ai::RunGenerateImageResponse {
                         result: Some(ai::run_generate_image_response::Result::Success(
                             ai::RunGenerateImageSuccess {
-                                image_data: STANDARD.encode(png()),
+                                image_data: STANDARD.encode(data),
                                 mime_type: "image/png".into(),
                             },
                         )),
@@ -181,6 +200,38 @@ async fn reply(runtime: &CursorToolRuntime, id: u32, result: pb::exec_client_mes
         codec::client_event(&message, runtime).await.unwrap(),
         codec::ClientExecEvent::Pending
     ));
+}
+
+#[tokio::test]
+async fn image_model_lookup_only_caches_a_usable_model_without_retrying_generation() {
+    let h = harness_with_first_model("  ").await;
+    let generate = |description: &str| {
+        h.executor
+            .service
+            .generate(description.into(), vec![], None)
+    };
+    assert!(
+        matches!(generate("first").await, Err(Error::Provider(message)) if message.contains("default model"))
+    );
+    assert_eq!(h.hits.lock().await.len(), 1);
+    for description in ["second", "third"] {
+        assert_eq!(generate(description).await.unwrap().data, png());
+    }
+    let hits = h.hits.lock().await;
+    assert_eq!(hits.len(), 4);
+    assert!(hits[..2]
+        .iter()
+        .all(|(path, _, _)| path.ends_with("GetDefaultModel")));
+    for ((path, headers, body), description) in hits[2..].iter().zip(["second", "third"]) {
+        assert!(path.ends_with("RunGenerateImage"));
+        assert_eq!(
+            headers[header::AUTHORIZATION],
+            "Bearer fixture-official-user-A"
+        );
+        let request = ai::RunGenerateImageRequest::decode(body.as_slice()).unwrap();
+        assert_eq!(request.model_id, "official-parent-model");
+        assert_eq!(request.description, description);
+    }
 }
 
 #[tokio::test]
@@ -418,12 +469,15 @@ fn image_paths_are_client_owned_and_bytes_must_match_the_mime() {
         "nested/icon.png",
         "a\\b.png",
         "a:b.png",
+        "CON.demo.png",
+        "lpt1.dark.jpg",
         ".",
         "",
         "a\n.png",
     ] {
-        assert!(files::filename(Some(name)).is_err());
+        assert!(files::filename(Some(name)).is_err(), "{name:?}");
     }
+    assert_eq!(files::filename(Some("图标.dark.png")).unwrap(), "图标.dark");
     assert!(files::decode(&png(), Some("image/jpeg")).is_err());
     assert!(files::decode(b"not an image", Some("image/png")).is_err());
 }
@@ -614,7 +668,7 @@ async fn dispatcher_approval_is_once_and_rejection_never_reaches_cloud() {
 }
 
 #[tokio::test]
-async fn missing_workspace_and_read_only_modes_do_not_call_official_images() {
+async fn invalid_destinations_and_read_only_modes_do_not_call_official_images() {
     let env = pb::RequestContextEnv {
         project_folder: "/client".into(),
         ..Default::default()
@@ -634,20 +688,24 @@ async fn missing_workspace_and_read_only_modes_do_not_call_official_images() {
     let h = harness().await;
     let runtime = CursorToolRuntime::default();
     let (sender, mut results) = super::super::tool_call_result::tool_result_channel();
-    let mut call = pending(&runtime, "no-workspace", false).await;
-    call.context.image_directory = None;
-    h.executor
-        .start(&runtime, &sender, call, "approved".into())
-        .await;
-    assert!(
-        timeout(Duration::from_secs(5), results.recv())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap()
-            .result()
-            .is_error
-    );
+    let mut missing = pending(&runtime, "no-workspace", false).await;
+    missing.context.image_directory = None;
+    let mut reserved = pending(&runtime, "reserved", true).await;
+    reserved.call.arguments["filename"] = serde_json::json!("CON.demo.png");
+    for call in [missing, reserved] {
+        h.executor
+            .start(&runtime, &sender, call, "approved".into())
+            .await;
+        assert!(
+            timeout(Duration::from_secs(5), results.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap()
+                .result()
+                .is_error
+        );
+    }
     assert!(h.hits.lock().await.is_empty());
 }
 

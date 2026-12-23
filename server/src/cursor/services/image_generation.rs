@@ -151,19 +151,23 @@ impl OfficialImages {
         let model = self
             .0
             .model
-            .get_or_try_init(|| {
-                self.rpc::<_, ai::GetDefaultModelResponse>(
-                    "/aiserver.v1.AiService/GetDefaultModel",
-                    ai::GetDefaultModelRequest {},
-                    Duration::from_secs(30),
-                )
+            .get_or_try_init(|| async {
+                let model: ai::GetDefaultModelResponse = self
+                    .rpc(
+                        "/aiserver.v1.AiService/GetDefaultModel",
+                        ai::GetDefaultModelRequest {},
+                        Duration::from_secs(30),
+                    )
+                    .await?;
+                if model.model.trim().is_empty() {
+                    return Err(Error::Provider(
+                        "Cursor did not supply an official default model for image generation"
+                            .into(),
+                    ));
+                }
+                Ok(model)
             })
             .await?;
-        if model.model.trim().is_empty() {
-            return Err(Error::Provider(
-                "Cursor did not supply an official default model for image generation".into(),
-            ));
-        }
         let response: ai::RunGenerateImageResponse = self
             .rpc(
                 "/aiserver.v1.AiService/RunGenerateImage",

@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#116](https://github.com/haohaomin/cursor-byok/pull/116) 和 [#117](https://github.com/haohaomin/cursor-byok/pull/117) 分别已合入 `b84a7eac` 和 `4900a768`。本地补修默认模型查询失败后无法恢复、保留文件名未拦截。两张同名图片逆序确认及 macOS Tauri 下载通过，详见 [#122 和 #480](issues.md#2026-12-24-本地复测)。服务端 907 项单测和 8 组 330 项集成测试通过。
+
 [#12](https://github.com/haohaomin/cursor-byok/pull/12) 的 `6a490270` 已合入 `21f0b3c0`。复测 [#505 和 #290](issues.md#2026-12-24-本地复测) 时，补修 Anthropic 多段签名、正文和两次 Read 交错时的回放顺序。按[工具调用说明](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)核对下一轮请求，检查点恢复及追问均保持原序。
 
 [#57](https://github.com/haohaomin/cursor-byok/pull/57) 原生 Chat 回放已合入。本地补修[插件](../server/src/plugin/sdk/protocol/openai_chat.ts)丢失显式空值和 Responses 最终快照明文的问题。仅实际目标模型 ID 末段以 `deepseek-` 开头时才跨协议回放，所有推理项必须都有完整明文。[8 组转换测试](../server/plugins/build-in/copilot-auth/openai_sse_test.ts)覆盖顺序、模型覆盖、加密项、摘要、空数组和缺少文本。五个内置插件 253 项通过。[外部 API 与原帖核对范围](issues.md#2026-12-24-本地复测)另列。

@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     cursor::{protocol::connect, TransportCommand},
-    model::{ModelRequest, ProjectedContent},
+    model::{ModelRequest, ProjectedContent, ToolResultMedia},
     provider::{FinishReason, ModelEvent},
 };
 use axum::{
@@ -36,6 +36,16 @@ impl Provider for ImageProvider {
                     delta: r#"{"description":"simple icon","filename":"icon.png"}"#.into(),
                 },
                 ModelEvent::ToolCallEnd { index: 0 },
+                ModelEvent::ToolCallStart {
+                    index: 1,
+                    call_id: "wide".into(),
+                    name: "GenerateImage".into(),
+                },
+                ModelEvent::ToolCallArgumentsDelta {
+                    index: 1,
+                    delta: r#"{"description":"wide icon","filename":"icon.png"}"#.into(),
+                },
+                ModelEvent::ToolCallEnd { index: 1 },
                 ModelEvent::Done(FinishReason::ToolUse),
             ]
         } else {
@@ -54,7 +64,7 @@ impl Provider for ImageProvider {
 }
 
 #[tokio::test]
-async fn official_image_survives_transport_checkpoint_and_preserves_the_provider_prefix() {
+async fn official_image_pair_survives_reversed_writes_and_preserves_the_provider_prefix() {
     let h = harness().await;
     h.store
         .set_image_generation_settings(
@@ -89,7 +99,7 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                     action: Some(pb::conversation_action::Action::UserMessageAction(
                         pb::UserMessageAction {
                             user_message: Some(pb::UserMessage {
-                                text: "Generate an icon".into(),
+                                text: "Generate two icons".into(),
                                 message_id: "user-image".into(),
                                 mode: pb::AgentMode::Agent as i32,
                                 ..Default::default()
@@ -142,8 +152,10 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let mut seqno = 1;
-    let mut image_path = None;
-    let mut image_card = None;
+    let mut paths = std::collections::HashMap::new();
+    let mut cards = Vec::new();
+    let mut approvals = 0;
+    let mut first_write = None;
     let mut checkpoint = false;
     loop {
         let frame = timeout(Duration::from_secs(10), output.recv())
@@ -184,16 +196,25 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                 ))
             }
             Some(pb::agent_server_message::Message::InteractionQuery(query)) => {
-                assert!(h.hits.lock().await.is_empty());
-                // A settings change during approval only applies to the next run.
-                h.store
-                    .set_image_generation_settings(Default::default())
-                    .await
-                    .unwrap();
-                assert!(matches!(
-                    query.query,
-                    Some(pb::interaction_query::Query::GenerateImageRequestQuery(_))
-                ));
+                if approvals == 0 {
+                    assert!(h.hits.lock().await.is_empty());
+                    // A settings change during approval only applies to the next run.
+                    h.store
+                        .set_image_generation_settings(Default::default())
+                        .await
+                        .unwrap();
+                }
+                approvals += 1;
+                let Some(pb::interaction_query::Query::GenerateImageRequestQuery(image)) =
+                    query.query
+                else {
+                    panic!("image approval")
+                };
+                let description = match image.args.unwrap().description.as_str() {
+                    "simple icon" => "approved icon",
+                    "wide icon" => "approved wide icon",
+                    _ => panic!("unexpected image"),
+                };
                 Some(pb::agent_client_message::Message::InteractionResponse(
                     pb::InteractionResponse {
                         id: query.id,
@@ -203,7 +224,7 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                                     result: Some(
                                         pb::generate_image_request_response::Result::Approved(
                                             pb::generate_image_request_response::Approved {
-                                                description: "approved icon".into(),
+                                                description: description.into(),
                                             },
                                         ),
                                     ),
@@ -217,13 +238,17 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                 let Some(pb::exec_server_message::Message::WriteArgs(args)) = exec.message else {
                     panic!("only native image write expected")
                 };
-                assert!(image_path.is_none(), "one approved image must write once");
                 assert!(args
                     .path
                     .starts_with("/remote/my project/design/图标/icon-"));
                 assert!(args.confine_to_workspace);
-                assert_eq!(args.file_bytes, png());
-                image_path = Some(args.path.clone());
+                let expected = match args.tool_call_id.as_str() {
+                    "image" => png(),
+                    "wide" => png_with_width(48),
+                    _ => panic!("unexpected call {}", args.tool_call_id),
+                };
+                assert_eq!(args.file_bytes, expected);
+                assert!(paths.insert(args.tool_call_id, args.path.clone()).is_none());
                 Some(pb::agent_client_message::Message::ExecClientMessage(
                     pb::ExecClientMessage {
                         id: exec.id,
@@ -253,7 +278,7 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
                     else {
                         panic!("saved image")
                     };
-                    image_card = Some(success);
+                    cards.push(success);
                 }
                 None
             }
@@ -263,7 +288,17 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
             }
             _ => None,
         };
-        if let Some(message) = reply {
+        // Both writes must be in flight before the client confirms the second one first.
+        let is_write = matches!(
+            reply,
+            Some(pb::agent_client_message::Message::ExecClientMessage(_))
+        );
+        if is_write && paths.len() == 1 {
+            first_write = reply;
+            continue;
+        }
+        let delayed = if is_write { first_write.take() } else { None };
+        for message in reply.into_iter().chain(delayed) {
             handle
                 .command(TransportCommand::Append {
                     seqno,
@@ -282,21 +317,34 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
         .generated_image_ids("image-conversation")
         .await
         .unwrap();
-    assert_eq!(ids.len(), 1);
-    let (mime, original) = h
-        .store
-        .generated_image("image-conversation", ids[0])
-        .await
-        .unwrap();
-    assert_eq!(mime, "image/png");
-    assert_eq!(original, png());
-    let card = image_card.expect("native success card");
-    assert_eq!(Some(card.file_path), image_path);
-    assert!(files::decode(
-        &STANDARD.decode(&card.image_data).unwrap(),
-        Some("image/png")
-    )
-    .is_ok());
+    assert_eq!(approvals, 2);
+    assert_eq!(paths.len(), 2);
+    assert_ne!(paths["image"], paths["wide"]);
+    assert_eq!(ids.len(), 2);
+    let mut originals = Vec::new();
+    for id in ids {
+        let (mime, original) = h
+            .store
+            .generated_image("image-conversation", id)
+            .await
+            .unwrap();
+        assert_eq!(mime, "image/png");
+        originals.push(original);
+    }
+    assert!(originals.contains(&png()));
+    assert!(originals.contains(&png_with_width(48)));
+    assert_eq!(cards.len(), 2);
+    for (id, width) in [("image", 32), ("wide", 48)] {
+        let card = cards
+            .iter()
+            .find(|card| card.file_path == paths[id])
+            .unwrap();
+        let (image, _, _) = files::decode(&png_with_width(width), Some("image/png")).unwrap();
+        assert_eq!(
+            STANDARD.decode(&card.image_data).unwrap(),
+            files::preview(&image).unwrap()
+        );
+    }
     let requests = provider.0.lock().unwrap();
     assert_eq!(requests.len(), 2);
     assert!(requests[0]
@@ -306,17 +354,23 @@ async fn official_image_survives_transport_checkpoint_and_preserves_the_provider
         .any(|tool| tool.name == "GenerateImage"));
     assert_eq!(requests[0].prompt, requests[1].prompt);
     assert!(requests[1].history.starts_with(&requests[0].history));
-    let result = requests[1]
+    let results: Vec<_> = requests[1]
         .history
         .iter()
-        .find_map(|m| match &m.content {
+        .filter_map(|m| match &m.content {
             ProjectedContent::ToolResult(result) => Some(result),
             _ => None,
         })
-        .unwrap();
-    assert!(!result.is_error);
-    assert!(result.image.is_some());
-    assert!(!result.content.contains("base64"));
+        .collect();
+    assert_eq!(results.len(), 2);
+    for result in results {
+        assert!(!result.is_error);
+        let Some(ToolResultMedia::File(image)) = &result.image else {
+            panic!("file reference")
+        };
+        assert_eq!(image.path, paths.remove(&result.call_id).unwrap());
+        assert!(!result.content.contains("base64"));
+    }
     let encoded = serde_json::to_string(&requests[1]).unwrap();
     assert!(!encoded.contains("fixture-official-user-A"));
     assert!(!encoded.contains("official-parent-model"));
