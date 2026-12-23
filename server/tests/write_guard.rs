@@ -549,6 +549,28 @@ async fn empty_file_is_reported_even_when_an_offset_was_requested() {
 }
 
 #[tokio::test]
+async fn full_read_and_line_window_agree_on_the_actual_file_length() {
+    for (body, reported, expected) in [
+        ("一\r二🙂\r三", 1, 3),
+        ("one\rtwo\nthree\r\n", 3, 4),
+        ("one\r\ntwo\r\n", 3, 3),
+        ("one\ntwo", 0, 2),
+    ] {
+        let reply = pb::ReadSuccess {
+            total_lines: reported,
+            file_size: body.len() as i64,
+            ..text_reply(body, false)
+        };
+        let (result, full) = read_card(json!({}), reply.clone()).await;
+        let (_, window) = read_card(json!({"offset":2,"limit":1}), reply).await;
+        assert_eq!(result.content, body);
+        assert!(full.read_range.is_none());
+        assert_eq!(window.total_lines, expected);
+        assert_eq!(full.total_lines, window.total_lines, "{body:?}");
+    }
+}
+
+#[tokio::test]
 async fn read_recounts_cr_lines_only_when_the_client_returned_the_complete_file() {
     for (text, total, size, offset, limit, expected, lines, start, end) in [
         ("一\r二🙂\r三", 1, 15, -2, 1, "二🙂", 3, 2, 2),

@@ -54,27 +54,25 @@ fn project(
     const INCOMPLETE: &str =
         "Read returned fewer lines than reported. Request a smaller range with offset and limit.";
     card.output = Some(match success.output.as_ref() {
-        Some(Input::Content(text))
-            if (!success.range_applied || !window) && missing_lines(text, success.total_lines) =>
-        {
-            return Err(INCOMPLETE.into());
-        }
-        Some(Input::Content(text)) if text.is_empty() && !success.range_applied => {
-            card.is_empty = true;
-            card.total_lines = 0;
-            Output::Content(String::new())
-        }
         Some(Input::Content(text)) => {
-            let selected = if window {
-                // The CLI can count only LF and mark the entire CR-delimited
-                // file as an applied one-line range. Never re-slice a fragment.
-                let full_text = !success.range_applied
-                    || (success.file_size == text.len() as i64
-                        && text.contains('\r')
-                        && text.matches('\n').count() + 1 == card.total_lines as usize);
-                if full_text {
-                    card.total_lines = (line_breaks(text).count() + 1) as u32;
+            // A full read and a window must agree even if the CLI counted only LF.
+            // Never infer the length of the entire file from a sliced fragment.
+            let full_text = !success.range_applied
+                || (window
+                    && success.file_size == text.len() as i64
+                    && text.contains('\r')
+                    && text.matches('\n').count() + 1 == card.total_lines as usize);
+            if full_text || !window {
+                let lines = line_breaks(text).count() + 1;
+                if lines < card.total_lines as usize {
+                    return Err(INCOMPLETE.into());
                 }
+                if full_text {
+                    card.is_empty = text.is_empty();
+                    card.total_lines = if card.is_empty { 0 } else { lines as u32 };
+                }
+            }
+            let selected = if window && !card.is_empty {
                 let range = line_range(args, card.total_lines)?;
                 let selected = if !full_text {
                     // The client reports the whole file length even when it sliced the text.
