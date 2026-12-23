@@ -18,6 +18,7 @@
 | [#473](https://github.com/leookun/cursor-byok/issues/473) 整文件与按行读取显示的总行数不一致 | 隔离运行 Cursor 3.34.8 的读取函数，6 份输入各测整读、正负偏移。纯 CR 分隔的三行中文文本回执报 1 行，旧版整读卡片显示 1 行、按行读取显示 3 行。现在两者都按完整正文计数，已截取片段沿用客户端总行数。[读写回归](../server/tests/write_guard.rs) 21 项通过。混合换行时客户端未返回的内容仍无法恢复，未确认原帖具体报错。 |
 | [#379](https://github.com/leookun/cursor-byok/issues/379) Responses 同一输出位置混入正文、推理和工具调用 | 在 `ea466115` 上，[插件](../server/plugins/build-in/codex-auth/websocket_test.ts)忽略正文分段和工具的位置冲突。另复现推理片段与工具共用位置时，[服务端](../server/tests/responses_tool_history.rs)仍交付 Read。修后两种顺序都报错，分开位置仍可调用工具。[本机 TLS 回放](../server/src/plugin/worker/responses/tests.rs)中第二轮只发送带原 `call_id` 的工具结果，复用连接并收到完整答复。未复现原 Grok 网关报错。 |
 | [#482](https://github.com/leookun/cursor-byok/issues/482) 流式错误只显示 Invalid input | `10f29091` 上复现流中返回 `error.param` 时工具名丢失。现在[三种原生协议](../server/tests/responses_tool_history.rs)都用当次发出的工具顺序定位名称，保持原错误分类和重试策略。[WebSocket](../server/tests/responses_websocket.rs)验证 `tools.18` 指向第 19 个工具，已过滤的工具列表、越界索引、错误路径及限流不会标注名称。未连接原 LM Studio，也未确定原帖为何拒绝该声明。 |
+| [#314](https://github.com/leookun/cursor-byok/issues/314) 退出期间重开主窗口 | `af6c5610` 在 macOS 27.0.1 用临时 HOME 和未传完的 HTTP 请求复现，监听已关闭时点托盘打开、再次启动均新建 1 个窗口。[窗口入口](../apps/desktop/src-tauri/src/desktop.rs)现检查服务的退出信号。应用菜单和托盘两种退出方式各测两种重开，窗口均为 0，正常运行时关闭再打开均为 1。主动断开 3 次，持有至服务超时 1 次（10.024 秒），另测立即退出 2 次。6 次均返回 0 并写入退出日志。原帖 macOS 15.7.3 卡死仍待复现。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

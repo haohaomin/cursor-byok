@@ -196,17 +196,20 @@ fn create_main_window(
 
 /// 按需打开主窗口:webview 仅在需要界面时创建,关闭窗口即销毁释放内存。
 pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let Some(runtime) = app.try_state::<DesktopRuntime>() else {
+        return Ok(());
+    };
+    // The event loop still handles tray clicks and relaunches while HTTP drains.
+    if runtime.shutdown.is_cancelled() {
+        return Ok(());
+    }
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
         return Ok(());
     }
-    let Some(runtime) = app.try_state::<DesktopRuntime>() else {
-        return Ok(());
-    };
-    let address = runtime.server_addr;
-    let window = create_main_window(app, address)?;
+    let window = create_main_window(app, runtime.server_addr)?;
     window.show()?;
     window.set_focus()?;
     Ok(())
