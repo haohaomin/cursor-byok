@@ -162,7 +162,7 @@ async fn relay_exchange(protocol: &[u8], lifetime: ResponseLifetime, kind: Clien
         ClientKind::Cursor
         | ClientKind::CustomTab
         | ClientKind::OfficialRun
-        | ClientKind::PrewarmedRun => cursor_client_builder(&store).await.unwrap(),
+        | ClientKind::PrewarmedRun => clients.cache.write().await.builder(&store).await.unwrap(),
         ClientKind::Shared => client_builder(&store).await.unwrap(),
     };
     let client = builder

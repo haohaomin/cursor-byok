@@ -29,22 +29,24 @@ impl super::NetworkClients {
         certificate: reqwest::Certificate,
     ) {
         self.refresh_proxy_config().await;
-        let mut builder = super::client_builder(&self.store)
+        let mut cache = self.cache.write().await;
+        let mut builder = cache
+            .builder(&self.store)
             .await
             .unwrap()
+            .http1_only()
             .add_root_certificate(certificate)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(timeout);
         if let Some(timeout) = connect_timeout {
             builder = builder.connect_timeout(timeout);
         }
-        self.cache.write().await.websocket[usize::from(connect_timeout.is_some())] =
-            Some(CachedClient {
-                timeout,
-                connect_timeout,
-                client: builder.build().unwrap(),
-                generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
-            });
+        cache.websocket[usize::from(connect_timeout.is_some())] = Some(CachedClient {
+            timeout,
+            connect_timeout,
+            client: builder.build().unwrap(),
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+        });
     }
 
     pub(crate) async fn websocket_client(
@@ -61,8 +63,10 @@ impl super::NetworkClients {
             }
         }
         // Redirects must not carry custom credential headers to another host.
-        let mut builder = super::client_builder(&self.store)
+        let mut builder = cache
+            .builder(&self.store)
             .await?
+            .http1_only()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(timeout);
         if let Some(timeout) = connect_timeout {

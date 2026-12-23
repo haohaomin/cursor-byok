@@ -45,6 +45,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#474](https://github.com/leookun/cursor-byok/pull/474) 的定时代理检查还需要覆盖两次检查之间新建的连接池。本地在 [HTTP 客户端](../server/src/network.rs)和 [WebSocket 客户端](../server/src/network/websocket.rs)共用创建时的代理核对逻辑，已有连接仍按两秒间隔复查。[#508 回归](issues.md#2026-12-24-本地复测)使用子进程环境变量和两个本机代理。
 - [#360 新增 26 个提交](https://github.com/leookun/cursor-byok/compare/9685250645e82543d30c149609dd9c0e4ac5d40a...dc728a0a58c65f5c13935857de8d8c388a002e52)。本轮复测单实例启动和列表排序。[桌面入口](../apps/desktop/src-tauri/src/desktop.rs)在 `1429611e` 将窗口查询和创建安排到主线程执行，避免与初始化并发。未移植整包，未验证其他平台或低内存白屏。
 - macOS ARM 调试版使用独立应用标识和数据目录。开启静默启动，持有 SQLite 写锁，等单实例监听建立后再次启动，再释放锁。按主进程统计可见窗口，修前在服务就绪后仍为 0，需再手动打开。修后提前手动打开一次（重复测两组）或连续打开两次，均为 1。纯静默和重复自启动均为 0。五组在就绪后再手动打开均为 1。
 - #360 的 `a187c205` 涉及行高重测。[渠道排序回归](../apps/desktop/tests/browser/channel-row-order.check.js)用 512 个模拟模型，在 820、1080、1350 像素宽度下移动模型。基线 `313c90e4` 上未移动渠道的间距从 16 像素变为 27、56、56 像素。[虚拟列表](../apps/desktop/src/shared/virtual/VirtualListEngine.tsx)在行顺序或预估高度变化时重新测量已挂载行，键盘移动和拖放还原后均保持 16 像素。未调整窗口尺寸。

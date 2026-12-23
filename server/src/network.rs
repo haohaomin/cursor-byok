@@ -58,7 +58,7 @@ impl NetworkClients {
         if let Some(client) = cache.default.clone() {
             return Ok(client);
         }
-        let client = client_builder(&self.store).await?.build()?;
+        let client = cache.builder(&self.store).await?.http1_only().build()?;
         cache.default = Some(client.clone());
         Ok(client)
     }
@@ -72,7 +72,8 @@ impl NetworkClients {
         if let Some(client) = cache.cursor.clone() {
             return Ok(client);
         }
-        let client = cursor_client_builder(&self.store)
+        let client = cache
+            .builder(&self.store)
             .await?
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
@@ -100,8 +101,10 @@ impl NetworkClients {
         {
             return Ok(client);
         }
-        let client = client_builder(&self.store)
+        let client = cache
+            .builder(&self.store)
             .await?
+            .http1_only()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(connect_timeout)
             .build()?;
@@ -134,7 +137,11 @@ impl NetworkClients {
         {
             return Ok(client.clone());
         }
-        let mut builder = client_builder(&self.store).await?.timeout(timeout);
+        let mut builder = cache
+            .builder(&self.store)
+            .await?
+            .http1_only()
+            .timeout(timeout);
         if let Some(connect_timeout) = connect_timeout {
             builder = builder.connect_timeout(connect_timeout);
         }
@@ -171,17 +178,7 @@ impl NetworkClients {
             Err(_) => None,
         };
         if let Some(fingerprint) = fingerprint {
-            if cache.proxy_fingerprint != Some(fingerprint) {
-                if cache.proxy_fingerprint.is_some() {
-                    tracing::info!("proxy configuration changed; rebuilding cached HTTP clients");
-                }
-                // Existing request clones keep their connection/stream. Only
-                // subsequent client acquisitions use the new configuration.
-                *cache = ClientCache {
-                    proxy_fingerprint: Some(fingerprint),
-                    ..ClientCache::default()
-                };
-            }
+            cache.apply_proxy(fingerprint);
         } else {
             tracing::warn!("could not read proxy configuration; keeping cached HTTP clients");
         }
@@ -189,18 +186,48 @@ impl NetworkClients {
     }
 }
 
-pub async fn client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
-    // Providers and ordinary fetches keep their existing HTTP/1.1 transport.
-    Ok(cursor_client_builder(store).await?.http1_only())
+impl ClientCache {
+    fn apply_proxy(&mut self, fingerprint: u64) {
+        if self.proxy_fingerprint == Some(fingerprint) {
+            return;
+        }
+        if self.proxy_fingerprint.is_some() {
+            tracing::info!("proxy configuration changed; rebuilding cached HTTP clients");
+        }
+        // Existing request clones keep their connection/stream.
+        *self = Self {
+            proxy_fingerprint: Some(fingerprint),
+            ..Self::default()
+        };
+    }
+
+    async fn builder(&mut self, store: &Store) -> Result<reqwest::ClientBuilder> {
+        // Only reuse is rate limited. A new connector can freeze a different
+        // proxy even if the system switches back before the next check.
+        let settings = store.proxy_settings_secret().await?;
+        if let Some(fingerprint) = proxy_fingerprint::read(&settings) {
+            self.apply_proxy(fingerprint);
+        } else {
+            // Keep working connections until a successful check can replace
+            // the pool whose routing is now unknown.
+            self.proxy_fingerprint = None;
+        }
+        self.proxy_checked_at = Some(Instant::now());
+        configured_builder(&settings)
+    }
 }
 
-async fn cursor_client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
-    let settings = store.proxy_settings_secret().await?;
+pub async fn client_builder(store: &Store) -> Result<reqwest::ClientBuilder> {
+    // Providers and ordinary fetches keep their existing HTTP/1.1 transport.
+    Ok(configured_builder(&store.proxy_settings_secret().await?)?.http1_only())
+}
+
+fn configured_builder(settings: &ProxySettingsSecret) -> Result<reqwest::ClientBuilder> {
     // Use the platform TLS stack for compatibility with provider gateways that
     // only offer legacy TLS 1.2 cipher suites unsupported by rustls.
     let mut builder = reqwest::Client::builder().use_native_tls();
     if settings.mode.is_custom() {
-        builder = builder.proxy(custom_proxy(&settings)?);
+        builder = builder.proxy(custom_proxy(settings)?);
     }
     Ok(builder)
 }

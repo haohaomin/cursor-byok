@@ -154,6 +154,46 @@ fn plugin_https_connect_uses_the_system_proxy() {
 }
 
 #[test]
+fn a_new_pool_cannot_keep_a_transient_proxy_after_switching_back() {
+    if !isolated("a_new_pool_cannot_keep_a_transient_proxy_after_switching_back") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (_directory, store) = fixtures::temp_store().await;
+            let a = endpoint("A").await;
+            let b = endpoint("B").await;
+            let direct = endpoint("direct").await;
+            let network = NetworkClients::new(store);
+            set_proxy(&a.url, "");
+            network.default_client().await.unwrap();
+            // The first provider request builds a different pool within the
+            // refresh interval. Its connector freezes B, not the previous A.
+            set_proxy(&b.url, "");
+            let transient = network
+                .provider_client(Duration::from_secs(3), None)
+                .await
+                .unwrap();
+            set_proxy(&a.url, "");
+            let body: Value = transient
+                .get(&direct.url)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(body["route"], "B");
+            tokio::time::sleep(REFRESH).await;
+            routes(&network, &direct.url, "A").await;
+            assert_eq!(b.requests.load(Ordering::SeqCst), 1);
+        });
+}
+
+#[test]
 fn system_proxy_changes_refresh_all_client_roles() {
     if !isolated("system_proxy_changes_refresh_all_client_roles") {
         return;
