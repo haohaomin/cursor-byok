@@ -63,16 +63,29 @@ pub(super) async fn start(
                 Error::Protocol("Only a background CLI subagent may report to its parent.".into())
             })?;
         let started = now_ms();
-        reporter.queue(call, &args.message).await?;
-        let outcome = Outcome::Success(pb::SendToAgentSuccess {
-            delivered_as: "queued".into(),
-            message: "Message queued for the parent agent. Continue your task.".into(),
-            ..Default::default()
-        });
-        return Ok(ToolStart {
-            messages: Vec::new(),
-            completion: Some(finish(call, started, Some(args), outcome)),
-        });
+        if !reporter.pending() {
+            reporter
+                .queue(call, &args.message)
+                .await
+                .map_err(|e| Error::Protocol(e.into()))?;
+            return Ok(ToolStart {
+                messages: Vec::new(),
+                completion: Some(finish(call, started, Some(args), queued_report())),
+            });
+        }
+        // Waiting here would block cancellation and replacement of the child.
+        let reporter = reporter.clone();
+        let report = call.clone();
+        return spawn(runtime, results, call, started, async move {
+            let outcome = match reporter.queue(&report, &args.message).await {
+                Ok(()) => queued_report(),
+                Err(error) => Outcome::Error(pb::SendToAgentError {
+                    error: error.into(),
+                }),
+            };
+            (args, outcome)
+        })
+        .await;
     }
     let cli = runtime
         .cli_tasks
@@ -88,6 +101,40 @@ pub(super) async fn start(
         .queue_message(context, &args, call)
         .await
         .map_err(|e| Error::Protocol(e.into()))?;
+    spawn(runtime, results, call, started, async move {
+        let outcome = match delivery.wait(true).await {
+            Ok(_) => Outcome::Success(pb::SendToAgentSuccess {
+                worker_bc_id: args.agent_id.clone(),
+                delivered_as: "queued".into(),
+                message:
+                    "Message delivered to the running subagent. Use Await for its final answer."
+                        .into(),
+                ..Default::default()
+            }),
+            Err(error) => Outcome::Error(pb::SendToAgentError {
+                error: error.into(),
+            }),
+        };
+        (args, outcome)
+    })
+    .await
+}
+
+fn queued_report() -> Outcome {
+    Outcome::Success(pb::SendToAgentSuccess {
+        delivered_as: "queued".into(),
+        message: "Message queued for the parent agent. Continue your task.".into(),
+        ..Default::default()
+    })
+}
+
+async fn spawn(
+    runtime: &CursorToolRuntime,
+    results: &ToolResultSender,
+    call: &ToolCall,
+    started: u64,
+    delivery: impl std::future::Future<Output = (pb::SendToAgentArgs, Outcome)> + Send + 'static,
+) -> Result<ToolStart> {
     let owner = runtime.register_worker(&call.call_id).await;
     let worker = {
         let runtime = runtime.clone();
@@ -95,19 +142,7 @@ pub(super) async fn start(
         let call = call.clone();
         let owner = owner.clone();
         async move {
-            let outcome = match delivery.wait(true).await {
-                Ok(_) => Outcome::Success(pb::SendToAgentSuccess {
-                    worker_bc_id: args.agent_id.clone(),
-                    delivered_as: "queued".into(),
-                    message:
-                        "Message delivered to the running subagent. Use Await for its final answer."
-                            .into(),
-                    ..Default::default()
-                }),
-                Err(error) => Outcome::Error(pb::SendToAgentError {
-                    error: error.into(),
-                }),
-            };
+            let (args, outcome) = delivery.await;
             let completion = finish(&call, started, Some(args), outcome);
             runtime
                 .finish_worker(&call.call_id, &owner, &sender, Ok(completion))

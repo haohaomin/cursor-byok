@@ -58,7 +58,11 @@ impl Child {
         parents: &Parents,
         actions: &mpsc::UnboundedSender<RuntimeAction>,
     ) -> Option<Reporter> {
-        self.slot.round.get()?;
+        // The CLI can open the child connection before returning the parent
+        // Task result. Only an explicitly backgrounded local Task may start early.
+        if self.slot.confirmed.is_none() {
+            self.slot.round.get()?;
+        }
         Some(Reporter {
             parents: parents.clone(),
             child: Arc::downgrade(self),
@@ -68,16 +72,28 @@ impl Child {
 }
 
 impl Reporter {
-    pub(crate) async fn queue(&self, call: &ToolCall, message: &str) -> crate::Result<()> {
-        let stale = || {
-            crate::Error::Protocol("No active parent Task receipt for this CLI subagent.".into())
-        };
-        let child = self
-            .child
+    pub(crate) fn pending(&self) -> bool {
+        self.child
             .upgrade()
-            .filter(|c| c.live())
-            .ok_or_else(stale)?;
-        let actions = self.actions.upgrade().ok_or_else(stale)?;
+            .is_some_and(|child| child.slot.confirmed.as_ref().is_some_and(|r| !*r.borrow()))
+    }
+
+    pub(crate) async fn queue(&self, call: &ToolCall, message: &str) -> Result<(), &'static str> {
+        const STALE: &str = "No active parent Task receipt for this CLI subagent.";
+        let live_child = || self.child.upgrade().filter(|c| c.live()).ok_or(STALE);
+        let mut child = live_child()?;
+        if let Some(mut confirmed) = child.slot.confirmed.clone().filter(|r| !*r.borrow()) {
+            let transport = child.transport.clone();
+            drop(child);
+            tokio::select! {
+                _ = transport.wait_closed() => return Err(STALE),
+                result = tokio::time::timeout(super::super::CLIENT_TIMEOUT, confirmed.wait_for(|ready| *ready)) => {
+                    result.map_err(|_| STALE)?.map_err(|_| STALE)?;
+                }
+            }
+            child = live_child()?;
+        }
+        let actions = self.actions.upgrade().ok_or(STALE)?;
         let run = child
             .target
             .lock()
@@ -89,8 +105,8 @@ impl Reporter {
                     .is_some_and(|active| active.same_channel(&actions))
             })
             .map(|target| target.run.clone())
-            .ok_or_else(stale)?;
-        let round = child.slot.round.get().ok_or_else(stale)?;
+            .ok_or(STALE)?;
+        let round = child.slot.round.get().ok_or(STALE)?;
         let data = serde_json::json!({"agent_id":child.agent,"message":message})
             .to_string()
             .replace('<', "\\u003c")
@@ -109,10 +125,10 @@ impl Reporter {
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "could not queue CLI report");
-                crate::Error::Protocol("Could not save the message for the parent agent.".into())
+                "Could not save the message for the parent agent."
             })?
         {
-            return Err(stale());
+            return Err(STALE);
         }
         self.parents.changes_for(&child.agent).notify_waiters();
         Ok(())

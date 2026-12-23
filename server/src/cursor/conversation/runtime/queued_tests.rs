@@ -116,7 +116,7 @@ async fn delayed_follow_up(delay: Delay) {
                 }),
             )
             .unwrap();
-        parent.start("task");
+        parent.start("task", false);
         parent.received(&pb::ToolCall {
             tool_call_id: Some("task".into()),
             tool: Some(pb::tool_call::Tool::TaskToolCall(pb::TaskToolCall {

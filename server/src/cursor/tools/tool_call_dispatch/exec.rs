@@ -226,7 +226,7 @@ mod tests {
             assert!(runtime.running_exec_ids().await.is_empty(), "{name}");
             assert!(registry.child(&parent, "any").is_none());
         }
-        tasks.start("reused");
+        tasks.start("reused", false);
         let original = registry.child(&parent, "child").unwrap();
         let receipt = pb::ToolCall {
             tool_call_id: parent.tool_call_id.clone(),

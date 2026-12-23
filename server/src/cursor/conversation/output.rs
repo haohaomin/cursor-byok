@@ -770,6 +770,9 @@ impl ConversationOutput {
                                     ))
                                 })?;
                                 if self.handle.is_cli() {
+                                    if let Some(tasks) = &self.tool_runtime.cli_tasks {
+                                        tasks.committed(call_id, snapshot.round_id.as_str());
+                                    }
                                     // The checkpoint worker has a separate builder and may
                                     // still be publishing when the next tool round starts.
                                     self.checkpoint.record_subagent(completion.tool_call());

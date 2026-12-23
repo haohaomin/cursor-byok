@@ -628,7 +628,12 @@ impl CursorToolRuntime {
             .await?;
         if let Some(cli) = &self.cli_tasks {
             if call.name.eq_ignore_ascii_case("Task") {
-                cli.start(&call.call_id);
+                let background = call.arguments["run_in_background"] == true
+                    && call
+                        .arguments
+                        .get("environment")
+                        .is_none_or(|v| v == "local");
+                cli.start(&call.call_id, background);
             }
         }
         Ok(id)

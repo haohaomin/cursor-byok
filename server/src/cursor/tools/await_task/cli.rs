@@ -28,6 +28,7 @@ pub(crate) struct Parents {
 #[derive(Default)]
 struct Slot {
     round: OnceLock<String>,
+    confirmed: Option<watch::Receiver<bool>>,
     owner: Mutex<Weak<Child>>,
     turn: watch::Sender<Turn>,
 }
@@ -41,8 +42,23 @@ pub(crate) struct CliTasks {
 #[derive(Default)]
 struct Task {
     agent: Option<String>,
+    confirm: Option<watch::Sender<bool>>,
     // The child may start and finish before the Task receipt arrives.
     turns: HashMap<String, Arc<Slot>>,
+}
+
+impl Task {
+    fn slot(&mut self, agent: &str) -> Arc<Slot> {
+        self.turns
+            .entry(agent.into())
+            .or_insert_with(|| {
+                Arc::new(Slot {
+                    confirmed: self.confirm.as_ref().map(watch::Sender::subscribe),
+                    ..Default::default()
+                })
+            })
+            .clone()
+    }
 }
 
 impl Parents {
@@ -149,8 +165,7 @@ impl Parents {
         if task.agent.as_deref().is_some_and(|id| id != agent) {
             return None;
         }
-        let turn = task.turns.entry(agent.into()).or_default();
-        Some(turn.clone())
+        Some(task.slot(agent))
     }
 }
 
@@ -239,8 +254,31 @@ impl Child {
 }
 
 impl CliTasks {
-    pub(crate) fn start(&self, call_id: &str) {
-        self.calls.lock().insert(call_id.into(), Task::default());
+    pub(crate) fn start(&self, call_id: &str, background: bool) {
+        self.calls.lock().insert(
+            call_id.into(),
+            Task {
+                confirm: background.then(watch::Sender::default),
+                ..Default::default()
+            },
+        );
+    }
+
+    // Saving a native card precedes the canonical Task commit. Only the latter
+    // makes the receipt visible to the parent branch and authorizes reports.
+    pub(crate) fn committed(&self, call: &str, round: &str) {
+        let mut calls = self.calls.lock();
+        let Some(task) = calls.get_mut(call) else {
+            return;
+        };
+        let Some(slot) = task.agent.as_ref().and_then(|id| task.turns.get(id)) else {
+            return;
+        };
+        if slot.round.get().is_some_and(|id| id == round) {
+            if let Some(confirm) = task.confirm.take() {
+                confirm.send_replace(true);
+            }
+        }
     }
 
     // Bind the actual stored round, not the most recent call with the same ID.
@@ -298,7 +336,7 @@ impl CliTasks {
         let task = calls.get_mut(call_id)?;
         task.agent = Some(agent.clone());
         task.turns.retain(|id, _| id == agent);
-        task.turns.entry(agent.clone()).or_default();
+        task.slot(agent);
         Some(agent.clone())
     }
 
@@ -456,7 +494,7 @@ mod tests {
     async fn early_completion_is_scoped_to_parent_call_and_acknowledged_agent() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         assert!(registry.child(&parent("other"), "agent").is_none());
         assert!(registry
             .child(
@@ -486,11 +524,11 @@ mod tests {
     async fn replacement_and_disconnect_dont_publish_stale_success() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let old = registry.open("one");
-        old.start("call");
+        old.start("call", false);
         let stale = registry.child(&parent("one"), "agent").unwrap();
         let tasks = registry.open("one");
         drop(old);
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let status = tasks.observe("agent").unwrap();
         stale.settle(Some("child answer".into()));
@@ -505,7 +543,7 @@ mod tests {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
         for id in [None, Some("   ")] {
-            tasks.start("call");
+            tasks.start("call", false);
             let handoff = background_receipt(id, pb::SubagentBackgroundReason::UserRequest);
             assert!(tasks.received(&handoff).is_none());
             assert!(registry.child(&parent("one"), "unrelated").is_none());
@@ -516,10 +554,10 @@ mod tests {
     async fn queued_follow_up_retires_only_the_new_registration() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let original = registry.child(&parent("one"), "agent").unwrap();
-        tasks.start("follow");
+        tasks.start("follow", false);
         let mut queued =
             background_receipt(Some("agent"), pb::SubagentBackgroundReason::QueuedFollowUp);
         queued.tool_call_id = Some("follow".into());
@@ -655,7 +693,7 @@ mod tests {
     async fn a_dropped_transport_can_reconnect_and_only_the_new_owner_can_finish() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let status = tasks.observe("agent").unwrap();
         let first = registry.child(&parent("one"), "agent").unwrap();
@@ -676,7 +714,7 @@ mod tests {
     async fn late_reconnect_matches_the_receipt_after_the_parent_request_ends() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let old = registry.child(&parent("one"), "agent").unwrap();
         tasks.recorded("call", "agent", "round".into()).await;
@@ -711,14 +749,14 @@ mod tests {
     async fn second_background_turn_has_its_own_waiter() {
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let first = tasks.observe("agent").unwrap();
         registry
             .child(&parent("one"), "agent")
             .unwrap()
             .settle(Some("child answer".into()));
-        tasks.start("resume");
+        tasks.start("resume", false);
         let mut resumed = receipt();
         resumed.tool_call_id = Some("resume".into());
         let Some(pb::tool_call::Tool::TaskToolCall(task)) = &mut resumed.tool else {
@@ -744,7 +782,7 @@ mod tests {
     async fn concurrent_receipts_for_one_agent_are_not_guessable() {
         let tasks = Parents::new(Store::connect("sqlite::memory:").await.unwrap()).open("one");
         for id in ["call", "overlap"] {
-            tasks.start(id);
+            tasks.start(id, false);
             let mut call = receipt();
             call.tool_call_id = Some(id.into());
             tasks.received(&call);
@@ -772,15 +810,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_the_bound_worker_can_wake_await_without_settling_its_task() {
+    async fn early_cli_child_gets_a_reporter_only_for_requested_background_work() {
         use crate::{
-            cursor::tools::{
-                runtime::{CursorToolRuntime, ExecContext},
-                send_to_agent,
-                tool_call_result::tool_result_channel,
-            },
-            model::{ConversationId, RunId, ToolCall},
+            cursor::tools::runtime::{CursorToolRuntime, ExecContext},
+            model::ToolCall,
         };
+        use serde_json::json;
+        let parents = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        for (arguments, eligible) in [
+            (json!({}), false),
+            (json!({"run_in_background":false}), false),
+            (
+                json!({"run_in_background":true,"environment":"cloud"}),
+                false,
+            ),
+            (
+                json!({"run_in_background":true,"environment":"local"}),
+                true,
+            ),
+            (json!({"run_in_background":true}), true),
+        ] {
+            let mut runtime = CursorToolRuntime::default();
+            runtime.cli_tasks = Some(parents.open("early"));
+            let call = ToolCall {
+                index: 0,
+                call_id: "call".into(),
+                model_call_id: "cycle".into(),
+                name: "Task".into(),
+                arguments_text: arguments.to_string(),
+                arguments,
+                argument_error: None,
+            };
+            runtime
+                .reserve_exec(&call, &ExecContext::default())
+                .await
+                .unwrap();
+            let child = parents.child(&parent("early"), "agent").unwrap();
+            let (actions, _incoming) = tokio::sync::mpsc::unbounded_channel();
+            assert_eq!(child.reporter(&parents, &actions).is_some(), eligible);
+        }
+    }
+
+    async fn running_child() -> Parents {
+        use crate::model::ConversationId;
         let parents = committed_parent().await;
         let store = &parents.store;
         store
@@ -792,6 +864,121 @@ mod tests {
              SELECT 'child',conversation_id,current_checkpoint_id,current_checkpoint_id,'root','running',1,2 FROM conversations WHERE conversation_id='agent';
              UPDATE conversations SET active_run_id='child' WHERE conversation_id='agent';"
         ).execute(store.pool()).await.unwrap();
+        parents
+    }
+
+    #[tokio::test]
+    async fn early_reports_require_the_matching_commit_and_a_live_worker() {
+        use crate::{
+            cursor::tools::{
+                runtime::{CursorToolRuntime, ExecContext},
+                send_to_agent,
+                tool_call_result::tool_result_channel,
+            },
+            model::{RunId, ToolCall},
+        };
+        use std::time::Duration;
+        let arguments = serde_json::json!({"agent_id":"parent","message":"progress"});
+        let report = ToolCall {
+            index: 0,
+            call_id: "report".into(),
+            model_call_id: "cycle".into(),
+            name: "SendToAgent".into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            argument_error: None,
+        };
+        for case in [
+            "commit",
+            "reject",
+            "replace",
+            "cancel",
+            "disconnect",
+            "wrong-agent",
+        ] {
+            let parents = running_child().await;
+            let tasks = parents.open("early");
+            tasks.start("call", true);
+            let child = parents.child(&parent("early"), "agent").unwrap();
+            let (actions, _incoming) = tokio::sync::mpsc::unbounded_channel();
+            child.activate(&RunId::new("child"), &Default::default(), &actions);
+            let mut worker = CursorToolRuntime::default();
+            worker.cli_reporter = child.reporter(&parents, &actions);
+            let (sender, mut results) = tool_result_channel();
+            let started = send_to_agent::start(&worker, &sender, &report, &ExecContext::default())
+                .await
+                .unwrap();
+            assert!(started.completion.is_none());
+            drop(sender);
+            let queued = async || {
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM cursor_cli_reports")
+                    .fetch_one(parents.store.pool())
+                    .await
+                    .unwrap()
+            };
+            match case {
+                "reject" => {
+                    tasks.received(&background_receipt(
+                        None,
+                        pb::SubagentBackgroundReason::UserRequest,
+                    ));
+                }
+                "replace" => tasks.start("call", true),
+                "cancel" => {
+                    worker.drain_running().await;
+                }
+                "disconnect" => child.transport.close(),
+                _ => {}
+            }
+            if !matches!(case, "reject" | "disconnect") {
+                let agent = if case == "wrong-agent" {
+                    "other"
+                } else {
+                    "agent"
+                };
+                let ack =
+                    background_receipt(Some(agent), pb::SubagentBackgroundReason::AgentRequest);
+                assert_eq!(tasks.received(&ack).as_deref(), Some(agent));
+                tasks.recorded("call", agent, "round".into()).await;
+                tasks.committed("stale", "round");
+                tasks.committed("call", "stale");
+                if case == "commit" {
+                    assert!(
+                        tokio::time::timeout(Duration::from_millis(20), results.recv())
+                            .await
+                            .is_err()
+                    );
+                    assert_eq!(queued().await, 0);
+                }
+                tasks.committed("call", "round");
+            }
+            let result = tokio::time::timeout(Duration::from_secs(2), results.recv())
+                .await
+                .unwrap();
+            if case == "cancel" {
+                assert!(result.is_none());
+            } else {
+                assert_eq!(
+                    result.unwrap().unwrap().result().is_error,
+                    case != "commit",
+                    "{case}"
+                );
+            }
+            assert_eq!(queued().await, i64::from(case == "commit"), "{case}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_bound_worker_can_wake_await_without_settling_its_task() {
+        use crate::{
+            cursor::tools::{
+                runtime::{CursorToolRuntime, ExecContext},
+                send_to_agent,
+                tool_call_result::tool_result_channel,
+            },
+            model::{RunId, ToolCall},
+        };
+        let parents = running_child().await;
         let slot = Arc::<Slot>::default();
         let transport = TransportLifecycle::new();
         transport.attach_stream();
@@ -1050,7 +1237,7 @@ mod tests {
         };
         let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = registry.open("one");
-        tasks.start("call");
+        tasks.start("call", false);
         tasks.received(&receipt());
         let mut runtime = CursorToolRuntime::default();
         runtime.cli_tasks = Some(tasks);
