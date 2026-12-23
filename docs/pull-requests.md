@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#12](https://github.com/haohaomin/cursor-byok/pull/12) 的 `6a490270` 已合入 `21f0b3c0`。复测 [#505 和 #290](issues.md#2026-12-24-本地复测) 时，补修 Anthropic 多段签名、正文和两次 Read 交错时的回放顺序。按[工具调用说明](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)核对下一轮请求，检查点恢复及追问均保持原序。
+
 [#57](https://github.com/haohaomin/cursor-byok/pull/57) 原生 Chat 回放已合入。本地补修[插件](../server/src/plugin/sdk/protocol/openai_chat.ts)丢失显式空值和 Responses 最终快照明文的问题。仅实际目标模型 ID 末段以 `deepseek-` 开头时才跨协议回放，所有推理项必须都有完整明文。[8 组转换测试](../server/plugins/build-in/copilot-auth/openai_sse_test.ts)覆盖顺序、模型覆盖、加密项、摘要、空数组和缺少文本。五个内置插件 253 项通过。[外部 API 与原帖核对范围](issues.md#2026-12-24-本地复测)另列。
 
 [#122](https://github.com/haohaomin/cursor-byok/pull/122) 外部 HTTP 接口转发到 Responses WebSocket 时，[协议转换](../server/src/api/byok/protocol.rs)现在保留显式思考强度和 Fast。Chat、Responses 各 4 组真实回环连接，缺省使用配置的 `low` 且不申请 Fast，显式指定时发出 `high` 和 `fast`。外部 API 测试 42 项通过，含 [#348 相关记录复测](issues.md#2026-12-24-本地复测)。
@@ -57,6 +59,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#423](https://github.com/leookun/cursor-byok/pull/423)（`ba7bf466`）在本地补测工具块内混入签名、迟到签名、重复索引和重复开始四种异常。分别搭配普通工具完成、拒绝、长度截断，[12 组回放](../server/tests/anthropic_refusal.rs)均不交付工具，保留用量。服务端 902 项单测与 11 组集成测试 296 项通过。
 - [#437](https://github.com/leookun/cursor-byok/pull/437)、[#466](https://github.com/leookun/cursor-byok/pull/466)、[#497](https://github.com/leookun/cursor-byok/pull/497) 相关的[旧安装刷新测试](../server/src/plugin/builtin.rs)已覆盖主线缓存版本。Google、Codex、Grok 的内置插件版本分别更新为 `0.1.15`、`0.1.14`、`0.1.10`。本轮服务端单测 902 项、10 组集成测试 192 项和 5 个插件 260 项通过，未发布。
 - [#437](https://github.com/leookun/cursor-byok/pull/437) 的 Google 插件复测扩展到 [#126、#470、#440 和 #99](issues.md#2026-12-24-本地复测)。按 [Google 返回字段说明](https://ai.google.dev/api/generate-content)区分拒绝、模型工具错误、长度截断和正常完成，保留分帧用量。另按[并行工具规则](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures)核对签名和调用结果顺序。20 项插件调用测试、9 项宿主 Google 测试通过。没有调用真实账号。
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 追加 Responses 工具与未完成正文、推理混排的回归。即使顶层状态为完成，仍核对各项状态，插件对矛盾回包不确认 WebSocket 续接。见 [#379 和 #102](issues.md#2026-12-24-本地复测)。

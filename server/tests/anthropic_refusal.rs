@@ -548,3 +548,36 @@ async fn refused_tools_never_reach_cursor_exec_messages() {
     assert_eq!(calls[0].output_tokens, Some(2));
     registry.shutdown().await;
 }
+
+#[tokio::test]
+async fn conflicting_tool_blocks_cannot_authorize_execution_or_override_refusal() {
+    for reason in ["tool_use", "refusal", "max_tokens"] {
+        for case in ["signature", "late_signature", "reused", "duplicate_start"] {
+            let mut events = response(&[reason], true, true, true);
+            match case {
+                "signature" | "late_signature" => events.insert(
+                    if case == "signature" { 3 } else { 4 },
+                    json!({"type":"content_block_delta","index":0,
+                        "delta":{"type":"signature_delta","signature":"unexpected"}}),
+                ),
+                "reused" => events.insert(
+                    4,
+                    json!({"type":"content_block_start","index":0,
+                        "content_block":{"type":"thinking","thinking":"again","signature":"sig"}}),
+                ),
+                _ => events.insert(3, events[1].clone()),
+            }
+            let error = cycle(events).await.expect_err(case);
+            match reason {
+                "refusal" => assert!(
+                    matches!(error.failure, RunFailure::ProviderRefusal(_)),
+                    "{case}"
+                ),
+                "max_tokens" => assert_eq!(error.finish_reason, Some(FinishReason::Length)),
+                _ => assert!(matches!(error.failure, RunFailure::Provider(_)), "{case}"),
+            }
+            assert_eq!(error.retryable, reason == "tool_use");
+            assert_eq!(error.usage.unwrap().output_tokens, Some(2));
+        }
+    }
+}

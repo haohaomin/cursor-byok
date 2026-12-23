@@ -18,6 +18,12 @@ struct InlineInput {
 }
 
 impl ToolInputs {
+    // Defer failure so a subsequent refusal or token limit remains terminal.
+    pub(super) fn conflict(&mut self, tool: bool) {
+        self.seen |= tool;
+        self.malformed = true;
+    }
+
     pub(super) fn identity<'a>(&mut self, block: &'a Value) -> Option<(&'a str, &'a str)> {
         self.seen = true;
         let field = |key: &str| {

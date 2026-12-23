@@ -20,7 +20,10 @@ use super::{
     CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
 };
 
+mod replay;
 mod tools;
+
+use replay::Block;
 
 pub struct AnthropicProvider {
     client: reqwest::Client,
@@ -133,10 +136,7 @@ impl Provider for AnthropicProvider {
             futures_util::pin_mut!(source);
             let mut block_types = BTreeMap::<usize, String>::new();
             let mut tools = tools::ToolInputs::default();
-            let mut thinking_text = std::collections::HashMap::<usize, String>::new();
-            let mut thinking_signatures = std::collections::HashMap::<usize, String>::new();
-            // Replay follows block indices even when the server delays a stop.
-            let mut thinking_blocks = BTreeMap::new();
+            let mut blocks = BTreeMap::new();
             let mut finish = None;
             let mut explicit_normal_stop = false;
             let mut refused = false;
@@ -173,34 +173,40 @@ impl Provider for AnthropicProvider {
                         let index = required_u64(&value, "index")? as usize;
                         let block = value.get("content_block").unwrap_or(&Value::Null);
                         let kind = required_string(block, "type")?;
-                        block_types.insert(index, kind.into());
+                        if blocks.contains_key(&index) || block_types.contains_key(&index) {
+                            tools.conflict(kind == "tool_use");
+                            continue;
+                        }
                         match kind {
                             "text" => {
+                                let text = block.get("text").and_then(Value::as_str).unwrap_or_default();
+                                blocks.insert(index, Block::TextSpan { bytes: text.len() });
                                 yield ModelEvent::TextStart;
-                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                if !text.is_empty() {
                                     yield ModelEvent::TextDelta(text.into());
                                 }
                             }
                             "thinking" => {
                                 let text = block.get("thinking").and_then(Value::as_str).unwrap_or_default();
                                 let signature = block.get("signature").and_then(Value::as_str).unwrap_or_default();
-                                if thinking_text.is_empty() {
+                                if !block_types.values().any(|kind| kind == "thinking") {
                                     yield ModelEvent::ThinkingStart;
                                 }
-                                thinking_text.insert(index, text.into());
-                                thinking_signatures.insert(index, signature.into());
+                                blocks.insert(index, Block::Thinking { thinking: text.into(), signature: signature.into() });
                                 if !text.is_empty() {
                                     yield ModelEvent::ThinkingDelta(text.into());
                                 }
                             }
                             "redacted_thinking" => {
-                                thinking_blocks.insert(index, block.clone());
+                                if let Some(data) = block.get("data").and_then(Value::as_str) {
+                                    blocks.insert(index, Block::RedactedThinking { data: data.into() });
+                                }
                             }
                             "tool_use" => {
                                 let Some((id, name)) = tools.identity(block) else {
-                                    block_types.remove(&index);
                                     continue;
                                 };
+                                blocks.insert(index, Block::Call { id: id.into() });
                                 yield ModelEvent::ToolCallStart {
                                     index, call_id: id.into(), name: name.into(),
                                 };
@@ -210,36 +216,57 @@ impl Provider for AnthropicProvider {
                             }
                             _ => {}
                         }
+                        block_types.insert(index, kind.into());
                     }
                     "content_block_delta" => {
                         let index = required_u64(&value, "index")? as usize;
                         let delta = value.get("delta").unwrap_or(&Value::Null);
                         let delta_kind = required_string(delta, "type")?;
-                        if let std::collections::btree_map::Entry::Vacant(entry) = block_types.entry(index) {
-                            match delta_kind {
-                                "text_delta" => {
-                                    entry.insert("text".into());
-                                    yield ModelEvent::TextStart;
-                                }
-                                "thinking_delta" | "signature_delta" => {
-                                    entry.insert("thinking".into());
-                                    if thinking_text.is_empty() {
-                                        yield ModelEvent::ThinkingStart;
+                        let expected = match delta_kind {
+                            "text_delta" => Some("text"),
+                            "thinking_delta" | "signature_delta" => Some("thinking"),
+                            _ => None,
+                        };
+                        if let Some(expected) = expected {
+                            match block_types.get(&index).map(String::as_str) {
+                                Some(kind) if kind == expected => {}
+                                // A gateway may omit the initial frame, but a closed
+                                // index must never be reopened by a late delta.
+                                None if !blocks.contains_key(&index) => {
+                                    if expected == "text" {
+                                        blocks.insert(index, Block::TextSpan { bytes: 0 });
+                                        yield ModelEvent::TextStart;
+                                    } else {
+                                        if !block_types.values().any(|kind| kind == "thinking") {
+                                            yield ModelEvent::ThinkingStart;
+                                        }
+                                        blocks.insert(index, Block::Thinking { thinking: String::new(), signature: String::new() });
                                     }
-                                    thinking_text.insert(index, String::new());
-                                    thinking_signatures.insert(index, String::new());
+                                    block_types.insert(index, expected.into());
                                 }
-                                _ => {}
+                                _ => {
+                                    tools.conflict(false);
+                                    continue;
+                                }
                             }
                         }
                         match delta_kind {
-                            "text_delta" => if let Some(text) = delta.get("text").and_then(Value::as_str) { yield ModelEvent::TextDelta(text.into()); },
+                            "text_delta" => if let Some(text) = delta.get("text").and_then(Value::as_str) {
+                                if let Some(Block::TextSpan { bytes }) = blocks.get_mut(&index) {
+                                    *bytes += text.len();
+                                }
+                                yield ModelEvent::TextDelta(text.into());
+                            },
                             "thinking_delta" => if let Some(text) = delta.get("thinking").and_then(Value::as_str) {
-                                thinking_text.entry(index).or_default().push_str(text);
+                                if let Some(Block::Thinking { thinking, .. }) = blocks.get_mut(&index) {
+                                    thinking.push_str(text);
+                                }
                                 yield ModelEvent::ThinkingDelta(text.into());
                             },
-                            "signature_delta" => if let Some(signature) = delta.get("signature").and_then(Value::as_str) {
-                                thinking_signatures.entry(index).or_default().push_str(signature);
+                            "signature_delta" => if let Some(part) = delta.get("signature").and_then(Value::as_str) {
+                                if let Some(Block::Thinking { signature, .. }) = blocks.get_mut(&index) {
+                                    signature.push_str(part);
+                                }
                             },
                             "input_json_delta" => {
                                 let open = block_types.get(&index).is_some_and(|kind| kind == "tool_use");
@@ -252,10 +279,8 @@ impl Provider for AnthropicProvider {
                     }
                     "content_block_stop" => {
                         let index = required_u64(&value, "index")? as usize;
-                        if let Some(kind) = block_types.remove(&index) {
-                            for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
-                                yield event;
-                            }
+                        if let Some(event) = close_anthropic_block(index, &mut block_types) {
+                            yield event;
                         }
                     }
                     "message_delta" => {
@@ -281,19 +306,14 @@ impl Provider for AnthropicProvider {
                         if require_explicit_completion && !explicit_normal_stop {
                             Err(Error::Provider("Approval requires an explicit normal Anthropic stop reason".into()))?;
                         }
-                        for (index, kind) in std::mem::take(&mut block_types) {
-                            for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
+                        while let Some(&index) = block_types.keys().next() {
+                            if let Some(event) = close_anthropic_block(index, &mut block_types) {
                                 yield event;
                             }
                         }
                         terminal = true;
-                        if !thinking_blocks.is_empty() {
-                            yield ModelEvent::ProviderReplayState(
-                                crate::model::ProviderReplayState {
-                                    provider_kind: "anthropic".into(),
-                                    value: json!({"blocks": std::mem::take(&mut thinking_blocks).into_values().collect::<Vec<_>>()}),
-                                },
-                            );
+                        if let Some(state) = replay::state(std::mem::take(&mut blocks)) {
+                            yield ModelEvent::ProviderReplayState(state);
                         }
                         if final_usage != Usage::default() {
                             yield ModelEvent::Usage(final_usage);
@@ -304,16 +324,13 @@ impl Provider for AnthropicProvider {
                 }
             }
             if !require_explicit_completion && !terminal && finish.is_some() {
-                for (index, kind) in std::mem::take(&mut block_types) {
-                    for event in close_anthropic_block(index, &kind, &mut thinking_text, &mut thinking_signatures, &mut thinking_blocks) {
+                while let Some(&index) = block_types.keys().next() {
+                    if let Some(event) = close_anthropic_block(index, &mut block_types) {
                         yield event;
                     }
                 }
-                if !thinking_blocks.is_empty() {
-                    yield ModelEvent::ProviderReplayState(crate::model::ProviderReplayState {
-                        provider_kind: "anthropic".into(),
-                        value: json!({"blocks": std::mem::take(&mut thinking_blocks).into_values().collect::<Vec<_>>()}),
-                    });
+                if let Some(state) = replay::state(blocks) {
+                    yield ModelEvent::ProviderReplayState(state);
                 }
                 if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
                 terminal = true;
@@ -326,38 +343,15 @@ impl Provider for AnthropicProvider {
     }
 }
 
-fn close_anthropic_block(
-    index: usize,
-    kind: &str,
-    thinking_text: &mut std::collections::HashMap<usize, String>,
-    thinking_signatures: &mut std::collections::HashMap<usize, String>,
-    thinking_blocks: &mut BTreeMap<usize, Value>,
-) -> Vec<ModelEvent> {
-    match kind {
-        "text" => vec![ModelEvent::TextEnd],
-        "thinking" => {
-            let thinking = thinking_text.remove(&index).unwrap_or_default();
-            let signature = thinking_signatures.remove(&index).unwrap_or_default();
-            if !signature.is_empty() {
-                thinking_blocks.insert(
-                    index,
-                    json!({
-                        "type": "thinking",
-                        "thinking": thinking,
-                        "signature": signature,
-                    }),
-                );
-            }
-            // A model cycle exposes one live thinking stream, even when the
-            // provider has multiple signed blocks awaiting their final delta.
-            if thinking_text.is_empty() {
-                vec![ModelEvent::ThinkingEnd]
-            } else {
-                Vec::new()
-            }
+fn close_anthropic_block(index: usize, open: &mut BTreeMap<usize, String>) -> Option<ModelEvent> {
+    match open.remove(&index)?.as_str() {
+        "text" => Some(ModelEvent::TextEnd),
+        // A cycle exposes one live thinking stream even with delayed stops.
+        "thinking" if !open.values().any(|kind| kind == "thinking") => {
+            Some(ModelEvent::ThinkingEnd)
         }
-        "tool_use" => vec![ModelEvent::ToolCallEnd { index }],
-        _ => Vec::new(),
+        "tool_use" => Some(ModelEvent::ToolCallEnd { index }),
+        _ => None,
     }
 }
 
@@ -418,15 +412,15 @@ fn anthropic_messages(messages: &[ProjectedMessage]) -> Result<Vec<Value>> {
                 } else {
                     Value::Array(anthropic_parts(&Role::User, &result.provider_parts)?)
                 };
-                push_anthropic(
-                    &mut output,
-                    "user",
-                    vec![json!({
-                        "type": "tool_result",
-                        "tool_use_id": result.call_id,
-                        "content": content,
-                    })],
-                );
+                let mut block = json!({
+                    "type": "tool_result",
+                    "tool_use_id": result.call_id,
+                    "content": content,
+                });
+                if result.is_error {
+                    block["is_error"] = Value::Bool(true);
+                }
+                push_anthropic(&mut output, "user", vec![block]);
             }
             ProjectedContent::Assistant {
                 text,
@@ -434,26 +428,7 @@ fn anthropic_messages(messages: &[ProjectedMessage]) -> Result<Vec<Value>> {
                 calls,
                 ..
             } => {
-                let mut content = Vec::new();
-                if let Some(blocks) = replay_state
-                    .as_ref()
-                    .filter(|state| state.provider_kind == "anthropic")
-                    .and_then(|state| state.value.get("blocks"))
-                    .and_then(Value::as_array)
-                {
-                    content.extend(blocks.iter().cloned());
-                }
-                if !text.is_empty() {
-                    content.push(json!({"type": "text", "text": text}));
-                }
-                content.extend(calls.iter().map(|call| {
-                    json!({
-                        "type": "tool_use",
-                        "id": call.call_id,
-                        "name": call.name,
-                        "input": call.arguments,
-                    })
-                }));
+                let content = replay::content(replay_state.as_ref(), text, calls);
                 if !content.is_empty() {
                     push_anthropic(&mut output, "assistant", content);
                 }

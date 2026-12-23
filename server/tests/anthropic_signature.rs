@@ -319,23 +319,7 @@ async fn signed_thinking_is_preserved_before_tools_and_across_followup_turns() {
     }
     let encoded = stable_messages("", &[message], "test-claude").unwrap();
     let recovered = decode(&encoded[0], "assistant".into()).unwrap();
-    let mut history = vec![
-        recovered,
-        CanonicalMessage {
-            message_id: "result".into(),
-            role: Role::Tool,
-            origin: Origin::Tool,
-            runtime_event_id: None,
-            content: MessageContent::ToolResult(ToolResultContent {
-                call_id: "tool-1".into(),
-                name: "Read".into(),
-                content: "file text".into(),
-                is_error: false,
-                image: None,
-                provider_parts: vec![],
-            }),
-        },
-    ];
+    let mut history = vec![recovered, tool_result("tool-1")];
     let (_, first) = call(&mut mock, &history).await;
     assert_eq!(
         first["messages"][0]["content"].as_array().unwrap()[..2],
@@ -357,4 +341,170 @@ async fn signed_thinking_is_preserved_before_tools_and_across_followup_turns() {
     ));
     let (_, next) = call(&mut mock, &history).await;
     assert_eq!(first["messages"][0], next["messages"][0]);
+}
+
+fn tool_result(id: &str) -> CanonicalMessage {
+    CanonicalMessage {
+        message_id: format!("result-{id}"),
+        role: Role::Tool,
+        origin: Origin::Tool,
+        runtime_event_id: None,
+        content: MessageContent::ToolResult(ToolResultContent {
+            call_id: id.into(),
+            name: "Read".into(),
+            content: "file text".into(),
+            is_error: false,
+            image: None,
+            provider_parts: vec![],
+        }),
+    }
+}
+
+#[tokio::test]
+async fn interleaved_blocks_survive_tools_checkpoint_retry_and_followup() {
+    let blocks = json!([
+        {"type":"thinking","thinking":"first","signature":"sig-1"},
+        {"type":"text","text":"开始🌏"},
+        {"type":"tool_use","id":"a","name":"Read","input":{"path":"a"}},
+        {"type":"redacted_thinking","data":"opaque"},
+        {"type":"thinking","thinking":"second","signature":"sig-2"},
+        {"type":"text","text":"继续"},
+        {"type":"tool_use","id":"b","name":"Read","input":{"path":"b"}}
+    ]);
+    for terminal in [true, false] {
+        let mut events = Vec::new();
+        for (index, mut block) in blocks.as_array().unwrap().iter().cloned().enumerate() {
+            if index == 1 {
+                block["text"] = json!("开始");
+            }
+            events.push(json!({"type":"content_block_start","index":index,"content_block":block}));
+            if index == 1 {
+                events.push(json!({"type":"content_block_delta","index":index,
+                    "delta":{"type":"text_delta","text":"🌏"}}));
+            }
+            events.push(json!({"type":"content_block_stop","index":index}));
+        }
+        events.push(json!({"type":"message_delta","delta":{"stop_reason":"tool_use"}}));
+        if terminal {
+            events.push(json!({"type":"message_stop"}));
+        }
+        let mut mock = mock(events).await;
+        let (cycle, _) = call(&mut mock, &[]).await;
+        assert_eq!(cycle.text, "开始🌏继续");
+        let mut message = assistant(cycle.replay_state, &cycle.reasoning);
+        if let MessageContent::Assistant {
+            text, tool_calls, ..
+        } = &mut message.content
+        {
+            *text = cycle.text;
+            tool_calls.extend(cycle.calls.into_iter().map(|c| ToolCallContent {
+                index: c.index,
+                call_id: c.call_id,
+                name: c.name,
+                arguments: c.arguments,
+            }));
+        }
+        let encoded = stable_messages("", &[message], "test-claude").unwrap();
+        let recovered = decode(&encoded[0], "assistant".into()).unwrap();
+        let mut history = vec![recovered, tool_result("b"), tool_result("a")];
+        let (_, first) = call(&mut mock, &history).await;
+        assert_eq!(first["messages"][0]["content"], blocks);
+        let (_, retry) = call(&mut mock, &history).await;
+        assert_eq!(first, retry);
+        history.push(assistant(None, ""));
+        history.push(CanonicalMessage::text(
+            "next",
+            Role::User,
+            Origin::User,
+            "continue",
+        ));
+        let (_, next) = call(&mut mock, &history).await;
+        assert_eq!(next["messages"][0], first["messages"][0]);
+        assert_eq!(next["system"], first["system"]);
+    }
+}
+
+#[tokio::test]
+async fn incomplete_or_unrelated_checkpoint_blocks_are_never_forwarded() {
+    let valid = json!({"type":"thinking","thinking":"","signature":"opaque"});
+    let state = ProviderReplayState {
+        provider_kind: "anthropic".into(),
+        value: json!({"blocks":[
+            {"type":"thinking","thinking":"unsigned"},
+            {"type":"thinking","thinking":"invalid","signature":null},
+            {"type":"thinking","thinking":"blank","signature":"  "},
+            {"type":"thinking","signature":"missing-text"},
+            {"type":"redacted_thinking","data":""},
+            {"type":"tool_use","id":"extra","name":"Read","input":{}},
+            valid
+        ]}),
+    };
+    let mut mock = mock(finish(vec![], true)).await;
+    let recovered = round_trip(assistant(Some(state), "display"));
+    let (_, body) = call(&mut mock, &[recovered]).await;
+    assert_eq!(
+        body["messages"][0]["content"],
+        json!([valid,{"type":"text","text":"answer"}])
+    );
+}
+
+#[tokio::test]
+async fn blank_signature_and_redaction_never_create_replay_state() {
+    let mut events = thinking(0, "visible", &[" ", " "]);
+    events.push(json!({"type":"content_block_start","index":1,
+                       "content_block":{"type":"redacted_thinking","data":"  "}}));
+    let mut mock = mock(finish(events, true)).await;
+    let (cycle, _) = call(&mut mock, &[]).await;
+    assert_eq!(cycle.reasoning, "visible");
+    assert_eq!(cycle.replay_state, None);
+}
+
+#[tokio::test]
+async fn failed_tool_results_keep_error_status_with_text_and_images() {
+    use cursor_server::model::ContentPart;
+    let mut mock = mock(finish(vec![], true)).await;
+    let mut message = assistant(None, "");
+    if let MessageContent::Assistant { tool_calls, .. } = &mut message.content {
+        for (index, id) in ["ok", "failed"].into_iter().enumerate() {
+            tool_calls.push(ToolCallContent {
+                index,
+                call_id: id.into(),
+                name: "Read".into(),
+                arguments: json!({"path":id}),
+            });
+        }
+    }
+    let mut failed = tool_result("failed");
+    if let MessageContent::ToolResult(result) = &mut failed.content {
+        result.is_error = true;
+        result.content = "read failed".into();
+    }
+    let mut history = vec![message, tool_result("ok"), round_trip(failed)];
+    for image in [false, true] {
+        if image {
+            if let MessageContent::ToolResult(result) = &mut history[2].content {
+                result.provider_parts = vec![
+                    ContentPart::Text {
+                        text: result.content.clone(),
+                    },
+                    ContentPart::Image {
+                        mime_type: "image/png".into(),
+                        data: vec![1, 2, 3],
+                    },
+                ];
+            }
+        }
+        let (_, request) = call(&mut mock, &history).await;
+        let results = &request["messages"][1]["content"];
+        assert!(results[0].get("is_error").is_none());
+        assert_eq!(results[1]["tool_use_id"], "failed");
+        assert_eq!(results[1]["is_error"], true);
+        assert_eq!(results[1]["cache_control"]["type"], "ephemeral");
+        if image {
+            assert_eq!(results[1]["content"][0]["text"], "read failed");
+            assert_eq!(results[1]["content"][1]["source"]["data"], "AQID");
+        } else {
+            assert_eq!(results[1]["content"], "read failed");
+        }
+    }
 }
