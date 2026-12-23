@@ -276,6 +276,13 @@ fn gate_grep_content(content: &mut pb::GrepContentResult, budget: &mut GrepBudge
     content.client_truncated |= truncated;
 }
 
+pub(super) fn edit_limit(tool_name: &str) -> usize {
+    match tool_name.trim() {
+        "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" => PATCH_EDIT_RESULT_LIMIT,
+        _ => EDIT_RESULT_LIMIT,
+    }
+}
+
 fn gate_edit(tool_name: &str, tool: &mut pb::EditToolCall) {
     let Some(pb::edit_result::Result::Success(success)) = tool
         .result
@@ -284,12 +291,16 @@ fn gate_edit(tool_name: &str, tool: &mut pb::EditToolCall) {
     else {
         return;
     };
-    let limit = match tool_name.trim() {
-        "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" => PATCH_EDIT_RESULT_LIMIT,
-        _ => EDIT_RESULT_LIMIT,
-    };
+    let limit = edit_limit(tool_name);
     if let Some(diff) = success.diff_string.as_mut() {
-        *diff = truncate_text(tool_name, diff, limit);
+        // The completed diff supersedes the streaming source. Cursor otherwise
+        // interprets raw +/- lines as changes when the actual diff is empty.
+        if let Some(args) = &mut tool.args {
+            args.stream_content = None;
+        }
+        if diff.len() > limit {
+            *diff = truncate_text(tool_name, diff, limit);
+        }
         success.before_full_file_content = None;
         success.after_full_file_content.clear();
     } else {

@@ -285,12 +285,47 @@ async fn history_diff_keeps_the_actual_change_when_line_endings_differ() {
 }
 
 #[tokio::test]
+async fn history_diff_shows_both_changes_around_an_oversized_context_line() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    let context = "未改动".repeat(5000);
+    let before = format!("old\n{context}\nold\n");
+    let after = format!("new\n{context}\nnew\n");
+    push_edit(&provider, "context", "Write", &after);
+    let (live, state) = run_edit(
+        &registry,
+        "context",
+        None,
+        FileReply {
+            before: Some(&before),
+            requested: &after,
+            after: &after,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_files(&store, &state, Some(&before), Some(&after)).await;
+    assert_eq!(replay(&store, &state).await, live);
+    let Some(pb::edit_result::Result::Success(card)) =
+        live[0].result.as_ref().unwrap().result.as_ref()
+    else {
+        panic!("expected edit success")
+    };
+    let diff = card.diff_string.as_deref().unwrap();
+    assert!(diff.contains("@@ -1 +1 @@\n-old\n+new\n"));
+    assert!(diff.contains("@@ -3 +3 @@\n-old\n+new\n"));
+    assert_eq!((card.lines_added, card.lines_removed), (Some(2), Some(2)));
+    assert!(live[0].args.as_ref().unwrap().stream_content.is_none());
+}
+
+#[tokio::test]
 async fn client_line_ending_conversion_keeps_original_snapshots_without_phantom_edits() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let registry = registry(store.clone(), &provider);
-    let before = "first\n第二行\nthird\n";
-    let after = "first\r\n第二行\rthird\r\n";
+    let before = "- first\n+ 第二行\nthird\n";
+    let after = "- first\r\n+ 第二行\rthird\r\n";
     push_edit(&provider, "format", "Write", before);
     let (live, state) = run_edit(
         &registry,
@@ -313,6 +348,8 @@ async fn client_line_ending_conversion_keeps_original_snapshots_without_phantom_
     };
     assert_eq!((card.lines_added, card.lines_removed), (Some(0), Some(0)));
     assert_eq!(card.diff_string.as_deref(), Some(""));
+    // Cursor would parse the +/- prefixed source as a diff when the real diff is empty.
+    assert!(live[0].args.as_ref().unwrap().stream_content.is_none());
 }
 
 #[tokio::test]
@@ -383,7 +420,10 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
         (card.lines_added, card.lines_removed),
         (Some(8001), Some(8001))
     );
-    assert!(card.diff_string.as_ref().unwrap().len() < 40 * 1024);
+    let diff = card.diff_string.as_deref().unwrap();
+    assert!(diff.len() <= 32 * 1024);
+    assert!(diff.contains("-original\n") && diff.contains("+changed\n"));
+    assert!(diff.contains("[truncated"));
     push_edit(&provider, "later", "Write", "last\n");
     let registry = registry(store.clone(), &provider);
     let (_, second) = run_edit(

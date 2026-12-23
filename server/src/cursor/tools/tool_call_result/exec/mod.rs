@@ -101,7 +101,11 @@ pub(crate) fn from_exec(
                         before_is_known: true,
                         after: Some(write.after.clone()),
                     });
-                    edit::success(success.path.clone(), &write)
+                    edit::success(
+                        success.path.clone(),
+                        &write,
+                        super::gate::edit_limit(&call.name),
+                    )
                 }
                 _ => render::write(result)?,
             });
