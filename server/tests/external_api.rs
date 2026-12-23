@@ -1579,6 +1579,7 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let mut seen = HashSet::new();
     for (order, group, model_type, endpoint, path, request) in [
         (
             1,
@@ -1612,11 +1613,28 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
         model.openai_endpoint = endpoint.into();
         model.base_url = format!("http://127.0.0.1:{port}/byok/v1");
         model.model_id = "native-model".into();
+        model.reasoning_effort = Some("low".into());
         store.create_model(&model).await.unwrap();
-        for stream in [false, true] {
+        for (stream, explicit) in [(false, false), (false, true), (true, false), (true, true)] {
             let mut request = request.clone();
             request["model"] = json!(format!("{group}/native-model"));
             request["stream"] = json!(stream);
+            if explicit {
+                match group {
+                    "chat" => {
+                        request["reasoning_effort"] = json!("high");
+                        request["service_tier"] = json!("fast");
+                    }
+                    "responses" => {
+                        request["reasoning"] = json!({"effort":"high"});
+                        request["service_tier"] = json!("priority");
+                    }
+                    _ => {
+                        request["output_config"] = json!({"effort":"high"});
+                        request["speed"] = json!("fast");
+                    }
+                }
+            }
             let (status, body) = send(
                 byok::router(
                     store.clone(),
@@ -1647,6 +1665,17 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
             let (upstream_headers, forwarded) = receiver.recv().await.unwrap();
             request["model"] = json!("native-model");
             assert_eq!(forwarded, request);
+            let calls = store.llm_calls(20).await.unwrap();
+            let call = calls
+                .iter()
+                .find(|call| seen.insert(call.call_id.clone()))
+                .unwrap();
+            assert_eq!(
+                call.reasoning_effort.as_deref(),
+                explicit.then_some("high"),
+                "{path}"
+            );
+            assert_eq!(call.fast, Some(explicit), "{path}");
             if model_type == ModelType::Anthropic {
                 assert_eq!(upstream_headers["x-api-key"], "upstream");
                 assert_eq!(upstream_headers["anthropic-version"], "2023-06-01");

@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#122](https://github.com/haohaomin/cursor-byok/pull/122) 外部 HTTP 接口转发到 Responses WebSocket 时，[协议转换](../server/src/api/byok/protocol.rs)现在保留显式思考强度和 Fast。Chat、Responses 各 4 组真实回环连接，缺省使用配置的 `low` 且不申请 Fast，显式指定时发出 `high` 和 `fast`。外部 API 测试 42 项通过，含 [#348 相关记录复测](issues.md#2026-12-24-本地复测)。
+
 [#3](https://github.com/haohaomin/cursor-byok/pull/3) 原有 Chat 和 Responses 回归已扩展到 Anthropic，覆盖关闭思考时的子代理请求，详见 [#337 和 #346](issues.md#2026-12-24-本地复测)。服务端单测 899 项及 6 组集成测试 101 项通过，包含 30 项子任务准入测试。
 
 与本仓库 [#45](https://github.com/haohaomin/cursor-byok/pull/45) 同属 [#99](issues.md#2026-12-24-本地复测) 的统计问题，本轮补修 Chat 流式用量被空记录覆盖。批量添加模型的功能未改动。

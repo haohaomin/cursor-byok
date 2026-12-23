@@ -3,8 +3,8 @@ use serde_json::Value;
 
 use crate::{
     model::{
-        ContentPart, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage, PromptSpec,
-        ProviderType, Role, ToolCallContent, ToolDefinition, ToolResultContent,
+        ContentPart, ModelLatency, ModelRequest, ModelSpec, ProjectedContent, ProjectedMessage,
+        PromptSpec, ProviderType, Role, ToolCallContent, ToolDefinition, ToolResultContent,
     },
     Error, Result,
 };
@@ -17,6 +17,27 @@ pub(super) enum Protocol {
 }
 
 impl Protocol {
+    pub(super) fn effort(self, body: &Value) -> Option<&str> {
+        match self {
+            Self::Chat => body.get("reasoning_effort"),
+            Self::Responses => body.pointer("/reasoning/effort"),
+            Self::Messages => body.pointer("/output_config/effort"),
+        }
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|effort| !effort.is_empty())
+    }
+
+    pub(super) fn fast(self, body: &Value) -> bool {
+        match self {
+            Self::Chat | Self::Responses => matches!(
+                body.get("service_tier").and_then(Value::as_str),
+                Some("fast" | "priority")
+            ),
+            Self::Messages => body.get("speed").and_then(Value::as_str) == Some("fast"),
+        }
+    }
+
     pub(super) fn provider_type(self) -> ProviderType {
         match self {
             Self::Chat => ProviderType::OpenAiChat,
@@ -41,6 +62,13 @@ pub(super) fn parse(protocol: Protocol, body: &Value) -> Result<ParsedRequest> {
     };
     let mut history = Vec::new();
     let mut model = ModelSpec::new(&public_model_id);
+    if let Some(effort) = protocol.effort(body) {
+        model.reasoning.enabled = effort != "none";
+        model.reasoning.effort = Some(effort.into());
+    }
+    if protocol.fast(body) {
+        model.latency = ModelLatency::Fast;
+    }
     match protocol {
         Protocol::Chat => {
             parse_chat_messages(body.get("messages"), &mut prompt, &mut history)?;

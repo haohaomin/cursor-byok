@@ -51,10 +51,11 @@ async fn websocket_models_use_the_provider_router_for_external_responses_and_cha
     let mut input = model_input();
     input.base_url = format!("ws://{}", listener.local_addr().unwrap());
     input.openai_endpoint = OPENAI_RESPONSES_ENDPOINT.into();
+    input.reasoning_effort = Some("low".into());
     store.create_model(&input).await.unwrap();
     let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
     let server = tokio::spawn(async move {
-        for index in 0..4 {
+        for index in 0..8 {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut socket = accept_async(tcp).await.unwrap();
             let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
@@ -99,12 +100,21 @@ async fn websocket_models_use_the_provider_router_for_external_responses_and_cha
         );
     }
     for path in ["/byok/v1/responses", "/byok/v1/chat/completions"] {
-        for stream in [false, true] {
+        for (stream, explicit) in [(false, false), (false, true), (true, false), (true, true)] {
             let mut request = json!({"model":"work/qwen/model","stream":stream,"max_output_tokens":128,"max_completion_tokens":128});
             if path.ends_with("/responses") {
                 request["input"] = json!("hello");
+                if explicit {
+                    request["reasoning"] = json!({"effort":"high"});
+                }
             } else {
                 request["messages"] = json!([{"role":"user","content":"hello"}]);
+                if explicit {
+                    request["reasoning_effort"] = json!("high");
+                }
+            }
+            if explicit {
+                request["service_tier"] = json!("fast");
             }
             let (status, body) = tokio::time::timeout(
                 Duration::from_secs(10),
@@ -118,6 +128,14 @@ async fn websocket_models_use_the_provider_router_for_external_responses_and_cha
             assert_eq!(frame["type"], "response.create");
             assert_eq!(frame["model"], "qwen/model");
             assert_eq!(frame["max_output_tokens"], 128);
+            assert_eq!(
+                frame["reasoning"]["effort"],
+                if explicit { "high" } else { "low" }
+            );
+            assert_eq!(
+                frame.get("service_tier").and_then(Value::as_str),
+                explicit.then_some("fast")
+            );
             assert!(
                 frame.get("previous_response_id").is_none(),
                 "external HTTP requests must not share a Run"

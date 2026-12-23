@@ -23,6 +23,7 @@
 | #99 Anthropic 分批返回的缓存用量没有计入上下文 | `3abdb5ed` 上首帧输入 3，后续缓存读取 20、写入 30，原生调用仍记为 3。合并各帧再计算后，上下文为 53，含输出 2 合计 55。[两种流结束路径](../server/tests/anthropic_refusal.rs)均覆盖空用量和延迟计数，[直接转发](../server/src/api/byok/direct.rs)覆盖重复回包。服务端单测 898 项、Anthropic 拒绝与签名 24 项、缓存键 1 项、连通性 9 项均通过。 |
 | #99 跨协议转发丢失缓存写入明细 | `cee8a73b` 上模拟返回缓存读取 800、写入 20。Chat 回包缺少写入字段，下一跳的调用记录也为空。[Chat 和 Responses 输出](../server/src/api/byok/output.rs)现按各自输入明细对象保留两项计数，不改变输入总数。[外部 API](../server/tests/external_api.rs)共 42 项通过，含 3 种入口 × 3 种上游 × 流式和非流式的 18 种组合。 |
 | [#337](https://github.com/leookun/cursor-byok/issues/337) / [#346](https://github.com/leookun/cursor-byok/issues/346) 关闭思考后 Anthropic 收到 OpenAI 专用值 | 在 `5aac22cc` 上请求关闭思考，回环捕获 `output_config.effort` 为 `none`。[原生 Anthropic](../server/src/provider/anthropic.rs)现在省略该档位，未设置自定义附加参数时使用供应商默认行为。明示关闭后，后到的 `thinking=true` 不再重新开启。按 [Anthropic 档位说明](https://platform.claude.com/docs/en/build-with-claude/effort)核对。[三协议回归](../server/tests/subagent_reasoning.rs)共 29 次模拟请求，覆盖父子请求、配置默认值与 OpenAI 的显式关闭。原帖模型及桌面卡片仍待验。 |
+| [#348](https://github.com/leookun/cursor-byok/issues/348) 相关复测，外部 API 的思考强度和 Fast | `b137a8f3` 上 HTTP 直接转发未指定档位时错误记录配置值 `low`，Fast 固定为关。现在[调用记录](../server/src/api/byok/direct.rs)读取实际请求中的选项，不修改原请求。Chat、Responses、Messages 各测流式和非流式、指定和缺省共 12 组。另修复 [WebSocket 转发](../server/tests/external_api/websocket.rs)把显式 `high` 变成 `low` 并漏发 Fast，8 组通过。这里核对的是请求选项，未确认服务商实际采用的档位，未复现原帖官方账号场景。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

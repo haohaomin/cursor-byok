@@ -68,8 +68,9 @@ impl NativeForwarder {
             request_url: request_url.clone(),
             model_id: model.model_id.clone(),
             display_name: model.display_name.clone(),
-            reasoning_effort: model.reasoning_effort.clone(),
-            fast: false,
+            // Native passthrough changes only the model ID, not inference options.
+            reasoning_effort: protocol.effort(&body).map(str::to_owned),
+            fast: protocol.fast(&body),
             message_count: body
                 .get("messages")
                 .or_else(|| body.get("input"))
