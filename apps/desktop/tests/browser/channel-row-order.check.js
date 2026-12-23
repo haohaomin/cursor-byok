@@ -26,14 +26,27 @@ async page => {
   // Rebuilding a full group-order array for each row consumes ~count² references per render.
   if (observed <= 0 || observed > count * 100) throw new Error(`Unexpected model identity read count: ${observed} for ${count} models`);
   const move = page.getByRole('button', { name: '下移模型 Sample 0', exact: true });
+  // The separate channel stays mounted when models in the other group swap.
+  const channelGap = () => page.locator('[data-index="0"]').filter({ hasText: 'Separate channel' }).evaluate(async header => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return header.nextElementSibling.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+  });
+  const originalGap = await channelGap();
   await move.focus();
   await move.press('Enter');
   await page.waitForFunction(() => window.channelFixture.events.includes('PUT /models/order'));
   const order = await page.evaluate(() => window.channelFixture.models.map(m => m.model_hash));
   if (order.length !== count || order[0] !== 'sample-2' || order[1] !== 'sample-1' || order[2] !== 'sample-0' || order.slice(3).some((h, i) => h !== `sample-${i + 3}`)) throw new Error('Moving one row changed another channel or lost the rest of the order');
+  const checkGap = async firstModel => {
+    await page.locator('[data-index="3"]').filter({ hasText: firstModel }).waitFor();
+    const movedGap = await channelGap();
+    if (originalGap < 0 || Math.abs(movedGap - originalGap) > 1) throw new Error(`Channel gap changed after reorder: ${originalGap} -> ${movedGap}`);
+  };
+  await checkGap('Sample 2');
   await page.getByRole('button', { name: '拖动模型 Sample 0 排序', exact: true }).dragTo(page.getByRole('button', { name: '拖动模型 Sample 2 排序', exact: true }));
   await page.waitForFunction(() => window.channelFixture.events.filter(e => e === 'PUT /models/order').length === 2);
   const restored = await page.evaluate(() => window.channelFixture.models.map(m => m.model_hash));
   if (restored.length !== count || restored.some((h, i) => h !== `sample-${i}`)) throw new Error('Drag did not restore the original interleaved ordering');
+  await checkGap('Sample 0');
   return { count, identityReads: observed, reorder: 'keyboard and drag preserve interleaved group' };
 }

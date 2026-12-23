@@ -281,6 +281,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     }
   }, [onRangeChange, renderRange.end, renderRange.start])
 
+  // A range reset drops every measured height, including rows that did not move.
   const measure = useCallback((index: number, node: HTMLElement | null) => {
     if (!node) return
     const rowHeight = node.getBoundingClientRect().height
@@ -316,7 +317,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     }
 
     forceUpdate((current) => current + 1)
-  }, [contentInsetTop, deferInitialRender, itemGap, items.length])
+  }, [contentInsetTop, deferInitialRender, itemGap, items.length, itemSignature])
 
   const handleScroll = useCallback(
     (nextState: ScrollAreaState) => {
