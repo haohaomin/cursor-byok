@@ -13,7 +13,7 @@
 - 原 `server/src/search/host_snapshot.rs` 整个文件由固定 head 获取，与此前完整新增文件 patch 逐字节一致。Git blob：`db52774199f7bcec1c9810bcca028fe0677f3e48`；SHA-256：`d5e9041ed16f07a27c96d9c283bedc80a85a3fe63761426fec7a674779bd293e`。
 - 使用真实 `StaticEmbedder`（`minishlab/potion-code-16M-v2`）、当前 `SearchEngine` / `IndexRepository` / `ToolDispatcher`。已有模型资产复制到临时目录，索引与快照也只写入临时目录。
 - 文件全部为本次生成的测试代码。SSH 只用于独立核实远端文件确实存在；本轮没有发送真实 Cursor 对话、调用供应商或运行整个 PR。跨来源测试使用本机两个目录模拟两台主机的快照，不能称为真实双 SSH 会话验收。
-- [结构化证据](2026-10-27-issue469-semble-evidence.json)；[可重跑探针](reproductions/issue469_semble.rs)。探针断言的是本轮缺陷仍存在，不是修复后的 CI 测试。
+- [结构化证据](2026-10-27-issue469-semble-evidence.json)保留了当时的结果。[历史探针](https://github.com/haohaomin/cursor-byok/blob/v1.2.67/docs/history/issues/reproductions/issue469_semble.rs)仅用于验证旧基线上的缺陷。
 
 ## 1. 当前源码：搜索发生在错误的主机
 
@@ -96,41 +96,11 @@ Semble 索引                           # 正确区分来源及快照版本，�
 
 本次只新增审查证据和探针、修正清单与用户指南；没有生产代码修复，没有发版。SSH 测试目录在核对唯一测试正文后清理，本机正式代理、CA、Cursor 设置、数据库均未修改。上游仍归档只读；未发送评论。
 
-## 重跑探针
+## 历史复现环境
 
-在 `95a9b8ff057f0f8d454101be5364598874a9e325` 的独立 checkout 根目录运行下列 Python；不要在新版本 main 上直接运行这个历史缺陷探针。它校验固定上游文件的 SHA-256、临时放入 Cargo example、使用已有本地模型资产，并在结束后移除本次 example。输出和合成文件保留在新建的临时目录。所需工具为 `gh`、Git、Python 3、Rust；macOS 本轮使用 `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`。
+[原始步骤](https://github.com/haohaomin/cursor-byok/blob/v1.2.67/docs/history/issues/2026-10-27-issue469-semble-check.md#重跑探针)依赖 `95a9b8ff` 的搜索接口及 PR #498 的固定源码。主线已移除该接口。当前采集与快照测试可分别运行。
 
-默认的不存在路径只重现本机路径解析失败；如需复现 SSH 对照，应先在远端创建同样的 `auth.py`，独立确认其存在，再将 `remote` 改为对应路径。探针不会连接 SSH。
-
-```python
-import base64, hashlib, json, os, pathlib, shutil, subprocess, tempfile
-
-repo = pathlib.Path.cwd()
-assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == "95a9b8ff057f0f8d454101be5364598874a9e325"
-parent = pathlib.Path(tempfile.mkdtemp(prefix="issue469-semble-audit-"))
-root = parent / "run"
-remote = str(parent / "not-on-byok-host")
-assets = pathlib.Path.home() / ".cursor-byok-v3/cache/semble/models/potion-code-16M-v2"
-example = repo / "server/examples/issue469_semble.rs"
-source_dir = example.parent / "issue469_snapshot_source"
-assert not example.exists() and not source_dir.exists()
-assert all((assets / name).is_file() for name in ["model.safetensors", "tokenizer.json"])
-data = json.loads(subprocess.check_output([
-    "gh", "api", "repos/leookun/cursor-byok/contents/server/src/search/host_snapshot.rs"
-    "?ref=c7114878c33076340c0c2f1e77ce4e7512d1960e"
-]))
-source = base64.b64decode(data["content"])
-assert hashlib.sha256(source).hexdigest() == "d5e9041ed16f07a27c96d9c283bedc80a85a3fe63761426fec7a674779bd293e"
-source_dir.mkdir(parents=True)
-try:
-    (source_dir / "mod.rs").write_bytes(source)
-    shutil.copyfile(repo / "docs/history/issues/reproductions/issue469_semble.rs", example)
-    env = dict(os.environ, SEMBLE_CACHE_LOCATION=str(root / "cache"))
-    subprocess.run(["cargo", "run", "-p", "cursor-server", "--example", "issue469_semble",
-                    "--", str(root), remote, str(assets)], env=env, check=True)
-finally:
-    example.unlink(missing_ok=True)
-    (source_dir / "mod.rs").unlink(missing_ok=True)
-    source_dir.rmdir()
-print(root / "audit-result.json")
+```sh
+cargo test --locked -p cursor-server --lib search::snapshot::
+cargo test --locked -p semble-core --test inventory_policy --test request_snapshot
 ```

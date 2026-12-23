@@ -78,12 +78,10 @@ REA 身份记录复用 `ev_a485fa596bb60a5bf97cc88b22f0197ca1c4331db3c49acfa96d3
 - 客户端提取方法的两种状态对照通过；脚本绑定具体文件哈希，版本变化时会停止而非沿用旧偏移。
 - 本轮未跑工作区全量，不沿用上一轮 664 项作为新行为的实机证据；无新生产代码需要重新发布。
 
-保留 [Rust 探针](reproductions/issue244_current_protocol.rs) 和 [客户端契约探针](reproductions/issue244_client_contract.py)。Rust 探针临时复制到 `server/tests/issue244_probe.rs` 后执行，完成后已移除临时测试入口；原文件保存在历史目录，不将“永久拒绝模式 6”固化为产品测试要求。
+[Rust 探针](https://github.com/haohaomin/cursor-byok/blob/v1.2.67/docs/history/issues/reproductions/issue244_current_protocol.rs)和[客户端契约探针](https://github.com/haohaomin/cursor-byok/blob/v1.2.67/docs/history/issues/reproductions/issue244_client_contract.py)仅记录当时的协议和客户端版本。拒绝旧模式 6 是当时的观察结果。测试使用隔离数据，未修改 Cursor 安装、代理或数据库，未连接真实供应商。
+
+当前主线可单独运行中断、子代理和工具回合测试。
 
 ```sh
-CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo test --config 'profile.dev.package.sqlx-macros.strip="none"' --locked -p cursor-server --test issue244_probe -- --nocapture
-CARGO_TARGET_DIR=/Users/renhao/works/cursor-byok/target cargo test --config 'profile.dev.package.sqlx-macros.strip="none"' --locked -p cursor-server --test tool_round --test subagent_admission --test interrupt
-python3 docs/history/issues/reproductions/issue244_client_contract.py /Applications/Cursor.app/Contents/Resources/app
+cargo test --locked -p cursor-server --test tool_round --test subagent_admission --test interrupt
 ```
-
-SQLx 参数仅处理本机构建工具链，没有修改工程配置。全部输入为隔离数据；没有修改 Cursor 安装文件、正式代理或数据库，没有测试真实供应商。原问题保持未完成，后续应基于当前客户端实现现代 Await、项目通信和 Agent Store 所需的真实执行路径，而不是恢复此旧补丁。
