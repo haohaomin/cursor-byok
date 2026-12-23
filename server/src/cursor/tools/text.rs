@@ -13,6 +13,15 @@ pub(super) fn js_whitespace(c: char) -> bool {
     )
 }
 
+// Proto strings default to empty. Preserve client text verbatim when present.
+pub(super) fn nonblank_or<'a>(text: &'a str, default: &'a str) -> &'a str {
+    if text.trim_matches(js_whitespace).is_empty() {
+        default
+    } else {
+        text
+    }
+}
+
 // Include the entire separator so slicing never leaves a stray CR at the end.
 pub(super) fn line_breaks(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
     text.match_indices(['\r', '\n']).filter_map(|(i, ch)| {

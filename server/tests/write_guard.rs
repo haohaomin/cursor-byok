@@ -443,6 +443,90 @@ fn text_reply(text: &str, applied: bool) -> pb::ReadSuccess {
 }
 
 #[tokio::test]
+async fn read_failures_explain_blank_diagnostics_without_starting_a_write() {
+    use pb::read_result::Result as Read;
+    let path = "/remote/shared.md";
+    for (result, expected) in [
+        (Read::Error(Default::default()), "Read failed"),
+        (
+            Read::Rejected(pb::ReadRejected {
+                reason: " \t\n".into(),
+                ..Default::default()
+            }),
+            "Read rejected",
+        ),
+        (
+            Read::InvalidFile(pb::ReadInvalidFile {
+                reason: "\u{feff}".into(),
+                ..Default::default()
+            }),
+            "Invalid file",
+        ),
+        (
+            Read::Error(pb::ReadError {
+                error: "  client reason  ".into(),
+                ..Default::default()
+            }),
+            "  client reason  ",
+        ),
+        (
+            Read::PermissionDenied(Default::default()),
+            "permission denied: /remote/shared.md",
+        ),
+        (
+            Read::FileNotFound(Default::default()),
+            "file not found: /remote/shared.md",
+        ),
+    ] {
+        let runtime = CursorToolRuntime::default();
+        let call = invocation("Read", json!({"path":path}));
+        let id = runtime
+            .reserve_exec(&call, &ExecContext::default())
+            .await
+            .unwrap();
+        let reply = |id| pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::ReadResult(
+                pb::ReadResult {
+                    result: Some(result.clone()),
+                },
+            )),
+            ..Default::default()
+        };
+        let codec::ClientExecEvent::Completed(completion) =
+            codec::client_event(&reply(id), &runtime).await.unwrap()
+        else {
+            panic!("missing Read result")
+        };
+        assert!(completion.result().is_error);
+        assert_eq!(completion.result().content, expected);
+        let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
+            panic!("missing Read card")
+        };
+        let Some(pb::read_tool_result::Result::Error(error)) =
+            &card.result.as_ref().unwrap().result
+        else {
+            panic!("missing Read error")
+        };
+        assert_eq!(error.error_message, expected);
+
+        if matches!(result, Read::FileNotFound(_) | Read::PermissionDenied(_)) {
+            continue;
+        }
+        let (runtime, read) = start("Write", json!({"path":path,"contents":"new"})).await;
+        let codec::ClientExecEvent::Completed(completion) =
+            codec::client_event(&reply(read.id), &runtime)
+                .await
+                .unwrap()
+        else {
+            panic!("unexpected write after failed read")
+        };
+        assert!(completion.result().is_error);
+        assert_eq!(completion.result().content, expected);
+    }
+}
+
+#[tokio::test]
 async fn undeclared_partial_content_never_becomes_an_edit_baseline() {
     for (tool, args, body) in [
         (

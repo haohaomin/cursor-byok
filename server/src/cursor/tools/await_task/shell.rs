@@ -126,6 +126,7 @@ pub(super) fn read_output(
     let pb::exec_client_message::Message::ReadResult(result) = message else {
         return Err("Expected ReadResult from Cursor".into());
     };
+    use super::super::text::{js_whitespace, nonblank_or};
     use pb::read_result::Result;
     match result.result {
         Some(Result::Success(value)) => {
@@ -150,10 +151,16 @@ pub(super) fn read_output(
             Ok((text, length))
         }
         Some(Result::FileNotFound(_)) => Err("No shell found for the requested task_id".into()),
+        Some(Result::Rejected(value)) if value.reason.trim_matches(js_whitespace).is_empty() => {
+            Err("Terminal read rejected".into())
+        }
         Some(Result::Rejected(value)) => Err(format!("Terminal read rejected: {}", value.reason)),
         Some(Result::PermissionDenied(_)) => Err("Terminal read permission denied".into()),
-        Some(Result::Error(value)) => Err(value.error),
-        _ => Err("Cursor could not read the terminal output".into()),
+        Some(Result::Error(value)) => Err(nonblank_or(&value.error, "Terminal read failed").into()),
+        Some(Result::InvalidFile(value)) => {
+            Err(nonblank_or(&value.reason, "Invalid terminal file").into())
+        }
+        None => Err("Cursor could not read the terminal output".into()),
     }
 }
 

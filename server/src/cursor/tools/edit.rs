@@ -47,6 +47,7 @@ pub(crate) fn after_read(
     call: &ToolCall,
     result: &pb::ReadResult,
 ) -> std::result::Result<EditWrite, String> {
+    use super::text::nonblank_or;
     let before = match result.result.as_ref() {
         Some(pb::read_result::Result::Success(success)) => {
             if success.range_applied {
@@ -71,13 +72,17 @@ pub(crate) fn after_read(
             }
         }
         Some(pb::read_result::Result::FileNotFound(_)) => None,
-        Some(pb::read_result::Result::Error(value)) => return Err(value.error.clone()),
-        Some(pb::read_result::Result::Rejected(value)) => return Err(value.reason.clone()),
+        Some(pb::read_result::Result::Error(value)) => {
+            return Err(nonblank_or(&value.error, "Read failed").into())
+        }
+        Some(pb::read_result::Result::Rejected(value)) => {
+            return Err(nonblank_or(&value.reason, "Read rejected").into())
+        }
         Some(pb::read_result::Result::PermissionDenied(_)) => {
             return Err("read permission denied".into());
         }
         Some(pb::read_result::Result::InvalidFile(value)) => {
-            return Err(value.reason.clone());
+            return Err(nonblank_or(&value.reason, "Invalid file").into());
         }
         None => return Err("Read result is empty".into()),
     };

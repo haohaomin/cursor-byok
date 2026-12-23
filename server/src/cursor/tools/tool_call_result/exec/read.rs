@@ -2,7 +2,7 @@
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::text::{line_breaks, missing_lines},
+        tools::text::{line_breaks, missing_lines, nonblank_or},
     },
     Error, Result,
 };
@@ -14,11 +14,17 @@ pub(super) fn render(
     use pb::{read_result::Result as Input, read_tool_result::Result as Output};
     let value = match result.result.as_ref() {
         Some(Input::Success(success)) => project(success, args),
-        Some(Input::Error(value)) => Err(value.error.clone()),
-        Some(Input::Rejected(value)) => Err(value.reason.clone()),
-        Some(Input::FileNotFound(value)) => Err(format!("file not found: {}", value.path)),
-        Some(Input::PermissionDenied(value)) => Err(format!("permission denied: {}", value.path)),
-        Some(Input::InvalidFile(value)) => Err(value.reason.clone()),
+        Some(Input::Error(value)) => Err(nonblank_or(&value.error, "Read failed").into()),
+        Some(Input::Rejected(value)) => Err(nonblank_or(&value.reason, "Read rejected").into()),
+        Some(Input::FileNotFound(value)) => Err(format!(
+            "file not found: {}",
+            nonblank_or(&value.path, &args.path)
+        )),
+        Some(Input::PermissionDenied(value)) => Err(format!(
+            "permission denied: {}",
+            nonblank_or(&value.path, &args.path)
+        )),
+        Some(Input::InvalidFile(value)) => Err(nonblank_or(&value.reason, "Invalid file").into()),
         None => return Err(Error::Protocol("read returned no result".into())),
     };
     Ok(pb::ReadToolResult {

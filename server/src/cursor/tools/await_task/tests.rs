@@ -328,6 +328,45 @@ async fn missing_child_and_closed_exec_are_tool_errors() {
 }
 
 #[tokio::test]
+async fn terminal_read_failures_keep_the_reason_and_path() {
+    use pb::read_result::Result as Read;
+    for (result, expected) in [
+        (Read::Error(Default::default()), "Terminal read failed"),
+        (
+            Read::Rejected(pb::ReadRejected {
+                reason: "  ".into(),
+                ..Default::default()
+            }),
+            "Terminal read rejected",
+        ),
+        (
+            Read::InvalidFile(pb::ReadInvalidFile {
+                reason: "client reason".into(),
+                ..Default::default()
+            }),
+            "client reason",
+        ),
+    ] {
+        let (runtime, mut receiver, started) =
+            begin(json!({"task_id":"12","block_until_ms":0})).await;
+        reply(
+            &runtime,
+            &started.messages[0],
+            ResponseMessage::ReadResult(pb::ReadResult {
+                result: Some(result),
+            }),
+        )
+        .await;
+        let completion = done(&mut receiver).await;
+        assert!(completion.result().is_error);
+        assert_eq!(
+            completion.result().content,
+            format!("{expected}. Terminal file: /client/terminals/12.txt")
+        );
+    }
+}
+
+#[tokio::test]
 async fn incomplete_terminal_reads_cannot_establish_running_or_completed_status() {
     let footer = "---\nstatus: succeeded\n---\nstdout\n---\nexit_code: 7\nelapsed_ms: 19\n---\n";
     for output in [
