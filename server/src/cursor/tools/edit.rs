@@ -66,10 +66,7 @@ pub(crate) fn after_read(
                 None => return Err("Read result has no file content".into()),
             }
         }
-        Some(pb::read_result::Result::FileNotFound(_)) if normalized(&call.name) == "write" => None,
-        Some(pb::read_result::Result::FileNotFound(_)) => {
-            return Err("file not found".into());
-        }
+        Some(pb::read_result::Result::FileNotFound(_)) => None,
         Some(pb::read_result::Result::Error(value)) => return Err(value.error.clone()),
         Some(pb::read_result::Result::Rejected(value)) => return Err(value.reason.clone()),
         Some(pb::read_result::Result::PermissionDenied(_)) => {
@@ -80,11 +77,10 @@ pub(crate) fn after_read(
         }
         None => return Err("Read result is empty".into()),
     };
-    let original = before.as_deref().unwrap_or_default();
     let after = match normalized(&call.name).as_str() {
         "write" => normalize_newlines(write_contents(call)?),
-        "strreplace" => replace_string(call, original)?,
-        "editnotebook" => edit_notebook(call, &normalize_newlines(original))?,
+        "strreplace" => replace_string(call, before.as_deref().ok_or("file not found")?)?,
+        "editnotebook" => edit_notebook(call, before.as_deref())?,
         _ => return Err(format!("{} is not an edit tool", call.name)),
     };
     Ok(EditWrite { before, after })
@@ -229,40 +225,57 @@ fn first_ending(text: &str) -> Option<&str> {
     })
 }
 
-fn edit_notebook(call: &ToolCall, before: &str) -> std::result::Result<String, String> {
-    let mut notebook: Value =
-        serde_json::from_str(before).map_err(|error| format!("invalid notebook JSON: {error}"))?;
-    let cells = notebook
-        .get_mut("cells")
-        .and_then(Value::as_array_mut)
-        .ok_or_else(|| "notebook has no cells array".to_string())?;
+fn edit_notebook(call: &ToolCall, before: Option<&str>) -> std::result::Result<String, String> {
     let index = call
         .arguments
         .get("cell_idx")
         .and_then(Value::as_u64)
         .and_then(|value| usize::try_from(value).ok())
         .ok_or_else(|| "EditNotebook is missing cell_idx".to_string())?;
+    let insert = call.arguments["is_new_cell"] == true;
+    let mut notebook: Value = match before {
+        Some(text) => {
+            serde_json::from_str(text).map_err(|error| format!("invalid notebook JSON: {error}"))?
+        }
+        None if insert && index == 0 => serde_json::json!({
+            "nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": []
+        }),
+        None => {
+            return Err(
+                "file not found: create the first cell with is_new_cell=true and cell_idx=0".into(),
+            )
+        }
+    };
+    let needs_id = notebook["nbformat"] == 4
+        && notebook["nbformat_minor"]
+            .as_u64()
+            .is_some_and(|minor| minor >= 5);
+    let cells = notebook
+        .get_mut("cells")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "notebook has no cells array".to_string())?;
     let new = normalize_newlines(&string(call, "new_string").map_err(|error| error.to_string())?);
-    if call
-        .arguments
-        .get("is_new_cell")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+    if insert {
+        if call.arguments["old_string"] != "" {
+            return Err("old_string must be empty when creating a new cell".into());
+        }
         if index > cells.len() {
             return Err(format!("cell_idx {index} is past the end of the notebook"));
         }
         let language = string(call, "cell_language").map_err(|error| error.to_string())?;
-        let cell_type = if language == "markdown" || language == "raw" {
-            language.as_str()
-        } else {
-            "code"
+        let cell_type = match language.as_str() {
+            "markdown" | "raw" => language.as_str(),
+            "python" | "javascript" | "typescript" | "r" | "sql" | "shell" | "other" => "code",
+            _ => return Err("invalid EditNotebook cell_language".into()),
         };
         let mut cell = serde_json::json!({
             "cell_type": cell_type,
             "metadata": {},
             "source": source_lines(&new),
         });
+        if needs_id {
+            cell["id"] = Value::String(uuid::Uuid::new_v4().simple().to_string());
+        }
         if cell_type == "code" {
             cell["execution_count"] = Value::Null;
             cell["outputs"] = Value::Array(Vec::new());
@@ -445,13 +458,13 @@ mod tests {
         // StrReplace rejects an empty old_string; EditNotebook must do the same
         // instead of prepending new_string (empty cell) or reporting a
         // misleading "not unique" error (non-empty cell).
-        let error = edit_notebook(&notebook_call(""), &single_cell_notebook()).unwrap_err();
+        let error = edit_notebook(&notebook_call(""), Some(&single_cell_notebook())).unwrap_err();
         assert_eq!(error, "old_string must not be empty");
     }
 
     #[test]
     fn edit_notebook_replaces_a_unique_old_string() {
-        let edited = edit_notebook(&notebook_call("hi"), &single_cell_notebook()).unwrap();
+        let edited = edit_notebook(&notebook_call("hi"), Some(&single_cell_notebook())).unwrap();
         assert!(edited.contains("print('replacement')"));
     }
 }

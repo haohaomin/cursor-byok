@@ -149,6 +149,103 @@ async fn edit(name: &str, args: Value, before: &str) -> (CursorToolRuntime, pb::
 }
 
 #[tokio::test]
+async fn notebook_creation_requires_an_explicit_first_cell_and_a_missing_file() {
+    use pb::read_result::Result as Read;
+    let path = "/remote/笔记.ipynb";
+    let args = json!({"target_notebook":path,"cell_idx":0,"is_new_cell":true,
+        "cell_language":"python","old_string":"","new_string":"print('中文')\n"});
+    let missing = Read::FileNotFound(pb::ReadFileNotFound { path: path.into() });
+    for (change, result) in [
+        (json!({"is_new_cell":false}), missing.clone()),
+        (json!({"cell_idx":1}), missing.clone()),
+        (json!({"old_string":"existing"}), missing.clone()),
+        (json!({"cell_language":""}), missing.clone()),
+        (json!({}), Read::PermissionDenied(Default::default())),
+        (
+            json!({}),
+            Read::Success(pb::ReadSuccess {
+                output: Some(pb::read_success::Output::Content(String::new())),
+                ..Default::default()
+            }),
+        ),
+        (json!({}), missing),
+    ] {
+        let create = change == json!({}) && matches!(result, Read::FileNotFound(_));
+        let mut input = args.clone();
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let (runtime, read) = start("EditNotebook", input).await;
+        let response = pb::ExecClientMessage {
+            id: read.id,
+            message: Some(pb::exec_client_message::Message::ReadResult(
+                pb::ReadResult {
+                    result: Some(result),
+                },
+            )),
+            ..Default::default()
+        };
+        let event = codec::client_event(&response, &runtime).await.unwrap();
+        if !create {
+            let codec::ClientExecEvent::Completed(failure) = event else {
+                panic!("unexpected notebook write for {change}")
+            };
+            assert!(failure.result().is_error);
+            continue;
+        }
+        let codec::ClientExecEvent::Message(request) = event else {
+            panic!("missing write for a new notebook")
+        };
+        let write = exec(*request);
+        let Some(pb::exec_server_message::Message::WriteArgs(payload)) = write.message else {
+            panic!("expected write")
+        };
+        assert_eq!(payload.path, path);
+        assert_eq!(payload.tool_call_id, read.exec_id);
+        let book: Value = serde_json::from_str(&payload.file_text).unwrap();
+        assert_eq!(book["nbformat"], 4);
+        assert_eq!(book["nbformat_minor"], 5);
+        assert_eq!(book["metadata"], json!({}));
+        let first = &book["cells"][0];
+        assert!(!first["id"].as_str().unwrap().is_empty());
+        assert_eq!(first["source"], json!(["print('中文')\n"]));
+        assert_eq!(first["outputs"], json!([]));
+        assert_eq!(first.get("execution_count"), Some(&Value::Null));
+        assert!(matches!(
+            codec::client_event(&response, &runtime).await.unwrap(),
+            codec::ClientExecEvent::Pending
+        ));
+    }
+}
+
+#[tokio::test]
+async fn notebook_insertion_preserves_existing_cells_and_respects_the_file_format() {
+    for minor in [4, 5] {
+        let mut existing = json!({"cell_type":"markdown","metadata":{},"source":["keep"]});
+        if minor == 5 {
+            existing["id"] = json!("original");
+        }
+        let before =
+            json!({"nbformat":4,"nbformat_minor":minor,"metadata":{"extra":1},"cells":[existing]});
+        let (_, write) = edit("EditNotebook", json!({"target_notebook":"/remote/shared.ipynb",
+            "cell_idx":1,"is_new_cell":true,"cell_language":"markdown","old_string":"","new_string":"# 标题"}),
+            &before.to_string()).await;
+        let Some(pb::exec_server_message::Message::WriteArgs(args)) = write.message else {
+            panic!("expected write")
+        };
+        let after: Value = serde_json::from_str(&args.file_text).unwrap();
+        assert_eq!(after["metadata"], before["metadata"]);
+        assert_eq!(after["cells"][0], existing);
+        let cell = &after["cells"][1];
+        assert_eq!(cell["cell_type"], "markdown");
+        assert!(cell.get("outputs").is_none());
+        assert_eq!(cell.get("id").is_some(), minor == 5);
+        assert_ne!(cell["id"], "original");
+    }
+}
+
+#[tokio::test]
 async fn whole_file_write_refuses_changes_unseen_by_the_model() {
     let (_, write) = edit(
         "Write",
