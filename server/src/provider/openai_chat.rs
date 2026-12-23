@@ -137,7 +137,7 @@ impl Provider for OpenAiChatProvider {
             let mut thinking_open = false;
             let mut reasoning = None::<String>;
             let mut tools = BTreeMap::<usize, ChatToolState>::new();
-            let mut final_usage = None;
+            let mut final_usage = Usage::default();
             let mut finish = None;
             let mut explicit_normal_stop = false;
             let mut saw_done_marker = false;
@@ -173,8 +173,8 @@ impl Provider for OpenAiChatProvider {
                 if let Some(error) = provider_event_error("OpenAI Chat", &value, sent_tools) {
                     Err(error)?;
                 }
-                if let Some(usage) = value.get("usage").filter(|value| !value.is_null()) {
-                    final_usage = Some(openai_usage(usage));
+                if let Some(usage) = value.get("usage") {
+                    final_usage.update_snapshot(openai_usage(usage));
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
                 let delta = choice.get("delta").unwrap_or(&Value::Null);
@@ -240,7 +240,7 @@ impl Provider for OpenAiChatProvider {
                 }
                 yield ModelEvent::ToolCallEnd { index: *index };
             }
-            if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
+            if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
             if let Some(reasoning) = reasoning {
                 yield ModelEvent::ProviderReplayState(crate::model::ProviderReplayState {
                     provider_kind: "openai_chat".into(),

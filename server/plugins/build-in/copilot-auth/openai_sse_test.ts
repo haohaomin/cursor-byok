@@ -85,6 +85,29 @@ function assertStopped(result: Awaited<ReturnType<typeof run>>) {
   assert(terminal?.type === "done" && terminal.reason === "stop");
 }
 
+Deno.test("Chat ignores empty usage frames and preserves explicit zero counts", async () => {
+  const chat = protocols[0];
+  for (const count of [31, 0, null]) {
+    const result = await run(chat, [
+      ...frame(chat.delta.join("")),
+      ...frame(chat.terminal[0]),
+      ...frame(JSON.stringify({ choices: [], usage: { prompt_tokens: count } })),
+      ...frame(
+        JSON.stringify({ choices: [], usage: { completion_tokens: count === null ? null : 0 } }),
+      ),
+      ...frame('{"choices":[],"usage":{}}'),
+      ...frame(chat.terminal[1]),
+    ]);
+    assertStopped(result);
+    const usages = result.events.filter((event) => event.type === "usage");
+    if (count === null) assert(usages.length === 0);
+    else {
+      assert(usages.length === 1 && usages[0].usage.inputTokens === count);
+      assert(usages[0].usage.outputTokens === 0);
+    }
+  }
+});
+
 for (const protocol of protocols) {
   Deno.test(protocol.name + " HTTP SDK SSE accepts single and multi-line data events", async () => {
     const prelude = ["\ufeff: preface", "", "event: metadata-only", "", "data:", ""];

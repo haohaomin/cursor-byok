@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmRequest, type ModelEvent, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
+import { type LlmContentPart, type LlmRequest, type ModelEvent, type ModelUsage, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -156,20 +156,19 @@ function updateTool(
   return events;
 }
 
-function usageEvent(value: unknown): ModelEvent {
-  const usage = record(value) ?? {};
+function updateUsage(previous: ModelUsage | null, value: unknown): ModelUsage | null {
+  const usage = record(value);
+  if (!usage) return previous;
   const inputDetails = record(usage.prompt_tokens_details);
-  return {
-    type: "usage",
-    usage: {
-      inputTokens: count(usage.prompt_tokens),
-      outputTokens: count(usage.completion_tokens),
-      totalTokens: count(usage.total_tokens),
-      cacheReadTokens: count(inputDetails?.cached_tokens),
-      cacheWriteTokens: count(inputDetails?.cache_write_tokens),
-      reasoningTokens: count(record(usage.completion_tokens_details)?.reasoning_tokens),
-    },
+  const counts = {
+    inputTokens: count(usage.prompt_tokens) ?? previous?.inputTokens ?? null,
+    outputTokens: count(usage.completion_tokens) ?? previous?.outputTokens ?? null,
+    totalTokens: count(usage.total_tokens) ?? previous?.totalTokens ?? null,
+    cacheReadTokens: count(inputDetails?.cached_tokens) ?? previous?.cacheReadTokens ?? null,
+    cacheWriteTokens: count(inputDetails?.cache_write_tokens) ?? previous?.cacheWriteTokens ?? null,
+    reasoningTokens: count(record(usage.completion_tokens_details)?.reasoning_tokens) ?? previous?.reasoningTokens ?? null,
   };
+  return Object.values(counts).some((value) => value !== null) ? counts : null;
 }
 
 function mapFinish(reason: string, hasTools: boolean): "stop" | "length" | "tool-use" {
@@ -214,7 +213,7 @@ export async function streamOpenAiChat(
   let thinkingOpen = false;
   let reasoning = "";
   const tools = new Map<number, ToolState>();
-  let finalUsage: ModelEvent | null = null;
+  let finalUsage: ModelUsage | null = null;
   let finish: "stop" | "length" | "tool-use" | null = null;
   let sawDoneMarker = false;
 
@@ -233,9 +232,7 @@ export async function streamOpenAiChat(
     }
     const error = streamError("OpenAI Chat", value);
     if (error) throw error;
-    if (value.usage !== undefined && value.usage !== null) {
-      finalUsage = usageEvent(value.usage);
-    }
+    finalUsage = updateUsage(finalUsage, value.usage);
     const choice = Array.isArray(value.choices) ? record(value.choices[0]) : null;
     if (!choice || finish === "length") continue;
     const delta = record(choice.delta) ?? {};
@@ -305,7 +302,7 @@ export async function streamOpenAiChat(
     }
     output.emit({ type: "tool-call-end", index });
   }
-  if (finalUsage !== null) output.emit(finalUsage);
+  if (finalUsage !== null) output.emit({ type: "usage", usage: finalUsage });
   if (reasoning) {
     output.emit({
       type: "replay-state",

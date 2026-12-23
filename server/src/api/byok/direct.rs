@@ -310,23 +310,7 @@ impl NativeSummary {
         .filter(|usage| !usage.is_null())
         .map(|usage| crate::provider::native_usage(protocol.provider_type(), usage));
         if let Some(usage) = usage {
-            let current = self.usage.get_or_insert_default();
-            for (target, incoming) in [
-                (&mut current.input_tokens, usage.input_tokens),
-                (
-                    &mut current.context_input_tokens,
-                    usage.context_input_tokens,
-                ),
-                (&mut current.output_tokens, usage.output_tokens),
-                (&mut current.total_tokens, usage.total_tokens),
-                (&mut current.cache_read_tokens, usage.cache_read_tokens),
-                (&mut current.cache_write_tokens, usage.cache_write_tokens),
-                (&mut current.reasoning_tokens, usage.reasoning_tokens),
-            ] {
-                if incoming.is_some() {
-                    *target = incoming;
-                }
-            }
+            self.usage.get_or_insert_default().update_snapshot(usage);
         }
         let reason = match protocol {
             Protocol::Chat => value

@@ -37,6 +37,25 @@ mod usage {
         pub reasoning_tokens: Option<u64>,
     }
 
+    impl Usage {
+        /// Within one call, later snapshots replace only the fields they report.
+        pub(crate) fn update_snapshot(&mut self, update: Self) {
+            for (target, incoming) in [
+                (&mut self.input_tokens, update.input_tokens),
+                (&mut self.context_input_tokens, update.context_input_tokens),
+                (&mut self.output_tokens, update.output_tokens),
+                (&mut self.total_tokens, update.total_tokens),
+                (&mut self.cache_read_tokens, update.cache_read_tokens),
+                (&mut self.cache_write_tokens, update.cache_write_tokens),
+                (&mut self.reasoning_tokens, update.reasoning_tokens),
+            ] {
+                if incoming.is_some() {
+                    *target = incoming;
+                }
+            }
+        }
+    }
+
     impl AddAssign for Usage {
         fn add_assign(&mut self, rhs: Self) {
             self.input_tokens = sum(self.input_tokens, rhs.input_tokens);

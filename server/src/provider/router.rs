@@ -495,17 +495,14 @@ mod tests {
     use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    async fn openai_chat_server(
-        usage: Option<(u64, u64, u64)>,
-    ) -> (String, tokio::task::JoinHandle<()>) {
-        let usage_event = usage.map_or_else(String::new, |(input, output, total)| {
-            format!(
-                "data: {{\"id\":\"chatcmpl-test\",\"choices\":[],\"usage\":{{\"prompt_tokens\":{input},\"completion_tokens\":{output},\"total_tokens\":{total}}}}}\n\n"
-            )
-        });
+    async fn openai_chat_server(usage: &[Value]) -> (String, tokio::task::JoinHandle<()>) {
+        let usage_events = usage
+            .iter()
+            .map(|value| format!("data: {{\"choices\":[],\"usage\":{value}}}\n\n"))
+            .collect::<String>();
         let body = [
             "data: {\"id\":\"chatcmpl-test\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello\"},\"finish_reason\":null}]}\n\n",
-            usage_event.as_str(),
+            usage_events.as_str(),
             "data: {\"id\":\"chatcmpl-test\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
             "data: [DONE]\n\n",
         ]
@@ -609,7 +606,12 @@ mod tests {
 
     #[tokio::test]
     async fn routed_call_emits_and_persists_estimated_usage_when_provider_omits_it() {
-        let upstream = openai_chat_server(None).await;
+        assert_chat_estimate(&[]).await;
+        assert_chat_estimate(&[json!({})]).await;
+    }
+
+    async fn assert_chat_estimate(usage: &[Value]) {
+        let upstream = openai_chat_server(usage).await;
         let (_directory, store, router, model_hash, server) =
             routed_test_setup(upstream, OPENAI_CHAT_ENDPOINT).await;
         let mut stream = router.stream(
@@ -667,14 +669,24 @@ mod tests {
 
     #[tokio::test]
     async fn routed_call_preserves_provider_usage_without_an_estimate() {
+        assert_reported_chat_usage(31, 7).await;
+        assert_reported_chat_usage(0, 0).await;
+    }
+
+    async fn assert_reported_chat_usage(input: u64, output: u64) {
         let reported = Usage {
-            input_tokens: Some(31),
-            context_input_tokens: Some(31),
-            output_tokens: Some(7),
-            total_tokens: Some(38),
+            input_tokens: Some(input),
+            context_input_tokens: Some(input),
+            output_tokens: Some(output),
+            total_tokens: Some(input + output),
             ..Default::default()
         };
-        let upstream = openai_chat_server(Some((31, 7, 38))).await;
+        let upstream = openai_chat_server(&[
+            json!({"prompt_tokens":input, "completion_tokens":1}),
+            json!({"completion_tokens":output, "total_tokens":input + output}),
+            json!({}),
+        ])
+        .await;
         let (_directory, store, router, model_hash, server) =
             routed_test_setup(upstream, OPENAI_CHAT_ENDPOINT).await;
         let mut stream = router.stream(
@@ -707,9 +719,11 @@ mod tests {
             .unwrap();
         assert_eq!(call.status, "completed");
         assert_eq!(call.usage, Some(serde_json::to_value(reported).unwrap()));
-        assert_eq!(call.input_tokens, Some(31));
-        assert_eq!(call.output_tokens, Some(7));
-        assert_eq!(call.total_tokens, Some(38));
+        assert_eq!(call.input_tokens, Some(input as i64));
+        assert_eq!(call.output_tokens, Some(output as i64));
+        assert_eq!(call.total_tokens, Some((input + output) as i64));
+        let overview = store.overview(None, None, None, None).await.unwrap();
+        assert_eq!(overview.metrics.token_usage, (input + output) as i64);
     }
 
     #[tokio::test]
