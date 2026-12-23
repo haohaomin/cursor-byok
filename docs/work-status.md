@@ -2,14 +2,14 @@
 
 ## 两批修复
 
-**截至 2026-12-18，两批共 38 条提交已进入 [主线 b493e620](https://github.com/haohaomin/cursor-byok/commit/b493e620)，尚未发布。** [最新安装包 v1.2.65](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.65) 不含以下增量。[查看发布后全部改动](https://github.com/haohaomin/cursor-byok/compare/v1.2.65...b493e620) · [Issue 清单](issues.md) · [PR 清单](pull-requests.md)
+[v1.2.67](https://github.com/haohaomin/cursor-byok/releases/tag/v1.2.67) 已包含下表的 38 条提交、后续 [70 条修复](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a)和 [209 个 PR](pull-requests.md)。[主线 CI](https://github.com/haohaomin/cursor-byok/actions/runs/51097123731) 与[四平台发布](https://github.com/haohaomin/cursor-byok/actions/runs/51102445686)均通过。20 个文件的大小与 SHA-256、7 份签名和 3 份更新清单已核验。[版本差异](https://github.com/haohaomin/cursor-byok/compare/v1.2.65...v1.2.67) · [Issue 清单](issues.md)
 
 | 合入批次 | 交付内容 | 验证记录 |
 | --- | --- | --- |
 | [第一批，19 条提交](https://github.com/haohaomin/cursor-byok/compare/486a5017...a94349e1) | 接管恢复、桌面偏好、规则范围、编辑快照、实时输入与摘要期间的后台通知 | 64 个 Rust 测试目标共 1,228 项通过 |
 | [第二批，19 条提交](https://github.com/haohaomin/cursor-byok/compare/a94349e1...b493e620) | 交接分支的后续代码和测试，另修复空角色目录影响规则文本及前端测试端口冲突 | 最终代码通过 1,626 项 Rust 测试、221 项插件测试、33 项桌面端测试、24 项脚本测试和 24 个浏览器场景 |
 
-此前 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 已于 12 月 10 日合入 [b13b58f0](https://github.com/haohaomin/cursor-byok/commit/b13b58f0)，同样晚于 v1.2.65。两批验证使用不同代码版本，不能把测试数量累加。第二批在 macOS 上通过格式检查、严格 Clippy、类型检查和桌面调试构建。浏览器测试使用隔离数据与模拟响应，覆盖 17 个压缩设置场景和 7 个模型选择场景。两批主线推送均跳过 CI。此次清单更新只核对记录和代码，未重跑这些测试。
+此前 [PR #130](https://github.com/haohaomin/cursor-byok/pull/130) 已于 12 月 10 日合入 [b13b58f0](https://github.com/haohaomin/cursor-byok/commit/b13b58f0)，同样晚于 v1.2.65。两批验证使用不同代码版本，不能把测试数量累加。第二批在 macOS 上通过格式检查、严格 Clippy、类型检查和桌面调试构建。浏览器测试使用隔离数据与模拟响应，覆盖 17 个压缩设置场景和 7 个模型选择场景。12 月 18 日这两批推送均跳过 CI。上表保留当时的本地验证结果。
 
 ### 按问题查找修复
 

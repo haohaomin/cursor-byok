@@ -34,7 +34,7 @@
 
 | 来源 | 已交付的范围 | 验收边界 |
 | --- | --- | --- |
-| 本仓库 [#130](https://github.com/haohaomin/cursor-byok/pull/130) | 12 月 10 日合入 [b13b58f0](https://github.com/haohaomin/cursor-byok/commit/b13b58f0)，跨连接接管保留已接受输入。后续 [恢复修复](https://github.com/haohaomin/cursor-byok/commit/b8a918ad)覆盖重传和摘要交接。 | 尚未发包，真实断网和客户端崩溃待验。 |
+| 本仓库 [#130](https://github.com/haohaomin/cursor-byok/pull/130) | 12 月 10 日合入 [b13b58f0](https://github.com/haohaomin/cursor-byok/commit/b13b58f0)，跨连接接管保留已接受输入。后续 [恢复修复](https://github.com/haohaomin/cursor-byok/commit/b8a918ad)覆盖重传和摘要交接。 | 已随 v1.2.67 发布，真实断网和客户端崩溃待验。 |
 | 上游 [#245](https://github.com/leookun/cursor-byok/pull/245)、[#375](https://github.com/leookun/cursor-byok/pull/375)、[#424](https://github.com/leookun/cursor-byok/pull/424) | 独立补齐角色目录、任务状态、停止后的结果和旧检查点恢复。 | 跨代理发信和完整项目编排待验。 |
 | 上游 [#378](https://github.com/leookun/cursor-byok/pull/378)、[#354](https://github.com/leookun/cursor-byok/pull/354) | 压缩时保留任务、计划、实时输入和最新上下文，限制跨批重试。 | 原账号的长会话和摘要质量待验。 |
 | 上游 [#421](https://github.com/leookun/cursor-byok/pull/421)、[#423](https://github.com/leookun/cursor-byok/pull/423) | 续修 Responses 多段输出和工具参数配对、Anthropic 拒绝与截断处理。 | [协议回归](https://github.com/haohaomin/cursor-byok/commit/fd387753)已合入，原网关行为仍需样本。 |
@@ -266,11 +266,17 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | --- | --- | --- |
 | [#44](https://github.com/haohaomin/cursor-byok/pull/44) / `64104cf` | 为模型设置增加内置模型 JSON 配置备份导出/导入；导入按模型哈希跳过重复项，并补齐排序、并发刷新、导出 URL 和大请求体边界 | 原始提交工作区 Rust 293 项通过、14 项忽略；修复后新增排序/大请求体回归，前端检查、四语言扫描、Clippy 和 Tauri debug 构建通过；Oracle Linux 9.8 ARM64 上 fmt、4 项导入回归和 Clippy 通过；Sourcery 复审通过，但该分支没有 GitHub Actions 运行记录。真实安装包文件选择器和跨电脑导入尚待人工验收。详见 [Issue #471 记录](history/issues/2026-11-13-issue471-model-backup.md)。 |
 
+## 模型用量与计价
+
+[PR #34](https://github.com/haohaomin/cursor-byok/pull/34) 将按模型展示用量的功能合入主线。[PR #35](https://github.com/haohaomin/cursor-byok/pull/35) 合入当时的用量分支，主线随后通过 [e53e97ef](https://github.com/haohaomin/cursor-byok/commit/e53e97ef) 恢复按模型设置和计算价格。后续定价改动保留用户显式设置的价格，即使它与全局单价相同。
+
 ## 2026-11-06 已合并 PR 的测试状态
 
 本 fork 最近合并的 #12、#14、#15、#16、#17、#18、#19、#20、#21、#22、#23，最终 PR 提交的 Frontend、Rust Linux、Desktop Rust Windows/macOS 检查均通过。合并后 main `b6936e885db61` 的 [CI](https://github.com/haohaomin/cursor-byok/actions/runs/42147293009) 也全部通过。
 
-这里的“通过”是自动化测试与构建结果。真实 Cursor UI、真实 provider 账号、远程 SSH、审批交互仍以各项独立验收记录为准，不能由绿色 CI 推断完成。远程审批 [PR #13](https://github.com/haohaomin/cursor-byok/pull/13) 当时尚未合并，后于 11 月 19 日合入并随 v1.2.1 发布。
+组合测试发现 #16 新增的自定义上下文说明在 #18 缺少俄语译文。补齐 `ae48333d3301c608` 后，四语言检查、类型检查和桌面生产构建通过。服务端库测试 276 项通过、14 项忽略，集成测试全部通过。
+
+真实 Cursor UI、真实 provider 账号、远程 SSH、审批交互仍以各项独立验收记录为准，不能由绿色 CI 推断完成。远程审批 [PR #13](https://github.com/haohaomin/cursor-byok/pull/13) 当时尚未合并，后于 11 月 19 日合入并随 v1.2.1 发布。
 
 ## 2026-11-06 上游 PR #237 的独立实现
 
