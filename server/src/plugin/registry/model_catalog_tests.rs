@@ -44,11 +44,17 @@ export default defineProviderPlugin({
           const valid = project === "project" && model === input.model.id &&
             limit === catalog[model]?.maxOutputTokens;
           const text = model + "/" + limit;
-          const response = { candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] };
+          const response = { candidates: [{ content: { parts: [{ text }] } }],
+            usageMetadata: { candidatesTokenCount: 7, thoughtsTokenCount: 3, totalTokenCount: 41 } };
           return {
             status: valid ? 200 : 400, headers: {},
             lines: (async function* () {
-              yield valid ? "data: " + JSON.stringify({ response }) : "INVALID_ARGUMENT";
+              if (!valid) { yield "INVALID_ARGUMENT"; return; }
+              yield 'data: {"response":{"usageMetadata":{"promptTokenCount":31,"cachedContentTokenCount":11}}}';
+              yield "";
+              yield "data: " + JSON.stringify({ response });
+              yield "";
+              yield 'data: {"response":{"candidates":[{"finishReason":"STOP"}],"usageMetadata":{}}}';
             })(),
           };
         },
@@ -146,7 +152,7 @@ async fn google_errors_and_refusals_never_dispatch_pending_tools() {
         &registry,
         "refusal",
         json!([pending,
-            {"response":{"candidates":[{"finishReason":"SAFETY"}]}}
+            {"response":{"candidates":[{"finishReason":"SAFETY"}],"usageMetadata":{"totalTokenCount":9}}}
         ]),
     )
     .await;
@@ -165,6 +171,7 @@ async fn google_errors_and_refusals_never_dispatch_pending_tools() {
         "{refusal:?}"
     );
     assert!(!refusal.retryable);
+    assert_eq!(refusal.usage.unwrap().total_tokens, Some(9));
     let error = error.unwrap_err();
     assert!(
         format!("{:?}", error.failure).contains("bad tool schema"),
@@ -241,6 +248,8 @@ async fn google_model_test_uses_the_discovered_id_limit_and_account_project() {
         let hash = format!("plugin:dev.refresh/catalog/{id}");
         let response = service.test_model(&hash, id).await.unwrap();
         assert_eq!(response.output, format!("{id}/{limit}"));
+        assert_eq!(response.output_tokens, 7);
+        assert!(!response.tokens_estimated);
         let accounts = registry
             .inner
             .state
@@ -251,4 +260,13 @@ async fn google_model_test_uses_the_discovered_id_limit_and_account_project() {
         assert_eq!(accounts[0].private_data["mode"], "inference");
     }
     stop_workers(&registry).await;
+    let calls = registry.inner.store.llm_calls(10).await.unwrap();
+    assert_eq!(calls.len(), 2);
+    for call in calls {
+        assert_eq!(call.input_tokens, Some(31));
+        assert_eq!(call.cache_read_tokens, Some(11));
+        assert_eq!(call.output_tokens, Some(7));
+        assert_eq!(call.reasoning_tokens, Some(3));
+        assert_eq!(call.total_tokens, Some(41));
+    }
 }

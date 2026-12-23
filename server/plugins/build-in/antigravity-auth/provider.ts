@@ -3,6 +3,7 @@ import type {
   LlmContentPart,
   LlmMessage,
   LlmRequest,
+  ModelUsage,
   ProviderInvokeInput,
   ProviderOutput,
   ProviderResult,
@@ -256,6 +257,16 @@ function toolArguments(args: unknown): string {
   return JSON.stringify(args);
 }
 
+function updateUsage(usage: ModelUsage, snapshot: Record<string, unknown>) {
+  const count = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  usage.inputTokens = count(snapshot.promptTokenCount) ?? usage.inputTokens;
+  usage.outputTokens = count(snapshot.candidatesTokenCount) ?? usage.outputTokens;
+  usage.totalTokens = count(snapshot.totalTokenCount) ?? usage.totalTokens;
+  usage.cacheReadTokens = count(snapshot.cachedContentTokenCount) ?? usage.cacheReadTokens;
+  usage.reasoningTokens = count(snapshot.thoughtsTokenCount) ?? usage.reasoningTokens;
+}
+
 const REFUSALS = new Set([
   "SAFETY",
   "RECITATION",
@@ -338,6 +349,19 @@ async function streamCloudCode(
 
   for (const endpoint of ANTIGRAVITY_ENDPOINTS) {
     let receivedPayload = false;
+    const usage: ModelUsage = {
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      cacheReadTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+    };
+    const emitUsage = () => {
+      if (Object.values(usage).some((count) => count !== null)) {
+        output.emit({ type: "usage", usage });
+      }
+    };
     try {
       const response = await context.network.stream(
         `${endpoint}/v1internal:streamGenerateContent?alt=sse`,
@@ -372,12 +396,6 @@ async function streamCloudCode(
       let hasTools = false;
       let toolIndex = 0;
       let lastThoughtSignature: string | null = null;
-      let finalUsage: {
-        inputTokens: number | null;
-        outputTokens: number | null;
-        totalTokens: number | null;
-        cacheReadTokens: number | null;
-      } | null = null;
 
       for await (const payload of streamPayloads(response.lines)) {
         const raw = payload.trim();
@@ -396,6 +414,9 @@ async function streamCloudCode(
         }
 
         const resp = (json.response as Record<string, unknown> | undefined) ?? json;
+        if (resp.usageMetadata && typeof resp.usageMetadata === "object") {
+          updateUsage(usage, resp.usageMetadata as Record<string, unknown>);
+        }
         const error = (json.error ?? resp.error) as { code?: unknown } | undefined;
         if (typeof error?.code === "number" && error.code >= 400 && error.code <= 599) {
           throw new HttpError(error.code, JSON.stringify({ error }));
@@ -405,20 +426,6 @@ async function streamCloudCode(
         const feedback = resp.promptFeedback as { blockReason?: string } | undefined;
         if (feedback?.blockReason) {
           throw new ProviderRefusal("Google blocked the prompt: " + feedback.blockReason);
-        }
-
-        const usage = resp.usageMetadata as Record<string, number> | undefined;
-        if (usage) {
-          finalUsage = {
-            inputTokens: typeof usage.promptTokenCount === "number" ? usage.promptTokenCount : null,
-            outputTokens: typeof usage.candidatesTokenCount === "number"
-              ? usage.candidatesTokenCount
-              : null,
-            totalTokens: typeof usage.totalTokenCount === "number" ? usage.totalTokenCount : null,
-            cacheReadTokens: typeof usage.cachedContentTokenCount === "number"
-              ? usage.cachedContentTokenCount
-              : null,
-          };
         }
 
         const candidates = resp.candidates as Array<Record<string, unknown>> | undefined;
@@ -518,19 +525,7 @@ async function streamCloudCode(
           value: { thoughtSignature: lastThoughtSignature },
         });
       }
-      if (finalUsage) {
-        output.emit({
-          type: "usage",
-          usage: {
-            inputTokens: finalUsage.inputTokens,
-            outputTokens: finalUsage.outputTokens,
-            totalTokens: finalUsage.totalTokens,
-            cacheReadTokens: finalUsage.cacheReadTokens,
-            cacheWriteTokens: null,
-            reasoningTokens: null,
-          },
-        });
-      }
+      emitUsage();
       const reason = finishReason === "MAX_TOKENS"
         ? "length"
         : finishReason === "STOP" && hasTools
@@ -541,6 +536,7 @@ async function streamCloudCode(
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
       if (receivedPayload || lastError instanceof HttpError || isQuotaError(lastError.message)) {
+        emitUsage();
         throw lastError;
       }
     }

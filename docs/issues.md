@@ -28,6 +28,7 @@
 | #86 相关复测，外部 Chat 转换 | 在 `0479c704` 上复现工具历史和 Chat 回包均丢失 `reasoning_content`。[转换接口](../server/src/api/byok/output.rs)现仅从原生 Chat 状态提取该字符串，忽略展示文本、其他协议和无关字段。[回环测试](../server/tests/external_api.rs)覆盖 6 组历史输入、3 种入口与 3 种上游的流式和非流式组合。外部 API 42 项通过，未改原生 HTTP 直通。 |
 | #379 / [#102](https://github.com/leookun/cursor-byok/issues/102) 相关复测，最终快照混入未完成项 | `4ba91932` 上模拟最终回包包含完整工具和标为 `incomplete` 的正文，原生路径仍交付 Read，插件也接受了调用。现先检查整组输出，正文或推理未完成时不交付该轮工具，保留已报告的用量。[原生](../server/tests/responses_tool_history.rs)和[插件](../server/plugins/build-in/codex-auth/websocket_test.ts)分别覆盖 12 和 24 组，含单独事件及最终快照。未复现原网关缺少调用 ID。 |
 | [#126](https://github.com/leookun/cursor-byok/issues/126) / [#470](https://github.com/leookun/cursor-byok/issues/470) Google 插件空工具调用和流内错误 | 在 `ef31a460` 上，`false` 被改为 `{}`，上游拒绝和流中 400 后的 `[DONE]` 可被判成功，多行正文无法读取。[插件回归](../server/plugins/build-in/antigravity-auth/provider_test.ts)验证 8 种错误参数不启动工具，4 种合法输入仍可用，多行正文保留字面标签。用真实 Deno 和[模拟接口](../server/src/plugin/registry/model_catalog_tests.rs)核对已收到 Read 后的拒绝与 400，宿主均返回不可重试错误，不交付工具。未确定原帖 400 原因。 |
+| [#99](https://github.com/leookun/cursor-byok/issues/99) Google 插件分帧统计 | `0f1ffd49` 上输入 31 被末尾空记录清掉，拒绝时已经报告的 9 个 token 也丢失。现在同一调用按字段合并，保留显式零，忽略负数和小数。[真实宿主与临时数据库](../server/src/plugin/registry/model_catalog_tests.rs)核对模拟 Gemini 和 Claude 两次调用，各自输入 31、缓存读取 11、候选输出 7、思考 3、总计 41。拒绝时 9 个 token 仍可读取。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

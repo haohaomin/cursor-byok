@@ -489,6 +489,55 @@ Deno.test("Google accepts multiline SSE and preserves literal think tags in user
   ]);
 });
 
+Deno.test("Google keeps split usage snapshots, explicit zeros and billed refusals", async () => {
+  const first = data({
+    response: {
+      usageMetadata: {
+        promptTokenCount: 31,
+        cachedContentTokenCount: 11,
+        candidatesTokenCount: 5,
+      },
+    },
+  });
+  for (const finishReason of ["STOP", "SAFETY", "MAX_TOKENS"]) {
+    for (const count of [0, 7]) {
+      const { events } = await invokeLines([
+        ...first,
+        ...data({
+          usageMetadata: {
+            candidatesTokenCount: count,
+            thoughtsTokenCount: 3,
+            totalTokenCount: 34 + count,
+          },
+        }),
+        ...data({
+          response: {
+            candidates: [{ finishReason }],
+            usageMetadata: {
+              promptTokenCount: -1,
+              cachedContentTokenCount: null,
+              thoughtsTokenCount: 2.5,
+            },
+          },
+        }),
+      ]);
+      assertEquals(events.filter((e) => e.type === "usage"), [{
+        type: "usage",
+        usage: {
+          inputTokens: 31,
+          outputTokens: count,
+          totalTokens: 34 + count,
+          cacheReadTokens: 11,
+          cacheWriteTokens: null,
+          reasoningTokens: 3,
+        },
+      }]);
+    }
+  }
+  const empty = await invokeLines([...data({ usageMetadata: {} }), ...candidate([], "STOP")]);
+  assert(!empty.events.some((e) => e.type === "usage"));
+});
+
 Deno.test("Google token limits take precedence over partial text and tool calls", async () => {
   for (const part of [{ text: "partial" }, { functionCall: { name: "Read", args: {} } }]) {
     for (const finishReason of ["MAX_TOKENS", "STOP"]) {
