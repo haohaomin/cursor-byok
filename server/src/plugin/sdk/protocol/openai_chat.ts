@@ -53,14 +53,13 @@ export function buildChatBody(call: OpenAiChatCall): Record<string, JsonValue> {
   for (const message of call.request.messages) {
     if (message.role === "assistant") {
       const reasoning = message.replayState?.providerKind === REPLAY_KIND ? text(record(message.replayState.value)?.reasoning_content) : null;
-      // Chat Completions 拒绝空字符串的 assistant content;完全无可见
-      // 内容的 assistant 消息不需要发送。
-      if (!message.text && message.toolCalls.length === 0 && !reasoning) continue;
+      // 显式空字符串是原生回放数据，只有缺失或 null 才表示没有回放。
+      if (!message.text && message.toolCalls.length === 0 && reasoning === null) continue;
       const value: Record<string, JsonValue> = {
         role: "assistant",
         content: message.text ? message.text : null,
       };
-      if (reasoning) value.reasoning_content = reasoning;
+      if (reasoning !== null) value.reasoning_content = reasoning;
       if (message.toolCalls.length > 0) {
         value.tool_calls = message.toolCalls.map((toolCall) => ({
           id: toolCall.callId,
@@ -211,7 +210,7 @@ export async function streamOpenAiChat(
 
   let textOpen = false;
   let thinkingOpen = false;
-  let reasoning = "";
+  let reasoning: string | null = null;
   const tools = new Map<number, ToolState>();
   let finalUsage: ModelUsage | null = null;
   let finish: "stop" | "length" | "tool-use" | null = null;
@@ -240,12 +239,12 @@ export async function streamOpenAiChat(
       throw new Error("OpenAI Chat received a choice after its finish reason");
     }
     const reasoningDelta = text(delta.reasoning_content) ?? text(delta.reasoning);
+    if (reasoningDelta !== null) reasoning = (reasoning ?? "") + reasoningDelta;
     if (reasoningDelta) {
       if (!thinkingOpen) {
         thinkingOpen = true;
         output.emit({ type: "thinking-start" });
       }
-      reasoning += reasoningDelta;
       output.emit({ type: "thinking-delta", text: reasoningDelta });
     }
     const content = text(delta.content);
@@ -303,7 +302,7 @@ export async function streamOpenAiChat(
     output.emit({ type: "tool-call-end", index });
   }
   if (finalUsage !== null) output.emit({ type: "usage", usage: finalUsage });
-  if (reasoning) {
+  if (reasoning !== null) {
     output.emit({
       type: "replay-state",
       providerKind: REPLAY_KIND,

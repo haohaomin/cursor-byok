@@ -142,7 +142,7 @@ export default defineProviderPlugin({ providers: [{
   async invoke(input, output, context) {
     async function* lines() {
       const tool = { index: 0, id: "call_bg", function: { name: "TOOL_NAME", arguments: "{}" } };
-      yield "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: [tool] } }] });
+      yield "data: " + JSON.stringify({ choices: [{ delta: { reasoning_content: "", tool_calls: [tool] } }] });
       yield "";
       const finish_reason = "FINISH";
       yield "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason }] });
@@ -214,6 +214,9 @@ async fn chat_plugin_tool_followed_by_stop_reaches_the_host_model_cycle() {
     assert_eq!(cycle.calls[0].call_id, "call_bg");
     assert_eq!(cycle.calls[0].name, "Task");
     assert_eq!(cycle.calls[0].arguments, json!({}));
+    let replay = cycle.replay_state.unwrap();
+    assert_eq!(replay.provider_kind, "openai_chat");
+    assert_eq!(replay.value, json!({"reasoning_content": ""}));
 }
 
 async fn sdk_stream_failure(

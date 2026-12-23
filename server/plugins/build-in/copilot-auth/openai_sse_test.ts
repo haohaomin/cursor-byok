@@ -1,6 +1,6 @@
 import type { PluginContext } from "cursor-byok:plugin";
 import { type LlmRequest, type ModelEvent, ProviderStreamError } from "cursor-byok:provider";
-import { streamOpenAiChat } from "cursor-byok:protocol/openai-chat";
+import { buildChatBody, streamOpenAiChat } from "cursor-byok:protocol/openai-chat";
 import { streamOpenAiResponses } from "cursor-byok:protocol/openai-responses";
 
 const request: LlmRequest = {
@@ -84,6 +84,79 @@ function assertStopped(result: Awaited<ReturnType<typeof run>>) {
   const terminal = result.events.at(-1);
   assert(terminal?.type === "done" && terminal.reason === "stop");
 }
+
+Deno.test("Chat preserves explicit empty reasoning without opening a thinking block", async () => {
+  const cases = [
+    { deltas: [{ reasoning_content: "" }], expected: "" },
+    { deltas: [{ reasoning: "" }], expected: "" },
+    { deltas: [{ reasoning_content: null }], expected: undefined },
+    { deltas: [{}], expected: undefined },
+    {
+      deltas: [{ reasoning: "a" }, { reasoning_content: "" }, { reasoning_content: "b" }],
+      expected: "ab",
+    },
+  ];
+  for (const { deltas, expected } of cases) {
+    const chat = protocols[0];
+    const { events, error } = await run(chat, [
+      ...[...deltas, { content: "<thi" }, { content: "nk>'中文" }].flatMap((delta) =>
+        frame(JSON.stringify({ choices: [{ delta }] }))
+      ),
+      ...chat.terminal.flatMap(frame),
+    ]);
+    assert(error === undefined, String(error));
+    const text = events.filter((e) => e.type === "text-delta").map((e) => e.text).join("");
+    assert(text === "<think>'中文");
+    const thinking = events.filter((e) => e.type.startsWith("thinking-"));
+    assert(thinking.length === (expected ? 4 : 0));
+    const states = events.filter((e) => e.type === "replay-state");
+    assert(states.length === (expected === undefined ? 0 : 1), JSON.stringify(deltas));
+    const body = buildChatBody({
+      url: "https://example.invalid",
+      model: "deepseek-v4-pro",
+      request: {
+        ...request,
+        messages: [{
+          role: "assistant",
+          text,
+          thinking: "display only",
+          toolCalls: [],
+          replayState: states[0] ?? null,
+        }],
+      },
+    });
+    const assistant = (body.messages as Record<string, unknown>[])[1];
+    assert(assistant.content === text && assistant.reasoning_content === expected);
+  }
+});
+
+Deno.test("Chat keeps empty replay data on a tool call and its matching result", () => {
+  const body = buildChatBody({
+    url: "https://example.invalid",
+    model: "deepseek-v4-pro",
+    request: {
+      ...request,
+      messages: [{
+        role: "assistant",
+        text: "",
+        thinking: "display only",
+        replayState: { providerKind: "openai_chat", value: { reasoning_content: "" } },
+        toolCalls: [{ index: 0, callId: "call_bg", name: "Task", arguments: {} }],
+      }, {
+        role: "tool",
+        callId: "call_bg",
+        name: "Task",
+        content: "ok",
+        isError: false,
+        parts: [],
+      }],
+    },
+  });
+  const [, assistant, result] = body.messages as Record<string, unknown>[];
+  assert(assistant.content === null && assistant.reasoning_content === "");
+  assert((assistant.tool_calls as { id: string }[])[0].id === "call_bg");
+  assert(result.tool_call_id === "call_bg" && result.content === "ok");
+});
 
 Deno.test("Chat ignores empty usage frames and preserves explicit zero counts", async () => {
   const chat = protocols[0];
