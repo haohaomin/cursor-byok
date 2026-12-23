@@ -148,7 +148,7 @@ impl Provider for AnthropicProvider {
             } {
                 let event = event.map_err(|error| map_sse_error("Anthropic", error))?;
                 let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("Anthropic", &value) {
+                if let Some(error) = provider_event_error("Anthropic", &value, &request.prompt.tools) {
                     Err(error)?;
                 }
                 let data_kind = value.get("type").and_then(Value::as_str);

@@ -157,6 +157,7 @@ impl Provider for OpenAiResponsesProvider {
             super::output_limit::apply(&mut body, &request.model, &crate::config::ProviderKind::OpenAiResponses, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, cache_key.as_deref())?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
+            let sent_tools = if body.get("tools").is_some() { request.prompt.tools.as_slice() } else { &[] };
             let Some(mut source) = transport::Events::open(&client, &config, network_generation,
                 run, body, &cancellation, recorder).await? else { return };
             yield ModelEvent::Start { model_call_id: call_id };
@@ -177,7 +178,7 @@ impl Provider for OpenAiResponsesProvider {
                 let event = event?;
                 if event.data == "[DONE]" { break; }
                 let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("OpenAI Responses", &value) {
+                if let Some(error) = provider_event_error("OpenAI Responses", &value, sent_tools) {
                     Err(error)?;
                 }
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);

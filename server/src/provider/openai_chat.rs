@@ -105,6 +105,7 @@ impl Provider for OpenAiChatProvider {
             super::output_limit::apply(&mut body, &request.model, &crate::config::ProviderKind::OpenAiChat, config.max_output_tokens)?;
             apply_openai_prompt_cache_key(&mut body, &request.model.model_id, cache_key.as_deref())?;
             apply_body_allowlist(&mut body, config.allowed_body_fields.as_ref())?;
+            let sent_tools = if body.get("tools").is_some() { request.prompt.tools.as_slice() } else { &[] };
             let request_headers = recorded_headers(&config, &[("content-type", "application/json")]);
             if let Some(recorder) = &recorder {
                 recorder.request(request_headers.clone(), &body).await?;
@@ -169,7 +170,7 @@ impl Provider for OpenAiChatProvider {
                 })?;
                 if event.data == "[DONE]" { saw_done_marker = true; break; }
                 let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("OpenAI Chat", &value) {
+                if let Some(error) = provider_event_error("OpenAI Chat", &value, sent_tools) {
                     Err(error)?;
                 }
                 if let Some(usage) = value.get("usage").filter(|value| !value.is_null()) {

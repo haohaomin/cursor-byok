@@ -17,6 +17,7 @@
 | [#477](https://github.com/leookun/cursor-byok/issues/477) 只带正文引用的子任务向模型提交空问题 | [子任务回放](../server/tests/subagent_admission/attachments.rs)复现缺少内联正文时问题为空。现在先读取正文和前置消息，内联非空时优先。5 次独立连接交替发送引用和内联文本，轮数为 1→1→2→3→3。另测[追加和注入](../server/tests/user_hook_context/live.rs)、旧连接迟到回包、缺失和损坏内容以及[摘要命令](../server/tests/compaction.rs)。未确认与 Windows 原帖卡住同因。 |
 | [#473](https://github.com/leookun/cursor-byok/issues/473) 整文件与按行读取显示的总行数不一致 | 隔离运行 Cursor 3.34.8 的读取函数，6 份输入各测整读、正负偏移。纯 CR 分隔的三行中文文本回执报 1 行，旧版整读卡片显示 1 行、按行读取显示 3 行。现在两者都按完整正文计数，已截取片段沿用客户端总行数。[读写回归](../server/tests/write_guard.rs) 21 项通过。混合换行时客户端未返回的内容仍无法恢复，未确认原帖具体报错。 |
 | [#379](https://github.com/leookun/cursor-byok/issues/379) Responses 同一输出位置混入正文、推理和工具调用 | 在 `ea466115` 上，[插件](../server/plugins/build-in/codex-auth/websocket_test.ts)忽略正文分段和工具的位置冲突。另复现推理片段与工具共用位置时，[服务端](../server/tests/responses_tool_history.rs)仍交付 Read。修后两种顺序都报错，分开位置仍可调用工具。[本机 TLS 回放](../server/src/plugin/worker/responses/tests.rs)中第二轮只发送带原 `call_id` 的工具结果，复用连接并收到完整答复。未复现原 Grok 网关报错。 |
+| [#482](https://github.com/leookun/cursor-byok/issues/482) 流式错误只显示 Invalid input | `10f29091` 上复现流中返回 `error.param` 时工具名丢失。现在[三种原生协议](../server/tests/responses_tool_history.rs)都用当次发出的工具顺序定位名称，保持原错误分类和重试策略。[WebSocket](../server/tests/responses_websocket.rs)验证 `tools.18` 指向第 19 个工具，已过滤的工具列表、越界索引、错误路径及限流不会标注名称。未连接原 LM Studio，也未确定原帖为何拒绝该声明。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

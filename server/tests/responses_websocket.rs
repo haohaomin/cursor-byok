@@ -186,6 +186,51 @@ async fn collect(
 }
 
 #[tokio::test]
+async fn websocket_tool_errors_name_only_the_rejected_outbound_definition() {
+    let mut server = scripted_server(|_, _, _| {
+        events([json!({"type":"error","status":400,"param":"tools.18","message":"Invalid input"})])
+    })
+    .await;
+    for send_tools in [false, true] {
+        let mut config = configuration(&server.url);
+        if !send_tools {
+            config.allowed_body_fields = Some(["model".into(), "input".into()].into());
+        }
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let provider = OpenAiResponsesProvider::new(client, config);
+        let mut input = invocation(Arc::default(), 0, vec![user("u1", "hello")]);
+        input.request.prompt.tools = (0..20)
+            .map(|index| cursor_server::model::ToolDefinition {
+                name: format!("tool_{index}"),
+                description: "private".into(),
+                parameters: json!({"type":"object","properties":{}}),
+            })
+            .collect();
+        let failure = provider
+            .stream(input, CancellationToken::new())
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap_err();
+        let cursor_server::Error::Upstream(failure) = failure else {
+            panic!("{failure:?}")
+        };
+        let frame = server.frames.recv().await.unwrap();
+        assert_eq!(frame.get("tools").is_some(), send_tools);
+        let hint = if send_tools {
+            assert_eq!(frame["tools"][18]["name"], "tool_18");
+            " (tool tool_18)"
+        } else {
+            ""
+        };
+        assert_eq!(
+            failure.to_string(),
+            format!("OpenAI Responses error: Invalid input{hint}")
+        );
+        assert!(!failure.is_retryable());
+    }
+}
+
+#[tokio::test]
 async fn websocket_uses_response_create_without_deleting_api_options() {
     let mut server = server().await;
     let events = collect(

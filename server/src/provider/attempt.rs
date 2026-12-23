@@ -63,7 +63,17 @@ pub(crate) async fn send_once(
 fn rejected_tool<'a>(payload: &'a Value, body: &str) -> Option<&'a str> {
     let tools = payload.get("tools")?.as_array()?;
     let error: Value = serde_json::from_str(body).ok()?;
-    let param = error.pointer("/error/param")?.as_str()?;
+    rejected_tool_name(error.get("error")?, |index| {
+        let tool = tools.get(index)?;
+        tool.get("function").unwrap_or(tool).get("name")?.as_str()
+    })
+}
+
+pub(super) fn rejected_tool_name<'a>(
+    error: &Value,
+    name_at: impl FnOnce(usize) -> Option<&'a str>,
+) -> Option<&'a str> {
+    let param = error.get("param")?.as_str()?;
     let root = param.strip_prefix("tools")?;
     let index = if let Some(path) = root.strip_prefix('.') {
         path.split('.').next()?
@@ -77,8 +87,7 @@ fn rejected_tool<'a>(payload: &'a Value, body: &str) -> Option<&'a str> {
     if !index.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let tool = tools.get(index.parse::<usize>().ok()?)?;
-    let name = tool.get("function").unwrap_or(tool).get("name")?.as_str()?;
+    let name = name_at(index.parse().ok()?)?;
     (!name.is_empty()
         && name.len() <= 128
         && name

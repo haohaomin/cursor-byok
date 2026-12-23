@@ -10,7 +10,9 @@ use cursor_server::{
         ModelSpec, Origin, PromptSpec, Role, ToolCallContent, ToolDefinition, ToolResultContent,
         Usage,
     },
-    provider::{FinishReason, OpenAiChatProvider, OpenAiResponsesProvider, Provider},
+    provider::{
+        AnthropicProvider, FinishReason, OpenAiChatProvider, OpenAiResponsesProvider, Provider,
+    },
     run::{consume_model_cycle, ModelCycleResult},
     store::Store,
 };
@@ -96,7 +98,7 @@ impl Endpoint {
         match kind {
             ProviderKind::OpenAiChat => Box::new(OpenAiChatProvider::new(client, config)),
             ProviderKind::OpenAiResponses => Box::new(OpenAiResponsesProvider::new(client, config)),
-            ProviderKind::Anthropic => unreachable!(),
+            ProviderKind::Anthropic => Box::new(AnthropicProvider::new(client, config)),
         }
     }
 }
@@ -773,6 +775,46 @@ async fn chat_tool_cannot_be_revived_by_a_second_finish_reason() {
 }
 
 #[tokio::test]
+async fn streamed_request_errors_identify_the_rejected_tool_without_exposing_its_schema() {
+    for (kind, event) in [
+        (
+            ProviderKind::OpenAiResponses,
+            json!({"type":"response.failed","response":{
+                "instructions":"private", "error":{"type":"invalid_request_error","code":"custom","param":"tools.0","message":"Invalid input"}
+            }}),
+        ),
+        (
+            ProviderKind::OpenAiChat,
+            json!({"error":{"type":"invalid_request_error","param":"tools[0].function.parameters","message":"Invalid input"}}),
+        ),
+        (
+            ProviderKind::Anthropic,
+            json!({"type":"error","status":422,"error":{"param":"tools.0.input_schema","message":"Invalid input"}}),
+        ),
+    ] {
+        let source = Endpoint::new(vec![event.clone()]).await;
+        let result = try_cycle_model(source.provider(kind).as_ref(), &[], "test")
+            .await
+            .unwrap_err();
+        let cursor_server::run::RunFailure::Upstream(failure) = &result.failure else {
+            panic!("{event}: {result:?}")
+        };
+        assert!(!result.retryable);
+        assert_eq!(
+            failure.kind,
+            cursor_server::provider::failure::FailureKind::Request
+        );
+        assert!(failure.message.ends_with("Invalid input"));
+        assert_eq!(
+            failure.to_string(),
+            format!("{} (tool Read)", failure.message)
+        );
+        assert!(!failure.message.contains("private"));
+        assert!(!failure.message.contains("Read a test file"));
+    }
+}
+
+#[tokio::test]
 async fn structured_stream_error_preserves_request_and_retry_classification() {
     use cursor_server::provider::failure::FailureKind::*;
     for (kind, event, expected) in [
@@ -788,7 +830,7 @@ async fn structured_stream_error_preserves_request_and_retry_classification() {
         ),
         (
             ProviderKind::OpenAiResponses,
-            json!({"type":"error","code":"rate_limit_exceeded","message":"400"}),
+            json!({"type":"error","code":"rate_limit_exceeded","message":"400","param":"tools.0"}),
             RateLimit,
         ),
         (
@@ -798,12 +840,17 @@ async fn structured_stream_error_preserves_request_and_retry_classification() {
         ),
         (
             ProviderKind::OpenAiResponses,
-            json!({"type":"response.failed","error":null,"response":{"error":{"code":"server_error","message":"400"}}}),
+            json!({"type":"response.failed","error":null,"response":{"error":{"code":"server_error","message":"400","param":"tools.0"}}}),
             Transient,
         ),
         (
             ProviderKind::OpenAiResponses,
-            json!({"type":"response.failed","response":{"error":{"code":"invalid_prompt","message":"503"}}}),
+            json!({"type":"response.failed","response":{"error":{"code":"invalid_prompt","message":"503","param":"tools.10"}}}),
+            Request,
+        ),
+        (
+            ProviderKind::OpenAiChat,
+            json!({"error":{"type":"invalid_request_error","message":"400","param":"tools[0]x"}}),
             Request,
         ),
     ] {
@@ -815,6 +862,7 @@ async fn structured_stream_error_preserves_request_and_retry_classification() {
             panic!("{event}: {result:?}")
         };
         assert_eq!(failure.kind, expected, "{event}");
+        assert_eq!(failure.to_string(), failure.message, "{event}");
         assert_eq!(result.retryable, matches!(expected, RateLimit | Transient));
     }
 }

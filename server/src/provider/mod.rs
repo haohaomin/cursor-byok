@@ -79,7 +79,11 @@ fn map_sse_error(
     }
 }
 
-fn provider_event_error(label: &str, value: &serde_json::Value) -> Option<crate::Error> {
+fn provider_event_error(
+    label: &str,
+    value: &serde_json::Value,
+    sent_tools: &[crate::model::ToolDefinition],
+) -> Option<crate::Error> {
     let kind = value.get("type").and_then(serde_json::Value::as_str);
     let error = value.get("error").filter(|e| !e.is_null()).or_else(|| {
         kind.filter(|name| name.starts_with("response."))?;
@@ -107,13 +111,26 @@ fn provider_event_error(label: &str, value: &serde_json::Value) -> Option<crate:
         .and_then(serde_json::Value::as_u64)
         .filter(|s| (400..=599).contains(s))
         .map(|s| s as u16);
-    Some(failure::stream_error(
+    let mut result = failure::stream_error(
         status,
         code,
         category,
         format!("{label} error: {message}"),
         None,
-    ))
+    );
+    // Tool names are only for display. Never feed them back into retry or
+    // context-overflow classification.
+    if let crate::Error::Upstream(failure) = &mut result {
+        if failure.kind == failure::FailureKind::Request && matches!(status, None | Some(400 | 422))
+        {
+            if let Some(name) = attempt::rejected_tool_name(error.unwrap_or(value), |index| {
+                sent_tools.get(index).map(|tool| tool.name.as_str())
+            }) {
+                failure.tool_hint = format!(" (tool {name})");
+            }
+        }
+    }
+    Some(result)
 }
 
 fn merge_extra_params(body: &mut serde_json::Value, extra: &serde_json::Value) -> Result<()> {
@@ -235,18 +252,20 @@ mod tests {
     fn successful_provider_events_are_not_errors() {
         assert!(provider_event_error(
             "OpenAI Responses",
-            &serde_json::json!({"type": "response.completed", "error": null, "response": {"error": null}})
+            &serde_json::json!({"type": "response.completed", "error": null, "response": {"error": null}}),
+            &[],
         )
         .is_none());
         assert!(provider_event_error(
             "OpenAI Chat",
-            &serde_json::json!({"response":{"error":"custom metadata"}})
+            &serde_json::json!({"response":{"error":"custom metadata"}}),
+            &[],
         )
         .is_none());
     }
 
     fn assert_provider_error(label: &str, value: serde_json::Value, expected: &str) {
-        let message = match provider_event_error(label, &value) {
+        let message = match provider_event_error(label, &value, &[]) {
             Some(crate::Error::Provider(message)) => message,
             Some(crate::Error::Upstream(failure)) => failure.message,
             error => panic!("expected provider error, got {error:?}"),
@@ -262,7 +281,7 @@ mod tests {
             ("invalid_request_error", None),
             ("unknown", None),
         ] {
-            let error = provider_event_error("upstream", &serde_json::json!({"error":{"type":code,"message":"503 timeout rate_limit_exceeded"}})).unwrap();
+            let error = provider_event_error("upstream", &serde_json::json!({"error":{"type":code,"message":"503 timeout rate_limit_exceeded"}}), &[]).unwrap();
             assert_eq!(failure::failover_kind(&error), expected, "{code}");
         }
     }
