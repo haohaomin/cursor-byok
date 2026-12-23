@@ -367,13 +367,9 @@ impl ToolDispatcher {
                 return Ok(ClientToolEvent::Pending);
             }
         }
-        if let Some(work) = &pending.work {
-            self.runtime
-                .release_worker(&pending.call.call_id, work)
-                .await;
-        }
         let call = pending.call.clone();
         let continuation = match tool_call_dispatch::resume_interaction(
+            &self.runtime,
             &self.results,
             &self.search,
             &self.fetch,

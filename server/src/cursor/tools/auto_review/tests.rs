@@ -250,3 +250,68 @@ async fn custom_prompt_does_not_alter_the_independent_approval_instructions() {
         requests[0].prompt.instructions
     );
 }
+
+#[tokio::test]
+async fn allowed_web_fetch_keeps_its_owner_until_the_client_approves() {
+    use crate::{cursor::tools::ToolDispatcher, search::WebCache, store::Store};
+    let cache = WebCache::default();
+    let url = "https://example.invalid/";
+    let (_, entry) = cache
+        .store("review-test", url, "approved cached page".into())
+        .await
+        .unwrap();
+    let runtime = CursorToolRuntime::default();
+    let (results, mut receiver) = tool_result_channel();
+    let dispatcher = ToolDispatcher::with_results(
+        runtime.clone(),
+        results.clone(),
+        Store::connect("sqlite::memory:").await.unwrap(),
+        cache,
+    );
+    let reviewer = AutoReviewer::new(Arc::new(Probe::default()));
+    let call = call("WebFetch", json!({"url":url,"content_id":entry.content_id}));
+    let exec = ExecContext {
+        conversation_id: "review-test".into(),
+        ..Default::default()
+    };
+    let id = runtime.reserve_interaction(&call, &exec).await.unwrap();
+    let request = codec::tool_query(id, &call).unwrap();
+    assert!(reviewer
+        .hold(
+            &runtime,
+            &results,
+            &call,
+            &context(),
+            "review-test",
+            &[],
+            None,
+            request
+        )
+        .await
+        .is_none());
+    let message = tokio::time::timeout(Duration::from_secs(2), runtime.next_message())
+        .await
+        .unwrap();
+    let Some(pb::agent_server_message::Message::InteractionQuery(query)) = message.message else {
+        panic!("approval")
+    };
+    assert_eq!(query.id, id);
+    assert!(receiver.try_recv().is_none());
+    let reply = pb::InteractionResponse {
+        id,
+        result: Some(pb::interaction_response::Result::WebFetchRequestResponse(
+            pb::WebFetchRequestResponse {
+                result: Some(pb::web_fetch_request_response::Result::Approved(
+                    Default::default(),
+                )),
+            },
+        )),
+    };
+    dispatcher.interaction_response(&reply).await.unwrap();
+    let done = tokio::time::timeout(Duration::from_secs(2), receiver.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(done.result().content.ends_with("approved cached page"));
+}

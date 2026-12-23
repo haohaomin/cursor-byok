@@ -13,7 +13,10 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-use super::{runtime::CursorToolRuntime, tool_call_result::ToolResultSender};
+use super::{
+    runtime::{CursorToolRuntime, PendingMessage},
+    tool_call_result::ToolResultSender,
+};
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
     model::{CanonicalMessage, ContentPart, MessageContent, ToolCall},
@@ -92,7 +95,11 @@ impl AutoReviewer {
             "tool_description":description, "permission_rules":context.permissions,
             "environment":context.environment, "conversation":conversation(history)})
             .to_string();
-        let cancelled = runtime.register_worker(&call.call_id).await;
+        // WebFetch stays cancellable while the client confirms the reviewed request.
+        let cancelled = match held {
+            PendingMessage::Interaction(id) => runtime.interaction_work(id).await?,
+            PendingMessage::Exec(_) => runtime.register_worker(&call.call_id).await,
+        };
         let worker_cancelled = cancelled.clone();
         let worker_runtime = runtime.clone();
         let results = results.clone();
@@ -100,7 +107,7 @@ impl AutoReviewer {
         let call_id = call.call_id.clone();
         let model_id = context.model_id.clone();
         let conversation_id = conversation_id.to_string();
-        let worker = tokio::spawn(async move {
+        let worker = Box::pin(async move {
             let cancellation = CancellationToken::new();
             let _cancel_on_drop = cancellation.clone().drop_guard();
             let outcome = tokio::time::timeout(
@@ -117,9 +124,10 @@ impl AutoReviewer {
                     ..
                 })) => {
                     message::allow(&mut request);
-                    if worker_runtime
-                        .release_worker(&call_id, &worker_cancelled)
-                        .await
+                    if matches!(held, PendingMessage::Interaction(_))
+                        || worker_runtime
+                            .release_worker(&call_id, &worker_cancelled)
+                            .await
                     {
                         worker_runtime.queue_message(held, request).await;
                     }
@@ -151,7 +159,7 @@ impl AutoReviewer {
             }
         });
         runtime
-            .attach_worker(&call.call_id, &cancelled, worker.abort_handle())
+            .spawn_worker(&call.call_id, &cancelled, worker)
             .await;
         None
     }

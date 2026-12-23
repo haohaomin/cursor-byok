@@ -118,6 +118,7 @@ async fn web_fetch_download_pages_survive_restart_without_refetching() {
         "no network before approval"
     );
     resume(
+        &runtime,
         &results,
         &WebSearch::built_in(),
         &fetch,
@@ -165,6 +166,7 @@ async fn web_fetch_download_pages_survive_restart_without_refetching() {
         assert_eq!(call.arguments["offset"], reconstructed.len());
         let id = reserve(&runtime, &call, "owner").await;
         resume(
+            &runtime,
             &results,
             &WebSearch::built_in(),
             &fetch,
@@ -235,9 +237,16 @@ async fn web_fetch_cached_pages_require_approval_and_preserve_conversation_owner
     );
     let pending = runtime.take_interaction(id).await.unwrap();
     assert!(matches!(
-        resume(&results, &search, &fetch, pending, &response(id, true))
-            .await
-            .unwrap(),
+        resume(
+            &runtime,
+            &results,
+            &search,
+            &fetch,
+            pending,
+            &response(id, true)
+        )
+        .await
+        .unwrap(),
         InteractionContinuation::Pending
     ));
     let completion = receiver.recv().await.unwrap().unwrap();
@@ -254,9 +263,16 @@ async fn web_fetch_cached_pages_require_approval_and_preserve_conversation_owner
 
     let id = reserve(&runtime, &call, "other-conversation").await;
     let pending = runtime.take_interaction(id).await.unwrap();
-    resume(&results, &search, &fetch, pending, &response(id, true))
-        .await
-        .unwrap();
+    resume(
+        &runtime,
+        &results,
+        &search,
+        &fetch,
+        pending,
+        &response(id, true),
+    )
+    .await
+    .unwrap();
     let completion = receiver.recv().await.unwrap().unwrap();
     assert!(completion.result().is_error);
     assert!(!completion.result().content.contains("TAIL"));
@@ -270,6 +286,7 @@ async fn web_fetch_denial_and_preapproval_cancellation_never_read_cache() {
     let id = reserve(&runtime, &call, "owner").await;
     let pending = runtime.take_interaction(id).await.unwrap();
     let result = resume(
+        &runtime,
         &results,
         &WebSearch::built_in(),
         &WebFetch::built_in(),
@@ -296,11 +313,23 @@ async fn web_fetch_denial_and_preapproval_cancellation_never_read_cache() {
     runtime.interrupt_for_message().await;
     assert!(runtime.is_interrupted(id).await);
     assert!(runtime.take_interaction(id).await.is_none());
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(10), receiver.recv())
-            .await
-            .is_err()
-    );
+
+    // A response can already be taken when another run replaces this one.
+    let id = reserve(&runtime, &call, "owner").await;
+    let pending = runtime.take_interaction(id).await.unwrap();
+    runtime.interrupt_for_run_replacement().await;
+    resume(
+        &runtime,
+        &results,
+        &WebSearch::built_in(),
+        &WebFetch::built_in(),
+        pending,
+        &response(id, true),
+    )
+    .await
+    .unwrap();
+    drop(results);
+    assert!(receiver.recv().await.is_none());
 }
 
 fn search_call(arguments: serde_json::Value) -> ToolCall {
@@ -371,6 +400,7 @@ async fn web_search_approval_card_and_outbound_term_agree() {
         };
         let pending = runtime.take_interaction(query.id).await.unwrap();
         resume(
+            &runtime,
             &results,
             &web,
             &WebFetch::built_in(),
@@ -407,4 +437,108 @@ async fn web_search_without_a_term_never_leaves_an_approval() {
             .is_err());
         assert!(runtime.take_interaction(1).await.is_none());
     }
+}
+
+// Hold the HTTP response open so the interruption must cancel an in-flight
+// request, not just discard a queued approval.
+#[tokio::test]
+async fn web_search_disconnects_on_interrupt() {
+    check_web_interrupt(false).await;
+}
+
+#[tokio::test]
+async fn web_fetch_disconnects_on_interrupt() {
+    check_web_interrupt(true).await;
+}
+
+async fn check_web_interrupt(fetch: bool) {
+    use crate::{
+        cursor::tools::ToolDispatcher,
+        search::HtmlEngine,
+        store::{ProxyMode, ProxySettingsInput},
+    };
+    use tokio::{
+        io::AsyncReadExt,
+        time::{timeout, Duration},
+    };
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let runtime = CursorToolRuntime::default();
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    store
+        .set_proxy_settings(ProxySettingsInput {
+            mode: ProxyMode::Custom,
+            address: format!("http://{addr}"),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let (results, mut receiver) = result::tool_result_channel();
+    let mut dispatcher =
+        ToolDispatcher::with_results(runtime.clone(), results, store, WebCache::default());
+    dispatcher.search = WebSearch::with_engines([HtmlEngine::new(
+        "local",
+        format!("http://{addr}/?q={{query}}"),
+        ".item",
+        "a",
+        "a",
+        "p",
+    )]);
+    let mut call = search_call(json!({"search_term":"example"}));
+    if fetch {
+        call.name = "WebFetch".into();
+        call.arguments = json!({"url":"http://93.184.215.14/example"});
+        call.arguments_text = call.arguments.to_string();
+    }
+    let context = ExecContext {
+        conversation_id: "owner".into(),
+        ..Default::default()
+    };
+    let started = start(&runtime, &call, &context).await.unwrap();
+    let Some(pb::agent_server_message::Message::InteractionQuery(query)) =
+        &started.messages[0].message
+    else {
+        panic!("approval")
+    };
+    let approval = if fetch {
+        response(query.id, true)
+    } else {
+        approve_search(query.id)
+    };
+    dispatcher.interaction_response(&approval).await.unwrap();
+    let (mut socket, _) = timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut buffer = [0; 4];
+    timeout(Duration::from_secs(5), socket.read_exact(&mut buffer))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&buffer, b"GET ");
+    dispatcher.interrupt_for_message().await;
+    if let Err(error) = timeout(Duration::from_secs(2), socket.read_to_end(&mut Vec::new()))
+        .await
+        .expect("interrupted web request kept its HTTP connection open")
+    {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+    }
+    drop(dispatcher);
+    assert!(timeout(Duration::from_secs(2), receiver.recv())
+        .await
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn web_fetch_invalid_approval_does_not_keep_pending_work() {
+    let runtime = CursorToolRuntime::default();
+    let mut call = cache_call("550e8400-e29b-41d4-a716-446655440000");
+    call.arguments["requestSmartModeApproval"] = json!(true);
+    call.arguments_text = call.arguments.to_string();
+    assert!(start(&runtime, &call, &ExecContext::default())
+        .await
+        .is_err());
+    assert!(runtime.take_interaction(1).await.is_none());
 }

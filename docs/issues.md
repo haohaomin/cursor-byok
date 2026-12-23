@@ -40,6 +40,7 @@
 | [#373](https://github.com/leookun/cursor-byok/issues/373) 相关复测，Responses 插件的流内错误 | `f0b5d635` 上模拟返回 400 和顶层 `context_length_exceeded`，插件丢失超限代码，还把错误对象中的输入拼进报错。现由[统一解析](../server/src/plugin/sdk/protocol/openai_responses.ts)保留状态和代码，只显示错误消息。[宿主回归](../server/src/plugin/registry/install/stream_tests.rs)检查超限分类和输入隔离。原帖截图没有具体错误，无法确认同因。 |
 | [#174](https://github.com/leookun/cursor-byok/issues/174) 相关复测，输出后收到 503 | [Copilot Responses](../server/plugins/build-in/copilot-auth/copilot_test.ts) 已输出部分正文后遇到带状态码的流内错误，原先在一次插件调用内发出 3 次请求。现在只发 1 次，正文只交付 1 次，503 交给宿主按现有检查点策略处理。与原帖的提示块重复分开验证。 |
 | [#111](https://github.com/leookun/cursor-byok/issues/111) 网页搜索审批与空结果 | `aeaeb4b4` 上 `search_term` 为空格、`query` 为 `C++ 中文` 时，审批只显示空格，回环服务却收到了搜索词。现在[审批、卡片和请求](../server/src/cursor/tools/tool_call_dispatch/interaction/tests.rs)统一取首个非空词，无词时不登记审批。本机代理用公开测试词访问 DuckDuckGo 收到 HTTP 202 验证页，回放原先显示无结果。现[明确提示需要人工验证](../server/src/search/engine.rs)，其他引擎的有效结果仍可用。未复现原网络。 |
+| [#111](https://github.com/leookun/cursor-byok/issues/111) / [#389](https://github.com/leookun/cursor-byok/issues/389) 网页工具停止后仍在请求 | `5263dd49` 上，回环服务收到 GET 后保持不响应。中断 2 秒后，WebSearch 和 WebFetch 连接仍然打开。现在审批与执行共用同一取消标记，[中断测试](../server/src/cursor/tools/tool_call_dispatch/interaction/tests.rs)验证连接关闭、无迟到结果。人工重试缺少原因时清除待审批记录，接到审批后被新请求替换也不再读取缓存。审批和网络任务在进入调度前装箱，消除本轮引入的栈溢出。默认栈下 913 项单测和 8 组 211 项集成测试通过，含 [8 项消息重传](../server/tests/issue504_repro.rs)。原帖网络和真实审批模型未验。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

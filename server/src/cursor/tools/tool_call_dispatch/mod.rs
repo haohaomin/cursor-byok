@@ -165,13 +165,14 @@ fn is_mcp_auth(call: &ToolCall) -> bool {
 }
 
 pub(super) async fn resume_interaction(
+    runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
 ) -> Result<InteractionContinuation> {
-    interaction::resume(results, search, fetch, pending, response).await
+    interaction::resume(runtime, results, search, fetch, pending, response).await
 }
 
 fn is_shell_tool(name: &str) -> bool {

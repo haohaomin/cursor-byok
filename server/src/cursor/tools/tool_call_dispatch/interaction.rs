@@ -8,7 +8,7 @@ use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::codec as interaction},
     model::ToolCall,
     search::{WebFetch, WebFetchRequest, WebSearch},
-    Result,
+    Error, Result,
 };
 
 use super::{normalized, InteractionContinuation, ToolStart};
@@ -33,84 +33,88 @@ pub(super) async fn start(
         _ => {}
     }
     let id = runtime.reserve_interaction(call, context).await?;
+    let message = match interaction::tool_query(id, call) {
+        Ok(message) => message,
+        Err(error) => {
+            runtime.discard_interaction(id).await;
+            return Err(error);
+        }
+    };
     Ok(ToolStart {
-        messages: vec![interaction::tool_query(id, call)?],
+        messages: vec![message],
         completion: None,
     })
 }
 
 pub(super) async fn resume(
+    runtime: &CursorToolRuntime,
     results: &ToolResultSender,
     search: &WebSearch,
     fetch: &WebFetch,
     pending: PendingInteraction,
     response: &pb::InteractionResponse,
 ) -> Result<InteractionContinuation> {
-    if normalized(&pending.call.name) == "websearch"
-        && matches!(
-            response.result.as_ref(),
-            Some(pb::interaction_response::Result::WebSearchRequestResponse(
-                pb::WebSearchRequestResponse {
-                    result: Some(pb::web_search_request_response::Result::Approved(_)),
-                }
-            ))
-        )
-    {
-        start_web_search(results.clone(), search.clone(), pending)?;
-        return Ok(InteractionContinuation::Pending);
+    use pb::interaction_response::Result as Response;
+    enum Approved {
+        Search(WebSearch, String),
+        Fetch(WebFetch, WebFetchRequest),
     }
-    if normalized(&pending.call.name) == "webfetch"
-        && matches!(
-            response.result.as_ref(),
-            Some(pb::interaction_response::Result::WebFetchRequestResponse(
-                pb::WebFetchRequestResponse {
-                    result: Some(pb::web_fetch_request_response::Result::Approved(_)),
-                }
-            ))
-        )
-    {
-        start_web_fetch(results.clone(), fetch.clone(), pending)?;
-        return Ok(InteractionContinuation::Pending);
-    }
-    Ok(InteractionContinuation::Completed(Box::new(
-        result::from_interaction(pending, response)?,
-    )))
-}
-
-fn start_web_fetch(
-    results: ToolResultSender,
-    fetch: WebFetch,
-    pending: PendingInteraction,
-) -> Result<()> {
-    let request = WebFetchRequest::from_arguments(&pending.call.arguments)?;
-    tokio::spawn(async move {
-        let outcome = fetch
-            .execute(&pending.conversation_id, request)
-            .await
-            .map_err(|error| error.to_string());
-        match result::complete_web_fetch(pending, outcome) {
-            Ok(completion) => results.send(completion),
-            Err(error) => results.send_error(error),
+    let call = &pending.call;
+    let request = match (normalized(&call.name).as_str(), response.result.as_ref()) {
+        (
+            "websearch",
+            Some(Response::WebSearchRequestResponse(pb::WebSearchRequestResponse {
+                result: Some(pb::web_search_request_response::Result::Approved(_)),
+            })),
+        ) => Approved::Search(search.clone(), interaction::web_search_term(call)?.into()),
+        (
+            "webfetch",
+            Some(Response::WebFetchRequestResponse(pb::WebFetchRequestResponse {
+                result: Some(pb::web_fetch_request_response::Result::Approved(_)),
+            })),
+        ) => Approved::Fetch(
+            fetch.clone(),
+            WebFetchRequest::from_arguments(&call.arguments)?,
+        ),
+        _ => {
+            if let Some(work) = &pending.work {
+                runtime.release_worker(&call.call_id, work).await;
+            }
+            return Ok(InteractionContinuation::Completed(Box::new(
+                result::from_interaction(pending, response)?,
+            )));
         }
+    };
+    let owner = pending
+        .work
+        .clone()
+        .ok_or_else(|| Error::Protocol("Web approval has no execution owner".into()))?;
+    let call_id = call.call_id.clone();
+    let worker_id = call_id.clone();
+    let worker_owner = owner.clone();
+    let worker_runtime = runtime.clone();
+    let sender = results.clone();
+    let worker = Box::pin(async move {
+        let completion = match request {
+            Approved::Search(search, query) => {
+                let outcome = search
+                    .search(&query)
+                    .await
+                    .map_err(|error| error.to_string());
+                result::complete_web_search(pending, outcome)
+            }
+            Approved::Fetch(fetch, request) => {
+                let outcome = fetch
+                    .execute(&pending.conversation_id, request)
+                    .await
+                    .map_err(|error| error.to_string());
+                result::complete_web_fetch(pending, outcome)
+            }
+        };
+        worker_runtime
+            .finish_worker(&worker_id, &worker_owner, &sender, completion)
+            .await;
     });
-    Ok(())
-}
-
-fn start_web_search(
-    results: ToolResultSender,
-    search: WebSearch,
-    pending: PendingInteraction,
-) -> Result<()> {
-    let query = interaction::web_search_term(&pending.call)?.to_owned();
-    tokio::spawn(async move {
-        let outcome = search
-            .search(&query)
-            .await
-            .map_err(|error| error.to_string());
-        match result::complete_web_search(pending, outcome) {
-            Ok(completion) => results.send(completion),
-            Err(error) => results.send_error(error),
-        }
-    });
-    Ok(())
+    runtime.spawn_worker(&call_id, &owner, worker).await;
+    Ok(InteractionContinuation::Pending)
 }

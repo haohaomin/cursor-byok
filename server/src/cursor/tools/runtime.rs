@@ -9,6 +9,7 @@ use std::{
     },
 };
 
+use futures_util::future::BoxFuture;
 use tokio::sync::{oneshot, Mutex, Notify};
 
 use crate::cursor::protocol::message_ids::MessageIds;
@@ -417,6 +418,23 @@ impl CursorToolRuntime {
         cancelled
     }
 
+    // Review and approved network work share an owner. Publish each abort
+    // handle under the same lock as the ownership check, before the next
+    // stage can replace it or an interrupt can drain it.
+    pub(crate) async fn spawn_worker(
+        &self,
+        call_id: &str,
+        cancelled: &Arc<AtomicBool>,
+        task: BoxFuture<'static, ()>,
+    ) {
+        let mut workers = self.workers.lock().await;
+        if let Some(work) = workers.get_mut(call_id).filter(|work| {
+            Arc::ptr_eq(&work.cancelled, cancelled) && !cancelled.load(Ordering::Acquire)
+        }) {
+            work.worker = Some(Worker::Abort(tokio::spawn(task).abort_handle()));
+        }
+    }
+
     pub(crate) async fn attach_worker(
         &self,
         call_id: &str,
@@ -702,10 +720,12 @@ impl CursorToolRuntime {
 
     pub async fn reserve_interaction(&self, call: &ToolCall, context: &ExecContext) -> Result<u32> {
         let id = self.next_id()?;
-        // Establish image cancellation ownership before publishing the approval.
-        // An interrupt between taking the reply and starting the worker must not
-        // be able to create fresh cloud work after cancellation.
-        let work = if call.name.eq_ignore_ascii_case("GenerateImage") {
+        // Keep the same owner from approval through the last network response.
+        // A reply taken just before an interrupt must not start new work.
+        let work = if matches!(
+            super::tool_call_dispatch::normalized(&call.name).as_str(),
+            "generateimage" | "webfetch" | "websearch"
+        ) {
             Some(self.register_worker(&call.call_id).await)
         } else {
             None
@@ -800,6 +820,10 @@ impl CursorToolRuntime {
         pending
     }
 
+    pub(crate) async fn interaction_work(&self, id: u32) -> Option<Arc<AtomicBool>> {
+        self.interactions.lock().await.get(&id)?.work.clone()
+    }
+
     pub(crate) async fn take_interaction(&self, id: u32) -> Option<PendingInteraction> {
         let pending = self.interactions.lock().await.remove(&id);
         if let Some(pending) = &pending {
@@ -828,7 +852,15 @@ impl CursorToolRuntime {
     }
 
     pub async fn discard_interaction(&self, id: u32) {
-        self.interactions.lock().await.remove(&id);
+        let pending = self.interactions.lock().await.remove(&id);
+        if let Some(PendingInteraction {
+            call,
+            work: Some(owner),
+            ..
+        }) = pending
+        {
+            self.release_worker(&call.call_id, &owner).await;
+        }
     }
 
     pub async fn drain_running(&self) -> Vec<pb::AgentServerMessage> {
