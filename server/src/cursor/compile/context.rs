@@ -204,7 +204,7 @@ async fn decode_part<T: Message + Default>(
 
 /// 把本地 md 规则目录(rules 服务的存储)合并进请求上下文,
 /// 使 BYOK 运行在 IDE 未携带这些规则时也能消费它们。
-/// 仅与无元数据的同正文规则去重，避免局部规则挤掉全局规则；读取失败只告警。
+/// 仅与等效的全局规则去重，避免局部规则或技能挤掉全局规则；读取失败只告警。
 pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
     let records = match crate::cursor::services::knowledge::RuleStore::open(rules_dir.into())
         .and_then(|store| store.list())
@@ -215,19 +215,27 @@ pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
             return;
         }
     };
+    let skills = skill_contents(&context.agent_skills);
+    // A pathless client copy of a skill is hidden from the model. Mark a
+    // separately saved global rule explicitly only when it would look identical.
+    let local_rule = |content: String| pb::CursorRule {
+        r#type: skills
+            .contains(content.as_str())
+            .then_some(pb::CursorRuleType {
+                r#type: Some(pb::cursor_rule_type::Type::Global(
+                    pb::CursorRuleTypeGlobal {},
+                )),
+            }),
+        content,
+        ..Default::default()
+    };
     let mut existing = context
         .rules
         .iter()
         .chain(context.non_file_rules.iter())
         // A matching body with a path, scope or other metadata is not the
         // same instruction as a plain global rule from the local store.
-        .filter(|rule| {
-            **rule
-                == pb::CursorRule {
-                    content: rule.content.clone(),
-                    ..Default::default()
-                }
-        })
+        .filter(|rule| **rule == local_rule(rule.content.clone()))
         .map(|rule| rule.content.trim().to_owned())
         .chain(context.cloud_rule.iter().map(|rule| rule.trim().to_owned()))
         .collect::<HashSet<_>>();
@@ -237,10 +245,7 @@ pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
         {
             continue;
         }
-        context.non_file_rules.push(pb::CursorRule {
-            content: record.knowledge,
-            ..Default::default()
-        });
+        context.non_file_rules.push(local_rule(record.knowledge));
     }
 }
 
@@ -348,12 +353,7 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         .agent_skills
         .iter()
         .filter(|skill| !skill.disable_model_invocation);
-    let skill_contents = context
-        .agent_skills
-        .iter()
-        .map(|skill| skill.content.as_str())
-        .filter(|content| !content.is_empty())
-        .collect::<HashSet<_>>();
+    let skill_contents = skill_contents(&context.agent_skills);
     let mut rules = context
         .rules
         .iter()
@@ -525,6 +525,14 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
         .collect()
 }
 
+fn skill_contents(skills: &[pb::AgentSkill]) -> HashSet<&str> {
+    skills
+        .iter()
+        .map(|skill| skill.content.as_str())
+        .filter(|content| !content.is_empty())
+        .collect()
+}
+
 fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool {
     // Cursor rule files keep their own scope even when a skill shares their text.
     // The client's path separator can differ from the server's.
@@ -538,6 +546,8 @@ fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool 
         || (rule.full_path.is_empty()
             && rule.r#type.is_none()
             && rule.scoped_to.is_empty()
+            && rule.environments.is_empty()
+            && rule.disabled_environments.is_empty()
             && rule.frontmatter.is_empty()
             && skill_contents.contains(rule.content.as_str()))
 }
@@ -923,7 +933,7 @@ pub(super) fn neutralize_prompt_body(value: &str) -> String {
             "browser_context|console_logs_context|selected_ui_elements|ui_element|",
             "code|command|commit_attribution_message|conversation_summary|current_file_contents|",
             "current_plan|custom_subagent|debug_mode_config|debug_mode_logging|definition_path|delegation|delegation_examples|description|external_links|",
-            "file|folder|frontmatter|git_commits|git_diff|git_diff_from_branch_to_main|git_status|glob|globs|hooks_additional_context|input_schema|",
+            "disabled_environment|environment|file|folder|frontmatter|git_commits|git_diff|git_diff_from_branch_to_main|git_status|glob|globs|hooks_additional_context|input_schema|",
             "linter_errors|making_code_changes|mcp_embedded_descriptors|mcp_file_system|",
             "mcp_file_system_server|mcp_file_system_servers|mcp_meta_tool_server|",
             "mcp_meta_tool_servers|mcp_meta_tools|mcp_server_descriptor|mcp_tool|plan_file|pr_review_content|pr_review_context|pull_request|",

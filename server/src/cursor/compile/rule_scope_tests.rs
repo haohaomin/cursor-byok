@@ -34,6 +34,8 @@ fn regular_non_file_and_selected_rules_keep_the_same_scope_metadata() {
     let mut rule = scoped_rule("frontend/**/*.{ts,tsx}");
     rule.full_path = r#"C:\repo\a&b\"style".mdc"#.into();
     rule.scoped_to = vec!["repo<one>".into(), "repo&two".into()];
+    rule.environments = vec!["dev".into()];
+    rule.disabled_environments = vec!["cloud".into()];
     rule.frontmatter = "description: \"<style>\"".into();
     let regular = context::compile_context(&request_context(rule.clone()), "2026-10-14");
     let non_file = context::compile_context(
@@ -61,6 +63,8 @@ fn regular_non_file_and_selected_rules_keep_the_same_scope_metadata() {
         "<glob>frontend/**/*.{ts,tsx}</glob>",
         "<scope>repo&lt;one&gt;</scope>",
         "<scope>repo&amp;two</scope>",
+        "<environment>dev</environment>",
+        "<disabled_environment>cloud</disabled_environment>",
         "<frontmatter>description: &quot;&lt;style&gt;&quot;</frontmatter>",
         &rule.content,
     ] {
@@ -323,6 +327,81 @@ fn skill_mirror_is_not_rendered_as_rule_even_when_the_skill_is_disabled() {
             rendered.is_empty(),
             "unexpected skill mirror for {full_path}: {rendered}"
         );
+    }
+}
+
+#[test]
+fn a_skill_mirror_cannot_suppress_a_separately_saved_local_rule() {
+    let directory = tempfile::tempdir().unwrap();
+    let body = "Use the local build command.";
+    std::fs::write(directory.path().join("global.md"), body).unwrap();
+    for disabled in [true, false] {
+        for mirror in [false, true] {
+            let mut request = pb::RequestContext {
+                agent_skills: vec![review_skill(body, disabled)],
+                ..Default::default()
+            };
+            if mirror {
+                request.rules.push(pb::CursorRule {
+                    content: body.into(),
+                    ..Default::default()
+                });
+            }
+            assert!(!context::compile_context(&request, "2026-12-24").contains(body));
+            for _ in 0..2 {
+                context::merge_local_rules(&mut request, directory.path());
+                let text = context::compile_context(&request, "2026-12-24");
+                assert_eq!(text.matches(body).count(), 1, "{disabled} {mirror}: {text}");
+                assert_eq!(text.contains("<agent_skill "), !disabled);
+                assert_eq!(request.non_file_rules.len(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn rule_environment_changes_are_visible_and_append_only() {
+    let mut rule = pb::CursorRule {
+        content: "Run module checks.".into(),
+        environments: vec!["cloud".into(), "dev & test".into()],
+        disabled_environments: vec!["local".into()],
+        ..Default::default()
+    };
+    let mut history = Vec::new();
+    for (event, enabled, disabled) in [
+        ("first", "cloud", "local"),
+        ("second", "remote", "local"),
+        ("third", "remote", "ci"),
+    ] {
+        rule.environments[0] = enabled.into();
+        rule.disabled_environments[0] = disabled.into();
+        let mut request = request_context(rule.clone());
+        request.agent_skills.push(review_skill(&rule.content, true));
+        let rendered = context::compile_context(&request, "2026-12-24");
+        assert!(
+            rendered.contains(&format!("<environment>{enabled}</environment>")),
+            "{rendered}"
+        );
+        assert!(rendered.contains("<environment>dev &amp; test</environment>"));
+        assert!(rendered.contains(&format!(
+            "<disabled_environment>{disabled}</disabled_environment>"
+        )));
+        let before = project_messages(&history).unwrap();
+        history.push(
+            compile_request_context(event, "", &request, &history)
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(project_messages(&history).unwrap().starts_with(&before));
+        assert!(compile_request_context("same", "", &request, &history)
+            .unwrap()
+            .is_none());
+        let wire = messages::stable_messages("", &history, "parent").unwrap();
+        let recovered = wire
+            .iter()
+            .map(|value| messages::decode(value, "blob".into()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(recovered, history);
     }
 }
 

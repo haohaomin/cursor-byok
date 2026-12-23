@@ -60,6 +60,15 @@ pub(super) fn compile(rule: &pb::CursorRule) -> String {
         );
         lines.push("</scoped_to>".into());
     }
+    for environment in &rule.environments {
+        lines.push(format!("<environment>{}</environment>", xml(environment)));
+    }
+    for environment in &rule.disabled_environments {
+        lines.push(format!(
+            "<disabled_environment>{}</disabled_environment>",
+            xml(environment)
+        ));
+    }
     if !rule.frontmatter.is_empty() {
         lines.push(format!(
             "<frontmatter>{}</frontmatter>",
