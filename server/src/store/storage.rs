@@ -140,37 +140,12 @@ impl Store {
     async fn clear_trace_artifacts_tx(
         transaction: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     ) -> Result<()> {
-        sqlx::query(
-            "CREATE TEMP TABLE IF NOT EXISTS clear_statistics_blob_ids(
-                blob_id BLOB PRIMARY KEY
-             )",
-        )
-        .execute(&mut **transaction)
-        .await?;
-        sqlx::query("DELETE FROM clear_statistics_blob_ids")
-            .execute(&mut **transaction)
-            .await?;
-        // KV traces link to conversation data. Root messages, plans and todos
-        // are referenced directly by the checkpoint, without a blob_edges row.
-        // Exclude the entire ID even if an ordinary artifact shares its bytes.
-        sqlx::query(
-            "INSERT INTO clear_statistics_blob_ids(blob_id)
-             SELECT blob_id FROM cursor_run_trace_artifacts
-             EXCEPT
-             SELECT blob_id FROM cursor_run_trace_artifacts
-             WHERE artifact_type IN ('blob_get', 'blob_set')",
-        )
-        .execute(&mut **transaction)
-        .await?;
         sqlx::query("DELETE FROM cursor_run_trace_artifacts")
             .execute(&mut **transaction)
             .await?;
         sqlx::query(
             "DELETE FROM blobs
-             WHERE blob_id IN (SELECT blob_id FROM clear_statistics_blob_ids)
-               AND NOT EXISTS (
-                   SELECT 1 FROM cursor_run_trace_artifacts a WHERE a.blob_id = blobs.blob_id
-               )
+             WHERE blob_id IN (SELECT blob_id FROM trace_only_blobs)
                AND NOT EXISTS (
                    SELECT 1 FROM blob_edges e
                    WHERE e.parent_blob_id = blobs.blob_id OR e.child_blob_id = blobs.blob_id
@@ -178,9 +153,6 @@ impl Store {
         )
         .execute(&mut **transaction)
         .await?;
-        sqlx::query("DROP TABLE clear_statistics_blob_ids")
-            .execute(&mut **transaction)
-            .await?;
         Ok(())
     }
 }

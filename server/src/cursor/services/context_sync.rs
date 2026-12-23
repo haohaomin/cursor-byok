@@ -71,7 +71,7 @@ impl RequestContextSynchronizer {
     }
 
     pub(crate) async fn get(&self, id: &BlobId) -> Result<Option<Vec<u8>>> {
-        self.store.get_blob(id).await
+        self.store.claim_cached_blob(id).await
     }
 
     pub(crate) async fn load(&self, conversation_id: &str) -> Result<pb::RequestContext> {
@@ -205,7 +205,7 @@ impl RequestContextSynchronizer {
                 continue;
             }
             let id = BlobId::from_bytes(raw_id)?;
-            if self.store.get_blob(&id).await?.is_none() {
+            if self.get(&id).await?.is_none() {
                 return Ok(true);
             }
         }

@@ -144,7 +144,7 @@ impl BlobSynchronizer {
     }
 
     pub(crate) async fn publish_if_stored(&self, blob_id: &BlobId) -> Result<bool> {
-        let Some(data) = self.inner.store.get_blob(blob_id).await? else {
+        let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? else {
             return Ok(false);
         };
         self.set_until(blob_id, &data, None).await?;
@@ -264,7 +264,7 @@ impl BlobSynchronizer {
     }
 
     pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
-        if let Some(data) = self.inner.store.get_blob(blob_id).await? {
+        if let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? {
             if let Some(trace) = self.inner.handle.trace() {
                 trace.linked_blob(
                     "blob_get",
@@ -519,6 +519,30 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn local_kv_hit_preserves_trace_bytes_even_with_logging_off() {
+        let (sync, _output) = blob_fixture().await;
+        let store = &sync.inner.store;
+        store.set_detailed_logging(true).await.unwrap();
+        store
+            .start_cursor_trace_if_detailed("other", None, "local_byok", None)
+            .await
+            .unwrap();
+        store
+            .add_cursor_trace_response_chunk("other", "byok_server", FIXTURE_BLOB)
+            .await
+            .unwrap();
+        store.finish_cursor_trace("other", None).await.unwrap();
+        store.set_detailed_logging(false).await.unwrap();
+        let id = BlobId::digest(FIXTURE_BLOB);
+        assert_eq!(sync.get(&id).await.unwrap().as_deref(), Some(FIXTURE_BLOB));
+        store.clear_all_statistics_storage().await.unwrap();
+        assert_eq!(
+            store.get_blob(&id).await.unwrap().as_deref(),
+            Some(FIXTURE_BLOB)
+        );
     }
 
     #[tokio::test]

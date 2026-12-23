@@ -48,23 +48,13 @@ impl Store {
         let _write = self.writes.lock().await;
         let blob_id = BlobId::digest(data);
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        Self::put_blob_tx(&mut tx, &blob_id, data, edges).await?;
-        tx.commit().await?;
-        Ok(blob_id)
-    }
-
-    pub(crate) async fn put_blob_tx(
-        tx: &mut Transaction<'_, Sqlite>,
-        blob_id: &BlobId,
-        data: &[u8],
-        edges: &[BlobEdge],
-    ) -> Result<()> {
-        sqlx::query("INSERT OR IGNORE INTO blobs(blob_id, data, created_at_ms) VALUES (?, ?, ?)")
-            .bind(blob_id.as_bytes().as_slice())
-            .bind(data)
-            .bind(now_ms())
-            .execute(&mut **tx)
-            .await?;
+        if !Self::insert_blob_tx(&mut tx, &blob_id, data).await? {
+            // A trace may have stored these bytes before the conversation did.
+            sqlx::query("DELETE FROM trace_only_blobs WHERE blob_id = ?")
+                .bind(blob_id.as_bytes().as_slice())
+                .execute(&mut *tx)
+                .await?;
+        }
         for edge in edges {
             sqlx::query(
                 "INSERT OR IGNORE INTO blob_edges(parent_blob_id, child_blob_id, field_name) VALUES (?, ?, ?)",
@@ -72,10 +62,42 @@ impl Store {
             .bind(blob_id.as_bytes().as_slice())
             .bind(edge.child.as_bytes().as_slice())
             .bind(&edge.field_name)
-            .execute(&mut **tx)
+            .execute(&mut *tx)
             .await?;
         }
-        Ok(())
+        tx.commit().await?;
+        Ok(blob_id)
+    }
+
+    async fn insert_blob_tx(
+        tx: &mut Transaction<'_, Sqlite>,
+        blob_id: &BlobId,
+        data: &[u8],
+    ) -> Result<bool> {
+        let result = sqlx::query(
+            "INSERT INTO blobs(blob_id, data, created_at_ms) VALUES (?, ?, ?)
+             ON CONFLICT(blob_id) DO NOTHING",
+        )
+        .bind(blob_id.as_bytes().as_slice())
+        .bind(data)
+        .bind(now_ms())
+        .execute(&mut **tx)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    pub(super) async fn put_trace_blob_tx(
+        tx: &mut Transaction<'_, Sqlite>,
+        data: &[u8],
+    ) -> Result<BlobId> {
+        let id = BlobId::digest(data);
+        if Self::insert_blob_tx(tx, &id, data).await? {
+            sqlx::query("INSERT INTO trace_only_blobs(blob_id) VALUES (?)")
+                .bind(id.as_bytes().as_slice())
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(id)
     }
 
     pub async fn get_blob(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
@@ -84,6 +106,27 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?
             .map(|row| row.get(0)))
+    }
+
+    /// A KV cache hit can be the first conversation use of trace bytes.
+    /// Claim them before returning, even if recording is off or cleanup
+    /// deletes the trace between the read and the write.
+    pub(crate) async fn claim_cached_blob(&self, id: &BlobId) -> Result<Option<Vec<u8>>> {
+        let row = sqlx::query_as::<_, (Vec<u8>, bool)>(
+            "SELECT data, t.blob_id IS NOT NULL
+             FROM blobs b LEFT JOIN trace_only_blobs t USING (blob_id)
+             WHERE b.blob_id = ?",
+        )
+        .bind(id.as_bytes().as_slice())
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some((data, trace_only)) = row else {
+            return Ok(None);
+        };
+        if trace_only {
+            self.put_blob(&data, &[]).await?;
+        }
+        Ok(Some(data))
     }
 
     pub async fn blob_closure(&self, roots: &[BlobId]) -> Result<Vec<BlobId>> {

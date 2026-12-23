@@ -619,6 +619,89 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn trace_ownership_upgrade_keeps_older_kv_and_connected_blobs() {
+        let directory = tempfile::tempdir().unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            directory.path().join("trace.db").display()
+        );
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect(&url)
+            .await
+            .unwrap();
+        Migrator {
+            migrations: Cow::Owned(
+                ALL_MIGRATIONS
+                    .iter()
+                    .filter(|m| m.version <= 29)
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        }
+        .run(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO cursor_run_traces(request_id, route, status, received_at_ms)
+                     VALUES ('old', 'local_byok', 'completed', 10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for i in 0u8..6 {
+            sqlx::query("INSERT INTO blobs(blob_id, data, created_at_ms) VALUES (?, ?, ?)")
+                .bind(vec![i; 32])
+                .bind(vec![i])
+                .bind(if i == 1 { 9 } else { 11 })
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        sqlx::raw_sql(
+            "INSERT INTO cursor_run_trace_artifacts(request_id, seq, artifact_type, source, blob_id, created_at_ms)
+             SELECT 'old', rowid, 'run_sse_chunk', 'byok_server', blob_id, 12 FROM blobs WHERE data != X'05';
+             INSERT INTO cursor_run_trace_artifacts(request_id, seq, artifact_type, source, blob_id, created_at_ms)
+             SELECT 'old', 7, 'blob_set', 'byok_server', blob_id, 12 FROM blobs WHERE data = X'02';
+             INSERT INTO blob_edges(parent_blob_id, child_blob_id, field_name)
+             SELECT p.blob_id, c.blob_id, 'child' FROM blobs p, blobs c WHERE p.data = X'03' AND c.data = X'04';"
+        ).execute(&pool).await.unwrap();
+        pool.close().await;
+
+        let store = crate::store::Store::connect(&url).await.unwrap();
+        assert_eq!(store.cursor_trace_artifacts("old").await.unwrap().len(), 6);
+        assert_eq!(
+            sqlx::query_scalar::<_, Vec<u8>>("SELECT blob_id FROM trace_only_blobs")
+                .fetch_all(store.pool())
+                .await
+                .unwrap(),
+            vec![vec![0u8; 32]]
+        );
+        assert!(
+            sqlx::query("INSERT INTO trace_only_blobs(blob_id) VALUES (randomblob(32))")
+                .execute(store.pool())
+                .await
+                .is_err()
+        );
+        store.clear_statistics_storage().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, Vec<u8>>("SELECT data FROM blobs ORDER BY data")
+                .fetch_all(store.pool())
+                .await
+                .unwrap(),
+            vec![vec![1u8], vec![2], vec![3], vec![4], vec![5]]
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM trace_only_blobs")
+                .fetch_one(store.pool())
+                .await
+                .unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
     async fn stalled_migration_stage_returns_a_timeout_error() {
         let result = run_stage_with_limits(
             "0006 rename revisions to checkpoints",

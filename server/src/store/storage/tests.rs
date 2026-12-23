@@ -176,6 +176,119 @@ async fn cleanup_preserves_standalone_checkpoint_blobs_linked_to_traces() {
 }
 
 #[tokio::test]
+async fn cleanup_preserves_conversation_bytes_reused_by_later_traces() {
+    let directory = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}", directory.path().join("reuse.db").display());
+    let store = Store::connect(&url).await.unwrap();
+    store.set_detailed_logging(true).await.unwrap();
+    store
+        .start_cursor_trace_if_detailed("first", None, "local_byok", None)
+        .await
+        .unwrap();
+    // Pasted diagnostic JSON can be cached as user text before the same
+    // projection is recorded in an unrelated run.
+    let projection = serde_json::json!({
+        "checkpoint_root_count": 0, "checkpoint_turn_count": 0,
+        "conversation_history_message_count": 0, "trailing_history_message_count": 0,
+        "hydrated_message_count": 0, "hydrated_image_count": 0,
+        "selected_source": "local_checkpoint"
+    });
+    let bytes = serde_json::to_vec(&projection).unwrap();
+    let id = store.put_blob(&bytes, &[]).await.unwrap();
+    store
+        .link_cursor_trace_artifact(
+            "first",
+            "blob_get",
+            "byok_server",
+            &id,
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    store.finish_cursor_trace("first", None).await.unwrap();
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(store.get_blob(&id).await.unwrap(), Some(bytes.clone()));
+    store.pool.close().await;
+
+    let store = Store::connect(&url).await.unwrap();
+    store
+        .start_cursor_trace_if_detailed("second", None, "local_byok", None)
+        .await
+        .unwrap();
+    store
+        .append_cursor_trace_artifact(
+            "second",
+            "history_projection",
+            "byok_server",
+            &bytes,
+            &projection,
+        )
+        .await
+        .unwrap();
+    store.finish_cursor_trace("second", None).await.unwrap();
+    store.clear_all_statistics_storage().await.unwrap();
+    store.pool.close().await;
+    let store = Store::connect(&url).await.unwrap();
+    assert_eq!(store.get_blob(&id).await.unwrap(), Some(bytes));
+}
+
+#[tokio::test]
+async fn cleanup_respects_conversation_writes_in_either_order_without_kv_logging() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    store.set_detailed_logging(true).await.unwrap();
+    store
+        .start_cursor_trace_if_detailed("trace", None, "local_byok", None)
+        .await
+        .unwrap();
+    let before = store.put_blob(b"request", &[]).await.unwrap();
+    store
+        .append_cursor_trace_request(
+            "trace",
+            "run_request",
+            "cursor_client",
+            b"request",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    for bytes in [b"response".as_slice(), b"disposable", b"response"] {
+        store
+            .add_cursor_trace_response_chunk("trace", "byok_server", bytes)
+            .await
+            .unwrap();
+    }
+    store.finish_cursor_trace("trace", None).await.unwrap();
+    store.set_detailed_logging(false).await.unwrap();
+    // A failed conversation write must roll back the ownership change too.
+    let missing = BlobEdge {
+        child: BlobId::digest(b"missing"),
+        field_name: "missing".into(),
+    };
+    assert!(store.put_blob(b"disposable", &[missing]).await.is_err());
+    let after = store.put_blob(b"response", &[]).await.unwrap();
+    assert_eq!(
+        store.cursor_trace_artifacts("trace").await.unwrap().len(),
+        4
+    );
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(
+        store.get_blob(&before).await.unwrap().as_deref(),
+        Some(b"request".as_slice())
+    );
+    assert_eq!(
+        store.get_blob(&after).await.unwrap().as_deref(),
+        Some(b"response".as_slice())
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM blobs")
+            .fetch_one(store.pool())
+            .await
+            .unwrap(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn clear_details_reclaims_files_and_preserves_history_and_shared_blobs() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("storage.db");
