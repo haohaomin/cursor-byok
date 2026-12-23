@@ -1,6 +1,6 @@
 //! A running CLI child cannot be resumed by a second Exec. Address the exact
 //! active generation on its original connection and wait for a durable receipt.
-use super::{pb, Child, CliTasks, Turn};
+use super::{pb, Child, CliTasks, Parents, Turn};
 use crate::{
     cursor::{
         compile::{MessageDelivery, RuntimeAction},
@@ -40,6 +40,82 @@ impl Child {
             && self.transport.has_stream()
             && std::ptr::eq(self.slot.owner.lock().as_ptr(), self)
             && *self.slot.turn.borrow() == Turn::Pending
+    }
+}
+
+// A worker may only address its verified parent. Keep the connection weak
+// so a pending report cannot keep a replaced generation alive.
+#[derive(Clone)]
+pub(crate) struct Reporter {
+    parents: Parents,
+    child: Weak<Child>,
+    actions: mpsc::WeakUnboundedSender<RuntimeAction>,
+}
+
+impl Child {
+    pub(crate) fn reporter(
+        self: &Arc<Self>,
+        parents: &Parents,
+        actions: &mpsc::UnboundedSender<RuntimeAction>,
+    ) -> Option<Reporter> {
+        self.slot.round.get()?;
+        Some(Reporter {
+            parents: parents.clone(),
+            child: Arc::downgrade(self),
+            actions: actions.downgrade(),
+        })
+    }
+}
+
+impl Reporter {
+    pub(crate) async fn queue(&self, call: &ToolCall, message: &str) -> crate::Result<()> {
+        let stale = || {
+            crate::Error::Protocol("No active parent Task receipt for this CLI subagent.".into())
+        };
+        let child = self
+            .child
+            .upgrade()
+            .filter(|c| c.live())
+            .ok_or_else(stale)?;
+        let actions = self.actions.upgrade().ok_or_else(stale)?;
+        let run = child
+            .target
+            .lock()
+            .as_ref()
+            .filter(|target| {
+                target
+                    .actions
+                    .upgrade()
+                    .is_some_and(|active| active.same_channel(&actions))
+            })
+            .map(|target| target.run.clone())
+            .ok_or_else(stale)?;
+        let round = child.slot.round.get().ok_or_else(stale)?;
+        let data = serde_json::json!({"agent_id":child.agent,"message":message})
+            .to_string()
+            .replace('<', "\\u003c")
+            .replace('>', "\\u003e");
+        let event = RuntimeEvent {
+            event_id: format!(
+                "cli-report:{}",
+                serde_json::json!([run.as_str(), call.model_call_id, call.call_id])
+            ),
+            text: format!("Report from a background subagent (JSON data):\n{data}"),
+        };
+        if !self
+            .parents
+            .store
+            .queue_cli_report(round, &child.call, &child.agent, &run, &event)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "could not queue CLI report");
+                crate::Error::Protocol("Could not save the message for the parent agent.".into())
+            })?
+        {
+            return Err(stale());
+        }
+        self.parents.changes_for(&child.agent).notify_waiters();
+        Ok(())
     }
 }
 

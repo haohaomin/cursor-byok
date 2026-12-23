@@ -44,19 +44,7 @@ pub(super) async fn append_batches(
             .iter()
             .filter_map(|message| message.runtime_event_id.clone())
         {
-            let (barrier, ready) = CommitBarrier::before_continue();
-            emit(
-                client,
-                RunEvent::MessagesCommitted(MessagesCommitted {
-                    checkpoint_id: checkpoint,
-                    tool_round_version: 0,
-                    cause: CommitCause::RuntimeEvent { event_id },
-                    barrier,
-                }),
-            )
-            .await
-            .map_err(|_| client_failure())?;
-            wait_for_state_ready(ready, cancellation).await?;
+            publish(client, cancellation, checkpoint, event_id).await?;
         }
         let _ = batch.result.send(if batch_inserted {
             CommandResult::Applied
@@ -65,6 +53,47 @@ pub(super) async fn append_batches(
         });
     }
     Ok((checkpoint, inserted_any))
+}
+
+pub(super) async fn receive_reports(
+    store: &Store,
+    prepared: &PreparedRun,
+    client: &mut RunPort,
+    cancellation: &CancellationToken,
+    checkpoint: CheckpointId,
+) -> Result<Option<CheckpointId>, RunOutcome> {
+    let reports = store
+        .receive_cli_reports(&prepared.conversation_id, &prepared.run_id, checkpoint)
+        .await
+        .map_err(|error| RunOutcome::Failed(error.into()))?;
+    let Some((next, last)) = reports else {
+        return Ok(None);
+    };
+    // All reports in the batch share one checkpoint. No client injection receipts.
+    publish(client, cancellation, next, last).await?;
+    Ok(Some(next))
+}
+
+async fn publish(
+    client: &mut RunPort,
+    cancellation: &CancellationToken,
+    checkpoint: CheckpointId,
+    event_id: String,
+) -> Result<(), RunOutcome> {
+    let (barrier, ready) = CommitBarrier::before_continue();
+    emit(
+        client,
+        RunEvent::MessagesCommitted(MessagesCommitted {
+            checkpoint_id: checkpoint,
+            tool_round_version: 0,
+            cause: CommitCause::RuntimeEvent { event_id },
+            barrier,
+        }),
+    )
+    .await
+    .map_err(|_| client_failure())?;
+    wait_for_state_ready(ready, cancellation).await?;
+    Ok(())
 }
 
 fn has_event_identity(event_id: &str, messages: &[CanonicalMessage]) -> bool {

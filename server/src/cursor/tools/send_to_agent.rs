@@ -1,4 +1,4 @@
-//! Deliver a queued message to a connected background child on the parent's branch.
+//! Send between a CLI parent and one of its confirmed background tasks.
 use super::{
     runtime::{now_ms, CursorToolRuntime, EditPolicy, ExecContext},
     text::js_whitespace,
@@ -27,12 +27,8 @@ pub(super) fn arguments(call: &ToolCall) -> Result<pb::SendToAgentArgs> {
     }
     let agent = call.arguments["agent_id"]
         .as_str()
-        .filter(|s| !s.is_empty() && s.trim() == *s && !matches!(*s, "parent" | "mainBot" | "self"))
-        .ok_or_else(|| {
-            Error::Protocol(
-                "SendToAgent requires the exact ID of a local background subagent.".into(),
-            )
-        })?;
+        .filter(|s| !s.is_empty() && s.trim() == *s && !matches!(*s, "mainBot" | "self"))
+        .ok_or_else(|| Error::Protocol("SendToAgent requires a valid recipient ID.".into()))?;
     let message = call.arguments["message"]
         .as_str()
         .unwrap_or_default()
@@ -58,6 +54,26 @@ pub(super) async fn start(
     context: &ExecContext,
 ) -> Result<ToolStart> {
     let args = arguments(call)?;
+    if args.agent_id == "parent" {
+        let reporter = runtime
+            .cli_reporter
+            .as_ref()
+            .filter(|_| !context.allow_subagents)
+            .ok_or_else(|| {
+                Error::Protocol("Only a background CLI subagent may report to its parent.".into())
+            })?;
+        let started = now_ms();
+        reporter.queue(call, &args.message).await?;
+        let outcome = Outcome::Success(pb::SendToAgentSuccess {
+            delivered_as: "queued".into(),
+            message: "Message queued for the parent agent. Continue your task.".into(),
+            ..Default::default()
+        });
+        return Ok(ToolStart {
+            messages: Vec::new(),
+            completion: Some(finish(call, started, Some(args), outcome)),
+        });
+    }
     let cli = runtime
         .cli_tasks
         .as_ref()
@@ -153,7 +169,7 @@ mod tests {
     fn malformed_messages_and_unsupported_recipients_keep_native_errors() {
         for arguments in [
             json!({"message":"text"}),
-            json!({"agent_id":"parent","message":"text"}),
+            json!({"agent_id":"self","message":"text"}),
             json!({"agent_id":"mainBot","message":"text"}),
             json!({"agent_id":" agent","message":"text"}),
             json!({"agent_id":"agent","message":" \u{feff}"}),

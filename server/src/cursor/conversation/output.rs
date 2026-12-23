@@ -1205,15 +1205,15 @@ impl ConversationOutput {
             || ((completion.exec_id.is_some()
                 || matches!(
                     completion.tool_call().tool,
-                    Some(pb::tool_call::Tool::AwaitToolCall(_))
+                    Some(
+                        pb::tool_call::Tool::AwaitToolCall(_)
+                            | pb::tool_call::Tool::SendToAgentToolCall(_)
+                    )
                 )
                 || cli.is_some()
                     && matches!(
                         completion.tool_call().tool,
-                        Some(
-                            pb::tool_call::Tool::TaskToolCall(_)
-                                | pb::tool_call::Tool::SendToAgentToolCall(_)
-                        )
+                        Some(pb::tool_call::Tool::TaskToolCall(_))
                     ))
                 && self.checkpoint.has_presentation_turn())
         {

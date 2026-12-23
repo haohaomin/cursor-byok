@@ -55,11 +55,18 @@ impl PromptCompiler {
         )
     }
 
-    pub(crate) fn enable_agent_messages(&self, prompt: &mut PromptSpec) -> Result<()> {
-        append_dynamic_tools(
-            &mut prompt.tools,
-            vec![self.assets.agent_message_tool.clone()],
-        )
+    pub(crate) fn enable_agent_messages(
+        &self,
+        prompt: &mut PromptSpec,
+        to_parent: bool,
+    ) -> Result<()> {
+        let mut tool = self.assets.agent_message_tool.clone();
+        if to_parent {
+            tool.description = "Queue a progress update or blocker for your parent agent. Set agent_id to `parent`. Only your parent can receive these messages. A queued receipt does not mean the parent has read the message. Continue your task and return your final answer normally.".into();
+            tool.parameters["properties"]["agent_id"] =
+                serde_json::json!({"type":"string","enum":["parent"]});
+        }
+        append_dynamic_tools(&mut prompt.tools, vec![tool])
     }
 
     pub fn prompt_spec(

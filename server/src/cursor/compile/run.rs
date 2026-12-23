@@ -82,6 +82,7 @@ impl CursorRunContext {
 }
 
 pub(crate) struct PrepareDependencies<'a> {
+    pub can_report: bool,
     pub parent: Option<crate::cursor::TransportParent>,
     pub supports_image_generation: bool,
     pub compiler: &'a PromptCompiler,
@@ -116,6 +117,7 @@ pub(crate) async fn prepare(
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
     let PrepareDependencies {
+        can_report,
         parent,
         supports_image_generation,
         compiler,
@@ -484,7 +486,9 @@ pub(crate) async fn prepare(
         && exec.allow_subagents
         && matches!(checkpoint_mode, Mode::Agent | Mode::Debug | Mode::Multitask)
     {
-        compiler.enable_agent_messages(&mut checkpoint_prompt)?;
+        compiler.enable_agent_messages(&mut checkpoint_prompt, false)?;
+    } else if context_sync.is_cli() && can_report && checkpoint_mode == Mode::Subagent {
+        compiler.enable_agent_messages(&mut checkpoint_prompt, true)?;
     }
     let prompt = if compacting {
         let settings = store.compaction_settings().await?;

@@ -878,7 +878,7 @@ async fn start_generation(
     let (results, result_receiver) = tool_result_channel();
     let (runtime_actions, runtime_action_receiver) =
         mpsc::unbounded_channel::<compile::RuntimeAction>();
-    let (tool_runtime, tasks, prepared) = retained.unwrap_or_else(|| {
+    let (mut tool_runtime, tasks, prepared) = retained.unwrap_or_else(|| {
         (
             {
                 let mut runtime = tool_runtime_factory.next_run();
@@ -891,14 +891,6 @@ async fn start_generation(
             Arc::default(),
         )
     });
-    let tools = ToolDispatcher::with_results(
-        tool_runtime.clone(),
-        results.clone(),
-        dependencies.store.clone(),
-        dependencies.web_cache.clone(),
-    )
-    .with_auto_review(dependencies.provider.clone())
-    .with_image_generation(handle.official_images(), blob_sync.clone());
     let cli_child = if child.is_some() {
         child
     } else if handle.is_cli()
@@ -917,6 +909,17 @@ async fn start_generation(
     } else {
         None
     };
+    tool_runtime.cli_reporter = cli_child
+        .as_ref()
+        .and_then(|child| child.reporter(registry.cli(), &runtime_actions));
+    let tools = ToolDispatcher::with_results(
+        tool_runtime.clone(),
+        results.clone(),
+        dependencies.store.clone(),
+        dependencies.web_cache.clone(),
+    )
+    .with_auto_review(dependencies.provider.clone())
+    .with_image_generation(handle.official_images(), blob_sync.clone());
     let generation = RunGeneration {
         cli_child,
         cli_answer: Arc::default(),

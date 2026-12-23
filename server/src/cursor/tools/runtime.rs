@@ -19,6 +19,7 @@ use super::{edit::EditWrite, shell_output::ShellOutput};
 
 #[derive(Clone, Default)]
 pub struct CursorToolRuntime {
+    pub(crate) cli_reporter: Option<super::await_task::cli::Reporter>,
     pub(crate) cli_tasks: Option<Arc<super::await_task::cli::CliTasks>>,
     next_id: MessageIds,
     execs: Arc<Mutex<HashMap<u32, PendingExec>>>,
@@ -390,6 +391,7 @@ impl CursorToolRuntime {
     pub(crate) fn next_run(&self) -> Self {
         Self {
             cli_tasks: None,
+            cli_reporter: None,
             next_id: self.next_id.clone(),
             execs: Arc::new(Mutex::new(HashMap::new())),
             interactions: Arc::new(Mutex::new(HashMap::new())),

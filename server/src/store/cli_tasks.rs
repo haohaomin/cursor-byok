@@ -7,6 +7,7 @@ pub(crate) struct CliTask {
     pub round_id: String,
     pub call_id: String,
     pub finished: bool,
+    pub has_report: bool,
     pub answer: Option<String>,
 }
 
@@ -75,7 +76,9 @@ impl Store {
              ), latest AS (
                 SELECT round_id, call_id, resumed FROM receipts ORDER BY depth, completion_seq DESC LIMIT 1
              )
-             SELECT p.round_id, p.call_id, p.cli_finished AS finished, p.cli_answer AS answer
+             SELECT p.round_id, p.call_id, p.cli_finished AS finished, p.cli_answer AS answer,
+                    EXISTS(SELECT 1 FROM cursor_cli_reports q
+                           WHERE q.round_id = l.round_id AND q.call_id = l.call_id) AS has_report
              FROM latest l JOIN cursor_tool_completions p USING(round_id, call_id)
              -- Only a resume can supersede an earlier, already finished turn.
              WHERE NOT EXISTS (

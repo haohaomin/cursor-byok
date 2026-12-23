@@ -24,13 +24,14 @@ async fn prepare_request(
     store: &Store,
     request: &pb::AgentRunRequest,
 ) -> crate::Result<CursorRunContext> {
-    prepare_for_client(store, request, false).await
+    prepare_for_client(store, request, false, false).await
 }
 
 async fn prepare_for_client(
     store: &Store,
     request: &pb::AgentRunRequest,
     is_cli: bool,
+    can_report: bool,
 ) -> crate::Result<CursorRunContext> {
     let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
     let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler.clone());
@@ -57,6 +58,7 @@ async fn prepare_for_client(
         "channel-compile",
         request,
         PrepareDependencies {
+            can_report,
             parent: None,
             supports_image_generation: false,
             compiler: &compiler,
@@ -1012,7 +1014,7 @@ async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resu
 }
 
 #[tokio::test]
-async fn only_cli_parents_in_delegating_modes_advertise_agent_messages() {
+async fn cli_agent_messages_distinguish_delegation_and_bound_workers() {
     use pb::AgentMode::*;
     for (is_cli, role, mode, expected) in [
         (false, None, Agent, false),
@@ -1031,7 +1033,9 @@ async fn only_cli_parents_in_delegating_modes_advertise_agent_messages() {
             panic!()
         };
         user.user_message.as_mut().unwrap().mode = mode as i32;
-        let ctx = prepare_for_client(&store, &req, is_cli).await.unwrap();
+        let ctx = prepare_for_client(&store, &req, is_cli, false)
+            .await
+            .unwrap();
         let tools = &ctx.checkpoint_prompt.tools;
         assert_eq!(
             tools.iter().filter(|t| t.name == "SendToAgent").count(),
@@ -1039,4 +1043,20 @@ async fn only_cli_parents_in_delegating_modes_advertise_agent_messages() {
             "{mode:?} {role:?} CLI={is_cli}"
         );
     }
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let ctx = prepare_for_client(&store, &role_request(Some("explore")), true, true)
+        .await
+        .unwrap();
+    let tool = ctx
+        .checkpoint_prompt
+        .tools
+        .iter()
+        .find(|t| t.name == "SendToAgent")
+        .unwrap();
+    assert_eq!(
+        tool.parameters["properties"]["agent_id"]["enum"],
+        serde_json::json!(["parent"])
+    );
+    assert!(!ctx.exec.allow_subagents);
 }

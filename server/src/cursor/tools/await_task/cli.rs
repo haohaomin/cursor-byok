@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, OnceLock, Weak},
 };
-pub(crate) use steer::Steering;
+pub(crate) use steer::{Reporter, Steering};
 use tokio::sync::{watch, Notify};
 
 use crate::cursor::{
@@ -334,12 +334,16 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
             Err(format!("Cannot confirm the status of CLI subagent {id}. Wait for the client to reconnect or send a completion notification. Do not restart the task."))
         }
     };
-    let Some(slot) = tasks.slot(id) else {
-        if tasks
-            .calls
-            .lock()
-            .values()
-            .any(|t| t.agent.as_deref() == Some(id))
+    let local = tasks.slot(id);
+    // Once the receipt is bound, use the same branch lookup for this request
+    // and later ones. Reports and completion both wake the observer.
+    let Some(slot) = local.as_ref().filter(|s| s.round.get().is_none()) else {
+        if local.is_none()
+            && tasks
+                .calls
+                .lock()
+                .values()
+                .any(|t| t.agent.as_deref() == Some(id))
         {
             return Err(unknown());
         }
@@ -365,6 +369,9 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
                     format!("CLI subagent {id} stopped without completing its turn")
                 });
             }
+            if task.has_report {
+                return Ok(None);
+            }
             // timeout_at polls a ready notification before checking its timer.
             // Always allow the first read, but never extend a poll on wakeup.
             if tokio::time::Instant::now() >= deadline
@@ -385,7 +392,7 @@ pub(super) async fn observe(wait: &super::Wait) -> Result<Option<Arc<str>>, Stri
             }
         }
         Ok(Err(_)) => {}
-        Err(_) => return timed_out(Some(&slot)),
+        Err(_) => return timed_out(Some(slot)),
     }
     Err(format!(
         "CLI subagent {id} stopped without completing its turn"
@@ -762,6 +769,100 @@ mod tests {
              VALUES ('round','call','first',x'01',x'02',x'','agent');",
         ).execute(store.pool()).await.unwrap();
         Parents::new(store)
+    }
+
+    #[tokio::test]
+    async fn only_the_bound_worker_can_wake_await_without_settling_its_task() {
+        use crate::{
+            cursor::tools::{
+                runtime::{CursorToolRuntime, ExecContext},
+                send_to_agent,
+                tool_call_result::tool_result_channel,
+            },
+            model::{ConversationId, RunId, ToolCall},
+        };
+        let parents = committed_parent().await;
+        let store = &parents.store;
+        store
+            .ensure_conversation(&ConversationId::new("agent"))
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO runs(run_id,conversation_id,base_checkpoint_id,head_checkpoint_id,run_kind,status,created_at_ms,updated_at_ms)
+             SELECT 'child',conversation_id,current_checkpoint_id,current_checkpoint_id,'root','running',1,2 FROM conversations WHERE conversation_id='agent';
+             UPDATE conversations SET active_run_id='child' WHERE conversation_id='agent';"
+        ).execute(store.pool()).await.unwrap();
+        let slot = Arc::<Slot>::default();
+        let transport = TransportLifecycle::new();
+        transport.attach_stream();
+        let child = slot.connect("call", "agent", transport.clone());
+        let (actions, _incoming) = tokio::sync::mpsc::unbounded_channel();
+        let run = RunId::new("child");
+        child.activate(&run, &Default::default(), &actions);
+        assert!(child.reporter(&parents, &actions).is_none());
+        parents.bind("round".into(), "call", slot.clone()).unwrap();
+        let mut worker = CursorToolRuntime::default();
+        worker.cli_reporter = child.reporter(&parents, &actions);
+        let (sender, mut results) = tool_result_channel();
+        let mut parent = CursorToolRuntime::default();
+        parent.cli_tasks = Some(parents.open("later"));
+        let call = |name: &str, arguments: serde_json::Value| ToolCall {
+            index: 0,
+            call_id: "report".into(),
+            model_call_id: "cycle".into(),
+            name: name.into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            argument_error: None,
+        };
+        let ctx = ExecContext {
+            conversation_id: "parent".into(),
+            allow_subagents: true,
+            ..Default::default()
+        };
+        let send = |id: &str| {
+            call(
+                "SendToAgent",
+                serde_json::json!({"agent_id":id,"message":"progress"}),
+            )
+        };
+        let report = send("parent");
+        assert!(send_to_agent::start(&parent, &sender, &report, &ctx)
+            .await
+            .is_err());
+        let child_ctx = ExecContext {
+            conversation_id: "agent".into(),
+            ..Default::default()
+        };
+        let deliver = async |worker: &CursorToolRuntime, call: &ToolCall| {
+            send_to_agent::start(worker, &sender, call, &child_ctx).await
+        };
+        assert!(deliver(&worker, &send("other")).await.is_err());
+        let (next, _incoming) = tokio::sync::mpsc::unbounded_channel();
+        child.activate(&run, &Default::default(), &next);
+        assert!(deliver(&worker, &report).await.is_err());
+        worker.cli_reporter = child.reporter(&parents, &next);
+        let wait = call(
+            "Await",
+            serde_json::json!({"task_id":"agent","block_until_ms":30000}),
+        );
+        super::super::start(&parent, &sender, &wait, &ctx)
+            .await
+            .unwrap();
+        let sent = deliver(&worker, &report).await.unwrap().completion.unwrap();
+        assert!(!sent.result().is_error);
+        let receipt = tokio::time::timeout(std::time::Duration::from_secs(2), results.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(receipt.result().content.contains("still_running"));
+        assert_eq!(*slot.turn.borrow(), Turn::Pending);
+        assert!(deliver(&worker, &report).await.is_err());
+        let mut later = report;
+        later.model_call_id = "later".into();
+        let _replacement = slot.connect("call", "agent", transport);
+        assert!(deliver(&worker, &later).await.is_err());
     }
 
     #[tokio::test]

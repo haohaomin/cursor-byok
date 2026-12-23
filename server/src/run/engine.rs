@@ -25,6 +25,7 @@ pub struct RunEngine {
     provider: Arc<dyn Provider>,
     compaction_prompts_dir: Option<PathBuf>,
     compaction_prompt_override: Option<String>,
+    receive_agent_reports: bool,
 }
 
 // Persist ordinary continuation prompts so later responses cannot displace
@@ -42,7 +43,13 @@ impl RunEngine {
             provider,
             compaction_prompts_dir,
             compaction_prompt_override: None,
+            receive_agent_reports: false,
         }
+    }
+
+    pub(crate) fn with_agent_reports(mut self, enabled: bool) -> Self {
+        self.receive_agent_reports = enabled;
+        self
     }
 
     pub fn with_compaction_prompt_override(mut self, prompt: Option<String>) -> Self {
@@ -238,6 +245,21 @@ impl RunEngine {
         'model: loop {
             if cancellation.is_cancelled() {
                 return (RunOutcome::Cancelled, usage);
+            }
+            if self.receive_agent_reports && prepared.action != RunAction::Compact {
+                match super::messages::receive_reports(
+                    &self.store,
+                    prepared,
+                    client,
+                    cancellation,
+                    checkpoint,
+                )
+                .await
+                {
+                    Ok(Some(next)) => checkpoint = next,
+                    Ok(None) => {}
+                    Err(outcome) => return (outcome, usage),
+                }
             }
             let mut messages = match self.store.load_checkpoint_messages(checkpoint).await {
                 Ok(messages) => messages,
@@ -867,6 +889,25 @@ impl RunEngine {
                     };
                     if inserted {
                         continue 'model;
+                    }
+                }
+                // A worker can report while the parent is streaming its last answer.
+                if self.receive_agent_reports {
+                    match super::messages::receive_reports(
+                        &self.store,
+                        prepared,
+                        client,
+                        cancellation,
+                        checkpoint,
+                    )
+                    .await
+                    {
+                        Ok(Some(next)) => {
+                            checkpoint = next;
+                            continue 'model;
+                        }
+                        Ok(None) => {}
+                        Err(outcome) => return (outcome, usage),
                     }
                 }
                 client.phase.begin_finalizing();

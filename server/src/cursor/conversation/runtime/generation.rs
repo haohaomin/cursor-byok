@@ -264,6 +264,7 @@ pub(super) fn spawn_run_request(
                         handle.request_id(),
                         &request,
                         compile::PrepareDependencies {
+                            can_report: generation.tool_runtime.cli_reporter.is_some(),
                             parent: if generation.start == GenerationStart::Request { handle.parent() } else { None },
                             supports_image_generation: generation.tools.supports_image_generation(),
                             compiler: &dependencies.compiler,
@@ -527,6 +528,7 @@ pub(super) fn spawn_run_request(
                 dependencies.provider.clone(),
                 dependencies.compiler.compaction_prompts_dir(),
             )
+            .with_agent_reports(generation.tool_runtime.cli_tasks.is_some())
             .with_compaction_prompt_override(context.compaction_prompt_override.clone());
             if let Some(child) = &generation.cli_child {
                 child.activate(&run_id, &request, &generation.runtime_actions);
