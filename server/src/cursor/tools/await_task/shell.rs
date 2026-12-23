@@ -85,8 +85,7 @@ impl Shell {
             let found = self
                 .pattern
                 .as_ref()
-                .and_then(|pattern| pattern.find(observed.body))
-                .filter(|m| !m.is_empty())
+                .and_then(|pattern| pattern.find_iter(observed.body).find(|m| !m.is_empty()))
                 .map(|m| bounded_match(m.as_str()));
             if observed.completed {
                 return Ok(output::complete(

@@ -149,6 +149,38 @@ async fn shell_regex_only_matches_body_and_returns_still_running() {
 }
 
 #[tokio::test]
+async fn shell_empty_matches_do_not_wake_or_hide_later_output() {
+    let (runtime, mut receiver, started) = begin(json!({
+        "task_id":"12","block_until_ms":5000,"pattern":"^$|^READY$"
+    }))
+    .await;
+    let header = "---\r\nstatus: running\r\n---\r\n";
+    reply(
+        &runtime,
+        &started.messages[0],
+        read(&format!("{header}starting\r\n\r\n")),
+    )
+    .await;
+    let next = tokio::select! {
+        _ = receiver.recv() => panic!("empty match ended observation"),
+        message = runtime.next_message() => message,
+        _ = tokio::time::sleep(Duration::from_secs(2)) => panic!("missing next read"),
+    };
+    reply(
+        &runtime,
+        &next,
+        read(&format!("{header}starting\r\n\r\nREADY\r\n")),
+    )
+    .await;
+    let completion = done(&mut receiver).await;
+    let pb::await_success::AwaitResult::StillRunning(value) = success(&completion) else {
+        panic!("pattern match must not complete the process");
+    };
+    assert_eq!(value.regex_match.as_deref(), Some("READY"));
+    assert!(runtime.running_exec_ids().await.is_empty());
+}
+
+#[tokio::test]
 async fn shell_poll_uses_another_read_and_does_not_block_cancellation() {
     let (runtime, mut receiver, started) =
         begin(json!({"task_id":"12","block_until_ms":5000})).await;

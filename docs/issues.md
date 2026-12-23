@@ -1,5 +1,13 @@
 # Issue 清单
 
+## 2026-12-24 本地复测
+
+| 问题 | 修复与验证范围 |
+| --- | --- |
+| [#301](https://github.com/leookun/cursor-byok/issues/301) Shell 单侧预览为空 | 客户端仅返回开头或结尾并提供省略字数时，模型原先收到无输出。现在保留该片段和省略位置，已有输出优先。[模拟回执](../server/tests/tool_presentation/shell_approval.rs)覆盖成功、失败、中文和已过滤内容，核对卡片、存档及下一轮模型输入。仍需在原帖桌面环境确认气泡。 |
+| [#244](https://github.com/leookun/cursor-byok/issues/244) Await 漏读就绪行 | 正则先命中空行时继续查找非空匹配。[LF 回放](../server/tests/await_tools.rs)读取次数从 2 次降为 1 次，[CRLF 回归](../server/src/cursor/tools/await_task/tests.rs)确认空行不会唤醒，后续 READY 可唤醒且进程仍在运行。 |
+| #244 CLI 前台续发结束后仍接受子连接 | [回执测试](../server/src/cursor/tools/await_task/cli.rs)复现前台答复缺少代理 ID 时遗留注册。现在按调用 ID 注销，迟到的连接无法再接入。未验证完整 Projects 编排。 |
+
 ## 2026-12-22 进度
 
 此前 39 个提交已进入 `b301e1f4`。后续 [70 个修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a) 与 196 个非草稿 PR 一起合入，随后补齐 13 个草稿。详见 [209 个 PR 的审查和验证记录](pull-requests.md)。以下保留各轮验证时的记录。尚需真实平台或渠道复测的项目继续单列，发布状态见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases/latest)。

@@ -270,12 +270,13 @@ impl CliTasks {
             return None;
         }
         let call_id = call.tool_call_id.as_ref()?;
-        let agent = success.agent_id.as_ref().filter(|id| !id.is_empty())?;
         let mut calls = self.calls.lock();
+        // A foreground resume can return just the answer, without an agent ID.
         if !success.is_background {
             calls.remove(call_id);
             return None;
         }
+        let agent = success.agent_id.as_ref().filter(|id| !id.is_empty())?;
         calls.get(call_id)?;
         // A resumed background turn reuses the agent ID, but has a new
         // call ID. Retire only finished turns. Existing receivers keep
@@ -481,18 +482,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn foreground_resume_without_agent_id_retires_the_pending_cli_call() {
+        check_terminal_receipt(
+            serde_json::json!({"resume":"agent", "prompt":"continue"}),
+            pb::subagent_result::Result::Success(pb::SubagentSuccess {
+                final_message: Some("finished".into()),
+                ..Default::default()
+            }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn failed_cli_task_retires_registration_after_the_client_receipt() {
+        check_terminal_receipt(
+            serde_json::json!({"description":"child","prompt":"check","run_in_background":true}),
+            pb::subagent_result::Result::Error(pb::SubagentError {
+                agent_id: Some("agent".into()),
+                error: "child failed to start".into(),
+            }),
+        )
+        .await;
+    }
+
+    async fn check_terminal_receipt(
+        args: serde_json::Value,
+        response: pb::subagent_result::Result,
+    ) {
         use crate::cursor::tools::{
             codec::{client_event, ClientExecEvent},
             runtime::{CursorToolRuntime, ExecContext},
         };
 
+        let failed = matches!(response, pb::subagent_result::Result::Error(_));
         let parents = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = parents.open("one");
         let mut runtime = CursorToolRuntime::default();
         runtime.cli_tasks = Some(tasks.clone());
-        let args =
-            serde_json::json!({"description":"child", "prompt":"check", "run_in_background":true});
         let call = crate::model::ToolCall {
             index: 0,
             name: "Task".into(),
@@ -506,15 +532,12 @@ mod tests {
             .reserve_exec(&call, &ExecContext::default())
             .await
             .unwrap();
-        let _early_child = parents.child(&parent("one"), "agent").expect("registered");
+        let early = parents.child(&parent("one"), "agent").unwrap();
         let message = pb::ExecClientMessage {
             id,
             message: Some(pb::exec_client_message::Message::SubagentResult(
                 pb::SubagentResult {
-                    result: Some(pb::subagent_result::Result::Error(pb::SubagentError {
-                        agent_id: Some("agent".into()),
-                        error: "child failed to start".into(),
-                    })),
+                    result: Some(response),
                 },
             )),
             ..Default::default()
@@ -523,12 +546,14 @@ mod tests {
         else {
             panic!("expected final Task receipt");
         };
-        assert!(result.result().is_error);
-        tasks.received(result.tool_call());
-        assert!(
-            parents.child(&parent("one"), "agent").is_none(),
-            "failed Task still accepts a child after terminal receipt"
-        );
+        assert_eq!(result.result().is_error, failed);
+        if !failed {
+            assert_eq!(result.result().content, "finished");
+        }
+        assert!(tasks.received(result.tool_call()).is_none());
+        early.settle(Some("late".into()));
+        assert!(parents.child(&parent("one"), "agent").is_none());
+        assert!(parents.child(&parent("one"), "unrelated").is_none());
         assert!(!tasks.calls.lock().contains_key("call"));
     }
 

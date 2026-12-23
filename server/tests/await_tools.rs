@@ -132,6 +132,7 @@ async fn shell_await_matches_anchored_output_on_lf_and_crlf() {
         "shell_regex_lf",
         "shell_regex_crlf",
         "shell_regex_literal_crlf",
+        "shell_regex_empty_before_ready",
     ] {
         check_await_round(kind).await;
     }
@@ -169,6 +170,11 @@ async fn check_await_round(kind: &str) {
         )),
         "shell_regex_crlf" => Some((CRLF_OUTPUT, "^READY$", "READY")),
         "shell_regex_literal_crlf" => Some((CRLF_OUTPUT, r"READY\r\n", "READY\r\n")),
+        "shell_regex_empty_before_ready" => Some((
+            "---\nstatus: running\n---\nstarting\n\nREADY\n",
+            "^$|^READY$",
+            "READY",
+        )),
         _ => None,
     };
     let args = match kind {

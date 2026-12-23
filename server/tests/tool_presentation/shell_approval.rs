@@ -723,6 +723,67 @@ async fn direct_shell_partial_reply_keeps_both_matching_streams_in_order() {
 }
 
 #[tokio::test]
+async fn one_sided_shell_excerpt_survives_without_restoring_filtered_streams() {
+    for failed in [false, true] {
+        let mut session = Session::new().await;
+        session
+            .event(Event::Stdout(pb::ShellStreamStdout {
+                data: "filtered stream".into(),
+            }))
+            .await;
+        let visible = r#"{"结果":"保留🙂"}"#;
+        let result = if failed {
+            pb::shell_result::Result::Failure(pb::ShellFailure {
+                exit_code: 23,
+                output_tail: Some(visible.into()),
+                elided_chars: Some(12),
+                ..Default::default()
+            })
+        } else {
+            pb::shell_result::Result::Success(pb::ShellSuccess {
+                output_head: Some(visible.into()),
+                elided_chars: Some(12),
+                ..Default::default()
+            })
+        };
+        session.direct(result).await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].is_error, failed);
+        assert!(
+            history[0].content.contains(visible),
+            "{}",
+            history[0].content
+        );
+        assert!(!history[0].content.contains("filtered stream"));
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(card)) = &cards[0].tool else {
+            panic!("missing Shell card")
+        };
+        assert_eq!(card.result, session.shell_result);
+        let preview = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => r.interleaved_output,
+            pb::shell_result::Result::Failure(r) => r.interleaved_output,
+            _ => panic!("unexpected Shell result"),
+        }
+        .unwrap();
+        let marker = "[truncated: 12 characters omitted]";
+        let expected = if failed {
+            format!("{marker}\n{visible}")
+        } else {
+            format!("{visible}\n{marker}")
+        };
+        assert_eq!(preview, expected);
+        assert!(history[0].content.ends_with(&preview));
+        let requests = session.provider.requests();
+        let projected = requests[1].history.iter().find_map(|m| match &m.content {
+            ProjectedContent::ToolResult(r) => Some(&r.content),
+            _ => None,
+        });
+        assert_eq!(projected, Some(&history[0].content));
+    }
+}
+
+#[tokio::test]
 async fn direct_shell_replaced_or_elided_reply_does_not_restore_previous_text() {
     for reply in [
         pb::ShellSuccess {
@@ -730,6 +791,7 @@ async fn direct_shell_replaced_or_elided_reply_does_not_restore_previous_text() 
             ..Default::default()
         },
         pb::ShellSuccess {
+            stdout: "filtered".into(),
             output_head: Some("start".into()),
             elided_chars: Some(12),
             ..Default::default()

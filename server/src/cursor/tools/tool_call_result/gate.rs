@@ -93,11 +93,17 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     }
     if let Some(text) = combined.as_mut().filter(|text| !text.is_empty()) {
         *text = truncate_edges("Shell interleaved output", text, SHELL_INTERLEAVED_LIMIT);
-    } else if let (Some(head), Some(tail), Some(count)) = (head, tail, omitted.filter(|n| *n > 0)) {
-        // Cursor renders interleaved_output but does not render the excerpt fields.
-        *combined = Some(format!(
-            "{head}\n[truncated: {count} characters omitted]\n{tail}"
-        ));
+    } else if let Some(count) = omitted.filter(|n| *n > 0) {
+        // Cursor renders interleaved_output. A partial excerpt must not
+        // displace separate streams or bring back text the client filtered.
+        let marker = format!("[truncated: {count} characters omitted]");
+        let no_streams = stdout.is_empty() && stderr.is_empty();
+        match (head.as_deref(), tail.as_deref()) {
+            (Some(first), Some(last)) => *combined = Some(format!("{first}\n{marker}\n{last}")),
+            (Some(first), None) if no_streams => *combined = Some(format!("{first}\n{marker}")),
+            (None, Some(last)) if no_streams => *combined = Some(format!("{marker}\n{last}")),
+            _ => {}
+        }
     }
 }
 
