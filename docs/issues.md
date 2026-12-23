@@ -11,6 +11,7 @@
 | #191 重置时间带小数时账号指标消失 | [宿主测试](../server/src/plugin/registry/manual_refresh_tests.rs)复现 Codex 重置时间含半毫秒时读不到周额度。Codex、Grok 的重置和冷却时间现在使用整数毫秒。三种插件共 162 项测试及 127 项宿主测试通过。未接入真实账号。 |
 | [#302](https://github.com/leookun/cursor-byok/issues/302) 后台命令回执中目录为空字符串 | [直接回执测试](../server/tests/tool_round.rs)在 `6b9be848` 复现有客户端目录却丢失输出路径。修后卡片保留目录，模型收到 `/tmp/terminals/42.txt`。显式文件路径优先，未改写模型主动发出的 Read。工具与等待回归 122 项通过。 |
 | [#504](https://github.com/leookun/cursor-byok/issues/504) 重发首条用户消息会取消正在执行的 Read | [模拟传输](../server/tests/issue504_repro.rs)在 `a0471441` 复现通过 InjectContextAction 重发时取消 Read。现在同一注入重复两次，启动时等首条消息保存后才确认一次，工具执行中只确认一次且不打断 Read。下一轮模型请求保留历史前缀，同文新 ID 仍可中断。未验证原帖桌面环境和 Write 缺参的成因。 |
+| [#511](https://github.com/leookun/cursor-byok/issues/511) 清空统计后仍重试写入已经删除的请求 | [临时库回归](../server/src/cursor/services/observability/worker.rs)复现乱序请求触发外键错误、响应分块在清理后反复重试。现在只向未结束的记录写入，删除后释放队列，不生成孤立数据块。[补测](../server/tests/cursor_trace_queue.rs)确认迟到事件保留原错误，写入失败回滚计数，仅清理详情时保留汇总并可继续记录。未访问用户库，原帖 19.09 GB 占用来源仍未知。 |
 
 ## 2026-12-22 进度
 

@@ -346,3 +346,79 @@ async fn flush_all(store: &Store, buffers: &mut HashMap<String, ResponseBuffer>)
         flush_one(store, buffers, &request_id).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn clearing_statistics_does_not_block_the_ordered_request_queue() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        store.set_detailed_logging(true).await.unwrap();
+        let id = "ordered";
+        store
+            .start_cursor_trace_if_detailed(id, None, "local_byok", None)
+            .await
+            .unwrap();
+        let mut orders = HashMap::new();
+        for seq in [1, 0, 2] {
+            if seq == 0 {
+                store.clear_all_statistics_storage().await.unwrap();
+            }
+            append_request(
+                &store, &mut orders, id, "bidi_request".into(),
+                bytes::Bytes::from_static(b"request body"),
+                serde_json::json!({"append_seqno": seq, "accepted": true, "route_outcome": "local"}),
+            ).await.unwrap();
+        }
+        assert!(orders[id].pending.is_empty());
+        assert!(store
+            .get_blob(&crate::store::BlobId::digest(b"request body"))
+            .await
+            .unwrap()
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn clearing_statistics_during_a_stream_releases_buffered_and_late_chunks() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        store.set_detailed_logging(true).await.unwrap();
+        let id = "running";
+        store
+            .start_cursor_trace_if_detailed(id, None, "local_byok", None)
+            .await
+            .unwrap();
+        let mut states = HashMap::new();
+        let mut buffers = HashMap::new();
+        let mut orders = HashMap::new();
+        for index in 0..3 {
+            process(
+                &store,
+                &mut states,
+                &mut buffers,
+                &mut orders,
+                TraceEvent::ResponseChunk {
+                    request_id: id.into(),
+                    source: "byok_server".into(),
+                    data: bytes::Bytes::from_static(b"stream body"),
+                },
+            )
+            .await;
+            if index == 0 {
+                assert_eq!(buffers[id].chunks.len(), 1);
+                store.clear_all_statistics_storage().await.unwrap();
+            }
+            flush_all(&store, &mut buffers).await;
+            assert!(
+                buffers.is_empty(),
+                "attempt {index} retained a deleted trace for retry"
+            );
+        }
+        assert!(store.cursor_trace(id).await.unwrap().is_none());
+        assert!(store
+            .get_blob(&crate::store::BlobId::digest(b"stream body"))
+            .await
+            .unwrap()
+            .is_none());
+    }
+}

@@ -189,6 +189,92 @@ async fn saturated_trace_queue_still_finishes_after_accepted_chunks() {
 }
 
 #[tokio::test]
+async fn late_stream_events_cannot_reopen_or_overwrite_a_finished_trace() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    let id = "finished";
+    store
+        .start_cursor_trace_if_detailed(id, None, "local_byok", None)
+        .await
+        .unwrap();
+    store
+        .finish_cursor_trace(id, Some("original"))
+        .await
+        .unwrap();
+    let before = store.cursor_trace(id).await.unwrap().unwrap();
+    store.start_cursor_trace_response(id, 200).await.unwrap();
+    store
+        .append_cursor_trace_request(
+            id,
+            "bidi_request",
+            "cursor_client",
+            b"late",
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+    store
+        .add_cursor_trace_response_chunk(id, "byok_server", b"late")
+        .await
+        .unwrap();
+    store.finish_cursor_trace(id, None).await.unwrap();
+    let after = store.cursor_trace(id).await.unwrap().unwrap();
+    assert_eq!(after.error_message.as_deref(), Some("original"));
+    assert_eq!(after.finished_at_ms, before.finished_at_ms);
+    assert_eq!(after.http_status, None);
+    assert_eq!((after.request_bytes, after.response_event_count), (0, 0));
+    assert!(store.cursor_trace_artifacts(id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn trace_counts_only_committed_data_across_detail_cleanup() {
+    let (_directory, store) = fixtures::temp_store().await;
+    store.set_detailed_logging(true).await.unwrap();
+    let id = "active";
+    store
+        .start_cursor_trace_if_detailed(id, None, "local_byok", None)
+        .await
+        .unwrap();
+    let meta = serde_json::json!({});
+    store
+        .append_cursor_trace_request(id, "bidi_request", "cursor_client", b"body", &meta)
+        .await
+        .unwrap();
+    store.clear_statistics_storage().await.unwrap();
+    assert!(store.cursor_trace_artifacts(id).await.unwrap().is_empty());
+    // Source validation fails after the summary update. Both writes must roll back.
+    assert!(store
+        .append_cursor_trace_request(id, "bidi_request", "invalid", b"bad", &meta)
+        .await
+        .is_err());
+    assert!(store
+        .add_cursor_trace_response_chunk(id, "invalid", b"bad")
+        .await
+        .is_err());
+    let summary = store.cursor_trace(id).await.unwrap().unwrap();
+    assert_eq!(summary.first_response_at_ms, None);
+    assert!(store
+        .get_blob(&cursor_server::store::BlobId::digest(b"bad"))
+        .await
+        .unwrap()
+        .is_none());
+    store
+        .add_cursor_trace_response_chunk(id, "byok_server", b"ok")
+        .await
+        .unwrap();
+    let summary = store.cursor_trace(id).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            summary.request_bytes,
+            summary.response_bytes,
+            summary.response_event_count
+        ),
+        (4, 2, 1)
+    );
+    assert_eq!(store.cursor_trace_artifacts(id).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn reusing_a_closed_request_id_cannot_append_to_the_previous_trace() {
     let (_directory, store) = fixtures::temp_store().await;
     store.set_detailed_logging(true).await.unwrap();

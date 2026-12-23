@@ -82,9 +82,22 @@ impl Store {
         metadata: &serde_json::Value,
     ) -> Result<()> {
         let metadata_json = serde_json::to_string(metadata)?;
-        let blob_id = BlobId::digest(data);
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        // A cleanup can delete an active trace while requests are queued.
+        // Claim the summary before writing any blobs, in the same transaction.
+        let updated = sqlx::query(
+            "UPDATE cursor_run_traces
+             SET request_bytes = request_bytes + ? WHERE request_id = ? AND finished_at_ms IS NULL",
+        )
+        .bind(as_i64(data.len()))
+        .bind(request_id)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Ok(());
+        }
+        let blob_id = BlobId::digest(data);
         Self::put_blob_tx(&mut tx, &blob_id, data, &[]).await?;
         Self::link_cursor_trace_artifact_tx(
             &mut tx,
@@ -94,14 +107,6 @@ impl Store {
             &blob_id,
             &metadata_json,
         )
-        .await?;
-        sqlx::query(
-            "UPDATE cursor_run_traces
-             SET request_bytes = request_bytes + ? WHERE request_id = ?",
-        )
-        .bind(as_i64(data.len()))
-        .bind(request_id)
-        .execute(&mut *tx)
         .await?;
         // The first Run owns the summary even if a later turn on the same
         // transport supplies different options, or the user clears details.
@@ -212,9 +217,8 @@ impl Store {
         sqlx::query(
             "UPDATE cursor_run_traces
              SET status = 'running', http_status = ?,
-                 first_response_at_ms = COALESCE(first_response_at_ms, ?),
-                 finished_at_ms = NULL, error_message = NULL
-             WHERE request_id = ?",
+                 first_response_at_ms = COALESCE(first_response_at_ms, ?)
+             WHERE request_id = ? AND finished_at_ms IS NULL",
         )
         .bind(status as i64)
         .bind(now)
@@ -248,6 +252,23 @@ impl Store {
         let response_bytes = chunks.iter().map(|chunk| chunk.data.len()).sum::<usize>();
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        // A deleted trace cannot accept retries. Let the worker release its buffer.
+        let updated = sqlx::query(
+            "UPDATE cursor_run_traces
+             SET response_bytes = response_bytes + ?,
+                 response_event_count = response_event_count + ?,
+                 first_response_at_ms = COALESCE(first_response_at_ms, ?)
+             WHERE request_id = ? AND finished_at_ms IS NULL",
+        )
+        .bind(as_i64(response_bytes))
+        .bind(chunks.len() as i64)
+        .bind(now_ms())
+        .bind(request_id)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Ok(());
+        }
         for chunk in chunks {
             let metadata_json =
                 serde_json::to_string(&serde_json::json!({"byte_count": chunk.data.len()}))?;
@@ -263,19 +284,6 @@ impl Store {
             )
             .await?;
         }
-        sqlx::query(
-            "UPDATE cursor_run_traces
-             SET response_bytes = response_bytes + ?,
-                 response_event_count = response_event_count + ?,
-                 first_response_at_ms = COALESCE(first_response_at_ms, ?)
-             WHERE request_id = ?",
-        )
-        .bind(as_i64(response_bytes))
-        .bind(chunks.len() as i64)
-        .bind(now_ms())
-        .bind(request_id)
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -285,7 +293,7 @@ impl Store {
         sqlx::query(
             "UPDATE cursor_run_traces
              SET status = ?, finished_at_ms = ?, error_message = ?
-             WHERE request_id = ?",
+             WHERE request_id = ? AND finished_at_ms IS NULL",
         )
         .bind(if error.is_some() {
             "error"
