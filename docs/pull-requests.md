@@ -2,7 +2,7 @@
 
 ## 2026-12-24 本仓库复查
 
-[#57](https://github.com/haohaomin/cursor-byok/pull/57) 已合入的原生 Chat 修复现覆盖插件的显式空回放。[插件测试](../server/plugins/build-in/copilot-auth/openai_sse_test.ts)核对空值、别名、分片、正文和工具配对。五个内置插件共 251 项、服务端单测 899 项、工具历史及正文标签集成 30 项通过。原帖验证范围见 [#86](issues.md#2026-12-24-本地复测)。
+[#57](https://github.com/haohaomin/cursor-byok/pull/57) 原生 Chat 回放已合入。本地补修[插件](../server/src/plugin/sdk/protocol/openai_chat.ts)丢失显式空值和 Responses 最终快照明文的问题。仅实际目标模型 ID 末段以 `deepseek-` 开头时才跨协议回放，所有推理项必须都有完整明文。[8 组转换测试](../server/plugins/build-in/copilot-auth/openai_sse_test.ts)覆盖顺序、模型覆盖、加密项、摘要、空数组和缺少文本。五个内置插件 253 项通过。[外部 API 与原帖核对范围](issues.md#2026-12-24-本地复测)另列。
 
 [#122](https://github.com/haohaomin/cursor-byok/pull/122) 外部 HTTP 接口转发到 Responses WebSocket 时，[协议转换](../server/src/api/byok/protocol.rs)现在保留显式思考强度和 Fast。Chat、Responses 各 4 组真实回环连接，缺省使用配置的 `low` 且不申请 Fast，显式指定时发出 `high` 和 `fast`。外部 API 测试 42 项通过，含 [#348 相关记录复测](issues.md#2026-12-24-本地复测)。
 

@@ -1,5 +1,5 @@
 import type { JsonValue, PluginContext } from "../plugin.ts";
-import { type LlmContentPart, type LlmRequest, type ModelEvent, type ModelUsage, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
+import { type LlmContentPart, type LlmReplayState, type LlmRequest, type ModelEvent, type ModelUsage, type ProviderOutput, ProviderRefusal, streamError, streamPayloads } from "../provider.ts";
 
 /** 本协议产生的回放状态种类;与宿主内置 Chat Provider 一致,可互相回放。 */
 export const REPLAY_KIND = "openai_chat";
@@ -45,14 +45,37 @@ function chatContent(parts: LlmContentPart[]): JsonValue {
   );
 }
 
+function chatReasoning(state: LlmReplayState | null, model: string | null): string | null {
+  if (!state) return null;
+  const value = record(state.value);
+  if (state.providerKind === REPLAY_KIND) return text(value?.reasoning_content);
+  // DeepSeek 跨协议续写要求每一项都有完整的原生明文，不能用展示摘要补齐。
+  if (state.providerKind !== "openai_responses" || !model?.split("/").at(-1)?.toLowerCase().startsWith("deepseek-")) return null;
+  const items = value?.items;
+  if (!Array.isArray(items) || items.length === 0) return null;
+  let result = "";
+  for (const raw of items) {
+    const item = record(raw);
+    if (item?.type !== "reasoning" || (item.status != null && item.status !== "completed")) return null;
+    if (!Array.isArray(item.content) || item.content.length === 0) return null;
+    for (const entry of item.content) {
+      const part = record(entry);
+      if (part?.type !== "reasoning_text" || typeof part.text !== "string") return null;
+      result += part.text;
+    }
+  }
+  return result;
+}
+
 export function buildChatBody(call: OpenAiChatCall): Record<string, JsonValue> {
   const messages: JsonValue[] = [];
+  const model = call.extraBody?.model === undefined ? call.model : text(call.extraBody.model);
   if (call.request.instructions) {
     messages.push({ role: "system", content: call.request.instructions });
   }
   for (const message of call.request.messages) {
     if (message.role === "assistant") {
-      const reasoning = message.replayState?.providerKind === REPLAY_KIND ? text(record(message.replayState.value)?.reasoning_content) : null;
+      const reasoning = chatReasoning(message.replayState, model);
       // 显式空字符串是原生回放数据，只有缺失或 null 才表示没有回放。
       if (!message.text && message.toolCalls.length === 0 && reasoning === null) continue;
       const value: Record<string, JsonValue> = {

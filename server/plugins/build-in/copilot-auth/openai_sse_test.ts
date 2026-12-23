@@ -158,6 +158,54 @@ Deno.test("Chat keeps empty replay data on a tool call and its matching result",
   assert(result.tool_call_id === "call_bg" && result.content === "ok");
 });
 
+Deno.test("DeepSeek Chat replays only complete Responses plaintext in order", async () => {
+  const full = {
+    type: "reasoning",
+    summary: [{ type: "summary_text", text: "display only" }],
+    content: [{ type: "reasoning_text", text: "read " }, { type: "reasoning_text", text: "it" }],
+  };
+  const model = "gateway/DeepSeek-V4-Pro";
+  const next = { ...full, content: [{ type: "reasoning_text", text: " then verify" }] };
+  for (
+    const [target, output, expected, extraBody] of [
+      [model, [full, next], "read it then verify"],
+      [model, [full], undefined, { model: "other" }],
+      ["gateway/not-deepseek", [full], undefined],
+      ["deepseek-v4/other", [full], undefined],
+      [model, [full, { type: "reasoning", encrypted_content: "opaque" }], undefined],
+      [model, [{ ...full, content: [] }], undefined],
+      [model, [{ ...full, content: full.summary }], undefined],
+      [model, [{ ...full, content: [...full.content, { type: "reasoning_text" }] }], undefined],
+    ] as const
+  ) {
+    const response = { status: "completed", output };
+    const { events, error } = await run(
+      protocols[1],
+      frame(JSON.stringify({ type: "response.completed", response })),
+    );
+    assert(error === undefined, String(error));
+    const replayState = events.find((e) => e.type === "replay-state");
+    assert(replayState);
+    const body = buildChatBody({
+      url: "https://example.invalid",
+      model: target,
+      extraBody,
+      request: {
+        ...request,
+        messages: [{
+          role: "assistant",
+          text: "answer",
+          thinking: "display only",
+          replayState,
+          toolCalls: [],
+        }],
+      },
+    });
+    const assistant = (body.messages as Record<string, unknown>[])[1];
+    assert(assistant.reasoning_content === expected, JSON.stringify(assistant));
+  }
+});
+
 Deno.test("Chat ignores empty usage frames and preserves explicit zero counts", async () => {
   const chat = protocols[0];
   for (const count of [31, 0, null]) {
