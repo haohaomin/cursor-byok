@@ -63,7 +63,7 @@ pub struct ConversationOutput {
     context_sync: RequestContextSynchronizer,
     inputs: super::inputs::Inputs,
     initial_claims: Vec<String>,
-    pending_steers: HashSet<String>,
+    pending_steers: HashMap<String, MessageDelivery>,
     superseded: CancellationToken,
     user_stop: std::sync::Arc<super::UserStop>,
 }
@@ -122,7 +122,7 @@ impl ConversationOutput {
             context_sync: runtime.context_sync,
             inputs: runtime.inputs,
             initial_claims: Vec::new(),
-            pending_steers: HashSet::new(),
+            pending_steers: HashMap::new(),
             superseded: runtime.superseded,
             user_stop: runtime.user_stop,
         }
@@ -572,7 +572,10 @@ impl ConversationOutput {
                         if stopping
                             || interrupted_rounds.contains(&round_id)
                             || self.inputs.has_pending()
-                            || !self.pending_steers.is_empty()
+                            || self
+                                .pending_steers
+                                .values()
+                                .any(|d| *d == MessageDelivery::BreakMessages)
                         {
                             interrupted_rounds.insert(round_id.clone());
                             interrupted_tool_calls.extend(active_tool_calls.iter().cloned());
@@ -690,7 +693,7 @@ impl ConversationOutput {
                         }
 
                         if let CommitCause::RuntimeEvent { event_id } = &state.cause {
-                            if self.pending_steers.remove(event_id) {
+                            if self.pending_steers.remove(event_id).is_some() {
                                 self.inputs.save_steer(event_id);
                             }
                             if event_id.starts_with("background-completed:") {
@@ -1207,7 +1210,10 @@ impl ConversationOutput {
                 || cli.is_some()
                     && matches!(
                         completion.tool_call().tool,
-                        Some(pb::tool_call::Tool::TaskToolCall(_))
+                        Some(
+                            pb::tool_call::Tool::TaskToolCall(_)
+                                | pb::tool_call::Tool::SendToAgentToolCall(_)
+                        )
                     ))
                 && self.checkpoint.has_presentation_turn())
         {

@@ -256,24 +256,36 @@ pub(super) fn record_step_index(
         Some(Message::ToolCall(call)) => call,
         _ => return Ok(()),
     };
-    match &call.tool {
-        Some(Tool::SendMessageToolCall(_)) => turn.send_message_step_indices.push(step_index),
-        Some(Tool::TaskToolCall(task)) => {
-            let Some(id) = call.tool_call_id.as_ref().filter(|id| !id.is_empty()) else {
-                return Ok(());
-            };
-            let backgrounded = matches!(
+    let (tool, backgrounded) = match &call.tool {
+        Some(Tool::SendMessageToolCall(_)) => {
+            turn.send_message_step_indices.push(step_index);
+            return Ok(());
+        }
+        Some(Tool::TaskToolCall(task)) => (
+            pb::SubagentDispatchTool::Task,
+            matches!(
                 task.result.as_ref().and_then(|result| result.result.as_ref()),
                 Some(pb::task_result::Result::Success(success)) if success.is_background
-            );
-            turn.subagent_dispatch_steps.push(pb::SubagentDispatchStep {
-                step_index,
-                tool_call_id: id.clone(),
-                tool: pb::SubagentDispatchTool::Task as i32,
-                backgrounded,
-            });
-        }
-        _ => {}
+            ),
+        ),
+        Some(Tool::SendToAgentToolCall(send)) => (
+            pb::SubagentDispatchTool::SendToAgent,
+            matches!(
+                send.result
+                    .as_ref()
+                    .and_then(|result| result.result.as_ref()),
+                Some(pb::send_to_agent_result::Result::Success(_))
+            ),
+        ),
+        _ => return Ok(()),
+    };
+    if let Some(id) = call.tool_call_id.as_ref().filter(|id| !id.is_empty()) {
+        turn.subagent_dispatch_steps.push(pb::SubagentDispatchStep {
+            step_index,
+            tool_call_id: id.clone(),
+            tool: tool as i32,
+            backgrounded,
+        });
     }
     Ok(())
 }
@@ -323,6 +335,48 @@ async fn turn(store: &Store, raw: &[u8]) -> Result<Option<pb::AgentConversationT
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_message_dispatch_marks_only_success_as_backgrounded() {
+        use pb::send_to_agent_result::Result as Outcome;
+        for (result, backgrounded) in [
+            (None, false),
+            (Some(Outcome::Error(Default::default())), false),
+            (Some(Outcome::Success(Default::default())), true),
+        ] {
+            let mut turn = pb::AgentConversationTurnStructure {
+                steps: vec![vec![1]],
+                ..Default::default()
+            };
+            let call = pb::ToolCall {
+                tool_call_id: Some("send".into()),
+                tool: Some(pb::tool_call::Tool::SendToAgentToolCall(
+                    pb::SendToAgentToolCall {
+                        result: Some(pb::SendToAgentResult { result }),
+                        ..Default::default()
+                    },
+                )),
+                ..Default::default()
+            };
+            record_step_index(
+                &mut turn,
+                &pb::ConversationStep {
+                    message: Some(pb::conversation_step::Message::ToolCall(call)),
+                },
+            )
+            .unwrap();
+            assert!(turn.send_message_step_indices.is_empty());
+            assert_eq!(
+                turn.subagent_dispatch_steps,
+                [pb::SubagentDispatchStep {
+                    step_index: 1,
+                    tool_call_id: "send".into(),
+                    tool: pb::SubagentDispatchTool::SendToAgent as i32,
+                    backgrounded
+                }]
+            );
+        }
+    }
 
     #[test]
     fn newest_inputs_keep_the_native_window_without_scanning_imported_turns() {

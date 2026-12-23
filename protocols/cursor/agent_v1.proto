@@ -6650,6 +6650,52 @@ message SendInputResponse {
   bool success = 1;
 }
 
+// Cursor 3.34.8 agent.v1.SendToAgentToolCall and related descriptors.
+message SendToAgentArgs {
+  string tool_call_id = 1;
+  string agent_id = 2;
+  string message = 3;
+  string delivery = 4;
+  string title = 5;
+  optional string model = 6;
+  repeated string tracked_task_keys = 7;
+}
+
+message SendToAgentSuccess {
+  string worker_bc_id = 1;
+  string delivered_as = 2;
+  string message = 3;
+  optional SendToAgentRecipient recipient = 4;
+  optional bool action_required = 5;
+}
+
+message SendToAgentRecipient {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MAIN_BOT = 1;
+    KIND_PROJECT_SESSION = 2;
+  }
+  Kind kind = 1;
+  string id = 2;
+  string display_name = 3;
+}
+
+message SendToAgentError {
+  string error = 1;
+}
+
+message SendToAgentResult {
+  oneof result {
+    SendToAgentSuccess success = 1;
+    SendToAgentError error = 2;
+  }
+}
+
+message SendToAgentToolCall {
+  SendToAgentArgs args = 1;
+  SendToAgentResult result = 2;
+}
+
 // Copied from: local:agent.v1.SendMessageArgs (var: y0l)
 message SendMessageArgs {
   oneof message {
@@ -8075,6 +8121,7 @@ message ToolCall {
     SearchConversationsToolCall search_conversations_tool_call = 69;
     CreateGoalToolCall create_goal_tool_call = 70;
     UpdateGoalToolCall update_goal_tool_call = 71;
+    SendToAgentToolCall send_to_agent_tool_call = 74;
   }
 }
 

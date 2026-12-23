@@ -55,6 +55,13 @@ impl PromptCompiler {
         )
     }
 
+    pub(crate) fn enable_agent_messages(&self, prompt: &mut PromptSpec) -> Result<()> {
+        append_dynamic_tools(
+            &mut prompt.tools,
+            vec![self.assets.agent_message_tool.clone()],
+        )
+    }
+
     pub fn prompt_spec(
         &self,
         mode: Mode,

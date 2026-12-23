@@ -2,7 +2,11 @@
 //! active generation on its original connection and wait for a durable receipt.
 use super::{pb, Child, CliTasks, Turn};
 use crate::{
-    cursor::{compile::RuntimeAction, tools::runtime::subagent_key, transport::TransportLifecycle},
+    cursor::{
+        compile::{MessageDelivery, RuntimeAction},
+        tools::runtime::{subagent_key, ExecContext, SubagentModel},
+        transport::TransportLifecycle,
+    },
     model::{RunId, RuntimeEvent, ToolCall},
     run::CommandResult,
 };
@@ -42,6 +46,7 @@ impl Child {
 pub(crate) struct Steering {
     child: Weak<Child>,
     run: RunId,
+    pub delivery: MessageDelivery,
     pub event: RuntimeEvent,
     pub reply: oneshot::Sender<CommandResult>,
 }
@@ -101,6 +106,29 @@ impl CliTasks {
         agent: &str,
         call: &ToolCall,
     ) -> Result<Option<Delivery>, &'static str> {
+        self.running_child(conversation, agent)
+            .await?
+            .map(|child| child.send_prompt(call, FollowUp::Interrupt))
+            .transpose()
+    }
+
+    pub(crate) async fn queue_message(
+        &self,
+        context: &ExecContext,
+        args: &pb::SendToAgentArgs,
+        call: &ToolCall,
+    ) -> Result<Delivery, &'static str> {
+        self.running_child(&context.conversation_id, &args.agent_id)
+            .await?
+            .ok_or("This CLI subagent has finished. Use Task to resume it.")?
+            .send_prompt(call, FollowUp::Queue(&args.message, context))
+    }
+
+    async fn running_child(
+        &self,
+        conversation: &str,
+        agent: &str,
+    ) -> Result<Option<Arc<Child>>, &'static str> {
         let task = self
             .parents
             .store
@@ -110,7 +138,7 @@ impl CliTasks {
                 tracing::warn!(%error, "could not verify parent CLI task");
                 "Could not verify the CLI task receipt."
             })?
-            .ok_or("No unique background task on this CLI branch to interrupt.")?;
+            .ok_or("No unique background task on this CLI branch.")?;
         if task.finished {
             // Completed turns still resume through the client's normal session path.
             return Ok(None);
@@ -124,27 +152,50 @@ impl CliTasks {
         let child = slot.and_then(|s| s.owner.lock().upgrade());
         let child = child
             .filter(|child| child.agent == agent && child.live())
-            .ok_or("No connected CLI subagent to interrupt. Check its status with Await.")?;
-        child.send_prompt(call).map(Some)
+            .ok_or("No connected CLI subagent. Check its status with Await.")?;
+        Ok(Some(child))
     }
 }
 
+enum FollowUp<'a> {
+    Interrupt,
+    Queue(&'a str, &'a ExecContext),
+}
+
 impl Child {
-    fn send_prompt(self: &Arc<Self>, call: &ToolCall) -> Result<Delivery, &'static str> {
+    fn send_prompt(
+        self: &Arc<Self>,
+        call: &ToolCall,
+        follow_up: FollowUp<'_>,
+    ) -> Result<Delivery, &'static str> {
         let target = self.target.lock();
         let target = target
             .as_ref()
-            .ok_or("The CLI subagent is not ready for interruption.")?;
-        if call.arguments["model"] != target.model
-            || subagent_key(call.arguments["subagent_type"].as_str().unwrap_or_default())
-                != subagent_key(&target.role)
-        {
-            return Err("Cannot change the model or role of a running CLI subagent.");
-        }
-        let prompt = call.arguments["prompt"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or("A follow-up prompt is required.")?;
+            .ok_or("The CLI subagent is not ready for a follow-up.")?;
+        let (prompt, delivery) = match follow_up {
+            FollowUp::Queue(text, context) => {
+                if matches!(
+                    context.subagent_models.get(subagent_key(&target.role)),
+                    Some(SubagentModel::Disabled)
+                ) {
+                    return Err("This subagent type is disabled in Cursor settings.");
+                }
+                (text, MessageDelivery::InsertMessages)
+            }
+            FollowUp::Interrupt => {
+                if call.arguments["model"] != target.model
+                    || subagent_key(call.arguments["subagent_type"].as_str().unwrap_or_default())
+                        != subagent_key(&target.role)
+                {
+                    return Err("Cannot change the model or role of a running CLI subagent.");
+                }
+                let prompt = call.arguments["prompt"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or("A follow-up prompt is required.")?;
+                (prompt, MessageDelivery::BreakMessages)
+            }
+        };
         let body = serde_json::json!(prompt)
             .to_string()
             .replace('<', "\\u003c")
@@ -167,6 +218,7 @@ impl Child {
             .send(RuntimeAction::Steer(Steering {
                 child: Arc::downgrade(self),
                 run: target.run.clone(),
+                delivery,
                 event,
                 reply,
             }))
@@ -227,11 +279,11 @@ mod tests {
         ] {
             let mut invalid = call();
             invalid.arguments[key] = value.into();
-            assert!(child.send_prompt(&invalid).is_err());
+            assert!(child.send_prompt(&invalid, FollowUp::Interrupt).is_err());
         }
         assert!(incoming.is_empty());
         let mut send = || {
-            let delivery = child.send_prompt(&call()).unwrap();
+            let delivery = child.send_prompt(&call(), FollowUp::Interrupt).unwrap();
             let RuntimeAction::Steer(action) = incoming.try_recv().unwrap() else {
                 panic!()
             };
@@ -279,7 +331,7 @@ mod tests {
         {
             let mut call = call();
             call.model_call_id = format!("run:{i}");
-            let delivery = child.send_prompt(&call).unwrap();
+            let delivery = child.send_prompt(&call, FollowUp::Interrupt).unwrap();
             let RuntimeAction::Steer(action) = incoming.try_recv().unwrap() else {
                 panic!()
             };

@@ -24,9 +24,27 @@ async fn prepare_request(
     store: &Store,
     request: &pb::AgentRunRequest,
 ) -> crate::Result<CursorRunContext> {
+    prepare_for_client(store, request, false).await
+}
+
+async fn prepare_for_client(
+    store: &Store,
+    request: &pb::AgentRunRequest,
+    is_cli: bool,
+) -> crate::Result<CursorRunContext> {
     let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
     let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler.clone());
     let handle = registry.get_or_create("channel-compile").await.unwrap();
+    handle
+        .bind_append(
+            None,
+            None,
+            Some(crate::cursor::transport::RunClient {
+                is_cli,
+                images: None,
+            }),
+        )
+        .unwrap();
     let sync = BlobSynchronizer::new("channel-compile".into(), store.clone(), handle.clone());
     let context = RequestContextSynchronizer::new(handle, store.clone());
     let mut checkpoint = CheckpointBuilder::new(
@@ -990,5 +1008,35 @@ async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resu
         if target != "self" {
             assert_eq!(args.model_id, "chosen");
         }
+    }
+}
+
+#[tokio::test]
+async fn only_cli_parents_in_delegating_modes_advertise_agent_messages() {
+    use pb::AgentMode::*;
+    for (is_cli, role, mode, expected) in [
+        (false, None, Agent, false),
+        (true, Some("explore"), Agent, false),
+        (true, None, Ask, false),
+        (true, None, Plan, false),
+        (true, None, Agent, true),
+        (true, None, Debug, true),
+        (true, None, Multitask, true),
+    ] {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let mut req = role_request(role);
+        let Some(pb::conversation_action::Action::UserMessageAction(user)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            panic!()
+        };
+        user.user_message.as_mut().unwrap().mode = mode as i32;
+        let ctx = prepare_for_client(&store, &req, is_cli).await.unwrap();
+        let tools = &ctx.checkpoint_prompt.tools;
+        assert_eq!(
+            tools.iter().filter(|t| t.name == "SendToAgent").count(),
+            usize::from(expected),
+            "{mode:?} {role:?} CLI={is_cli}"
+        );
     }
 }

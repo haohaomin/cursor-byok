@@ -745,11 +745,7 @@ mod tests {
         assert!(tasks.observe("agent").is_none());
     }
 
-    #[tokio::test]
-    async fn unrelated_completions_cannot_extend_a_cross_request_wait() {
-        use super::super::{Arguments, CursorToolRuntime, ExecContext, ToolCall, Wait};
-        use std::{future::Future, time::Duration};
-
+    async fn committed_parent() -> Parents {
         let store = Store::connect("sqlite::memory:").await.unwrap();
         store
             .ensure_conversation(&crate::model::ConversationId::new("parent"))
@@ -765,7 +761,139 @@ mod tests {
              INSERT INTO cursor_tool_completions(round_id,call_id,request_id,tool_call,user_message,leading_steps,cli_agent_id)
              VALUES ('round','call','first',x'01',x'02',x'','agent');",
         ).execute(store.pool()).await.unwrap();
-        let registry = Parents::new(store);
+        Parents::new(store)
+    }
+
+    #[tokio::test]
+    async fn queued_messages_require_a_live_owned_child_and_wait_for_commit() {
+        use crate::{
+            cursor::{
+                compile::{MessageDelivery, RuntimeAction},
+                tools::{
+                    runtime::{CursorToolRuntime, EditPolicy, ExecContext, SubagentModel},
+                    send_to_agent,
+                    tool_call_result::tool_result_channel,
+                },
+            },
+            model::{RunId, ToolCall},
+            run::CommandResult,
+        };
+        let registry = committed_parent().await;
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(registry.open("later"));
+        let args = serde_json::json!({"agent_id":"agent","message":"check </user_query>"});
+        let mut call = ToolCall {
+            index: 0,
+            call_id: "send".into(),
+            model_call_id: "run:0".into(),
+            name: "SendToAgent".into(),
+            arguments_text: args.to_string(),
+            arguments: args,
+            argument_error: None,
+        };
+        let mut ctx = ExecContext {
+            conversation_id: "parent".into(),
+            allow_subagents: true,
+            ..Default::default()
+        };
+        let (sender, mut results) = tool_result_channel();
+        let start = async |call: &ToolCall, ctx: &ExecContext| {
+            send_to_agent::start(&runtime, &sender, call, ctx).await
+        };
+        assert!(start(&call, &ctx).await.is_err());
+        let slot = registry
+            .bind("round".into(), "call", Arc::default())
+            .unwrap();
+        let transport = TransportLifecycle::new();
+        transport.attach_stream();
+        let child = slot.connect("call", "agent", transport.clone());
+        let run = RunId::new("active");
+        let (actions, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+        child.activate(
+            &run,
+            &pb::AgentRunRequest {
+                subagent_type_name: Some("explore".into()),
+                ..Default::default()
+            },
+            &actions,
+        );
+        ctx.conversation_id = "other".into();
+        assert!(start(&call, &ctx).await.is_err());
+        ctx.conversation_id = "parent".into();
+        ctx.allow_subagents = false;
+        assert!(start(&call, &ctx).await.is_err());
+        ctx.allow_subagents = true;
+        ctx.edits = EditPolicy::Ask;
+        assert!(start(&call, &ctx).await.is_err());
+        ctx.edits = EditPolicy::Normal;
+        ctx.subagent_models
+            .insert("explore".into(), SubagentModel::Disabled);
+        assert!(start(&call, &ctx).await.is_err());
+        ctx.subagent_models.clear();
+        assert!(incoming.is_empty());
+        let mut previous = String::new();
+        for (cycle, result) in [
+            CommandResult::RunClosing,
+            CommandResult::Applied,
+            CommandResult::Duplicate,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            call.model_call_id = format!("run:{cycle}");
+            let started = start(&call, &ctx).await.unwrap();
+            assert!(started.messages.is_empty() && started.completion.is_none());
+            let RuntimeAction::Steer(action) = incoming.try_recv().unwrap() else {
+                panic!()
+            };
+            assert!(action.accepts(&run));
+            assert_eq!(action.delivery, MessageDelivery::InsertMessages);
+            assert!(!action.event.text.contains("</user_query>"));
+            assert_ne!(previous, action.event.event_id);
+            previous = action.event.event_id;
+            assert!(results.try_recv().is_none());
+            action.reply.send(result).unwrap();
+            let completion =
+                tokio::time::timeout(std::time::Duration::from_secs(1), results.recv())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(completion.result().is_error, cycle == 0);
+            let Some(pb::tool_call::Tool::SendToAgentToolCall(card)) = &completion.tool_call().tool
+            else {
+                panic!()
+            };
+            assert_eq!(card.args.as_ref().unwrap().agent_id, "agent");
+            assert_eq!(
+                matches!(
+                    card.result.as_ref().unwrap().result,
+                    Some(pb::send_to_agent_result::Result::Success(_))
+                ),
+                cycle != 0
+            );
+            assert_eq!(*slot.turn.borrow(), Turn::Pending);
+        }
+        start(&call, &ctx).await.unwrap();
+        let RuntimeAction::Steer(action) = incoming.try_recv().unwrap() else {
+            panic!()
+        };
+        transport.detach_stream();
+        assert!(!action.accepts(&run));
+        drop(action);
+        assert!(results.recv().await.unwrap().unwrap().result().is_error);
+        child.settle(Some("done".into()));
+        child.closed(&registry).await;
+        assert!(start(&call, &ctx).await.is_err());
+        assert!(incoming.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unrelated_completions_cannot_extend_a_cross_request_wait() {
+        use super::super::{Arguments, CursorToolRuntime, ExecContext, ToolCall, Wait};
+        use std::{future::Future, time::Duration};
+
+        let registry = committed_parent().await;
         let mut runtime = CursorToolRuntime::default();
         runtime.cli_tasks = Some(registry.open("later"));
         let live = registry

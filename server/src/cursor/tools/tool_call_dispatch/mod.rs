@@ -68,6 +68,7 @@ pub(super) async fn start(
     let call = normalized_call.as_ref().unwrap_or(call);
 
     match normalized(&call.name).as_str() {
+        "sendtoagent" => super::send_to_agent::start(runtime, results, call, context).await,
         "sendmessage" => Ok(ToolStart {
             messages: Vec::new(),
             completion: Some(super::send_message::complete(call, context.project_root)?),

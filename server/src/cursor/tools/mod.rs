@@ -17,6 +17,7 @@ pub mod runtime;
 mod schedule;
 pub(crate) mod semble;
 pub(crate) mod send_message;
+pub(crate) mod send_to_agent;
 mod shell_output;
 pub(crate) mod stream;
 mod text;
@@ -405,6 +406,7 @@ fn validation_failure(call: &ToolCall, message: String) -> Result<DispatchedTool
         "task" => tool_call_result::task_failure(call, &message)?,
         "await" => await_task::validation_failure(call, message),
         "sendmessage" => send_message::failure(call, message),
+        "sendtoagent" => send_to_agent::failure(call, message),
         _ => compat::failure_with_message(call, message),
     };
     Ok(DispatchedTool {

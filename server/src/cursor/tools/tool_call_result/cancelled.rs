@@ -3,7 +3,7 @@ use super::{now_ms, task_failure, ToolCompletion};
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::{await_task, codec, compat, edit, send_message, tool_call_dispatch},
+        tools::{await_task, codec, compat, edit, send_message, send_to_agent, tool_call_dispatch},
     },
     model::{ToolCall, ToolResult},
     run::interruption::CANCELLED_TOOL_MESSAGE as MESSAGE,
@@ -17,6 +17,7 @@ pub(crate) fn cancelled(call: &ToolCall) -> ToolCompletion {
         "task" => return task_failure(call, MESSAGE).unwrap_or_else(|_| generic()),
         "await" => return await_task::validation_failure(call, MESSAGE.into()),
         "sendmessage" => return send_message::failure(call, MESSAGE.into()),
+        "sendtoagent" => return send_to_agent::failure(call, MESSAGE.into()),
         _ => {}
     }
     let Some(mut tool) = codec::render_tool_call(call, false)
@@ -111,6 +112,7 @@ mod tests {
     fn stop(name: &str) -> ToolCompletion {
         let arguments = match name {
             "Await" => serde_json::json!({"task_id":"child"}),
+            "SendToAgent" => serde_json::json!({"agent_id":"worker","message":"Status"}),
             "SendMessage" => serde_json::json!({"message":"Status"}),
             _ => serde_json::json!({
                 "path": "/tmp/sample", "file_path": "/tmp/sample", "target_notebook": "/tmp/sample",
@@ -185,6 +187,14 @@ mod tests {
         assert!(matches!(
             stop("SendMessage").tool_call.tool,
             Some(Tool::SendMessageToolCall(_))
+        ));
+        let Some(Tool::SendToAgentToolCall(send)) = stop("SendToAgent").tool_call.tool else {
+            panic!()
+        };
+        assert_eq!(send.args.unwrap().agent_id, "worker");
+        assert!(matches!(
+            send.result.unwrap().result,
+            Some(pb::send_to_agent_result::Result::Error(_))
         ));
         assert!(matches!(
             stop("Unknown").tool_call.tool,

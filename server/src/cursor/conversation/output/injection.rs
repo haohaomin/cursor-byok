@@ -357,20 +357,26 @@ impl ConversationOutput {
         let event = &action.event.event_id;
         if !action.accepts(self.run.run_id())
             || self.run.phase() != crate::run::RunPhase::Running
-            || self.pending_steers.contains(event)
+            || self.pending_steers.contains_key(event)
             || self.inputs.has_steer(event)
         {
             return Ok(());
         }
         let event = event.clone();
-        let detached = self.prepare_interruption(state).await?;
+        // Queued follow-ups wait for the current cycle, including its tools.
+        let interrupt = action.delivery == MessageDelivery::BreakMessages;
+        let detached = if interrupt {
+            self.prepare_interruption(state).await?
+        } else {
+            None
+        };
         if let Ok(receipt) = self.run.queue_messages(
             event.clone(),
             vec![action.event.into_message()],
-            true,
+            interrupt,
             detached,
         ) {
-            self.pending_steers.insert(event);
+            self.pending_steers.insert(event, action.delivery);
             tokio::spawn(async move {
                 let _ = action.reply.send(receipt.await);
             });

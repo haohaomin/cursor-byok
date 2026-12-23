@@ -480,6 +480,12 @@ pub(crate) async fn prepare(
     if project_root {
         compiler.enable_project_messages(&mut checkpoint_prompt)?;
     }
+    if context_sync.is_cli()
+        && exec.allow_subagents
+        && matches!(checkpoint_mode, Mode::Agent | Mode::Debug | Mode::Multitask)
+    {
+        compiler.enable_agent_messages(&mut checkpoint_prompt)?;
+    }
     let prompt = if compacting {
         let settings = store.compaction_settings().await?;
         compiler.compaction_prompt(&model, &settings.auto_compaction_prompt_file)?
