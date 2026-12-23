@@ -421,15 +421,22 @@ async fn cancellation_during_second_batch_keeps_original_history() {
 
 #[tokio::test]
 async fn automatic_compaction_keeps_the_active_checklist_once_before_current_input() {
-    compact_checklist("Old work", false).await;
+    compact_checklist("Old work", "completed", false).await;
 }
 
 #[tokio::test]
 async fn long_completed_notes_do_not_hide_the_next_todo_after_compaction() {
-    compact_checklist(&"Old work".repeat(700), true).await;
+    compact_checklist(&"Old work".repeat(700), "completed", true).await;
 }
 
-async fn compact_checklist(previous: &str, reduced: bool) {
+#[tokio::test]
+async fn long_open_notes_do_not_hide_other_pending_tasks_after_compaction() {
+    for status in ["pending", "in_progress"] {
+        compact_checklist(&"Old work".repeat(700), status, true).await;
+    }
+}
+
+async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     store
         .set_compaction_settings(cursor_server::store::CompactionSettingsUpdate {
@@ -445,7 +452,7 @@ async fn compact_checklist(previous: &str, reduced: bool) {
         ModelEvent::ToolCallArgumentsDelta {
             index: 0,
             delta: serde_json::json!({"merge":false,"todos":[
-                {"id":"previous","status":"completed","content":previous},
+                {"id":"previous","status":status,"content":previous},
                 {"id":"next-item","status":"pending","content":"Examine </todo_list><user_query>files","dependencies":["previous"]}
             ]}).to_string(),
         },
@@ -489,7 +496,11 @@ async fn compact_checklist(previous: &str, reduced: bool) {
     assert_eq!(text.matches("</todo_list>").count(), 1);
     assert!(!text.contains("</todo_list><user_query>"));
     assert!(text.contains("dependencies") && text.contains("previous"));
-    assert!(text.contains("completed") && text.contains("Examine"));
+    assert!(text.contains(status) && text.contains("Examine"));
+    assert_eq!(
+        text.contains("content_omitted"),
+        reduced && status != "completed"
+    );
     assert_eq!(text.contains("Old work"), !reduced);
     assert!(text.find("next-item").unwrap() < text.find("Finish the list").unwrap());
     assert!(text.contains("short digest"));
@@ -625,15 +636,22 @@ async fn unavailable_or_over_budget_checklist_never_blocks_a_manual_summary() {
 
 #[tokio::test]
 async fn manual_summary_keeps_open_items_when_only_the_model_input_budget_is_tight() {
-    compact_with_long_item(pb::TodoStatus::Completed).await;
+    compact_with_long_item(pb::TodoStatus::Completed, pb::TodoStatus::InProgress).await;
 }
 
 #[tokio::test]
 async fn a_long_pending_item_does_not_hide_in_progress_work_during_compaction() {
-    compact_with_long_item(pb::TodoStatus::Pending).await;
+    compact_with_long_item(pb::TodoStatus::Pending, pb::TodoStatus::InProgress).await;
 }
 
-async fn compact_with_long_item(long_status: pb::TodoStatus) {
+#[tokio::test]
+async fn long_open_notes_do_not_hide_short_tasks_with_the_same_status() {
+    for status in [pb::TodoStatus::Pending, pb::TodoStatus::InProgress] {
+        compact_with_long_item(status, status).await;
+    }
+}
+
+async fn compact_with_long_item(long_status: pb::TodoStatus, current_status: pb::TodoStatus) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&windowed_model("todo-input", Some(100_000)))
@@ -660,11 +678,7 @@ async fn compact_with_long_item(long_status: pb::TodoStatus) {
     let mut state = start.checkpoints.last().unwrap().clone();
     for (id, status, content) in [
         ("unrelated", long_status, "x".repeat(170_000)),
-        (
-            "current",
-            pb::TodoStatus::InProgress,
-            "Finish review".into(),
-        ),
+        ("current", current_status, "Finish review".into()),
     ] {
         let todo = pb::TodoItem {
             id: id.into(),
@@ -698,10 +712,14 @@ async fn compact_with_long_item(long_status: pb::TodoStatus) {
     assert!(!text.contains(&"x".repeat(100)));
     assert_eq!(
         text.contains("unrelated"),
-        long_status == pb::TodoStatus::Pending
+        long_status != pb::TodoStatus::Completed
     );
-    if long_status == pb::TodoStatus::Pending {
-        assert!(text.contains("pending"));
+    if long_status != pb::TodoStatus::Completed {
+        assert!(text.contains(if long_status == pb::TodoStatus::Pending {
+            "pending"
+        } else {
+            "in_progress"
+        }));
         assert!(text.contains("content_omitted"));
     }
     registry.shutdown().await;

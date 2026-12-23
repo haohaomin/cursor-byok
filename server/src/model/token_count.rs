@@ -110,11 +110,15 @@ pub(crate) fn estimate_text_tokens(text: &str) -> u64 {
     if text.is_empty() {
         return 0;
     }
-    let characters = text.chars().count() as u64;
-    characters
-        .div_ceil(4)
-        .saturating_add(text.bytes().filter(|byte| *byte == b'\n').count() as u64)
-        .max(1)
+    estimate_text_size(
+        text.chars().count() as u64,
+        text.bytes().filter(|byte| *byte == b'\n').count() as u64,
+    )
+}
+
+/// Size of already-trimmed text, including line breaks in the character count.
+pub(crate) fn estimate_text_size(characters: u64, line_breaks: u64) -> u64 {
+    characters.div_ceil(4).saturating_add(line_breaks)
 }
 
 pub(crate) fn parse_token_count(value: &str) -> Option<u64> {

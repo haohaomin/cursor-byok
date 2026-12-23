@@ -105,7 +105,8 @@ impl CheckpointBuilder {
     pub(crate) async fn compaction_context(
         &self,
         live: Option<&serde_json::Value>,
-    ) -> Result<Vec<String>> {
+        max_tokens: u64,
+    ) -> Result<Option<String>> {
         let items = if let Some(state) = live {
             crate::cursor::todos::checked_items(state).map_err(Error::Protocol)?
         } else {
@@ -113,13 +114,13 @@ impl CheckpointBuilder {
             for raw in &self.base.todos {
                 let id = BlobId::from_bytes(raw)?;
                 let Some(data) = self.store.get_blob(&id).await? else {
-                    return Ok(Vec::new());
+                    return Ok(None);
                 };
                 items.push(pb::TodoItem::decode(data.as_slice())?);
             }
             items
         };
-        crate::cursor::todos::compaction_context(&items)
+        crate::cursor::todos::compaction_context(&items, max_tokens)
     }
 
     async fn base_todo_state(&self) -> Result<serde_json::Value> {

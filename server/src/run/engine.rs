@@ -768,8 +768,11 @@ impl RunEngine {
                     .into_iter()
                     .chain(std::iter::once(summary_message))
                     .collect::<Vec<_>>();
+                // A manual summary can still be saved when there is no
+                // input budget left for optional context.
+                let budget = compaction_run.context_budget(&replacement).unwrap_or(0);
                 if let Err(outcome) = compaction_run
-                    .retain_context(client, cancellation, &mut replacement)
+                    .retain_context(client, cancellation, &mut replacement, budget)
                     .await
                 {
                     return (outcome, usage);

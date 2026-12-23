@@ -368,11 +368,11 @@ impl ConversationOutput {
                             .await
                             .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
                     }
-                    RunEvent::CompactionContext(reply) => {
-                        let context = self.checkpoint.compaction_context(todo_state.as_ref()).await
+                    RunEvent::CompactionContext { max_tokens, reply } => {
+                        let context = self.checkpoint.compaction_context(todo_state.as_ref(), max_tokens).await
                             .unwrap_or_else(|error| {
                                 tracing::warn!(%error, "omitting unavailable checklist from summary");
-                                Vec::new()
+                                None
                             });
                         let _ = reply.send(context);
                     }

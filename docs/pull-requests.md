@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#51](https://github.com/haohaomin/cursor-byok/pull/51) 的 `ac953e6c` 和 [#52](https://github.com/haohaomin/cursor-byok/pull/52) 的 `ef467255` 分别已合入 `70c3cd3d` 和 `900294e3`。分批摘要与完整待办卡片均已保留。本地另修复[压缩后短任务丢失](issues.md#2026-12-24-本地复测)，按剩余空间保留能完整放下的任务说明。原检查点内容不变。
+
 [#116](https://github.com/haohaomin/cursor-byok/pull/116) 和 [#117](https://github.com/haohaomin/cursor-byok/pull/117) 分别已合入 `b84a7eac` 和 `4900a768`。本地补修默认模型查询失败后无法恢复、保留文件名未拦截。两张同名图片逆序确认及 macOS Tauri 下载通过，详见 [#122 和 #480](issues.md#2026-12-24-本地复测)。服务端 907 项单测和 8 组 330 项集成测试通过。
 
 [#12](https://github.com/haohaomin/cursor-byok/pull/12) 的 `6a490270` 已合入 `21f0b3c0`。复测 [#505 和 #290](issues.md#2026-12-24-本地复测) 时，补修 Anthropic 多段签名、正文和两次 Read 交错时的回放顺序。按[工具调用说明](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)核对下一轮请求，检查点恢复及追问均保持原序。
@@ -60,6 +62,8 @@
 [上游仓库](https://github.com/leookun/cursor-byok)已归档。2026-12-24 通过 GitHub GraphQL 核对开放的 **42 项**。与 12 月 18 日清单相比，编号集合相同，仅 [#360](https://github.com/leookun/cursor-byok/pull/360) 的提交变化。完整版本见[固定版本索引](#固定版本索引)。
 
 ### 2026-12-24 本地复测
+
+- [#378](https://github.com/leookun/cursor-byok/pull/378) 的 `1b29c79f` 仍开放，未见评审及 CI 结果。与 [#373](issues.md#2026-12-24-本地复测) 合测压缩后立即报错再恢复待办。两种协议、两种任务状态、带或不带客户端检查点，共 8 组通过。保留本仓库摘要失败时不覆盖原历史的处理，未合入原补丁。
 
 - [#296 关联的 hainuoli/cursor-byok PR #21](https://github.com/hainuoli/cursor-byok/pull/21) 的 `ce803c83` 已在该仓库合入 `0865ab87`，共 7 个文件，检查通过。该补丁在限制卡片大小前保存完整文件。本仓库已有独立的[快照记录](../server/src/cursor/checkpoint/files.rs)，未重复移植。本地另修复[大文件历史卡片漏显示和空差异误报](issues.md#2026-12-24-本地复测)，不改模型历史及快照格式。
 - [#354](https://github.com/leookun/cursor-byok/pull/354) 的 `b8c7696c` 仍开放，无审查意见和 CI 结果。继续沿用[完成时限制工具结果的方案](history/pull-requests/2026-11-29-pr354-current-review.md)。本地独立补修 [EditNotebook 回执](issues.md#2026-12-24-本地复测)，保留 Review 的文件快照。仅影响之后成功的笔记本编辑，不重新截断已存历史，未合入原补丁。

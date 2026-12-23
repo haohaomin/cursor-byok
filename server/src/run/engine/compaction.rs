@@ -20,6 +20,24 @@ pub(super) struct CompactionRun<'a> {
 }
 
 impl CompactionRun<'_> {
+    /// Account for the summary, latest context and unanswered inputs once,
+    /// before the adapter chooses what can fit in one extra text message.
+    pub(super) fn context_budget(
+        &self,
+        replacement: &[CanonicalMessage],
+    ) -> Result<u64, RunFailure> {
+        let reserve = self.settings.auto_compaction_reserve_tokens;
+        let projected = project_history(self.prepared, replacement)?;
+        let used =
+            compaction::validate_compacted(self.prepared, &projected, self.model_run, reserve)
+                .map_err(RunFailure::Protocol)?;
+        let remaining = compaction::input_budget(self.prepared, reserve)
+            .unwrap_or(u64::MAX)
+            .saturating_sub(used)
+            .saturating_sub(crate::model::TOKENS_PER_MESSAGE_OVERHEAD);
+        Ok(self.settings.auto_compaction_output_tokens.min(remaining))
+    }
+
     /// Ask the adapter for state the summarizer cannot reconstruct from the
     /// transcript alone. Keep it inside the replacement, before unanswered inputs.
     pub(super) async fn retain_context(
@@ -27,22 +45,23 @@ impl CompactionRun<'_> {
         client: &RunPort,
         cancellation: &CancellationToken,
         replacement: &mut Vec<CanonicalMessage>,
+        max_tokens: u64,
     ) -> Result<(), RunOutcome> {
+        if max_tokens == 0 {
+            return Ok(());
+        }
         let (reply, state) = tokio::sync::oneshot::channel();
-        emit(client, RunEvent::CompactionContext(reply))
+        emit(client, RunEvent::CompactionContext { max_tokens, reply })
             .await
             .map_err(|_| client_failure())?;
-        let alternatives = tokio::select! {
+        let context = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(RunOutcome::Cancelled),
             state = state => state.unwrap_or_default(),
         };
-        for text in alternatives {
-            if crate::model::estimate_text_tokens(&text)
-                > self.settings.auto_compaction_output_tokens
-            {
-                continue;
-            }
+        // The adapter cannot displace user inputs or exceed the output cap.
+        if let Some(text) = context.filter(|s| crate::model::estimate_text_tokens(s) <= max_tokens)
+        {
             let index = replacement
                 .iter()
                 .position(CanonicalMessage::is_summary)
@@ -56,20 +75,6 @@ impl CompactionRun<'_> {
             );
             message.runtime_event_id = Some(event_id);
             replacement.insert(index, message);
-            let projected = project_history(self.prepared, replacement)
-                .map_err(|e| RunOutcome::Failed(e.into()))?;
-            if compaction::validate_compacted(
-                self.prepared,
-                &projected,
-                self.model_run,
-                self.settings.auto_compaction_reserve_tokens,
-            )
-            .is_ok()
-            {
-                break;
-            }
-            // Never displace a user input to make room for optional context.
-            replacement.remove(index);
         }
         Ok(())
     }
@@ -356,17 +361,10 @@ impl RunEngine {
                 .chain(std::iter::once(summary_message))
                 .chain(current)
                 .collect::<Vec<_>>();
-            let projected = project_history(prepared, &replacement)?;
-            compaction::validate_compacted(
-                prepared,
-                &projected,
-                model_run,
-                run.settings.auto_compaction_reserve_tokens,
-            )
-            .map_err(RunFailure::Protocol)?;
-            Ok((summary, replacement))
+            let budget = run.context_budget(&replacement)?;
+            Ok((summary, replacement, budget))
         });
-        let (summary, mut replacement) = match validated {
+        let (summary, mut replacement, budget) = match validated {
             Ok(validated) => validated,
             Err(failure) => {
                 // Incoming messages belong to the conversation even if summarization
@@ -385,7 +383,7 @@ impl RunEngine {
                 return Err(RunOutcome::Failed(failure));
             }
         };
-        run.retain_context(client, cancellation, &mut replacement)
+        run.retain_context(client, cancellation, &mut replacement, budget)
             .await?;
         let mut checkpoint = self
             .store

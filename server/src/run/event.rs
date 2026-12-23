@@ -114,8 +114,11 @@ pub struct MessagesCommitted {
 pub enum RunEvent {
     /// Selected group source, emitted before any visible output or checkpoint.
     ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
-    /// Alternative snapshots in preference order. At most one joins the summary.
-    CompactionContext(oneshot::Sender<Vec<String>>),
+    /// Optional state that fits alongside the summary and unanswered inputs.
+    CompactionContext {
+        max_tokens: u64,
+        reply: oneshot::Sender<Option<String>>,
+    },
     AutoCompactionStarted,
     AutoCompactionCompleted,
     CycleInterrupted,
