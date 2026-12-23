@@ -638,6 +638,37 @@ Deno.test("WebSocket rejects inconsistent and malformed final tool snapshots bef
   }
 });
 
+Deno.test("Responses rejects a final tool snapshot with an unfinished sibling", async () => {
+  for (const url of ["https://example.test", "wss://example.test"]) {
+    for (const type of ["message", "reasoning"]) {
+      for (const status of ["incomplete", "in_progress", "failed"]) {
+        const item = { type, status, content: [] };
+        const complete = (output: unknown[]) => ({
+          type: "response.completed",
+          response: { status: "completed", output, usage: { output_tokens: 7 } },
+        });
+        for (
+          const frames of [
+            [complete([finalCall, item])],
+            [{ type: "response.output_item.done", output_index: 1, item }, complete([finalCall])],
+          ]
+        ) {
+          const events: ModelEvent[] = [];
+          let committed = false, rejected = false;
+          try {
+            await snapshotStream(url, frames, events, () => committed = true);
+          } catch (error) {
+            rejected = error instanceof Error && error.message.includes("incomplete item");
+          }
+          assert(rejected && !committed, JSON.stringify(frames));
+          assert(!events.some((e) => e.type === "tool-call-start" || e.type === "done"));
+          assert(events.some((e) => e.type === "usage" && e.usage.outputTokens === 7));
+        }
+      }
+    }
+  }
+});
+
 Deno.test("Responses incomplete items cannot turn a truncated stream into success", async () => {
   for (
     const item of [

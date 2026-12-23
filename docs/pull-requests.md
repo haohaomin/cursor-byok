@@ -57,6 +57,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#421](https://github.com/leookun/cursor-byok/pull/421) 追加 Responses 工具与未完成正文、推理混排的回归。即使顶层状态为完成，仍核对各项状态，插件对矛盾回包不确认 WebSocket 续接。见 [#379 和 #102](issues.md#2026-12-24-本地复测)。
 - [#514](https://github.com/leookun/cursor-byok/pull/514) 补测 Responses WebSocket 模型连通性。控制服务发送的首帧未携带缓存键，非空指令和独立请求也已核对，见 [#88](issues.md)。
 - [#423](https://github.com/leookun/cursor-byok/pull/423) 复测覆盖拒绝后不执行工具、保留已收到的用量。另补修同一流中后到的缓存计数，见 [#99 统计回归](issues.md#2026-12-24-本地复测)。仅用模拟 Anthropic 服务。
 - #360 单实例再次启动还覆盖了退出期间的行为。服务已开始关闭时，第二次启动和托盘打开均不再创建窗口。见 [#314 原生菜单复测](issues.md#2026-12-24-本地复测)。

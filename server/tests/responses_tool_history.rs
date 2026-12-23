@@ -614,6 +614,37 @@ async fn responses_completed_cannot_override_a_failed_response_body() {
 }
 
 #[tokio::test]
+async fn responses_final_snapshot_cannot_authorize_tools_with_unfinished_siblings() {
+    for kind in ["message", "reasoning"] {
+        for status in ["incomplete", "in_progress", "failed"] {
+            let sibling = json!({"type":kind,"status":status,"content":[]});
+            let complete = |output: Value| {
+                json!({"type":"response.completed",
+                "response":{"status":"completed","usage":{"output_tokens":7},"output":output}})
+            };
+            for frames in [
+                vec![complete(json!([snapshot_call(), sibling]))],
+                vec![
+                    json!({"type":"response.output_item.done","output_index":1,"item":sibling}),
+                    complete(json!([snapshot_call()])),
+                ],
+            ] {
+                let source = Endpoint::new(frames).await;
+                let error = try_cycle_model(
+                    source.provider(ProviderKind::OpenAiResponses).as_ref(),
+                    &[],
+                    "test",
+                )
+                .await
+                .expect_err("a partial snapshot cannot authorize a tool");
+                assert!(format!("{:?}", error.failure).contains("incomplete item"));
+                assert_eq!(error.usage.unwrap().output_tokens, Some(7));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn responses_incomplete_keeps_reported_usage_without_retrying() {
     let reported = json!({
         "input_tokens": 20,

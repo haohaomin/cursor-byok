@@ -46,6 +46,17 @@ fn changed_item_type() -> Error {
     Error::Provider("OpenAI Responses changed output item type".into())
 }
 
+fn unfinished_item(item: &Value) -> bool {
+    let Some(status) = item.get("status").filter(|s| !s.is_null()) else {
+        return false;
+    };
+    status == "incomplete"
+        || (matches!(
+            item.get("type").and_then(Value::as_str),
+            Some("message" | "reasoning" | "function_call")
+        ) && status != "completed")
+}
+
 #[derive(Default)]
 struct ResponseToolState {
     item_id: Option<String>,
@@ -241,7 +252,7 @@ impl Provider for OpenAiResponsesProvider {
                     }
                     "response.output_item.done" => {
                         let item = value.get("item").unwrap_or(&Value::Null);
-                        if item.get("status").and_then(Value::as_str) == Some("incomplete") {
+                        if unfinished_item(item) {
                             // Wait for the terminal reason. A partial call cannot be dispatched.
                             incomplete_item = true;
                             if item.get("type").and_then(Value::as_str) == Some("function_call") { continue; }
@@ -282,14 +293,16 @@ impl Provider for OpenAiResponsesProvider {
                         if value.pointer("/response/status").is_some_and(|s| !s.is_null() && s != "completed") {
                             Err(Error::Provider("OpenAI Responses completion has conflicting response status".into()))?;
                         }
-                        if incomplete_item {
-                            Err(Error::Provider("OpenAI Responses completed with an incomplete item".into()))?;
-                        }
                         if let Some(usage) = response_event_usage(&value) {
                             yield ModelEvent::Usage(usage);
                         }
+                        // Validate the full snapshot before emitting any of its calls.
+                        let output = value.pointer("/response/output").and_then(Value::as_array);
+                        if incomplete_item || output.is_some_and(|items| items.iter().any(unfinished_item)) {
+                            Err(Error::Provider("OpenAI Responses completed with an incomplete item".into()))?;
+                        }
                         if thinking_open { thinking_open = false; yield ModelEvent::ThinkingEnd; }
-                        if let Some(output) = value.pointer("/response/output").and_then(Value::as_array) {
+                        if let Some(output) = output {
                             // Some gateways only provide native reasoning in
                             // the final snapshot. Prefer that complete list to
                             // avoid losing it or duplicating streamed items.
@@ -455,15 +468,6 @@ fn finish_response_tool(
     item: &Value,
     tools: &mut ResponseTools,
 ) -> Result<Vec<ModelEvent>> {
-    if item
-        .get("status")
-        .and_then(Value::as_str)
-        .is_some_and(|s| s != "completed")
-    {
-        return Err(Error::Provider(
-            "OpenAI Responses returned an unfinished function call".into(),
-        ));
-    }
     let snapshot = item.get("arguments").and_then(Value::as_str);
     let arguments = snapshot.map_or(ResponseToolArguments::None, ResponseToolArguments::Snapshot);
     update_response_tool(index, item, arguments, true, tools)

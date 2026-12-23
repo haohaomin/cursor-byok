@@ -141,6 +141,13 @@ type ToolState = {
   ended: boolean;
 };
 
+function unfinishedItem(value: unknown): boolean {
+  const item = record(value);
+  if (item?.status == null || item.status === "completed") return false;
+  return item.status === "incomplete" || item.type === "message" ||
+    item.type === "reasoning" || item.type === "function_call";
+}
+
 function validateCompletion(tool: ToolState) {
   if (!tool.started) {
     throw new Error("OpenAI Responses completed with incomplete tool metadata");
@@ -376,9 +383,6 @@ export async function streamOpenAiResponses(
     for (const [position, value] of snapshot) reconcileText(parts.select(position), value);
   };
   const finishTool = (index: number, item: Record<string, unknown>) => {
-    if (item.status != null && item.status !== "completed") {
-      throw new Error("OpenAI Responses returned an unfinished function call");
-    }
     const snapshot = text(item.arguments);
     const args: ToolArguments = snapshot === null ? { kind: "none" } : { kind: "snapshot", snapshot };
     for (const event of updateTool(index, item, args, true, tools)) output.emit(event);
@@ -477,9 +481,9 @@ export async function streamOpenAiResponses(
       }
       case "response.output_item.done": {
         const item = record(value.item);
-        if (item?.status === "incomplete") {
+        if (unfinishedItem(item)) {
           incompleteItem = true;
-          if (item.type === "function_call") break;
+          if (item?.type === "function_call") break;
         }
         if (item?.type === "reasoning") {
           closeThinking();
@@ -512,13 +516,15 @@ export async function streamOpenAiResponses(
         break;
       }
       case "response.completed": {
-        if (incompleteItem) throw new Error("OpenAI Responses completed with an incomplete item");
         const { usage, output: items, status } = record(value.response) ?? {};
         if (status != null && status !== "completed") {
           throw new Error("OpenAI Responses completion has conflicting response status");
         }
         const reportedUsage = usageEvent(usage);
         if (reportedUsage) output.emit(reportedUsage);
+        if (incompleteItem || (Array.isArray(items) && items.some(unfinishedItem))) {
+          throw new Error("OpenAI Responses completed with an incomplete item");
+        }
         closeThinking();
         if (Array.isArray(items)) {
           const reasoning = items.filter((item) => record(item)?.type === "reasoning");
