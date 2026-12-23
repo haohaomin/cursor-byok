@@ -170,6 +170,10 @@ impl BlobSynchronizer {
         Ok(())
     }
 
+    pub(in crate::cursor) async fn acknowledged(&self, blob_id: &BlobId) -> bool {
+        self.inner.acked_blobs.lock().await.contains(blob_id)
+    }
+
     async fn set_until(
         &self,
         blob_id: &BlobId,
@@ -179,7 +183,7 @@ impl BlobSynchronizer {
         if stop.is_some_and(CancellationToken::is_cancelled) {
             return Err(Error::Cancelled);
         }
-        if self.inner.acked_blobs.lock().await.contains(blob_id) {
+        if self.acknowledged(blob_id).await {
             return Ok(());
         }
         let id = self.inner.ids.next()?;

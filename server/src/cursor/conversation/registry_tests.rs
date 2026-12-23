@@ -647,18 +647,6 @@ async fn archive_recovery(reject: bool) {
         ..Default::default()
     };
     let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
-    let next = |frame: bytes::Bytes| {
-        let (_, bytes) = connect::decode_frames(&frame).unwrap().pop().unwrap();
-        let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
-            pb::AgentServerMessage::decode(bytes).unwrap().message
-        else {
-            panic!("missing KV")
-        };
-        let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
-            panic!("missing set")
-        };
-        (kv.id, args.blob_id)
-    };
     let ack = |id, error| {
         sync.handle_client(pb::KvClientMessage {
             id,
@@ -671,7 +659,7 @@ async fn archive_recovery(reject: bool) {
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
             tokio::select! {
                 done = &mut publish => panic!("premature publication: {done:?}"),
-                frame = output.recv() => next(frame.unwrap()),
+                frame = output.recv() => decode_set(frame.unwrap()),
             }
         })
         .await
@@ -712,11 +700,155 @@ async fn archive_recovery(reject: bool) {
     tokio::select! {
         done = &mut publish => panic!("missing parent: {done:?}"),
         frame = output.recv() => {
-            let (id, data) = next(frame.unwrap());
+            let (id, data) = decode_set(frame.unwrap());
             assert_eq!(data, parent);
             ack(id, None).await.unwrap();
         }
     }
     publish.await.unwrap();
     registry.shutdown().await;
+}
+
+fn decode_set(frame: bytes::Bytes) -> (u32, Vec<u8>) {
+    let (_, bytes) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+    let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+        pb::AgentServerMessage::decode(bytes).unwrap().message
+    else {
+        panic!("expected KV")
+    };
+    let Some(pb::kv_server_message::Message::SetBlobArgs(args)) = kv.message else {
+        panic!("expected set")
+    };
+    (kv.id, args.blob_id)
+}
+
+#[tokio::test]
+async fn long_recovery_batches_independent_turns_and_archives_after_their_children() {
+    let batches = replay_history(false).await;
+    assert!(batches <= 16, "96 blobs took {batches} receipt batches");
+}
+
+#[tokio::test]
+async fn large_recovery_blobs_still_travel_alone() {
+    replay_history(true).await;
+}
+
+async fn replay_history(large: bool) -> usize {
+    use crate::cursor::checkpoint::publish_missing;
+    use std::collections::HashSet;
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("long-recovery").await.unwrap();
+    let mut output = handle.subscribe();
+    let sync = BlobSynchronizer::new("long-recovery".into(), store.clone(), handle);
+    let save = async |data: &[u8]| store.put_blob(data, &[]).await.unwrap().as_bytes().to_vec();
+    let mut state = pb::ConversationStateStructure::default();
+    let mut children = HashMap::new();
+    for i in 0..20 {
+        let user = save(format!("input {i}").as_bytes()).await;
+        let step = save(
+            &pb::ConversationStep {
+                message: Some(pb::conversation_step::Message::AssistantMessage(
+                    pb::AssistantMessage {
+                        text: format!("reply {i}"),
+                    },
+                )),
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        let turn = pb::AgentConversationTurnStructure {
+            user_message: user.clone(),
+            steps: vec![step.clone()],
+            ..Default::default()
+        };
+        let parent = save(
+            &pb::ConversationTurnStructure {
+                turn: Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)),
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        children.insert(parent.clone(), [user, step]);
+        state.turns.push(parent);
+    }
+    for i in 0..12 {
+        let message = if large && i == 1 {
+            save(&vec![7; 4 * 1024 * 1024 + 1]).await
+        } else {
+            save(format!("message {i}").as_bytes()).await
+        };
+        let summary = save(format!("summary {i}").as_bytes()).await;
+        let parent = save(
+            &pb::ConversationSummaryArchive {
+                summarized_messages: vec![message.clone(), message.clone()],
+                summary_message: summary.clone(),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        state.root_prompt_messages_json.push(summary.clone());
+        children.insert(parent.clone(), [message, summary]);
+        state.summary_archives.push(parent);
+    }
+    let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
+    let mut confirmed = HashSet::new();
+    let mut batches = 0;
+    loop {
+        let first = tokio::select! {
+            biased;
+            result = &mut publish => { result.unwrap(); break; }
+            frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv()) => frame.unwrap().unwrap(),
+        };
+        let mut batch = vec![first];
+        while let Ok(frame) = output.try_recv() {
+            batch.push(frame);
+        }
+        batches += 1;
+        assert!(batch.len() <= 8);
+        let mut receipts = Vec::new();
+        let mut bytes = 0;
+        for frame in batch {
+            bytes += frame.len();
+            let (id, blob) = decode_set(frame);
+            if let Some(dependencies) = children.get(&blob) {
+                assert!(
+                    dependencies.iter().all(|child| confirmed.contains(child)),
+                    "parent sent before child receipt"
+                );
+            }
+            receipts.push((id, blob));
+        }
+        if bytes > 4 * 1024 * 1024 {
+            assert_eq!(receipts.len(), 1, "oversized message shared a batch");
+        }
+        for (id, blob) in receipts.into_iter().rev() {
+            assert!(confirmed.insert(blob), "duplicate delivery");
+            sync.handle_client(pb::KvClientMessage {
+                id,
+                message: Some(pb::kv_client_message::Message::SetBlobResult(
+                    pb::SetBlobResult { error: None },
+                )),
+            })
+            .await
+            .unwrap();
+        }
+    }
+    assert_eq!(confirmed.len(), 96);
+    assert!(children.keys().all(|id| confirmed.contains(id)));
+    // The same transport can replay these acknowledged roots without SQLite.
+    let roots = pb::ConversationStateStructure {
+        root_prompt_messages_json: state.root_prompt_messages_json.clone(),
+        ..Default::default()
+    };
+    store.pool().close().await;
+    publish_missing(&store, &sync, None, &roots).await.unwrap();
+    registry.shutdown().await;
+    batches
 }

@@ -95,14 +95,15 @@ pub(crate) async fn publish_missing(
     for raw in &state.root_prompt_messages_json {
         missing.queue_stored(raw).await?;
     }
-    missing.flush().await
+    missing.publish_ready().await
 }
 
 struct MissingBlobs<'a> {
     store: &'a Store,
     sync: &'a BlobSynchronizer,
     known: HashSet<&'a [u8]>,
-    pending: Vec<(BlobId, Vec<u8>)>,
+    ready: Vec<(BlobId, Vec<u8>)>,
+    parents: Vec<(BlobId, Vec<u8>)>,
 }
 
 fn files(state: &pb::ConversationStateStructure) -> impl Iterator<Item = &Vec<u8>> {
@@ -136,40 +137,68 @@ impl<'a> MissingBlobs<'a> {
             store,
             sync,
             known,
-            pending: Vec::new(),
+            ready: Vec::new(),
+            parents: Vec::new(),
         }
     }
 
     async fn queue_stored(&mut self, raw: &[u8]) -> Result<()> {
         if !raw.is_empty() && !self.known.contains(raw) {
             let id = BlobId::from_bytes(raw)?;
+            // Archives and active roots can name the same message. Check
+            // before fetching the payload, including within the current batch.
+            if self.queued(&id) || self.sync.acknowledged(&id).await {
+                return Ok(());
+            }
             if let Some(bytes) = self.store.get_blob(&id).await? {
-                self.queue(id, bytes).await?;
+                self.queue(id, bytes, false).await?;
             }
         }
         Ok(())
     }
 
-    // Bound both round trips and buffered payloads. A large single blob travels alone.
-    async fn queue(&mut self, id: BlobId, bytes: Vec<u8>) -> Result<()> {
-        if self.pending.iter().any(|(prior, _)| *prior == id) {
+    fn queued(&self, id: &BlobId) -> bool {
+        self.ready
+            .iter()
+            .chain(&self.parents)
+            .any(|(prior, _)| prior == id)
+    }
+
+    // Reserve space for the next batch's parents in the same byte budget.
+    // A single oversized payload travels alone.
+    async fn queue(&mut self, id: BlobId, bytes: Vec<u8>, after_children: bool) -> Result<()> {
+        if self.queued(&id) {
             return Ok(());
         }
-        let size = self
-            .pending
-            .iter()
-            .map(|(_, data)| data.len())
-            .sum::<usize>();
-        if self.pending.len() == 8 || size + bytes.len() > 4 * 1024 * 1024 {
-            self.flush().await?;
+        while !self.ready.is_empty() {
+            let buffered: usize = self
+                .ready
+                .iter()
+                .chain(&self.parents)
+                .map(|(_, data)| data.len())
+                .sum();
+            if self.ready.len() < 8
+                && self.parents.len() < 8
+                && buffered + bytes.len() <= 4 * 1024 * 1024
+            {
+                break;
+            }
+            self.publish_ready().await?;
         }
-        self.pending.push((id, bytes));
+        if after_children && !self.ready.is_empty() {
+            self.parents.push((id, bytes));
+        } else {
+            self.ready.push((id, bytes));
+        }
         Ok(())
     }
 
-    async fn flush(&mut self) -> Result<()> {
-        self.sync.publish_batch(&self.pending).await?;
-        self.pending.clear();
+    // A turn or archive only references its own children. Their receipts
+    // release the parent to travel with the next independent children.
+    async fn publish_ready(&mut self) -> Result<()> {
+        self.sync.publish_batch(&self.ready).await?;
+        self.ready.clear();
+        std::mem::swap(&mut self.ready, &mut self.parents);
         Ok(())
     }
 
@@ -191,6 +220,7 @@ impl<'a> MissingBlobs<'a> {
                 self.queue_turn(BlobId::from_bytes(raw)?).await?;
             }
         }
+        self.publish_ready().await?;
         let legacy = state
             .summary_archive
             .as_ref()
@@ -209,11 +239,13 @@ impl<'a> MissingBlobs<'a> {
                 {
                     self.queue_stored(child).await?;
                 }
-                self.flush().await?;
-                self.queue(id, bytes).await?;
+                self.queue(id, bytes, true).await?;
             }
         }
-        self.flush().await
+        while !self.ready.is_empty() {
+            self.publish_ready().await?;
+        }
+        Ok(())
     }
 
     // Follow only references visible to Cursor. Storage edges also retain
@@ -238,10 +270,7 @@ impl<'a> MissingBlobs<'a> {
             }
             None => {}
         }
-        // Wait for this turn's children. Its own receipt can share the next
-        // batch with independent steps or archive messages.
-        self.flush().await?;
-        self.queue(id, bytes).await
+        self.queue(id, bytes, true).await
     }
 
     async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
@@ -255,6 +284,6 @@ impl<'a> MissingBlobs<'a> {
                 self.sync.publish_if_stored(&image.child).await?;
             }
         }
-        self.queue(id.clone(), bytes).await
+        self.queue(id.clone(), bytes, false).await
     }
 }
