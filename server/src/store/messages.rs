@@ -8,6 +8,14 @@ use crate::{
 
 use super::{now_ms, Store};
 
+pub(crate) fn trailing_history_prefix(input_id: &str) -> String {
+    format!(
+        "{}{}:",
+        crate::model::TRAILING_HISTORY,
+        super::BlobId::digest(input_id.as_bytes()).to_base64()
+    )
+}
+
 impl Store {
     pub async fn message(
         &self,

@@ -34,6 +34,7 @@ pub(crate) use cursor_tool_completions::CursorToolCompletion;
 pub(crate) use cursor_traces::BufferedCursorTraceChunk;
 pub(crate) use cursor_worker_tasks::{WorkerTask, WorkerWrite};
 pub(crate) use llm_calls::BufferedLlmChunk;
+pub(crate) use messages::trailing_history_prefix;
 pub(crate) use repositories::*;
 pub use runs::*;
 pub use settings::*;

@@ -67,6 +67,23 @@ impl ConversationOutput {
             &self.blob_sync,
         )
         .await?;
+        // Decode the inert history before interrupting anything. The batch
+        // commits it with the user, without issuing tool calls or extra receipts.
+        let history = match action.trailing_conversation_history.as_ref() {
+            Some(tail) if !tail.messages.is_empty() => {
+                let conversation = ConversationId::new(&self.context.exec.conversation_id);
+                let previous = self.store.load_current_messages(&conversation).await?;
+                crate::cursor::checkpoint::messages::import_trailing(
+                    tail,
+                    &self.store,
+                    &injection_id,
+                    crate::model::history_call_ids(&previous)
+                        .chain(state.active_tool_calls.iter().map(String::as_str)),
+                )
+                .await?
+            }
+            _ => Vec::new(),
+        };
         self.refresh_execution_context(action.request_context.as_ref(), user_message.mode);
         state.ready.extend(
             super::codec::interrupted_results(
@@ -80,6 +97,7 @@ impl ConversationOutput {
             injection_id,
             Some(user_message),
             action.request_context.as_ref(),
+            history,
             message,
             state,
         )
@@ -188,6 +206,7 @@ impl ConversationOutput {
                 }
                 _ => None,
             },
+            Vec::new(),
             message,
             state,
         )
@@ -283,6 +302,7 @@ impl ConversationOutput {
         injection_id: String,
         user_message: Option<pb::UserMessage>,
         request_context: Option<&pb::RequestContext>,
+        mut messages: Vec<crate::model::CanonicalMessage>,
         message: crate::model::CanonicalMessage,
         state: InjectionState<'_>,
     ) -> Result<()> {
@@ -290,12 +310,12 @@ impl ConversationOutput {
             .runtime_event_id
             .clone()
             .ok_or_else(|| Error::Protocol("runtime message has no event identity".into()))?;
-        let mut messages = request_context
-            .map(|context| self.context.context_projection.compile(&event_id, context))
-            .transpose()?
-            .flatten()
-            .into_iter()
-            .collect::<Vec<_>>();
+        messages.extend(
+            request_context
+                .map(|context| self.context.context_projection.compile(&event_id, context))
+                .transpose()?
+                .flatten(),
+        );
         messages.push(message);
         let detached_results = self.prepare_interruption(state).await?;
         let conversation_id = ConversationId::new(&self.context.exec.conversation_id);

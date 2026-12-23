@@ -37,22 +37,14 @@ pub(crate) async fn import(
 
 /// Agent Host appends these messages after the selected history and before
 /// the current input. Prior calls and their receipts already belong to it.
-pub(crate) async fn import_trailing(
+pub(crate) async fn import_trailing<'a>(
     history: &pb::ConversationHistory,
     store: &Store,
     input_id: &str,
-    previous: &[CanonicalMessage],
+    known_calls: impl Iterator<Item = &'a str>,
 ) -> Result<Vec<CanonicalMessage>> {
-    let mut existing = HashSet::new();
-    for message in previous {
-        if let MessageContent::Assistant { tool_calls, .. } = &message.content {
-            existing.extend(tool_calls.iter().map(|call| call.call_id.as_str()));
-        }
-    }
-    let prefix = format!(
-        "cursor-history:trailing:{}:",
-        BlobId::digest(input_id.as_bytes()).to_base64()
-    );
+    let existing = known_calls.collect::<HashSet<_>>();
+    let prefix = crate::store::trailing_history_prefix(input_id);
     decode_messages(history, store, Some(&prefix), &existing).await
 }
 
@@ -322,6 +314,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queued_histories_recheck_tool_pairs_when_they_commit() {
+        use crate::model::{message_additions, RuntimeEvent};
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let history = pb::ConversationHistory {
+            messages: vec![call("a"), result("a")],
+            ..Default::default()
+        };
+        let mut queued = Vec::new();
+        for id in ["first", "second"] {
+            let mut messages = import_trailing(&history, &store, id, std::iter::empty())
+                .await
+                .unwrap();
+            messages.push(
+                RuntimeEvent {
+                    event_id: id.into(),
+                    text: id.into(),
+                }
+                .into_message(),
+            );
+            queued.extend(messages);
+        }
+        let all = message_additions(Vec::new(), &queued).unwrap();
+        let mut expected = queued[..3].to_vec();
+        expected.push(queued[5].clone());
+        assert_eq!(all, expected);
+        assert_eq!(
+            message_additions(queued[..3].to_vec(), &queued[3..]).unwrap(),
+            queued[5..]
+        );
+    }
+
+    #[tokio::test]
     async fn trailing_calls_are_filtered_by_message_and_receipts_must_still_match() {
         let store = Store::connect("sqlite::memory:").await.unwrap();
         let history = pb::ConversationHistory {
@@ -329,10 +353,15 @@ mod tests {
             ..Default::default()
         };
         let previous = import(&history, &store).await.unwrap();
-        assert!(import_trailing(&history, &store, "second", &previous)
-            .await
-            .unwrap()
-            .is_empty());
+        assert!(import_trailing(
+            &history,
+            &store,
+            "second",
+            crate::model::history_call_ids(&previous)
+        )
+        .await
+        .unwrap()
+        .is_empty());
 
         // Agent Host drops an entire assistant message containing a known call.
         // Do not forward an orphaned receipt for a sibling call in that message.
@@ -345,8 +374,18 @@ mod tests {
         };
         first.content.extend(second.content);
         mixed.messages.push(result("b"));
+        let queued = import_trailing(&mixed, &store, "second", std::iter::empty())
+            .await
+            .unwrap();
+        assert!(crate::model::message_additions(previous.clone(), &queued).is_err());
         assert!(matches!(
-            import_trailing(&mixed, &store, "second", &previous).await,
+            import_trailing(
+                &mixed,
+                &store,
+                "second",
+                crate::model::history_call_ids(&previous)
+            )
+            .await,
             Err(Error::Protocol(_))
         ));
     }

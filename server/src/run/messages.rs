@@ -27,11 +27,7 @@ pub(super) async fn append_batches(
 ) -> Result<(CheckpointId, bool), RunOutcome> {
     let mut inserted_any = false;
     for batch in batches {
-        if batch
-            .messages
-            .iter()
-            .any(|message| message.runtime_event_id.is_none() && !is_context(message))
-        {
+        if !has_event_identity(&batch.event_id, &batch.messages) {
             return Err(RunOutcome::Failed(RunFailure::Protocol(
                 "runtime message has no event identity".into(),
             )));
@@ -69,6 +65,22 @@ pub(super) async fn append_batches(
         });
     }
     Ok((checkpoint, inserted_any))
+}
+
+fn has_event_identity(event_id: &str, messages: &[CanonicalMessage]) -> bool {
+    // Imported history can only precede the runtime event that owns it.
+    // It never emits its own commit barrier or delivery acknowledgement.
+    let mut unowned = messages
+        .iter()
+        .filter(|m| m.runtime_event_id.is_none() && !is_context(m));
+    let Some(first) = unowned.next() else {
+        return true;
+    };
+    if messages.last().and_then(|m| m.runtime_event_id.as_deref()) != Some(event_id) {
+        return false;
+    }
+    let prefix = crate::store::trailing_history_prefix(event_id);
+    first.message_id.starts_with(&prefix) && unowned.all(|m| m.message_id.starts_with(&prefix))
 }
 
 pub(super) fn drain_accepted(client: &mut RunPort) -> Result<Vec<MessageBatch>, RunOutcome> {

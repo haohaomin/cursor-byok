@@ -357,6 +357,71 @@ fn with_tail(id: &str, tail: pb::ConversationHistory) -> pb::AgentRunRequest {
 }
 
 #[tokio::test]
+async fn live_trailing_history_precedes_its_user_and_survives_retransmission_and_restart() {
+    let (dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut tail = history_with_read("live history", "extra");
+    tail.messages.splice(0..0, supplied().messages.drain(1..3));
+    let mut follow = with_tail("second", tail).action.unwrap();
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) = &mut follow.action
+    else {
+        unreachable!()
+    };
+    action
+        .request_context
+        .as_mut()
+        .unwrap()
+        .hooks_additional_context = Some("LIVE_UPDATE".into());
+    let state = exchange(
+        store.clone(),
+        &provider,
+        with_history("first"),
+        "live-context",
+        Some(follow),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    let added = requests[1]
+        .history
+        .strip_prefix(requests[0].history.as_slice())
+        .unwrap();
+    assert_eq!(added.len(), 6);
+    assert_eq!(text(&added[0]), "live history");
+    assert!(
+        matches!(&added[1].content, ProjectedContent::Assistant { calls, .. } if calls.len() == 1 && calls[0].call_id == "extra")
+    );
+    assert!(
+        matches!(&added[2].content, ProjectedContent::ToolResult(result) if result.call_id == "extra" && result.content == "previous result")
+    );
+    assert!(
+        matches!(&added[3].content, ProjectedContent::Assistant { text, .. } if text == "prior answer")
+    );
+    assert!(text(&added[4]).contains("LIVE_UPDATE"));
+    assert!(text(&added[5]).contains("new question"));
+    store.pool().close().await;
+    let store = Store::connect(&format!(
+        "sqlite://{}",
+        dir.path().join("test.db").display()
+    ))
+    .await
+    .unwrap();
+    let mut next = request(user("third", "continue"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "after-live", None).await;
+    let continued = &provider.requests()[2].history;
+    assert!(continued.starts_with(&requests[1].history));
+    assert_eq!(
+        continued
+            .iter()
+            .filter(|m| text(m) == "live history")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn trailing_history_belongs_only_to_the_input_that_imported_it() {
     let (dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

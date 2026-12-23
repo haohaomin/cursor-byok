@@ -333,8 +333,13 @@ pub(crate) async fn prepare(
                     .load_checkpoint_messages(proposed_base_checkpoint_id)
                     .await?;
                 let start = previous.len();
-                let additions =
-                    messages::import_trailing(history, store, input_id, &previous).await?;
+                let additions = messages::import_trailing(
+                    history,
+                    store,
+                    input_id,
+                    crate::model::history_call_ids(&previous),
+                )
+                .await?;
                 previous.extend(additions);
                 extended = Some((previous, start));
             }

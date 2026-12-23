@@ -121,6 +121,21 @@ async fn failing_user_write_rolls_back_its_context_in_the_same_transaction() {
 }
 
 #[test]
+fn imported_history_needs_its_own_runtime_event() {
+    let mut messages = batch("second", "B");
+    let id = format!("{}item:0", crate::store::trailing_history_prefix("second"));
+    messages.insert(
+        0,
+        CanonicalMessage::text(id, Role::User, Origin::User, "prior"),
+    );
+    assert!(has_event_identity("second", &messages));
+    assert!(!has_event_identity("first", &messages));
+    assert!(!has_event_identity("second", &messages[..2]));
+    messages[0].message_id = format!("{}item:0", crate::store::trailing_history_prefix("first"));
+    assert!(!has_event_identity("second", &messages));
+}
+
+#[test]
 fn conflicting_runtime_identity_does_not_accept_a_new_context() {
     let history = batch("same", "A");
     let mut conflicting = batch("new", "B");

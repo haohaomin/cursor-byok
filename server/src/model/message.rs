@@ -343,11 +343,24 @@ pub(crate) fn is_context(message: &CanonicalMessage) -> bool {
         && message.role == Role::User
 }
 
+pub(crate) const TRAILING_HISTORY: &str = "cursor-history:trailing:";
+
+pub(crate) fn history_call_ids(history: &[CanonicalMessage]) -> impl Iterator<Item = &str> {
+    history
+        .iter()
+        .flat_map(|message| match &message.content {
+            MessageContent::Assistant { tool_calls, .. } => tool_calls.as_slice(),
+            _ => &[],
+        })
+        .map(|call| call.call_id.as_str())
+}
+
 pub(crate) fn message_additions(
     mut history: Vec<CanonicalMessage>,
     messages: &[CanonicalMessage],
 ) -> crate::Result<Vec<CanonicalMessage>> {
     let mut additions = Vec::new();
+    let mut skipped_calls = std::collections::HashSet::new();
     for message in messages {
         if let Some(existing) = history.iter().find(|previous| {
             previous.message_id == message.message_id
@@ -361,6 +374,33 @@ pub(crate) fn message_additions(
                 )));
             }
             continue;
+        }
+        // Queued inputs can be decoded against the same checkpoint. Recheck
+        // imported calls at commit, including when a new Run inherits the queue.
+        if message.message_id.starts_with(TRAILING_HISTORY) {
+            match &message.content {
+                MessageContent::Assistant { tool_calls, .. } if !tool_calls.is_empty() => {
+                    let known = tool_calls
+                        .iter()
+                        .filter(|call| history_call_ids(&history).any(|id| id == call.call_id))
+                        .count();
+                    if known != 0 {
+                        if known != tool_calls.len() {
+                            return Err(crate::Error::Protocol(
+                                "partially repeated conversation history tool calls".into(),
+                            ));
+                        }
+                        skipped_calls.extend(tool_calls.iter().map(|call| call.call_id.as_str()));
+                        continue;
+                    }
+                }
+                MessageContent::ToolResult(result)
+                    if skipped_calls.remove(result.call_id.as_str()) =>
+                {
+                    continue
+                }
+                _ => {}
+            }
         }
         if is_context(message) {
             let owner = message
