@@ -460,7 +460,7 @@ fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
                 .and_then(serde_json::Value::as_str)
                 .filter(|name| !name.is_empty())
                 .ok_or_else(|| Error::Protocol("Task call is missing description".into()))?;
-            if value.agent_id.is_empty() {
+            if value.agent_id.trim().is_empty() {
                 return Err(Error::Protocol("Task result is missing agent_id".into()));
             }
             let identity = format!("Subagent name: {name}\nSubagent ID: {}", value.agent_id);
@@ -477,7 +477,7 @@ fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
             if super::render::background_task(value, call)
                 && value.final_message.as_deref().is_none_or(str::is_empty) =>
         {
-            if value.agent_id.is_empty() {
+            if value.agent_id.trim().is_empty() {
                 return Err(Error::Protocol("Task result is missing agent_id".into()));
             }
             Ok((format!("Subagent ID: {}", value.agent_id), false))

@@ -85,7 +85,8 @@ fn validation_and_root_restrictions_keep_the_native_error_card() {
     ] {
         let call = call(input);
         let completion =
-            super::super::validation_failure(&call, complete(&call, root).unwrap_err().to_string());
+            super::super::validation_failure(&call, complete(&call, root).unwrap_err().to_string())
+                .unwrap();
         assert!(completion.messages.is_empty());
         let completion = completion.completion.unwrap();
         assert!(completion.result().is_error);

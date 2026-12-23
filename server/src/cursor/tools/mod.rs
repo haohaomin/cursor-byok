@@ -147,7 +147,7 @@ impl ToolDispatcher {
             let message_index = first_tool_index + position;
             let publish_started = !state.started.contains(&call.call_id);
             if let Some(error) = &call.argument_error {
-                dispatched.push(validation_failure(call, error.clone()));
+                dispatched.push(validation_failure(call, error.clone())?);
                 continue;
             }
             if !dynamic_mcp.contains_key(&call.name) {
@@ -400,24 +400,23 @@ impl ToolDispatcher {
     }
 }
 
-fn validation_failure(call: &ToolCall, message: String) -> DispatchedTool {
-    let completion = if tool_call_dispatch::normalized(&call.name) == "await" {
-        await_task::validation_failure(call, message)
-    } else if tool_call_dispatch::normalized(&call.name) == "sendmessage" {
-        send_message::failure(call, message)
-    } else {
-        compat::failure_with_message(call, message)
+fn validation_failure(call: &ToolCall, message: String) -> Result<DispatchedTool> {
+    let completion = match tool_call_dispatch::normalized(&call.name).as_str() {
+        "task" => tool_call_result::task_failure(call, &message)?,
+        "await" => await_task::validation_failure(call, message),
+        "sendmessage" => send_message::failure(call, message),
+        _ => compat::failure_with_message(call, message),
     };
-    DispatchedTool {
+    Ok(DispatchedTool {
         messages: Vec::new(),
         completion: Some(completion),
-    }
+    })
 }
 
 fn recover_validation_failure(call: &ToolCall, error: Error) -> Result<DispatchedTool> {
     match error {
-        Error::Protocol(message) => Ok(validation_failure(call, message)),
-        Error::Json(error) => Ok(validation_failure(call, error.to_string())),
+        Error::Protocol(message) => validation_failure(call, message),
+        Error::Json(error) => validation_failure(call, error.to_string()),
         error => Err(error),
     }
 }

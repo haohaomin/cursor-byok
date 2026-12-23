@@ -126,6 +126,81 @@ async fn self_fork_rejects_cloud_and_respects_disabled_roles_without_dispatch() 
 }
 
 #[tokio::test]
+async fn task_validation_reports_errors_on_the_original_card_without_dispatch() {
+    let runtime = CursorToolRuntime::default();
+    let dispatcher = ToolDispatcher::new(runtime.clone());
+    let mut malformed = call("bad-json", "Task");
+    malformed.argument_error = Some("invalid JSON".into());
+    let mut invalid = fork("worker");
+    invalid.arguments["environment"] = json!("invalid");
+    for (invocation, expected) in [
+        (malformed, "invalid JSON"),
+        (invalid, "unknown Task environment"),
+    ] {
+        let dispatched = dispatcher
+            .start_batch(
+                std::slice::from_ref(&invocation),
+                ToolBatchState {
+                    goal_state: None,
+                    todo_state: None,
+                    completed: &HashSet::new(),
+                    started: &HashSet::new(),
+                    response_text: "",
+                    response_thinking: "",
+                },
+                &[],
+                &BTreeMap::new(),
+                &exec_context(),
+            )
+            .await
+            .unwrap();
+        assert!(runtime.running_exec_ids().await.is_empty());
+        assert!(dispatched[0].messages.is_empty());
+        let done = dispatched[0].completion.as_ref().unwrap();
+        assert_eq!(done.result().call_id, invocation.call_id);
+        assert!(done.result().is_error && done.result().content.contains(expected));
+        let Some(pb::tool_call::Tool::TaskToolCall(card)) = &done.tool_call().tool else {
+            panic!("expected the original Task card")
+        };
+        let Some(pb::task_result::Result::Error(error)) = &card.result.as_ref().unwrap().result
+        else {
+            panic!("missing task error")
+        };
+        assert_eq!(error.error, done.result().content);
+    }
+}
+
+#[tokio::test]
+async fn blank_background_agent_ids_cannot_be_reported_as_waitable() {
+    for resume in ["self", "worker"] {
+        let runtime = CursorToolRuntime::default();
+        let id = runtime
+            .reserve_exec(&fork(resume), &exec_context())
+            .await
+            .unwrap();
+        let response = pb::ExecClientMessage {
+            id,
+            message: Some(pb::exec_client_message::Message::SubagentResult(
+                pb::SubagentResult {
+                    result: Some(pb::subagent_result::Result::Success(pb::SubagentSuccess {
+                        agent_id: " \t ".into(),
+                        ..Default::default()
+                    })),
+                },
+            )),
+            ..Default::default()
+        };
+        let codec::ClientExecEvent::Completed(done) =
+            codec::client_event(&response, &runtime).await.unwrap()
+        else {
+            panic!("missing Task result")
+        };
+        assert!(done.result().is_error, "{}", done.result().content);
+        assert!(done.result().content.contains("missing agent_id"));
+    }
+}
+
+#[tokio::test]
 async fn self_fork_returns_new_child_id_for_follow_up() {
     let pending = CursorToolRuntime::default();
     let id = pending
