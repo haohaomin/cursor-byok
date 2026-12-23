@@ -59,7 +59,7 @@ fn restore_shell_result(
                 result.is_background = Some(true);
             }
             if result.is_background == Some(true)
-                && result.terminals_folder.is_none()
+                && result.terminals_folder.as_deref().is_none_or(str::is_empty)
                 && !pending.context.terminals_folder.is_empty()
             {
                 result.terminals_folder = Some(pending.context.terminals_folder.clone());

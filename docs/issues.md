@@ -9,6 +9,7 @@
 | #244 CLI 前台续发结束后仍接受子连接 | [回执测试](../server/src/cursor/tools/await_task/cli.rs)复现前台答复缺少代理 ID 时遗留注册。现在按调用 ID 注销，迟到的连接无法再接入。未验证完整 Projects 编排。 |
 | [#191](https://github.com/leookun/cursor-byok/issues/191) 少量额度显示为零，重复窗口选错重置时间 | [Google 插件](../server/plugins/build-in/antigravity-auth/quota_test.ts)按实际余量合并，0% 能替换 0.4% 及其重置时间。[桌面](../apps/desktop/tests/number-format.test.mjs)最多显示两位小数，极小余量标为 `<0.01%`，接近满额标为 `>99.99%`。四种语言在 820×558 浏览器窗口用模拟账号复测，0%、0.4%、99.8% 和 100% 可区分，计数不变。 |
 | #191 重置时间带小数时账号指标消失 | [宿主测试](../server/src/plugin/registry/manual_refresh_tests.rs)复现 Codex 重置时间含半毫秒时读不到周额度。Codex、Grok 的重置和冷却时间现在使用整数毫秒。三种插件共 162 项测试及 127 项宿主测试通过。未接入真实账号。 |
+| [#302](https://github.com/leookun/cursor-byok/issues/302) 后台命令回执中目录为空字符串 | [直接回执测试](../server/tests/tool_round.rs)在 `6b9be848` 复现有客户端目录却丢失输出路径。修后卡片保留目录，模型收到 `/tmp/terminals/42.txt`。显式文件路径优先，未改写模型主动发出的 Read。工具与等待回归 122 项通过。 |
 
 ## 2026-12-22 进度
 
