@@ -405,6 +405,9 @@ fn parse_anthropic_messages(
             let mut calls = Vec::new();
             for (block_index, block) in blocks.iter().enumerate() {
                 match block.get("type").and_then(Value::as_str) {
+                    // Native Messages requests bypass conversion. Other protocols
+                    // cannot replay Anthropic signatures or opaque redactions.
+                    Some("thinking" | "redacted_thinking") if role == "assistant" => continue,
                     Some("tool_use") => calls.push(ToolCallContent {
                         index: calls.len(),
                         call_id: required_string(block, "id")?.into(),
@@ -448,6 +451,9 @@ fn parse_anthropic_messages(
                 }
             }
             if role == "assistant" {
+                if text_parts.is_empty() && calls.is_empty() {
+                    continue;
+                }
                 let text = text_parts
                     .iter()
                     .filter_map(|part| {

@@ -33,6 +33,7 @@
 | [#191](https://github.com/leookun/cursor-byok/issues/191) 旧安装仍使用修复前的插件 | 在 `a35fee5d` 上模拟主线安装目录，Google 的 `provider.ts`、`quota.ts` 及 Codex、Grok 的 `resources.ts` 均未刷新。更新三个内置插件的缓存版本后，[安装测试](../server/src/plugin/builtin.rs)核对这四个文件与内嵌源码一致，同版本不覆盖本地文件。仅操作临时目录，应用版本不变。 |
 | [#505](https://github.com/leookun/cursor-byok/issues/505) / [#290](https://github.com/leookun/cursor-byok/issues/290) Anthropic 签名回放 | 在 `89a78282` 上复现正文合并、工具移位，以及空白签名和无关历史块进入请求。[回放](../server/src/provider/anthropic/replay.rs)按原始分段引用正文与工具，丢弃缺字段、签名空白或遮蔽数据为空的推理块。[模拟请求](../server/tests/anthropic_signature.rs)覆盖正常结束和仅有停止原因的断流，检查点恢复、重试和追问均保持 7 段原序。未连接原帖 Bedrock 网关。 |
 | [#110](https://github.com/leookun/cursor-byok/issues/110) / [#126](https://github.com/leookun/cursor-byok/issues/126) 相关复测，Anthropic 工具调用和失败回执 | 工具块混入签名时仍能生成 Read 调用，失败回执也会丢失 `is_error`。现在[拦截冲突片段](../server/tests/anthropic_refusal.rs)，拒绝与长度截断优先且不重试。按 [Anthropic 说明](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls)补发错误标记，验证纯文本与带图片的回执，成功回执保持原样。未证实与原帖现象同因。 |
+| #505 / #290 相关复测，外部 Messages 接口转其他协议 | 含 `thinking` 的助手历史原先在[转换时](../server/src/api/byok/protocol.rs)返回 400。现在忽略仅用于原生协议的思考与遮蔽块，不生成空助手消息。流式和非流式均保留正文、Read 参数、配对结果和错误标记。相同协议的 HTTP 直通保留完整原生块。用户角色携带思考或未知块仍拒绝。[外部接口 43 项](../server/tests/external_api.rs)通过。 |
 
 在 `c28fb684` 上，工作区 77 个测试目标共 1,920 项通过，含默认跳过的 58 项。随后 #473 行数修复通过 897 项服务端单测及 21 项读写回归。两轮有重叠，均通过格式检查和服务端严格 Clippy。
 

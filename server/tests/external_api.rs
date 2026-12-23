@@ -1155,6 +1155,89 @@ async fn chat_tool_result_keeps_the_assistant_function_name_and_native_reasoning
 }
 
 #[tokio::test]
+async fn converted_messages_keep_tool_rounds_without_native_thinking() {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+    let thought =
+        json!({"type":"thinking","thinking":"private text","signature":"private signature"});
+    let redacted = json!({"type":"redacted_thinking","data":"private bytes"});
+    for stream in [false, true] {
+        let request = json!({
+            "model":"work/qwen/model","max_tokens":100,"stream":stream,
+            "messages":[
+                {"role":"user","content":"inspect"},
+                {"role":"assistant","content":[thought,redacted]},
+                {"role":"user","content":"continue"},
+                {"role":"assistant","content":[thought,{"type":"text","text":"reading"},redacted,
+                    {"type":"tool_use","id":"read1","name":"Read","input":{"path":"file"}}]},
+                {"role":"user","content":[{"type":"tool_result","tool_use_id":"read1","content":"missing","is_error":true}]}
+            ]
+        });
+        provider.push(vec![
+            ModelEvent::TextDelta("done".into()),
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+        let (status, body) = send(
+            router.clone(),
+            "POST",
+            "/byok/v1/messages",
+            Some("secret"),
+            request,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let requests = provider.requests();
+        let history = &requests.last().unwrap().history;
+        assert_eq!(history.len(), 4);
+        assert!(!serde_json::to_string(history).unwrap().contains("private"));
+        let ProjectedContent::Assistant {
+            text,
+            thinking,
+            replay_state,
+            calls,
+        } = &history[2].content
+        else {
+            panic!("expected assistant");
+        };
+        assert_eq!(text, "reading");
+        assert!(thinking.is_empty() && replay_state.is_none());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].arguments, json!({"path":"file"}));
+        let ProjectedContent::ToolResult(result) = &history[3].content else {
+            panic!("expected result");
+        };
+        assert_eq!(result.call_id, calls[0].call_id);
+        assert_eq!(result.name, "Read");
+        assert!(result.is_error);
+    }
+    for (role, block) in [
+        ("user", thought),
+        ("user", redacted),
+        ("assistant", json!({"type":"unknown"})),
+    ] {
+        let request = json!({"model":"work/qwen/model","messages":[
+            {"role":"user","content":"inspect"},{"role":role,"content":[block]}
+        ]});
+        let (status, _) = send(
+            router.clone(),
+            "POST",
+            "/byok/v1/messages",
+            Some("secret"),
+            request,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[tokio::test]
 async fn responses_and_messages_stream_with_protocol_end_events() {
     let (router, provider, store, _directory) = setup().await;
     store
@@ -1673,7 +1756,12 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
             ModelType::Anthropic,
             "",
             "/byok/v1/messages",
-            json!({"max_tokens":100,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"url","url":"https://example.com"}}]}],"native_extension":{"keep":3}}),
+            json!({"max_tokens":100,"messages":[
+                {"role":"user","content":[{"type":"document","source":{"type":"url","url":"https://example.com"}}]},
+                {"role":"assistant","content":[{"type":"thinking","thinking":"native","signature":"opaque"},
+                    {"type":"redacted_thinking","data":"bytes"},{"type":"text","text":"done"}]},
+                {"role":"user","content":"continue"}
+            ],"native_extension":{"keep":3}}),
         ),
     ] {
         let mut model = model_input();
