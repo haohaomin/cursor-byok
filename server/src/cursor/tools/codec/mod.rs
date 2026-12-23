@@ -18,7 +18,8 @@ pub(crate) use render::{create_plan_partial, edit_content_delta, edit_path_parti
 pub use render::{dynamic_mcp_placeholder, render_dynamic_mcp, tool_completed};
 pub use request::{abort, mcp_request, mcp_state_request, request};
 pub(crate) use request::{
-    edit_read_request, json_object_to_prost, mcp_meta_args, mcp_meta_request,
+    edit_read_request, json_object_to_prost, mcp_meta_args, mcp_meta_request, request_args,
+    server_message,
 };
 pub use response::{client_event, exec_ended, ClientExecEvent};
 

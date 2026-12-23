@@ -14,6 +14,13 @@ use crate::{
 };
 
 pub fn request(id: u32, call: &ToolCall, context: &ExecContext) -> Result<pb::AgentServerMessage> {
+    Ok(server_message(id, call, request_args(call, context)?))
+}
+
+pub(crate) fn request_args(
+    call: &ToolCall,
+    context: &ExecContext,
+) -> Result<pb::exec_server_message::Message> {
     use pb::exec_server_message::Message;
     let string = |name: &str| {
         call.arguments
@@ -182,18 +189,7 @@ pub fn request(id: u32, call: &ToolCall, context: &ExecContext) -> Result<pb::Ag
             )))
         }
     };
-    let accept_hook_additional_contexts =
-        if matches!(&message, pb::exec_server_message::Message::SubagentArgs(_)) {
-            Some(false)
-        } else {
-            Some(true)
-        };
-    Ok(server_message(
-        id,
-        call,
-        message,
-        accept_hook_additional_contexts,
-    ))
+    Ok(message)
 }
 
 pub(crate) fn edit_read_request(id: u32, call: &ToolCall) -> Result<pb::AgentServerMessage> {
@@ -205,7 +201,6 @@ pub(crate) fn edit_read_request(id: u32, call: &ToolCall) -> Result<pb::AgentSer
             tool_call_id: call.call_id.clone(),
             ..Default::default()
         }),
-        Some(true),
     ))
 }
 
@@ -228,18 +223,20 @@ pub(super) fn edit_write_request(
             plan_mode,
             confine_to_workspace: false,
         }),
-        Some(true),
     ))
 }
 
-fn server_message(
+pub(crate) fn server_message(
     id: u32,
     call: &ToolCall,
     message: pb::exec_server_message::Message,
-    accept_hook_additional_contexts: Option<bool>,
 ) -> pb::AgentServerMessage {
     use pb::exec_server_message::Message;
     let name = normalize(&call.name);
+    let accept_hook_additional_contexts = Some(!matches!(
+        &message,
+        Message::SubagentArgs(_) | Message::McpStateExecArgs(_)
+    ));
     // Hidden edit reads only prepare a diff. They must not acknowledge changes
     // the model has never seen or replace the client's last model-read view.
     let record_agent_view =
@@ -361,12 +358,7 @@ pub(crate) fn mcp_meta_request(
     call: &ToolCall,
     args: pb::McpArgs,
 ) -> pb::AgentServerMessage {
-    server_message(
-        id,
-        call,
-        pb::exec_server_message::Message::McpArgs(args),
-        Some(true),
-    )
+    server_message(id, call, pb::exec_server_message::Message::McpArgs(args))
 }
 
 pub fn mcp_state_request(id: u32, call: &ToolCall) -> pb::AgentServerMessage {
@@ -383,7 +375,6 @@ pub fn mcp_state_request(id: u32, call: &ToolCall) -> pb::AgentServerMessage {
             server_identifiers,
             kick_only: false,
         }),
-        Some(false),
     )
 }
 

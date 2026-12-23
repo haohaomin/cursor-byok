@@ -261,23 +261,27 @@ impl CliTasks {
         let pb::tool_call::Tool::TaskToolCall(task) = call.tool.as_ref()? else {
             return None;
         };
-        let pb::task_result::Result::Success(success) = task.result.as_ref()?.result.as_ref()?
-        else {
-            self.calls.lock().remove(call.tool_call_id.as_ref()?);
-            return None;
-        };
-        if success.background_reason() == pb::SubagentBackgroundReason::QueuedFollowUp {
-            return None;
-        }
         let call_id = call.tool_call_id.as_ref()?;
+        let agent = match task.result.as_ref().and_then(|r| r.result.as_ref()) {
+            Some(pb::task_result::Result::Success(success))
+                if success.is_background
+                    && success.background_reason()
+                        != pb::SubagentBackgroundReason::QueuedFollowUp =>
+            {
+                success.agent_id.as_ref().filter(|id| !id.trim().is_empty())
+            }
+            _ => None,
+        };
         let mut calls = self.calls.lock();
-        // A foreground resume can return just the answer, without an agent ID.
-        if !success.is_background {
+        // A local follow-up can reuse the provider call ID without starting
+        // another Exec. Only retire unbound registrations on terminal receipts.
+        if let Some(bound) = &calls.get(call_id)?.agent {
+            return agent.filter(|id| *id == bound).cloned();
+        }
+        let Some(agent) = agent else {
             calls.remove(call_id);
             return None;
-        }
-        let agent = success.agent_id.as_ref().filter(|id| !id.is_empty())?;
-        calls.get(call_id)?;
+        };
         // A resumed background turn reuses the agent ID, but has a new
         // call ID. Retire only finished turns. Existing receivers keep
         // their own answer and overlapping live turns stay ambiguous.
@@ -417,13 +421,21 @@ mod tests {
     }
 
     fn receipt() -> pb::ToolCall {
+        background_receipt(Some("agent"), pb::SubagentBackgroundReason::AgentRequest)
+    }
+
+    fn background_receipt(
+        agent: Option<&str>,
+        reason: pb::SubagentBackgroundReason,
+    ) -> pb::ToolCall {
         pb::ToolCall {
             tool_call_id: Some("call".into()),
             tool: Some(pb::tool_call::Tool::TaskToolCall(pb::TaskToolCall {
                 result: Some(pb::TaskResult {
                     result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
-                        agent_id: Some("agent".into()),
+                        agent_id: agent.map(str::to_owned),
                         is_background: true,
+                        background_reason: reason as i32,
                         ..Default::default()
                     })),
                 }),
@@ -482,6 +494,70 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unidentified_handoff_does_not_accept_arbitrary_children() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let tasks = registry.open("one");
+        for id in [None, Some("   ")] {
+            tasks.start("call");
+            let handoff = background_receipt(id, pb::SubagentBackgroundReason::UserRequest);
+            assert!(tasks.received(&handoff).is_none());
+            assert!(registry.child(&parent("one"), "unrelated").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn queued_follow_up_retires_only_the_new_registration() {
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let tasks = registry.open("one");
+        tasks.start("call");
+        tasks.received(&receipt());
+        let original = registry.child(&parent("one"), "agent").unwrap();
+        tasks.start("follow");
+        let mut queued =
+            background_receipt(Some("agent"), pb::SubagentBackgroundReason::QueuedFollowUp);
+        queued.tool_call_id = Some("follow".into());
+        assert!(tasks.received(&queued).is_none());
+        let mut follow = parent("one");
+        follow.tool_call_id = Some("follow".into());
+        assert!(registry.child(&follow, "agent").is_none());
+        assert!(registry.child(&follow, "other").is_none());
+
+        // An in-process interrupt can reuse an earlier provider call ID
+        // without opening another client execution.
+        queued.tool_call_id = Some("call".into());
+        assert!(tasks.received(&queued).is_none());
+        if let Some(pb::tool_call::Tool::TaskToolCall(task)) = &mut queued.tool {
+            task.result = Some(pb::TaskResult {
+                result: Some(pb::task_result::Result::Error(Default::default())),
+            });
+        }
+        assert!(tasks.received(&queued).is_none());
+        original.settle(Some("answer".into()));
+        assert_eq!(
+            *tasks.observe("agent").unwrap().borrow(),
+            Turn::Completed("answer".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn closed_cli_task_has_an_error_on_its_own_card() {
+        check_terminal_receipt(
+            serde_json::json!({"description":"child","prompt":"check"}),
+            None,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn malformed_background_receipt_keeps_task_error_and_retires_registration() {
+        check_terminal_receipt(
+            serde_json::json!({"description":"child","prompt":"check","run_in_background":true}),
+            pb::subagent_result::Result::Success(Default::default()),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn foreground_resume_without_agent_id_retires_the_pending_cli_call() {
         check_terminal_receipt(
             serde_json::json!({"resume":"agent", "prompt":"continue"}),
@@ -507,14 +583,15 @@ mod tests {
 
     async fn check_terminal_receipt(
         args: serde_json::Value,
-        response: pb::subagent_result::Result,
+        response: impl Into<Option<pb::subagent_result::Result>>,
     ) {
         use crate::cursor::tools::{
-            codec::{client_event, ClientExecEvent},
+            codec::{client_event, exec_ended, ClientExecEvent},
             runtime::{CursorToolRuntime, ExecContext},
         };
 
-        let failed = matches!(response, pb::subagent_result::Result::Error(_));
+        let response = response.into();
+        let failed = !matches!(&response, Some(pb::subagent_result::Result::Success(s)) if s.final_message.is_some());
         let parents = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
         let tasks = parents.open("one");
         let mut runtime = CursorToolRuntime::default();
@@ -533,20 +610,30 @@ mod tests {
             .await
             .unwrap();
         let early = parents.child(&parent("one"), "agent").unwrap();
-        let message = pb::ExecClientMessage {
-            id,
-            message: Some(pb::exec_client_message::Message::SubagentResult(
-                pb::SubagentResult {
-                    result: Some(response),
-                },
-            )),
-            ..Default::default()
+        let event = if let Some(response) = response {
+            let message = pb::ExecClientMessage {
+                id,
+                message: Some(pb::exec_client_message::Message::SubagentResult(
+                    pb::SubagentResult {
+                        result: Some(response),
+                    },
+                )),
+                ..Default::default()
+            };
+            client_event(&message, &runtime).await.unwrap()
+        } else {
+            exec_ended(id, None, &runtime).await.unwrap()
         };
-        let ClientExecEvent::Completed(result) = client_event(&message, &runtime).await.unwrap()
-        else {
+        let ClientExecEvent::Completed(result) = event else {
             panic!("expected final Task receipt");
         };
         assert_eq!(result.result().is_error, failed);
+        if failed {
+            assert!(
+                matches!(&result.tool_call().tool, Some(pb::tool_call::Tool::TaskToolCall(task))
+                if matches!(&task.result, Some(pb::TaskResult { result: Some(pb::task_result::Result::Error(_)) })))
+            );
+        }
         if !failed {
             assert_eq!(result.result().content, "finished");
         }

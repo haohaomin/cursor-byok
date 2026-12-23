@@ -43,13 +43,15 @@ pub(super) async fn start(
             codec::mcp_meta_request(id, call, args)
         }
         _ => {
-            let id = runtime.reserve_exec(call, context).await?;
             let wire = if name == "task" && runtime.cli_tasks.is_some() {
                 cli_attachment_request(call)
             } else {
                 None
             };
-            codec::request(id, wire.as_ref().unwrap_or(call), context)?
+            // A rejected request must not claim an execution ID or replace a CLI child.
+            let args = codec::request_args(wire.as_ref().unwrap_or(call), context)?;
+            let id = runtime.reserve_exec(call, context).await?;
+            codec::server_message(id, call, args)
         }
     };
     Ok(ToolStart {
@@ -190,6 +192,69 @@ pub(super) async fn start_dynamic(
 mod tests {
     use super::*;
     use crate::{cursor::tools::await_task::cli::Parents, store::Store};
+
+    #[tokio::test]
+    async fn invalid_requests_never_reserve_executions_or_replace_a_live_cli_child() {
+        use crate::cursor::transport::TransportParent;
+        let registry = Parents::new(Store::connect("sqlite::memory:").await.unwrap());
+        let tasks = registry.open("parent");
+        let mut runtime = CursorToolRuntime::default();
+        runtime.cli_tasks = Some(tasks.clone());
+        let context = ExecContext::default();
+        let parent = TransportParent {
+            request_id: Some("parent".into()),
+            tool_call_id: Some("reused".into()),
+        };
+        let call = |name: &str, arguments: serde_json::Value| ToolCall {
+            index: 0,
+            name: name.into(),
+            call_id: "reused".into(),
+            model_call_id: "cycle".into(),
+            arguments_text: arguments.to_string(),
+            arguments,
+            argument_error: None,
+        };
+        for (name, args) in [
+            ("Task", serde_json::json!({"model":"child"})),
+            ("Read", serde_json::json!({})),
+            (
+                "Shell",
+                serde_json::json!({"command":"echo test","request_smart_mode_approval":true}),
+            ),
+        ] {
+            assert!(start(&runtime, &call(name, args), &context).await.is_err());
+            assert!(runtime.running_exec_ids().await.is_empty(), "{name}");
+            assert!(registry.child(&parent, "any").is_none());
+        }
+        tasks.start("reused");
+        let original = registry.child(&parent, "child").unwrap();
+        let receipt = pb::ToolCall {
+            tool_call_id: parent.tool_call_id.clone(),
+            tool: Some(pb::tool_call::Tool::TaskToolCall(pb::TaskToolCall {
+                result: Some(pb::TaskResult {
+                    result: Some(pb::task_result::Result::Success(pb::TaskSuccess {
+                        agent_id: Some("child".into()),
+                        is_background: true,
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        tasks.received(&receipt);
+        let invalid = call(
+            "Task",
+            serde_json::json!({"prompt":"new","model":"child","environment":"invalid"}),
+        );
+        assert!(start(&runtime, &invalid, &context).await.is_err());
+        original.settle(Some("original".into()));
+        assert_eq!(
+            *tasks.observe("child").unwrap().borrow(),
+            crate::cursor::tools::await_task::cli::Turn::Completed("original".into())
+        );
+        assert!(registry.child(&parent, "any").is_none());
+    }
 
     #[tokio::test]
     async fn cli_interrupt_requires_a_receipt_on_this_branch_before_dispatch() {

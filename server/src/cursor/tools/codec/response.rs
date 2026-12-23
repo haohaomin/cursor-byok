@@ -202,6 +202,17 @@ pub async fn exec_ended(
         return Ok(ClientExecEvent::Messages(vec![message]));
     }
 
+    if matches!(entry.stage, ExecStage::Direct) && entry.call.name.eq_ignore_ascii_case("Task") {
+        return completed(
+            entry,
+            pb::exec_client_message::Message::SubagentResult(pb::SubagentResult {
+                result: Some(pb::subagent_result::Result::Error(pb::SubagentError {
+                    error: error.into(),
+                    ..Default::default()
+                })),
+            }),
+        );
+    }
     if entry.call.name.eq_ignore_ascii_case("Shell") || entry.call.name.eq_ignore_ascii_case("Bash")
     {
         let contexts = entry.hook_additional_contexts.clone();
@@ -347,8 +358,10 @@ fn completed(
 ) -> Result<ClientExecEvent> {
     let call = pending.call.clone();
     let contexts = pending.hook_additional_contexts.clone();
+    let task = matches!(pending.stage, ExecStage::Direct) && call.name.eq_ignore_ascii_case("Task");
     let completion = match result::from_exec(pending, &result) {
         Ok(completion) => completion,
+        Err(Error::Protocol(message)) if task => result::task_failure(&call, &message)?,
         Err(Error::Protocol(message)) => compat::failure_with_message(&call, message),
         Err(Error::Json(error)) => compat::failure_with_message(&call, error.to_string()),
         Err(error) => return Err(error),
