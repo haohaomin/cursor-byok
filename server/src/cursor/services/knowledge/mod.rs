@@ -224,9 +224,9 @@ pub async fn list(
                 if let Ok(reply) =
                     connect::decode_unary::<KnowledgeBaseListResponse>(&response.body)
                 {
-                    // 带 git_origin 过滤的列表只是子集,整体覆盖会误删其他规则。
+                    // Only an unfiltered, unlimited list can retire missing rules.
                     if reply.success && git_origin.is_empty() {
-                        sync::mirror(store, reply.all_results)?;
+                        sync::mirror(store, reply.all_results, message.limit.is_none())?;
                     }
                 }
                 return Ok(response.into_response());
@@ -419,4 +419,74 @@ fn proto(message: impl Message) -> Result<Response<Body>> {
             .expect("body length is always a valid header value"),
     );
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn limited_lists_do_not_prune_rules_omitted_by_the_server() {
+        let root = tempfile::tempdir().unwrap();
+        let service = KnowledgeService::with_root(root.path().into()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let store = crate::store::Store::connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let upstream = proxy::CursorProxy::test_upstream(
+            crate::network::NetworkClients::new(store),
+            listener.local_addr().unwrap(),
+        );
+        let app = axum::Router::new().fallback(|body: Bytes| async move {
+            let request = KnowledgeBaseListRequest::decode(body).unwrap();
+            let mut all_results: Vec<_> = ["first", "second"]
+                .into_iter()
+                .map(|id| KnowledgeBaseListItem {
+                    id: id.into(),
+                    knowledge: format!("rule {id} {:?}", request.limit),
+                    ..Default::default()
+                })
+                .collect();
+            if let Some(limit) = request.limit {
+                all_results.truncate(limit as usize);
+            }
+            KnowledgeBaseListResponse {
+                success: true,
+                all_results,
+            }
+            .encode_to_vec()
+        });
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for limit in [None, Some(1), Some(0)] {
+            let request = KnowledgeBaseListRequest {
+                limit,
+                ..Default::default()
+            };
+            let response = list(
+                Extension(upstream.clone()),
+                Extension(service.clone()),
+                Request::post("/list")
+                    .body(Body::from(request.encode_to_vec()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+            let data = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let reply = KnowledgeBaseListResponse::decode(data).unwrap();
+            assert_eq!(reply.all_results.len(), limit.unwrap_or(2) as usize);
+            let reopened = RuleStore::open(root.path().into()).unwrap();
+            assert_eq!(reopened.list().unwrap().len(), 2, "limit {limit:?}");
+            assert_eq!(
+                reopened.get("second").unwrap().unwrap().knowledge,
+                "rule second None"
+            );
+            if limit.is_some() {
+                assert_eq!(
+                    reopened.get("first").unwrap().unwrap().knowledge,
+                    "rule first Some(1)"
+                );
+            }
+        }
+        task.abort();
+    }
 }

@@ -145,26 +145,32 @@ impl RuleStore {
         self.write_meta(&meta)
     }
 
-    /// 用上游的完整列表覆盖本地镜像;仅应在日志为空(已全部回放)时调用。
-    pub fn replace_all(&self, records: &[RuleRecord]) -> Result<()> {
+    /// 部分列表只更新返回的记录。完整列表也只清理曾经同步过的文件。
+    pub fn mirror(&self, records: &[RuleRecord], complete: bool) -> Result<()> {
         let mut meta = self.read_meta();
-        meta.rules.clear();
         for record in records {
             validate_id(&record.id)?;
-            write_atomic(&self.rule_path(&record.id), record.knowledge.as_bytes())?;
-            meta.rules.insert(record.id.clone(), rule_meta(record));
         }
-        for entry in std::fs::read_dir(&self.root)? {
-            let path = entry?.path();
-            if path.extension().and_then(|value| value.to_str()) != Some(RULE_EXTENSION) {
+        let mut previous = std::mem::take(&mut meta.rules);
+        for record in records {
+            let path = self.rule_path(&record.id);
+            let mut updated = rule_meta(record);
+            if let Some(old) = previous.remove(&record.id) {
+                // KnowledgeBaseListItem omits the origin supplied on add.
+                updated.git_origin = old.git_origin;
+            } else if path.try_exists()? {
+                // A hand-written Markdown file is not owned by the mirror.
                 continue;
             }
-            let keep = path
-                .file_stem()
-                .and_then(|value| value.to_str())
-                .is_some_and(|id| meta.rules.contains_key(id));
-            if !keep {
-                remove_file_if_exists(&path)?;
+            write_atomic(&path, record.knowledge.as_bytes())?;
+            meta.rules.insert(record.id.clone(), updated);
+        }
+        for (id, old) in previous {
+            if complete && !id.starts_with(LOCAL_ID_PREFIX) {
+                validate_id(&id)?;
+                remove_file_if_exists(&self.rule_path(&id))?;
+            } else {
+                meta.rules.insert(id, old);
             }
         }
         self.write_meta(&meta)
@@ -450,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn replace_all_mirrors_upstream_state() {
+    fn complete_list_mirrors_upstream_state() {
         let root = tempfile::tempdir().unwrap();
         let store = RuleStore::open(root.path().join("rules")).unwrap();
         store
@@ -458,11 +464,14 @@ mod tests {
             .unwrap();
 
         store
-            .replace_all(&[record(
-                "17353272",
-                "from upstream",
-                "2026-02-01T00:00:00.000Z",
-            )])
+            .mirror(
+                &[record(
+                    "17353272",
+                    "from upstream",
+                    "2026-02-01T00:00:00.000Z",
+                )],
+                true,
+            )
             .unwrap();
 
         let listed = store.list().unwrap();
@@ -470,6 +479,26 @@ mod tests {
         assert_eq!(listed[0].id, "17353272");
         assert_eq!(listed[0].knowledge, "from upstream");
         assert!(store.get("stale").unwrap().is_none());
+    }
+
+    #[test]
+    fn mirror_preserves_local_rules_and_the_origin_missing_from_list_items() {
+        let root = tempfile::tempdir().unwrap();
+        let store = RuleStore::open(root.path().into()).unwrap();
+        let mut managed = record("123", "old", "");
+        managed.git_origin = "project".into();
+        store.upsert(&managed).unwrap();
+        let local = record("local-pending", "offline", "");
+        store.upsert(&local).unwrap();
+        for complete in [false, true] {
+            store
+                .mirror(&[record("123", "updated", "")], complete)
+                .unwrap();
+            let saved = store.get("123").unwrap().unwrap();
+            assert_eq!(saved.git_origin, "project");
+            assert_eq!(saved.knowledge, "updated");
+            assert_eq!(store.get(&local.id).unwrap().as_ref(), Some(&local));
+        }
     }
 
     #[test]
@@ -483,5 +512,14 @@ mod tests {
         assert_eq!(listed[0].id, "manual_rule");
         assert_eq!(listed[0].title, "manual_rule");
         assert_eq!(listed[0].knowledge, "hand written");
+        store
+            .mirror(
+                &[record("manual_rule", "remote", "2026-02-01T00:00:00.000Z")],
+                true,
+            )
+            .unwrap();
+        assert_eq!(store.list().unwrap(), listed);
+        store.mirror(&[], true).unwrap();
+        assert_eq!(store.list().unwrap(), listed);
     }
 }

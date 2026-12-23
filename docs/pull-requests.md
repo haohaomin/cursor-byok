@@ -1,5 +1,9 @@
 # PR 审查清单
 
+## 2026-12-24 本仓库复查
+
+本仓库开放 PR 为 0。[#1](https://github.com/haohaomin/cursor-byok/pull/1) 和 [#2](https://github.com/haohaomin/cursor-byok/pull/2) 早已合入。针对清空统计后仍在运行的请求，以及首条消息经上下文注入重传的情况，分别在 `11294e8a`、`1d0e2524` 本地补修。见 [#511 和 #504 回归](issues.md#2026-12-24-本地复测)。
+
 ## 2026-12-22 合并范围
 
 [本仓库](https://github.com/haohaomin/cursor-byok/pulls) 开始审查时有 **209 个开放 PR**（#132 至 #340）。第一批 [91866f34](https://github.com/haohaomin/cursor-byok/commit/91866f34) 纳入 196 个非草稿和 [70 个本地修复提交](https://github.com/haohaomin/cursor-byok/compare/b301e1f4...791d018a)。第二批逐项审查并纳入剩余 13 个草稿。两批合并后，全部 209 个 PR 的末次提交均可从 `a2b519a8` 追溯。
@@ -45,6 +49,7 @@
 
 ### 2026-12-24 本地复测
 
+- [#345](https://github.com/leookun/cursor-byok/pull/345) 的全局规则在 `211205a2` 补修同文技能遮挡，见 [#55](issues.md#2026-12-24-本地复测)。另在[临时规则目录](../server/src/cursor/services/knowledge/mod.rs)复现上游限量返回 1 条导致本地 2 条变 1 条。修后依次请求完整列表、1 条和 0 条，重新打开目录仍有 2 条，返回的正文可更新。只有完整列表才清理缺失的已同步记录。[存储测试](../server/src/cursor/services/knowledge/store.rs)核对手写文件、同名冲突、本地临时规则和 Git 来源保留，已删除的远端记录可清理。仅用模拟上游，未操作正式规则目录。
 - [#474](https://github.com/leookun/cursor-byok/pull/474) 的定时代理检查还需要覆盖两次检查之间新建的连接池。本地在 [HTTP 客户端](../server/src/network.rs)和 [WebSocket 客户端](../server/src/network/websocket.rs)共用创建时的代理核对逻辑，已有连接仍按两秒间隔复查。[#508 回归](issues.md#2026-12-24-本地复测)使用子进程环境变量和两个本机代理。
 - [#360 新增 26 个提交](https://github.com/leookun/cursor-byok/compare/9685250645e82543d30c149609dd9c0e4ac5d40a...dc728a0a58c65f5c13935857de8d8c388a002e52)。本轮复测单实例启动和列表排序。[桌面入口](../apps/desktop/src-tauri/src/desktop.rs)在 `1429611e` 将窗口查询和创建安排到主线程执行，避免与初始化并发。未移植整包，未验证其他平台或低内存白屏。
 - macOS ARM 调试版使用独立应用标识和数据目录。开启静默启动，持有 SQLite 写锁，等单实例监听建立后再次启动，再释放锁。按主进程统计可见窗口，修前在服务就绪后仍为 0，需再手动打开。修后提前手动打开一次（重复测两组）或连续打开两次，均为 1。纯静默和重复自启动均为 0。五组在就绪后再手动打开均为 1。

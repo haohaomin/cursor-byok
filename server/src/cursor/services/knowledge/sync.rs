@@ -38,8 +38,8 @@ pub async fn replay(
     Ok(true)
 }
 
-/// 用上游返回的完整列表覆盖本地镜像。仅应在日志已清空时调用。
-pub fn mirror(store: &RuleStore, items: Vec<KnowledgeBaseListItem>) -> Result<()> {
+/// 仅在日志已清空时同步上游列表。
+pub fn mirror(store: &RuleStore, items: Vec<KnowledgeBaseListItem>, complete: bool) -> Result<()> {
     let records = items
         .into_iter()
         .map(|item| RuleRecord {
@@ -51,7 +51,7 @@ pub fn mirror(store: &RuleStore, items: Vec<KnowledgeBaseListItem>) -> Result<()
             git_origin: String::new(),
         })
         .collect::<Vec<_>>();
-    store.replace_all(&records)
+    store.mirror(&records, complete)
 }
 
 async fn replay_add(
