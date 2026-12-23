@@ -41,9 +41,13 @@
 
 ## 上游变更
 
-[上游仓库](https://github.com/leookun/cursor-byok)已归档。通过 GitHub REST 的 PR 清单和 GraphQL 逐项核对，开放 **42 项**。与[12 月 17 日快照](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17.snapshot.json)相比，编号集合相同，仅 [#360](https://github.com/leookun/cursor-byok/pull/360) 的提交变化。完整版本见[固定版本索引](#固定版本索引)。
+[上游仓库](https://github.com/leookun/cursor-byok)已归档。2026-12-24 通过 GitHub GraphQL 核对开放的 **42 项**。与 12 月 18 日清单相比，编号集合相同，仅 [#360](https://github.com/leookun/cursor-byok/pull/360) 的提交变化。完整版本见[固定版本索引](#固定版本索引)。
 
-[#360 的新增提交](https://github.com/leookun/cursor-byok/compare/77f473ff2c8e7f12d82519709d2fe5a993d1dfc8...9685250645e82543d30c149609dd9c0e4ac5d40a)涉及 macOS 上的命令行工具路径和编辑器识别，共 3 个文件。此次仅核对增量范围，未移植或运行该补丁。此前版本的验证不覆盖新增提交。
+### 2026-12-24 本地复测
+
+- [#360 新增 26 个提交](https://github.com/leookun/cursor-byok/compare/9685250645e82543d30c149609dd9c0e4ac5d40a...dc728a0a58c65f5c13935857de8d8c388a002e52)。本轮只复测静默启动期间再次手动打开窗口。[桌面入口](../apps/desktop/src-tauri/src/desktop.rs)将窗口查询和创建安排到主线程执行，避免与初始化并发。未移植整包，未验证其他平台或低内存白屏。
+- macOS ARM 调试版使用独立应用标识和数据目录。开启静默启动，持有 SQLite 写锁，等单实例监听建立后再次启动，再释放锁。按主进程统计可见窗口，修前在服务就绪后仍为 0，需再手动打开。修后提前手动打开一次（重复测两组）或连续打开两次，均为 1。纯静默和重复自启动均为 0。五组在就绪后再手动打开均为 1。
+- [#245](https://github.com/leookun/cursor-byok/pull/245) 沿用当前 Rust 实现，补修 Shell 等待及 CLI 续发回执，见 [#244 回归](issues.md#2026-12-24-本地复测)。未移植旧版编排补丁。
 
 ## 历史评审
 
@@ -396,7 +400,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 | [#350](https://github.com/leookun/cursor-byok/pull/350) | ✅ 已选择性实现：自定义上下文窗口优先 | C | 7；+69/-38（上游）；本 fork 9 个文件 | 上游未见；本地 255 单元测试及集成测试✓，桌面检查✓；个人 fork PR #16 CI 全✓ | 已提交个人 fork [PR #16](https://github.com/haohaomin/cursor-byok/pull/16) | 已按当前 `cursor/services/model_catalog` 和 `ModelConfig` 路径重实现；配置上下文排在第一项并成为默认变体，真实上下文选择不会覆盖保存值。未导入旧 protobuf 字段和无关刷新改动。详见[验证记录](history/pull-requests/2026-11-06-pr350-context-priority.md)。 |
 | [#345](https://github.com/leookun/cursor-byok/pull/345) | 全局 Cursor 规则持久化和注入 | C（已选择性实现） | 7；+527/-8 | 原上游未见 | 当前功能已覆盖 | 2026-11-30 复核：本 fork PR #22 已合入（`af8e1a0f`），v1.2.1 起包含；使用现有 KnowledgeService/请求上下文合并，已补相关规则查询入口。三项协议集成与两项合并单测通过，不重复移植旧存储/提示词实现；真实客户端待验收。[记录](history/pull-requests/2026-11-06-pr345-global-rules-relevance.md)。 |
 | [#343](https://github.com/leookun/cursor-byok/pull/343) | 运行时覆盖压缩提示词 | C（已选择性实现） | 4；+63/-9 | 原上游未见 | 当前功能已覆盖 | 2026-12-03：本 fork PR #17 已合入（`6b49bad5`），v1.2.1 起发布。默认文件创建和配置 UI 已被上游维护者从最终范围移除；自动路径/模型名占位符另行复现并补修，读取失败时排队消息保存也已补修，908 项工作区回归与 Clippy 通过，最终分支/PR CI 与主线 CI 全部通过，#108/#109 已合入并随 v1.2.47 发布，20 项资产、7 份签名和三个更新清单核验通过，真实 Cursor/供应商待验收。[续修](history/pull-requests/2026-12-03-pr343-compaction-runtime.md)。 |
-| [#360](https://github.com/leookun/cursor-byok/pull/360) | 多账号管理、插件、代理与会话同步 | D | 690，+107338/-10774 | 本轮未复测 | 拆分审查 | `9685250645e8` 新增 macOS 工具和编辑器路径识别。未采用整包。[前次评审](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17-pr360-131-132.md) |
+| [#360](https://github.com/leookun/cursor-byok/pull/360) | 多账号管理、插件、代理与会话同步 | D | 1071，+179560/-12566 | 无 head 检查 | 拆分审查 | `dc728a0a58c6` 仅[本地复测单实例启动](#2026-12-24-本地复测)，未采用整包。[前次评审](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/pull-requests/2026-12-17-pr360-131-132.md) |
 | [#312](https://github.com/leookun/cursor-byok/pull/312) | Windows/macOS 发布签名旧构建 | D | 5；+127/-7 | 未见 | 冲突 5 | 高：Wails/Taskfile 方案与现有 Tauri Actions 发布流程不匹配。 **下一步：**不直接合并；沿用现有独立签名与更新源。 |
 | [#293](https://github.com/leookun/cursor-byok/pull/293) | Shell 审批恢复等待 | D | 固定 Git ref：4；+484/-1 | 新增 6、相关 55 项通过 | 原补丁不采用 | 当前 Rust 无旧前台恢复计时。[双向 Run 六组复查](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue301-shell.md)均未提前恢复，真实审批待验。API head 与 Git ref 不一致，见 [审查](history/pull-requests/2026-12-01-pr293-shell-approval.md)。 |
 | [#245](https://github.com/leookun/cursor-byok/pull/245) | 编排工具、Projects 与协议同步 | D | 26；+2872/-212 | 无 head 检查 | 不采用原补丁；旧冲突数不作现版依据 | 已审查：创建请求未发送、项目用户通信工具缺失、Proto 仅孤立声明；当前客户端已移除旧模式 6。现有 Task 与 Await 已有独立实现。[本地分支与续跑](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue244-fork.md)通过前后台及停止恢复回放。[断线重传](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-16-issue244-fork-disconnect.md)四组未重复创建已确认的分支。[未知退出码处理](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue300-unknown.md)通过两种协议共 16 组回放。[过期问题过滤](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue244-visible.md)通过两种协议回放。[12 月 15 日复核](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue244-corrections.md)补修父对话覆盖后台更正，跨代理发信与完整项目编排仍待验。[早期记录](history/issues/2026-11-27-issue244-orchestration-check.md)。 |
@@ -497,7 +501,7 @@ server/
 
 ## 固定版本索引
 
-2026-12-18 核对的上游 42 个开放 PR。下表只记录本次查询的提交，未复测的补丁保留历史审查结论及其适用版本。
+2026-12-24 核对的上游 42 个开放 PR。下表只记录本次查询的提交，未复测的补丁保留历史审查结论及其适用版本。
 
 | PR | 最新提交 SHA |
 | --- | --- |
@@ -530,7 +534,7 @@ server/
 | [#378](https://github.com/leookun/cursor-byok/pull/378) | `1b29c79f1baac8295141f7e96e429b803980d2a1` |
 | [#375](https://github.com/leookun/cursor-byok/pull/375) | `50620d9ac5f31b8d57c4e56a05e4f7bfe88c0df8` |
 | [#364](https://github.com/leookun/cursor-byok/pull/364) | `386547647f31c16e48f09cbd887898f0294c0a8e` |
-| [#360](https://github.com/leookun/cursor-byok/pull/360) | `9685250645e82543d30c149609dd9c0e4ac5d40a` |
+| [#360](https://github.com/leookun/cursor-byok/pull/360) | `dc728a0a58c65f5c13935857de8d8c388a002e52` |
 | [#354](https://github.com/leookun/cursor-byok/pull/354) | `b8c7696c7514286dce17cf0eb5a1457a4aecce94` |
 | [#353](https://github.com/leookun/cursor-byok/pull/353) | `1583059aa177dcf1ce15e674c0b8791bb288afd3` |
 | [#350](https://github.com/leookun/cursor-byok/pull/350) | `c3b2cc54e9705594fff917e755a5eb7d7caa766b` |

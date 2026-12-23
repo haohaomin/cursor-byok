@@ -331,8 +331,18 @@ pub fn run() -> ExitCode {
             crate::update::install_portable_update,
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
-                let _ = open_main_window(app);
+            if args.iter().any(|arg| arg == AUTOSTART_ARG) {
+                return;
+            }
+            // The single-instance listener can run while setup is still binding
+            // the server. Serialize window lookup and creation with setup.
+            let handle = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || {
+                if let Err(error) = open_main_window(&handle) {
+                    tracing::error!(%error, "failed to open main window on second launch");
+                }
+            }) {
+                tracing::error!(%error, "failed to schedule main window on second launch");
             }
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
