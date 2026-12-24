@@ -236,6 +236,90 @@ async fn pure_wait_finishes_without_client_execution() {
     assert!(runtime.running_exec_ids().await.is_empty());
 }
 
+async fn child_status_without_read(response: pb::subagent_await_result::Result) -> ToolCompletion {
+    let (runtime, mut receiver, started) =
+        begin(json!({"task_id":"child","block_until_ms":0})).await;
+    reply(
+        &runtime,
+        &started.messages[0],
+        ResponseMessage::SubagentAwaitResult(pb::SubagentAwaitResult {
+            result: Some(response),
+        }),
+    )
+    .await;
+    let completion = tokio::select! {
+        result = done(&mut receiver) => result,
+        _ = runtime.next_message() => panic!("unexpected transcript read"),
+    };
+    assert!(runtime.running_exec_ids().await.is_empty());
+    completion
+}
+
+#[tokio::test]
+async fn blank_subagent_transcript_never_delays_a_status_check() {
+    use pb::subagent_await_result::Result as R;
+    for (response, expected) in [
+        (
+            R::Complete(pb::SubagentAwaitComplete {
+                agent_id: "child".into(),
+                transcript_path: Some(" \u{feff}\t".into()),
+                final_message: Some("private".into()),
+                ..Default::default()
+            }),
+            "completed",
+        ),
+        (
+            R::StillRunning(pb::SubagentAwaitStillRunning {
+                agent_id: "child".into(),
+                transcript_path: Some("  ".into()),
+            }),
+            "still_running",
+        ),
+    ] {
+        let completion = child_status_without_read(response).await;
+        let text = &completion.result().content;
+        let body: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(body["status"], expected);
+        assert_eq!(body["output_file_path"], "");
+        assert_eq!(body["output_length"], 0);
+        assert!(!text.contains("private"));
+    }
+}
+
+#[tokio::test]
+async fn blank_subagent_diagnostics_keep_the_requested_task_on_the_card() {
+    use pb::subagent_await_result::Result as R;
+    for (response, expected) in [
+        (
+            R::Error(pb::SubagentAwaitError {
+                agent_id: None,
+                error: " \u{feff}".into(),
+            }),
+            "Subagent wait failed: child",
+        ),
+        (
+            R::Error(pb::SubagentAwaitError {
+                agent_id: None,
+                error: "  client detail  ".into(),
+            }),
+            "  client detail  ",
+        ),
+        (R::NotFound(Default::default()), "Subagent not found: child"),
+    ] {
+        let completion = child_status_without_read(response).await;
+        assert!(completion.result().is_error);
+        assert_eq!(completion.result().content, expected);
+        let Some(pb::tool_call::Tool::AwaitToolCall(card)) = &completion.tool_call().tool else {
+            panic!("missing Await card")
+        };
+        let Some(pb::await_result::Result::Error(error)) = &card.result.as_ref().unwrap().result
+        else {
+            panic!("missing Await error")
+        };
+        assert_eq!(error.error, expected);
+    }
+}
+
 #[tokio::test]
 async fn subagent_completion_retains_status_if_transcript_read_fails() {
     for finished in [true, false] {

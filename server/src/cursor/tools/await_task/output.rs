@@ -74,21 +74,29 @@ pub(super) async fn subagent(
     let pb::exec_client_message::Message::SubagentAwaitResult(result) = response? else {
         return Err("Expected SubagentAwaitResult from Cursor".into());
     };
+    use super::super::text::{nonblank, nonblank_or};
     use pb::subagent_await_result::Result;
+    let id = &wait.args.task_id;
     let (path, done) = match result.result {
         Some(Result::Complete(value)) => (value.transcript_path, true),
         Some(Result::StillRunning(value)) => (value.transcript_path, false),
         Some(Result::NotFound(value)) => {
-            return Err(format!("Subagent not found: {}", value.agent_id))
+            return Err(format!(
+                "Subagent not found: {}",
+                nonblank_or(&value.agent_id, id)
+            ))
+        }
+        Some(Result::Error(value)) if nonblank(&value.error).is_none() => {
+            return Err(format!("Subagent wait failed: {id}"))
         }
         Some(Result::Error(value)) => return Err(value.error),
         None => return Err("Cursor returned an empty SubagentAwaitResult".into()),
     };
-    let path = path.unwrap_or_default();
+    let path = path.as_deref().and_then(nonblank).unwrap_or_default();
     let length = if path.is_empty() || wait.steer.is_cancelled() {
         0
     } else {
-        match wait.read(&path).await {
+        match wait.read(path).await {
             Ok((message, response)) => {
                 wait.queue(message).await;
                 tokio::select! {
@@ -100,12 +108,11 @@ pub(super) async fn subagent(
             Err(_) => 0,
         }
     };
-    let id = &wait.args.task_id;
     let elapsed = wait.started.elapsed().as_millis() as u64;
     Ok(if done {
-        complete(id, elapsed, &path, length, false, None, None)
+        complete(id, elapsed, path, length, false, None, None)
     } else {
-        running(id, elapsed, &path, length, false, None)
+        running(id, elapsed, path, length, false, None)
     })
 }
 

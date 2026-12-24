@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#68](https://github.com/haohaomin/cursor-byok/pull/68) 的 `84e9b5da` 已合入 `46affbcf`。本地补修[子代理等待空白记录路径、错误说明为空](issues.md#2026-12-24-本地复测)，保留客户端提供的有效路径和错误原文。相关上游 [#245](https://github.com/leookun/cursor-byok/pull/245) 仍为 `a29f7190`，未合入原补丁。
+
 [#49](https://github.com/haohaomin/cursor-byok/pull/49) 最终提交 `96f9605f` 已合入 `68c4dfbc`，六种模式的终端命名说明与 `4b492356` 一致。本地另补充 [Read 的路径说明和缺失文件提示](issues.md#2026-12-24-本地复测)，不替换用户请求的文件。
 
 [#115](https://github.com/haohaomin/cursor-byok/pull/115) 的 `fbd24b7d` 已合入 `ec19eeae`，保留完整工作区目录和当前目录。本地另补齐[当前和最近浏览文件的工作区显示名](issues.md#2026-12-24-本地复测)。上游 [#484](https://github.com/leookun/cursor-byok/pull/484) 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 涉及的无消息 ID 子任务另测了仅带相对路径的文件切换和重试，未重复移植。
@@ -238,7 +240,7 @@ Claude 订阅 OAuth 插件不采用；当前官方认证规则限制第三方应
 
 ## 2026-11-27 上游 PR #245
 
-[#245](https://github.com/leookun/cursor-byok/pull/245) 固定 head `a29f7190b2cd` 已完成源码审查，**不采用原补丁**：create-agent 只发转后台控制请求，Projects 提示依赖未提供的 send_message，旧 Proto 声明未接线；当前 Cursor 已无旧 AgentMode=6。现有 Task 的两项协议探针和 59 项相关回归通过，未修改生产代码，未新发版；现代 Await、项目协调器通信与 Agent Store 仍待实现及真实验收。[逐项范围与证据](history/issues/2026-11-27-issue244-orchestration-check.md)。
+[#245](https://github.com/leookun/cursor-byok/pull/245) 固定 head `a29f7190b2cd` 已完成源码审查，**不采用原补丁**：create-agent 只发转后台控制请求，Projects 提示依赖未提供的 send_message，旧 Proto 声明未接线；当前 Cursor 已无旧 AgentMode=6。当时 Task 的两项协议探针和 59 项相关回归通过。后续已独立合入 Await（#68）、项目根会话 SendMessage（#69）和 Agent Store 挂载上下文（#87）。完整 Projects 工作流及真实挂载仍待验收。[逐项范围与证据](history/issues/2026-11-27-issue244-orchestration-check.md)。
 
 ## 2026-11-27 本 fork PR #66
 
