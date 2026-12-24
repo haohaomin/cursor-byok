@@ -42,6 +42,8 @@ pub struct CursorRunContext {
     pub(crate) presentation_base: crate::model::CheckpointId,
     pub mode: i32,
     pub turn_users: Vec<pb::UserMessage>,
+    // Unlike the presentation checkpoint, this survives internal continuations.
+    subagent_turn: Option<SubagentTurn>,
     pub exec: ExecContext,
     workspace_env: Option<Box<pb::RequestContextEnv>>,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
@@ -52,7 +54,37 @@ pub struct CursorRunContext {
     pub(crate) context_projection: super::ContextProjection,
 }
 
+#[derive(Clone, serde::Serialize)]
+struct SubagentTurn {
+    base: crate::model::CheckpointId,
+    input: Option<String>,
+    parent_call: Option<String>,
+}
+
 impl CursorRunContext {
+    pub(crate) async fn identify_live_subagent_user(
+        &self,
+        user: &mut pb::UserMessage,
+        prepended: &mut [pb::UserMessage],
+        trailing: Option<&pb::ConversationHistory>,
+        blobs: &BlobSynchronizer,
+    ) -> Result<()> {
+        let role = subagent_role(self.context_projection.subagent_type.as_deref())?;
+        for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
+            blobs.hydrate_user_text(message).await?;
+        }
+        user.message_id = subagent_input_id(
+            None,
+            role,
+            user,
+            &break_messages::user_action_context(prepended, user),
+            &self.subagent_turn,
+            context::selected_context(user, blobs).await?,
+            trailing,
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn refresh_workspace(
         &mut self,
         context: Option<&pb::RequestContext>,
@@ -755,6 +787,11 @@ pub(crate) async fn prepare(
         },
         mode: mode_number,
         turn_users,
+        subagent_turn: request.subagent_type_name.as_ref().map(|_| SubagentTurn {
+            base: anchor.base,
+            input: input_id,
+            parent_call: parent.as_ref().and_then(|p| p.tool_call_id.clone()),
+        }),
         exec,
         workspace_env: None,
         dynamic_tools: dynamic
@@ -833,18 +870,23 @@ pub(crate) fn execution_run_id(request_id: &str) -> RunId {
     RunId::new(format!("{request_id}:{}", &execution_id[..8]))
 }
 
+fn subagent_role(role: Option<&str>) -> Result<&str> {
+    role.filter(|role| !role.is_empty())
+        .ok_or_else(|| Error::Protocol("Cursor user message action has no message_id".into()))
+}
+
 // Anchor an idless child by both its client position and its actual instruction.
 // The position alone is empty on a fresh connection. Text alone would collapse
 // an intentionally repeated instruction after the next checkpoint.
 fn subagent_input_id(
-    request: &pb::AgentRunRequest,
+    state: Option<&pb::ConversationStateStructure>,
+    role: &str,
     user: &pb::UserMessage,
     action_context: &str,
-    parent_call: Option<&str>,
+    scope: impl serde::Serialize,
     selection: Option<String>,
     trailing: Option<&pb::ConversationHistory>,
 ) -> Result<String> {
-    let state = request.conversation_state.as_ref();
     let empty = Vec::new();
     let images = super::images::embedded(user)
         .map(|image| {
@@ -877,15 +919,12 @@ fn subagent_input_id(
         selection,
         images,
         focused,
-        request
-            .subagent_type_name
-            .as_deref()
-            .map(crate::cursor::tools::runtime::subagent_key),
+        crate::cursor::tools::runtime::subagent_key(role),
         user.thread_id
             .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty()),
-        parent_call,
+        scope,
     ))?;
     // Keep these independent of the text and each other. Empty metadata
     // must not change the identity of an ordinary retry.
@@ -980,17 +1019,10 @@ async fn action(
             let action_context =
                 break_messages::user_action_context(&action.prepend_user_messages, &user);
             if user.message_id.is_empty() {
-                if request
-                    .subagent_type_name
-                    .as_deref()
-                    .is_none_or(str::is_empty)
-                {
-                    return Err(Error::Protocol(
-                        "Cursor user message action has no message_id".into(),
-                    ));
-                }
+                let role = subagent_role(request.subagent_type_name.as_deref())?;
                 user.message_id = subagent_input_id(
-                    request,
+                    request.conversation_state.as_ref(),
+                    role,
                     &user,
                     &action_context,
                     parent_call,

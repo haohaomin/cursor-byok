@@ -30,13 +30,25 @@ impl ConversationOutput {
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
+        // Resolve idless child input before checking delivery. Explicit IDs
+        // still allow a replay to skip all Blob reads.
+        let idless = user_message.message_id.is_empty();
+        if idless {
+            self.context
+                .identify_live_subagent_user(
+                    user_message,
+                    &mut action.prepend_user_messages,
+                    action.trailing_conversation_history.as_ref(),
+                    &self.blob_sync,
+                )
+                .await?;
+        }
         let injection_id = format!("user-message:{}", user_message.message_id);
         // A new transport sequence number can redeliver an already accepted
         // input. Persistence deduplication is too late: queue_injection aborts
         // active tools before the runtime message reaches the Store.
         if self.is_initial_user(&user_message.message_id)
-            || (!user_message.message_id.is_empty()
-                && self.inputs.contains_user(&user_message.message_id))
+            || self.inputs.contains_user(&user_message.message_id)
         {
             return Ok(());
         }
@@ -45,12 +57,14 @@ impl ConversationOutput {
             // UserMessageAppended. This receipt does not create a checkpoint turn.
             return self.confirm_persisted_input(injection_id, Some(user_message.clone()));
         }
-        for message in action
-            .prepend_user_messages
-            .iter_mut()
-            .chain(std::iter::once(&mut *user_message))
-        {
-            self.blob_sync.hydrate_user_text(message).await?;
+        if !idless {
+            for message in action
+                .prepend_user_messages
+                .iter_mut()
+                .chain(std::iter::once(&mut *user_message))
+            {
+                self.blob_sync.hydrate_user_text(message).await?;
+            }
         }
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())

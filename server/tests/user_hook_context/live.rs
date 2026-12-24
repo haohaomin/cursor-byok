@@ -85,6 +85,105 @@ fn contexts(request: &ModelRequest) -> Vec<&ProjectedMessage> {
 }
 
 #[tokio::test]
+async fn live_subagent_deduplicates_idless_followups_after_resolving_text() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("SESSION_A");
+    req.subagent_type_name = Some("generalPurpose".into());
+    let mut followups = Vec::new();
+    for label in ["first", "second"] {
+        let mut update = action(label, None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) = &mut update.action
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        let blob = store.put_blob(user.text.as_bytes(), &[]).await.unwrap();
+        user.message_id.clear();
+        user.text.clear();
+        user.text_blob_id = Some(blob.as_bytes().to_vec());
+        followups.push(update);
+    }
+    exchange_actions(store, &provider, req, "live-context", followups).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    for (pair, body) in requests.windows(2).zip(["steer-first", "steer-second"]) {
+        assert_eq!(pair[0].prompt, pair[1].prompt);
+        assert!(pair[1].history.starts_with(&pair[0].history));
+        assert_eq!(runtime(&pair[1]).matches(body).count(), 1);
+    }
+    let ids = requests[2]
+        .history
+        .iter()
+        .filter(|message| {
+            message
+                .message_id
+                .starts_with("runtime:user-message:subagent-input:")
+        })
+        .map(|message| &message.message_id)
+        .collect::<Vec<_>>();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+}
+
+#[tokio::test]
+async fn live_subagent_can_repeat_a_selection_in_a_new_turn() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("SESSION_A");
+    req.subagent_type_name = Some("generalPurpose".into());
+    let followup = |selection: &str| {
+        let mut update = action("", None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) = &mut update.action
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.text = "Review selection".into();
+        user.selected_context = Some(pb::SelectedContext {
+            extra_context: vec![selection.into()],
+            ..Default::default()
+        });
+        update
+    };
+    let state = exchange_actions(
+        store.clone(),
+        &provider,
+        req.clone(),
+        "child-start",
+        vec![followup("FILE_A"), followup("FILE_B")],
+    )
+    .await;
+    req.conversation_state = Some(state);
+    req.action = Some(action("next", None, false, false));
+    exchange(
+        store,
+        &provider,
+        req,
+        "child-next",
+        Some(followup("FILE_A")),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 5);
+    for (index, marker) in [(1, "FILE_A"), (2, "FILE_B"), (4, "FILE_A")] {
+        assert!(runtime(&requests[index]).contains(marker));
+        assert!(requests[index]
+            .history
+            .starts_with(&requests[index - 1].history));
+    }
+    let history = requests[4]
+        .history
+        .iter()
+        .map(text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(history.matches("Review selection").count(), 3);
+    assert_eq!(history.matches("FILE_A").count(), 2);
+    assert_eq!(history.matches("FILE_B").count(), 1);
+}
+
+#[tokio::test]
 async fn live_plain_and_injected_messages_resolve_text_before_delivery() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
