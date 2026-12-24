@@ -723,6 +723,68 @@ fn decode_set(frame: bytes::Bytes) -> (u32, Vec<u8>) {
 }
 
 #[tokio::test]
+async fn review_recovery_batches_files_but_waits_for_each_version_before_cards() {
+    use crate::cursor::checkpoint::publish_missing;
+    use std::collections::HashSet;
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("review").await.unwrap();
+    let mut output = handle.subscribe();
+    let sync = BlobSynchronizer::new("review".into(), store.clone(), handle);
+    let save = async |data: &[u8]| store.put_blob(data, &[]).await.unwrap().as_bytes().to_vec();
+    let mut state = pb::ConversationStateStructure::default();
+    let mut originals = HashSet::new();
+    let mut current = HashSet::new();
+    for i in 0..19 {
+        let before = save(format!("before {i}").as_bytes()).await;
+        let after = save(format!("after {i}").as_bytes()).await;
+        originals.insert(before.clone());
+        current.insert(after.clone());
+        state.file_states_v2.insert(
+            format!("file-{i}"),
+            pb::FileStateStructure {
+                initial_content: Some(before),
+                content: Some(after),
+            },
+        );
+    }
+    let todo = save(b"todo").await;
+    state.todos.push(todo.clone());
+    let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
+    for mut expected in [originals, current, HashSet::from([todo])] {
+        while !expected.is_empty() {
+            let first = tokio::select! {
+                done = &mut publish => panic!("premature publication: {done:?}"),
+                frame = output.recv() => frame.unwrap(),
+            };
+            let mut batch = vec![decode_set(first)];
+            while let Ok(frame) = output.try_recv() {
+                batch.push(decode_set(frame));
+            }
+            assert_eq!(batch.len(), expected.len().min(8));
+            for (id, blob) in batch.into_iter().rev() {
+                assert!(expected.remove(&blob), "duplicate or premature version");
+                sync.handle_client(pb::KvClientMessage {
+                    id,
+                    message: Some(pb::kv_client_message::Message::SetBlobResult(
+                        pb::SetBlobResult { error: None },
+                    )),
+                })
+                .await
+                .unwrap();
+            }
+        }
+    }
+    publish.await.unwrap();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn long_recovery_batches_independent_turns_and_archives_after_their_children() {
     let batches = replay_history(false).await;
     assert!(batches <= 16, "96 blobs took {batches} receipt batches");

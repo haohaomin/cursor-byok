@@ -150,7 +150,7 @@ impl<'a> MissingBlobs<'a> {
             if self.queued(&id) || self.sync.acknowledged(&id).await {
                 return Ok(());
             }
-            if let Some(bytes) = self.store.get_blob(&id).await? {
+            if let Some(bytes) = self.store.claim_cached_blob(&id).await? {
                 self.queue(id, bytes, false).await?;
             }
         }
@@ -203,15 +203,20 @@ impl<'a> MissingBlobs<'a> {
     }
 
     async fn presentation(&mut self, state: &pb::ConversationStateStructure) -> Result<()> {
-        // Review may be cancelled at either file snapshot. Wait for its
-        // receipt before sending the next version or any dependent card.
-        for raw in files(state) {
-            if !raw.is_empty() && !self.known.contains(raw.as_slice()) {
-                self.sync
-                    .publish_if_stored(&BlobId::from_bytes(raw)?)
-                    .await?;
+        // Different files are independent. A cancelled or rejected Review
+        // must not release the next version or any dependent cards.
+        for file in state.file_states_v2.values() {
+            if let Some(raw) = &file.initial_content {
+                self.queue_stored(raw).await?;
             }
         }
+        self.publish_ready().await?;
+        for file in state.file_states_v2.values() {
+            if let Some(raw) = &file.content {
+                self.queue_stored(raw).await?;
+            }
+        }
+        self.publish_ready().await?;
         for raw in state.todos.iter().chain(&state.plan).chain(&state.summary) {
             self.queue_stored(raw).await?;
         }
