@@ -2,7 +2,7 @@
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::text::{line_breaks, missing_lines, nonblank_or},
+        tools::text::{line_breaks, missing_lines, nonblank, nonblank_or},
     },
     Error, Result,
 };
@@ -10,16 +10,25 @@ use crate::{
 pub(super) fn render(
     result: &pb::ReadResult,
     args: &pb::ReadToolArgs,
+    terminals_folder: &str,
 ) -> Result<pb::ReadToolResult> {
     use pb::{read_result::Result as Input, read_tool_result::Result as Output};
     let value = match result.result.as_ref() {
         Some(Input::Success(success)) => project(success, args),
         Some(Input::Error(value)) => Err(nonblank_or(&value.error, "Read failed").into()),
         Some(Input::Rejected(value)) => Err(nonblank_or(&value.reason, "Read rejected").into()),
-        Some(Input::FileNotFound(value)) => Err(format!(
-            "file not found: {}",
-            nonblank_or(&value.path, &args.path)
-        )),
+        Some(Input::FileNotFound(value)) => {
+            let path = nonblank_or(&value.path, &args.path);
+            let mut error = format!("file not found: {path}");
+            if path == args.path {
+                if let Some(full) = terminal_hint(terminals_folder, path) {
+                    error.push_str(&format!(
+                        "\nFor Shell output, try this path.\noutput_file_path={full}"
+                    ));
+                }
+            }
+            Err(error)
+        }
         Some(Input::PermissionDenied(value)) => Err(format!(
             "permission denied: {}",
             nonblank_or(&value.path, &args.path)
@@ -33,6 +42,16 @@ pub(super) fn render(
             Err(error_message) => Output::Error(pb::ReadToolError { error_message }),
         }),
     })
+}
+
+// Never redirect a Read. Only suggest the exact path Await would use.
+fn terminal_hint(folder: &str, path: &str) -> Option<String> {
+    let (_, id) = path.rsplit_once(['/', '\\'])?;
+    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let full = crate::cursor::tools::runtime::terminal_file_path(nonblank(folder)?, id);
+    (full.strip_suffix(".txt") == Some(path)).then_some(full)
 }
 
 fn project(

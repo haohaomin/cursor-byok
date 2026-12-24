@@ -12,11 +12,8 @@ pub(super) struct Shell {
 
 impl Shell {
     pub fn new(args: &Arguments, context: &ExecContext) -> Result<Self> {
-        if context.terminals_folder.is_empty() {
-            return Err(Error::Protocol(
-                "Await requires the client terminals folder".into(),
-            ));
-        }
+        let folder = super::super::text::nonblank(&context.terminals_folder)
+            .ok_or_else(|| Error::Protocol("Await requires the client terminals folder".into()))?;
         let pattern = args
             .pattern
             .as_ref()
@@ -31,10 +28,7 @@ impl Shell {
             })
             .transpose()?;
         Ok(Self {
-            path: crate::cursor::tools::runtime::terminal_file_path(
-                &context.terminals_folder,
-                &args.task_id,
-            ),
+            path: crate::cursor::tools::runtime::terminal_file_path(folder, &args.task_id),
             pattern,
         })
     }

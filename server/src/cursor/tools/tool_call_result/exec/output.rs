@@ -1,7 +1,10 @@
 //! Parses and persists command execution output.
 use super::super::gate;
 use crate::{
-    cursor::{protocol::proto::agent::v1 as pb, tools::runtime::TaskTarget},
+    cursor::{
+        protocol::proto::agent::v1 as pb,
+        tools::{runtime::TaskTarget, text::nonblank},
+    },
     model::ToolCall,
     Error, Result,
 };
@@ -59,10 +62,14 @@ fn restore_shell_result(
                 result.is_background = Some(true);
             }
             if result.is_background == Some(true)
-                && result.terminals_folder.as_deref().is_none_or(str::is_empty)
-                && !pending.context.terminals_folder.is_empty()
+                && result
+                    .terminals_folder
+                    .as_deref()
+                    .and_then(nonblank)
+                    .is_none()
             {
-                result.terminals_folder = Some(pending.context.terminals_folder.clone());
+                result.terminals_folder =
+                    nonblank(&pending.context.terminals_folder).map(str::to_owned);
             }
             (&mut r.stdout, &mut r.stderr, &mut r.interleaved_output)
         }
@@ -93,8 +100,8 @@ pub(super) fn shell(
             let mut path = success
                 .output_location
                 .as_ref()
-                .map(|output| output.file_path.clone())
-                .filter(|path| !path.trim().is_empty());
+                .and_then(|output| nonblank(&output.file_path))
+                .map(str::to_owned);
             if value.is_background == Some(true) {
                 status.push_str("shell running in background");
                 if let Some(id) = success.shell_id {
@@ -103,7 +110,7 @@ pub(super) fn shell(
                 if let Some(pid) = success.pid.or(value.pid) {
                     status.push_str(&format!(" pid={pid}"));
                 }
-                if let Some(folder) = value.terminals_folder.as_deref().filter(|v| !v.is_empty()) {
+                if let Some(folder) = value.terminals_folder.as_deref() {
                     status.push_str(&format!(" terminals_folder={folder}"));
                     if let (None, Some(id)) = (&path, success.shell_id) {
                         path = Some(crate::cursor::tools::runtime::terminal_file_path(
@@ -177,7 +184,7 @@ fn shell_text(
     if !status.is_empty() {
         parts.push(status);
     }
-    if let Some(path) = path.filter(|path| !path.trim().is_empty()) {
+    if let Some(path) = path.and_then(nonblank) {
         parts.push(format!("output_file_path={path}"));
     }
     if let Some(text) = combined.filter(|text| excerpt && !text.is_empty()) {

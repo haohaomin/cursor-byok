@@ -61,7 +61,11 @@ pub(crate) fn from_exec(
                 .args
                 .as_ref()
                 .ok_or_else(|| Error::Protocol("Read requires arguments".into()))?;
-            tool.result = Some(read::render(result, args)?);
+            tool.result = Some(read::render(
+                result,
+                args,
+                &pending.context.terminals_folder,
+            )?);
         }
         (Some(Tool::ReadLintsToolCall(tool)), Message::DiagnosticsResult(result)) => {
             tool.result = Some(render::diagnostics(result)?);

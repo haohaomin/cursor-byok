@@ -624,7 +624,7 @@
               "type": "integer"
             },
             "path": {
-              "description": "The absolute path of the file to read.",
+              "description": "The absolute path of the file to read. For terminal output, copy output_file_path from Shell or Await exactly, including the .txt suffix.",
               "type": "string"
             }
           },

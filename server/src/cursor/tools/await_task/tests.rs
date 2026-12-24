@@ -470,6 +470,13 @@ async fn validation_failures_keep_await_cards_without_starting_client_work() {
         ),
         (json!({"task_id":"12"}), "", true, "terminals folder", true),
         (
+            json!({"task_id":"12"}),
+            " \u{feff}\t",
+            true,
+            "terminals folder",
+            true,
+        ),
+        (
             json!({"task_id":"12","pattern":"["}),
             "/terminals",
             true,

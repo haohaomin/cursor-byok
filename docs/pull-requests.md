@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#49](https://github.com/haohaomin/cursor-byok/pull/49) 最终提交 `96f9605f` 已合入 `68c4dfbc`，六种模式的终端命名说明与 `4b492356` 一致。本地另补充 [Read 的路径说明和缺失文件提示](issues.md#2026-12-24-本地复测)，不替换用户请求的文件。
+
 [#115](https://github.com/haohaomin/cursor-byok/pull/115) 的 `fbd24b7d` 已合入 `ec19eeae`，保留完整工作区目录和当前目录。本地另补齐[当前和最近浏览文件的工作区显示名](issues.md#2026-12-24-本地复测)。上游 [#484](https://github.com/leookun/cursor-byok/pull/484) 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 涉及的无消息 ID 子任务另测了仅带相对路径的文件切换和重试，未重复移植。
 
 [#133](https://github.com/haohaomin/cursor-byok/pull/133) 的 `35da7bd2` 和 [#135](https://github.com/haohaomin/cursor-byok/pull/135) 的 `f7f832da` 已纳入主线。复核 `7468d625` 的上游连接保留与 `29f12bb2` 的分流日志处理。另在本地修复 [RunSSE 晚于输入校验失败时收到超时](issues.md#2026-12-24-本地复测)。已生成的结束帧由首个订阅读取后计入日志，未订阅的请求按原期限释放。

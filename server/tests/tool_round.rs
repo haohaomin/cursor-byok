@@ -649,6 +649,8 @@ async fn direct_shell_receipts_keep_background_identity_and_explicit_client_path
     for (background, reason, folder, file, expected) in [
         (Some(true), None, None, None, terminal),
         (Some(true), None, Some(""), None, terminal),
+        (Some(true), None, Some(" \u{feff}\t"), None, terminal),
+        (Some(true), None, None, Some("\u{feff}"), terminal),
         (Some(true), None, Some(""), explicit, explicit),
         (None, timeout, None, None, terminal),
         (
@@ -691,7 +693,7 @@ async fn direct_shell_receipts_keep_background_identity_and_explicit_client_path
             panic!("expected Shell card");
         };
         let text = &completion.result().content;
-        if folder == Some("") {
+        if matches!(folder, Some("" | " \u{feff}\t")) {
             assert_eq!(
                 card.result.as_ref().unwrap().terminals_folder.as_deref(),
                 Some("/tmp/terminals")

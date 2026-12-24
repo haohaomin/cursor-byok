@@ -208,6 +208,19 @@ mod tests {
                 prompt.contains("terminal file path always ends in `.txt`"),
                 "{mode:?} prompt must document the terminal filename suffix"
             );
+            let read = assets
+                .mode(mode)
+                .tools
+                .iter()
+                .find(|t| t.name == "Read")
+                .unwrap();
+            let path = read.parameters["properties"]["path"]["description"]
+                .as_str()
+                .unwrap();
+            assert!(
+                path.contains("output_file_path") && path.contains(".txt"),
+                "{mode:?}"
+            );
         }
     }
 }

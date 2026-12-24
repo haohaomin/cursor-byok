@@ -14,12 +14,12 @@ pub(super) fn js_whitespace(c: char) -> bool {
 }
 
 // Proto strings default to empty. Preserve client text verbatim when present.
+pub(super) fn nonblank(text: &str) -> Option<&str> {
+    (!text.trim_matches(js_whitespace).is_empty()).then_some(text)
+}
+
 pub(super) fn nonblank_or<'a>(text: &'a str, default: &'a str) -> &'a str {
-    if text.trim_matches(js_whitespace).is_empty() {
-        default
-    } else {
-        text
-    }
+    nonblank(text).unwrap_or(default)
 }
 
 // Include the entire separator so slicing never leaves a stray CR at the end.

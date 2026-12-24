@@ -475,11 +475,15 @@ fn unrelated_tools_do_not_modify_file_view_tracking() {
 }
 
 fn read_reply(id: u32, reply: pb::ReadSuccess) -> pb::ExecClientMessage {
+    read_message(id, pb::read_result::Result::Success(reply))
+}
+
+fn read_message(id: u32, result: pb::read_result::Result) -> pb::ExecClientMessage {
     pb::ExecClientMessage {
         id,
         message: Some(pb::exec_client_message::Message::ReadResult(
             pb::ReadResult {
-                result: Some(pb::read_result::Result::Success(reply)),
+                result: Some(result),
             },
         )),
         ..Default::default()
@@ -493,6 +497,66 @@ fn text_reply(text: &str, applied: bool) -> pb::ReadSuccess {
         range_applied: applied,
         output: Some(pb::read_success::Output::Content(text.into())),
         ..Default::default()
+    }
+}
+
+async fn read_error(path: &str, folder: &str, result: pb::read_result::Result) -> String {
+    let runtime = CursorToolRuntime::default();
+    let call = invocation("Read", json!({"path":path}));
+    let context = ExecContext {
+        terminals_folder: folder.into(),
+        ..Default::default()
+    };
+    let id = runtime.reserve_exec(&call, &context).await.unwrap();
+    let codec::ClientExecEvent::Completed(completion) =
+        codec::client_event(&read_message(id, result), &runtime)
+            .await
+            .unwrap()
+    else {
+        panic!("Read should finish without another request")
+    };
+    assert!(completion.result().is_error);
+    let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
+        panic!("missing Read card")
+    };
+    assert_eq!(card.args.as_ref().unwrap().path, path);
+    let Some(pb::read_tool_result::Result::Error(error)) = &card.result.as_ref().unwrap().result
+    else {
+        panic!("missing Read error")
+    };
+    assert_eq!(error.error_message, completion.result().content);
+    error.error_message.clone()
+}
+
+#[tokio::test]
+async fn missing_numeric_terminal_read_suggests_the_full_filename_without_retrying() {
+    for (folder, path, reported, suggest) in [
+        ("/t/", "/t/610184", "", true),
+        (
+            r"C:\项目 目录\terminals",
+            r"C:\项目 目录\terminals\007",
+            "",
+            true,
+        ),
+        ("/t", "/t/42", "/t/42", true),
+        ("/t", "/t/42", "/else/42", false),
+        ("/t", "/t/42.txt", "", false),
+        ("/t", "/t/42a", "", false),
+        ("/t", "/t/sub/42", "", false),
+        ("/t", r"/t\42", "", false),
+        ("/t", "/t-other/42", "", false),
+        ("", "/42", "", false),
+    ] {
+        let missing = pb::read_result::Result::FileNotFound(pb::ReadFileNotFound {
+            path: reported.into(),
+        });
+        let text = read_error(path, folder, missing).await;
+        assert_eq!(
+            text.lines()
+                .find_map(|l| l.strip_prefix("output_file_path=")),
+            suggest.then(|| format!("{path}.txt")).as_deref(),
+            "{path}"
+        );
     }
 }
 
@@ -532,44 +596,13 @@ async fn read_failures_explain_blank_diagnostics_without_starting_a_write() {
             "file not found: /remote/shared.md",
         ),
     ] {
-        let runtime = CursorToolRuntime::default();
-        let call = invocation("Read", json!({"path":path}));
-        let id = runtime
-            .reserve_exec(&call, &ExecContext::default())
-            .await
-            .unwrap();
-        let reply = |id| pb::ExecClientMessage {
-            id,
-            message: Some(pb::exec_client_message::Message::ReadResult(
-                pb::ReadResult {
-                    result: Some(result.clone()),
-                },
-            )),
-            ..Default::default()
-        };
-        let codec::ClientExecEvent::Completed(completion) =
-            codec::client_event(&reply(id), &runtime).await.unwrap()
-        else {
-            panic!("missing Read result")
-        };
-        assert!(completion.result().is_error);
-        assert_eq!(completion.result().content, expected);
-        let Some(pb::tool_call::Tool::ReadToolCall(card)) = &completion.tool_call().tool else {
-            panic!("missing Read card")
-        };
-        let Some(pb::read_tool_result::Result::Error(error)) =
-            &card.result.as_ref().unwrap().result
-        else {
-            panic!("missing Read error")
-        };
-        assert_eq!(error.error_message, expected);
-
+        assert_eq!(read_error(path, "", result.clone()).await, expected);
         if matches!(result, Read::FileNotFound(_) | Read::PermissionDenied(_)) {
             continue;
         }
         let (runtime, read) = start("Write", json!({"path":path,"contents":"new"})).await;
         let codec::ClientExecEvent::Completed(completion) =
-            codec::client_event(&reply(read.id), &runtime)
+            codec::client_event(&read_message(read.id, result), &runtime)
                 .await
                 .unwrap()
         else {
