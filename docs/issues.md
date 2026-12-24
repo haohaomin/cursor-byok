@@ -4,6 +4,8 @@
 
 | 问题 | 修复与验证范围 |
 | --- | --- |
+| [#139](https://github.com/leookun/cursor-byok/issues/139)、[#251](https://github.com/leookun/cursor-byok/issues/251) 选回旧分支时丢失模式 | 在 `f9bb8bee` 上，从 Plan 或 Ask 切到 Agent，重启后选回缺少模式的旧检查点。模拟 Chat、Responses 中，4 组追问报模式不支持，4 组恢复和 4 组子代理向模拟客户端发出了源码读写请求。[恢复逻辑](../server/src/cursor/checkpoint/recovery.rs)现在从所选分支最后一轮用户消息中取回模式，导入分支后重试也保留限制。明确切到 Agent 或批准计划可以继续。两处都未声明模式时，隐式恢复拒绝执行。 |
+| #139、#251 首条消息重发 | 首次输入前没有历史轮次，重发时若省略模式，原先 8 组均沿用了后来的 Agent 权限。现将首次模式和[输入记录](../server/src/store/input_anchors.rs)一起保存。[0031](../server/migrations/0031_input_anchor_mode.sql) 临时库从 0030 升级并重启后，旧记录及关联完整，旧输入无法追溯的模式保留为空。模拟 Chat、Responses 共通过 24 组恢复、10 组跨分支重试及 8 组首条重发。[计划编辑测试](../server/tests/plan_editing.rs) 22 项通过。仅操作临时库和模拟文件回执。#139 同文件修改的验收范围不变，#251 仍待原生界面和真实模型验证。 |
 | [#477](https://github.com/leookun/cursor-byok/issues/477) 同一附件换传输方式导致子任务重复或回退 | 在 `be6cc6f8` 上，无消息 ID 的子任务先以内联方式发送带 UTF-8 BOM 的文本，再用数据块 ID、混合字段、旧字段和去掉 BOM 的内联文本重发。模拟 Chat、Responses 各测只带父请求头或只带父工具头，4 组历史轮数都是 1→2→3→1→2。[选区编译](../server/src/cursor/compile/context.rs)现在在去重之前统一移除文本开头的一个 BOM。[重启回归](../server/tests/subagent_admission.rs)覆盖仅有 BOM 的空内容、重复字段、标签转义和正文中间的同名字符。 |
 | #477 重传与实际客户端边界 | 修复后模拟 Chat、Responses、Anthropic 各 2 组，每组发送 7 次、重启 6 次。前五次只有一轮，改正文及重传后保持两轮。同内容重试时模型历史完全相同。新增一轮时，Anthropic 仅将 `cache_control` 移到最新用户块，原正文、系统指令和工具声明不变。官方 CLI 的 ACP 模式接入 Chat 和 Responses，子任务均无消息 ID，实际只发送文本文件路径，续发保留历史。服务端单测和 10 组集成测试共 1,218 项通过，含 60 项默认跳过的测试。格式及 Clippy 检查通过。未复现原帖卡住，不能据此判断原帖同因。 |
 | [#511](https://github.com/leookun/cursor-byok/issues/511) 重复清理误删会话文本缓存 | 在 `379fd6c0` 上，把诊断 JSON 作为用户文本预取，清理后另一个会话产生同内容的日志。再次清理并重启，Chat、Responses 的详情和全部统计共 4 组均丢失缓存。[存储层](../server/src/store/cas.rs)现在只标记日志新建的数据块，会话写入或读取同内容缓存后撤销标记。4 组重测均无需客户端重发正文，普通对话、待办和计划另 12 组清理后重启通过。 |

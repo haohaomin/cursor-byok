@@ -26,6 +26,41 @@ fn continues_turn(message: &CanonicalMessage) -> bool {
 }
 
 impl CheckpointBuilder {
+    /// A selected branch can omit the top-level mode. Native turns retain
+    /// the effective mode in their user message, even after switching branches.
+    async fn state_mode(&self, state: &pb::ConversationStateStructure) -> Result<Option<i32>> {
+        if state.mode.unwrap_or_default() != pb::AgentMode::Unspecified as i32
+            || state.turns.is_empty()
+        {
+            return Ok(state.mode);
+        }
+        let mode = self.current_turn_user(state).await?.mode;
+        if mode == pb::AgentMode::Unspecified as i32 {
+            return Err(Error::Protocol(
+                "checkpoint has no conversation mode".into(),
+            ));
+        }
+        Ok(Some(mode))
+    }
+
+    pub(crate) async fn recover_mode(&mut self) -> Result<Option<i32>> {
+        // Normalize before matching local snapshots and anchoring new inputs.
+        self.base.mode = self.state_mode(&self.base).await?;
+        Ok(self.base.mode)
+    }
+
+    pub(crate) async fn saved_mode(&self, id: CheckpointId) -> Result<Option<i32>> {
+        let Some(bytes) = self.store.cursor_checkpoint(id).await? else {
+            return Ok(None);
+        };
+        let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+        self.state_mode(&state).await
+    }
+
+    pub(crate) fn imported_state(&self) -> Option<Vec<u8>> {
+        (!self.base.root_prompt_messages_json.is_empty()).then(|| self.base.encode_to_vec())
+    }
+
     /// Wire decoding regenerates assistant and tool IDs. Reimporting an
     /// unchanged local snapshot would detach it from its execution history.
     pub(crate) async fn import_history(

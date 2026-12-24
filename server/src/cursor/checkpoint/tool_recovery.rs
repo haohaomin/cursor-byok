@@ -23,27 +23,7 @@ impl CheckpointBuilder {
             user.mode = mode;
             return Ok(user);
         }
-        let raw = self
-            .base
-            .turns
-            .last()
-            .ok_or_else(|| Error::Protocol("tool completion has no current turn".into()))?;
-        let data = self
-            .sync
-            .get(&BlobId::from_bytes(raw)?)
-            .await?
-            .ok_or_else(|| Error::Store("missing current turn".into()))?;
-        let wrapper = pb::ConversationTurnStructure::decode(data.as_slice())?;
-        let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = wrapper.turn
-        else {
-            return Err(Error::Protocol("tool completion has no agent turn".into()));
-        };
-        let data = self
-            .sync
-            .get(&BlobId::from_bytes(&turn.user_message)?)
-            .await?
-            .ok_or_else(|| Error::Store("missing current user message".into()))?;
-        Ok(pb::UserMessage::decode(data.as_slice())?)
+        self.current_turn_user(&self.base).await
     }
 
     pub(super) async fn restore_completed_tools(&mut self, checkpoint: CheckpointId) -> Result<()> {

@@ -517,21 +517,119 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
 }
 
 #[tokio::test]
+async fn resume_recovers_a_missing_mode_from_the_selected_turn() {
+    recover_mode(pb::AgentMode::Plan, None, true, false).await;
+}
+
+#[tokio::test]
+async fn followup_recovers_an_unspecified_mode_from_the_selected_turn() {
+    recover_mode(
+        pb::AgentMode::Ask,
+        Some(pb::AgentMode::Unspecified as i32),
+        false,
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn child_recovers_a_missing_mode_from_the_selected_turn() {
+    recover_mode(pb::AgentMode::Ask, None, false, true).await;
+}
+
+async fn recover_mode(original: pb::AgentMode, wire_mode: Option<i32>, resume: bool, child: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let run = |mut req: pb::AgentRunRequest, id| {
+        if child {
+            req.subagent_type_name = Some("docs-writer".into());
+        }
+        exchange(
+            store.clone(),
+            provider.clone(),
+            req,
+            id,
+            "StrReplace",
+            json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
+        )
+    };
+    let (execs, _, _, mut selected) = run(request(original, "first"), "first").await;
+    assert!(execs.is_empty());
+    // The local head now permits edits. The selected older branch does not.
+    let mut switch = request(pb::AgentMode::Agent, "switch");
+    switch.conversation_state = Some(selected.clone());
+    let (execs, _, _, _) = run(switch, "switch").await;
+    assert_eq!(execs.len(), 2);
+    selected.mode = wire_mode;
+    let mut next = request(pb::AgentMode::Unspecified, "next");
+    next.conversation_state = Some(selected);
+    if resume {
+        next.action.as_mut().unwrap().action = Some(pb::conversation_action::Action::ResumeAction(
+            Default::default(),
+        ));
+    }
+    let (execs, requests, _, after) = run(next, "next").await;
+    assert!(execs.is_empty(), "restricted branch dispatched a file edit");
+    assert_eq!(after.mode, Some(original as i32));
+    assert_eq!(after.turns.len(), if resume { 1 } else { 2 });
+    assert_eq!(requests[0].prompt, requests[4].prompt);
+    assert!(requests[4].history.starts_with(&requests[1].history));
+    assert!(requests[5].history.starts_with(&requests[4].history));
+}
+
+#[tokio::test]
+async fn retry_of_the_first_input_keeps_its_mode_without_a_preceding_turn() {
+    for original in [pb::AgentMode::Ask, pb::AgentMode::Plan] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let run = |req, id| {
+            exchange(
+                store.clone(),
+                provider.clone(),
+                req,
+                id,
+                "Write",
+                json!({"path":"/workspace/main.rs","contents":"implementation"}),
+            )
+        };
+        let (execs, _, _, _) = run(request(original, "same"), "first").await;
+        assert!(execs.is_empty());
+        let (execs, _, _, agent) = run(request(pb::AgentMode::Agent, "other"), "switch").await;
+        assert!(!execs.is_empty());
+        let mut retry = request(pb::AgentMode::Unspecified, "same");
+        if original == pb::AgentMode::Plan {
+            retry.conversation_state = Some(agent);
+        }
+        let (execs, requests, _, state) = run(retry, "retry").await;
+        assert!(execs.is_empty());
+        assert_eq!(state.mode, Some(original as i32));
+        assert_eq!(state.turns.len(), 1);
+        assert_eq!(requests[0].prompt, requests[4].prompt);
+        assert_eq!(requests[0].history, requests[4].history);
+    }
+}
+
+#[tokio::test]
 async fn retried_input_inherits_plan_from_its_own_branch() {
-    retry_branch(false, pb::AgentMode::Unspecified).await;
+    retry_branch(false, pb::AgentMode::Unspecified, false).await;
+}
+
+#[tokio::test]
+async fn retried_input_keeps_the_recovered_mode_of_an_imported_branch() {
+    retry_branch(false, pb::AgentMode::Unspecified, true).await;
 }
 
 #[tokio::test]
 async fn retried_input_ignores_a_later_local_switch_to_agent() {
-    retry_branch(true, pb::AgentMode::Unspecified).await;
+    retry_branch(true, pb::AgentMode::Unspecified, false).await;
 }
 
 #[tokio::test]
 async fn explicit_agent_on_a_retried_input_overrides_inherited_plan() {
-    retry_branch(false, pb::AgentMode::Agent).await;
+    retry_branch(false, pb::AgentMode::Agent, false).await;
 }
 
-async fn retry_branch(omit_state: bool, retry_mode: pb::AgentMode) {
+async fn retry_branch(omit_state: bool, retry_mode: pb::AgentMode, import: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
     let run = |req, id| {
@@ -544,7 +642,14 @@ async fn retry_branch(omit_state: bool, retry_mode: pb::AgentMode) {
             json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
         )
     };
-    let (_, _, _, plan) = run(request(pb::AgentMode::Plan, "seed"), "seed").await;
+    let mut seed = request(pb::AgentMode::Plan, "seed");
+    if import {
+        seed.conversation_id = Some("other-conversation".into());
+    }
+    let (_, _, _, mut plan) = run(seed, "seed").await;
+    if import {
+        plan.mode = None;
+    }
     let mut original = request(pb::AgentMode::Unspecified, "same-input");
     original.conversation_state = Some(plan);
     let (execs, _, _, before) = run(original, "before").await;
@@ -620,10 +725,10 @@ async fn created_plan_is_revised_at_its_returned_uri_on_the_next_turn() {
 
 #[tokio::test]
 async fn explicit_agent_mode_or_plan_approval_allows_implementation_edits() {
-    for approve in [false, true] {
+    for (approve, missing) in [(false, false), (true, false), (false, true), (true, true)] {
         let (_directory, store) = fixtures::temp_store().await;
         let provider = FakeProvider::default();
-        exchange(
+        let (_, _, _, mut state) = exchange(
             store.clone(),
             provider.clone(),
             request(pb::AgentMode::Plan, "plan-user"),
@@ -633,6 +738,29 @@ async fn explicit_agent_mode_or_plan_approval_allows_implementation_edits() {
         )
         .await;
         let mut next = request(pb::AgentMode::Agent, "agent-user");
+        if missing {
+            // The old turn is intact, but neither it nor the state declares a mode.
+            let user = pb::UserMessage {
+                message_id: "plan-user".into(),
+                text: "Revise the existing plan".into(),
+                ..Default::default()
+            };
+            let id = store.put_blob(&user.encode_to_vec(), &[]).await.unwrap();
+            let turn = pb::ConversationTurnStructure {
+                turn: Some(
+                    pb::conversation_turn_structure::Turn::AgentConversationTurn(
+                        pb::AgentConversationTurnStructure {
+                            user_message: id.as_bytes().to_vec(),
+                            ..Default::default()
+                        },
+                    ),
+                ),
+            };
+            let id = store.put_blob(&turn.encode_to_vec(), &[]).await.unwrap();
+            state.mode = None;
+            state.turns = vec![id.as_bytes().to_vec()];
+            next.conversation_state = Some(state);
+        }
         if approve {
             next.action = Some(pb::ConversationAction {
                 action: Some(pb::conversation_action::Action::ExecutePlanAction(

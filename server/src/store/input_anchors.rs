@@ -6,20 +6,28 @@ use crate::{
 
 use super::{now_ms, Store};
 
+pub(crate) struct InputAnchor {
+    pub base: CheckpointId,
+    pub initial_mode: Option<i32>,
+}
+
 async fn lookup<'a>(
     db: impl sqlx::SqliteExecutor<'a>,
     conversation_id: &ConversationId,
     input_id: &str,
-) -> Result<Option<CheckpointId>> {
-    Ok(sqlx::query_scalar::<_, i64>(
-        "SELECT base_checkpoint_id FROM input_anchors
+) -> Result<Option<InputAnchor>> {
+    Ok(sqlx::query_as::<_, (i64, Option<i32>)>(
+        "SELECT base_checkpoint_id, initial_mode FROM input_anchors
          WHERE conversation_id = ? AND input_id = ?",
     )
     .bind(conversation_id.as_str())
     .bind(input_id)
     .fetch_optional(db)
     .await?
-    .map(CheckpointId))
+    .map(|(base, initial_mode)| InputAnchor {
+        base: CheckpointId(base),
+        initial_mode,
+    }))
 }
 
 impl Store {
@@ -27,7 +35,7 @@ impl Store {
         &self,
         conversation_id: &ConversationId,
         input_id: &str,
-    ) -> Result<Option<CheckpointId>> {
+    ) -> Result<Option<InputAnchor>> {
         lookup(&self.pool, conversation_id, input_id).await
     }
 
@@ -35,10 +43,10 @@ impl Store {
         &self,
         conversation_id: &ConversationId,
         input_id: &str,
-        base_checkpoint_id: CheckpointId,
+        mut anchor: InputAnchor,
         imported_state: Option<&[u8]>,
         extended_history: Option<(&[CanonicalMessage], usize)>,
-    ) -> Result<(CheckpointId, bool)> {
+    ) -> Result<(InputAnchor, bool)> {
         // Hash the immutable prefix and its additions before taking the write lock.
         let extension = match extended_history {
             Some((full, start)) if start < full.len() => {
@@ -60,39 +68,37 @@ impl Store {
                 "INSERT INTO cursor_checkpoints(checkpoint_id, state) VALUES (?, ?)
                  ON CONFLICT(checkpoint_id) DO NOTHING",
             )
-            .bind(base_checkpoint_id.0)
+            .bind(anchor.base.0)
             .bind(state)
             .execute(&mut *tx)
             .await?;
         }
         // Keep the wire snapshot on its original parent. The trailing history
         // is an inert child on this branch, not a new turn or an executed tool.
-        let anchored = match extension {
-            None => base_checkpoint_id,
-            Some((additions, digest)) => {
-                Self::insert_checkpoint_tx(
-                    &mut tx,
-                    conversation_id,
-                    base_checkpoint_id,
-                    additions,
-                    digest,
-                )
-                .await?
-            }
-        };
+        if let Some((additions, digest)) = extension {
+            anchor.base = Self::insert_checkpoint_tx(
+                &mut tx,
+                conversation_id,
+                anchor.base,
+                additions,
+                digest,
+            )
+            .await?;
+        }
         sqlx::query(
             "INSERT INTO input_anchors
-             (conversation_id, input_id, base_checkpoint_id, created_at_ms)
-             VALUES (?, ?, ?, ?)",
+             (conversation_id, input_id, base_checkpoint_id, initial_mode, created_at_ms)
+             VALUES (?, ?, ?, ?, ?)",
         )
         .bind(conversation_id.as_str())
         .bind(input_id)
-        .bind(anchored.0)
+        .bind(anchor.base.0)
+        .bind(anchor.initial_mode)
         .bind(now_ms())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok((anchored, false))
+        Ok((anchor, false))
     }
 
     /// A retry is anchored before the original input. Its first role snapshot

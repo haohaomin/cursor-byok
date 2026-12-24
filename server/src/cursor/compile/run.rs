@@ -18,7 +18,7 @@ use crate::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
         PromptSpec, Role, RunAction, RunId, RunKind,
     },
-    store::{BlobId, Store},
+    store::{BlobId, InputAnchor, Store},
     Error, Result,
 };
 
@@ -166,9 +166,26 @@ pub(crate) async fn prepare(
     } else {
         None
     };
-    let local_mode = match local_head {
-        Some(head) => saved_mode(store, head).await?,
-        None => None,
+    use pb::conversation_action::Action;
+    let incoming = request
+        .action
+        .as_ref()
+        .and_then(|action| action.action.as_ref());
+    let user_action = match incoming {
+        Some(Action::UserMessageAction(action)) => Some(action),
+        _ => None,
+    };
+    // Explicit switches and plan approval do not require the previous turn.
+    let explicit = matches!(incoming, Some(Action::ExecutePlanAction(_)))
+        || user_action
+            .and_then(|action| action.user_message.as_ref())
+            .is_some_and(|user| user.mode != pb::AgentMode::Unspecified as i32);
+    let conversation_mode = if explicit {
+        None
+    } else if let Some(head) = local_head {
+        checkpoint.saved_mode(head).await?
+    } else {
+        checkpoint.recover_mode().await?
     };
     let ActionProjection {
         mode: mut mode_number,
@@ -182,7 +199,7 @@ pub(crate) async fn prepare(
         explicit_resume,
     } = action(
         request,
-        local_mode,
+        conversation_mode,
         parent.as_ref().and_then(|p| p.tool_call_id.as_deref()),
         blob_sync,
     )
@@ -287,14 +304,6 @@ pub(crate) async fn prepare(
             None => store.ensure_conversation(&conversation_id).await?,
         },
     };
-    let user_action = request
-        .action
-        .as_ref()
-        .and_then(|action| action.action.as_ref())
-        .and_then(|action| match action {
-            pb::conversation_action::Action::UserMessageAction(action) => Some(action),
-            _ => None,
-        });
     let history = user_action
         .and_then(|action| action.conversation_history.as_ref())
         .filter(|h| !h.messages.is_empty());
@@ -327,7 +336,11 @@ pub(crate) async fn prepare(
         _ => proposed_base_checkpoint_id,
     };
     let mut extended = None;
-    let (base_checkpoint_id, retry) = match (prior_anchor, input_id.as_deref()) {
+    let proposed = InputAnchor {
+        base: proposed_base_checkpoint_id,
+        initial_mode: (mode_number != pb::AgentMode::Unspecified as i32).then_some(mode_number),
+    };
+    let (anchor, retry) = match (prior_anchor, input_id.as_deref()) {
         (Some(anchor), _) => (anchor, true),
         (None, Some(input_id)) => {
             if let Some(history) = trailing {
@@ -345,18 +358,16 @@ pub(crate) async fn prepare(
                 previous.extend(additions);
                 extended = Some((previous, start));
             }
-            let imported = request
-                .conversation_state
-                .as_ref()
-                .filter(|state| {
-                    interrupted_head.is_none() && !state.root_prompt_messages_json.is_empty()
-                })
-                .map(Message::encode_to_vec);
+            let imported = if interrupted_head.is_none() {
+                checkpoint.imported_state()
+            } else {
+                None
+            };
             store
                 .anchor_input(
                     &conversation_id,
                     input_id,
-                    proposed_base_checkpoint_id,
+                    proposed,
                     imported.as_deref(),
                     extended
                         .as_ref()
@@ -364,18 +375,24 @@ pub(crate) async fn prepare(
                 )
                 .await?
         }
-        (None, None) => (proposed_base_checkpoint_id, false),
+        (None, None) => (proposed, false),
     };
+    let base_checkpoint_id = anchor.base;
     let changed_branch = retry && base_checkpoint_id != proposed_base_checkpoint_id;
     // A retry may carry another branch's mode, or use a newer local head.
     // Resolve inherited mode before compiling both the prompt and execution policy.
-    if changed_branch
+    if retry
         && turn_user
             .as_ref()
             .is_some_and(|user| user.mode == pb::AgentMode::Unspecified as i32)
     {
-        if let Some(original) = saved_mode(store, base_checkpoint_id).await? {
+        if let Some(original) = anchor.initial_mode {
             mode_number = inherited_mode(mode_number, original);
+        }
+        if changed_branch {
+            if let Some(parent) = checkpoint.saved_mode(base_checkpoint_id).await? {
+                mode_number = inherited_mode(mode_number, parent);
+            }
         }
     }
     let context_history = match extended {
@@ -923,26 +940,12 @@ pub(crate) fn inherited_mode(current: i32, preferred: i32) -> i32 {
     }
 }
 
-async fn saved_mode(store: &Store, id: crate::model::CheckpointId) -> Result<Option<i32>> {
-    Ok(store
-        .cursor_checkpoint(id)
-        .await?
-        .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
-        .transpose()?
-        .and_then(|state| state.mode))
-}
-
 async fn action(
     request: &pb::AgentRunRequest,
-    local_mode: Option<i32>,
+    conversation_mode: Option<i32>,
     parent_call: Option<&str>,
     blobs: &BlobSynchronizer,
 ) -> Result<ActionProjection> {
-    let conversation_mode = request
-        .conversation_state
-        .as_ref()
-        .and_then(|state| state.mode)
-        .or(local_mode);
     let mode = conversation_mode.unwrap_or(pb::AgentMode::Agent as i32);
     let Some(action) = request
         .action

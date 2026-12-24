@@ -165,8 +165,8 @@ async fn v0_1_5_beta_1_schema_upgrades_to_checkpoints_without_losing_rows() {
     .fetch_one(upgraded.pool())
     .await
     .unwrap();
-    let anchor_checkpoint: i64 = sqlx::query_scalar(
-        "SELECT base_checkpoint_id FROM input_anchors WHERE input_id = 'input-1'",
+    let anchor: (i64, Option<i32>) = sqlx::query_as(
+        "SELECT base_checkpoint_id, initial_mode FROM input_anchors WHERE input_id = 'input-1'",
     )
     .fetch_one(upgraded.pool())
     .await
@@ -177,7 +177,7 @@ async fn v0_1_5_beta_1_schema_upgrades_to_checkpoints_without_losing_rows() {
     assert_eq!(run_checkpoints, (revision_id, revision_id));
     assert_eq!(round_checkpoint, revision_id);
     assert_eq!(committed_checkpoint, revision_id);
-    assert_eq!(anchor_checkpoint, revision_id);
+    assert_eq!(anchor, (revision_id, None));
 }
 
 #[tokio::test]

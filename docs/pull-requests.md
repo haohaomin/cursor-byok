@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#70](https://github.com/haohaomin/cursor-byok/pull/70) 的 `8ef1bb30` 已合入 `e49afaf6`，保留既有计划编辑和完全省略检查点时的本地恢复。[#64](https://github.com/haohaomin/cursor-byok/pull/64) 和 [#113](https://github.com/haohaomin/cursor-byok/pull/113) 分别已合入 `d8422351` 和 `69aa9082`。复测时另修复[选回旧分支与首条消息重发时丢失模式](issues.md#2026-12-24-本地复测)，覆盖自定义子代理、显式切换和批准计划。
+
 [#1](https://github.com/haohaomin/cursor-byok/pull/1) 的 `2cf5113b` 已合入 `1343b8af`。保留原有数据库压缩及 WAL 截断处理。本地另修复[多次清理误删会话缓存](issues.md#2026-12-24-本地复测)，重复使用的内容只存一份。仅在临时库升级和清理，未推断原库的占用来源。
 
 [#51](https://github.com/haohaomin/cursor-byok/pull/51) 的 `ac953e6c` 和 [#52](https://github.com/haohaomin/cursor-byok/pull/52) 的 `ef467255` 分别已合入 `70c3cd3d` 和 `900294e3`。分批摘要与完整待办卡片均已保留。本地另修复[压缩后短任务丢失](issues.md#2026-12-24-本地复测)，按剩余空间保留能完整放下的任务说明。原检查点内容不变。
