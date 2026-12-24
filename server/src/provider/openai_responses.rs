@@ -28,10 +28,39 @@ struct ResponseTools {
     calls: BTreeMap<usize, ResponseToolState>,
     item_indices: HashMap<String, usize>,
     non_tools: HashSet<usize>,
+    non_tool_ids: HashSet<String>,
 }
 
 impl ResponseTools {
-    fn non_tool(&mut self, index: Option<u64>) -> Result<()> {
+    // Stage tool events in output order. A later conflict invalidates the
+    // whole snapshot, including text that would otherwise survive a retry.
+    fn snapshot(&mut self, output: &[Value]) -> Result<Vec<Vec<ModelEvent>>> {
+        output
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                match item.get("type").and_then(Value::as_str) {
+                    Some("function_call") => return finish_response_tool(index, item, self),
+                    Some(_) => {
+                        self.non_tool(Some(index as u64), item.get("id").and_then(Value::as_str))?
+                    }
+                    None => {}
+                }
+                Ok(Vec::new())
+            })
+            .collect()
+    }
+
+    fn non_tool(&mut self, index: Option<u64>, id: Option<&str>) -> Result<()> {
+        // Text and reasoning deltas can identify their item without an index.
+        if let Some(id) = id {
+            if self.item_indices.contains_key(id) {
+                return Err(changed_item_type());
+            }
+            if !self.non_tool_ids.contains(id) {
+                self.non_tool_ids.insert(id.to_owned());
+            }
+        }
         if let Some(index) = index.map(|i| i as usize) {
             if self.calls.contains_key(&index) {
                 return Err(changed_item_type());
@@ -198,17 +227,18 @@ impl Provider for OpenAiResponsesProvider {
                     Err(error)?;
                 }
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);
-                let non_tool = match kind {
+                match kind {
                     "response.output_text.delta" | "response.output_text.done"
                     | "response.reasoning_text.delta" | "response.reasoning_text.done"
                     | "response.reasoning_summary_text.delta" | "response.reasoning_summary_text.done"
-                    | "response.content_part.added" | "response.content_part.done" => true,
-                    "response.output_item.added" | "response.output_item.done" =>
-                        value.pointer("/item/type").and_then(Value::as_str).is_some_and(|t| t != "function_call"),
-                    _ => false,
-                };
-                if non_tool {
-                    tools.non_tool(value.get("output_index").and_then(Value::as_u64))?;
+                    | "response.content_part.added" | "response.content_part.done" => {
+                        tools.non_tool(value.get("output_index").and_then(Value::as_u64), value.get("item_id").and_then(Value::as_str))?;
+                    }
+                    "response.output_item.added" | "response.output_item.done"
+                        if value.pointer("/item/type").and_then(Value::as_str).is_some_and(|t| t != "function_call") => {
+                        tools.non_tool(value.get("output_index").and_then(Value::as_u64), value.pointer("/item/id").and_then(Value::as_str))?;
+                    }
+                    _ => {}
                 }
                 match kind {
                     "response.output_text.delta" => {
@@ -319,14 +349,9 @@ impl Provider for OpenAiResponsesProvider {
                             }
                             // Array positions are output_index values, including non-message items.
                             // A gateway can send the entire call, or only its missing suffix, here.
-                            for (index, item) in output.iter().enumerate() {
-                                if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                                    for event in finish_response_tool(index, item, &mut tools)? { yield event; }
-                                    continue;
-                                }
-                                if item.get("type").is_some_and(Value::is_string) {
-                                    tools.non_tool(Some(index as u64))?;
-                                }
+                            let events = tools.snapshot(output)?;
+                            for (index, (item, events)) in output.iter().zip(events).enumerate() {
+                                for event in events { yield event; }
                                 if item.get("type").and_then(Value::as_str) != Some("message") { continue; }
                                 if item.get("content").is_some_and(Value::is_array) {
                                     let parts = texts.select(Some(index as u64));
@@ -500,6 +525,9 @@ fn update_response_tool(
         .and_then(Value::as_str)
         .filter(|_| tool.item_id.is_none())
     {
+        if tools.non_tool_ids.contains(id) {
+            return Err(changed_item_type());
+        }
         if *tools.item_indices.entry(id.to_owned()).or_insert(index) != index {
             return Err(Error::Provider(
                 "OpenAI Responses conflicting tool item_id across output indices".into(),

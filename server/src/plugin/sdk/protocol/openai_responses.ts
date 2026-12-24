@@ -161,8 +161,13 @@ class ResponseTools {
   readonly calls = new Map<number, ToolState>();
   readonly itemIndices = new Map<string, number>();
   readonly nonTools = new Set<number>();
+  readonly nonToolIds = new Set<string>();
 
-  nonTool(index: number | null) {
+  nonTool(index: number | null, id: string | null) {
+    if (id !== null) {
+      if (this.itemIndices.has(id)) throw new Error("OpenAI Responses changed output item type");
+      this.nonToolIds.add(id);
+    }
     if (index === null) return;
     if (this.calls.has(index)) throw new Error("OpenAI Responses changed output item type");
     this.nonTools.add(index);
@@ -202,6 +207,7 @@ function updateTool(
     throw new Error("OpenAI Responses invalid or conflicting tool item_id");
   }
   if (itemId !== null && tool.itemId === null) {
+    if (tools.nonToolIds.has(itemId)) throw new Error("OpenAI Responses changed output item type");
     const previous = tools.itemIndices.get(itemId);
     if (previous !== undefined && previous !== index) throw new Error("OpenAI Responses conflicting tool item_id across output indices");
     tools.itemIndices.set(itemId, index);
@@ -385,7 +391,7 @@ export async function streamOpenAiResponses(
   const finishTool = (index: number, item: Record<string, unknown>) => {
     const snapshot = text(item.arguments);
     const args: ToolArguments = snapshot === null ? { kind: "none" } : { kind: "snapshot", snapshot };
-    for (const event of updateTool(index, item, args, true, tools)) output.emit(event);
+    return updateTool(index, item, args, true, tools);
   };
   const endStartedTools = () => {
     for (const [index, tool] of tools.calls) {
@@ -426,10 +432,12 @@ export async function streamOpenAiResponses(
       value.type === "response.reasoning_summary_text.delta" || value.type === "response.reasoning_summary_text.done" ||
       value.type === "response.content_part.added" || value.type === "response.content_part.done"
     ) {
-      tools.nonTool(count(value.output_index));
+      tools.nonTool(count(value.output_index), text(value.item_id));
     } else if (value.type === "response.output_item.added" || value.type === "response.output_item.done") {
-      const kind = record(value.item)?.type;
-      if (typeof kind === "string" && kind !== "function_call") tools.nonTool(count(value.output_index));
+      const item = record(value.item);
+      if (typeof item?.type === "string" && item.type !== "function_call") {
+        tools.nonTool(count(value.output_index), text(item.id));
+      }
     }
     switch (value.type) {
       case "response.output_text.delta": {
@@ -497,7 +505,7 @@ export async function streamOpenAiResponses(
           closeText();
         } else if (item?.type === "function_call") {
           sawCompletedItem = true;
-          finishTool(requiredIndex(value), item);
+          for (const event of finishTool(requiredIndex(value), item)) output.emit(event);
         }
         break;
       }
@@ -532,12 +540,17 @@ export async function streamOpenAiResponses(
         if (Array.isArray(items)) {
           const reasoning = items.filter((item) => record(item)?.type === "reasoning");
           if (reasoning.length) reasoningItems.splice(0, reasoningItems.length, ...reasoning);
+          // Reject conflicting items before any text or calls escape the snapshot.
+          const events = items.map((value, index) => {
+            const item = record(value);
+            if (item?.type === "function_call") return finishTool(index, item);
+            if (typeof item?.type === "string") tools.nonTool(index, text(item.id));
+            return [];
+          });
           for (const [index, value] of items.entries()) {
             const item = record(value);
-            if (typeof item?.type === "string" && item.type !== "function_call") tools.nonTool(index);
-            if (item?.type === "function_call") {
-              finishTool(index, item);
-            } else if (item?.type === "message") {
+            for (const event of events[index]) output.emit(event);
+            if (item?.type === "message") {
               reconcileItem(index, item);
               closeText();
             }

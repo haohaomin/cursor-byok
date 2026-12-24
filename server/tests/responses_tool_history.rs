@@ -434,10 +434,20 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
     let mut second = snapshot_call();
     second["call_id"] = json!("call_second");
     let message = json!({"type":"message","content":[{"type":"output_text","text":"only text"}]});
+    let mut same_id = message.clone();
+    same_id["id"] = first["id"].clone();
+    let unindexed =
+        json!({"type":"response.output_text.delta","item_id":first["id"],"delta":"only"});
     let done = |index: usize, item: &Value| json!({"type":"response.output_item.done","output_index":index,"item":item});
     let complete =
         |output: Value| json!({"type":"response.completed","response":{"output":output}});
     for frames in [
+        vec![complete(json!([same_id, first]))],
+        vec![complete(json!([first, same_id]))],
+        vec![done(1, &same_id), done(0, &first)],
+        vec![done(0, &first), done(1, &same_id)],
+        vec![unindexed.clone(), done(0, &first)],
+        vec![done(0, &first), unindexed],
         vec![complete(json!([first, second]))],
         vec![done(0, &first), done(1, &second)],
         vec![done(0, &first), complete(json!([message]))],
@@ -475,6 +485,7 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
             json!({"type":"response.reasoning_summary_text.done","output_index":0,"text":"thinking"}),
         ],
     ] {
+        let snapshot = frames.len() == 1;
         let source = Endpoint::new(frames).await;
         let error = try_cycle_model(
             source.provider(ProviderKind::OpenAiResponses).as_ref(),
@@ -483,13 +494,16 @@ async fn responses_tool_cannot_move_or_change_kind_during_stream() {
         )
         .await
         .unwrap_err();
+        if snapshot {
+            assert!(error.partial_text.is_empty(), "{error:?}");
+        }
         assert!(
             format!("{:?}", error.failure).contains("OpenAI Responses"),
             "{error:?}"
         );
     }
     let source = Endpoint::new(vec![
-        json!({"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"thinking"}),
+        json!({"type":"response.reasoning_summary_text.delta","output_index":0,"item_id":CALL_ID,"delta":"thinking"}),
         json!({"type":"response.reasoning_summary_text.done","output_index":0,"text":"thinking"}),
         done(1, &first),
         complete(json!([])),

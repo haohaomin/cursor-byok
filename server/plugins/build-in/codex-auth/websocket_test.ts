@@ -426,6 +426,8 @@ Deno.test("Responses rejects conflicting function item IDs before acknowledgment
 Deno.test("Responses tool cannot move or change kind during stream", async () => {
   const second = { ...finalCall, call_id: "call_second" };
   const message = { type: "message", content: [{ type: "output_text", text: "only text" }] };
+  const sameId = { ...message, id: finalCall.id };
+  const unindexed = { type: "response.output_text.delta", item_id: finalCall.id, delta: "only" };
   const done = (output_index: number, item: unknown) => ({
     type: "response.output_item.done",
     output_index,
@@ -435,6 +437,12 @@ Deno.test("Responses tool cannot move or change kind during stream", async () =>
   for (const url of ["https://example.test", "wss://example.test"]) {
     for (
       const frames of [
+        [complete(sameId, finalCall)],
+        [complete(finalCall, sameId)],
+        [done(1, sameId), done(0, finalCall), complete()],
+        [done(0, finalCall), done(1, sameId), complete()],
+        [unindexed, done(0, finalCall), complete()],
+        [done(0, finalCall), unindexed, complete()],
         [complete(finalCall, second)],
         [done(0, finalCall), done(1, second), complete()],
         [done(0, finalCall), complete(message)],
@@ -488,6 +496,9 @@ Deno.test("Responses tool cannot move or change kind during stream", async () =>
         rejected = error instanceof Error && error.message.includes("OpenAI Responses");
       }
       assert(rejected && !committed && !events.some((event) => event.type === "done"));
+      if (frames.length === 1) {
+        assert(!events.some((event) => event.type === "tool-call-start" || event.type === "text-delta"));
+      }
     }
   }
 });
