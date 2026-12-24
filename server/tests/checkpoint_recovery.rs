@@ -407,6 +407,13 @@ async fn eligible_pending_checkpoint_resumes_tools_before_the_next_model_call() 
         .iter()
         .all(|id| !resumed_set_blob_ids.contains(id)));
     assert_eq!(provider.requests().len(), 2);
+    assert!(
+        provider.requests()[1]
+            .history
+            .iter()
+            .all(|message| !message.message_id.starts_with("resume-prompt:")),
+        "a pending tool already supplies the next model input"
+    );
     assert!(resumed_checkpoints
         .last()
         .unwrap()

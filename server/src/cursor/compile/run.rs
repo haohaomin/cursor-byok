@@ -604,13 +604,16 @@ pub(crate) async fn prepare(
         }
         _ => None,
     };
+    // Recovery can settle the entire batch from a stale client checkpoint.
+    // Only calls still awaiting execution can advance a resume without a prompt.
+    let pending_tool_round = pending_tool_round.filter(|round| !round.calls.is_empty());
     let resume_context = if explicit_resume && !compacting && !background_completion {
         Some(break_messages::compile_resume_messages(
             request_id,
             &additional_context,
             has_context_snapshot.then_some(&request_context),
             &context_history,
-            had_pending,
+            pending_tool_round.is_some(),
         )?)
     } else {
         None
@@ -736,9 +739,7 @@ pub(crate) async fn prepare(
     } else if starts_turn {
         RunAction::Start
     } else {
-        RunAction::Resume {
-            pending_tool_round: pending_tool_round.filter(|round| !round.calls.is_empty()),
-        }
+        RunAction::Resume { pending_tool_round }
     };
     exec.auto_review = super::super::tools::auto_review::AutoReviewContext::from_request(
         &request_context,

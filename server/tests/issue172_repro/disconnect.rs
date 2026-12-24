@@ -1169,6 +1169,16 @@ async fn exercise(tool: Tool, resume: ResumeState) {
         let history = &requests.last().unwrap().history;
         if matches!(
             resume,
+            ResumeState::Pending | ResumeState::UpdatedContext | ResumeState::EarlierContext
+        ) {
+            assert_eq!(
+                history.last().unwrap().message_id,
+                format!("resume-prompt:resume-{attempt}"),
+                "a fully recovered batch has no pending tool to advance the turn"
+            );
+        }
+        if matches!(
+            resume,
             ResumeState::UpdatedContext | ResumeState::EarlierContext
         ) {
             assert_eq!(
