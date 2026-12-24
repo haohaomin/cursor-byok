@@ -5,7 +5,7 @@ use crate::{
         tools::{
             compat, edit,
             runtime::{CursorToolRuntime, EditPolicy, ExecStage, PendingExec},
-            text::js_whitespace,
+            text::nonblank,
             tool_call_result::{self as result, ToolCompletion},
         },
     },
@@ -353,28 +353,56 @@ async fn advance_edit(
     )?)))
 }
 
+// Resolve paths and diagnostics before the model, card and Review read the receipt.
+// A missing protobuf string must not merge files or hide a failed operation.
+fn normalize_file_result(call: &ToolCall, result: &mut pb::exec_client_message::Message) {
+    use pb::{
+        delete_result::Result as Delete, exec_client_message::Message,
+        write_result::Result as Write,
+    };
+    let (path, diagnostic) = match result {
+        Message::WriteResult(r) => match r.result.as_mut() {
+            Some(Write::Success(v)) => (&mut v.path, None),
+            Some(Write::NoSpace(v)) => (&mut v.path, None),
+            Some(Write::Error(v)) => (&mut v.path, Some((&mut v.error, "Write failed"))),
+            Some(Write::Rejected(v)) => (&mut v.path, Some((&mut v.reason, "Write rejected"))),
+            Some(Write::PermissionDenied(v)) => {
+                (&mut v.path, Some((&mut v.error, "Write permission denied")))
+            }
+            None => return,
+        },
+        Message::DeleteResult(r) => match r.result.as_mut() {
+            Some(Delete::Success(v)) => (&mut v.path, None),
+            Some(Delete::FileNotFound(v)) => (&mut v.path, None),
+            Some(Delete::NotFile(v)) => (&mut v.path, None),
+            Some(Delete::FileBusy(v)) => (&mut v.path, None),
+            Some(Delete::Error(v)) => (&mut v.path, Some((&mut v.error, "Delete failed"))),
+            Some(Delete::Rejected(v)) => (&mut v.path, Some((&mut v.reason, "Delete rejected"))),
+            Some(Delete::PermissionDenied(v)) => (
+                &mut v.path,
+                Some((&mut v.client_visible_error, "Delete permission denied")),
+            ),
+            None => return,
+        },
+        _ => return,
+    };
+    if nonblank(path).is_none() {
+        if let Ok(requested) = edit::path(call) {
+            *path = requested;
+        }
+    }
+    if let Some((text, fallback)) = diagnostic {
+        if nonblank(text).is_none() {
+            *text = fallback.into();
+        }
+    }
+}
+
 fn completed(
     pending: PendingExec,
     mut result: pb::exec_client_message::Message,
 ) -> Result<ClientExecEvent> {
-    use pb::exec_client_message::Message;
-
-    // Resolve the path once for the card, model result and Review snapshot.
-    // Empty protobuf paths would otherwise merge unrelated files under one key.
-    let path = match &mut result {
-        Message::WriteResult(pb::WriteResult {
-            result: Some(pb::write_result::Result::Success(success)),
-        }) => Some(&mut success.path),
-        Message::DeleteResult(pb::DeleteResult {
-            result: Some(pb::delete_result::Result::Success(success)),
-        }) => Some(&mut success.path),
-        _ => None,
-    };
-    if let Some(path) = path.filter(|p| p.trim_matches(js_whitespace).is_empty()) {
-        if let Ok(requested) = edit::path(&pending.call) {
-            *path = requested;
-        }
-    }
+    normalize_file_result(&pending.call, &mut result);
     let call = pending.call.clone();
     let contexts = pending.hook_additional_contexts.clone();
     let task = matches!(pending.stage, ExecStage::Direct) && call.name.eq_ignore_ascii_case("Task");

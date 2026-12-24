@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#121](https://github.com/haohaomin/cursor-byok/pull/121) 的 `2837cf50` 已合入 `2a709006`。保留模型读取时的版本记录和整写时的冲突检查。精简成功回执、补齐失败诊断后，官方 CLI 配合两种本地模型协议均拒绝过期写入，重读后成功。[测试范围与限制](issues.md#2026-12-24-本地复测)。
+
 [#68](https://github.com/haohaomin/cursor-byok/pull/68) 的 `84e9b5da` 已合入 `46affbcf`。本地补修[子代理等待空白记录路径、错误说明为空及后台 Shell 执行器异常丢失](issues.md#2026-12-24-本地复测)。保留有效路径，区分执行器失败、取消与数字退出码。相关上游 [#245](https://github.com/leookun/cursor-byok/pull/245) 仍为 `a29f7190`，未合入原补丁。
 
 [#49](https://github.com/haohaomin/cursor-byok/pull/49) 最终提交 `96f9605f` 已合入 `68c4dfbc`，六种模式的终端命名说明与 `4b492356` 一致。本地另补充 [Read 的路径说明和缺失文件提示](issues.md#2026-12-24-本地复测)，不替换用户请求的文件。

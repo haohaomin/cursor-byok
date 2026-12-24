@@ -7,17 +7,14 @@ pub(crate) fn limit_tool_result_text(name: &str, content: &str) -> String {
     let Some(limit) = replay_limit(name) else {
         return content.to_string();
     };
-    // Shell streams are already bounded on their typed fields. JSON printed
-    // by the command is user data, even when it contains a "stdout" key.
-    let content = match name.trim() {
-        "GenerateImage" => compact_generate_image(content),
-        "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" | "Edit" | "Write" => {
-            compact_edit(name, content)
+    // Shell output and edit diagnostics are user text, even when they look like
+    // structured tool results. Only generated images carry embedded image data.
+    if name.trim() == "GenerateImage" {
+        if let Some(compact) = compact_generate_image(content) {
+            return truncate_replay_text(name, &compact, limit);
         }
-        _ => None,
     }
-    .unwrap_or_else(|| content.to_string());
-    truncate_replay_text(name, &content, limit)
+    truncate_replay_text(name, content, limit)
 }
 
 fn replay_limit(name: &str) -> Option<usize> {
@@ -91,35 +88,6 @@ fn replace_image_data(value: &mut Value) -> bool {
             changed
         }
         _ => false,
-    }
-}
-
-fn compact_edit(name: &str, content: &str) -> Option<String> {
-    let value = serde_json::from_str::<Value>(content.trim()).ok()?;
-    let success = value.get("success")?.as_object()?;
-    let diff = success
-        .get("diff_string")
-        .or_else(|| success.get("diffString"))
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(|text| truncate_replay_text(name, text, edit_limit(name)));
-    if let Some(diff) = diff {
-        return Some(serde_json::json!({"success": {"diff_string": diff}}).to_string());
-    }
-    let after = success
-        .get("after_full_file_content")
-        .or_else(|| success.get("afterFullFileContent"))
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-        .map(|text| truncate_replay_text(name, text, edit_limit(name)));
-    after
-        .map(|after| serde_json::json!({"success": {"after_full_file_content": after}}).to_string())
-}
-
-fn edit_limit(name: &str) -> usize {
-    match name.trim() {
-        "PatchEdit" | "PatchEditLines" | "PatchEditSpan" | "StrReplace" => 4 * KIB,
-        _ => 32 * KIB,
     }
 }
 

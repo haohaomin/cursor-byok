@@ -419,6 +419,105 @@ async fn notebook_success_reports_the_cell_without_replaying_other_cells() {
 }
 
 #[tokio::test]
+async fn write_errors_keep_the_client_reason_and_resolve_missing_paths() {
+    let json = r#"{"error":"conflict","success":{"diff_string":"wrong"}}"#;
+    for (path, reason, expected_path, expected) in [
+        ("", " \u{feff}\n", "/remote/shared.md", "Write failed"),
+        ("/resolved", "client detail", "/resolved", "client detail"),
+        ("\u{feff}", json, "/remote/shared.md", json),
+    ] {
+        let (runtime, write) = edit(
+            "StrReplace",
+            json!({"path":"/remote/shared.md","old_string":"old","new_string":"new"}),
+            "old",
+        )
+        .await;
+        check_write_error(&runtime, write.id, path, reason, expected_path, expected).await;
+    }
+}
+
+async fn check_write_error(
+    runtime: &CursorToolRuntime,
+    id: u32,
+    path: &str,
+    reason: &str,
+    expected_path: &str,
+    expected: &str,
+) {
+    let response = pb::ExecClientMessage {
+        id,
+        message: Some(pb::exec_client_message::Message::WriteResult(
+            pb::WriteResult {
+                result: Some(pb::write_result::Result::Error(pb::WriteError {
+                    path: path.into(),
+                    error: reason.into(),
+                })),
+            },
+        )),
+        ..Default::default()
+    };
+    let codec::ClientExecEvent::Completed(done) =
+        codec::client_event(&response, runtime).await.unwrap()
+    else {
+        panic!("expected write failure")
+    };
+    assert!(done.result().is_error);
+    assert_eq!(done.result().content, expected);
+    let Some(pb::tool_call::Tool::EditToolCall(tool)) = &done.tool_call().tool else {
+        panic!("missing edit card")
+    };
+    let Some(pb::edit_result::Result::Error(error)) = &tool.result.as_ref().unwrap().result else {
+        panic!("missing edit error")
+    };
+    assert_eq!(error.path, expected_path);
+    assert_eq!(error.error, expected);
+    assert_eq!(error.model_visible_error.as_deref(), Some(expected));
+    assert!(matches!(
+        codec::client_event(&response, runtime).await.unwrap(),
+        codec::ClientExecEvent::Pending
+    ));
+}
+
+#[tokio::test]
+async fn delete_denial_keeps_readonly_status_and_explains_a_blank_error() {
+    let path = "/remote/shared.md";
+    let (runtime, request) = start("Delete", json!({"path":path})).await;
+    let response = pb::ExecClientMessage {
+        id: request.id,
+        message: Some(pb::exec_client_message::Message::DeleteResult(
+            pb::DeleteResult {
+                result: Some(pb::delete_result::Result::PermissionDenied(
+                    pb::DeletePermissionDenied {
+                        path: "  ".into(),
+                        client_visible_error: "\u{feff}".into(),
+                        is_readonly: true,
+                    },
+                )),
+            },
+        )),
+        ..Default::default()
+    };
+    let codec::ClientExecEvent::Completed(done) =
+        codec::client_event(&response, &runtime).await.unwrap()
+    else {
+        panic!("expected delete failure")
+    };
+    assert!(done.result().is_error);
+    assert_eq!(done.result().content, "Delete permission denied");
+    let Some(pb::tool_call::Tool::DeleteToolCall(tool)) = &done.tool_call().tool else {
+        panic!("missing delete card")
+    };
+    let Some(pb::delete_result::Result::PermissionDenied(denied)) =
+        &tool.result.as_ref().unwrap().result
+    else {
+        panic!("missing denial")
+    };
+    assert_eq!(denied.path, path);
+    assert_eq!(denied.client_visible_error, done.result().content);
+    assert!(denied.is_readonly);
+}
+
+#[tokio::test]
 async fn client_write_refusal_preserves_reason_in_model_result_and_native_card() {
     let (runtime, write) = edit(
         "Write",
@@ -427,38 +526,8 @@ async fn client_write_refusal_preserves_reason_in_model_result_and_native_card()
     )
     .await;
     let reason = "File changed since the model last read it. Read it again before overwriting.";
-    let response = pb::ExecClientMessage {
-        id: write.id,
-        message: Some(pb::exec_client_message::Message::WriteResult(
-            pb::WriteResult {
-                result: Some(pb::write_result::Result::Error(pb::WriteError {
-                    path: "/remote/shared.md".into(),
-                    error: reason.into(),
-                })),
-            },
-        )),
-        ..Default::default()
-    };
-    let codec::ClientExecEvent::Completed(completion) =
-        codec::client_event(&response, &runtime).await.unwrap()
-    else {
-        panic!("completed refusal")
-    };
-    assert!(completion.result().is_error);
-    assert!(completion.result().content.contains(reason));
-    let Some(pb::tool_call::Tool::EditToolCall(card)) = &completion.tool_call().tool else {
-        panic!("native edit card")
-    };
-    let Some(pb::edit_result::Result::Error(error)) =
-        card.result.as_ref().and_then(|r| r.result.as_ref())
-    else {
-        panic!("native edit error")
-    };
-    assert_eq!(error.error, reason);
-    assert!(matches!(
-        codec::client_event(&response, &runtime).await.unwrap(),
-        codec::ClientExecEvent::Pending
-    ));
+    let path = "/remote/shared.md";
+    check_write_error(&runtime, write.id, path, reason, path, reason).await;
 }
 
 #[test]
