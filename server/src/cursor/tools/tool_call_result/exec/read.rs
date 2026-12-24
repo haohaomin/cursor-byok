@@ -76,26 +76,29 @@ fn project(
         return Ok(card);
     }
     let window = args.offset.is_some() || args.limit.is_some();
+    if success.range_applied && !window {
+        return Err("Read returned a partial file. Request a range with offset and limit.".into());
+    }
     const INCOMPLETE: &str =
         "Read returned fewer lines than reported. Request a smaller range with offset and limit.";
     card.output = Some(match success.output.as_ref() {
         Some(Input::Content(text)) => {
-            // A full read and a window must agree even if the CLI counted only LF.
-            // Never infer the length of the entire file from a sliced fragment.
+            // The CLI counts LF only and strips a UTF-8 BOM from text but not file_size.
+            // Recount CR only when the window covers every reported line.
             let full_text = !success.range_applied
-                || (window
-                    && success.file_size == text.len() as i64
-                    && text.contains('\r')
+                || (text.contains('\r')
+                    && (success.file_size == text.len() as i64
+                        || success.file_size == (text.len() + '\u{feff}'.len_utf8()) as i64)
+                    && line_range(args, card.total_lines)
+                        .is_ok_and(|r| r.start_line == 1 && r.end_line == card.total_lines)
                     && text.matches('\n').count() + 1 == card.total_lines as usize);
-            if full_text || !window {
+            if full_text {
                 let lines = line_breaks(text).count() + 1;
                 if lines < card.total_lines as usize {
                     return Err(INCOMPLETE.into());
                 }
-                if full_text {
-                    card.is_empty = text.is_empty();
-                    card.total_lines = if card.is_empty { 0 } else { lines as u32 };
-                }
+                card.is_empty = text.is_empty();
+                card.total_lines = if card.is_empty { 0 } else { lines as u32 };
             }
             let selected = if window && !card.is_empty {
                 let range = line_range(args, card.total_lines)?;

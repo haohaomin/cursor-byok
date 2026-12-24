@@ -664,6 +664,21 @@ async fn short_client_windows_never_claim_the_full_requested_range() {
     }
 }
 
+#[tokio::test]
+async fn full_read_rejects_an_unrequested_slice_even_without_a_line_count() {
+    for total_lines in [0, 1] {
+        assert_incomplete_read(
+            json!({}),
+            pb::ReadSuccess {
+                total_lines,
+                file_size: 300,
+                ..text_reply("old", true)
+            },
+        )
+        .await;
+    }
+}
+
 async fn assert_incomplete_read(mut args: Value, reply: pb::ReadSuccess) {
     args["path"] = json!("/remote/shared.md");
     let call = invocation("Read", args);
@@ -897,11 +912,16 @@ async fn full_read_and_line_window_agree_on_the_actual_file_length() {
 async fn read_recounts_cr_lines_only_when_the_client_returned_the_complete_file() {
     for (text, total, size, offset, limit, expected, lines, start, end) in [
         ("一\r二🙂\r三", 1, 15, -2, 1, "二🙂", 3, 2, 2),
+        // The CLI removes a UTF-8 BOM from content but counts it in file_size.
+        ("一\r二🙂\r三", 1, 18, -2, 1, "二🙂", 3, 2, 2),
+        ("一\r二🙂\r三", 1, 18, 1, 1, "一", 3, 1, 1),
+        ("一\r二🙂\r三", 1, 18, -1, 1, "三", 3, 3, 3),
         ("one\rtwo\rthree", 1, 13, 1, 1, "one", 3, 1, 1),
         ("one\rtwo\rthree\r", 1, 14, -1, 1, "", 4, 4, 4),
         ("one\rtwo\nthree", 2, 13, 1, 2, "one\rtwo", 3, 1, 2),
         // A sliced reply lacks the rest of the file and its line boundaries.
         ("two\rthree", 2, 13, 2, 1, "two\rthree", 2, 2, 2),
+        ("two\rthree", 2, 12, 2, 1, "two\rthree", 2, 2, 2),
     ] {
         let (result, card) = read_card(
             json!({"offset":offset,"limit":limit}),
