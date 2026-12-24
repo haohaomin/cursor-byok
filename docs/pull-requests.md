@@ -75,6 +75,12 @@
 
 [上游仓库](https://github.com/leookun/cursor-byok)已归档。2026-12-24 通过 GitHub GraphQL 核对开放的 **42 项**。与 12 月 18 日清单相比，编号集合相同，仅 [#360](https://github.com/leookun/cursor-byok/pull/360) 的提交变化。本次逐项对照未发现缺项或草稿，完整版本见[固定版本索引](#固定版本索引)。
 
+### 2026-12-25 本地复测
+
+- 针对 [#484](https://github.com/leookun/cursor-byok/pull/484) 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 涉及的无消息 ID 子任务，本地补修[同一轮结束后换方式重发附件](issues.md#2026-12-25-本地复测)，未合入上游补丁。16 组回放均在重启后核对了下一次模型请求的历史前缀。另测 Chat 和 Responses 各一组图片数据与 ID 不符的输入，均报告校验错误，未再次调用模型。去重时不向客户端请求数据块，只有 ID 时按原始字节的摘要比较，无法识别数据块内部的编码差异。
+
+947 项服务端单测和 8 组集成测试共 1,274 项通过，格式检查与 Clippy 通过。
+
 ### 2026-12-24 本地复测
 
 - 复核 [#484](https://github.com/leookun/cursor-byok/pull/484) 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的无消息 ID 场景，补齐[子代理结束后通过同一连接重发](issues.md#2026-12-24-本地复测)。已结束的轮次没有实时消息接收端。服务端比较本轮已接收的指令和正文数据块 ID，无需向客户端重新请求正文。本地独立修复，未合入原补丁。945 项单测和 8 组集成测试共 1,272 项通过，格式检查和 Clippy 通过。

@@ -1,5 +1,11 @@
 # Issue 清单
 
+## 2026-12-25 本地复测
+
+| 问题 | 修复与验证范围 |
+| --- | --- |
+| [#504](https://github.com/leookun/cursor-byok/issues/504)、[#477](https://github.com/leookun/cursor-byok/issues/477) 子代理结束后换方式重发附件 | 在 `b6870a9f` 上，模拟客户端收到 `TurnEnded` 后通过同一连接重发无消息 ID 的指令。仅切换文本或图片的传输方式，或多传空选区，也会再调用一次模型。现在[按内容和顺序比较附件](../server/src/cursor/conversation/inputs.rs)，保留原始输入。Chat、Responses 共 16 组，12 组等价重发从两次调用降为一次，4 组修改文本或顺序仍执行两次。重启续聊后历史前缀一致。未确认 Windows 原帖是否同因。 |
+
 ## 2026-12-24 本地复测
 
 | 问题 | 修复与验证范围 |

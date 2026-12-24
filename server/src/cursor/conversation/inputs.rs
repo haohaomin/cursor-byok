@@ -51,8 +51,61 @@ pub(super) fn idless_child_input(action: &pb::UserMessageAction) -> Option<BlobI
                 Some(BlobId::digest(message.text.as_bytes()).as_bytes().to_vec());
             message.text.clear();
         }
+        if let Some(selected) = &mut message.selected_context {
+            normalize_attachments(selected)?;
+            if *selected == pb::SelectedContext::default() {
+                message.selected_context = None;
+            }
+        }
     }
     Some(BlobId::digest(&input.encode_to_vec()))
+}
+
+// Match selected_context's entries-first ordering and first occurrence wins.
+// Only the temporary copy used for replay detection is modified.
+fn normalize_attachments(selected: &mut pb::SelectedContext) -> Option<()> {
+    use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
+
+    let entries = std::mem::take(&mut selected.extra_context_entries)
+        .into_iter()
+        .filter_map(|entry| entry.data_or_blob_id)
+        .chain(selected.extra_context.drain(..).map(Text::Data));
+    let mut seen = HashSet::new();
+    for entry in entries {
+        let id = match entry {
+            Text::Data(text) => {
+                let value = text.strip_prefix('\u{feff}').unwrap_or(&text);
+                if value.is_empty() {
+                    continue;
+                }
+                BlobId::digest(value.as_bytes())
+            }
+            Text::BlobId(id) => BlobId::from_bytes(&id).ok()?,
+        };
+        if seen.insert(id.clone()) {
+            selected.extra_context_entries.push(pb::ExtraContextEntry {
+                data_or_blob_id: Some(Text::BlobId(id.as_bytes().to_vec())),
+            });
+        }
+    }
+    for image in &mut selected.selected_images {
+        let id = match image.data_or_blob_id.take() {
+            Some(Image::Data(bytes)) => BlobId::digest(&bytes).as_bytes().to_vec(),
+            Some(Image::BlobIdWithData(pair)) => {
+                // Leave a conflicting pair to normal input validation.
+                if !pair.data.is_empty()
+                    && BlobId::digest(&pair.data).as_bytes() != pair.blob_id.as_slice()
+                {
+                    return None;
+                }
+                pair.blob_id
+            }
+            Some(Image::BlobId(id)) => id,
+            None => continue,
+        };
+        image.data_or_blob_id = Some(Image::BlobId(id));
+    }
+    Some(())
 }
 
 // Rebuilt for the selected checkpoint, independently of receipts still in flight.
@@ -249,6 +302,80 @@ mod tests {
         assert!(!inputs.has_child_input(2, replay));
         action.prepend_user_messages.clear();
         assert!(!inputs.has_child_input(1, idless_child_input(&action).unwrap()));
+    }
+
+    #[test]
+    fn late_child_replays_compare_attachment_text_in_model_order() {
+        use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
+        let entry = |data| pb::ExtraContextEntry {
+            data_or_blob_id: Some(data),
+        };
+        let mut selected = pb::SelectedContext {
+            extra_context: vec!["first".into(), "second".into()],
+            ..Default::default()
+        };
+        let original = child_selection(Some(selected.clone()));
+        selected.extra_context.reverse();
+        assert_ne!(child_selection(Some(selected.clone())), original);
+        selected.extra_context_entries = vec![
+            entry(Reference(BlobId::digest(b"first").as_bytes().to_vec())),
+            entry(Data("second".into())),
+        ];
+        assert_eq!(child_selection(Some(selected.clone())), original);
+        selected.extra_context_entries[1] = entry(Data("different".into()));
+        assert_ne!(child_selection(Some(selected)), original);
+        assert_eq!(
+            child_selection(None),
+            child_selection(Some(pb::SelectedContext {
+                extra_context: vec![String::new()],
+                ..Default::default()
+            }))
+        );
+    }
+
+    fn child_selection(selected_context: Option<pb::SelectedContext>) -> Option<BlobId> {
+        idless_child_input(&pb::UserMessageAction {
+            user_message: Some(pb::UserMessage {
+                text: "review".into(),
+                selected_context,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn late_child_replays_compare_image_contents_and_validate_paired_bytes() {
+        use pb::selected_image::{BlobIdWithData, DataOrBlobId};
+        let key = |payload| {
+            child_selection(Some(pb::SelectedContext {
+                selected_images: vec![pb::SelectedImage {
+                    mime_type: "image/png".into(),
+                    data_or_blob_id: Some(payload),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }))
+        };
+        let data = b"image-a".to_vec();
+        let id = BlobId::digest(&data).as_bytes().to_vec();
+        let original = key(DataOrBlobId::Data(data.clone())).unwrap();
+        let paired = |data| {
+            DataOrBlobId::BlobIdWithData(BlobIdWithData {
+                blob_id: id.clone(),
+                data,
+            })
+        };
+        assert_eq!(
+            key(DataOrBlobId::BlobId(id.clone())).as_ref(),
+            Some(&original)
+        );
+        assert_eq!(key(paired(data)).as_ref(), Some(&original));
+        assert_ne!(
+            key(DataOrBlobId::Data(b"image-b".to_vec())).as_ref(),
+            Some(&original)
+        );
+        assert_eq!(key(paired(b"wrong".to_vec())), None);
     }
 
     #[test]
