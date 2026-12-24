@@ -1,4 +1,6 @@
 //! Bounded Shell previews. Live deltas and reconnect history are sent separately.
+use sha2::{Digest, Sha256};
+
 pub(super) const SHELL_STREAM_LIMIT: usize = 16 * 1024;
 pub(super) const SHELL_INTERLEAVED_LIMIT: usize = 32 * 1024;
 
@@ -16,6 +18,14 @@ impl ShellOutput {
         } else {
             &mut self.stderr
         };
+        // A direct reply can repeat one complete stream and omit the other.
+        // Compare even the discarded middle without retaining unbounded output.
+        if stream.bytes + data.len() > SHELL_STREAM_LIMIT {
+            stream
+                .digest
+                .get_or_insert_with(|| Box::new(Sha256::new_with_prefix(&stream.text)))
+                .update(data);
+        }
         stream.push(data, SHELL_STREAM_LIMIT);
         self.combined.push(data, SHELL_INTERLEAVED_LIMIT);
     }
@@ -48,11 +58,21 @@ impl ShellOutput {
 struct Preview {
     text: String,
     bytes: usize,
+    digest: Option<Box<Sha256>>,
 }
 
 impl Preview {
     fn matches(&self, text: &str) -> bool {
-        text.is_empty() || (text.len() == self.bytes && self.text == text)
+        if text.is_empty() {
+            return true;
+        }
+        if text.len() != self.bytes {
+            return false;
+        }
+        match self.digest.as_deref() {
+            Some(digest) => digest.clone().finalize() == Sha256::digest(text),
+            None => self.text == text,
+        }
     }
 
     fn push(&mut self, data: &str, limit: usize) {
@@ -136,6 +156,7 @@ mod tests {
                 assert!(output.stderr.text.len() <= 2 * SHELL_STREAM_LIMIT);
                 assert!(output.combined.text.len() <= 2 * SHELL_INTERLEAVED_LIMIT);
             }
+            assert!(output.matches(&out, &err));
             let (a, b, all) = output.finish();
             assert_eq!(a, truncate_edges("Shell stdout", &out, SHELL_STREAM_LIMIT));
             assert_eq!(b, truncate_edges("Shell stderr", &err, SHELL_STREAM_LIMIT));

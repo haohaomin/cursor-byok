@@ -766,6 +766,49 @@ async fn direct_shell_partial_reply_keeps_both_matching_streams_in_order() {
 }
 
 #[tokio::test]
+async fn long_shell_handoff_only_restores_the_other_stream_for_an_exact_match() {
+    let edge = "中🙂".repeat(3000);
+    let streamed = format!("{edge}A{edge}");
+    for changed in [false, true] {
+        let mut session = Session::new().await;
+        session
+            .event(Event::Stderr(pb::ShellStreamStderr {
+                data: "warning".into(),
+            }))
+            .await;
+        session
+            .event(Event::Stdout(pb::ShellStreamStdout {
+                data: streamed.clone(),
+            }))
+            .await;
+        session
+            .direct(pb::shell_result::Result::Success(pb::ShellSuccess {
+                stdout: if changed {
+                    format!("{edge}B{edge}")
+                } else {
+                    streamed.clone()
+                },
+                ..Default::default()
+            }))
+            .await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].content.contains("warning"), !changed);
+        let Some(pb::shell_result::Result::Success(result)) = session.shell_result.unwrap().result
+        else {
+            panic!("expected Shell success");
+        };
+        assert_eq!(result.stderr == "warning", !changed);
+        if changed {
+            assert!(result.interleaved_output.is_none());
+        } else {
+            let preview = result.interleaved_output.unwrap();
+            assert!(preview.starts_with("warning中🙂") && preview.ends_with("中🙂"));
+            assert!(preview.len() <= 32 * 1024);
+        }
+    }
+}
+
+#[tokio::test]
 async fn one_sided_shell_excerpt_survives_without_restoring_filtered_streams() {
     for failed in [false, true] {
         let mut session = Session::new().await;
