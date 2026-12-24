@@ -596,8 +596,7 @@ pub(super) async fn selected_context(
                 let bytes = blobs.get(&id).await?.ok_or_else(|| {
                     Error::Protocol(format!("missing extra context Blob {}", id.to_base64()))
                 })?;
-                let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-                Cow::Owned(String::from_utf8_lossy(bytes).into_owned())
+                Cow::Owned(String::from_utf8_lossy(&bytes).into_owned())
             }
             None => continue,
         };
@@ -608,6 +607,7 @@ pub(super) async fn selected_context(
         .iter()
         .map(Cow::as_ref)
         .chain(selected.extra_context.iter().map(String::as_str))
+        .map(|value| value.strip_prefix('\u{feff}').unwrap_or(value))
         .filter(|value| !value.is_empty() && seen.insert(*value))
         .map(neutralize_prompt_body)
         .collect();

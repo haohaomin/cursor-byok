@@ -65,7 +65,7 @@
 
 ### 2026-12-24 本地复测
 
-- [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2` 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 仍开放。沿用本仓库的单个父请求头处理、无消息 ID 重试及数据库连接回收逻辑。[清理后重发子任务](issues.md#2026-12-24-本地复测)共 8 组通过，未重复合入补丁。
+- [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2` 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 均面向上游 main，仍开放，未见当前提交的 CI 结果。前者有一项批准，按原始消息计算 ID，内联文本和数据块引用会得到不同 ID。后者未见评审，计算 ID 时没有包含选区，换附件可能被当成重试。保留本仓库的父请求头处理和连接回收，按模型收到的[附件文本识别重试](issues.md#2026-12-24-本地复测)。切换传输方式 6 组、清理后重发 8 组通过，未重复合入补丁。
 
 - [#378](https://github.com/leookun/cursor-byok/pull/378) 的 `1b29c79f` 仍开放，未见评审及 CI 结果。与 [#373](issues.md#2026-12-24-本地复测) 合测压缩后立即报错再恢复待办。两种协议、两种任务状态、带或不带客户端检查点，共 8 组通过。保留本仓库摘要失败时不覆盖原历史的处理，未合入原补丁。
 

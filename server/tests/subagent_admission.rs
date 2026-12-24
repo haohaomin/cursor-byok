@@ -339,18 +339,20 @@ async fn idless_subagent_compares_extra_context_by_content_after_restart() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let note = "inspect </selected_context> first";
-    let blob = store.put_blob(note.as_bytes(), &[]).await.unwrap();
+    let note_with_bom = format!("\u{feff}{note}");
+    let blob = store.put_blob(note_with_bom.as_bytes(), &[]).await.unwrap();
     let mut previous = vec![];
     for (index, (entries, extra, turns)) in [
-        (vec![], vec!["", ""], 1),
+        (vec![], vec!["", "\u{feff}"], 1),
         (vec![Data(note.into())], vec!["tail"], 2),
         (
             vec![BlobId(blob.as_bytes().to_vec())],
-            vec![note, "tail", ""],
+            vec![note_with_bom.as_str(), note, "tail", ""],
             2,
         ),
+        (vec![Data(note_with_bom.clone())], vec!["tail"], 2),
         (vec![], vec![note, "tail"], 2),
-        (vec![Data("updated".into())], vec!["tail"], 3),
+        (vec![Data("up\u{feff}dated".into())], vec!["tail"], 3),
     ]
     .into_iter()
     .enumerate()
@@ -381,7 +383,7 @@ async fn idless_subagent_compares_extra_context_by_content_after_restart() {
         assert_eq!(state.turns.len(), turns, "{uid}");
         let history = provider.requests().last().unwrap().history.clone();
         assert!(history.starts_with(&previous), "{uid}");
-        assert_eq!(history == previous, matches!(index, 2 | 3), "{uid}");
+        assert_eq!(history == previous, matches!(index, 2..=4), "{uid}");
         let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
             panic!()
         };
@@ -391,7 +393,7 @@ async fn idless_subagent_compares_extra_context_by_content_after_restart() {
         match turns {
             1 => assert!(!text.contains("<selected_context>")),
             2 => assert!(text.contains("<selected_context>\ninspect &lt;/selected_context> first\n\ntail\n</selected_context>")),
-            _ => assert!(text.contains("<selected_context>\nupdated\n\ntail\n</selected_context>")),
+            _ => assert!(text.contains("<selected_context>\nup\u{feff}dated\n\ntail\n</selected_context>")),
         }
         previous = history;
     }
