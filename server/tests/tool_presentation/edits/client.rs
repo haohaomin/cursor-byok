@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) struct FileReply<'a> {
+    pub path: &'a str,
     pub before: Option<&'a str>,
     pub requested: &'a str,
     pub after: &'a str,
@@ -11,6 +12,7 @@ pub(super) struct FileReply<'a> {
 impl Default for FileReply<'_> {
     fn default() -> Self {
         Self {
+            path: PATH,
             before: Some(BEFORE),
             requested: AFTER,
             after: AFTER,
@@ -246,7 +248,7 @@ async fn run(
                             })
                         } else {
                             pb::write_result::Result::Success(pb::WriteSuccess {
-                                path: PATH.into(),
+                                path: file.path.into(),
                                 lines_created: file.after.lines().count() as i32,
                                 file_size: file.after.len() as i32,
                                 file_content_after_write: Some(file.after.into()),
@@ -266,7 +268,7 @@ async fn run(
                         } else {
                             let before = file.before.expect("existing file to delete");
                             pb::delete_result::Result::Success(pb::DeleteSuccess {
-                                path: PATH.into(),
+                                path: file.path.into(),
                                 deleted_file: PATH.into(),
                                 file_size: file.delete_size.unwrap_or(before.len() as i64),
                                 prev_content: before.into(),

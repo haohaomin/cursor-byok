@@ -29,18 +29,6 @@ pub(crate) fn request_args(
             .map(str::to_string)
             .ok_or_else(|| Error::Protocol(format!("{} is missing {name}", call.name)))
     };
-    // Claude 系模型常按 Claude Code 习惯输出别名参数(如 file_path),逐个回退兼容。
-    let string_aliased = |names: &[&str]| -> Result<String> {
-        for name in names {
-            if let Some(value) = call.arguments.get(name).and_then(Value::as_str) {
-                return Ok(value.to_string());
-            }
-        }
-        Err(Error::Protocol(format!(
-            "{} is missing {}",
-            call.name, names[0]
-        )))
-    };
     let optional_string = |name: &str| {
         call.arguments
             .get(name)
@@ -82,14 +70,14 @@ pub(crate) fn request_args(
             })
         }
         "read" => Message::ReadArgs(pb::ReadArgs {
-            path: string_aliased(&["path", "file_path", "filePath"])?,
+            path: edit::path(call)?,
             tool_call_id: call.call_id.clone(),
             offset: read_line_argument(call, "offset")?,
             limit: read_line_argument(call, "limit")?.map(|limit| limit as u32),
             encoding_hint: optional_string("encoding_hint"),
         }),
         "delete" => Message::DeleteArgs(pb::DeleteArgs {
-            path: string_aliased(&["path", "file_path", "filePath"])?,
+            path: edit::path(call)?,
             tool_call_id: call.call_id.clone(),
         }),
         "grep" => Message::GrepArgs(pb::GrepArgs {

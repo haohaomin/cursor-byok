@@ -5,6 +5,7 @@ use crate::{
         tools::{
             compat, edit,
             runtime::{CursorToolRuntime, EditPolicy, ExecStage, PendingExec},
+            text::js_whitespace,
             tool_call_result::{self as result, ToolCompletion},
         },
     },
@@ -354,8 +355,26 @@ async fn advance_edit(
 
 fn completed(
     pending: PendingExec,
-    result: pb::exec_client_message::Message,
+    mut result: pb::exec_client_message::Message,
 ) -> Result<ClientExecEvent> {
+    use pb::exec_client_message::Message;
+
+    // Resolve the path once for the card, model result and Review snapshot.
+    // Empty protobuf paths would otherwise merge unrelated files under one key.
+    let path = match &mut result {
+        Message::WriteResult(pb::WriteResult {
+            result: Some(pb::write_result::Result::Success(success)),
+        }) => Some(&mut success.path),
+        Message::DeleteResult(pb::DeleteResult {
+            result: Some(pb::delete_result::Result::Success(success)),
+        }) => Some(&mut success.path),
+        _ => None,
+    };
+    if let Some(path) = path.filter(|p| p.trim_matches(js_whitespace).is_empty()) {
+        if let Ok(requested) = edit::path(&pending.call) {
+            *path = requested;
+        }
+    }
     let call = pending.call.clone();
     let contexts = pending.hook_additional_contexts.clone();
     let task = matches!(pending.stage, ExecStage::Direct) && call.name.eq_ignore_ascii_case("Task");

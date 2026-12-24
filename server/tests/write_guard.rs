@@ -5,7 +5,7 @@ use cursor_server::{
         tools::{
             codec,
             runtime::{CursorToolRuntime, ExecContext},
-            ToolBatchState, ToolDispatcher,
+            DispatchedTool, ToolBatchState, ToolDispatcher,
         },
     },
     model::{ToolCall, ToolResult},
@@ -75,12 +75,10 @@ fn model_reads_delegate_view_tracking_including_partial_reads() {
     }
 }
 
-async fn start(name: &str, args: Value) -> (CursorToolRuntime, pb::ExecServerMessage) {
-    let runtime = CursorToolRuntime::default();
-    let call = invocation(name, args);
-    let started = ToolDispatcher::new(runtime.clone())
+async fn batch(runtime: &CursorToolRuntime, calls: &[ToolCall]) -> Vec<DispatchedTool> {
+    ToolDispatcher::new(runtime.clone())
         .start_batch(
-            &[call],
+            calls,
             ToolBatchState {
                 goal_state: None,
                 todo_state: None,
@@ -94,7 +92,63 @@ async fn start(name: &str, args: Value) -> (CursorToolRuntime, pb::ExecServerMes
             &ExecContext::default(),
         )
         .await
-        .unwrap();
+        .unwrap()
+}
+
+#[tokio::test]
+async fn mutation_queue_orders_deletes_only_against_the_same_file() {
+    use pb::exec_server_message::Message;
+    for delete_first in [false, true] {
+        let write = invocation("Write", json!({"path":"a","contents":"first"}));
+        let delete = invocation("Delete", json!({"filePath":"a"}));
+        let other = invocation("Delete", json!({"file_path":"b"}));
+        let mut calls = if delete_first {
+            [delete, write, other]
+        } else {
+            [write, delete, other]
+        };
+        for (i, call) in calls.iter_mut().enumerate() {
+            call.index = i;
+            call.call_id = format!("call-{i}");
+        }
+        let requests: Vec<_> = batch(&CursorToolRuntime::default(), &calls)
+            .await
+            .into_iter()
+            .flat_map(|start| start.messages)
+            .filter_map(|m| match m.message {
+                Some(pb::agent_server_message::Message::ExecServerMessage(e)) => e.message,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(requests.len(), 2, "delete_first={delete_first}");
+        match &requests[0] {
+            Message::ReadArgs(args) if !delete_first => assert_eq!(args.path, "a"),
+            Message::DeleteArgs(args) if delete_first => assert_eq!(args.path, "a"),
+            _ => panic!("wrong first operation"),
+        }
+        assert!(matches!(&requests[1], Message::DeleteArgs(args) if args.path == "b"));
+    }
+}
+
+#[tokio::test]
+async fn mutation_queue_rejects_blank_paths_before_dispatch() {
+    for name in ["Write", "Delete", "StrReplace", "EditNotebook"] {
+        let blank = " \u{feff}\t";
+        let call = invocation(
+            name,
+            json!({"path":blank,"target_notebook":blank,"contents":"x"}),
+        );
+        let started = batch(&CursorToolRuntime::default(), &[call]).await;
+        assert_eq!(started.len(), 1);
+        assert!(started[0].messages.is_empty(), "{name}");
+        assert!(started[0].completion.is_some());
+    }
+}
+
+async fn start(name: &str, args: Value) -> (CursorToolRuntime, pb::ExecServerMessage) {
+    let runtime = CursorToolRuntime::default();
+    let call = invocation(name, args);
+    let started = batch(&runtime, &[call]).await;
     let read = started
         .into_iter()
         .flat_map(|start| start.messages)

@@ -31,7 +31,16 @@ pub(crate) fn path(call: &ToolCall) -> Result<String> {
 
 pub(crate) fn execution_path(call: &ToolCall) -> Result<Option<String>> {
     match normalized(&call.name).as_str() {
-        "write" | "strreplace" | "editnotebook" => path(call).map(Some),
+        "write" | "strreplace" | "editnotebook" | "delete" => {
+            let path = path(call)?;
+            if path.trim_matches(super::text::js_whitespace).is_empty() {
+                return Err(Error::Protocol(format!(
+                    "{} requires a non-blank path",
+                    call.name
+                )));
+            }
+            Ok(Some(path))
+        }
         _ => Ok(None),
     }
 }

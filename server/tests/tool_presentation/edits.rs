@@ -353,6 +353,69 @@ async fn client_line_ending_conversion_keeps_original_snapshots_without_phantom_
 }
 
 #[tokio::test]
+async fn missing_write_receipt_path_keeps_the_edit_and_its_original_file_together() {
+    check_receipt_path("Write", "", PATH).await;
+}
+
+#[tokio::test]
+async fn blank_delete_receipt_path_tracks_the_requested_file() {
+    check_receipt_path("Delete", " \u{feff}\t", PATH).await;
+}
+
+#[tokio::test]
+async fn supplied_receipt_path_keeps_the_client_resolved_location() {
+    for tool in ["Write", "Delete"] {
+        check_receipt_path(tool, "/resolved/file.txt", "/resolved/file.txt").await;
+    }
+}
+
+async fn check_receipt_path(tool: &str, path: &str, expected: &str) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let registry = registry(store.clone(), &provider);
+    push_edit(&provider, "receipt", tool, AFTER);
+    let (live, state) = run_edit(
+        &registry,
+        "receipt",
+        None,
+        FileReply {
+            path,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(state.file_states_v2.len(), 1);
+    let file = state
+        .file_states_v2
+        .get(expected)
+        .expect("Review used the wrong path");
+    assert_eq!(
+        file.initial_content.as_deref(),
+        Some(BlobId::digest(BEFORE.as_bytes()).as_bytes().as_slice())
+    );
+    if tool == "Write" {
+        assert_eq!(
+            file.content.as_deref(),
+            Some(BlobId::digest(AFTER.as_bytes()).as_bytes().as_slice())
+        );
+        assert_eq!(live, replay(&store, &state).await);
+        let Some(pb::edit_result::Result::Success(success)) =
+            &live[0].result.as_ref().unwrap().result
+        else {
+            panic!("edit success")
+        };
+        assert_eq!(success.path, expected);
+    } else {
+        assert!(file.content.is_none());
+        let summary = format!("delete success path={expected}");
+        assert!(provider.requests()[1].history.iter().any(|m| {
+            matches!(&m.content, cursor_server::model::ProjectedContent::ToolResult(r)
+                if r.content.contains(&summary))
+        }));
+    }
+}
+
+#[tokio::test]
 async fn review_tracks_create_edit_delete_recreate_without_inventing_an_initial_file() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -377,8 +440,7 @@ async fn review_tracks_create_edit_delete_recreate_without_inventing_an_initial_
                 before,
                 requested: text,
                 after: text,
-                fail: false,
-                delete_size: None,
+                ..Default::default()
             },
         )
         .await;
@@ -403,8 +465,7 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
             before: Some(&before),
             requested: "unformatted",
             after: &after,
-            fail: false,
-            delete_size: None,
+            ..Default::default()
         },
     )
     .await;
@@ -434,8 +495,7 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
             before: Some(&after),
             requested: "last\n",
             after: "last\n",
-            fail: false,
-            delete_size: None,
+            ..Default::default()
         },
     )
     .await;
