@@ -99,22 +99,34 @@ impl RunGeneration {
         }) {
             return true;
         }
-        let saved = action
-            .user_message
-            .as_ref()
-            .filter(|user| self.inputs.saved_user(&user.message_id))
-            .cloned();
-        if self.accepts_user_message()
-            && self
+        let action = if self.accepts_user_message() {
+            // The output owner can close admission between the phase check and
+            // the send. A failed send must take the same replay path as idle.
+            match self
                 .runtime_actions
                 .send(compile::RuntimeAction::UserMessage(action, parts))
-                .is_ok()
+            {
+                Ok(()) => return true,
+                Err(mpsc::error::SendError(compile::RuntimeAction::UserMessage(action, _))) => {
+                    action
+                }
+                Err(_) => unreachable!("only sent UserMessage"),
+            }
+        } else {
+            action
+        };
+        if self.request.subagent_type_name.is_some()
+            && super::inputs::idless_child_input(&action)
+                .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, input))
         {
             return true;
         }
         // After TurnEnded the manager still needs to clear a replay from its
         // unprocessed list. The receipt alone must not start another turn.
-        let Some(user) = saved else {
+        let Some(user) = action
+            .user_message
+            .filter(|user| self.inputs.saved_user(&user.message_id))
+        else {
             return false;
         };
         if self

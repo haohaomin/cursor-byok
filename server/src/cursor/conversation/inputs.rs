@@ -6,8 +6,10 @@ use crate::{
         transport::TransportHandle,
     },
     model::{CanonicalMessage, Origin, Role},
+    store::BlobId,
 };
 use parking_lot::Mutex;
+use prost::Message;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -19,9 +21,38 @@ pub(crate) struct Inputs(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     seen: HashSet<String>,
+    idless_children: HashSet<(u64, BlobId)>,
     injected_users: HashSet<String>,
     pending: HashMap<String, PendingInput>,
     saved: SavedInputs,
+}
+
+// After TurnEnded the transport itself handles KV replies. It cannot wait
+// for a Blob read to identify a replay. Compare the submitted instruction,
+// using the same content address for inline and referenced text.
+pub(super) fn idless_child_input(action: &pb::UserMessageAction) -> Option<BlobId> {
+    let user = action.user_message.as_ref()?;
+    if !user.message_id.is_empty() {
+        return None;
+    }
+    let mut input = pb::UserMessageAction {
+        user_message: Some(user.clone()),
+        prepend_user_messages: action.prepend_user_messages.clone(),
+        trailing_conversation_history: action.trailing_conversation_history.clone(),
+        ..Default::default()
+    };
+    for message in input
+        .user_message
+        .iter_mut()
+        .chain(&mut input.prepend_user_messages)
+    {
+        if !message.text.is_empty() {
+            message.text_blob_id =
+                Some(BlobId::digest(message.text.as_bytes()).as_bytes().to_vec());
+            message.text.clear();
+        }
+    }
+    Some(BlobId::digest(&input.encode_to_vec()))
 }
 
 // Rebuilt for the selected checkpoint, independently of receipts still in flight.
@@ -39,6 +70,14 @@ pub(crate) struct PendingInput {
 }
 
 impl Inputs {
+    pub fn remember_child_input(&self, owner: u64, input: BlobId) {
+        self.0.lock().idless_children.insert((owner, input));
+    }
+
+    pub fn has_child_input(&self, owner: u64, input: BlobId) -> bool {
+        self.0.lock().idless_children.contains(&(owner, input))
+    }
+
     pub fn restore(&self, messages: &[CanonicalMessage], archived: &[(String, String)]) {
         let mut saved = SavedInputs::default();
         let current = messages
@@ -180,6 +219,36 @@ mod tests {
         let mut message = CanonicalMessage::text(id, Role::User, Origin::Runtime, "same text");
         message.runtime_event_id = input_ids::runtime_event_id(id);
         message
+    }
+
+    #[test]
+    fn late_child_replays_match_text_references_only_in_the_original_turn() {
+        let inputs = Inputs::default();
+        let message = |body: &str| pb::UserMessage {
+            text: body.into(),
+            ..Default::default()
+        };
+        let mut action = pb::UserMessageAction {
+            user_message: Some(message("review")),
+            prepend_user_messages: vec![message("first")],
+            ..Default::default()
+        };
+        let original = idless_child_input(&action).unwrap();
+        inputs.remember_child_input(1, original.clone());
+        for user in action
+            .user_message
+            .iter_mut()
+            .chain(&mut action.prepend_user_messages)
+        {
+            user.text_blob_id = Some(BlobId::digest(user.text.as_bytes()).as_bytes().to_vec());
+            user.text.clear();
+        }
+        let replay = idless_child_input(&action).unwrap();
+        assert_eq!(original, replay);
+        assert!(inputs.has_child_input(1, replay.clone()));
+        assert!(!inputs.has_child_input(2, replay));
+        action.prepend_user_messages.clear();
+        assert!(!inputs.has_child_input(1, idless_child_input(&action).unwrap()));
     }
 
     #[test]

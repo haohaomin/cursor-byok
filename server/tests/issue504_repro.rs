@@ -257,6 +257,74 @@ async fn idless_child_kickoff_replayed_as_live_input_keeps_the_active_read() {
 }
 
 #[tokio::test]
+async fn child_after_turn_end_ignores_replayed_kickoff() {
+    child_after_end(false, "").await;
+}
+
+#[tokio::test]
+async fn child_after_turn_end_ignores_replayed_steer() {
+    child_after_end(true, "").await;
+}
+
+#[tokio::test]
+async fn child_after_turn_end_accepts_same_text_with_a_new_id() {
+    child_after_end(false, "fresh").await;
+}
+
+async fn child_after_end(steer: bool, new_id: &str) {
+    let provider = fake_provider::FakeProvider::default();
+    if steer {
+        provider.push_pending();
+    }
+    provider.push(response("done", None));
+    provider.push(response("followup", None));
+    let (_directory, registry, mut client) = setup_run(
+        &provider,
+        action("", "KICKOFF_504"),
+        Some("generalPurpose".into()),
+    )
+    .await;
+    let text = if steer {
+        client.wait_for_call(&provider).await;
+        client.send(runtime_user("", "STEER_504")).await;
+        "STEER_504"
+    } else {
+        "KICKOFF_504"
+    };
+    let mut ends = 0;
+    while !client.ended {
+        let frame = client.next(Duration::from_secs(5)).await;
+        assert!(frame.is_some() || client.ended);
+        if let Some(pb::agent_server_message::Message::InteractionUpdate(update)) = frame {
+            if matches!(
+                update.message,
+                Some(pb::interaction_update::Message::TurnEnded(_))
+            ) {
+                ends += 1;
+                if ends == 1 {
+                    client.send(runtime_user(new_id, text)).await;
+                }
+            }
+        }
+    }
+    let turns = 1 + usize::from(!new_id.is_empty());
+    let requests = provider.requests();
+    assert_eq!(
+        requests.len(),
+        turns + usize::from(steer),
+        "model restarted after TurnEnded"
+    );
+    assert_eq!(ends, turns);
+    let history = serde_json::to_string(&requests.last().unwrap().history).unwrap();
+    assert_eq!(history.matches(text).count(), turns);
+    assert_eq!(
+        client.checkpoint.unwrap().recent_user_message_ids.len(),
+        turns + usize::from(steer)
+    );
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn injection_claiming_the_initial_user_message_does_not_abort_the_active_tool() {
     duplicate_input(Replay::InitialClaim).await;
 }

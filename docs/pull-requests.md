@@ -77,6 +77,8 @@
 
 ### 2026-12-24 本地复测
 
+- 复核 [#484](https://github.com/leookun/cursor-byok/pull/484) 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的无消息 ID 场景，补齐[子代理结束后通过同一连接重发](issues.md#2026-12-24-本地复测)。已结束的轮次没有实时消息接收端。服务端比较本轮已接收的指令和正文数据块 ID，无需向客户端重新请求正文。本地独立修复，未合入原补丁。945 项单测和 8 组集成测试共 1,272 项通过，格式检查和 Clippy 通过。
+
 - 上游 [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2` 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 仍开放。本地沿用 [#2](https://github.com/haohaomin/cursor-byok/pull/2) 在中断工具前识别重发的处理，补齐[无消息 ID 的子代理首条指令跨入口重发](issues.md#2026-12-24-本地复测)。只在本轮比较实时消息 ID，保留原检查点和已有的选区、附件判断。未移植上游补丁。8 组集成测试共 324 项通过。Semble 搜索样例放在仓库的 `target/` 下时少一次文件收集，改用系统临时目录后重跑 944 项单测全部通过。格式检查和 Clippy 通过。
 
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 涉及的 Responses 路径另补[工具与正文或推理共用输出项 ID 的回归](issues.md#2026-12-24-本地复测)。原生接口与插件均保留合法的 `call_id` 配对。三组协议测试共 69 项、五个内置插件共 261 项通过。

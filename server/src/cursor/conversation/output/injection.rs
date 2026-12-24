@@ -27,6 +27,7 @@ impl ConversationOutput {
         parts: Option<pb::RequestContextPartReferences>,
         state: InjectionState<'_>,
     ) -> Result<()> {
+        let child_input = super::super::inputs::idless_child_input(&action);
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
@@ -118,7 +119,11 @@ impl ConversationOutput {
             message,
             state,
         )
-        .await
+        .await?;
+        if let Some(input) = child_input {
+            self.inputs.remember_child_input(self.tasks.owner, input);
+        }
+        Ok(())
     }
 
     pub(super) async fn forward_injection(
