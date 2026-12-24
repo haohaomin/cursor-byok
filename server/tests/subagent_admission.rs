@@ -464,23 +464,17 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut prior: Option<Vec<_>> = None;
-    for (index, (text, extra, selection, focused)) in [
-        ("inspect", "", "", ""),
-        ("report", "", "", ""),
-        ("report", "concentrate on the tests", "", ""),
-        ("report", "concentrate on the tests", "selected-file", ""),
-        (
-            "report",
-            "concentrate on the tests",
-            "selected-file",
-            "first.rs",
-        ),
-        (
-            "report",
-            "concentrate on the tests",
-            "selected-file",
-            "second.rs",
-        ),
+    let extra = "concentrate on the tests";
+    let selected = "selected-file";
+    for (index, (text, extra, selection, path, relative)) in [
+        ("inspect", "", "", "", None),
+        ("report", "", "", "", None),
+        ("report", extra, "", "", None),
+        ("report", extra, selected, "", None),
+        ("report", extra, selected, "first.rs", None),
+        ("report", extra, selected, "second.rs", None),
+        ("report", extra, selected, "", Some("UI/main.rs")),
+        ("report", extra, selected, "", Some("Server/main.rs")),
     ]
     .into_iter()
     .enumerate()
@@ -505,16 +499,19 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
         if !selection.is_empty() {
             user.selected_context = Some(pb::SelectedContext {
                 extra_context: vec![selection.into()],
-                invocation_context: (!focused.is_empty()).then(|| pb::InvocationContext {
-                    data: Some(pb::invocation_context::Data::IdeState(
-                        pb::invocation_context::IdeState {
-                            visible_files: vec![pb::invocation_context::ide_state::File {
-                                path: focused.into(),
+                invocation_context: (!path.is_empty() || relative.is_some()).then(|| {
+                    pb::InvocationContext {
+                        data: Some(pb::invocation_context::Data::IdeState(
+                            pb::invocation_context::IdeState {
+                                visible_files: vec![pb::invocation_context::ide_state::File {
+                                    path: path.into(),
+                                    relative_path: relative.map(str::to_owned),
+                                    ..Default::default()
+                                }],
                                 ..Default::default()
-                            }],
-                            ..Default::default()
-                        },
-                    )),
+                            },
+                        )),
+                    }
                 }),
                 ..Default::default()
             });
@@ -540,7 +537,7 @@ async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_rest
         .fetch_one(store.pool())
         .await
         .unwrap();
-    assert_eq!(anchors, 6);
+    assert_eq!(anchors, 8);
 }
 
 #[tokio::test]

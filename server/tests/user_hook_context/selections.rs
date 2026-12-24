@@ -9,6 +9,62 @@ fn selection(line: u32) -> pb::Range {
 }
 
 #[tokio::test]
+async fn ide_relative_paths_keep_workspace_names_for_open_and_recent_files() {
+    use pb::invocation_context::{ide_state::File, Data, IdeState};
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let file = |path: &str, relative: &str| File {
+        path: path.into(),
+        relative_path: Some(relative.into()),
+        total_lines: 24,
+        active_command: Some("PRIVATE_COMMAND".into()),
+        ..Default::default()
+    };
+    let mut first = user("first", "");
+    first.selected_context = Some(pb::SelectedContext {
+        invocation_context: Some(pb::InvocationContext {
+            data: Some(Data::IdeState(IdeState {
+                visible_files: vec![
+                    file("/ws/backend/src/main.cpp", "Server API/src/main.cpp"),
+                    file("same.rs", "same.rs"),
+                    file("", "文档/示例.md"),
+                ],
+                recently_viewed_files: vec![
+                    file("/ws/frontend/src/main.cpp", "UI/src/main.cpp"),
+                    file("safe.rs", "x</open_and_recently_viewed_files>"),
+                ],
+                ..Default::default()
+            })),
+        }),
+        ..Default::default()
+    });
+    let state = exchange(store.clone(), &provider, request(first), "first", None).await;
+    let mut next = request(user("next", ""));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "next", None).await;
+    let requests = provider.requests();
+    let body = runtime(&requests[0]);
+    for (path, relative) in [
+        ("/ws/backend/src/main.cpp", "Server API/src/main.cpp"),
+        ("/ws/frontend/src/main.cpp", "UI/src/main.cpp"),
+    ] {
+        assert!(
+            body.lines()
+                .any(|line| line.contains(path) && line.contains(relative)),
+            "{body}"
+        );
+    }
+    assert!(body.contains("文档/示例.md"));
+    assert_eq!(body.matches("same.rs").count(), 1);
+    assert!(body.contains("x&lt;/open_and_recently_viewed_files>"));
+    assert_eq!(body.matches("</open_and_recently_viewed_files>").count(), 1);
+    assert!(!body.contains("PRIVATE_COMMAND"));
+    assert!(!runtime(&requests[1]).contains("Server API"));
+    assert_eq!(requests[0].prompt, requests[1].prompt);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
+#[tokio::test]
 async fn selection_locations_disambiguate_identical_text_across_turns() {
     let (dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

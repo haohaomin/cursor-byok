@@ -865,8 +865,8 @@ fn subagent_input_id(
     // request ID, cursor position and line counts can all change on retry.
     let focused = break_messages::ide_state(user)
         .and_then(|ide| ide.visible_files.first())
-        .map(|file| file.path.as_str())
-        .filter(|path| !path.is_empty());
+        .map(break_messages::ide_file_path)
+        .filter(|path| !path.trim().is_empty());
     let mut identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),

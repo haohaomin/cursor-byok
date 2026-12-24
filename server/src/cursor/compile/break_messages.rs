@@ -435,6 +435,41 @@ pub(super) fn ide_state(user: &pb::UserMessage) -> Option<&pb::invocation_contex
         })
 }
 
+pub(super) fn ide_file_path(file: &pb::invocation_context::ide_state::File) -> &str {
+    if file.path.trim().is_empty() {
+        file.relative_path.as_deref().unwrap_or_default()
+    } else {
+        &file.path
+    }
+}
+
+fn append_ide_file(
+    output: &mut String,
+    file: &pb::invocation_context::ide_state::File,
+    focused: bool,
+) {
+    let path = ide_file_path(file);
+    output.push_str(&format!("- {} (", context::neutralize_prompt_body(path)));
+    // A workspace display name can differ from the directory on disk.
+    if let Some(relative) = file
+        .relative_path
+        .as_deref()
+        .filter(|r| !r.trim().is_empty() && *r != path)
+    {
+        output.push_str(&format!(
+            "relative path: {}, ",
+            context::neutralize_prompt_body(relative)
+        ));
+    }
+    if focused {
+        output.push_str("currently focused file, ");
+        if let Some(cursor) = &file.cursor_position {
+            output.push_str(&format!("cursor is on line {}, ", cursor.line));
+        }
+    }
+    output.push_str(&format!("total lines: {})\n", file.total_lines));
+}
+
 fn open_files(user: &pb::UserMessage) -> String {
     let Some(ide) = ide_state(user) else {
         return String::new();
@@ -447,31 +482,14 @@ fn open_files(user: &pb::UserMessage) -> String {
     if !ide.recently_viewed_files.is_empty() {
         output.push_str("Recently viewed files (recent at the top, oldest at the bottom):\n");
         for file in &ide.recently_viewed_files {
-            output.push_str(&format!(
-                "- {} (total lines: {})\n",
-                context::neutralize_prompt_body(&file.path),
-                file.total_lines
-            ));
+            append_ide_file(&mut output, file, false);
         }
         output.push('\n');
     }
     if !ide.visible_files.is_empty() {
         output.push_str("Files that are currently open and visible in the user's IDE:\n");
         for (index, file) in ide.visible_files.iter().enumerate() {
-            output.push_str(&format!(
-                "- {} (",
-                context::neutralize_prompt_body(&file.path)
-            ));
-            if index == 0 {
-                output.push_str("currently focused file");
-                if let Some(cursor) = &file.cursor_position {
-                    output.push_str(&format!(", cursor is on line {}", cursor.line));
-                }
-                output.push_str(&format!(", total lines: {}", file.total_lines));
-            } else {
-                output.push_str(&format!("total lines: {}", file.total_lines));
-            }
-            output.push_str(")\n");
+            append_ide_file(&mut output, file, index == 0);
         }
         output.push('\n');
     }
