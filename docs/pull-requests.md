@@ -2,6 +2,8 @@
 
 ## 2026-12-24 本仓库复查
 
+[#133](https://github.com/haohaomin/cursor-byok/pull/133) 的 `35da7bd2` 和 [#135](https://github.com/haohaomin/cursor-byok/pull/135) 的 `f7f832da` 已纳入主线。复核 `7468d625` 的上游连接保留与 `29f12bb2` 的分流日志处理。另在本地修复 [RunSSE 晚于输入校验失败时收到超时](issues.md#2026-12-24-本地复测)。已生成的结束帧由首个订阅读取后计入日志，未订阅的请求按原期限释放。
+
 [#70](https://github.com/haohaomin/cursor-byok/pull/70) 的 `8ef1bb30` 已合入 `e49afaf6`，保留既有计划编辑和完全省略检查点时的本地恢复。[#64](https://github.com/haohaomin/cursor-byok/pull/64) 和 [#113](https://github.com/haohaomin/cursor-byok/pull/113) 分别已合入 `d8422351` 和 `69aa9082`。复测时另修复[选回旧分支与首条消息重发时丢失模式](issues.md#2026-12-24-本地复测)，覆盖自定义子代理、显式切换和批准计划。
 
 [#1](https://github.com/haohaomin/cursor-byok/pull/1) 的 `2cf5113b` 已合入 `1343b8af`。保留原有数据库压缩及 WAL 截断处理。本地另修复[多次清理误删会话缓存](issues.md#2026-12-24-本地复测)，重复使用的内容只存一份。仅在临时库升级和清理，未推断原库的占用来源。

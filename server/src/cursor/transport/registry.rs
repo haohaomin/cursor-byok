@@ -197,6 +197,16 @@ impl TransportRegistry {
                 }
                 return Ok(transport.handle.clone());
             }
+            if transport
+                .handle
+                .first_stream
+                .as_ref()
+                .is_some_and(|first| !first.is_cancelled())
+            {
+                return Err(crate::Error::Protocol(
+                    "request ID is awaiting its first RunSSE".into(),
+                ));
+            }
         }
         let (commands, receiver) = mpsc::channel(128);
         let trace = self.inner.traces.recorder(request_id);
@@ -209,7 +219,10 @@ impl TransportRegistry {
         if mode == LocalMode::Internal {
             trace.resume();
         }
-        let handle = TransportHandle::new(request_id.into(), commands, output, trace);
+        let mut handle = TransportHandle::new(request_id.into(), commands, output, trace);
+        if mode == LocalMode::Split {
+            handle.first_stream = Some(self.inner.shutdown.child_token());
+        }
         routes.generation += 1;
         let generation = routes.generation;
         routes.local.insert(
@@ -236,6 +249,9 @@ impl TransportRegistry {
                 _ = tokio::time::sleep_until(deadline), if mode == LocalMode::Split => {
                     // No RunSSE means no one can acknowledge the checkpoint.
                     // The actor rechecks subscriptions atomically with disconnect.
+                    if let Some(first) = &lifecycle.first_stream {
+                        first.cancel();
+                    }
                     let _ = lifecycle.command(TransportCommand::DisconnectIfUnsubscribed).await;
                     lifecycle.wait_transport_closed().await;
                 }
@@ -429,6 +445,10 @@ impl TransportRegistry {
 
     pub(crate) async fn wait_for_shutdown(&self) {
         self.inner.shutdown.cancelled().await;
+    }
+
+    pub(crate) async fn shutdown_traces(&self) {
+        self.inner.traces.shutdown().await;
     }
 
     pub async fn shutdown(&self) {

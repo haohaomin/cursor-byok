@@ -48,6 +48,8 @@ pub struct TransportHandle {
     traced_frames: Arc<parking_lot::Mutex<usize>>,
     lifecycle: TransportLifecycle,
     disconnect: CancellationToken,
+    // Split uploads can finish before their first HTTP reader arrives.
+    pub(super) first_stream: Option<CancellationToken>,
 }
 
 impl TransportHandle {
@@ -68,6 +70,7 @@ impl TransportHandle {
             traced_frames: Arc::default(),
             lifecycle: TransportLifecycle::new(),
             disconnect: CancellationToken::new(),
+            first_stream: None,
         }
     }
 
@@ -223,10 +226,21 @@ impl TransportHandle {
     }
 
     pub(crate) fn attach_stream(&self) -> Result<()> {
-        self.lifecycle
-            .attach_stream()
-            .then_some(())
-            .ok_or_else(|| Error::RunNotFound(self.request_id.clone()))
+        if !self.lifecycle.attach_stream() {
+            return Err(Error::RunNotFound(self.request_id.clone()));
+        }
+        if let Some(first) = &self.first_stream {
+            first.cancel();
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn wait_for_first_stream(&self) {
+        if let Some(first) = &self.first_stream {
+            if !self.disconnect.is_cancelled() {
+                first.cancelled().await;
+            }
+        }
     }
 
     // Every RunSSE subscription starts at frame zero. A replacement can
@@ -333,13 +347,12 @@ impl TransportHandle {
     }
 
     pub(crate) fn close_transport(&self) {
-        self.lifecycle.close();
         // Until the actor closes, another HTTP subscriber can take over.
         // A still-attached stream owns delivery of the terminal frame.
-        if !self.lifecycle.has_stream() {
+        self.lifecycle.close(|| {
             self.trace
                 .finish(Some("transport closed without a response stream"));
-        }
+        });
     }
 
     pub(crate) async fn wait_transport_closed(&self) {

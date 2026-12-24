@@ -9,7 +9,8 @@ use std::sync::{
 };
 
 use bytes::Bytes;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::task::TaskTracker;
 
 use crate::store::{BlobId, Store};
 
@@ -17,10 +18,16 @@ use event::{TraceEvent, TRACE_DISABLED, TRACE_UNKNOWN};
 
 const TRACE_QUEUE_CAPACITY: usize = 512;
 
+enum QueueItem {
+    Event(TraceEvent),
+    Shutdown(oneshot::Sender<()>),
+}
+
 #[derive(Clone)]
 pub struct CursorTraceService {
-    sender: mpsc::Sender<TraceEvent>,
+    sender: mpsc::Sender<QueueItem>,
     runtime: tokio::runtime::Handle,
+    pending_finishes: TaskTracker,
 }
 
 impl CursorTraceService {
@@ -28,7 +35,21 @@ impl CursorTraceService {
         let (sender, receiver) = mpsc::channel(TRACE_QUEUE_CAPACITY);
         let runtime = tokio::runtime::Handle::current();
         runtime.spawn(worker::run(store, receiver));
-        Self { sender, runtime }
+        Self {
+            sender,
+            runtime,
+            pending_finishes: TaskTracker::new(),
+        }
+    }
+
+    /// Called after the transports and HTTP readers have stopped producing events.
+    pub(crate) async fn shutdown(&self) {
+        self.pending_finishes.close();
+        self.pending_finishes.wait().await;
+        let (done, drained) = oneshot::channel();
+        if self.sender.send(QueueItem::Shutdown(done)).await.is_ok() {
+            let _ = drained.await;
+        }
     }
 
     pub fn recorder(&self, request_id: &str) -> CursorTraceRecorder {
@@ -151,14 +172,19 @@ impl CursorTraceRecorder {
     }
 
     fn send_control(&self, event: TraceEvent) {
-        match self.service.sender.try_send(event) {
+        match self.service.sender.try_send(QueueItem::Event(event)) {
             // Only the terminal marker waits for capacity. Keep it behind
             // accepted frames, even when a response is dropped off-runtime.
-            Err(mpsc::error::TrySendError::Full(event @ TraceEvent::Finish { .. })) => {
+            Err(mpsc::error::TrySendError::Full(
+                event @ QueueItem::Event(TraceEvent::Finish { .. }),
+            )) => {
                 let sender = self.service.sender.clone();
-                self.service.runtime.spawn(async move {
-                    let _ = sender.send(event).await;
-                });
+                self.service.pending_finishes.spawn_on(
+                    async move {
+                        let _ = sender.send(event).await;
+                    },
+                    &self.service.runtime,
+                );
             }
             Err(error) => tracing::warn!(
                 request_id = %self.request_id,

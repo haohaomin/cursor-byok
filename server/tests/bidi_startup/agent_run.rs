@@ -287,6 +287,69 @@ async fn replacing_a_response_stream_keeps_one_complete_trace() {
 }
 
 #[tokio::test]
+async fn split_failure_before_run_sse_is_delivered_until_the_original_deadline() {
+    for subscribe in [true, false] {
+        let (_dir, registry, provider, app) = setup().await;
+        registry.store().set_detailed_logging(true).await.unwrap();
+        let id = "early-error";
+        let upload = |user| {
+            Request::post(BIDI)
+                .header(header::CONTENT_TYPE, "application/proto")
+                .body(Body::from(append_payload(
+                    turn(LOCAL, user)[5..].to_vec(),
+                    0,
+                    id,
+                )))
+                .unwrap()
+        };
+        let response = app.clone().oneshot(upload("")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // Observe completion without attaching the HTTP reader.
+        let mut output = registry.local(id).await.unwrap().subscribe();
+        let terminal = tokio::time::timeout(Duration::from_secs(3), async {
+            while let Some(frame) = output.recv().await {
+                if frame[0] & connect::END_STREAM_FLAG != 0 {
+                    return frame;
+                }
+            }
+            panic!("missing terminal error");
+        })
+        .await
+        .unwrap();
+        assert!(String::from_utf8_lossy(&terminal).contains("no message_id"));
+        let repeated = app.clone().oneshot(upload("other")).await.unwrap();
+        assert_eq!(repeated.status(), StatusCode::BAD_REQUEST);
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(25)).await;
+        assert!(registry.local(id).await.is_some());
+        if subscribe {
+            let response = app.oneshot(run_sse(id)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert!(bytes.ends_with(&terminal));
+        } else {
+            tokio::time::advance(Duration::from_secs(6)).await;
+        }
+        tokio::time::resume();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while registry.local(id).await.is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("completed split route retained");
+        let trace = finished_trace(&registry, id).await;
+        assert_eq!(trace.status, "error");
+        assert_eq!(trace.response_event_count > 0, subscribe);
+        assert!(provider.requests().is_empty());
+        registry
+            .mark_upstream(id)
+            .expect("request ID must be reusable");
+        registry.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it() {
     for subscribe in [false, true] {
         let (_dir, registry, provider, app) = setup().await;

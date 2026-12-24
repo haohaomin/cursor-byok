@@ -927,7 +927,7 @@ mod tests {
                 "cancel" => {
                     worker.drain_running().await;
                 }
-                "disconnect" => child.transport.close(),
+                "disconnect" => child.transport.close(|| {}),
                 _ => {}
             }
             if !matches!(case, "reject" | "disconnect") {

@@ -144,12 +144,16 @@ impl TransportLifecycle {
         }
     }
 
-    pub(crate) fn close(&self) {
+    pub(crate) fn close(&self, on_unsubscribed: impl FnOnce()) {
         let mut lifecycle = self.inner.state.lock();
         if lifecycle.state == TransportState::Closed {
             return;
         }
         lifecycle.state = TransportState::Closed;
+        // Shutdown waits on this state before draining the trace queue.
+        if lifecycle.http_streams == 0 {
+            on_unsubscribed();
+        }
         drop(lifecycle);
         self.inner.closed.notify_waiters();
     }

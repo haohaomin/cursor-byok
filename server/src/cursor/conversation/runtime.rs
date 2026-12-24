@@ -822,6 +822,9 @@ impl ConversationRuntime {
             if let Some(generation) = current.filter(|g| g.superseded.is_cancelled()) {
                 generation.finished.cancelled().await;
             }
+            // Retain terminal output for a late RunSSE, within the existing
+            // upload deadline. No more commands or model calls are accepted.
+            handle.wait_for_first_stream().await;
         });
     }
 }

@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 use crate::store::{BufferedCursorTraceChunk, Store};
 
 use super::event::{TraceEvent, TRACE_ACTIVE, TRACE_DISABLED};
+use super::QueueItem;
 
 const MAX_BUFFERED_CHUNKS: usize = 32;
 const MAX_BUFFERED_BYTES: usize = 256 * 1024;
@@ -38,7 +39,7 @@ struct RequestOrder {
     pending: BTreeMap<i64, Vec<BufferedRequest>>,
 }
 
-pub(super) async fn run(store: Store, mut receiver: mpsc::Receiver<TraceEvent>) {
+pub(super) async fn run(store: Store, mut receiver: mpsc::Receiver<QueueItem>) {
     let mut states = HashMap::<String, TraceState>::new();
     let mut buffers = HashMap::<String, ResponseBuffer>::new();
     let mut request_orders = HashMap::<String, RequestOrder>::new();
@@ -47,13 +48,16 @@ pub(super) async fn run(store: Store, mut receiver: mpsc::Receiver<TraceEvent>) 
 
     loop {
         tokio::select! {
-            event = receiver.recv() => {
-                let Some(event) = event else {
+            item = receiver.recv() => {
+                let Some(QueueItem::Event(event)) = item else {
                     // No sender can fill a remaining sequence gap after EOF.
                     for (request_id, order) in request_orders {
                         flush_request_order(&store, &request_id, order).await;
                     }
                     flush_all(&store, &mut buffers).await;
+                    if let Some(QueueItem::Shutdown(done)) = item {
+                        let _ = done.send(());
+                    }
                     return;
                 };
                 process(&store, &mut states, &mut buffers, &mut request_orders, event).await;
@@ -350,6 +354,30 @@ async fn flush_all(store: &Store, buffers: &mut HashMap<String, ResponseBuffer>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shutdown_waits_for_terminal_events_queued_behind_a_full_buffer() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        store.set_detailed_logging(true).await.unwrap();
+        let traces = super::super::CursorTraceService::new(store.clone());
+        let rec = traces.recorder("pending");
+        rec.begin(None, "local_byok", None);
+        for _ in 1..super::super::TRACE_QUEUE_CAPACITY {
+            rec.response_chunk("byok_server", bytes::Bytes::from_static(b"frame"));
+        }
+        rec.finish(Some("closed before subscription"));
+        traces.shutdown().await;
+        let trace = store.cursor_trace("pending").await.unwrap().unwrap();
+        assert_eq!(trace.status, "error");
+        assert_eq!(
+            trace.error_message.as_deref(),
+            Some("closed before subscription")
+        );
+        assert_eq!(
+            trace.response_event_count as usize,
+            super::super::TRACE_QUEUE_CAPACITY - 1
+        );
+    }
 
     #[tokio::test]
     async fn clearing_statistics_does_not_block_the_ordered_request_queue() {

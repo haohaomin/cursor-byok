@@ -176,26 +176,34 @@ impl App {
             .into_future();
         tokio::pin!(server);
 
-        tokio::select! {
-            result = &mut server => {
-                if let Err(error) = harness.disable().await {
-                    tracing::warn!(%error, "failed to disable Cursor harness after server stop");
-                }
-                result?
-            },
-            () = shutdown.cancelled() => {
-                if let Err(error) = harness.disable().await {
-                    tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
-                }
-                registry.shutdown().await;
-                match tokio::time::timeout(Duration::from_secs(10), &mut server).await {
-                    Ok(result) => result?,
-                    Err(_) => tracing::warn!("graceful shutdown timed out; forcing server close"),
-                }
-            }
+        let stopped = tokio::select! {
+            result = &mut server => Some(result),
+            () = shutdown.cancelled() => None,
+        };
+        if let Err(error) = harness.disable().await {
+            tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
+        }
+        // The HTTP listener can stop first when only split uploads remain.
+        // Close their transports before draining the last trace events.
+        registry.shutdown().await;
+        let result = match stopped {
+            Some(result) => result,
+            None => tokio::time::timeout(Duration::from_secs(10), &mut server)
+                .await
+                .unwrap_or_else(|_| {
+                    tracing::warn!("graceful shutdown timed out; forcing server close");
+                    Ok(())
+                }),
+        };
+        if tokio::time::timeout(Duration::from_secs(2), registry.shutdown_traces())
+            .await
+            .is_err()
+        {
+            tracing::warn!("timed out flushing Cursor traces");
         }
         automation_stop.cancel();
         let _ = automations.await;
+        result?;
         Ok(())
     }
 }
