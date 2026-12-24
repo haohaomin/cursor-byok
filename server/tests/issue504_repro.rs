@@ -626,7 +626,9 @@ async fn write_contents(contents: Option<&str>) {
         .collect::<Vec<_>>();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].is_error, contents.is_none());
-    if contents.is_none() {
+    if contents.is_some() {
+        assert_eq!(results[0].content, "Wrote contents to /synthetic/once.txt");
+    } else {
         assert!(
             results[0].content.contains("missing contents"),
             "{}",

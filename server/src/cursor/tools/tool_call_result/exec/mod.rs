@@ -93,23 +93,23 @@ pub(crate) fn from_exec(
             tool.result = Some(render::task(result, call, pending.started_at_ms)?);
         }
         (Some(Tool::EditToolCall(tool)), Message::WriteResult(result)) => {
-            tool.result = Some(match (&pending.stage, result.result.as_ref()) {
+            tool.result = Some(match (&mut pending.stage, result.result.as_ref()) {
                 (ExecStage::EditWrite(write), Some(pb::write_result::Result::Success(success))) => {
-                    let mut write = write.clone();
                     if let Some(after) = &success.file_content_after_write {
-                        write.after = after.clone();
+                        write.after.clone_from(after);
                     }
+                    let card = edit::success(
+                        success.path.clone(),
+                        write,
+                        super::gate::edit_limit(&call.name),
+                    );
                     file_change = Some(FileChange {
                         path: success.path.clone(),
-                        before: write.before.clone(),
+                        before: write.before.take(),
                         before_is_known: true,
-                        after: Some(write.after.clone()),
+                        after: Some(std::mem::take(&mut write.after)),
                     });
-                    edit::success(
-                        success.path.clone(),
-                        &write,
-                        super::gate::edit_limit(&call.name),
-                    )
+                    card
                 }
                 _ => render::write(result)?,
             });

@@ -203,9 +203,7 @@ pub(crate) fn success(path: String, write: &EditWrite, limit: usize) -> pb::Edit
             lines_added: Some(added),
             lines_removed: Some(removed),
             diff_string: Some(preview(&diff, limit)),
-            before_full_file_content: write.before.clone(),
-            after_full_file_content: write.after.clone(),
-            message: None,
+            ..Default::default()
         })),
     }
 }

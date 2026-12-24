@@ -116,7 +116,23 @@ async fn exercise_edit(name: &str, args: serde_json::Value) {
     assert_files(&reopened, &resumed, Some(BEFORE), Some(AFTER)).await;
     assert!(new_edits.is_empty());
     assert_eq!(replay(&reopened, &resumed).await, live);
-    assert_eq!(provider.requests().len(), 3);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let receipt = match name {
+        "Write" => format!("Wrote contents to {PATH}"),
+        "StrReplace" => format!("Updated {PATH}"),
+        _ => unreachable!(),
+    };
+    for request in &requests[1..] {
+        let results = request
+            .history
+            .iter()
+            .filter_map(|message| match &message.content {
+                cursor_server::model::ProjectedContent::ToolResult(r) => Some(r.content.as_str()),
+                _ => None,
+            });
+        assert!(results.eq([receipt.as_str()]), "unexpected {name} receipt");
+    }
 }
 
 async fn replay(store: &Store, state: &pb::ConversationStateStructure) -> Vec<pb::EditToolCall> {
@@ -405,6 +421,11 @@ async fn check_receipt_path(tool: &str, path: &str, expected: &str) {
             panic!("edit success")
         };
         assert_eq!(success.path, expected);
+        let summary = format!("Wrote contents to {expected}");
+        assert!(provider.requests()[1].history.iter().any(|m| {
+            matches!(&m.content, cursor_server::model::ProjectedContent::ToolResult(r)
+                if r.content == summary)
+        }));
     } else {
         assert!(file.content.is_none());
         let summary = format!("delete success path={expected}");
@@ -485,6 +506,10 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
     assert!(diff.len() <= 32 * 1024);
     assert!(diff.contains("-original\n") && diff.contains("+changed\n"));
     assert!(diff.contains("[truncated"));
+    assert!(provider.requests()[1].history.iter().any(|m| {
+        matches!(&m.content, cursor_server::model::ProjectedContent::ToolResult(r)
+            if r.content == format!("Wrote contents to {PATH}"))
+    }));
     push_edit(&provider, "later", "Write", "last\n");
     let registry = registry(store.clone(), &provider);
     let (_, second) = run_edit(

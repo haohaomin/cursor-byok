@@ -235,7 +235,8 @@ pub(super) fn read(value: &pb::ReadToolCall) -> Result<(String, bool)> {
 fn write(value: &pb::WriteResult, call: &ToolCall) -> Result<(String, bool)> {
     use pb::write_result::Result as R;
     match value.result.as_ref().ok_or_else(|| missing("write"))? {
-        // The client returns the entire notebook for Review, including unrelated cell outputs.
+        // The post-write file belongs to Review. Replaying it here sends unrelated
+        // content to the model and can truncate the actual change out of the result.
         R::Success(success) if super::edit::is_notebook(call) => {
             let action = if call.arguments["is_new_cell"] == true {
                 "Inserted"
@@ -245,15 +246,10 @@ fn write(value: &pb::WriteResult, call: &ToolCall) -> Result<(String, bool)> {
             let index = &call.arguments["cell_idx"];
             Ok((format!("{action} cell {index} in {}", success.path), false))
         }
-        R::Success(success) => Ok((
-            success.file_content_after_write.clone().unwrap_or_else(|| {
-                format!(
-                    "write success path={} lines={}",
-                    success.path, success.lines_created
-                )
-            }),
-            false,
-        )),
+        R::Success(success) if call.name.eq_ignore_ascii_case("Write") => {
+            Ok((format!("Wrote contents to {}", success.path), false))
+        }
+        R::Success(success) => Ok((format!("Updated {}", success.path), false)),
         R::PermissionDenied(value) => Ok((value.error.clone(), true)),
         R::NoSpace(value) => Ok((format!("no space left: {}", value.path), true)),
         R::Error(value) => Ok((value.error.clone(), true)),
