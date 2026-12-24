@@ -68,6 +68,48 @@ fn registry(store: Store, fake: &fake_provider::FakeProvider) -> TransportRegist
 }
 
 #[tokio::test]
+async fn zero_context_selection_does_not_force_compaction_or_erase_the_window() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("unknown-window", None))
+        .await
+        .unwrap();
+    let fake = fake_provider::FakeProvider::default();
+    let registry = registry(store, &fake);
+    let mut state = None;
+    for (id, contexts, expected) in [
+        ("first", &["0"][..], 200_000),
+        ("selected", &["356k", "0k"][..], 356_000),
+        ("reopened", &["0M"][..], 356_000),
+    ] {
+        fake.push(text_response(id, 4_000, 10));
+        let mut message = user_request("window", id, id, &model.model_hash, state);
+        let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message
+        else {
+            unreachable!()
+        };
+        request.requested_model.as_mut().unwrap().parameters = contexts
+            .iter()
+            .map(|value| pb::requested_model::ModelParameterValue {
+                id: "context".into(),
+                value: (*value).into(),
+            })
+            .collect();
+        let result = run(&registry, id, message).await;
+        assert_eq!(result.summary_started, 0, "{id}");
+        assert_eq!(result.turn_ended, 1, "{id}");
+        state = result.checkpoints.last().cloned();
+        let details = state.as_ref().unwrap().token_details.as_ref().unwrap();
+        assert_eq!(details.max_tokens, expected, "{id}");
+    }
+    let requests = fake.requests();
+    assert_eq!(requests.len(), 3);
+    for pair in requests.windows(2) {
+        assert!(pair[1].history.starts_with(&pair[0].history));
+    }
+}
+
+#[tokio::test]
 async fn resume_after_compaction_ignores_persisted_summary_usage() {
     check_after_compaction(false).await;
 }

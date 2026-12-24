@@ -4,6 +4,7 @@
 
 | 问题 | 修复与验证范围 |
 | --- | --- |
+| [#373](https://github.com/leookun/cursor-byok/issues/373) 相关复测，客户端传入零窗口 | 模型未配置窗口时，`context=0` 使首条消息在调用模型前就报输入预算为零。旧对话传 `0k` 时触发无空间生成摘要的错误。[解析模型参数](../server/src/cursor/compile/model.rs)时忽略零值，保留有效选项。模拟 Chat、Responses 共 16 组、20 次请求，修复前 10 次失败，修复后全部通过。无有效窗口时检查点显示 200K，选定 356K 后重启续聊仍显示 356K，模型配置的 272K 优先。[三轮回归](../server/tests/compaction/usage_anchor.rs)核对历史前缀。未确认原帖传入零值。 |
 | [#99](https://github.com/leookun/cursor-byok/issues/99) 流内报错漏计已返回的用量 | 在 `fad3475b` 上，模拟 Chat、Responses、Anthropic 报告 38 个 token 后失败，概览显示 0，重试成功后仅显示第二次的 14。[原生协议](../server/tests/responses_tool_history.rs)和[插件宿主](../server/src/plugin/registry/install/stream_tests.rs)现在保留已报告的计数及失败分类。三种原生协议共 9 组回环，失败计 38、重试合计 52、未报告则不估算。重启后概览一致，未执行错误帧里的工具。[备用模型切换](../server/src/alias/routing_tests.rs)另验证失败用量归原模型。五个内置插件共 261 项测试通过。未核对供应商账单，未确认原帖历史清零的原因。 |
 | [#192](https://github.com/leookun/cursor-byok/issues/192)、[#296](https://github.com/leookun/cursor-byok/issues/296) 编辑失败回执丢失原因和路径 | 在 `7afd0151` 上，写入或删除失败可能只返回空白。错误原文含 `success.diff_string` 时，模型只看到该字段，丢失冲突说明。现[保留原始诊断和长度限制](../server/src/model/tool_result_replay.rs)，[仅在空白时补齐原因或路径](../server/src/cursor/tools/codec/response.rs)。模拟 Chat、Responses 各 13 组，核对实时卡片、重启后的历史卡片和模型记录。未建立虚假的文件改动，追问未重新执行。未在原帖环境确认同因。 |
 | #192、#244 文件冲突后重试 | 官方 CLI 的 ACP 模式配合模拟 Chat、Responses，各连续 6 轮。模型读后外部改动文件，旧版本整写被拒，原错误保留。重启后重读再写成功。删除不存在的文件返回完整路径，再次重启后读取已写入内容，前五条回执保持一致。[读写保护](../server/tests/write_guard.rs)另覆盖只读标志、重复失败回执和含 BOM 的空错误。另测先写入再替换，压缩后切换检查点、重传并重开。两种协议共 12 组，每组重启三次，历史回执和 Review 版本均与所选分支一致。服务端单测与 7 组集成回归共 1,129 项通过，格式检查和 Clippy 通过。 |

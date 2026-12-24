@@ -84,13 +84,16 @@ fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<
                 }
             }
             "context" => {
-                spec.context_window_tokens =
-                    Some(parse_token_count(&parameter.value).ok_or_else(|| {
-                        Error::Protocol(format!(
-                            "invalid Cursor context token count: {}",
-                            parameter.value
-                        ))
-                    })?);
+                let tokens = parse_token_count(&parameter.value).ok_or_else(|| {
+                    Error::Protocol(format!(
+                        "invalid Cursor context token count: {}",
+                        parameter.value
+                    ))
+                })?;
+                // Zero conveys no window and would force even an empty turn to compact.
+                if tokens > 0 {
+                    spec.context_window_tokens = Some(tokens);
+                }
             }
             _ => {}
         }
