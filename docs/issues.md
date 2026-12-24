@@ -4,6 +4,7 @@
 
 | 问题 | 修复与验证范围 |
 | --- | --- |
+| [#244](https://github.com/leookun/cursor-byok/issues/244)、[#300](https://github.com/leookun/cursor-byok/issues/300) 后台 Shell 失败原因丢失 | 在 `f72460b0` 上给 Cursor 3.34.8 的终端写入函数注入执行器异常，文件有错误，模型和卡片只报缺少退出码。现在 [Await](../server/src/cursor/tools/await_task/shell.rs) 在失败状态下核对起止时间和尾部格式，保留最多 1,000 个字符的错误原因。错误和退出码混排时不再误报完成。[回归](../server/src/cursor/tools/await_task/tests.rs)覆盖转义、中文、空白、取消和过期记录。Chat、Responses 共 24 组隔离回放通过。另用官方 CLI 跑原帖十秒循环，从命令末尾标记到模型重新收到请求分别约 219、148 毫秒，完成通知各一次。未测桌面绘制或完整 Projects 流程。 |
 | [#244](https://github.com/leookun/cursor-byok/issues/244) 子代理只查状态仍等待 30 秒 | 在 `63bedea7` 上，客户端给出已完成或仍在运行的状态，记录路径只有空白和 BOM。Await 发出无效读取，模拟客户端不回包。现在[跳过空白路径](../server/src/cursor/tools/await_task/output.rs)，保留状态，长度记为 0。单次本地对照，从提交状态回执到下次模型请求，Chat 已完成从 30.22 秒降至 0.13 秒，Responses 仍在运行从 30.17 秒降至 0.12 秒。原超时和有效路径的读取逻辑不变。 |
 | #244 空错误与缺失任务 ID | 隔离运行 Cursor 3.34.8 的两种窗口等待回执转换函数，每种注入 10 组模拟状态。Chat、Responses 分别回放并重启追问。有效路径可读，空错误及找不到任务但缺 ID 时[卡片和模型均提示所请求的任务](../server/src/cursor/tools/await_task/tests.rs)。已有错误原文保留，未把私有答复或记录正文写入状态，重启未重复发起等待。另用官方 CLI 走本地等待流程，两种协议均按同一子任务 ID 续发，两次答复各出现一次。服务端单测和四组集成回归共 993 项通过，格式检查与 Clippy 通过。未在真实 Projects 窗口复现。 |
 | [#302](https://github.com/leookun/cursor-byok/issues/302) 读取终端文件遗漏后缀 | 在 `3a51cefd` 上，官方 CLI 运行十秒任务，模拟模型故意去掉 Await 路径的 `.txt`，Read 只返回原错误路径。现在 [Read 参数](../server/prompt/cursor/tools.json)提示照抄输出路径。客户端确认当前终端目录下的纯数字文件不存在时，[卡片和模型收到相同的候选路径](../server/src/cursor/tools/tool_call_result/exec/read.rs)。Chat、Responses 均按提示下一次读到首尾标记，未列目录。已有文件照常读取，不自动重试。未测原模型自主选路径。 |

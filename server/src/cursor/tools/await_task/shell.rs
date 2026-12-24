@@ -80,7 +80,7 @@ impl Shell {
                 .pattern
                 .as_ref()
                 .and_then(|pattern| pattern.find_iter(observed.body).find(|m| !m.is_empty()))
-                .map(|m| bounded_match(m.as_str()));
+                .map(|m| bounded_excerpt(m.as_str()));
             if observed.completed {
                 return Ok(output::complete(
                     &wait.args.task_id,
@@ -208,34 +208,33 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
         return Ok(state);
     }
     // The header's closing separator cannot also open an exit record.
-    let footer = terminal_footer(state.body).filter(|(_, fields)| {
-        // On EOF or abort without an exit event Cursor changes the header
-        // but writes no footer. A dated terminal's real exit record has an
-        // end time, unlike ordinary stdout or a previous task's output.
+    let footer = terminal_footer(state.body).filter(|record| {
+        // EOF or abort can leave ordinary stdout in place of a footer.
         let (Some("failed" | "aborted"), Some(start)) = (status, state.started_at_ms) else {
             return true;
         };
-        fields
-            .lines()
-            .last()
-            .and_then(|line| line.strip_prefix("ended_at:"))
-            .and_then(|end| chrono::DateTime::parse_from_rfc3339(end.trim()).ok())
-            .is_some_and(|end| end.timestamp_millis() >= start)
+        record.ended_at_ms.is_some_and(|end| end >= start)
     });
-    if let Some((prefix, footer)) = footer {
-        for line in footer.lines() {
-            if let Some(code) = line.strip_prefix("exit_code:") {
-                state.completed = true;
-                state.exit_code = code.trim().parse().ok();
-            }
-            if let Some(ms) = line.strip_prefix("elapsed_ms:") {
-                state.runtime_ms = ms.trim().parse().ok();
+    if let Some(record) = footer {
+        state.body = record.body;
+        if let Some(code) = record.result.strip_prefix("exit_code:") {
+            state.completed = true;
+            state.exit_code = code.trim().parse().ok();
+            state.runtime_ms = record.elapsed_ms;
+        } else if status == Some("failed") && state.started_at_ms.is_some() {
+            // Cursor quotes the executor error as a string. Never echo the command or stdout.
+            if let Some(detail) = record
+                .result
+                .strip_prefix("error: ")
+                .and_then(|s| serde_json::from_str::<String>(s).ok())
+                .filter(|s| super::super::text::nonblank(s).is_some())
+            {
+                return Err(format!(
+                    "Shell task failed without an exit code. Output: {path}\nExecutor error: {}",
+                    bounded_excerpt(&detail)
+                ));
             }
         }
-        if !state.completed {
-            state.runtime_ms = None;
-        }
-        state.body = prefix;
     }
     // Cursor can also write "exit_code: unknown" after failure or cancellation.
     // Only a numeric exit code gives a failed command a usable result.
@@ -253,7 +252,14 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
     Ok(state)
 }
 
-fn terminal_footer(text: &str) -> Option<(&str, &str)> {
+struct Footer<'a> {
+    body: &'a str,
+    result: &'a str,
+    elapsed_ms: Option<u64>,
+    ended_at_ms: Option<i64>,
+}
+
+fn terminal_footer(text: &str) -> Option<Footer<'_>> {
     let text = text.trim_end().strip_suffix("\n---")?;
     // Empty stdout can put the footer at the very start of the body.
     let (prefix, tail) = text
@@ -262,10 +268,35 @@ fn terminal_footer(text: &str) -> Option<(&str, &str)> {
     let footer = tail
         .strip_prefix("\r\n")
         .or_else(|| tail.strip_prefix('\n'))?;
-    Some((prefix.strip_suffix('\r').unwrap_or(prefix), footer))
+    // The writer emits exactly one result, optional elapsed time, then the end time.
+    // Mixed results or extra lines can be process output, not an exit event.
+    let mut lines = footer
+        .strip_suffix('\r')
+        .unwrap_or(footer)
+        .lines()
+        .peekable();
+    let result = lines.next()?;
+    let elapsed_ms = match lines.next_if(|line| line.starts_with("elapsed_ms:")) {
+        Some(line) => Some(line.strip_prefix("elapsed_ms:")?.trim().parse().ok()?),
+        None => None,
+    };
+    let ended_at_ms = match lines.next() {
+        Some(line) => Some(
+            chrono::DateTime::parse_from_rfc3339(line.strip_prefix("ended_at:")?.trim())
+                .ok()?
+                .timestamp_millis(),
+        ),
+        None => None,
+    };
+    lines.next().is_none().then_some(Footer {
+        body: prefix.strip_suffix('\r').unwrap_or(prefix),
+        result,
+        elapsed_ms,
+        ended_at_ms,
+    })
 }
 
-fn bounded_match(value: &str) -> String {
+fn bounded_excerpt(value: &str) -> String {
     if value.chars().take(1001).count() <= 1000 {
         return value.into();
     }

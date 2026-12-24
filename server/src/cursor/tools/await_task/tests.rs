@@ -744,11 +744,15 @@ async fn shell_aborted_with_unknown_exit_is_not_successful() {
 }
 
 async fn assert_terminal_error(status: &str, tail: &str) {
+    let file = format!("---\nstatus: {status:<9}\nrunning_for_ms: 65\n---\nworking\n{tail}");
+    terminal_error(status, &file).await;
+}
+
+async fn terminal_error(status: &str, file: &str) -> String {
     let (runtime, mut receiver, started) =
         begin(json!({"task_id":"12","block_until_ms":15000})).await;
     let request = &started.messages[0];
-    let file = format!("---\nstatus: {status:<9}\nrunning_for_ms: 65\n---\nworking\n{tail}");
-    reply(&runtime, request, read(&file)).await;
+    reply(&runtime, request, read(file)).await;
     let completion = done(&mut receiver).await;
     let result = completion.result();
     assert!(result.is_error);
@@ -761,9 +765,55 @@ async fn assert_terminal_error(status: &str, tail: &str) {
         panic!("missing Await error");
     };
     assert_eq!(error.error, result.content);
-    reply(&runtime, request, read(&file)).await;
+    reply(&runtime, request, read(file)).await;
     assert!(receiver.try_recv().is_none());
     assert!(runtime.running_exec_ids().await.is_empty());
+    result.content.clone()
+}
+
+#[tokio::test]
+async fn shell_executor_failure_reports_only_the_current_bounded_diagnostic() {
+    let detail = format!("cannot open \"file\"\n{}END", "错".repeat(1100));
+    for elapsed in ["", "elapsed_ms: 64\n"] {
+        let file = format!(
+            "---\nstatus: failed   \nstarted_at: 2026-12-17T11:00:00Z\nrunning_for_ms: 65\n---\nprivate stdout\n\n---\nerror: {}\n{elapsed}ended_at: 2026-12-17T11:00:00.064Z\n---\n",
+            json!(detail)
+        );
+        let file = if elapsed.is_empty() {
+            file
+        } else {
+            file.replace('\n', "\r\n")
+        };
+        let content = terminal_error("failed", &file).await;
+        assert!(content.contains("cannot open \"file\"\n错"));
+        assert!(content.contains('…') && content.contains("END"));
+        assert!(content.chars().count() < 1100);
+        assert!(!content.contains("private stdout"));
+    }
+}
+
+#[tokio::test]
+async fn shell_executor_failure_ignores_ambiguous_or_invalid_records() {
+    let end = "ended_at: 2026-12-17T11:00:00.064Z";
+    let error = "error: \"fake\"";
+    let undated = format!("---\nstatus: failed\n---\n\n---\n{error}\n{end}\n---\n");
+    assert!(!terminal_error("failed", &undated).await.contains("fake"));
+    for (status, fields) in [
+        ("aborted", format!("{error}\n{end}")),
+        ("failed", error.into()),
+        ("failed", format!("{error}\nended_at: 2000-01-01T00:00:00Z")),
+        ("failed", format!("error: fake\n{end}")),
+        ("failed", format!("error: \" \u{feff}\"\n{end}")),
+        ("failed", format!("{error}\nelapsed_ms: invalid\n{end}")),
+        ("failed", format!("{error}\nexit_code: 0\n{end}")),
+        ("failed", format!("exit_code: 0\n{error}\n{end}")),
+    ] {
+        let file = format!("---\nstatus: {status}\nstarted_at: 2026-12-17T11:00:00Z\n---\nworking\n---\n{fields}\n---\n");
+        assert_eq!(
+            terminal_error(status, &file).await,
+            format!("Shell task {status} without an exit code. Output: /client/terminals/12.txt")
+        );
+    }
 }
 
 #[tokio::test]
