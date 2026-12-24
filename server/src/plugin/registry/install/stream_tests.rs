@@ -269,6 +269,30 @@ export default defineProviderPlugin({ providers: [{
 
 #[tokio::test]
 #[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn structured_stream_error_keeps_reported_usage_on_plugin_failure() {
+    let error = json!({"code":"rate_limit_exceeded","message":"busy"});
+    for (protocol, event) in [
+        (
+            "chat",
+            json!({"error":error,"usage":{"prompt_tokens":31,"completion_tokens":0}}),
+        ),
+        (
+            "responses",
+            json!({"type":"response.failed","response":{"error":error,
+            "usage":{"input_tokens":31,"output_tokens":0}}}),
+        ),
+    ] {
+        let failure = sdk_stream_failure(protocol, event).await;
+        assert!(failure.retryable, "{failure:?}");
+        let usage = failure.usage.expect(protocol);
+        assert_eq!(usage.input_tokens, Some(31));
+        assert_eq!(usage.output_tokens, Some(0));
+        assert_eq!(usage.total_tokens, None);
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
 async fn structured_stream_error_chat_rejects_invalid_request_even_before_stop() {
     for event in [
         json!({"type":"error","status":400,"code":"server_error","message":"503 busy"}),

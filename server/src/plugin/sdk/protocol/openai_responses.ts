@@ -415,7 +415,11 @@ export async function streamOpenAiResponses(
     // A status inside the stream can follow model output. Only the initial
     // transport response may enter a plugin's pre-output HTTP retry loop.
     const error = streamError("OpenAI Responses", value);
-    if (error) throw error;
+    if (error) {
+      const reportedUsage = usageEvent(record(value.response)?.usage);
+      if (reportedUsage) output.emit(reportedUsage);
+      throw error;
+    }
     if (
       value.type === "response.output_text.delta" || value.type === "response.output_text.done" ||
       value.type === "response.reasoning_text.delta" || value.type === "response.reasoning_text.done" ||

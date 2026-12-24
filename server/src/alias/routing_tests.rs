@@ -30,6 +30,7 @@ use crate::{
 #[derive(Clone, Debug)]
 enum Reply {
     Status(u16),
+    RateLimitedWithUsage,
     DelayedStatus(u16, Arc<tokio::sync::Notify>),
     Text(&'static str),
     Partial(&'static str),
@@ -59,6 +60,11 @@ async fn respond(State(upstream): State<Upstream>, Json(body): Json<Value>) -> R
     };
     match reply {
         Reply::DelayedStatus(..) => unreachable!(),
+        Reply::RateLimitedWithUsage => (
+            [("content-type", "text/event-stream")],
+            "data: {\"usage\":{\"prompt_tokens\":31,\"completion_tokens\":0},\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"busy\"}}\n\n",
+        )
+            .into_response(),
         Reply::Stall => Response::builder()
             .header("content-type", "text/event-stream")
             .body(axum::body::Body::from_stream(
@@ -283,6 +289,43 @@ async fn explicit_auxiliary_options_still_obey_candidate_context_and_output_limi
     let requests = fixture.upstream.requests.lock().unwrap();
     assert_eq!(requests[0]["max_completion_tokens"], 512);
     assert_eq!(requests[0]["temperature"], 0.1);
+}
+
+#[tokio::test]
+async fn usage_without_output_counts_for_the_failed_target_and_allows_switching() {
+    let fixture = Fixture::new(vec![Reply::RateLimitedWithUsage, Reply::Text("BACKUP")]).await;
+    let events = fixture
+        .router
+        .stream(
+            fixture.invocation(Arc::default(), 0),
+            CancellationToken::new(),
+        )
+        .collect::<Vec<_>>()
+        .await;
+    assert!(events.iter().all(Result::is_ok), "{events:?}");
+    assert_eq!(text(&events), "BACKUP");
+    let usages = events
+        .iter()
+        .filter(|event| matches!(event, Ok(ModelEvent::Usage(_))));
+    assert_eq!(usages.count(), 1, "only the selected model reaches the run");
+    let calls = fixture.store.llm_calls(20).await.unwrap();
+    let primary = calls
+        .iter()
+        .find(|call| call.model_id == "primary")
+        .unwrap();
+    assert_eq!(primary.status, "error");
+    assert_eq!(primary.input_tokens, Some(31));
+    assert_eq!(primary.output_tokens, Some(0));
+    let backup = calls.iter().find(|call| call.model_id == "backup").unwrap();
+    let overview = fixture
+        .store
+        .overview(None, None, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        overview.metrics.token_usage,
+        31 + backup.input_tokens.unwrap()
+    );
 }
 
 #[tokio::test]

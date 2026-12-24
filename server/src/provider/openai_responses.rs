@@ -190,6 +190,11 @@ impl Provider for OpenAiResponsesProvider {
                 if event.data == "[DONE]" { break; }
                 let value: Value = serde_json::from_str(&event.data)?;
                 if let Some(error) = provider_event_error("OpenAI Responses", &value, sent_tools) {
+                    if !terminal {
+                        if let Some(usage) = response_event_usage(&value) {
+                            yield ModelEvent::Usage(usage);
+                        }
+                    }
                     Err(error)?;
                 }
                 let kind = value.get("type").and_then(Value::as_str).unwrap_or(&event.event);

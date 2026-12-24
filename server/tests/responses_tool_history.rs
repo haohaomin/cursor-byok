@@ -846,6 +846,55 @@ async fn streamed_request_errors_identify_the_rejected_tool_without_exposing_its
 }
 
 #[tokio::test]
+async fn structured_stream_error_keeps_reported_usage_without_accepting_output() {
+    let error = json!({"code":"server_error","message":"busy"});
+    for (kind, events) in [
+        (
+            ProviderKind::OpenAiChat,
+            vec![
+                json!({"choices":[],"usage":{"prompt_tokens":31,"completion_tokens":1}}),
+                json!({"error":error,"usage":{"completion_tokens":7,"total_tokens":38},
+                       "choices":[{"delta":{"content":"ignored"},"finish_reason":"stop"}]}),
+            ],
+        ),
+        (
+            ProviderKind::OpenAiResponses,
+            vec![json!({"type":"response.failed","response":{"error":error,
+                "usage":{"input_tokens":31,"output_tokens":7,"total_tokens":38},
+                "output":[{"type":"message","content":[{"type":"output_text","text":"ignored"}]}]}})],
+        ),
+        (
+            ProviderKind::Anthropic,
+            vec![
+                json!({"type":"message_start","message":{"usage":{"input_tokens":31,"output_tokens":0}}}),
+                json!({"type":"message_delta","usage":{"output_tokens":7}}),
+                json!({"type":"error","error":error}),
+            ],
+        ),
+    ] {
+        let source = Endpoint::new(events).await;
+        let result = try_cycle_model(source.provider(kind.clone()).as_ref(), &[], "test")
+            .await
+            .unwrap_err();
+        assert!(
+            result.retryable && result.partial_text.is_empty(),
+            "{result:?}"
+        );
+        assert_eq!(
+            result.usage,
+            Some(Usage {
+                input_tokens: Some(31),
+                context_input_tokens: Some(31),
+                output_tokens: Some(7),
+                total_tokens: Some(38),
+                ..Default::default()
+            }),
+            "{kind:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn structured_stream_error_preserves_request_and_retry_classification() {
     use cursor_server::provider::failure::FailureKind::*;
     for (kind, event, expected) in [
@@ -893,6 +942,7 @@ async fn structured_stream_error_preserves_request_and_retry_classification() {
             panic!("{event}: {result:?}")
         };
         assert_eq!(failure.kind, expected, "{event}");
+        assert_eq!(result.usage, None, "{event}");
         assert_eq!(failure.to_string(), failure.message, "{event}");
         assert_eq!(result.retryable, matches!(expected, RateLimit | Transient));
     }

@@ -170,11 +170,12 @@ impl Provider for OpenAiChatProvider {
                 })?;
                 if event.data == "[DONE]" { saw_done_marker = true; break; }
                 let value: Value = serde_json::from_str(&event.data)?;
-                if let Some(error) = provider_event_error("OpenAI Chat", &value, sent_tools) {
-                    Err(error)?;
-                }
                 if let Some(usage) = value.get("usage") {
                     final_usage.update_snapshot(openai_usage(usage));
+                }
+                if let Some(error) = provider_event_error("OpenAI Chat", &value, sent_tools) {
+                    if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
+                    Err(error)?;
                 }
                 let Some(choice) = value.get("choices").and_then(Value::as_array).and_then(|values| values.first()) else { continue; };
                 let delta = choice.get("delta").unwrap_or(&Value::Null);

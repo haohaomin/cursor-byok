@@ -252,9 +252,12 @@ export async function streamOpenAiChat(
     } catch {
       throw new Error("OpenAI Chat SSE returned invalid JSON");
     }
-    const error = streamError("OpenAI Chat", value);
-    if (error) throw error;
     finalUsage = updateUsage(finalUsage, value.usage);
+    const error = streamError("OpenAI Chat", value);
+    if (error) {
+      if (finalUsage !== null) output.emit({ type: "usage", usage: finalUsage });
+      throw error;
+    }
     const choice = Array.isArray(value.choices) ? record(value.choices[0]) : null;
     if (!choice || finish === "length") continue;
     const delta = record(choice.delta) ?? {};
