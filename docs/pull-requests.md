@@ -77,6 +77,8 @@
 
 ### 2026-12-24 本地复测
 
+- 上游 [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2` 和 [#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 仍开放。本地沿用 [#2](https://github.com/haohaomin/cursor-byok/pull/2) 在中断工具前识别重发的处理，补齐[无消息 ID 的子代理首条指令跨入口重发](issues.md#2026-12-24-本地复测)。只在本轮比较实时消息 ID，保留原检查点和已有的选区、附件判断。未移植上游补丁。8 组集成测试共 324 项通过。Semble 搜索样例放在仓库的 `target/` 下时少一次文件收集，改用系统临时目录后重跑 944 项单测全部通过。格式检查和 Clippy 通过。
+
 - [#421](https://github.com/leookun/cursor-byok/pull/421) 涉及的 Responses 路径另补[工具与正文或推理共用输出项 ID 的回归](issues.md#2026-12-24-本地复测)。原生接口与插件均保留合法的 `call_id` 配对。三组协议测试共 69 项、五个内置插件共 261 项通过。
 
 - [#375](https://github.com/leookun/cursor-byok/pull/375) 的 `50620d9a` 仍开放。沿用本仓库 #20 已合入的继续提示，本地补修[旧检查点的工具全部恢复后跳过继续提示](issues.md#2026-12-24-本地复测)。[重启回归](../server/tests/issue172_repro/disconnect.rs)验证提示归当前请求，工具结果只保留一次。与 #378、#460 合测了压缩后失败再继续待办的 6 组场景。服务端单测和 18 组集成测试共 1,455 项通过，格式检查与 Clippy 通过。

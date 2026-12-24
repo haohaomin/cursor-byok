@@ -44,6 +44,7 @@ pub struct CursorRunContext {
     pub turn_users: Vec<pb::UserMessage>,
     // Unlike the presentation checkpoint, this survives internal continuations.
     subagent_turn: Option<SubagentTurn>,
+    pub(crate) kickoff_replay_id: Option<String>,
     pub exec: ExecContext,
     workspace_env: Option<Box<pb::RequestContextEnv>>,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
@@ -650,6 +651,26 @@ pub(crate) async fn prepare(
     } else {
         None
     };
+    let has_input = input_id.is_some();
+    let subagent_turn = request.subagent_type_name.as_ref().map(|_| SubagentTurn {
+        base: anchor.base,
+        input: input_id,
+        parent_call: parent.as_ref().and_then(|p| p.tool_call_id.clone()),
+    });
+    // A redelivery on the active transport has no startup checkpoint. Remember
+    // how the same idless instruction is identified in this turn's live scope.
+    let kickoff_replay_id = match user_action.and_then(|a| a.user_message.as_ref()) {
+        Some(user) if starts_turn && user.message_id.is_empty() => Some(subagent_input_id(
+            None,
+            subagent_role(request.subagent_type_name.as_deref())?,
+            user,
+            &action_context,
+            &subagent_turn,
+            context::selected_context(user, blob_sync).await?,
+            trailing,
+        )?),
+        _ => None,
+    };
     let mut turn_users: Vec<_> = turn_user.into_iter().collect();
     let mut initial_messages = if compacting {
         let mut messages = if has_context_snapshot {
@@ -780,18 +801,15 @@ pub(crate) async fn prepare(
     );
     let mut context = CursorRunContext {
         request_id: request_id.into(),
-        presentation_base: if input_id.is_some() {
+        presentation_base: if has_input {
             input_base
         } else {
             base_checkpoint_id
         },
         mode: mode_number,
         turn_users,
-        subagent_turn: request.subagent_type_name.as_ref().map(|_| SubagentTurn {
-            base: anchor.base,
-            input: input_id,
-            parent_call: parent.as_ref().and_then(|p| p.tool_call_id.clone()),
-        }),
+        subagent_turn,
+        kickoff_replay_id,
         exec,
         workspace_env: None,
         dynamic_tools: dynamic

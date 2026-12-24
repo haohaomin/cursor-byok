@@ -178,6 +178,14 @@ fn response(model_id: &str, tool: Option<(&str, &str)>) -> Vec<ModelEvent> {
 async fn setup(
     provider: &fake_provider::FakeProvider,
 ) -> (tempfile::TempDir, TransportRegistry, Client) {
+    setup_run(provider, action("initial", "INITIAL_504"), None).await
+}
+
+async fn setup_run(
+    provider: &fake_provider::FakeProvider,
+    initial: pb::ConversationAction,
+    subagent_type_name: Option<String>,
+) -> (tempfile::TempDir, TransportRegistry, Client) {
     let (directory, store) = fixtures::temp_store().await;
     let registry = TransportRegistry::new(
         store,
@@ -197,7 +205,8 @@ async fn setup(
         .send(pb::AgentClientMessage {
             message: Some(pb::agent_client_message::Message::RunRequest(
                 pb::AgentRunRequest {
-                    action: Some(action("initial", "INITIAL_504")),
+                    action: Some(initial),
+                    subagent_type_name,
                     conversation_id: Some("conversation-504".into()),
                     run_id: Some("delivery-504".into()),
                     requested_model: Some(pb::RequestedModel {
@@ -240,6 +249,11 @@ async fn duplicate_runtime_user_message_does_not_abort_the_active_tool() {
 #[tokio::test]
 async fn redelivery_of_the_initial_user_message_does_not_abort_the_active_tool() {
     duplicate_input(Replay::Initial).await;
+}
+
+#[tokio::test]
+async fn idless_child_kickoff_replayed_as_live_input_keeps_the_active_read() {
+    duplicate_input(Replay::IdlessChild).await;
 }
 
 #[tokio::test]
@@ -366,12 +380,14 @@ async fn initial_claim_during_preparation_waits_for_the_first_commit() {
 
 enum Replay {
     Initial,
+    IdlessChild,
     InitialClaim,
     FollowUp,
 }
 
 async fn duplicate_input(replay: Replay) {
     let initial = !matches!(replay, Replay::FollowUp);
+    let child = matches!(replay, Replay::IdlessChild);
     let claim = matches!(replay, Replay::InitialClaim);
     let provider = fake_provider::FakeProvider::default();
     if !initial {
@@ -382,9 +398,18 @@ async fn duplicate_input(replay: Replay) {
         Some(("Read", r#"{"path":"/synthetic/once.txt"}"#)),
     ));
     provider.push(response("final", None));
-    let (_directory, registry, mut client) = setup(&provider).await;
+    let (_directory, registry, mut client) = if child {
+        setup_run(
+            &provider,
+            action("", "INITIAL_504"),
+            Some("generalPurpose".into()),
+        )
+        .await
+    } else {
+        setup(&provider).await
+    };
     let (id, text) = if initial {
-        ("initial", "INITIAL_504")
+        (if child { "" } else { "initial" }, "INITIAL_504")
     } else {
         client.wait_for_call(&provider).await;
         client
@@ -436,12 +461,16 @@ async fn duplicate_input(replay: Replay) {
     client.send(read_success(exec_id)).await;
     client.finish().await;
     let checkpoint = client.checkpoint.as_ref().unwrap();
-    let expected: &[&str] = if initial {
-        &["initial"]
+    if child {
+        let [id] = checkpoint.recent_user_message_ids.as_slice() else {
+            panic!("expected exactly one child input");
+        };
+        assert!(id.starts_with("subagent-input:"));
+    } else if initial {
+        assert_eq!(checkpoint.recent_user_message_ids, ["initial"]);
     } else {
-        &["initial", "follow-up"]
-    };
-    assert_eq!(checkpoint.recent_user_message_ids, expected);
+        assert_eq!(checkpoint.recent_user_message_ids, ["initial", "follow-up"]);
+    }
     assert_eq!(checkpoint.recent_user_message_ids_older_turn_count, Some(0));
     let requests = provider.requests();
     assert_eq!(requests.len(), if initial { 2 } else { 3 });

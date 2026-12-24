@@ -42,6 +42,9 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
+            if self.context.kickoff_replay_id.as_deref() == Some(user_message.message_id.as_str()) {
+                return Ok(());
+            }
         }
         let injection_id = format!("user-message:{}", user_message.message_id);
         // A new transport sequence number can redeliver an already accepted

@@ -146,6 +146,9 @@ async fn live_subagent_can_repeat_a_selection_in_a_new_turn() {
         });
         update
     };
+    // Changing the selection must distinguish a live instruction from the
+    // idless kickoff even when both carry exactly the same text.
+    req.action = Some(followup("FILE_START"));
     let state = exchange_actions(
         store.clone(),
         &provider,
@@ -178,7 +181,8 @@ async fn live_subagent_can_repeat_a_selection_in_a_new_turn() {
         .map(text)
         .collect::<Vec<_>>()
         .join("\n");
-    assert_eq!(history.matches("Review selection").count(), 3);
+    assert_eq!(history.matches("Review selection").count(), 4);
+    assert_eq!(history.matches("FILE_START").count(), 1);
     assert_eq!(history.matches("FILE_A").count(), 2);
     assert_eq!(history.matches("FILE_B").count(), 1);
 }
