@@ -168,7 +168,7 @@ impl App {
             address,
             shutdown.child_token(),
         ));
-        let router = router_for_listener(self.router, control, address);
+        let router = router_for_listener(self.router, control, address, shutdown.clone());
         let server = axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 graceful.cancelled().await;
@@ -214,11 +214,17 @@ fn router_for_listener(
     router: axum::Router,
     control_router: axum::Router,
     address: SocketAddr,
+    shutdown: CancellationToken,
 ) -> axum::Router {
     // A saved TAB target can become this listener after a port change.
     let router = router.layer(axum::Extension(address));
     if address.ip().is_loopback() {
-        router.merge(control_router)
+        router.merge(
+            control_router.layer(axum::middleware::map_request_with_state(
+                shutdown,
+                management_upload,
+            )),
+        )
     } else {
         tracing::warn!(%address, "control API and console disabled on a non-loopback listener");
         // Reserve both namespaces so management requests cannot reach the Cursor proxy.
@@ -238,6 +244,38 @@ fn router_for_listener(
                 axum::routing::any(control_unavailable),
             )
     }
+}
+
+// Stop waiting for unfinished control requests on quit without cancelling
+// handlers that have already started saving settings. An unfinished upload can
+// already contain valid JSON, so report an error instead of EOF on a missing frame.
+async fn management_upload(
+    axum::extract::State(shutdown): axum::extract::State<CancellationToken>,
+    request: axum::extract::Request,
+) -> axum::extract::Request {
+    use axum::body::{Body, HttpBody};
+    use http_body_util::{BodyExt, StreamBody};
+
+    request.map(|mut body| {
+        if body.is_end_stream() {
+            return body;
+        }
+        Body::new(StreamBody::new(async_stream::stream! {
+            loop {
+                tokio::select! {
+                    biased;
+                    frame = body.frame() => match frame {
+                        Some(frame) => yield frame,
+                        None => break,
+                    },
+                    () = shutdown.cancelled() => {
+                        yield Err(axum::Error::new("server shut down during upload"));
+                        break;
+                    }
+                }
+            }
+        }))
+    })
 }
 
 async fn control_unavailable() -> axum::http::StatusCode {
