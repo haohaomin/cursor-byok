@@ -100,6 +100,25 @@ test("a late failure from an older global call request cannot replace the curren
   assert.equal(appStore.getSnapshot().busy, false);
 });
 
+test("confirmed clear discards old rows and protects against reads already in flight", async () => {
+  api.calls = async () => [{ call_id: "deleted" }];
+  await appStore.refreshCalls();
+  const requests = deferCalls();
+  const oldSuccess = appStore.refreshCalls();
+  const oldFailure = appStore.refreshCalls();
+  appStore.discardClearedCalls();
+  assert.deepEqual(callIds(), []);
+  requests[0].resolve([{ call_id: "deleted" }]);
+  requests[1].reject(new Error("retired failure"));
+  await Promise.all([oldSuccess, oldFailure]);
+  assert.deepEqual(callIds(), []);
+  assert.equal(appStore.getSnapshot().error, null);
+  const next = appStore.refreshCalls();
+  requests[2].resolve([{ call_id: "new" }]);
+  await next;
+  assert.deepEqual(callIds(), ["new"]);
+});
+
 test("a current call list failure is reported without dropping models from a global refresh", async () => {
   api.models = async () => [{ model_hash: "new-model" }];
   api.calls = async () => { throw new Error("call list unavailable"); };

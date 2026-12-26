@@ -482,10 +482,10 @@ export const appStore = {
     }
   },
 
-  async refreshCalls() {
+  async refreshCalls(confirmedClear = false) {
     const revision = ++callsRevision;
     try {
-      const calls = await api.calls();
+      const calls = confirmedClear ? [] : await api.calls();
       // Faster polling than the server can respond must not starve the table.
       // Publish progress until a newer snapshot actually arrives.
       if (revision > publishedCallsRevision) {
@@ -501,6 +501,10 @@ export const appStore = {
 
   async openCallDetails(callId: string) {
     await perform(() => api.openCallDetails(callId));
+  },
+  discardClearedCalls() {
+    // Publish the clear receipt through the same generation gate as ordinary reads.
+    void appStore.refreshCalls(true);
   },
   async updateDetailed(detailed: boolean) {
     await perform(async () => {
