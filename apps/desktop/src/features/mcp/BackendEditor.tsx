@@ -5,8 +5,9 @@ import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
 import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormControls";
 import styles from "./McpGateway.module.scss";
+import { useBackendSaveFeedback } from "./useBackendSaveFeedback";
 
-export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave, onTest }: {
+export function BackendEditor({ initial, hasToken, busy, error: currentError, onClose, onSave, onTest }: {
   initial: McpBackendInput; hasToken: boolean; busy: boolean; error: string;
   onClose: () => void; onSave: (input: McpBackendInput) => void; onTest: (input: McpBackendInput) => Promise<void>;
 }) {
@@ -17,6 +18,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
   const [testError, setTestError] = useState("");
   const action = useRef(0);
   const input = () => ({ ...draft, ...(clear ? { token: "" } : token ? { token } : {}) });
+  const { beginSave, error } = useBackendSaveFeedback(currentError, busy);
   const valid = /^[A-Za-z0-9_. -]{1,64}$/.test(draft.name.trim()) && /^https?:\/\//i.test(draft.url.trim());
   const test = async () => {
     const current = ++action.current;
@@ -33,6 +35,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
     action.current++;
     setTesting(false);
     setTestError("");
+    beginSave();
     onSave(input());
   };
   return <Modal open title={initial.id ? t("编辑 MCP 后端") : t("添加 MCP 后端")} busy={busy || testing} submitDisabled={!valid} onClose={onClose} onSubmit={save}
