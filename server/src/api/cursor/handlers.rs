@@ -3,7 +3,7 @@ use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
     http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode},
-    middleware::from_fn,
+    middleware::from_fn_with_state,
     routing::{get, post},
     Router,
 };
@@ -55,9 +55,10 @@ pub(crate) fn router_with_proxy(
     knowledge_service: knowledge::KnowledgeService,
 ) -> Router {
     let free_entitlements = FreeEntitlementCache::default();
+    let buffer = from_fn_with_state(registry.clone(), request_body::buffer);
     Router::new()
-        .route("/agent.v1.AgentService/RunSSE", post(run_sse_handler))
-        .route("/aiserver.v1.BidiService/BidiAppend", post(bidi_handler))
+        .route(request_body::RUN_SSE, post(run_sse_handler))
+        .route(request_body::BIDI_APPEND, post(bidi_handler))
         .route(
             "/aiserver.v1.AiService/AvailableDocs",
             post(compatibility::available_docs),
@@ -192,9 +193,9 @@ pub(crate) fn router_with_proxy(
         .route_layer(DefaultBodyLimit::disable())
         // Requests enter layers from bottom to top: bound wire bytes, decompress,
         // then bound decoded bytes before any handler can parse or dispatch them.
-        .route_layer(from_fn(request_body::buffer))
+        .route_layer(buffer.clone())
         .route_layer(RequestDecompressionLayer::new())
-        .route_layer(from_fn(request_body::buffer))
+        .route_layer(buffer)
         // Bidirectional Connect uploads stay open while Cursor consumes responses.
         .route("/agent.v1.AgentService/Run", post(super::run::handle))
         // Probes ignore request bodies and must answer even if an upload stalls.

@@ -33,6 +33,93 @@ use tokio::sync::oneshot;
 use tower::ServiceExt;
 
 const BIDI: &str = "/aiserver.v1.BidiService/BidiAppend";
+const RUN_SSE: &str = "/agent.v1.AgentService/RunSSE";
+
+#[tokio::test]
+async fn partial_split_uploads_do_not_renew_the_startup_deadline() {
+    let (_dir, registry, provider, app) = setup().await;
+    tokio::time::pause();
+    for path in [BIDI, RUN_SSE] {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, Infallible>>(2);
+        let body = Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
+        let mut waiting = Box::pin(app.clone().oneshot(Request::post(path).body(body).unwrap()));
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        tokio::time::advance(Duration::from_secs(29)).await;
+        tx.send(Ok(Bytes::from_static(&[0x12, 5]))).await.unwrap();
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        tokio::time::advance(Duration::from_secs(2)).await;
+        let response = tokio::time::timeout(Duration::from_secs(1), waiting)
+            .await
+            .expect("partial split upload reset the deadline")
+            .unwrap();
+        assert!(tx.is_closed());
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["code"], "deadline_exceeded");
+    }
+    tokio::time::resume();
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_completed_upload_has_a_separate_wait_for_model_selection() {
+    let (_dir, registry, provider, app) = setup().await;
+    tokio::time::pause();
+    let (tx, rx) = oneshot::channel::<Bytes>();
+    let body = Body::from_stream(stream::once(rx));
+    let mut waiting = Box::pin(app.oneshot(Request::post(RUN_SSE).body(body).unwrap()));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    tokio::time::advance(Duration::from_secs(29)).await;
+    let id = "slow-upload";
+    tx.send(
+        pb::BidiRequestId {
+            request_id: id.into(),
+        }
+        .encode_to_vec()
+        .into(),
+    )
+    .unwrap();
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    tokio::time::advance(Duration::from_secs(5)).await;
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    tokio::time::resume();
+    registry.get_or_create(id).await.unwrap();
+    let response = tokio::time::timeout(Duration::from_secs(1), waiting)
+        .await
+        .expect("completed upload did not subscribe")
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    drop(response);
+    assert!(provider.requests().is_empty());
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn shutdown_interrupts_incomplete_split_uploads_before_routing() {
+    let (_dir, registry, provider, app) = setup().await;
+    let mut uploads = Vec::new();
+    for path in [BIDI, RUN_SSE] {
+        let body = Body::from_stream(stream::pending::<Result<Bytes, Infallible>>());
+        let request = Request::post(path)
+            .header(header::CONTENT_ENCODING, "gzip")
+            .body(body)
+            .unwrap();
+        let mut waiting = Box::pin(app.clone().oneshot(request));
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        uploads.push(waiting);
+    }
+    registry.shutdown().await;
+    for upload in uploads {
+        let response = tokio::time::timeout(Duration::from_secs(1), upload)
+            .await
+            .expect("shutdown left split upload pending")
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+    assert!(provider.requests().is_empty());
+}
 
 fn append(message: pb::AgentClientMessage, seqno: i64) -> Vec<u8> {
     append_payload(message.encode_to_vec(), seqno, "overtaken-upload")
@@ -481,7 +568,7 @@ async fn cancelled_wait_does_not_create_or_replay_a_transport() {
 }
 
 fn run_sse(id: &str) -> Request<Body> {
-    Request::post("/agent.v1.AgentService/RunSSE")
+    Request::post(RUN_SSE)
         .header(header::CONTENT_TYPE, "application/proto")
         .header("x-server-upstream-url", "http://invalid.example")
         .body(Body::from(
