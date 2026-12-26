@@ -74,12 +74,7 @@ fn shell_diagnostic(text: &mut String, description: &str) {
 
 fn bound_shell_field(text: &mut String, name: &str, limit: usize) {
     if text.len() > limit {
-        // A truncation notice would make a blank field look like real output
-        // and hide a visible excerpt or combined stream on subsequent reads.
-        *text = match nonblank(text) {
-            Some(value) => truncate_edges(name, value, limit),
-            None => String::new(),
-        };
+        *text = truncate_edges(name, text, limit);
     }
 }
 
@@ -123,7 +118,7 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
         bound_shell_field(part, "Shell excerpt", (SHELL_INTERLEAVED_LIMIT - 128) / 2);
     }
     if let Some(text) = combined.as_mut().filter(|text| nonblank(text).is_some()) {
-        *text = truncate_edges("Shell interleaved output", text, SHELL_INTERLEAVED_LIMIT);
+        bound_shell_field(text, "Shell interleaved output", SHELL_INTERLEAVED_LIMIT);
         return;
     }
     // Cursor prefers any nonempty interleaved string, even a blank one.

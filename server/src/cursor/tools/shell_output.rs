@@ -1,6 +1,8 @@
 //! Bounded Shell previews. Live deltas and reconnect history are sent separately.
 use sha2::{Digest, Sha256};
 
+use super::text::js_whitespace;
+
 pub(super) const SHELL_STREAM_LIMIT: usize = 16 * 1024;
 pub(super) const SHELL_INTERLEAVED_LIMIT: usize = 32 * 1024;
 
@@ -35,13 +37,19 @@ impl ShellOutput {
     }
 
     pub(super) fn append_error(self, error: &mut String) {
-        if self.combined.bytes == 0 {
+        if self.combined.text.is_empty() {
             return;
         }
         error.push_str("\n\nPartial output:\n");
         let original = error.len() + self.combined.bytes;
         error.push_str(&self.combined.text);
-        *error = preview("Shell error", error, original, SHELL_INTERLEAVED_LIMIT);
+        *error = preview(
+            "Shell error",
+            error,
+            original,
+            SHELL_INTERLEAVED_LIMIT,
+            self.combined.skipped_padding(SHELL_INTERLEAVED_LIMIT),
+        );
     }
 
     pub(super) fn finish(self) -> (String, String, String) {
@@ -58,6 +66,7 @@ impl ShellOutput {
 struct Preview {
     text: String,
     bytes: usize,
+    leading: usize,
     digest: Option<Box<Sha256>>,
 }
 
@@ -75,8 +84,24 @@ impl Preview {
         }
     }
 
-    fn push(&mut self, data: &str, limit: usize) {
+    fn skipped_padding(&self, limit: usize) -> bool {
+        self.bytes > limit && self.leading >= limit / 4
+    }
+
+    fn push(&mut self, mut data: &str, limit: usize) {
+        let previous = self.bytes;
+        if previous == self.leading {
+            self.leading += data.len() - data.trim_start_matches(js_whitespace).len();
+        }
         self.bytes += data.len();
+        // Keep small results verbatim. On overflow, don't let progress lines
+        // consume the leading window before the first printable character.
+        if self.skipped_padding(limit) {
+            if previous <= limit {
+                self.text.drain(..self.leading.min(previous));
+            }
+            data = &data[self.leading.saturating_sub(previous)..];
+        }
         // Keep half a window at each end, including space for the notice. Compact in batches so
         // single-character events don't move the entire suffix each time.
         if data.len() > limit {
@@ -100,38 +125,107 @@ impl Preview {
         if self.bytes <= limit {
             self.text
         } else {
-            preview(name, &self.text, self.bytes, limit)
+            preview(
+                name,
+                &self.text,
+                self.bytes,
+                limit,
+                self.skipped_padding(limit),
+            )
         }
     }
 }
 
 pub(super) fn truncate_edges(name: &str, text: &str, limit: usize) -> String {
-    preview(name, text, text.len(), limit)
+    let mut value = Preview::default();
+    value.push(text, limit);
+    value.finish(name, limit)
 }
 
-fn preview(tool_name: &str, content: &str, original: usize, limit: usize) -> String {
+fn preview(tool_name: &str, content: &str, original: usize, limit: usize, padded: bool) -> String {
+    if content.is_empty() {
+        return String::new();
+    }
     if original <= limit {
         return content.to_string();
     }
-    let mut shown = limit;
-    loop {
-        let notice = format!(
-            "\n\n[truncated: {tool_name} result exceeded {limit} bytes; omitted middle; showing {shown} of {original} bytes]\n\n"
-        );
-        let available = limit.saturating_sub(notice.len());
+    let omitted = if padded {
+        "skipped padding"
+    } else {
+        "omitted middle"
+    };
+    let notice = |shown| {
+        format!(
+            "\n\n[truncated: {tool_name} result exceeded {limit} bytes; \
+             {omitted}; showing {shown} of {original} bytes]\n\n"
+        )
+    };
+    let available = limit.saturating_sub(notice(limit).len());
+    let (mut head, mut tail) = if content.len() <= available {
+        (content, "")
+    } else {
         let head = &content[..content.floor_char_boundary(available / 2)];
-        let start = content.len().saturating_sub(available - head.len());
-        let tail = &content[content.ceil_char_boundary(start)..];
-        let next_shown = head.len().saturating_add(tail.len());
-        if next_shown == shown {
-            return format!("{head}{notice}{tail}");
-        }
-        shown = next_shown;
+        let start = content.len() - (available - head.len());
+        (head, &content[content.ceil_char_boundary(start)..])
+    };
+    if padded {
+        head = head.trim_end_matches(js_whitespace);
+        tail = tail.trim_end_matches(js_whitespace);
     }
+    let marker = notice(head.len() + tail.len());
+    format!("{head}{marker}{tail}")
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_progress_lines_do_not_hide_the_only_visible_shell_output() {
+        let gap = "\n".repeat(44_000);
+        let value = format!("{{\"body\":\"{}\"}}\n", "中文🙂".repeat(280));
+        let all = format!("{gap}{value}{gap}");
+        for size in [1, 8192, 32_768, all.len()] {
+            let mut output = ShellOutput::default();
+            let mut rest = all.as_str();
+            while !rest.is_empty() {
+                let (chunk, next) = rest.split_at(rest.ceil_char_boundary(size));
+                output.append(true, chunk);
+                rest = next;
+            }
+            assert!(output.matches(&all, ""));
+            let (stream, _, combined) = output.finish();
+            for (text, name, limit) in [
+                (stream, "Shell stdout", SHELL_STREAM_LIMIT),
+                (
+                    combined,
+                    "Shell interleaved output",
+                    SHELL_INTERLEAVED_LIMIT,
+                ),
+            ] {
+                assert_eq!(text.matches(&value).count(), 1, "chunk size {size}");
+                assert_eq!(text, truncate_edges(name, &all, limit));
+                assert!(text.len() <= value.len() + 180);
+                assert!(text.contains(&format!("of {} bytes]", all.len())));
+            }
+        }
+    }
+
+    #[test]
+    fn short_whitespace_is_literal_and_an_overflowing_blank_stream_stays_blank() {
+        let blank = "\u{feff}　\r\n".repeat(2048);
+        let mut output = ShellOutput::default();
+        output.append(true, &blank);
+        output.append(false, &blank);
+        assert_eq!(output.stdout.text, blank);
+        assert_eq!(output.combined.text, blank.repeat(2));
+        output.append(true, " ");
+        output.append(false, "\n");
+        assert!(output.matches(&format!("{blank} "), &format!("{blank}\n")));
+        assert_eq!(
+            output.finish(),
+            (String::new(), String::new(), String::new())
+        );
+    }
 
     #[test]
     fn streamed_unicode_matches_direct_output_across_chunk_sizes() {
