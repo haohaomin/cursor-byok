@@ -55,7 +55,7 @@ export function AliasesPage() {
       <Button size="small" disabled={state.busy} onClick={() => setEditing({ id: alias.id, input: aliasInput(alias) })}>{t("编辑")}</Button>
       <Button size="small" disabled={state.busy || index === 0} aria-label={t("上移")} onClick={() => move(index, -1)}>↑</Button>
       <Button size="small" disabled={state.busy || index === state.aliases.length - 1} aria-label={t("下移")} onClick={() => move(index, 1)}>↓</Button>
-      <Button size="small" disabled={state.busy || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
+      <Button size="small" disabled={state.busy || tests.cancelling.has(alias.id) || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
       <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => setDeleting(alias)}>{t("删除")}</Button>
     </div>
     <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${sourceLabels.get(sourceId(target.source)) || t("来源不可用")}`).join(" → ")}</p>
