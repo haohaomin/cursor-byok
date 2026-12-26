@@ -1,6 +1,7 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { Icon, type IconProps } from "./Icon";
 import { checkIcon, chevronDownIcon, windowCloseIcon } from "./icons";
 import { VirtualList } from "../virtual/VirtualList";
@@ -73,6 +74,15 @@ function GroupCheckbox({ label, options, selected, onChange }: {
 }
 
 export function ModelSelect(props: ModelSelectProps) {
+  const { active, _cacheKey } = useKeepAliveContext();
+  // The draft selection is controlled by its owner, while the popup, virtual
+  // focus and scroll state are transient. A cached inactive route must not
+  // keep the picker portal or restore its abandoned menu on return.
+  // A standalone picker has the default empty cache key.
+  return _cacheKey && !active ? null : <RouteModelSelect {...props} />;
+}
+
+function RouteModelSelect(props: ModelSelectProps) {
   const { label, options, disabled, mode } = props;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
