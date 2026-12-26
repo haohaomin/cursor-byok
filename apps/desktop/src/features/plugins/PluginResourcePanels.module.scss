@@ -52,7 +52,8 @@
     font-size: type.$font-size-xs;
   }
 
-  button {
+  button,
+  .deviceCodeValue {
     padding: 6px 10px;
     color: var(--vscode-foreground);
     background: var(--vscode-textCodeBlock-background);
@@ -61,6 +62,14 @@
     font-family: var(--vscode-editor-font-family);
     letter-spacing: 0.08em;
     cursor: pointer;
+  }
+
+  .deviceCodeValue {
+    min-width: 0;
+    max-width: 100%;
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
   }
 
   button.copy {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   api,
+  packagedDesktop,
   pluginText,
   type PluginAddMethod,
   type PluginDescriptor,
@@ -64,6 +65,12 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   onConfigured: () => void;
 }) {
   const { locale } = useI18n();
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "manual">("idle");
+  const copyAttempt = useRef(0);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const manualCode = useRef<HTMLInputElement | null>(null);
+  const codeButton = useRef<HTMLButtonElement | null>(null);
+  const restoreManualFocus = useRef(false);
   const [status, setStatus] = useState<"idle" | "starting" | "polling" | "success" | "error">("idle");
   const [begun, setBegun] = useState<PluginOAuthBegin | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,11 +78,42 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   const stopped = useRef(false);
 
   const copyCode = async (code: string) => {
-    await api.copyCursorText(code).catch(() => undefined);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
+    const attempt = ++copyAttempt.current;
+    window.clearTimeout(copyTimer.current);
+    setCopied(false);
+    setCopyStatus("copying");
+    try {
+      if (packagedDesktop) await api.copyCursorText(code);
+      else await navigator.clipboard.writeText(code);
+      if (stopped.current || copyAttempt.current !== attempt) return;
+      setCopied(true);
+      setCopyStatus("idle");
+      copyTimer.current = window.setTimeout(() => {
+        if (copyAttempt.current === attempt) setCopied(false);
+      }, 2000);
+    } catch {
+      if (!stopped.current && copyAttempt.current === attempt) {
+        // Native disabled buttons may have dropped focus while the clipboard
+        // promise was pending. Do not steal it if the user moved elsewhere.
+        restoreManualFocus.current = document.activeElement === document.body || document.activeElement === codeButton.current;
+        setCopied(false);
+        setCopyStatus("manual");
+      }
+    }
   };
 
+  useEffect(() => {
+    if (copyStatus === "manual" && restoreManualFocus.current) manualCode.current?.focus();
+    restoreManualFocus.current = false;
+  }, [copyStatus]);
+  useEffect(() => {
+    setCopied(false);
+    setCopyStatus("idle");
+    return () => {
+      copyAttempt.current += 1;
+      window.clearTimeout(copyTimer.current);
+    };
+  }, [begun?.sessionId]);
   useEffect(() => () => { stopped.current = true; }, []);
 
   useEffect(() => {
@@ -132,13 +170,19 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   return <Card className={styles.methodCard}>
     <strong>{pluginText(method.displayName, locale)}</strong>
     {method.description && <span>{pluginText(method.description, locale)}</span>}
-    {userCode && status === "polling" && <div className={styles.deviceCode}>
-      <small>{t("设备验证码")}</small>
-      <button type="button" onClick={() => void copyCode(userCode)}>{userCode}</button>
-      <button type="button" className={styles.copy} onClick={() => void copyCode(userCode)}>
-        {copied ? t("已复制") : t("复制")}
-      </button>
-    </div>}
+    {userCode && status === "polling" && <>
+      {copyStatus === "manual" && <span className={styles.error} role="alert">{t("请手动复制下方文本。")}</span>}
+      <div className={styles.deviceCode}>
+        <small>{t("设备验证码")}</small>
+        {copyStatus === "manual" ? <input ref={manualCode} className={styles.deviceCodeValue} readOnly
+          aria-label={t("设备验证码")} value={userCode} size={Math.max(1, userCode.length)}
+          onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.currentTarget.select()} />
+          : <button ref={codeButton} type="button" disabled={copyStatus === "copying"} onClick={() => void copyCode(userCode)}>{userCode}</button>}
+        <button type="button" className={styles.copy} disabled={copyStatus === "copying"} onClick={() => void copyCode(userCode)}>
+          {copied ? t("已复制") : t("复制")}
+        </button>
+      </div>
+    </>}
     <div className={styles.actions}>
       <Button variant="primary" disabled={status === "starting" || status === "polling"} onClick={() => void start()}>
         {status === "starting" ? t("正在申请授权码…") : status === "polling" ? t("等待网页端确认授权中…") : t("开始登录")}
