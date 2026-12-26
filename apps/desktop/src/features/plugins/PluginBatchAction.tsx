@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/store";
 import { appStore } from "../../shared/store/appStore";
 import { Modal } from "../../shared/ui/Modal";
 import { VirtualList } from "../../shared/virtual/VirtualList";
+import { useKeepAliveContext } from "keepalive-for-react";
 import styles from "./PluginResourcePanels.module.scss";
 
 export type BatchActionTarget = { resource: PluginResourceDescriptor; action: PluginResourceAction };
@@ -13,6 +14,8 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
   pluginId: string; target: BatchActionTarget; onClose: () => void;
 }) {
   const { locale } = useI18n();
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
   // Snapshot the entire resource list, independently of any account search or pagination.
   const accounts = useRef(target.resource.resources).current;
   const started = useRef(false);
@@ -20,6 +23,7 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
   const [results, setResults] = useState<Result[]>([]);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
+    if (!routeActive) return;
     if (started.current) return;
     started.current = true;
     setBusy(true);
@@ -38,7 +42,11 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   };
-  return <Modal open fullHeight scrollBody={false} busy={busy} onClose={onClose}
+  // Keep the batch state and an explicitly started request above the
+  // portal. Hiding the cached route must not expose its dialog or reset the
+  // account snapshot/progress; returning simply shows the same batch.
+  return <Modal open={routeActive} fullHeight scrollBody={false} busy={busy} onClose={onClose}
+    returnFocus={routeActive ? undefined : () => null}
     title={t("批量 {action}", { action: pluginText(target.action.displayName, locale) })}
     onSubmit={started.current ? onClose : () => void run()} submitLabel={started.current ? t("完成") : t("开始执行")}
     banner={<div>
