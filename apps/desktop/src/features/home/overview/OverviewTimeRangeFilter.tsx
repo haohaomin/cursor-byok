@@ -65,6 +65,30 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   }, [customOpen]);
 
   useEffect(() => {
+    const dialog = popover.current;
+    if (!customOpen || !dialog) return;
+    const ownsFocus = (target: Node | null) => {
+      if (!target) return false;
+      if (dialog.contains(target)) return true;
+      // The model selector owns a portaled menu. Its focused options and bulk controls
+      // are still part of the range draft, although not DOM children of this dialog.
+      return [...dialog.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((trigger) =>
+        trigger.getAttribute("aria-controls")?.split(/\s+/).some((id) => document.getElementById(id)?.contains(target)),
+      );
+    };
+    let entered = ownsFocus(document.activeElement);
+    const closeOnExternalFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !dialog.isConnected) return;
+      if (ownsFocus(target)) entered = true;
+      // Do not close merely on initial opening, or interfere with the range trigger's toggle.
+      else if (entered && !rangeAnchor.current?.contains(target)) onCustomOpenChange(false);
+    };
+    document.addEventListener("focusin", closeOnExternalFocus);
+    return () => document.removeEventListener("focusin", closeOnExternalFocus);
+  }, [customOpen, onCustomOpenChange]);
+
+  useEffect(() => {
     if (!customOpen) return;
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
