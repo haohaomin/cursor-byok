@@ -15,24 +15,26 @@ impl CheckpointBuilder {
         &mut self,
         messages: &[CanonicalMessage],
     ) -> Result<Vec<BlobId>> {
-        let wire_messages =
-            messages::stable_messages(&self.effective_instructions(), messages, &self.model)?;
+        let instructions = self.effective_instructions();
+        let wire_messages = messages::stable_messages(&instructions, messages, &self.model)?;
+        let has_system = !instructions.is_empty();
         self.ensure_roots()?;
-        let replacement = self
-            .roots
-            .as_ref()
-            .and_then(|roots| changed_system_root(roots, &wire_messages));
-        if let Some(message) = replacement {
-            let id = self.sync.persist(&message, &[]).await?;
-            self.roots
-                .as_mut()
-                .ok_or_else(|| Error::Protocol("Cursor root frontier was not initialized".into()))?
-                .ids[0] = id;
-        }
         let roots = self
             .roots
             .as_mut()
             .ok_or_else(|| Error::Protocol("Cursor root frontier was not initialized".into()))?;
+        // A model group binds its member's instructions after the first save.
+        // Keep the system slot separate from append-only conversation messages
+        // even when this Run created the very first checkpoint.
+        if has_system {
+            let system = &wire_messages[0];
+            if roots.ids.is_empty() {
+                roots.ids.push(self.sync.persist(system, &[]).await?);
+                roots.base_count = 1;
+            } else if roots.ids[0] != BlobId::digest(system) {
+                roots.ids[0] = self.sync.persist(system, &[]).await?;
+            }
+        }
         if wire_messages.len() < roots.ids.len() {
             return Err(Error::Protocol(format!(
                 "Cursor stable history shrank from {} to {} roots",
@@ -104,13 +106,4 @@ impl CheckpointBuilder {
         });
         Ok(ids)
     }
-}
-
-fn changed_system_root(roots: &RootFrontier, messages: &[Vec<u8>]) -> Option<Vec<u8>> {
-    roots
-        .ids
-        .first()
-        .zip(messages.first())
-        .filter(|(current, message)| **current != BlobId::digest(message))
-        .map(|(_, message)| message.clone())
 }

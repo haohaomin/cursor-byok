@@ -437,6 +437,56 @@ async fn assert_no_switch(f: &Fixture, client: &Client, result: Value) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn first_group_run_can_bind_member_instructions_after_the_initial_checkpoint() {
+    let f = Fixture::new(false).await;
+    let primary = f
+        .store
+        .models()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|model| model.model_id == "primary")
+        .unwrap();
+    let mut input = primary.to_input();
+    input.system_prompt.enabled = true;
+    input.system_prompt.text = "MEMBER_ONLY_INSTRUCTION".into();
+    f.store
+        .update_model(&primary.model_hash, &input)
+        .await
+        .unwrap();
+
+    let mut client = f.client("member-prompt").await;
+    client.begin("member-prompt", "fresh", &f.alias_id).await;
+    let exec = client.read_exec().await;
+    let result = client.finish_read(exec).await;
+    assert_no_switch(&f, &client, result).await;
+
+    let head = f
+        .store
+        .ensure_conversation(&crate::model::ConversationId::new("fresh"))
+        .await
+        .unwrap();
+    let bytes = f.store.cursor_checkpoint(head).await.unwrap().unwrap();
+    let state = pb::ConversationStateStructure::decode(bytes.as_slice()).unwrap();
+    let system = crate::store::BlobId::from_bytes(&state.root_prompt_messages_json[0]).unwrap();
+    let bytes = f.store.get_blob(&system).await.unwrap().unwrap();
+    let root: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        root.to_string().matches("MEMBER_ONLY_INSTRUCTION").count(),
+        1
+    );
+    for request in f.fake.calls.lock().unwrap().iter() {
+        assert_eq!(
+            request["messages"][0]
+                .to_string()
+                .matches("MEMBER_ONLY_INSTRUCTION")
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn ordinary_tool_round_does_not_switch_after_output() {
     let f = Fixture::new(false).await;
     let mut client = f.client("ordinary").await;
