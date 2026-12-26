@@ -57,7 +57,7 @@ pub(crate) fn arguments(call: &ToolCall) -> Result<Arguments> {
     }
     let task_id = match values.get("task_id") {
         None | Some(Value::Null) => "",
-        Some(Value::String(id)) => id.trim(),
+        Some(Value::String(id)) => id.trim_matches(super::text::js_whitespace),
         _ => return Err(Error::Protocol("Await task_id must be a string".into())),
     };
     let task_id = if task_id.eq_ignore_ascii_case("none") {

@@ -54,7 +54,7 @@ pub(super) async fn start(
         return local::task_failure(call, SUBAGENTS_DISABLED_REMINDER);
     }
     if call.name.eq_ignore_ascii_case("Task")
-        && TaskTarget::from_call(call) == TaskTarget::Fork
+        && TaskTarget::from_call(call)? == TaskTarget::Fork
         && call
             .arguments
             .get("environment")
@@ -81,7 +81,7 @@ pub(super) async fn start(
                     .arguments
                     .get("environment")
                     .is_none_or(|v| v == "local")
-                && matches!(TaskTarget::from_call(call), TaskTarget::Resume(_)) =>
+                && matches!(TaskTarget::from_call(call)?, TaskTarget::Resume(_)) =>
         {
             exec::interrupt(runtime, results, call, context).await
         }

@@ -500,7 +500,7 @@ fn read_mcp(value: &pb::ReadMcpResourceExecResult) -> Result<(String, bool)> {
 fn task(value: &pb::SubagentResult, call: &ToolCall) -> Result<(String, bool)> {
     use pb::subagent_result::Result as R;
     match value.result.as_ref().ok_or_else(|| missing("subagent"))? {
-        R::Success(value) if !matches!(TaskTarget::from_call(call), TaskTarget::Resume(_)) => {
+        R::Success(value) if !matches!(TaskTarget::from_call(call)?, TaskTarget::Resume(_)) => {
             let name = call
                 .arguments
                 .get("description")

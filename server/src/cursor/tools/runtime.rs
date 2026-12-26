@@ -181,21 +181,21 @@ pub(crate) enum TaskTarget<'a> {
 }
 
 impl<'a> TaskTarget<'a> {
-    pub(crate) fn from_call(call: &'a ToolCall) -> Self {
-        match call
-            .arguments
-            .get("resume")
-            .and_then(serde_json::Value::as_str)
-        {
-            None | Some("") => Self::New,
-            Some(id)
-                if id
-                    .trim_matches(super::text::js_whitespace)
-                    .eq_ignore_ascii_case("self") =>
-            {
-                Self::Fork
-            }
-            Some(id) => Self::Resume(id),
+    pub(crate) fn from_call(call: &'a ToolCall) -> Result<Self> {
+        use serde_json::Value;
+        let id = match call.arguments.get("resume") {
+            None | Some(Value::Null) => return Ok(Self::New),
+            Some(Value::String(id)) if id.is_empty() => return Ok(Self::New),
+            Some(Value::String(id)) => id.trim_matches(super::text::js_whitespace),
+            _ => return Err(Error::Protocol("Task resume ID must be a string".into())),
+        };
+        if id.is_empty() {
+            return Err(Error::Protocol("Task resume ID cannot be blank".into()));
+        }
+        if id.eq_ignore_ascii_case("self") {
+            Ok(Self::Fork)
+        } else {
+            Ok(Self::Resume(id))
         }
     }
 }
@@ -259,8 +259,9 @@ impl ExecContext {
     pub(super) fn task_parameters(
         &self,
         call: &ToolCall,
+        target: TaskTarget<'_>,
     ) -> Vec<pb::requested_model::ModelParameterValue> {
-        match TaskTarget::from_call(call) {
+        match target {
             TaskTarget::Resume(_) => return vec![],
             // A fork copies the parent's settings even if this role uses the same model ID.
             TaskTarget::Fork => {
@@ -304,8 +305,9 @@ impl ExecContext {
             return;
         }
         let state = match TaskTarget::from_call(call) {
-            TaskTarget::Resume(agent) => states.get(agent),
-            TaskTarget::New | TaskTarget::Fork => None,
+            Ok(TaskTarget::Resume(agent)) => states.get(agent),
+            Ok(TaskTarget::New | TaskTarget::Fork) => None,
+            Err(_) => return,
         };
         // The schema allows omission, but CLI needs a nonempty type to
         // persist a Task and to identify its next request as a child.
@@ -354,7 +356,10 @@ impl ExecContext {
         if self.task_disabled(call) {
             return Ok(prepared);
         }
-        let target = TaskTarget::from_call(call);
+        let target = TaskTarget::from_call(call)?;
+        if let TaskTarget::Resume(id) = target {
+            prepared.arguments["resume"] = id.into();
+        }
         let role = self.subagent_roles.iter().find(|role| {
             target == TaskTarget::New && !role.name.is_empty() && role.name == subagent_type
         });

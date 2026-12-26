@@ -122,7 +122,8 @@ pub(crate) fn request_args(
             tool_call_id: call.call_id.clone(),
         }),
         "task" => {
-            let (resume_agent_id, fork_agent_id) = match TaskTarget::from_call(call) {
+            let target = TaskTarget::from_call(call)?;
+            let (resume_agent_id, fork_agent_id) = match target {
                 TaskTarget::New => (None, None),
                 TaskTarget::Fork => (None, Some(context.conversation_id.clone())),
                 TaskTarget::Resume(id) => (Some(id.to_owned()), None),
@@ -133,7 +134,7 @@ pub(crate) fn request_args(
                 readonly: context.readonly_role(&subagent_type),
                 subagent_type,
                 model_id: string("model")?,
-                model_parameters: context.task_parameters(call),
+                model_parameters: context.task_parameters(call, target),
                 prompt: string("prompt")?,
                 resume_agent_id,
                 run_in_background: call

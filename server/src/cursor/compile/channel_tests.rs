@@ -1039,6 +1039,7 @@ fn cli_resume_uses_the_selected_branch_and_only_available_models() {
     };
     assert_eq!(dispatch(&reader, "child", None), "reader");
     assert_eq!(dispatch(&writer, "child", None), "writer");
+    assert_eq!(dispatch(&writer, " \u{feff}child\t", None), "writer");
     assert_eq!(dispatch(&reader, "child", Some("")), "reader");
     assert_eq!(dispatch(&writer, "child", Some(" \t ")), "writer");
     assert_eq!(dispatch(&reader, "child", Some("inherit")), "reader");
@@ -1079,6 +1080,7 @@ async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resu
         ("", None, "generalPurpose", false),
         ("self", None, "generalPurpose", false),
         ("agent", None, "Inspector", true),
+        (" \u{feff}agent\n", None, "Inspector", true),
         ("agent", Some(""), "Inspector", true),
         ("agent", Some("  \t"), "Inspector", true),
         ("agent", Some("\u{feff}"), "Inspector", true),
@@ -1109,6 +1111,11 @@ async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resu
         };
         assert_eq!(args.subagent_type, kind, "{target}");
         assert_eq!(args.readonly, readonly, "{target}");
+        if kind == "Inspector" && explicit.is_none() {
+            assert_eq!(args.resume_agent_id.as_deref(), Some("agent"));
+            assert_eq!(prepared.arguments["resume"], "agent");
+            assert_eq!(call.arguments["resume"], target);
+        }
         if target != "self" {
             assert_eq!(args.model_id, "chosen");
         }

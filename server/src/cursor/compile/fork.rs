@@ -61,7 +61,7 @@ pub(super) async fn parent(
         return Ok(None);
     };
     let args = &call.arguments;
-    if TaskTarget::from_call(call) != TaskTarget::Fork
+    if !matches!(TaskTarget::from_call(call), Ok(TaskTarget::Fork))
         || args["prompt"].as_str() != Some(user.text.as_str())
         || subagent_key(exec.task_role(call)) != subagent_key(role)
     {

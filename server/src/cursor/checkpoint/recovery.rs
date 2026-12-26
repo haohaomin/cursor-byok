@@ -268,7 +268,7 @@ impl CheckpointBuilder {
         // Match the entire batch before using any local evidence of a launch.
         if pending.calls.iter().any(|call| {
             call.name.eq_ignore_ascii_case("Task")
-                && TaskTarget::from_call(call) == TaskTarget::Fork
+                && matches!(TaskTarget::from_call(call), Ok(TaskTarget::Fork))
         }) {
             if let Some(round) = self
                 .store

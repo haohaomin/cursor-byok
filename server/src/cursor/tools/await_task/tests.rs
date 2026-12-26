@@ -21,6 +21,16 @@ fn call(args: Value) -> ToolCall {
     }
 }
 
+#[test]
+fn await_ignores_only_outer_padding_around_the_requested_task() {
+    for task in ["child", "child 2", "007"] {
+        let input = call(json!({"task_id": format!(" \u{feff}{task}\u{3000}\t")}));
+        let args = arguments(&input).unwrap();
+        assert_eq!(args.wire().task_id, task);
+        assert_eq!(args.is_shell(), task == "007");
+    }
+}
+
 async fn begin(args: Value) -> (CursorToolRuntime, ToolResultReceiver, ToolStart) {
     let runtime = CursorToolRuntime::default();
     let (sender, receiver) = tool_result_channel();

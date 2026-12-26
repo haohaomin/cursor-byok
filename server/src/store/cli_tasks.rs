@@ -69,7 +69,8 @@ impl Store {
                 WHERE c.parent_checkpoint_id IS NOT NULL
              ), receipts AS (
                 SELECT p.round_id, p.call_id, p.cli_finished, l.depth, t.completion_seq,
-                       json_extract(t.arguments_json, '$.resume') = p.cli_agent_id AS resumed
+                       json_type(t.arguments_json, '$.resume') = 'text' AND
+                       trim(json_extract(t.arguments_json, '$.resume'), ?) = p.cli_agent_id AS resumed
                 FROM lineage l CROSS JOIN tool_round_calls t ON t.committed_checkpoint_id = l.id
                 JOIN cursor_tool_completions p USING(round_id, call_id)
                 WHERE t.status = 'completed' AND t.result_is_error = 0 AND p.cli_agent_id = ?
@@ -87,6 +88,7 @@ impl Store {
              )",
         )
         .bind(conversation)
+        .bind(crate::model::TOOL_WHITESPACE)
         .bind(agent)
         .fetch_optional(&self.pool)
         .await?;
@@ -272,6 +274,25 @@ mod tests {
                 let next = store.cli_task("parent", "agent").await.unwrap().unwrap();
                 assert_eq!(next.round_id, "second");
                 assert!(!next.finished && next.answer.is_none());
+                // Canonical history retains the provider's exact untrimmed arguments.
+                for (resume, found) in [
+                    ("other", false),
+                    ("ag ent", false),
+                    (" \t\u{feff}agent\u{3000}\n", true),
+                ] {
+                    sqlx::query(
+                        "UPDATE tool_round_calls SET arguments_json=? WHERE round_id='second'",
+                    )
+                    .bind(serde_json::json!({"resume": resume}).to_string())
+                    .execute(store.pool())
+                    .await
+                    .unwrap();
+                    assert_eq!(
+                        store.cli_task("parent", "agent").await.unwrap().is_some(),
+                        found,
+                        "{resume:?}"
+                    );
+                }
                 store
                     .finish_cli_task(id, "call", "agent", None)
                     .await

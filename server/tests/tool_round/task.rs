@@ -47,6 +47,19 @@ fn self_fork_uses_current_conversation_and_keeps_root_and_background() {
 }
 
 #[test]
+fn resume_trims_only_the_edges_of_the_dispatched_id() {
+    let context = exec_context();
+    for id in ["Self-123", "worker one", "work\u{85}er"] {
+        let padded = format!("\u{feff}\t{id}\u{3000}\n");
+        let task = fork(&padded);
+        let wire = args(&context, &task);
+        assert_eq!(wire.resume_agent_id.as_deref(), Some(id));
+        assert_eq!(wire.fork_agent_id, None);
+        assert_eq!(task.arguments["resume"], padded);
+    }
+}
+
+#[test]
 fn self_fork_keeps_the_parent_model_and_parameters_even_with_role_overrides() {
     let mut context = exec_context();
     let parameters = |value: &str| {
@@ -133,9 +146,16 @@ async fn task_validation_reports_errors_on_the_original_card_without_dispatch() 
     malformed.argument_error = Some("invalid JSON".into());
     let mut invalid = fork("worker");
     invalid.arguments["environment"] = json!("invalid");
+    let mut number = fork("worker");
+    number.arguments["resume"] = json!(1234);
+    let mut array = fork("worker");
+    array.arguments["resume"] = json!(["worker"]);
     for (invocation, expected) in [
         (malformed, "invalid JSON"),
         (invalid, "unknown Task environment"),
+        (number, "Task resume ID"),
+        (array, "Task resume ID"),
+        (fork(" \u{feff}\t"), "Task resume ID"),
     ] {
         let dispatched = dispatcher
             .start_batch(
