@@ -27,7 +27,7 @@ impl ConversationOutput {
         parts: Option<pb::RequestContextPartReferences>,
         state: InjectionState<'_>,
     ) -> Result<()> {
-        let child_input = super::super::inputs::idless_child_input(&action);
+        let mut child_input = None;
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
@@ -43,6 +43,12 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
+            child_input = super::super::inputs::child_message(
+                user_message,
+                &action.prepend_user_messages,
+                action.trailing_conversation_history.as_ref(),
+                self.blob_sync.text_ids(),
+            );
         }
         let injection_id = format!("user-message:{}", user_message.message_id);
         // A new transport sequence number can redeliver an already accepted
@@ -163,10 +169,11 @@ impl ConversationOutput {
                 if self.inputs.saved_injection(&action.injection_id, None) {
                     return self.confirm_persisted_input(action.injection_id, None);
                 }
-                child_input = super::super::inputs::idless_child_message(user, &[], None);
                 self.context
                     .identify_live_subagent_user(user, &mut [], None, &self.blob_sync)
                     .await?;
+                child_input =
+                    super::super::inputs::child_message(user, &[], None, self.blob_sync.text_ids());
             }
             let original = format!("user-message:{}", user.message_id);
             if !user.message_id.is_empty() && self.inputs.contains(&original) {

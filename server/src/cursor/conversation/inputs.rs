@@ -3,6 +3,7 @@ use crate::{
     cursor::{
         compile::RuntimeAction,
         protocol::{events, input_ids, proto::agent::v1 as pb},
+        services::blob_sync::TextBlobIds,
         transport::TransportHandle,
     },
     model::{CanonicalMessage, Origin, Role},
@@ -30,24 +31,33 @@ struct State {
 // After TurnEnded the transport itself handles KV replies. It cannot wait
 // for a Blob read to identify a replay. Compare the submitted instruction,
 // using the same content address for inline and referenced text.
-pub(super) fn idless_child_input(action: &pb::UserMessageAction) -> Option<BlobId> {
-    idless_child_message(
-        action.user_message.as_ref()?,
-        &action.prepend_user_messages,
-        action.trailing_conversation_history.as_ref(),
-    )
-}
-
-pub(super) fn idless_child_message(
-    user: &pb::UserMessage,
-    prepended: &[pb::UserMessage],
-    trailing: Option<&pb::ConversationHistory>,
+pub(super) fn idless_child_input(
+    action: &pb::UserMessageAction,
+    ids: &TextBlobIds,
 ) -> Option<BlobId> {
+    let user = action.user_message.as_ref()?;
     if !user.message_id.is_empty() {
         return None;
     }
+    child_message(
+        user,
+        &action.prepend_user_messages,
+        action.trailing_conversation_history.as_ref(),
+        ids,
+    )
+}
+
+// Live inputs reach here after hydration and assignment of their generated ID.
+pub(super) fn child_message(
+    user: &pb::UserMessage,
+    prepended: &[pb::UserMessage],
+    trailing: Option<&pb::ConversationHistory>,
+    ids: &TextBlobIds,
+) -> Option<BlobId> {
+    let mut user = user.clone();
+    user.message_id.clear();
     let mut input = pb::UserMessageAction {
-        user_message: Some(user.clone()),
+        user_message: Some(user),
         prepend_user_messages: prepended.to_vec(),
         trailing_conversation_history: trailing.cloned(),
         ..Default::default()
@@ -57,13 +67,20 @@ pub(super) fn idless_child_message(
         .iter_mut()
         .chain(&mut input.prepend_user_messages)
     {
+        message.rich_text = None;
+        message.rich_text_blob_id = None;
         if !message.text.is_empty() {
             message.text_blob_id =
                 Some(BlobId::digest(message.text.as_bytes()).as_bytes().to_vec());
             message.text.clear();
+        } else if let Some(raw) = message.pending_text_blob() {
+            let id = ids.resolve(raw)?;
+            message.text_blob_id = (id != BlobId::digest(b"")).then(|| id.as_bytes().to_vec());
+        } else {
+            message.text_blob_id = None;
         }
         if let Some(selected) = &mut message.selected_context {
-            normalize_attachments(selected)?;
+            normalize_attachments(selected, ids)?;
             if *selected == pb::SelectedContext::default() {
                 message.selected_context = None;
             }
@@ -74,7 +91,7 @@ pub(super) fn idless_child_message(
 
 // Match selected_context's entries-first ordering and first occurrence wins.
 // Only the temporary copy used for replay detection is modified.
-fn normalize_attachments(selected: &mut pb::SelectedContext) -> Option<()> {
+fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) -> Option<()> {
     use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
 
     let entries = std::mem::take(&mut selected.extra_context_entries)
@@ -91,7 +108,13 @@ fn normalize_attachments(selected: &mut pb::SelectedContext) -> Option<()> {
                 }
                 BlobId::digest(value.as_bytes())
             }
-            Text::BlobId(id) => BlobId::from_bytes(&id).ok()?,
+            Text::BlobId(raw) => {
+                let id = ids.resolve(&raw)?;
+                if id == BlobId::digest(b"") {
+                    continue;
+                }
+                id
+            }
         };
         if seen.insert(id.clone()) {
             selected.extra_context_entries.push(pb::ExtraContextEntry {
@@ -115,6 +138,26 @@ fn normalize_attachments(selected: &mut pb::SelectedContext) -> Option<()> {
             None => continue,
         };
         image.data_or_blob_id = Some(Image::BlobId(id));
+        // Path-only Task attachments took the None branch above. An
+        // embedded image is identified by its bytes and MIME type.
+        image.mime_type = image.mime_type.trim().into();
+        image.path.clear();
+        image.uuid.clear();
+        image.dimension = None;
+    }
+    if let Some(pb::invocation_context::Data::IdeState(ide)) = selected
+        .invocation_context
+        .as_mut()
+        .and_then(|context| context.data.as_mut())
+    {
+        for file in ide
+            .visible_files
+            .iter_mut()
+            .chain(&mut ide.recently_viewed_files)
+        {
+            file.cursor_position = None;
+            file.total_lines = 0;
+        }
     }
     Some(())
 }
@@ -297,7 +340,8 @@ mod tests {
             prepend_user_messages: vec![message("first")],
             ..Default::default()
         };
-        let original = idless_child_input(&action).unwrap();
+        let ids = TextBlobIds::default();
+        let original = idless_child_input(&action, &ids).unwrap();
         inputs.remember_child_input(1, original.clone());
         for user in action
             .user_message
@@ -307,12 +351,12 @@ mod tests {
             user.text_blob_id = Some(BlobId::digest(user.text.as_bytes()).as_bytes().to_vec());
             user.text.clear();
         }
-        let replay = idless_child_input(&action).unwrap();
+        let replay = idless_child_input(&action, &ids).unwrap();
         assert_eq!(original, replay);
         assert!(inputs.has_child_input(1, replay.clone()));
         assert!(!inputs.has_child_input(2, replay));
         action.prepend_user_messages.clear();
-        assert!(!inputs.has_child_input(1, idless_child_input(&action).unwrap()));
+        assert!(!inputs.has_child_input(1, idless_child_input(&action, &ids).unwrap()));
     }
 
     #[test]
@@ -339,20 +383,69 @@ mod tests {
             child_selection(None),
             child_selection(Some(pb::SelectedContext {
                 extra_context: vec![String::new()],
+                extra_context_entries: vec![entry(Reference(
+                    BlobId::digest(b"").as_bytes().to_vec()
+                ))],
                 ..Default::default()
             }))
         );
     }
 
     fn child_selection(selected_context: Option<pb::SelectedContext>) -> Option<BlobId> {
-        idless_child_input(&pb::UserMessageAction {
+        idless_child_input(
+            &pb::UserMessageAction {
+                user_message: Some(pb::UserMessage {
+                    text: "review".into(),
+                    selected_context,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            &TextBlobIds::default(),
+        )
+    }
+
+    #[test]
+    fn child_replays_ignore_display_details_but_preserve_the_focused_file() {
+        use pb::invocation_context::{ide_state, Data, IdeState};
+        let mut user = pb::UserMessageAction {
             user_message: Some(pb::UserMessage {
                 text: "review".into(),
-                selected_context,
                 ..Default::default()
             }),
             ..Default::default()
-        })
+        };
+        let mut key = |path: &str, line: i32| {
+            let message = user.user_message.as_mut().unwrap();
+            message.rich_text = Some(format!("view {line}"));
+            message.selected_context = Some(pb::SelectedContext {
+                invocation_context: Some(pb::InvocationContext {
+                    data: Some(Data::IdeState(IdeState {
+                        visible_files: vec![ide_state::File {
+                            path: path.into(),
+                            total_lines: line,
+                            cursor_position: Some(ide_state::file::CursorPosition {
+                                line,
+                                ..Default::default()
+                            }),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })),
+                }),
+                selected_images: vec![pb::SelectedImage {
+                    mime_type: "image/png".into(),
+                    data_or_blob_id: Some(pb::selected_image::DataOrBlobId::Data(vec![1, 2])),
+                    uuid: format!("attachment-{line}"),
+                    path: format!("preview-{line}.png"),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            idless_child_input(&user, &TextBlobIds::default()).unwrap()
+        };
+        assert_eq!(key("a.rs", 4), key("a.rs", 6));
+        assert_ne!(key("a.rs", 4), key("b.rs", 4));
     }
 
     #[test]

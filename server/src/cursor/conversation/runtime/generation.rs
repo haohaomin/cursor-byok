@@ -328,7 +328,7 @@ pub(super) fn spawn_run_request(
             if let Some(pb::conversation_action::Action::UserMessageAction(action)) =
                 kickoff.filter(|_| context.kickoff_replay.is_some())
             {
-                if let Some(input) = super::super::inputs::idless_child_input(action) {
+                if let Some(input) = super::super::inputs::idless_child_input(action, blob_sync.text_ids()) {
                     generation.inputs.remember_child_input(generation.tasks.owner, input);
                 }
             }

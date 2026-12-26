@@ -91,6 +91,7 @@ impl RunGeneration {
     fn handles_user_message(
         &self,
         handle: &TransportHandle,
+        blobs: &BlobSynchronizer,
         action: pb::UserMessageAction,
         parts: Option<pb::RequestContextPartReferences>,
     ) -> bool {
@@ -116,7 +117,7 @@ impl RunGeneration {
             action
         };
         if self.request.subagent_type_name.is_some()
-            && super::inputs::idless_child_input(&action)
+            && super::inputs::idless_child_input(&action, blobs.text_ids())
                 .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, input))
         {
             return true;
@@ -661,6 +662,7 @@ impl ConversationRuntime {
                                             if previous.tasks.is_cancelled()
                                                 || previous.handles_user_message(
                                                     &handle,
+                                                    &blob_sync,
                                                     action,
                                                     conversation_action
                                                         .request_context_parts

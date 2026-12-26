@@ -22,6 +22,27 @@ type BlobSetSender = oneshot::Sender<Result<()>>;
 const SET_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const GET_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+// Idle input handling owns the KV reply loop and cannot wait for a GET.
+// Only remember IDs whose decoded text differs because of a UTF-8 BOM.
+#[derive(Default)]
+pub(in crate::cursor) struct TextBlobIds {
+    without_bom: Mutex<HashMap<BlobId, BlobId>>,
+}
+
+impl TextBlobIds {
+    fn observe(&self, id: &BlobId, bytes: &[u8]) {
+        if let Some(text) = bytes.strip_prefix(b"\xef\xbb\xbf") {
+            let decoded = BlobId::digest(text);
+            self.without_bom.lock().insert(id.clone(), decoded);
+        }
+    }
+
+    pub(in crate::cursor) fn resolve(&self, raw: &[u8]) -> Option<BlobId> {
+        let id = BlobId::from_bytes(raw).ok()?;
+        Some(self.without_bom.lock().get(&id).cloned().unwrap_or(id))
+    }
+}
+
 #[derive(Clone)]
 pub struct BlobSynchronizer {
     inner: Arc<Inner>,
@@ -36,6 +57,7 @@ struct Inner {
     set_requests: Mutex<HashMap<u32, PendingSet>>,
     client_blobs: Mutex<HashSet<BlobId>>,
     received_blobs: Mutex<HashSet<BlobId>>,
+    text_ids: TextBlobIds,
     get_requests: Mutex<HashMap<u32, PendingGet>>,
 }
 
@@ -83,6 +105,7 @@ impl BlobSynchronizer {
                 set_requests: Mutex::new(HashMap::new()),
                 client_blobs: Mutex::new(HashSet::new()),
                 received_blobs: Mutex::new(HashSet::new()),
+                text_ids: TextBlobIds::default(),
                 get_requests: Mutex::new(HashMap::new()),
             }),
         }
@@ -281,8 +304,13 @@ impl BlobSynchronizer {
         Ok(())
     }
 
+    pub(in crate::cursor) fn text_ids(&self) -> &TextBlobIds {
+        &self.inner.text_ids
+    }
+
     pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
         if let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? {
+            self.inner.text_ids.observe(blob_id, &data);
             if let Some(trace) = self.inner.handle.trace() {
                 trace.linked_blob(
                     "blob_get",
@@ -386,6 +414,7 @@ impl BlobSynchronizer {
         }
         self.inner.store.put_blob(data, &[]).await?;
         self.inner.received_blobs.lock().insert(blob_id.clone());
+        self.inner.text_ids.observe(blob_id, data);
         Ok(())
     }
 
@@ -475,6 +504,21 @@ mod tests {
     }
 
     const FIXTURE_BLOB: &[u8] = b"ordinary fixture blob contents";
+
+    #[test]
+    fn text_identity_removes_only_one_observed_bom() {
+        let ids = TextBlobIds::default();
+        let plain = BlobId::digest(b"body");
+        let once = "\u{feff}body".as_bytes();
+        let twice = "\u{feff}\u{feff}body".as_bytes();
+        let one = BlobId::digest(once);
+        let two = BlobId::digest(twice);
+        assert_eq!(ids.resolve(one.as_bytes()), Some(one.clone()));
+        ids.observe(&one, once);
+        ids.observe(&two, twice);
+        assert_eq!(ids.resolve(one.as_bytes()), Some(plain));
+        assert_eq!(ids.resolve(two.as_bytes()), Some(one));
+    }
 
     async fn blob_fixture() -> (
         BlobSynchronizer,

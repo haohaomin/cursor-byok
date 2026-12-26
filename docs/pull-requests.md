@@ -81,9 +81,9 @@
 
 ### 2026-12-26 本地复测
 
-- [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2`、[#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 和 [#515](https://github.com/leookun/cursor-byok/pull/515) 的 `ef0bd94b` 均未覆盖[从队列投递无消息 ID 的子代理追问](issues.md#2026-12-26-本地复测)。本地独立补齐。首条指令在启动与运行时的标识不同，重发时以原始消息的保存结果为准。原补丁未合入。
+- [#484](https://github.com/leookun/cursor-byok/pull/484) 的 `ea5864a2`、[#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 和 [#515](https://github.com/leookun/cursor-byok/pull/515) 的 `ef0bd94b` 均未覆盖[从队列投递无消息 ID 的子代理追问](issues.md#2026-12-26-本地复测)。本地独立补齐。首条指令在启动与运行时的标识不同，重发时以原始消息的保存结果为准。原补丁未合入。 三个 head 均无检查记录，上游均显示可合并。本地另补齐回合结束后的重传识别和重连附件。模拟客户端已验证单个父工具调用头、独立投递确认和同文新轮次，原 Windows 客户端仍待验证。
 
-子代理修复通过 947 项服务端单测和 11 组集成测试，共 1,319 项。格式检查和 Clippy 通过。
+队列追问修复的 1,319 项测试通过。回合结束后的重传另通过 1,211 项测试。格式检查和 Clippy 通过。
 
 ### 2026-12-25 本地复测
 

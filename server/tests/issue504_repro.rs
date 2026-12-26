@@ -186,6 +186,15 @@ async fn setup_run(
     initial: pb::ConversationAction,
     subagent_type_name: Option<String>,
 ) -> (tempfile::TempDir, TransportRegistry, Client) {
+    setup_input(provider, initial, subagent_type_name, vec![]).await
+}
+
+async fn setup_input(
+    provider: &fake_provider::FakeProvider,
+    initial: pb::ConversationAction,
+    subagent_type_name: Option<String>,
+    pre_fetched_blobs: Vec<pb::PreFetchedBlob>,
+) -> (tempfile::TempDir, TransportRegistry, Client) {
     let (directory, store) = fixtures::temp_store().await;
     let registry = TransportRegistry::new(
         store,
@@ -207,6 +216,7 @@ async fn setup_run(
                 pb::AgentRunRequest {
                     action: Some(initial),
                     subagent_type_name,
+                    pre_fetched_blobs,
                     conversation_id: Some("conversation-504".into()),
                     run_id: Some("delivery-504".into()),
                     requested_model: Some(pb::RequestedModel {
@@ -269,6 +279,79 @@ async fn child_after_turn_end_ignores_replayed_kickoff() {
 #[tokio::test]
 async fn child_after_turn_end_ignores_replayed_steer() {
     child_after_end(Some(runtime_user("", "STEER_504")), "").await;
+}
+
+#[tokio::test]
+async fn child_after_turn_end_matches_decoded_text_and_selected_notes() {
+    use cursor_server::store::BlobId;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let mut blobs = vec![];
+    let mut reference = |text: &str| {
+        let value = format!("\u{feff}{text}").into_bytes();
+        let id = BlobId::digest(&value).as_bytes().to_vec();
+        blobs.push(pb::PreFetchedBlob {
+            id: id.clone(),
+            value,
+        });
+        id
+    };
+    let mut initial = action("", "");
+    let Some(pb::conversation_action::Action::UserMessageAction(ref mut start)) = initial.action
+    else {
+        unreachable!()
+    };
+    let user = start.user_message.as_mut().unwrap();
+    user.text_blob_id = Some(reference("KICKOFF_504"));
+    user.selected_context = Some(pb::SelectedContext {
+        extra_context_entries: vec![pb::ExtraContextEntry {
+            data_or_blob_id: Some(pb::extra_context_entry::DataOrBlobId::BlobId(reference(
+                "NOTE_504",
+            ))),
+        }],
+        ..Default::default()
+    });
+    let (_directory, registry, mut client) =
+        setup_input(&provider, initial, Some("generalPurpose".into()), blobs).await;
+    let mut replay = action("", "KICKOFF_504");
+    let Some(pb::conversation_action::Action::UserMessageAction(ref mut again)) = replay.action
+    else {
+        unreachable!()
+    };
+    again.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+        extra_context: vec!["NOTE_504".into()],
+        ..Default::default()
+    });
+    loop {
+        let message = client
+            .next(Duration::from_secs(5))
+            .await
+            .expect("child ended before the retransmission");
+        if let pb::agent_server_message::Message::InteractionUpdate(update) = message {
+            if matches!(
+                update.message,
+                Some(pb::interaction_update::Message::TurnEnded(_))
+            ) {
+                client
+                    .send(pb::AgentClientMessage {
+                        message: Some(pb::agent_client_message::Message::ConversationAction(
+                            replay,
+                        )),
+                    })
+                    .await;
+                break;
+            }
+        }
+    }
+    client.finish().await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let history = serde_json::to_string(&requests[0].history).unwrap();
+    assert_eq!(history.matches("KICKOFF_504").count(), 1);
+    assert_eq!(history.matches("NOTE_504").count(), 1);
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 1);
+    registry.shutdown().await;
 }
 
 #[tokio::test]
