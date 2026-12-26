@@ -79,39 +79,6 @@ impl Store {
         Ok(saved)
     }
 
-    pub(crate) async fn create_models_if_missing(
-        &self,
-        inputs: &[ModelConfigInput],
-    ) -> Result<usize> {
-        let mut normalized = Vec::with_capacity(inputs.len());
-        let mut hashes = HashSet::with_capacity(inputs.len());
-        for input in inputs {
-            let input = normalize_model_input(input)?;
-            let hash = model_hash(&input)?;
-            if hashes.insert(hash.clone()) {
-                normalized.push((hash, input));
-            }
-        }
-        let now = now_ms();
-        let _write = self.writes.lock().await;
-        let mut transaction = self.pool.begin().await?;
-        let max_sort_order =
-            sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(sort_order), 0) FROM model_configs")
-                .fetch_one(&mut *transaction)
-                .await?;
-        let mut inserted = 0;
-        for (index, (hash, input)) in normalized.iter_mut().enumerate() {
-            input.sort_order = max_sort_order
-                .checked_add(i64::try_from(index + 1).expect("model order fits in i64"))
-                .expect("model order fits in i64");
-            inserted += usize::from(
-                insert_model_with_conflict(&mut transaction, hash, input, now, true).await?,
-            );
-        }
-        transaction.commit().await?;
-        Ok(inserted)
-    }
-
     pub async fn update_model(
         &self,
         current_hash: &str,
@@ -306,18 +273,7 @@ pub(super) async fn insert_model(
     input: &ModelConfigInput,
     now: i64,
 ) -> Result<()> {
-    insert_model_with_conflict(transaction, hash, input, now, false).await?;
-    Ok(())
-}
-
-async fn insert_model_with_conflict(
-    transaction: &mut Transaction<'_, Sqlite>,
-    hash: &str,
-    input: &ModelConfigInput,
-    now: i64,
-    ignore_existing: bool,
-) -> Result<bool> {
-    let mut statement = String::from(
+    sqlx::query(
         r#"INSERT INTO model_configs(
             model_hash, sort_order, display_name, group_name, model_type, base_url, use_full_url, api_key, tooltip_data,
             model_id, reasoning_effort, openai_endpoint, openai_extra_params_enabled,
@@ -327,11 +283,7 @@ async fn insert_model_with_conflict(
             max_completion_tokens, anthropic_max_tokens, anthropic_thinking_effort,
             thinking_budget_tokens, system_prompt_enabled, system_prompt, system_prompt_position, created_at_ms, updated_at_ms
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
-    );
-    if ignore_existing {
-        statement.push_str(" ON CONFLICT(model_hash) DO NOTHING");
-    }
-    let result = sqlx::query(&statement)
+    )
         .bind(hash)
         .bind(input.sort_order)
         .bind(&input.display_name)
@@ -364,7 +316,7 @@ async fn insert_model_with_conflict(
         .execute(&mut **transaction)
         .await
         .map_err(|error| model_write_error(error, input))?;
-    Ok(result.rows_affected() == 1)
+    Ok(())
 }
 
 pub(super) fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {

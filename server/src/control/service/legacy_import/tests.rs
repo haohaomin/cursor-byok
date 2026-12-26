@@ -183,6 +183,43 @@ async fn changed_legacy_source_requires_new_preview_without_writing_models() {
 }
 
 #[tokio::test]
+async fn legacy_review_cannot_restore_a_removed_model_even_when_counts_match() {
+    let fixture = fixture().await;
+    let first = config_model("first", OLD_KEY);
+    let second = config_model("second", NEW_KEY);
+    let both = source_config(&[first.clone(), second.clone()]);
+    fs::write(&fixture.source, source_config(&[first])).unwrap();
+    let initial = preview(&fixture).await;
+    assert_eq!(confirm(&fixture, &initial).await.0, StatusCode::OK);
+
+    fs::write(&fixture.source, &both).unwrap();
+    let reviewed = preview(&fixture).await;
+    assert_eq!(reviewed["new_models"], 1);
+    assert_eq!(reviewed["models"][0]["existing"], true);
+    let model = fixture.store.models().await.unwrap().remove(0);
+    fixture.store.delete_model(&model.model_hash).await.unwrap();
+    fs::write(&fixture.source, source_config(&[second])).unwrap();
+    assert_eq!(
+        send(&fixture.router, Method::POST, IMPORT, None).await.0,
+        StatusCode::OK
+    );
+    fs::write(&fixture.source, both).unwrap();
+
+    let (status, body) = confirm(&fixture, &reviewed).await;
+    assert_stale(status, &body);
+    let remaining = fixture.store.models().await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].model_id, "second");
+    let refreshed = preview(&fixture).await;
+    assert_eq!(refreshed["new_models"], 1);
+    assert_eq!(refreshed["models"][0]["existing"], false);
+    assert_eq!(
+        confirm(&fixture, &refreshed).await.1,
+        json!({"imported":1,"skipped":1,"total":2})
+    );
+}
+
+#[tokio::test]
 async fn changes_not_visible_in_the_legacy_preview_are_also_bound() {
     let fixture = fixture().await;
     fs::write(

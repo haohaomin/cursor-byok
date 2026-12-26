@@ -12,7 +12,7 @@ use crate::{
     Error, Result,
 };
 
-use super::Store;
+use super::{models::insert_model, now_ms, Store};
 
 pub struct LegacyModelImportPlan {
     pub models: Vec<LegacyModelImportEntry>,
@@ -80,29 +80,9 @@ struct LegacyModel {
     thinking_budget_tokens: u64,
 }
 
-impl Store {
-    pub async fn preview_v0049_model_config(&self, path: &Path) -> Result<LegacyModelImportPlan> {
-        let raw = read_v0049_model_config(path)?;
-        self.preview_v0049_bytes(&raw).await
-    }
-
-    pub(crate) async fn preview_v0049_model_snapshot(
-        &self,
-        path: &Path,
-    ) -> Result<(LegacyModelImportPlan, [u8; 32])> {
-        let raw = read_v0049_model_config(path)?;
-        let fingerprint = Sha256::digest(&raw).into();
-        Ok((self.preview_v0049_bytes(&raw).await?, fingerprint))
-    }
-
-    async fn preview_v0049_bytes(&self, raw: &[u8]) -> Result<LegacyModelImportPlan> {
+impl LegacyModelImportPlan {
+    fn parse(raw: &[u8]) -> Result<Self> {
         let inputs = parse_v0049_model_config(raw)?;
-        let existing = self
-            .models()
-            .await?
-            .into_iter()
-            .map(|model| model.model_hash)
-            .collect::<HashSet<_>>();
         let mut seen = HashSet::with_capacity(inputs.len());
         let mut models = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -110,18 +90,87 @@ impl Store {
             let hash = model_hash(&input)?;
             if seen.insert(hash.clone()) {
                 models.push(LegacyModelImportEntry {
-                    existing: existing.contains(&hash),
+                    existing: false,
                     model_hash: hash,
                     input,
                 });
             }
         }
-        Ok(LegacyModelImportPlan { models })
+        Ok(Self { models })
+    }
+
+    async fn mark_existing<'a>(&mut self, db: impl sqlx::SqliteExecutor<'a>) -> Result<()> {
+        let existing = sqlx::query_scalar::<_, String>("SELECT model_hash FROM model_configs")
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .collect::<HashSet<_>>();
+        for model in &mut self.models {
+            model.existing = existing.contains(&model.model_hash);
+        }
+        Ok(())
+    }
+
+    fn fingerprint(&self, raw: &[u8]) -> [u8; 32] {
+        // File bytes fix the row order. Bind each row's displayed action, not just the totals.
+        let mut hash = Sha256::new().chain_update(Sha256::digest(raw));
+        for model in &self.models {
+            hash.update([u8::from(model.existing)]);
+        }
+        hash.finalize().into()
+    }
+
+    async fn insert_missing(
+        self,
+        mut tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+    ) -> Result<LegacyModelImportOutcome> {
+        let total = self.models.len();
+        let now = now_ms();
+        let mut order: i64 =
+            sqlx::query_scalar("SELECT COALESCE(MAX(sort_order), 0) FROM model_configs")
+                .fetch_one(&mut *tx)
+                .await?;
+        let mut imported = 0;
+        for mut model in self.models.into_iter().filter(|m| !m.existing) {
+            order = order
+                .checked_add(1)
+                .ok_or_else(|| Error::Store("model sort order overflow".into()))?;
+            model.input.sort_order = order;
+            insert_model(&mut tx, &model.model_hash, &model.input, now).await?;
+            imported += 1;
+        }
+        tx.commit().await?;
+        Ok(LegacyModelImportOutcome {
+            imported,
+            skipped: total - imported,
+            total,
+        })
+    }
+}
+
+impl Store {
+    pub async fn preview_v0049_model_config(&self, path: &Path) -> Result<LegacyModelImportPlan> {
+        let (plan, _) = self.preview_v0049_model_snapshot(path).await?;
+        Ok(plan)
+    }
+
+    pub(crate) async fn preview_v0049_model_snapshot(
+        &self,
+        path: &Path,
+    ) -> Result<(LegacyModelImportPlan, [u8; 32])> {
+        let raw = read_v0049_model_config(path)?;
+        let mut plan = LegacyModelImportPlan::parse(&raw)?;
+        plan.mark_existing(&self.pool).await?;
+        let fingerprint = plan.fingerprint(&raw);
+        Ok((plan, fingerprint))
     }
 
     pub async fn import_v0049_model_config(&self, path: &Path) -> Result<LegacyModelImportOutcome> {
-        let raw = read_v0049_model_config(path)?;
-        self.import_v0049_bytes(&raw).await
+        let mut plan = LegacyModelImportPlan::parse(&read_v0049_model_config(path)?)?;
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin().await?;
+        plan.mark_existing(&mut *tx).await?;
+        plan.insert_missing(tx).await
     }
 
     pub(crate) async fn import_v0049_model_snapshot(
@@ -132,29 +181,17 @@ impl Store {
         let Ok(raw) = read_v0049_model_config(path) else {
             return Ok(None);
         };
-        let actual: [u8; 32] = Sha256::digest(&raw).into();
-        if actual != fingerprint {
+        // A missing or invalid file cannot be the one successfully previewed.
+        let Ok(mut plan) = LegacyModelImportPlan::parse(&raw) else {
+            return Ok(None);
+        };
+        let _write = self.writes.lock().await;
+        let mut tx = self.pool.begin().await?;
+        plan.mark_existing(&mut *tx).await?;
+        if plan.fingerprint(&raw) != fingerprint {
             return Ok(None);
         }
-        // Import the exact buffer that matched the preview, never reopen the file.
-        self.import_v0049_bytes(&raw).await.map(Some)
-    }
-
-    async fn import_v0049_bytes(&self, raw: &[u8]) -> Result<LegacyModelImportOutcome> {
-        let plan = self.preview_v0049_bytes(raw).await?;
-        let total = plan.models.len();
-        let missing = plan
-            .models
-            .into_iter()
-            .filter(|model| !model.existing)
-            .map(|model| model.input)
-            .collect::<Vec<_>>();
-        let imported = self.create_models_if_missing(&missing).await?;
-        Ok(LegacyModelImportOutcome {
-            imported,
-            skipped: total - imported,
-            total,
-        })
+        plan.insert_missing(tx).await.map(Some)
     }
 }
 
