@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { VirtualList } from "../virtual/VirtualList";
 import type { VirtualListApi } from "../virtual/virtualTypes";
@@ -123,6 +123,23 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
   const choices = useMemo(() => [...new Set(options)], [options]);
   const filtered = useMemo(() => filtering ? matchingComboOptions(choices, value) : choices, [filtering, choices, value]);
   const active = visibleComboIndex(filtered, activeValue);
+  const activeOptionId = open && active >= 0 ? `${menuId}-option-${active}` : undefined;
+  const activeOptionNode = useRef<HTMLButtonElement | null>(null);
+  // A virtual row may be evicted on scroll. Update the input from its actual
+  // ref lifecycle rather than re-rendering the list (which would scroll back).
+  const bindActiveOption = useCallback((element: HTMLButtonElement | null) => {
+    const control = input.current;
+    if (!control || !element || !activeOptionId) return;
+    activeOptionNode.current = element;
+    control.setAttribute("aria-activedescendant", activeOptionId);
+    return () => {
+      if (activeOptionNode.current !== element) return;
+      activeOptionNode.current = null;
+      if (control.getAttribute("aria-activedescendant") === activeOptionId) {
+        control.removeAttribute("aria-activedescendant");
+      }
+    };
+  }, [activeOptionId]);
   useLayoutEffect(() => {
     if (!open) return;
     if (activeValue === FIRST_COMBO_OPTION && filtered[0] !== undefined) setActiveValue(filtered[0]);
@@ -187,7 +204,7 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={open} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (open) setOpen(false); else { input.current?.focus(); openMenu(true); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
     {open && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" style={{ left: position.left, top: position.top, width: position.width }}>
       <VirtualList items={filtered} itemKey={(option) => option} estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (active >= 0) api.scrollToIndex(active); }} style={{ height: Math.min(filtered.length * 30, Math.max(30, position.maxHeight - 8)) }}>
-        {(option, index) => <button type="button" role="option" aria-selected={option === value} data-active={index === active || undefined} onMouseEnter={() => setActiveValue(option)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option}</button>}
+        {(option, index) => <button id={`${menuId}-option-${index}`} ref={index === active ? bindActiveOption : undefined} type="button" role="option" aria-selected={option === value} data-active={index === active || undefined} onMouseEnter={() => setActiveValue(option)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option}</button>}
       </VirtualList>
     </div>, document.body)}
   </div>{append}</div>;
