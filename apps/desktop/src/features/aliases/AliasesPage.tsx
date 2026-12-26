@@ -25,6 +25,15 @@ export function AliasesPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const closeDeletion = () => { setDeleting(null); setDeleteError(null); };
+  const confirmDeletion = () => {
+    if (!deleting) return;
+    setDeleteError(null);
+    // Keep this receipt with its confirmation, not a later page refresh or
+    // an unrelated mutation's error. Closing still exposes the page feedback.
+    void state.remove(deleting.id, setDeleteError).then((removed) => { if (removed) closeDeletion(); });
+  };
   const { options, sourceLabels } = useMemo(() => {
     const options = [
       ...models.map((model) => ({ value: model.model_hash, label: model.display_name, group: modelProviderName(model) })),
@@ -51,7 +60,7 @@ export function AliasesPage() {
   };
   const sections = [{ key: "help", estimatedHeight: 60, content: <div className={styles.help}>
     <p>{t("按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。")}</p>
-    {state.error && <p role="alert">{state.error}</p>}
+    {!deleting && state.error && <p role="alert">{state.error}</p>}
     {state.loading ? t("加载中…") : state.aliasConfigStatus === "ready" && state.aliases.length === 0 ? t("还没有模型组") : null}
     {!state.loading && !state.error && state.aliasConfigStatus === "unavailable" && <p role="alert">{t("模型组设置")} · {t("来源不可用")}</p>}
     {state.aliasMetricsStatus === "unknown" && <p role="status">{t("调用统计")} · {t("加载中…")}</p>}
@@ -64,7 +73,7 @@ export function AliasesPage() {
       <Button size="small" disabled={state.busy || index === 0} aria-label={t("上移")} onClick={() => move(index, -1)}>↑</Button>
       <Button size="small" disabled={state.busy || index === state.aliases.length - 1} aria-label={t("下移")} onClick={() => move(index, 1)}>↓</Button>
       <Button size="small" disabled={state.busy || tests.cancelling.has(alias.id) || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
-      <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => setDeleting(alias)}>{t("删除")}</Button>
+      <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => { setDeleteError(null); setDeleting(alias); }}>{t("删除")}</Button>
     </div>
     <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${sourceLabels.get(sourceId(target.source)) || t("来源不可用")}`).join(" → ")}</p>
     {alias.description && <small>{alias.description}</small>}
@@ -76,6 +85,9 @@ export function AliasesPage() {
     <PageContent title={t("模型组")} sections={sections} />
     {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={state.error} onClose={() => setSettingsOpen(false)} onSave={(settings) => { void state.saveSettings(settings).then((saved) => { if (saved) setSettingsOpen(false); }); }} />}
     {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onSave={(input) => { void state.save(editing.id, input).then((saved) => { if (saved) setEditing(null); }); }} />}
-    <DestructiveConfirm open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void state.remove(deleting.id).then((removed) => { if (removed) setDeleting(null); }); }}>{deleting?.display_name}</DestructiveConfirm>
+    <DestructiveConfirm open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={closeDeletion} onConfirm={confirmDeletion}>
+      {deleting?.display_name}
+      {!state.busy && deleteError && <p className={styles.deleteError} role="alert">{deleteError}</p>}
+    </DestructiveConfirm>
   </>;
 }

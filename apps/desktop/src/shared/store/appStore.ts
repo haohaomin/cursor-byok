@@ -454,10 +454,12 @@ export const appStore = {
     try {
       await task();
       await appStore.refresh();
-      return true;
+      return { error: null };
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
-      return false;
+      // A concurrent refresh can replace the shared error before the caller resumes.
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
+      return { error };
     } finally { update({ cursorBusy: false }); }
   },
   async createModels(models: ModelInput[], channelId?: string) {

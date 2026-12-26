@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
@@ -75,9 +76,20 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
 }) {
   const modelCombobox = useRef<ComboboxHandle>(null);
   const editorFocusRevision = useRef(0);
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeAvailable = !_cacheKey || active;
+  const routeRevision = useRef(0);
+  useLayoutEffect(() => {
+    if (!routeAvailable) return;
+    // A result from a previous visit may still be useful, but cannot reopen
+    // the catalog or move focus when that visit has been abandoned.
+    // Remember departure even when Activity disconnects the effects.
+    return () => { routeRevision.current++; };
+  }, [routeAvailable]);
   const [completedDiscovery, setCompletedDiscovery] = useState<{
     trigger: HTMLButtonElement;
     focusRevision: number;
+    routeRevision: number;
   } | null>(null);
   const [deferredOptions, setDeferredOptions] = useState<string[] | null>(null);
   const canOpenDiscovery = deferredOptions === modelOptions && modelOptions.length > 0;
@@ -89,15 +101,15 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     if (!completedDiscovery || discovering) return;
     setCompletedDiscovery(null);
     if (modelOptions.length === 0) return;
-    const { trigger, focusRevision } = completedDiscovery;
+    const { trigger, focusRevision, routeRevision: discoveryVisit } = completedDiscovery;
     const { activeElement, body } = trigger.ownerDocument;
     // Disabling the clicked button can move focus to body even if the user waits.
-    if (editorFocusRevision.current === focusRevision && (activeElement === trigger || activeElement === body)) {
+    if (routeAvailable && routeRevision.current === discoveryVisit && editorFocusRevision.current === focusRevision && (activeElement === trigger || activeElement === body)) {
       modelCombobox.current?.openAll();
     } else {
       setDeferredOptions(modelOptions);
     }
-  }, [completedDiscovery, discovering, modelOptions]);
+  }, [completedDiscovery, discovering, modelOptions, routeAvailable]);
   const setModel = (patch: Partial<ModelInput>) => onChange({ ...draft, model: { ...draft.model, ...patch } });
   const setType = (type: ModelType) => {
     const previousType = draft.model.type;
@@ -181,13 +193,15 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     group: t("已发现模型"),
   }));
   const discoverModels = async (trigger: HTMLButtonElement) => {
+    if (!routeAvailable) return;
     setDeferredOptions(null);
     if (canOpenDiscovery) {
       modelCombobox.current?.openAll();
       return;
     }
     const focusRevision = editorFocusRevision.current;
-    if (await onDiscover()) setCompletedDiscovery({ trigger, focusRevision });
+    const discoveryVisit = routeRevision.current;
+    if (await onDiscover()) setCompletedDiscovery({ trigger, focusRevision, routeRevision: discoveryVisit });
   };
   const automaticNote = useRef<string | null>(null);
   const applyPreset = (preset: ModelPreset) => {

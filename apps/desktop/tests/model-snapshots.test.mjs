@@ -56,6 +56,28 @@ async function withFixture(run) {
   }
 }
 
+test("a channel write reports its own result even when a refresh replaces the shared error", async () => {
+  await withFixture(async ({ api, appStore }) => {
+    let refresh;
+    const unsubscribe = appStore.subscribe(() => {
+      const { cursorBusy, error } = appStore.getSnapshot();
+      if (cursorBusy || error !== "Channel rejected") return;
+      unsubscribe();
+      refresh = appStore.refresh();
+    });
+    const rejected = await appStore.changeChannels(async () => { throw new Error("Channel rejected"); });
+    assert.ok(refresh);
+    await refresh;
+    assert.equal(appStore.getSnapshot().error, null);
+    assert.equal(rejected.error, "Channel rejected");
+
+    api.overview = async () => { throw new Error("Statistics unavailable"); };
+    const saved = await appStore.changeChannels(async () => {});
+    assert.equal(appStore.getSnapshot().error, "Statistics unavailable");
+    assert.equal(saved.error, null);
+  });
+});
+
 test("a confirmed model receipt updates the catalog even if statistics fail and older reads arrive later", async () => {
   await withFixture(async ({ api, appStore, overview, oldModel, other, catalog, alias, metrics, rates }) => {
     const saved = { ...oldModel, model_hash: "fixture-after", display_name: "Canonical server name" };

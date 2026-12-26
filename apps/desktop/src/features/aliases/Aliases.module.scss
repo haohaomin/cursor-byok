@@ -6,6 +6,7 @@
 .name { flex: 1; min-width: 80px; overflow-wrap: anywhere; }
 .help, .card small, .editor small, .summary { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
 .help p, .summary { margin: 0; overflow-wrap: anywhere; }
+.deleteError { overflow-wrap: anywhere; }
 .editor { flex: 1 1 auto; }
 .editor > :not(.targets) { flex-shrink: 0; }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }

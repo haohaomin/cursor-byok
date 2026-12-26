@@ -149,7 +149,10 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
   const choices = useMemo(() => [...new Set(options)], [options]);
   const filtered = useMemo(() => filtering ? matchingComboOptions(choices, value) : choices, [filtering, choices, value]);
   const active = visibleComboIndex(filtered, activeValue);
-  const activeOptionId = open && active >= 0 ? `${menuId}-option-${active}` : undefined;
+  const { active: routeActive, _cacheKey } = useKeepAliveContext();
+  const routeAvailable = !_cacheKey || routeActive;
+  const expanded = open && routeAvailable;
+  const activeOptionId = expanded && active >= 0 ? `${menuId}-option-${active}` : undefined;
   const activeOptionNode = useRef<HTMLButtonElement | null>(null);
   // A virtual row may be evicted on scroll. Update the input from its actual
   // ref lifecycle rather than re-rendering the list (which would scroll back).
@@ -167,45 +170,58 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     };
   }, [activeOptionId]);
   useLayoutEffect(() => {
-    if (!open) return;
+    // The listbox lives in document.body, outside its hidden modal/page.
+    // Retire the transient menu without committing a value on route departure.
+    if (routeAvailable) return;
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (document.activeElement === input.current) input.current?.blur();
+    setOpen(false);
+    setActiveValue(null);
+  }, [routeAvailable]);
+  useLayoutEffect(() => {
+    if (!expanded) return;
     if (activeValue === FIRST_COMBO_OPTION && filtered[0] !== undefined) setActiveValue(filtered[0]);
     // Losing a highlighted model is not permission to highlight its neighbor.
     else if (typeof activeValue === "string" && active < 0) setActiveValue(null);
-  }, [open, active, activeValue, filtered]);
+  }, [expanded, active, activeValue, filtered]);
 
   useImperativeHandle(ref, () => ({
     openAll: () => {
+      if (!routeAvailable) return;
       if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
       input.current?.focus();
       setFiltering(false);
       setActiveValue(choices[0] ?? FIRST_COMBO_OPTION);
       setOpen(true);
     },
-  }), [choices]);
+  }), [choices, routeAvailable]);
 
   useLayoutEffect(() => {
-    if (!open || !root.current || !menu.current) return;
+    if (!expanded || !root.current || !menu.current) return;
     return autoUpdate(root.current, menu.current, () => void computePosition(root.current!, menu.current!, {
       placement: "bottom-start",
       middleware: [offset(6), flip({ padding: 12 }), shift({ padding: 12 }), size({ padding: 12, apply: ({ rects, availableHeight }) => setPosition((current) => ({ ...current, width: rects.reference.width, maxHeight: Math.max(160, availableHeight) })) })],
     }).then(({ x, y }) => setPosition((current) => ({ ...current, left: x, top: y }))));
-  }, [open, filtered.length]);
+  }, [expanded, filtered.length]);
 
   useEffect(() => () => {
     if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!expanded) return;
     const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+  }, [expanded]);
   useEffect(() => {
-    if (open && active >= 0) listApi.current?.scrollToIndex(active);
-  }, [active, open]);
+    if (expanded && active >= 0) listApi.current?.scrollToIndex(active);
+  }, [active, expanded]);
 
   const openMenu = (browseAll = false) => {
-    if (disabled || choices.length === 0) return;
+    if (!routeAvailable || disabled || choices.length === 0) return;
     // A quick return to the input supersedes the previous blur's grace timer.
     if (closeTimer.current !== null) {
       window.clearTimeout(closeTimer.current);
@@ -218,7 +234,7 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
   };
   const choose = (option: string) => { onChange(option); setOpen(false); input.current?.focus(); };
   const move = (step: number) => {
-    if (!open) { openMenu(true); return; }
+    if (!expanded) { openMenu(true); return; }
     if (!filtered.length) return;
     setActiveValue((current) => {
       const index = visibleComboIndex(filtered, current);
@@ -226,17 +242,17 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     });
   };
   return <div className={styles.comboRow}><div ref={root} className={styles.combo}>
-    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={open ? menuId : undefined} aria-expanded={open} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { const query = event.target.value; setFiltering(true); onChange(query); setActiveValue(matchingComboOptions(choices, query)[0] ?? FIRST_COMBO_OPTION); if (choices.length) setOpen(true); }} onKeyDown={(event) => {
+    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { if (routeAvailable) closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { const query = event.target.value; setFiltering(true); onChange(query); setActiveValue(matchingComboOptions(choices, query)[0] ?? FIRST_COMBO_OPTION); if (choices.length) setOpen(true); }} onKeyDown={(event) => {
       // IME candidate navigation/confirmation belongs to the input method,
       // including legacy processing keydowns without isComposing.
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
-      if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
+      if (event.key === "Enter" && expanded && filtered[active]) { event.preventDefault(); choose(filtered[active]); }
+      if (event.key === "Escape" && expanded) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }} />
-    <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={open} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (open) setOpen(false); else { input.current?.focus(); openMenu(true); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, open && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
-    {open && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" style={{ left: position.left, top: position.top, width: position.width }}>
+    <button type="button" className={styles.comboToggle} disabled={disabled} aria-label={t("打开模型列表")} aria-expanded={expanded} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => { if (expanded) setOpen(false); else if (routeAvailable) { input.current?.focus(); openMenu(true); } }}><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, expanded && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
+    {expanded && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" style={{ left: position.left, top: position.top, width: position.width }}>
       <VirtualList items={filtered} itemKey={(option) => option} estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (active >= 0) api.scrollToIndex(active); }} style={{ height: Math.min(filtered.length * 30, Math.max(30, position.maxHeight - 8)) }}>
         {(option, index) => <button id={`${menuId}-option-${index}`} ref={index === active ? bindActiveOption : undefined} type="button" role="option" aria-selected={option === value} data-active={index === active || undefined} onMouseEnter={() => setActiveValue(option)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option}</button>}
       </VirtualList>

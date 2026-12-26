@@ -124,6 +124,14 @@
   flex-direction: column;
   gap: 14px;
 }
+.saveError {
+  max-block-size: min(8rem, 20vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--vscode-errorForeground, #f48771);
+  font-size: type.$font-size-xs;
+  white-space: pre-wrap;
+}
 .command {
   margin: 0;
   padding: 10px;

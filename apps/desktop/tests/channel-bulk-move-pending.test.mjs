@@ -44,9 +44,9 @@ function fixture(){
       try{
         await task();
         const read=deferred();readbacks.push(read);
-        await read.promise;return true;
+        await read.promise;return {error:null};
       }catch(error){
-        status.error=error.message;return false;
+        status.error=error.message;return {error:error.message};
       }finally{
         status.cursorBusy=false;
       }

@@ -12,7 +12,8 @@ async page => {
     await d.getByRole('button',{name:'保存',exact:true}).click(); return d;
   };
   await page.evaluate(()=>{window.channelFixture.failSave=true;});
-  const failed=await create('Alpha'); await page.getByText('Fixture channel save failed',{exact:true}).waitFor();
+  const failed=await create('Alpha'); await page.getByRole('status').filter({hasText:/^Fixture channel save failed$/}).waitFor();
+  await failed.getByRole('alert').getByText('Fixture channel save failed',{exact:true}).waitFor();
   check(await failed.getByRole('textbox',{name:'渠道名称',exact:true}).inputValue()==='Alpha','failed save lost draft');
   await failed.getByRole('button',{name:'保存',exact:true}).click(); await failed.waitFor({state:'hidden'});
   const alpha=await page.evaluate(()=>window.channelFixture.catalog.channels[0].id);
