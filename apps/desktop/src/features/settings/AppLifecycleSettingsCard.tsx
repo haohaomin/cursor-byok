@@ -39,6 +39,7 @@ export function AppLifecycleSettingsCard() {
   const [silentStart, setSilentStart] = useState(false);
   const [dockIconVisible, setDockIconVisible] = useState(true);
   const [savingDesktopSettings, setSavingDesktopSettings] = useState(false);
+  const pendingDesktopWrite = useRef<Promise<void> | null>(null);
   const [desktopLoad, setDesktopLoad] = useState<{ phase: "loading" | "ready" } | { phase: "error"; detail: string }>({ phase: "loading" });
   const desktopRead = useRef<symbol | null>(null);
   const desktopSettingsDisabled = desktopLoad.phase !== "ready" || savingDesktopSettings;
@@ -81,6 +82,11 @@ export function AppLifecycleSettingsCard() {
     desktopRead.current = read;
     setDesktopLoad({ phase: "loading" });
     try {
+      // A return visit must read after any retained preference write, not
+      // capture a pre-write snapshot that can arrive after its receipt.
+      const pendingWrite = pendingDesktopWrite.current;
+      if (pendingWrite) await pendingWrite.catch(() => {});
+      if (desktopRead.current !== read) return;
       const settings = await readDesktopSettings();
       if (desktopRead.current !== read) return;
       setSilentStart(settings.silent_start);
@@ -152,31 +158,32 @@ export function AppLifecycleSettingsCard() {
     }
   };
 
-  const toggleSilentStart = async (enabled: boolean) => {
+  const saveDesktopPreference = async (write: () => Promise<void>, confirm: () => void) => {
+    if (!native || desktopLoad.phase !== "ready" || pendingDesktopWrite.current !== null) return;
+    let request: Promise<void> | null = null;
     try {
       setSavingDesktopSettings(true);
-      await writeSilentStart(enabled);
-      setSilentStart(enabled);
-      message(enabled ? t("已开启静默启动") : t("已关闭静默启动"));
+      request = write();
+      pendingDesktopWrite.current = request;
+      await request;
+      confirm();
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      if (pendingDesktopWrite.current === request) pendingDesktopWrite.current = null;
       setSavingDesktopSettings(false);
     }
   };
 
-  const toggleDockIcon = async (visible: boolean) => {
-    try {
-      setSavingDesktopSettings(true);
-      await writeDockIconVisibility(visible);
-      setDockIconVisible(visible);
-      message(visible ? t("已显示 Dock 栏图标") : t("已隐藏 Dock 栏图标"));
-    } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSavingDesktopSettings(false);
-    }
-  };
+  const toggleSilentStart = (enabled: boolean) => saveDesktopPreference(() => writeSilentStart(enabled), () => {
+    setSilentStart(enabled);
+    message(enabled ? t("已开启静默启动") : t("已关闭静默启动"));
+  });
+
+  const toggleDockIcon = (visible: boolean) => saveDesktopPreference(() => writeDockIconVisibility(visible), () => {
+    setDockIconVisible(visible);
+    message(visible ? t("已显示 Dock 栏图标") : t("已隐藏 Dock 栏图标"));
+  });
 
   const quit = async () => {
     setQuitting(true);
