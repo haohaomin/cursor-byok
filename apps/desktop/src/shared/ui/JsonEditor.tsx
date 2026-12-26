@@ -17,6 +17,10 @@ function loadMonaco() {
     monacoPromise = Promise.all([
       import("monaco-editor/editor/editor.api"),
       import("monaco-editor/language/json/monaco.contribution"),
+      // JSON's lazy worker module also registers editor contributions and
+      // singleton services in Monaco 0.56. Load it before the first theme or
+      // editor API call initializes the standalone service collection.
+      import("monaco-editor/internal/common/workers"),
     ]).then(([monaco]) => monaco, (cause: unknown) => {
       monacoPromise = null;
       throw cause;
