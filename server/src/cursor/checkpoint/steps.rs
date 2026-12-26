@@ -8,7 +8,7 @@ use crate::cursor::{
 
 #[derive(Default)]
 pub struct PendingSteps {
-    pub(super) tasks_before_users: bool,
+    pub(super) inherited_tasks: Vec<crate::store::CursorToolCompletion>,
     pub(super) announcements: Vec<pb::AgentServerMessage>,
     pub(super) next_users: Vec<pb::UserMessage>,
     pub steps: Vec<pb::ConversationStep>,
@@ -18,7 +18,7 @@ pub struct PendingSteps {
 
 #[derive(Default)]
 pub struct StepBuffer {
-    tasks_before_users: bool,
+    inherited_tasks: Vec<crate::store::CursorToolCompletion>,
     announcements: Vec<pb::AgentServerMessage>,
     next_users: Vec<pb::UserMessage>,
     steps: Vec<pb::ConversationStep>,
@@ -83,9 +83,8 @@ impl StepBuffer {
         });
     }
 
-    pub(crate) fn task_completed(&mut self, completion: &ToolCompletion, inherited: bool) {
-        self.tasks_before_users |= inherited;
-        self.tool_completed(completion);
+    pub(crate) fn inherit_task(&mut self, task: crate::store::CursorToolCompletion) {
+        self.inherited_tasks.push(task);
     }
 
     pub fn tool_completed(&mut self, completion: &ToolCompletion) {
@@ -141,7 +140,7 @@ impl StepBuffer {
 
     pub fn take(&mut self) -> PendingSteps {
         PendingSteps {
-            tasks_before_users: std::mem::take(&mut self.tasks_before_users),
+            inherited_tasks: std::mem::take(&mut self.inherited_tasks),
             announcements: std::mem::take(&mut self.announcements),
             next_users: std::mem::take(&mut self.next_users),
             steps: std::mem::take(&mut self.steps),

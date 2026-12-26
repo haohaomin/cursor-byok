@@ -1236,6 +1236,11 @@ async fn detached_task_survives_failure_to_save_its_checkpoint() {
 }
 
 #[tokio::test]
+async fn detached_task_survives_restart_after_a_failed_checkpoint() {
+    detached_task_result_case(TaskTiming::Restart, false, true, false).await;
+}
+
+#[tokio::test]
 async fn committed_answer_survives_failure_to_append_a_live_task() {
     detached_task_result_case(TaskTiming::FailLiveCommit, false, true, false).await;
 }
@@ -1323,6 +1328,7 @@ enum TaskTiming {
     FailClaim,
     FailCommit,
     FailCheckpoint,
+    Restart,
     FailLiveCommit,
     FailLiveCheckpoint,
     Handoff,
@@ -1361,7 +1367,10 @@ async fn detached_task_result_case(
     let fail = fail_live
         || matches!(
             timing,
-            TaskTiming::FailClaim | TaskTiming::FailCommit | TaskTiming::FailCheckpoint
+            TaskTiming::FailClaim
+                | TaskTiming::FailCommit
+                | TaskTiming::FailCheckpoint
+                | TaskTiming::Restart
         );
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -1537,7 +1546,7 @@ async fn detached_task_result_case(
         }
         let trigger = match timing {
             TaskTiming::FailClaim => "CREATE TRIGGER fail_next BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
-            TaskTiming::FailCheckpoint | TaskTiming::FailLiveCheckpoint => "CREATE TRIGGER fail_next BEFORE INSERT ON cursor_checkpoints WHEN EXISTS(SELECT 1 FROM messages WHERE runtime_event_id LIKE 'task-completed:%') BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
+            TaskTiming::FailCheckpoint | TaskTiming::FailLiveCheckpoint | TaskTiming::Restart => "CREATE TRIGGER fail_next BEFORE INSERT ON cursor_checkpoints WHEN EXISTS(SELECT 1 FROM messages WHERE runtime_event_id LIKE 'task-completed:%') BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
             _ => "CREATE TRIGGER fail_next BEFORE INSERT ON messages WHEN NEW.runtime_event_id LIKE 'task-completed:%' BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
         };
         sqlx::query(trigger).execute(store.pool()).await.unwrap();
@@ -1636,6 +1645,16 @@ async fn detached_task_result_case(
         }
         acknowledge_kv(&handle, &mut append_seqno, &frame).await;
     }
+    let registry = if matches!(timing, TaskTiming::Restart) {
+        registry.shutdown().await;
+        TransportRegistry::new(
+            store.clone(),
+            Arc::new(provider.clone()),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        )
+    } else {
+        registry
+    };
     if fail || handoff {
         assert_eq!(tool_completions, usize::from(handoff));
         let mut next = client_run_for("next", "detach-subagent-conversation");
@@ -1820,6 +1839,38 @@ async fn detached_task_result_case(
     } else {
         "injected follow-up"
     }));
+    if matches!(timing, TaskTiming::Restart) {
+        // The synthetic running notice is also present in this earlier
+        // branch, but neither the native card nor the result belongs there.
+        let bytes: Vec<u8> = sqlx::query_scalar(
+            "SELECT c.state FROM runs r JOIN cursor_checkpoints c
+             ON c.checkpoint_id = r.head_checkpoint_id ORDER BY r.rowid LIMIT 1",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        let prior = pb::ConversationStateStructure::decode(bytes.as_slice()).unwrap();
+        let mut request = client_run_for("older", "detach-subagent-conversation");
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut request.message else {
+            unreachable!()
+        };
+        let Some(pb::agent_client_message::Message::ConversationAction(action)) =
+            queued::follow_up("older-question").message
+        else {
+            unreachable!()
+        };
+        run.action = Some(action);
+        run.conversation_state = Some(prior.clone());
+        provider.push(text_response("on the earlier branch"));
+        let branch = run_to_end(&registry, "older", request).await;
+        assert!(branch.turns.starts_with(&prior.turns));
+        assert_eq!(branch.turns.len(), prior.turns.len() + 1);
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 4);
+        assert!(!serde_json::to_string(&requests[3].history)
+            .unwrap()
+            .contains("DETACHED_TASK_RESULT_MARKER"));
+    }
     registry.shutdown().await;
 }
 
@@ -1930,7 +1981,9 @@ async fn detached_tasks_keep_original_round_identity_when_call_ids_are_reused() 
         .await
         .unwrap();
     seq += 1;
-    drain_successfully(&handle, &mut output, &mut seq).await;
+    let state = drain_successfully(&handle, &mut output, &mut seq)
+        .await
+        .unwrap();
     let requests = provider.requests();
     assert_eq!(requests.len(), 5);
     for pair in requests.windows(2) {
@@ -1947,6 +2000,35 @@ async fn detached_tasks_keep_original_round_identity_when_call_ids_are_reused() 
         .collect::<Vec<_>>();
     assert_eq!(events.len(), 2);
     assert_ne!(events[0], events[1]);
+    // The tool call and result bytes can be identical in distinct rounds.
+    // Count step references, not distinct blob hashes.
+    let mut cards = 0;
+    for id in state.turns {
+        let raw = store
+            .get_blob(&cursor_server::store::BlobId::from_bytes(&id).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        if let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+            pb::ConversationTurnStructure::decode(raw.as_slice())
+                .unwrap()
+                .turn
+        {
+            for step in turn.steps {
+                let raw = store
+                    .get_blob(&cursor_server::store::BlobId::from_bytes(&step).unwrap())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if matches!(pb::ConversationStep::decode(raw.as_slice()).unwrap().message,
+                    Some(pb::conversation_step::Message::ToolCall(tool)) if tool.tool_call_id.as_deref() == Some("reused-task"))
+                {
+                    cards += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(cards, 2);
     assert_eq!(
         serde_json::to_string(&history)
             .unwrap()

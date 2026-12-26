@@ -6,6 +6,7 @@ use parking_lot::Mutex;
 use crate::{
     cursor::{
         compile,
+        protocol::proto::agent::v1 as pb,
         tools::tool_call_result::{ToolCompletion, ToolResultSender},
         transport::TransportHandle,
     },
@@ -13,6 +14,13 @@ use crate::{
 };
 
 use super::{CompiledMessages, MessageDelivery, PendingBatch, TaskCard, TransportCommand};
+
+pub(super) struct CompletedTask {
+    pub round: ToolRoundId,
+    pub call: ToolCall,
+    pub completion: ToolCompletion,
+    pub user: Option<Arc<pb::UserMessage>>,
+}
 
 #[derive(Clone)]
 pub(crate) struct Tasks {
@@ -31,6 +39,7 @@ struct Task {
     round: ToolRoundId,
     call: ToolCall,
     detached: bool,
+    user: Option<Arc<pb::UserMessage>>,
 }
 
 impl Tasks {
@@ -51,6 +60,7 @@ impl Tasks {
                 round: round.clone(),
                 call,
                 detached: false,
+                user: None,
             });
         }
     }
@@ -76,6 +86,16 @@ impl Tasks {
         }
         results.sort_by(|a, b| a.call_id.cmp(&b.call_id));
         results
+    }
+
+    /// Remember the turn that owned a late result even if the next Run
+    /// only summarizes the conversation and cannot consume the notification.
+    pub(super) fn follow_user(&self, user: &pb::UserMessage) {
+        let mut state = self.state.lock();
+        let mut shared = None;
+        for task in state.executions.values_mut().filter(|task| task.detached) {
+            task.user = Some(shared.get_or_insert_with(|| Arc::new(user.clone())).clone());
+        }
     }
 
     /// Routing and channel submission share the detach lock: an already decoded
@@ -128,7 +148,12 @@ impl Tasks {
                 .runtime_event_id
                 .clone()
                 .expect("Task event identity"),
-            Arc::new((task.call, completion.clone())),
+            Arc::new(CompletedTask {
+                round: task.round,
+                call: task.call,
+                completion: completion.clone(),
+                user: task.user,
+            }),
         );
         let owner = self.owner;
         let handle = handle.clone();
@@ -250,7 +275,7 @@ mod tests {
                 .unwrap()
                 .contains("TASK_FAILURE_MARKER"));
             let pending = tasks.pending(message.clone()).unwrap();
-            assert_eq!(pending.task.unwrap().0.call_id, "task");
+            assert_eq!(pending.task.unwrap().call.call_id, "task");
             assert_eq!(pending.input.messages, [message.clone()]);
             assert!(tasks.delivered(event_id, crate::run::CommandResult::RunClosing));
             assert!(!tasks.delivered(event_id, crate::run::CommandResult::RunClosing));

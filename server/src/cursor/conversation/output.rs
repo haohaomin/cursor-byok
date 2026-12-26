@@ -678,10 +678,7 @@ impl ConversationOutput {
                                 )
                                 .await;
                             for task in tasks {
-                                let (call, completion) = task.as_ref();
-                                presentation
-                                    .announce_after_save(codec::tool_completed(call, completion));
-                                presentation.task_completed(completion, initial);
+                                self.record_task(&task, initial, &mut presentation).await?;
                             }
                         }
                         if initial {
@@ -723,6 +720,7 @@ impl ConversationOutput {
                                     presentation.announce_after_save(
                                         events::user_message_appended(user.clone()),
                                     );
+                                    self.tasks.follow_user(&user);
                                     self.checkpoint.set_presentation_user(user.clone());
                                     presentation.start_next_turn(user);
                                 }
@@ -750,6 +748,7 @@ impl ConversationOutput {
                             {
                                 if matches!(&state.cause, CommitCause::RuntimeEvents(_)) {
                                     self.context.mode = user.mode;
+                                    self.tasks.follow_user(&user);
                                     self.checkpoint.set_presentation_user(user.clone());
                                     presentation.start_next_turn(user);
                                 }
@@ -1130,6 +1129,51 @@ impl ConversationOutput {
             {
                 ready.push_back(next);
             }
+        }
+        Ok(())
+    }
+
+    async fn record_task(
+        &self,
+        task: &super::task::CompletedTask,
+        inherited: bool,
+        presentation: &mut StepBuffer,
+    ) -> Result<()> {
+        presentation.announce_after_save(codec::tool_completed(&task.call, &task.completion));
+        if !self.checkpoint.has_presentation_turn() {
+            presentation.tool_completed(&task.completion);
+            return Ok(());
+        }
+        let user_message = if inherited {
+            match &task.user {
+                Some(user) => user.encode_to_vec(),
+                None => self
+                    .checkpoint
+                    .inherited_task_user(self.context.mode)
+                    .await?
+                    .encode_to_vec(),
+            }
+        } else {
+            self.checkpoint
+                .presentation_user(self.context.mode)
+                .await?
+                .encode_to_vec()
+        };
+        let card = crate::store::CursorToolCompletion {
+            request_id: self.context.request_id.clone(),
+            tool_call: task.completion.tool_call().encode_to_vec(),
+            user_message,
+            leading_steps: Vec::new(),
+            file_change: None,
+            cli_agent_id: None,
+        };
+        self.store
+            .save_detached_task(&task.round, &task.call.call_id, &card)
+            .await?;
+        if inherited {
+            presentation.inherit_task(card);
+        } else {
+            presentation.tool_completed(&task.completion);
         }
         Ok(())
     }

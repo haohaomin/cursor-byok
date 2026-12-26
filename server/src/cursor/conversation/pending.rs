@@ -13,10 +13,7 @@ use crate::{
 
 use super::CompiledMessages;
 
-pub(super) type TaskCard = Arc<(
-    crate::model::ToolCall,
-    crate::cursor::tools::tool_call_result::ToolCompletion,
-)>;
+pub(super) type TaskCard = Arc<super::task::CompletedTask>;
 
 #[derive(Clone)]
 pub(super) struct PendingBatch {

@@ -3,7 +3,7 @@ use super::CheckpointBuilder;
 use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result::FileChange},
     model::CheckpointId,
-    store::{BlobEdge, BlobId},
+    store::{BlobEdge, BlobId, CursorToolCompletion},
     Error, Result,
 };
 use prost::Message;
@@ -26,8 +26,22 @@ impl CheckpointBuilder {
         self.current_turn_user(&self.base).await
     }
 
+    pub(crate) async fn inherited_task_user(&self, mode: i32) -> Result<pb::UserMessage> {
+        if self.base.turns.is_empty() {
+            return self.presentation_user(mode).await;
+        }
+        self.current_turn_user(&self.base).await
+    }
+
     pub(super) async fn restore_completed_tools(&mut self, checkpoint: CheckpointId) -> Result<()> {
         let completions = self.store.cursor_tool_completions(checkpoint).await?;
+        self.apply_tool_completions(&completions).await
+    }
+
+    pub(super) async fn apply_tool_completions(
+        &mut self,
+        completions: &[CursorToolCompletion],
+    ) -> Result<()> {
         if completions.is_empty() {
             return Ok(());
         }
@@ -137,8 +151,8 @@ impl CheckpointBuilder {
                     turn.steps.push(id.as_bytes().to_vec());
                 }
             }
-            let mut edges = if let Some(change) = completion.file_change {
-                let change: FileChange = serde_json::from_str(&change)?;
+            let mut edges = if let Some(change) = &completion.file_change {
+                let change: FileChange = serde_json::from_str(change)?;
                 super::files::record(
                     &self.sync,
                     &mut self.base,
