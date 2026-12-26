@@ -107,10 +107,13 @@ test("confirmed clear discards old rows and protects against reads already in fl
   const oldSuccess = appStore.refreshCalls();
   const oldFailure = appStore.refreshCalls();
   appStore.discardClearedCalls();
+  assert.equal(requests.length, 2);
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
   assert.deepEqual(callIds(), []);
   requests[0].resolve([{ call_id: "deleted" }]);
   requests[1].reject(new Error("retired failure"));
   await Promise.all([oldSuccess, oldFailure]);
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
   assert.deepEqual(callIds(), []);
   assert.equal(appStore.getSnapshot().error, null);
   const next = appStore.refreshCalls();

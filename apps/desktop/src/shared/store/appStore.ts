@@ -495,10 +495,10 @@ export const appStore = {
     }
   },
 
-  async refreshCalls(confirmedClear = false) {
+  async refreshCalls() {
     const revision = ++callsRevision;
     try {
-      const calls = confirmedClear ? [] : await api.calls();
+      const calls = await api.calls();
       // Faster polling than the server can respond must not starve the table.
       if (acceptCallsRead(revision)) update({ calls, callsRead: "ready" });
     } catch (cause) {
@@ -509,12 +509,14 @@ export const appStore = {
     }
   },
 
+  discardClearedCalls() {
+    // A successful all-clear is authoritative even if the next poll fails.
+    settledCallsRevision = ++callsRevision;
+    update({ calls: [], callsRead: "ready" });
+  },
+
   async openCallDetails(callId: string) {
     await perform(() => api.openCallDetails(callId));
-  },
-  discardClearedCalls() {
-    // Publish the clear receipt through the same generation gate as ordinary reads.
-    void appStore.refreshCalls(true);
   },
   async updateDetailed(detailed: boolean) {
     await perform(async () => {
