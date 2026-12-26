@@ -673,7 +673,7 @@ pub(super) fn spawn_run_request(
             )
             .with_agent_reports(generation.tool_runtime.cli_tasks.is_some())
             .with_compaction_prompt_override(context.compaction_prompt_override.clone());
-            if let Some(child) = &generation.cli_child {
+            if let Some(child) = generation.child() {
                 child.activate(&run_id, &request, &generation.runtime_actions);
             }
             let core_run =

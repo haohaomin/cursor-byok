@@ -78,6 +78,16 @@ async fn cli_wait_does_not_finish_while_a_child_can_still_accept_a_followup() {
 }
 
 #[tokio::test]
+async fn cli_can_bind_its_parent_when_the_other_header_arrives_with_a_blob_receipt() {
+    delayed_follow_up(Delay::CliSplit).await;
+}
+
+#[tokio::test]
+async fn cli_can_bind_after_turn_end_without_losing_the_answer() {
+    delayed_follow_up(Delay::CliAfterTurn).await;
+}
+
+#[tokio::test]
 async fn disconnect_after_turn_ended_preserves_success() {
     delayed_follow_up(Delay::Disconnect).await;
 }
@@ -89,6 +99,8 @@ async fn replacing_a_continuation_does_not_wait_for_its_blocked_preparation() {
 
 enum Delay {
     Cli,
+    CliSplit,
+    CliAfterTurn,
     Admission,
     Sequence,
     Both,
@@ -105,7 +117,7 @@ async fn delayed_follow_up(delay: Delay) {
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
     let handle = registry.get_or_create("closing-queue").await.unwrap();
-    let cli = matches!(delay, Delay::Cli);
+    let cli = matches!(delay, Delay::Cli | Delay::CliSplit | Delay::CliAfterTurn);
     let parent = cli.then(|| registry.conversations().cli().open("parent"));
     let mut status = parent.as_ref().map(|parent| {
         use crate::cursor::transport::{RunClient, TransportParent};
@@ -113,8 +125,8 @@ async fn delayed_follow_up(delay: Delay) {
             .bind_append(
                 Some("closing-queue"),
                 Some(TransportParent {
-                    request_id: Some("parent".into()),
-                    tool_call_id: Some("task".into()),
+                    request_id: (!matches!(delay, Delay::CliSplit)).then(|| "parent".into()),
+                    tool_call_id: (!matches!(delay, Delay::CliAfterTurn)).then(|| "task".into()),
                 }),
                 Some(RunClient {
                     is_cli: true,
@@ -180,6 +192,14 @@ async fn delayed_follow_up(delay: Delay) {
         }
         match pb::AgentServerMessage::decode(payload).unwrap().message {
             Some(Server::KvServerMessage(kv)) => {
+                if seqno == 1 && matches!(delay, Delay::CliSplit) {
+                    handle
+                        .set_parent(crate::cursor::TransportParent {
+                            request_id: Some("parent".into()),
+                            tool_call_id: None,
+                        })
+                        .unwrap();
+                }
                 assert!(
                     handle.accepting_appends(),
                     "client must be able to acknowledge blobs"
@@ -206,6 +226,20 @@ async fn delayed_follow_up(delay: Delay) {
                 }
                 Some(pb::interaction_update::Message::TurnEnded(_)) => {
                     turns += 1;
+                    if matches!(delay, Delay::CliAfterTurn) {
+                        assert_eq!(*status.as_ref().unwrap().borrow(), Turn::Pending);
+                        handle
+                            .set_parent(crate::cursor::TransportParent {
+                                request_id: None,
+                                tool_call_id: Some("task".into()),
+                            })
+                            .unwrap();
+                        append(seqno, Client::ClientHeartbeat(Default::default()))
+                            .await
+                            .unwrap();
+                        seqno += 1;
+                        continue;
+                    }
                     if matches!(delay, Delay::Continuation) {
                         replace_blocked_continuation(registry.conversations(), &handle).await;
                         assert_eq!(
@@ -286,9 +320,14 @@ async fn delayed_follow_up(delay: Delay) {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(*status.borrow(), Turn::Completed("second-output".into()));
+        let expected = if matches!(delay, Delay::CliAfterTurn) {
+            "first-output"
+        } else {
+            "second-output"
+        };
+        assert_eq!(*status.borrow(), Turn::Completed(expected.into()));
     }
-    if matches!(delay, Delay::Disconnect) {
+    if matches!(delay, Delay::Disconnect | Delay::CliAfterTurn) {
         assert!(confirmed.is_empty());
         assert_eq!(turns, 1);
         assert_eq!(text, "first-output");

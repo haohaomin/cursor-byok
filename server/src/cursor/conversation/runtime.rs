@@ -24,6 +24,7 @@ use super::{
     ConversationDependencies, ConversationRegistry, RunFinish, TransportCommand, TransportFinish,
 };
 
+mod cli_child;
 mod generation;
 #[cfg(test)]
 mod queued_tests;
@@ -48,7 +49,7 @@ enum GenerationStart {
 
 #[derive(Clone)]
 struct RunGeneration {
-    cli_child: Option<Arc<crate::cursor::tools::await_task::cli::Child>>,
+    cli_child: Option<Arc<cli_child::CliChild>>,
     cli_answer: Arc<str>,
     start: GenerationStart,
     id: u64,
@@ -445,6 +446,9 @@ impl ConversationRuntime {
                         }
                     }
                     TransportCommand::Append { seqno, message } => {
+                        if let Some(generation) = &current {
+                            generation.bind_cli_parent(&registry, &handle).await;
+                        }
                         let ready = inbox.push(seqno, *message);
                         // An append admitted before idle close may land here
                         // before the earlier packet. Keep admission open for it.
@@ -860,7 +864,7 @@ impl ConversationRuntime {
             // interrupted Run has persisted its final tool settlements. Closing
             // the inbox also wakes a sender racing disconnect on a full channel.
             receiver.close();
-            if let Some(child) = current.as_ref().and_then(|g| g.cli_child.as_ref()) {
+            if let Some(child) = current.as_ref().and_then(RunGeneration::child) {
                 child.closed(registry.cli()).await;
             }
             if let Some(generation) = current.filter(|g| g.superseded.is_cancelled()) {
@@ -947,20 +951,19 @@ async fn start_generation(
         && request.subagent_type_name.is_some()
         && start == GenerationStart::Request
     {
-        match handle.parent().zip(request.conversation_id.as_deref()) {
-            Some((parent, agent)) => {
-                registry
-                    .cli()
-                    .connect(&parent, agent, handle.lifecycle())
-                    .await
-            }
-            None => None,
-        }
+        request
+            .conversation_id
+            .clone()
+            .map(cli_child::CliChild::new)
     } else {
         None
     };
+    if let Some(link) = &cli_child {
+        link.bind(registry, handle).await;
+    }
     tool_runtime.cli_reporter = cli_child
         .as_ref()
+        .and_then(|link| link.bound())
         .and_then(|child| child.reporter(registry.cli(), &runtime_actions));
     let tools = ToolDispatcher::with_results(
         tool_runtime.clone(),
@@ -1041,7 +1044,7 @@ fn finish_pending(
         };
         finish_transport(handle, finish);
         if let (Some(generation), Some(success)) = (current, outcome) {
-            if let Some(child) = &generation.cli_child {
+            if let Some(child) = generation.child() {
                 child.settle(success.then(|| generation.cli_answer.clone()));
             }
         }
