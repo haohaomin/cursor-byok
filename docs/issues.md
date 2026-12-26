@@ -2,6 +2,8 @@
 
 ## 2026-12-26 本地复测
 
+本轮从 `2fbd0e59` 到 `24988919` 共 41 个提交，复测下表涉及的 21 个上游 Issue。按[完整清单](#完整清单)的原帖范围，[#172](https://github.com/leookun/cursor-byok/issues/172)、[#174](https://github.com/leookun/cursor-byok/issues/174)、[#300](https://github.com/leookun/cursor-byok/issues/300) 已验收，其余 18 项仍为部分完成。2,075 项 Rust 测试、261 项内置插件 Deno 测试和 45 项发布脚本测试通过，Rust 格式检查和 Clippy 也通过。表内分别说明实测范围和仍需原环境验证的场景。另见[同批桌面端 PR](pull-requests.md#2026-12-26-本仓库桌面端合并)。
+
 | 问题 | 修复与验证范围 |
 | --- | --- |
 | [#55](https://github.com/leookun/cursor-byok/issues/55) 多份 AGENTS.md 同时被标成全局规则 | 在 `59c39a56` 上，官方 CLI 经 ACP 同时发送根、前端和后端规则，三份都标为全局，服务端还丢失了自动技能的文件匹配条件。[现在按来源目录限定 AGENTS.md](../server/src/cursor/compile/rules.rs)，显式范围优先，技能保留匹配和环境条件。Chat 与 Responses 各 3 轮官方 CLI 回放，含重启，三份规则均标注各自目录，两组技能匹配条件各出现一次。另有 44 轮[规则、技能与历史前缀回归](../server/src/cursor/compile/rule_scope_tests.rs)。使用模拟模型，图形窗口里的实际规则选择仍待验收。 |

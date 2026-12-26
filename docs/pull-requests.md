@@ -1,5 +1,193 @@
 # PR 审查清单
 
+## 2026-12-26 本仓库桌面端合并
+
+本轮审查 116 个 [haohaomin/cursor-byok](https://github.com/haohaomin/cursor-byok) PR，基线为 `adcbaec4`。表内编号指本仓库，每行记录该 PR 最后审查的提交。上游编号另见[服务端问题复测](issues.md#2026-12-26-本地复测)。
+
+逐项检查了差异、评论、评审与检查结果。这些 PR 的检查汇总只含跳过的 Sourcery 评审，未运行项目 CI。初次整合时 #354 与 #453 修改了同一段推理选项。保留 OpenAI 的显式 `none` 和两类渠道的 `max`。#453 更新后，按正序与逆序分别合并原始提交，文件内容完全一致。各组标题附首批合并提交，后续更新单列。
+
+在 `db5eb4fa` 上，246 项前端测试、两套 TypeScript 检查、生产与演示构建、Tauri 调试构建均通过。隔离 Chromium 执行 144 份浏览器脚本，163 组场景全部通过，覆盖本批 116 个 PR。
+
+高风险涉及删除、授权、批量写入或并发覆盖，中风险涉及输入、焦点或异步状态，低风险以显示和标注为主。浏览器仅连接本机，使用模拟管理接口、账号和桌面桥。未访问真实供应商，未安装证书，也未验证读屏软件的实际语音。
+
+### 整合时补修
+
+- `625bd24f` 全部清理成功后作废在途读取。后续查询报错也不会恢复已删摘要。仅清理详情或操作被拒时保留列表。
+- `ef30879a` 统一动作菜单和模型列表的虚拟行焦点处理。`db3d61e3` 按当前滚动位置定位，同帧 Tab 往返仍可聚焦第 64 个模型。
+- `7f10cd71` 在模型筛选时暂停底层指标提示。`952bfd21` 等提示框按受限高度重新定位后再显示，修正窄窗中首帧越界。
+- `a96e59e7` 和 `298e818e` 统一弹窗层级、离页行为和焦点恢复。`fb6747d4`、`f4aa937c` 和 `639f6e8e` 合入后续失败场景。离页时保留已发操作，失败后重新确认。插件卡片按具体动作确认，重开插件重置窗口不沿用旧错误。
+- `126f7782` 将 MCP 草稿绑定到打开时的版本，按实际错误显示四种语言的冲突提示。`cb1c2fdc` 校准跨平台快捷键、通知区和详情按钮断言。
+- `b4c01dcd` 按插件目录的连续授权判断批量操作能否继续。权限在后台撤回后即使恢复也要重新打开，普通刷新不打断批次。
+- `9942ffbe` 由渠道草稿持有请求头文本模型。隐藏时移除输入控件，取消或保存成功后释放撤销记录。渠道批量操作和插件子窗口共用离页处理。
+- `d86d759d` 让模型草稿记录手选 ID，由页面在连接变化时清除。补测空列表、账号切换和实际批量写入的 ID。
+- `db5eb4fa` 让概览指标、日历和普通提示框只关闭自己的提示。验证键盘焦点和浏览器无障碍描述。插件批量窗口复用共享弹窗的离页行为，返回后按原批次结算，关闭时聚焦当前卡片的更多按钮。
+
+### 调用历史与详情（`bbfd8965`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#341](https://github.com/haohaomin/cursor-byok/pull/341) | `e0d915ce` | 低 | 窄窗里的调用元数据折行，长标识可读 |
+| [#347](https://github.com/haohaomin/cursor-byok/pull/347) | `2b86e460` | 低 | 详情读取失败时保留完整诊断文字 |
+| [#353](https://github.com/haohaomin/cursor-byok/pull/353) | `f626edbd` | 中 | 区分加载、不可用和确认空表，乱序回包保留已确认结果 |
+| [#356](https://github.com/haohaomin/cursor-byok/pull/356) | `54d819e4` | 低 | 检查浅色主题下完成徽标的对比度 |
+| [#359](https://github.com/haohaomin/cursor-byok/pull/359) | `5592281a` | 低 | 恢复历史和追踪信息里的长值可折行 |
+| [#367](https://github.com/haohaomin/cursor-byok/pull/367) | `dc28da9e` | 中 | 图片列表读取失败可以就地重试 |
+| [#373](https://github.com/haohaomin/cursor-byok/pull/373) | `55cd3097` | 中 | 单张原图失败可重试，图片列表保持打开 |
+| [#394](https://github.com/haohaomin/cursor-byok/pull/394) | `b5d957ef` | 低 | 各详情标签均能关联到对应面板 |
+| [#405](https://github.com/haohaomin/cursor-byok/pull/405) | `c0947531` | 低 | 窄表的操作列可随表滚动，内容不再被盖住 |
+| [#406](https://github.com/haohaomin/cursor-byok/pull/406) | `a3f991b4` | 低 | 浅色主题下未选中的详情标签保持可读 |
+| [#411](https://github.com/haohaomin/cursor-byok/pull/411) | `0b4a2882` | 低 | 详情按钮通过模型名和调用 ID 区分目标 |
+| [#450](https://github.com/haohaomin/cursor-byok/pull/450) | `65e05c40` | 中 | 全部清理成功后旧请求失效，拒绝或仅清理详情时保留摘要 |
+
+### 输入、菜单与编辑器（`d578a19a`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#342](https://github.com/haohaomin/cursor-byok/pull/342) | `6e7806cc` | 中 | 空格只提交当前高亮的选项 |
+| [#351](https://github.com/haohaomin/cursor-byok/pull/351) | `b86df3d6` | 中 | 执行菜单动作后恢复键盘焦点 |
+| [#363](https://github.com/haohaomin/cursor-byok/pull/363) | `4339ad77` | 低 | 窄窗内导出提醒和操作菜单可见 |
+| [#364](https://github.com/haohaomin/cursor-byok/pull/364) | `73b1b3a2` | 中 | 点按时帮助信息不会移动目标控件 |
+| [#377](https://github.com/haohaomin/cursor-byok/pull/377) | `a86df8a6` | 中 | 输入法选词期间不触发模型选择 |
+| [#383](https://github.com/haohaomin/cursor-byok/pull/383) | `b452cca7` | 中 | 重新聚焦后先前的失焦定时器不能关闭列表 |
+| [#389](https://github.com/haohaomin/cursor-byok/pull/389) | `69d76c74` | 中 | 虚拟多选列表支持键盘选择，同帧切回远处选项仍有焦点 |
+| [#390](https://github.com/haohaomin/cursor-byok/pull/390) | `973f8d57` | 中 | 逐项访问长菜单，滚动移除焦点行后仍能用 Escape 退出 |
+| [#399](https://github.com/haohaomin/cursor-byok/pull/399) | `e9062476` | 中 | Monaco 初始化前注册 JSON 服务，编辑器可用 |
+| [#402](https://github.com/haohaomin/cursor-byok/pull/402) | `0f3f1060` | 中 | 只向辅助技术报告已挂载的高亮项 |
+| [#417](https://github.com/haohaomin/cursor-byok/pull/417) | `d6900a40` | 低 | 复合输入框的名称不随帮助文字改变 |
+| [#431](https://github.com/haohaomin/cursor-byok/pull/431) | `5f2a12f1` | 低 | 浅色主题下表单说明保持可读 |
+| [#434](https://github.com/haohaomin/cursor-byok/pull/434) | `718930e1` | 中 | 切页时关闭 Select，返回不提交旧选择 |
+| [#439](https://github.com/haohaomin/cursor-byok/pull/439) | `8ca452db` | 中 | 切页后操作菜单退出，不触发动作 |
+| [#448](https://github.com/haohaomin/cursor-byok/pull/448) | `a7ab51b6` | 中 | 离开页面关闭模型列表，返回保留编辑草稿 |
+| [#451](https://github.com/haohaomin/cursor-byok/pull/451) | `cbba0097` | 中 | 核对键盘候选的轮廓、读屏提示、重复标签顺序和静止指针 |
+
+#451 由 `e5991ae1` 合入。
+
+### 窗口、导航与弹窗（`dafb4300`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#345](https://github.com/haohaomin/cursor-byok/pull/345) | `a8c13a8d` | 低 | 独立 Web 控制台可打开教程，桌面桥另测 |
+| [#346](https://github.com/haohaomin/cursor-byok/pull/346) | `51642c0c` | 中 | 提示的触发器失焦后仍可用 Escape 关闭 |
+| [#357](https://github.com/haohaomin/cursor-byok/pull/357) | `2c068c09` | 中 | 叠层对话框只由最上层接收 Tab 和 Escape |
+| [#368](https://github.com/haohaomin/cursor-byok/pull/368) | `26311558` | 低 | 侧栏到底后移除渐隐遮罩 |
+| [#369](https://github.com/haohaomin/cursor-byok/pull/369) | `7e980dab` | 低 | 窄窗下对话框底部操作仍可触达 |
+| [#379](https://github.com/haohaomin/cursor-byok/pull/379) | `ef25e9cf` | 低 | 分组标题在明暗主题下保持可读 |
+| [#382](https://github.com/haohaomin/cursor-byok/pull/382) | `96db8d3c` | 低 | 浅色接管徽标在两种状态下均可辨认 |
+| [#387](https://github.com/haohaomin/cursor-byok/pull/387) | `20fc1d62` | 低 | 设置导航描述能提示可用更新，未重复通知 |
+| [#410](https://github.com/haohaomin/cursor-byok/pull/410) | `f753cd8e` | 中 | 键盘焦点不会落在虚拟页面工具栏下方 |
+| [#414](https://github.com/haohaomin/cursor-byok/pull/414) | `bf5d50b4` | 中 | 桌面窗口操作被拒绝时显示反馈 |
+| [#423](https://github.com/haohaomin/cursor-byok/pull/423) | `6c3c190c` | 中 | 窄窗下可用鼠标和键盘访问工具栏操作 |
+| [#426](https://github.com/haohaomin/cursor-byok/pull/426) | `70b52e7b` | 中 | 被覆盖的对话框不接收焦点，关闭顶层后恢复 |
+| [#435](https://github.com/haohaomin/cursor-byok/pull/435) | `64a65e15` | 低 | 长错误消息可在窗口内滚动阅读 |
+| [#442](https://github.com/haohaomin/cursor-byok/pull/442) | `7ae83ca5` | 中 | 页面重新激活后提示归属正确，详情目标可区分 |
+| [#455](https://github.com/haohaomin/cursor-byok/pull/455) | `71d664bb` | 中 | 鼠标离开旧控件时保留新控件的键盘提示和无障碍描述，概览说明仍能滚动 |
+
+#455 由 `db5eb4fa` 合入。
+
+### 设置与存储（`d5123d4c`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#348](https://github.com/haohaomin/cursor-byok/pull/348) | `0becff7c` | 中 | 保存 App API 期间往返页面，最终值与已确认结果一致 |
+| [#350](https://github.com/haohaomin/cursor-byok/pull/350) | `9f43ea53` | 中 | 往返页面保留未保存的 TAB 设置 |
+| [#355](https://github.com/haohaomin/cursor-byok/pull/355) | `e0cedb18` | 中 | 压缩设置保留已改字段，未改字段沿用新值 |
+| [#361](https://github.com/haohaomin/cursor-byok/pull/361) | `fb36155d` | 中 | 统计数量不可用时显示失败，支持局部重试 |
+| [#365](https://github.com/haohaomin/cursor-byok/pull/365) | `d99d620d` | 中 | 设置页保留未提交的外部 API 密钥草稿 |
+| [#372](https://github.com/haohaomin/cursor-byok/pull/372) | `e8625d52` | 中 | 原子保存价格时保留刷新后未修改项的新值 |
+| [#374](https://github.com/haohaomin/cursor-byok/pull/374) | `96023da6` | 中 | 在编辑器中重试读取压缩提示文件列表 |
+| [#378](https://github.com/haohaomin/cursor-byok/pull/378) | `205e1368` | 中 | 返回页面等桌面偏好写入完成后再读取 |
+| [#384](https://github.com/haohaomin/cursor-byok/pull/384) | `188f8c81` | 低 | 小窗口中超大提示文档的警告仍可见 |
+| [#388](https://github.com/haohaomin/cursor-byok/pull/388) | `e68cf609` | 低 | 窄布局下代理认证控件不越界 |
+| [#396](https://github.com/haohaomin/cursor-byok/pull/396) | `cf548665` | 中 | 端口首次读取成功前禁止编辑 |
+| [#404](https://github.com/haohaomin/cursor-byok/pull/404) | `ca714d9b` | 中 | 顺序写入 Commit 默认提示语言，防止旧请求覆盖新值 |
+| [#409](https://github.com/haohaomin/cursor-byok/pull/409) | `f9ead785` | 中 | 页面重新激活后刷新已确认的 Explore 偏好 |
+| [#415](https://github.com/haohaomin/cursor-byok/pull/415) | `c2697794` | 中 | 离开页面后 Cursor 提示编辑器不再遮挡其他页面 |
+| [#418](https://github.com/haohaomin/cursor-byok/pull/418) | `3c67659d` | 高 | 清理提交期间保留锁，失败后离页需重确认，留在原页可重试 |
+| [#432](https://github.com/haohaomin/cursor-byok/pull/432) | `501bd8c9` | 中 | 切页隐藏 Commit 提示编辑器 |
+
+### 模型与渠道（`d1e6d488`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#344](https://github.com/haohaomin/cursor-byok/pull/344) | `0862a702` | 中 | 关闭自定义请求头后忽略未完成的 JSON 草稿 |
+| [#354](https://github.com/haohaomin/cursor-byok/pull/354) | `769704d3` | 中 | 渠道批量编辑器展示受支持的推理选项 |
+| [#371](https://github.com/haohaomin/cursor-byok/pull/371) | `a4ca8655` | 中 | 预设批量添加时保留逐模型的名称和上限 |
+| [#376](https://github.com/haohaomin/cursor-byok/pull/376) | `23ec272a` | 中 | 单模型取消成功后才反馈取消完成 |
+| [#381](https://github.com/haohaomin/cursor-byok/pull/381) | `24c33a86` | 中 | 刷新目录后拖动仍指向原模型组 |
+| [#385](https://github.com/haohaomin/cursor-byok/pull/385) | `b6639e3c` | 中 | 显示模型组取消进度，失败后可重试 |
+| [#401](https://github.com/haohaomin/cursor-byok/pull/401) | `0e1ccaba` | 中 | 请求头仅 JSON 格式变化时保留发现结果 |
+| [#421](https://github.com/haohaomin/cursor-byok/pull/421) | `4ea71da2` | 高 | 切页撤销旧导入预览和执行入口 |
+| [#429](https://github.com/haohaomin/cursor-byok/pull/429) | `588b0969` | 高 | 离页后删除模型组被拒，旧确认失效，未离页可重试 |
+| [#437](https://github.com/haohaomin/cursor-byok/pull/437) | `90bd0725` | 高 | 切页撤销旧确认，已提交的操作保持锁定，返回后失败也须重新确认 |
+| [#438](https://github.com/haohaomin/cursor-byok/pull/438) | `20b13a92` | 中 | 其他页面不显示模型组编辑器，返回保留草稿和忙碌状态 |
+| [#445](https://github.com/haohaomin/cursor-byok/pull/445) | `0284cee7` | 高 | 离开页面撤销证书安装提示，未执行系统安装 |
+| [#446](https://github.com/haohaomin/cursor-byok/pull/446) | `c15c610d` | 中 | 切页后保留请求头的撤销与重做，取消或后台保存成功后释放草稿 |
+| [#453](https://github.com/haohaomin/cursor-byok/pull/453) | `18a2968c` | 中 | 离页移除移动与推理弹窗，返回保留已选项、提交锁和成功或失败结果 |
+| [#454](https://github.com/haohaomin/cursor-byok/pull/454) | `42ff5c5c` | 高 | 切页、重排或短暂空表保留手选模型，切换地址或账号后重选，批量请求只写选中项 |
+
+#429 由 `f4aa937c` 合入，#437 由 `fb6747d4` 合入，#453 由 `672038a8` 合入，#454 由 `d86d759d` 合入。
+
+### MCP 网关（`8cd589f0`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#386](https://github.com/haohaomin/cursor-byok/pull/386) | `aae3f256` | 低 | 通过后端名区分开关、编辑和删除操作 |
+| [#391](https://github.com/haohaomin/cursor-byok/pull/391) | `bba1337e` | 中 | 离开页面撤销旧网关连接配置展示 |
+| [#395](https://github.com/haohaomin/cursor-byok/pull/395) | `c189d689` | 高 | 只删除确认时的后端版本，外部更新后拒绝旧请求 |
+| [#397](https://github.com/haohaomin/cursor-byok/pull/397) | `6ec72763` | 高 | 编辑草稿绑定打开时的版本，冲突时保留输入并提示刷新 |
+| [#400](https://github.com/haohaomin/cursor-byok/pull/400) | `90bd96a5` | 低 | 窄窗内后端名称及操作可见 |
+| [#416](https://github.com/haohaomin/cursor-byok/pull/416) | `9abf8bd4` | 高 | 密钥轮换失败在确认框内提示 |
+| [#422](https://github.com/haohaomin/cursor-byok/pull/422) | `0bc6934f` | 高 | 离页作废旧确认，网关操作失败后仅在未离页时允许重试 |
+| [#425](https://github.com/haohaomin/cursor-byok/pull/425) | `e1b39a2b` | 中 | 切页隐藏后端编辑器，返回保留草稿 |
+| [#430](https://github.com/haohaomin/cursor-byok/pull/430) | `aa25c46d` | 中 | 刷新不覆盖编辑器内保存失败的提示 |
+
+#422 由 `f4aa937c` 合入。
+
+### 插件与授权（`a44ff084`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#352](https://github.com/haohaomin/cursor-byok/pull/352) | `baae9e9b` | 中 | 独立 Web 控制台可导出模拟插件资源 |
+| [#360](https://github.com/haohaomin/cursor-byok/pull/360) | `9a71bfe0` | 中 | 授权页打开失败可重试，不重复发起授权 |
+| [#392](https://github.com/haohaomin/cursor-byok/pull/392) | `e3bd7b88` | 中 | 模型部分保存失败时同步已保存项并在弹窗内报错 |
+| [#407](https://github.com/haohaomin/cursor-byok/pull/407) | `13b637c7` | 中 | 设备码复制成功后才提示，失败时可手动复制 |
+| [#412](https://github.com/haohaomin/cursor-byok/pull/412) | `4d263505` | 中 | 删除资源后焦点保留在管理界面 |
+| [#420](https://github.com/haohaomin/cursor-byok/pull/420) | `bb598cb1` | 中 | 只显示插件声明支持的添加账号操作 |
+| [#427](https://github.com/haohaomin/cursor-byok/pull/427) | `1d7284fc` | 高 | 需要确认的账号操作在用户确认前不发请求 |
+| [#433](https://github.com/haohaomin/cursor-byok/pull/433) | `798e59bf` | 高 | 插件重置失败后不再短暂显示旧按钮，重新打开无旧错误 |
+| [#436](https://github.com/haohaomin/cursor-byok/pull/436) | `5ccd8790` | 中 | 切页隐藏模型和资源弹窗，返回保留草稿、结果与焦点 |
+| [#441](https://github.com/haohaomin/cursor-byok/pull/441) | `52695542` | 高 | 恢复原授权轮询，复用进行中的请求和一次性回复 |
+| [#444](https://github.com/haohaomin/cursor-byok/pull/444) | `5fc1a1dd` | 高 | 关闭添加窗口后迟到的授权响应不能再打开页面 |
+| [#447](https://github.com/haohaomin/cursor-byok/pull/447) | `9db8c32c` | 高 | 区分多个卡片动作并核对目标，普通动作不显示重置卡提示 |
+| [#449](https://github.com/haohaomin/cursor-byok/pull/449) | `612f40e8` | 中 | 关闭子窗口后恢复触发按钮焦点，按钮失效时回到父窗口 |
+| [#452](https://github.com/haohaomin/cursor-byok/pull/452) | `998ded17` | 高 | 批量操作逐个核对账号和权限，切页时撤回再恢复也要重开，已发请求正常结算 |
+| [#456](https://github.com/haohaomin/cursor-byok/pull/456) | `be1f34fc` | 高 | 离页移除批量弹窗，保留已授权请求和结果，关闭后焦点回到更多按钮 |
+
+#433 由 `639f6e8e` 合入，#452 由 `8d745d39` 合入，#456 由 `db5eb4fa` 合入。
+
+### 数据概览（`d2a065cd`）
+
+| PR | 审查提交 | 风险 | 合并后验证范围 |
+| --- | --- | --- | --- |
+| [#343](https://github.com/haohaomin/cursor-byok/pull/343) | `6b0d72fd` | 中 | 时间范围选择器关闭后恢复焦点 |
+| [#349](https://github.com/haohaomin/cursor-byok/pull/349) | `7b57167b` | 低 | 窄窗下概览指标卡片保持可读 |
+| [#358](https://github.com/haohaomin/cursor-byok/pull/358) | `e00efff3` | 低 | 窄窗下全年热力图的日期仍可见 |
+| [#362](https://github.com/haohaomin/cursor-byok/pull/362) | `a2b8d917` | 低 | 窄窗下逐模型用量字段可读 |
+| [#366](https://github.com/haohaomin/cursor-byok/pull/366) | `74ae7a07` | 中 | 图表悬停提示支持 Escape 关闭 |
+| [#370](https://github.com/haohaomin/cursor-byok/pull/370) | `4209b507` | 低 | 首次悬停可显示图表提示 |
+| [#375](https://github.com/haohaomin/cursor-byok/pull/375) | `148456a2` | 低 | 低高度窗口仍能操作时间范围 |
+| [#380](https://github.com/haohaomin/cursor-byok/pull/380) | `43f79b37` | 低 | 平均值标签保持在画布内 |
+| [#393](https://github.com/haohaomin/cursor-byok/pull/393) | `4fdb0262` | 中 | 输入法按 Escape 不丢失日期草稿 |
+| [#398](https://github.com/haohaomin/cursor-byok/pull/398) | `53d66ee1` | 中 | 键盘可逐段读取 Token 用量 |
+| [#403](https://github.com/haohaomin/cursor-byok/pull/403) | `623e456d` | 低 | 切换地区后全年用量提示采用当前数字格式 |
+| [#408](https://github.com/haohaomin/cursor-byok/pull/408) | `56f9251b` | 中 | 已应用模型与统计一致，切换时指标提示不遮挡取消按钮 |
+| [#413](https://github.com/haohaomin/cursor-byok/pull/413) | `bd00ed9a` | 中 | 键盘焦点离开后撤销未提交的日期草稿 |
+| [#419](https://github.com/haohaomin/cursor-byok/pull/419) | `8f384c05` | 低 | 本地化月份标签在字体变化和缩放后仍在图表内 |
+| [#424](https://github.com/haohaomin/cursor-byok/pull/424) | `017d51e8` | 低 | 浅色主题下 Token 用量坐标可读 |
+| [#428](https://github.com/haohaomin/cursor-byok/pull/428) | `16d842b7` | 低 | 浅色主题下全年用量文字可读 |
+| [#440](https://github.com/haohaomin/cursor-byok/pull/440) | `7c7adb66` | 中 | 文本输入拒绝不存在的日期 |
+| [#443](https://github.com/haohaomin/cursor-byok/pull/443) | `a589c803` | 中 | 离开概览页关闭临时模型用量详情 |
+
 ## 2026-12-26 上游 PR 复测
 
 复核 [#345](https://github.com/leookun/cursor-byok/pull/345) 的 `76884f15`。原补丁注入全局规则，未处理客户端同时把不同目录的 AGENTS.md 标为全局的情形。在现有编译路径补上[目录和技能适用条件](issues.md#2026-12-26-本地复测)，保留本仓库的规则同步逻辑。
