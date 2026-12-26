@@ -201,6 +201,40 @@ async fn persisted_custom_base_forwards_every_tab_rpc_with_prefix_query_and_bina
 }
 
 #[tokio::test]
+async fn custom_tab_rechecks_the_bound_listener_after_a_port_change() {
+    let (_directory, store) = fixtures::temp_store().await;
+    // Use a stand-in HTTP sink for the listener so a broken guard cannot recurse.
+    let listener = endpoint().await;
+    let address = listener
+        .url
+        .strip_prefix("http://")
+        .unwrap()
+        .parse::<std::net::SocketAddr>()
+        .unwrap();
+    let target = endpoint().await;
+    let app = router(store.clone()).await.layer(Extension(address));
+    for base in [
+        listener.url.clone(),
+        format!("http://LOCALHOST.:{}/", address.port()),
+        format!("http://127.1:{}/tab", address.port()),
+        format!("http://[::ffff:127.0.0.1]:{}", address.port()),
+    ] {
+        custom(&store, base.clone()).await;
+        let response = call(&app, TAB_PATHS[0], false).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{base}");
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("TAB service address"));
+    }
+    assert!(listener.requests.lock().await.is_empty());
+    custom(&store, target.url.clone()).await;
+    assert_eq!(
+        call(&app, TAB_PATHS[0], false).await.status(),
+        StatusCode::ACCEPTED
+    );
+    assert_eq!(target.requests.lock().await.len(), 1);
+}
+
+#[tokio::test]
 async fn changing_custom_target_takes_effect_on_the_existing_router() {
     let (_directory, store) = fixtures::temp_store().await;
     let first = endpoint().await;

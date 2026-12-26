@@ -215,6 +215,8 @@ fn router_for_listener(
     control_router: axum::Router,
     address: SocketAddr,
 ) -> axum::Router {
+    // A saved TAB target can become this listener after a port change.
+    let router = router.layer(axum::Extension(address));
     if address.ip().is_loopback() {
         router.merge(control_router)
     } else {

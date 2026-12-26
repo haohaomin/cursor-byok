@@ -176,6 +176,10 @@ impl CursorHarness {
     }
 
     pub async fn set_tab_settings(&self, settings: TabSettings) -> Result<TabSettings> {
+        crate::cursor::services::tab::reject_self_target(
+            &settings,
+            *self.inner.backend_addr.read(),
+        )?;
         let saved = self.inner.store.set_tab_settings(settings).await?;
         *self.inner.tab_mode.write() = saved.mode;
         Ok(saved)
