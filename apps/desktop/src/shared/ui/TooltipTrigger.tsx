@@ -17,7 +17,7 @@ type TriggerProps = {
 };
 
 export function TooltipTrigger({ label, children, shouldShow }: { label: string; children: ReactElement<TriggerProps>; shouldShow?: () => boolean }) {
-  const { show: showTooltip, hide: hideTooltip, release: releaseTooltip } = useTooltip();
+  const { show: showTooltip, hideOwned: hideTooltip, release: releaseTooltip } = useTooltip();
   const [anchor, setAnchor] = useState<TooltipAnchor | null>(null);
   const ownedAnchor = useRef<TooltipAnchor | null>(null);
   const tooltipId = useId();
@@ -32,19 +32,18 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
   const hide = useCallback(() => {
     clearTimer();
     setAnchor(null);
-    hideTooltip();
+    if (ownedAnchor.current) hideTooltip(ownedAnchor.current);
   }, [clearTimer, hideTooltip]);
-  const scheduleHide = useCallback(() => {
-    clearTimer();
-    setAnchor(null);
-    hideTooltip();
-  }, [clearTimer, hideTooltip]);
+  const scheduleHide = hide;
 
   useEffect(() => () => {
     clearTimer();
     const leaving = ownedAnchor.current;
     // Check the actual DOM after unmount, not visibility inside a scroll area.
-    if (leaving && leaving.contextElement?.isConnected === false) releaseTooltip(leaving);
+    if (leaving && leaving.contextElement?.isConnected === false) {
+      ownedAnchor.current = null;
+      releaseTooltip(leaving);
+    }
   }, [clearTimer, releaseTooltip]);
   useEffect(() => {
     if (!anchor) return;
@@ -53,12 +52,18 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
     return () => document.removeEventListener("keydown", close);
   }, [anchor, hide]);
 
+  const retire = useCallback((previous: TooltipAnchor) => {
+    if (ownedAnchor.current !== previous) return;
+    ownedAnchor.current = null;
+    setAnchor((current) => current === previous ? null : current);
+  }, []);
+
   const showFor = (element: HTMLElement) => {
     const nextAnchor = anchorFor(element);
     // A pointer can leave while its tooltip is still visible during the hide delay.
     ownedAnchor.current = nextAnchor;
     setAnchor(nextAnchor);
-    showTooltip(nextAnchor, tooltipId, label);
+    showTooltip(nextAnchor, tooltipId, label, retire);
   };
 
   const trigger = cloneElement(children, {
