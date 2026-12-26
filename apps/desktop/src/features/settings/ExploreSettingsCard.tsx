@@ -18,10 +18,13 @@ export function ExploreSettingsCard() {
   const [read, setRead] = useState<ReadState>({ status: "loading" });
   const [saving, setSaving] = useState(false);
   const pendingSave = useRef(false);
-  const status = read.status;
+  const [readAttempt, setReadAttempt] = useState(0);
 
   useLayoutEffect(() => {
-    if (!active || status !== "loading") return;
+    // This cached page may have been left while another console changed the
+    // setting. Confirm it on each activation, unless our write is still pending.
+    if (!active || pendingSave.current) return;
+    setRead({ status: "loading" });
     let current = true;
     void api.cheaperExplore().then((enabled) => {
       if (current) setRead({ status: "ready", enabled });
@@ -29,7 +32,7 @@ export function ExploreSettingsCard() {
       if (current) setRead({ status: "failed", detail: cause instanceof Error ? cause.message : String(cause) });
     });
     return () => { current = false; };
-  }, [active, status]);
+  }, [active, readAttempt]);
 
   const save = async (value: boolean) => {
     if (read.status !== "ready" || pendingSave.current) return;
@@ -56,7 +59,7 @@ export function ExploreSettingsCard() {
         disabled={saving} onChange={(value) => void save(value)} />
         : read.status === "failed" ? <div>
           <small role="alert">{read.detail}</small>
-          <Button size="small" onClick={() => setRead({ status: "loading" })}>{t("重试")}</Button>
+          <Button size="small" onClick={() => { setRead({ status: "loading" }); setReadAttempt((attempt) => attempt + 1); }}>{t("重试")}</Button>
         </div>
         : <small role="status">{t("加载中…")}</small>}
     </div>
