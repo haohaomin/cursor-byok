@@ -47,7 +47,7 @@ export function CallDetailsPage() {
     ? <TitledCard title={t("无法加载调用详情")} action={current.retryable
       ? <Button size="small" onClick={() => load(callId)}>{t("重试")}</Button>
       : undefined}>
-      <div role="alert" style={{ padding: 16 }}>{current.message}</div>
+      <pre role="alert">{current.message}</pre>
     </TitledCard>
     : detail
       ? <CallDetails key={callId} detail={detail} />
