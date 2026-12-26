@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   api,
+  packagedDesktop,
   pluginText,
   type PluginAddMethod,
   type PluginDescriptor,
@@ -67,8 +68,11 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   const [status, setStatus] = useState<"idle" | "starting" | "polling" | "success" | "error">("idle");
   const [begun, setBegun] = useState<PluginOAuthBegin | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const [copied, setCopied] = useState(false);
   const stopped = useRef(false);
+  const activeSession = useRef<{ id: string; attempted: boolean; opening: boolean } | null>(null);
 
   const copyCode = async (code: string) => {
     await api.copyCursorText(code).catch(() => undefined);
@@ -89,6 +93,12 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
         if (result.status === "pending") {
           timer = window.setTimeout(() => void poll(result.pollIntervalMs), Math.max(1000, result.pollIntervalMs));
           return;
+        }
+        // A terminal result retires the authorization URL as well. Ignore
+        // an opener response that may arrive after this session has ended.
+        if (activeSession.current?.id === begun.sessionId) {
+          activeSession.current = null;
+          setOpening(false);
         }
         if (result.status === "completed") {
           await appStore.refreshPlugins();
@@ -113,15 +123,52 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
     return () => window.clearTimeout(timer);
   }, [begun, onConfigured, status]);
 
+  const openAuthorization = async (session: PluginOAuthBegin, keepPending = true) => {
+    const active = activeSession.current;
+    if (!active || active.id !== session.sessionId || active.opening) return;
+    active.attempted = true;
+    active.opening = true;
+    setOpening(true);
+    const current = () => activeSession.current === active;
+    try {
+      await api.openExternalUrl(session.verificationUrlComplete || session.verificationUrl);
+      if (current()) setOpenError(null);
+    } catch (cause) {
+      if (current()) {
+        // Opening the browser is separate from creating the grant. Keep the
+        // existing desktop session alive so the user may open its URL again.
+        if (keepPending) setOpenError(errorText(cause));
+        else {
+          setStatus("error");
+          setError(errorText(cause));
+        }
+      }
+    } finally {
+      if (current()) {
+        active.opening = false;
+        setOpening(false);
+      }
+    }
+  };
+
   const start = async () => {
+    activeSession.current = null;
     setStatus("starting");
     setError(null);
+    setOpenError(null);
+    setOpening(false);
     try {
       const next = await api.pluginOAuthBegin(pluginId, resourceType, method.id);
+      const active = { id: next.sessionId, attempted: false, opening: false };
+      activeSession.current = active;
       setBegun(next);
       setStatus("polling");
       if (next.userCode) await api.copyCursorText(next.userCode).catch(() => undefined);
-      await api.openExternalUrl(next.verificationUrlComplete || next.verificationUrl);
+      // The user may already have opened or tried the page while clipboard
+      // access was pending. Do not launch a second time after that settles.
+      if (activeSession.current === active && !active.attempted) {
+        await openAuthorization(next, packagedDesktop);
+      }
     } catch (cause) {
       setStatus("error");
       setError(errorText(cause));
@@ -143,9 +190,10 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
       <Button variant="primary" disabled={status === "starting" || status === "polling"} onClick={() => void start()}>
         {status === "starting" ? t("正在申请授权码…") : status === "polling" ? t("等待网页端确认授权中…") : t("开始登录")}
       </Button>
-      {begun && status === "polling" && <Button onClick={() => void api.openExternalUrl(begun.verificationUrlComplete || begun.verificationUrl)}>{t("打开授权网页")}</Button>}
+      {begun && status === "polling" && <Button disabled={opening} onClick={() => void openAuthorization(begun)}>{t("打开授权网页")}</Button>}
     </div>
     {status === "success" && <span className={styles.success}>{t("账号已保存，模型目录已同步。")}</span>}
+    {status === "polling" && openError && <span className={styles.error} role="alert">{openError}</span>}
     {error && <span className={styles.error} role="alert">{error}</span>}
   </Card>;
 }
