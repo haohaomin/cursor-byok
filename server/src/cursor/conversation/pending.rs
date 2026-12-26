@@ -128,6 +128,27 @@ impl PendingMessages {
         }
     }
 
+    /// Only interactive messages were waiting for this summary's reply.
+    /// Background completions have their own owner and must remain queued.
+    pub(super) fn take_deferred_inputs(&mut self) -> Vec<String> {
+        let mut ids = Vec::new();
+        self.queued.retain(|batch| {
+            if batch.input.delivery != super::MessageDelivery::BreakMessages {
+                return true;
+            }
+            let event = &batch.input.event_id;
+            self.event_ids.remove(event);
+            ids.push(
+                event
+                    .strip_prefix("inject-context:")
+                    .unwrap_or(event)
+                    .to_owned(),
+            );
+            false
+        });
+        ids
+    }
+
     pub fn drain(&mut self) -> impl Iterator<Item = PendingBatch> + '_ {
         self.event_ids.clear();
         self.queued.drain(..)

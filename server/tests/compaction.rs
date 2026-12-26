@@ -11,6 +11,8 @@ mod fixtures;
 mod live_context;
 #[path = "compaction/live_input.rs"]
 mod live_input;
+#[path = "compaction/manual_input.rs"]
+mod manual_input;
 #[path = "compaction/output_budget.rs"]
 mod output_budget;
 #[path = "compaction/output_cap.rs"]

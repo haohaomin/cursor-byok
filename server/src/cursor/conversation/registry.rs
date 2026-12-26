@@ -375,14 +375,10 @@ impl ConversationRegistry {
             {
                 Err(CommandResult::StaleTarget)
             }
-            Some(active)
-                if active.compacting
-                    && compiled.delivery == MessageDelivery::BackgroundCompletion =>
-            {
-                // A summary can persist input but never performs its requested
-                // follow-up. Retain it for the next Run instead of acknowledging
-                // it as consumed by this one.
-                tracing::debug!(name: "run.background.deferred", "completion waiting for summary");
+            Some(active) if active.compacting && compiled.delivery.needs_follow_up() => {
+                // The summary must not absorb a new request or acknowledge it
+                // before the answering Run commits it.
+                tracing::debug!(name: "run.background.deferred", "follow-up waiting for summary");
                 Err(CommandResult::RunClosing)
             }
             Some(active) => active.handle.queue_messages(
@@ -441,6 +437,7 @@ impl ConversationRegistry {
         conversation_id: &ConversationId,
         run_id: &RunId,
         handle: &TransportHandle,
+        inputs: &super::inputs::Inputs,
         finish: &mut super::RunFinish,
     ) -> crate::Result<()> {
         let mut current = self.inner.current.lock().await;
@@ -484,6 +481,18 @@ impl ConversationRegistry {
             }
             .await;
             let active = current.remove(conversation_id).expect("matched active Run");
+            // A stopped or failed summary has no answering Run. Reject its
+            // queued claims before closing, so a retry cannot replay them twice.
+            // A replacement transport takes ownership of pending input instead.
+            if active.compacting
+                && !active.superseded.is_cancelled()
+                && (refreshed.is_err() || matches!(finish, super::RunFinish::Transport(_)))
+            {
+                let rejected = active.pending.lock().take_deferred_inputs();
+                for id in rejected {
+                    inputs.reject_deferred(handle, &id);
+                }
+            }
             self.retain_pending(conversation_id, &active).await;
             self.inner.changed.notify_waiters();
             return refreshed;
@@ -537,10 +546,10 @@ impl ConversationRegistry {
         let Some(mut inherited) = pending.remove(conversation_id) else {
             return Vec::new();
         };
-        let (deferred, batches): (Vec<_>, Vec<_>) = inherited.drain().partition(|batch| {
-            active.compacting && batch.input.delivery == MessageDelivery::BackgroundCompletion
-        });
-        // A second summary can replace the one that deferred these completions.
+        let (deferred, batches): (Vec<_>, Vec<_>) = inherited
+            .drain()
+            .partition(|batch| active.compacting && batch.input.delivery.needs_follow_up());
+        // A second summary can replace the one that deferred these inputs.
         // Keep them at conversation scope until a normal Run can follow up;
         // committing them as summary input would consume their durable identity.
         for batch in deferred {

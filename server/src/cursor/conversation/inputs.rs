@@ -299,6 +299,19 @@ impl Inputs {
     pub fn has_pending(&self) -> bool {
         !self.0.lock().pending.is_empty()
     }
+
+    pub(super) fn reject_deferred(&self, handle: &TransportHandle, id: &str) {
+        if let Some(input) = self.take(id) {
+            for claim in input.acknowledgements {
+                let _ = handle.emit(&events::context_injection_rejected(
+                    claim,
+                    "The summary stopped before this input was delivered. Submit it in a new turn."
+                        .into(),
+                ));
+            }
+        }
+    }
+
     pub fn take(&self, id: &str) -> Option<PendingInput> {
         self.0.lock().pending.remove(id)
     }

@@ -14,6 +14,12 @@ pub enum MessageDelivery {
     BreakMessages,
 }
 
+impl MessageDelivery {
+    pub(crate) fn needs_follow_up(self) -> bool {
+        matches!(self, Self::BreakMessages | Self::BackgroundCompletion)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CompiledMessages {
     pub event_id: String,

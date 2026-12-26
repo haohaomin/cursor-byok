@@ -648,7 +648,13 @@ async fn late_notification(
         .unwrap();
     assert!(output.try_recv().is_err(), "active run owns publication");
     registry
-        .release(&conversation, &run_id, &handle, &mut finish)
+        .release(
+            &conversation,
+            &run_id,
+            &handle,
+            &Default::default(),
+            &mut finish,
+        )
         .await
         .unwrap();
     let frame = output

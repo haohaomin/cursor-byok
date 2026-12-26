@@ -1028,7 +1028,9 @@ impl ConversationOutput {
                                             )
                                         })?;
                                     self.handle.emit(&events::summary_completed())?;
-                                    self.handle.emit(&events::turn_ended(turn_usage))?;
+                                    if !self.inputs.has_pending() {
+                                        self.handle.emit(&events::turn_ended(turn_usage))?;
+                                    }
                                     for _ in 0..3 {
                                         self.checkpoint.publish(&self.handle, &checkpoint).await?;
                                     }

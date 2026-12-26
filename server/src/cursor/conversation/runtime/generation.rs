@@ -334,7 +334,11 @@ pub(super) fn spawn_run_request(
                 };
                 context.turn_users.clear();
                 context.background_completion = false;
-                context.compacting = false;
+                if context.compacting {
+                    // The manual summary has a separate, tool-free prompt.
+                    prepared.prompt.clone_from(&context.checkpoint_prompt);
+                    context.compacting = false;
+                }
                 tokio::select! {
                     biased;
                     _ = generation.superseded.cancelled() => return,
@@ -710,7 +714,7 @@ pub(super) fn spawn_run_request(
             };
             let _ = core_run.await;
             if let Err(error) = registry
-                .release(&conversation_id, &run_id, &handle, &mut finish)
+                .release(&conversation_id, &run_id, &handle, &generation.inputs, &mut finish)
                 .await
             {
                 finish = RunFinish::Transport(TransportFinish::Failed(error));
