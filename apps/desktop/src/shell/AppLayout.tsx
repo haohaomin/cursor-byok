@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
@@ -30,6 +30,7 @@ const tutorialUrl = "https://docs.leokun.cn";
 export function AppLayout() {
   const { busy, cursorHarness } = useAppStore();
   const { availableVersion } = useUpdateStore();
+  const updateNoticeId = useId();
   const message = useMessage();
   const location = useLocation();
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
@@ -98,7 +99,7 @@ export function AppLayout() {
               </button>
             </div>
             : <div className={styles.navigationRow} key={item.path}>
-              <NavLink to={item.path} end={item.path === "/"}>
+              <NavLink to={item.path} end={item.path === "/"} aria-describedby={item.path === "/settings" && availableVersion ? updateNoticeId : undefined}>
                 {typeof item.icon === "string"
                   ? <Icon src={item.icon} size="1.3em" />
                   : <Icon icon={item.icon} size="1.3em" />}
@@ -109,7 +110,10 @@ export function AppLayout() {
                 >
                   {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
                 </span>}
-                {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
+                {item.path === "/settings" && availableVersion && <>
+                  <span className={styles.menuIndicatorDot} aria-hidden="true" />
+                  <span id={updateNoticeId} hidden>{t("发现新版本 {version}", { version: availableVersion })}</span>
+                </>}
               </NavLink>
             </div>)}
           </div>
