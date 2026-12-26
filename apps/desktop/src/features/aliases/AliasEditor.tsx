@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import type { AliasInput, AliasSource } from "../../shared/api";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
@@ -15,6 +16,7 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
   initial: AliasInput; options: ModelSelectOption[]; busy: boolean; error: string | null;
   onSave: (input: AliasInput) => void; onClose: () => void;
 }) {
+  const { active } = useKeepAliveContext();
   const [draft, setDraft] = useState(initial);
   const [dragging, setDragging] = useState<number | null>(null);
   const pendingMoveFocus = useRef<HTMLElement | null>(null);
@@ -46,7 +48,8 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
     }
     setDraft({ ...draft, targets });
   };
-  return <Modal open title={t("编辑模型组")} busy={busy} onClose={onClose} onSubmit={() => onSave(draft)} submitDisabled={!draft.display_name.trim()} wide scrollBody={false}>
+  // Keep the cached draft, but never portal its controls into another page.
+  return <Modal open={active} title={t("编辑模型组")} busy={busy} onClose={onClose} onSubmit={() => { if (active) onSave(draft); }} submitDisabled={!draft.display_name.trim()} wide scrollBody={false}>
     <div className={styles.editor}>
       {error && <p role="alert">{error}</p>}
       <div className={styles.fields}><FormField label={t("模型组名称")}><TextInput value={draft.display_name} disabled={busy} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></FormField>

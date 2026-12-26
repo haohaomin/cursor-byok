@@ -1,20 +1,23 @@
 import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
-import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiRequestError, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
 import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
+import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
+import { CursorDestructiveConfirm as ConfirmDialog } from "./CursorDestructiveConfirm";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { OpenCursorButton } from "./OpenCursorButton";
 import { ActionMenu } from "../../shared/ui/ActionMenu";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ConfirmDialog as CaInstallConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
@@ -25,8 +28,8 @@ import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 
-const EDITOR_CANCEL_SETTLE_MS = 12_000;
-type EditorTestCancellation = {
+const SINGLE_CANCEL_SETTLE_MS = 12_000;
+type SingleTestCancellation = {
   status: ModelTestCancellationStatus;
   controller: AbortController;
   timer?: number;
@@ -37,7 +40,7 @@ type ActiveModelTest = {
   controller: AbortController;
   cancelling: boolean;
   batch: boolean;
-  editorCancellation?: EditorTestCancellation;
+  singleCancellation?: SingleTestCancellation;
 };
 type TestModelIdentity = Pick<Model, "model_hash" | "display_name">;
 type BatchTestOutcome = "success" | "failure" | "cancelled";
@@ -63,7 +66,10 @@ export function CursorSettingsPage() {
   const discovery = useRef<AbortController | null>(null);
   useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
-  const [caCommand, setCaCommand] = useState<string | null>(null);
+  const { active: caPageActive } = useKeepAliveContext();
+  const caVisit = useRef({ active: caPageActive, revision: 0 });
+  const [caVisitCommand, setCaCommand] = useState<string | null>(null);
+  const caCommand = caPageActive ? caVisitCommand : null;
   const [caCopyStatus, setCaCopyStatus] = useState<"pending" | "copied" | "manual">("pending");
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
@@ -99,6 +105,15 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
+  useLayoutEffect(() => {
+    caVisit.current.active = caPageActive;
+    if (!caPageActive) {
+      caVisit.current.revision += 1;
+      // The cached page no longer owns an unconfirmed installation prompt.
+      setCaCommand(null);
+      setCaCopyStatus("pending");
+    }
+  }, [caPageActive]);
   useEffect(() => {
     if (!caCommand) return;
     let active = true;
@@ -110,8 +125,10 @@ export function CursorSettingsPage() {
   }, [caCommand]);
 
   const initializeCa = async () => {
+    if (!caVisit.current.active) return;
+    const revision = caVisit.current.revision;
     const status = await appStore.initializeCursorCa();
-    if (status?.ca === "untrusted" && status.ca_install_command) {
+    if (caVisit.current.active && caVisit.current.revision === revision && status?.ca === "untrusted" && status.ca_install_command) {
       setCaCopyStatus("pending");
       setCaCommand(status.ca_install_command);
     }
@@ -169,7 +186,8 @@ export function CursorSettingsPage() {
       || draft.model.base_url !== next.model.base_url
       || draft.model.api_key !== next.model.api_key
       || draft.model.custom_headers_enabled !== next.model.custom_headers_enabled
-      || draft.customHeadersText !== next.customHeadersText) {
+      || (draft.customHeadersText !== next.customHeadersText
+        && discoveryHeadersKey(draft.customHeadersText) !== discoveryHeadersKey(next.customHeadersText))) {
       discovery.current?.abort();
       discovery.current = null;
       setDiscovering(false);
@@ -185,13 +203,12 @@ export function CursorSettingsPage() {
     const { signal } = controller;
     setDiscovering(true);
     try {
-      const custom_headers = parseHeaders(draft.customHeadersText);
       const result = draftChannel ? await api.discoverChannel(draftChannel.id, signal) : await api.discoverModels({
         type: draft.model.type,
         base_url: draft.model.base_url.trim(),
         api_key: draft.model.api_key.trim(),
         custom_headers_enabled: draft.model.custom_headers_enabled,
-        custom_headers,
+        custom_headers: draft.model.custom_headers_enabled ? parseHeaders(draft.customHeadersText) : {},
       }, signal);
       if (signal.aborted) return false;
       setModelOptions([...new Set(result.models)]);
@@ -215,16 +232,15 @@ export function CursorSettingsPage() {
     if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
     return saved;
   };
-  const batchAddModels = async (modelIds: string[]): Promise<boolean> => {
-    if (!draft || modelIds.length === 0) return false;
+  const batchAddModels = async (drafts: CursorModelDraft[]): Promise<boolean> => {
+    if (!draft || drafts.length === 0) return false;
     setBatchAdding(true);
     try {
-      const inputs = modelIds.map((model_id, index) => draftInput({
-        ...draft,
+      const inputs = drafts.map((item, index) => draftInput({
+        ...item,
         model: {
-          ...draft.model,
+          ...item.model,
           sort_order: models.length + index + 1,
-          model_id,
         },
       }));
       const created = await appStore.createModels(inputs, draftChannel?.id);
@@ -253,13 +269,13 @@ export function CursorSettingsPage() {
       message(errorText(cause));
     }
   };
-  const requestEditorTestCancellation = async (modelHash: string, active: ActiveModelTest) => {
-    if (active.editorCancellation && active.editorCancellation.status !== "cancel_unconfirmed") return;
-    const attempt: EditorTestCancellation = {
+  const requestSingleTestCancellation = async (modelHash: string, active: ActiveModelTest) => {
+    if (active.singleCancellation && active.singleCancellation.status !== "cancel_unconfirmed") return;
+    const attempt: SingleTestCancellation = {
       status: "cancel_pending", controller: new AbortController(), stoppedWaiting: false,
     };
-    active.editorCancellation = attempt;
-    const current = () => activeModelTests.current.get(modelHash) === active && active.editorCancellation === attempt;
+    active.singleCancellation = attempt;
+    const current = () => activeModelTests.current.get(modelHash) === active && active.singleCancellation === attempt;
     const publish = (status: ModelTestCancellationStatus) => {
       attempt.status = status;
       setModelTestResults((results) => new Map(results).set(modelHash, { status }));
@@ -276,7 +292,7 @@ export function CursorSettingsPage() {
         attempt.stoppedWaiting = true;
         active.controller.abort();
       }
-    }, EDITOR_CANCEL_SETTLE_MS);
+    }, SINGLE_CANCEL_SETTLE_MS);
     try {
       await api.cancelModelTest(modelHash, active.testId, attempt.controller.signal);
       if (current() && attempt.status === "cancel_pending") publish("cancel_requested");
@@ -287,11 +303,11 @@ export function CursorSettingsPage() {
       message(t("取消测试失败：{error}", { error: errorText(cause) }), { duration: 5000 });
     }
   };
-  const cancelModelTest = async (modelHash: string, fromEditor = false) => {
+  const cancelModelTest = async (modelHash: string) => {
     const active = activeModelTests.current.get(modelHash);
     if (!active || active.cancelling) return;
-    if (!active.batch && (fromEditor || active.editorCancellation)) {
-      await requestEditorTestCancellation(modelHash, active);
+    if (!active.batch) {
+      await requestSingleTestCancellation(modelHash, active);
       return;
     }
     active.cancelling = true;
@@ -328,12 +344,12 @@ export function CursorSettingsPage() {
       if (notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
       return "success";
     } catch (cause) {
-      if (active.editorCancellation) {
+      if (active.singleCancellation) {
         if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted") {
           setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
           return "cancelled";
         }
-        if (active.editorCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
+        if (active.singleCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
       } else if (active.cancelling || active.controller.signal.aborted) {
         setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
         return "cancelled";
@@ -351,7 +367,7 @@ export function CursorSettingsPage() {
           return next;
         });
       }
-      const attempt = active.editorCancellation;
+      const attempt = active.singleCancellation;
       if (attempt) {
         window.clearTimeout(attempt.timer);
         attempt.controller.abort();
@@ -487,7 +503,7 @@ export function CursorSettingsPage() {
     // already attempted cancellation implicitly.
     if (editing) {
       const active = activeModelTests.current.get(editing.model_hash);
-      if (active && !active.editorCancellation) void cancelModelTest(editing.model_hash, true);
+      if (active && !active.singleCancellation) void cancelModelTest(editing.model_hash);
     }
     changeDraft(null);
     setEditing(null);
@@ -554,12 +570,12 @@ export function CursorSettingsPage() {
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
-    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash, true) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
-    <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
+    <CaInstallConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
       <div className={styles.editor}>
         <strong>{t("需要授权安装证书")}</strong>
         <span role="status">{caCopyStatus === "copied"
@@ -567,7 +583,7 @@ export function CursorSettingsPage() {
           : caCopyStatus === "manual" ? t("请手动复制下方文本。") : t("加载中…")}</span>
         <pre className={styles.command}>{caCommand}</pre>
       </div>
-    </ConfirmDialog>
+    </CaInstallConfirmDialog>
     <ConfirmDialog open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></ConfirmDialog>
   </>;
 }

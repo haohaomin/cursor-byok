@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { ALIAS_TIMING_RANGES, type AliasSettings, type AliasSettingsPatch } from "../../shared/api";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Modal } from "../../shared/ui/Modal";
@@ -8,6 +9,7 @@ export function AliasSettingsEditor({ settings, busy, error, onSave, onClose }: 
   settings: AliasSettings; busy: boolean; error: string | null;
   onSave: (settings: AliasSettingsPatch) => void; onClose: () => void;
 }) {
+  const { active } = useKeepAliveContext();
   // Keep the baseline from when this modal opened, even if props refresh.
   const [baseline] = useState(settings);
   const [draft, setDraft] = useState(settings);
@@ -24,6 +26,7 @@ export function AliasSettingsEditor({ settings, busy, error, onSave, onClose }: 
   });
   const valid = fields.every(({ key, min, max }) => Number.isInteger(draft[key]) && draft[key] >= min && draft[key] <= max);
   const submit = () => {
+    if (!active) return;
     const changes: AliasSettingsPatch = {};
     for (const { key } of fields) {
       if (draft[key] !== baseline[key]) changes[key] = draft[key];
@@ -31,7 +34,7 @@ export function AliasSettingsEditor({ settings, busy, error, onSave, onClose }: 
     if (Object.keys(changes).length) onSave(changes);
     else onClose();
   };
-  return <Modal open title={t("模型组设置")} busy={busy} onClose={onClose} onSubmit={submit} submitDisabled={!valid}>
+  return <Modal open={active} title={t("模型组设置")} busy={busy} onClose={onClose} onSubmit={submit} submitDisabled={!valid}>
     <div className={styles.editor}>
       <small>{t("适用于所有模型组。冷却期间跳过故障来源；正在输出的任务不会更换模型。")}</small>
       {error && <p role="alert">{error}</p>}

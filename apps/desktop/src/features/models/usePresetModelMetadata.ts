@@ -32,5 +32,20 @@ export function usePresetModelMetadata<T extends { model: ModelInput }>(draft: T
       ...(owner.output ? { [output]: selected.max_output_tokens } : {}),
     } });
   };
-  return { rememberPreset, onChange };
+  const batchDrafts = (modelIds: string[]): T[] => modelIds.map((model_id) => {
+    const model = { ...draft.model, model_id };
+    const owner = generated.current;
+    if (!owner) return { ...draft, model };
+    const output = owner.type === "openai" ? "max_completion_tokens" : "anthropic_max_tokens";
+    const selected = owner.preset.models.find((item) => item.model_id === model_id);
+    // Apply only fields owned by this editing session. Unlike a manual model
+    // rename, each discovered batch member needs its own generated defaults.
+    // An unknown model must not inherit another model's advertised limits.
+    return { ...draft, model: { ...model,
+      ...(owner.name ? { display_name: selected?.display_name ?? model_id } : {}),
+      ...(owner.context ? { context_window_tokens: selected?.context_window_tokens ?? null } : {}),
+      ...(owner.output ? { [output]: selected?.max_output_tokens ?? null } : {}),
+    } };
+  });
+  return { rememberPreset, onChange, batchDrafts };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, ApiRequestError, type Alias } from "../../shared/api";
-import type { CursorModelTestState } from "../models/CursorModelTestResult";
+import type { CursorModelTestState, ModelTestCancellationStatus } from "../models/CursorModelTestResult";
 
 const CANCEL_SETTLE_MS = 12_000;
 type Cancellation = { acknowledged: Promise<boolean>; dispose: () => void };
@@ -19,7 +19,7 @@ function isCancelledTest(cause: unknown) {
   return cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted";
 }
 
-function requestCancellation(alias: string, test: ActiveTest): Cancellation {
+function requestCancellation(alias: string, test: ActiveTest, report: (status: ModelTestCancellationStatus) => void): Cancellation {
   let settle!: (acknowledged: boolean) => void;
   const acknowledged = new Promise<boolean>((resolve) => { settle = resolve; });
   const timer = window.setTimeout(() => {
@@ -36,10 +36,14 @@ function requestCancellation(alias: string, test: ActiveTest): Cancellation {
   };
   void api.cancelModelTest(alias, test.id).then(() => {
     settle(true);
+    if (test.cancellation === attempt) report("cancel_requested");
   }, () => {
     // Do not abort the original result when an older API rejects cancellation.
     attempt.dispose();
-    if (test.cancellation === attempt) test.cancellation = undefined;
+    if (test.cancellation === attempt) {
+      test.cancellation = undefined;
+      report("cancel_unconfirmed");
+    }
   });
   return attempt;
 }
@@ -85,6 +89,9 @@ export function useAliasTests(aliases: readonly Alias[]) {
   }, [updateRunning]);
   return {
     running,
+    // Lock duplicate cancellation attempts even if an older test's target
+    // scope is no longer displayed beside the changed configuration.
+    cancelling: new Set([...active.current].filter(([, test]) => test.cancellation !== undefined).map(([alias]) => alias)),
     // A pending test for an older configuration remains cancellable without
     // presenting its progress or result as a measurement of the current one.
     testing: new Set([...running].filter(([alias, scope]) => currentScope(alias, scope)).map(([alias]) => alias)),
@@ -117,7 +124,13 @@ export function useAliasTests(aliases: readonly Alias[]) {
     cancel: async (alias: string) => {
       const test = active.current.get(alias);
       if (!test || test.cancellation) return;
-      test.cancellation = requestCancellation(alias, test);
+      const report = (status: ModelTestCancellationStatus) => {
+        if (active.current.get(alias) !== test) return;
+        if (committedScopes.current.get(alias) === test.scope) publish(alias, test.scope, { status });
+        updateRunning();
+      };
+      test.cancellation = requestCancellation(alias, test, report);
+      report("cancel_pending");
       await test.cancellation.acknowledged;
     },
   };

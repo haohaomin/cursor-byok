@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
+import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
 import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
 import { Button } from "../../shared/ui/Button";
@@ -67,16 +68,17 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   discovering: boolean;
   onChange: (draft: CursorModelDraft) => void;
   onDiscover: () => Promise<boolean>;
-  onBatchAdd?: (modelIds: string[]) => Promise<boolean>;
+  onBatchAdd?: (drafts: CursorModelDraft[]) => Promise<boolean>;
   batchAdding?: boolean;
   channelName?: string;
 }) {
   const manualBatchChoice = useRef(false);
+  const headerKey = useMemo(() => discoveryHeadersKey(draft.customHeadersText), [draft.customHeadersText]);
   // Changing the discovery source starts a new selection. An empty response
   // from the same source must not silently opt a manual selection back in.
   useEffect(() => {
     manualBatchChoice.current = false;
-  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, draft.customHeadersText]);
+  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, headerKey]);
   const modelCombobox = useRef<ComboboxHandle>(null);
   const editorFocusRevision = useRef(0);
   const [completedDiscovery, setCompletedDiscovery] = useState<{
@@ -169,7 +171,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     </FormField>;
   };
   const canDiscover = Boolean(draft.model.base_url.trim() && draft.model.api_key.trim());
-  const { onChange, rememberPreset } = usePresetModelMetadata(draft, commit);
+  const { onChange, rememberPreset, batchDrafts } = usePresetModelMetadata(draft, commit);
   // 选中预设后，把该服务商已知的模型 id 并入下拉，方便直接选（仍可用「获取模型」发现）
   const presetModelOptions = modelPresets
     .filter((preset) => {
@@ -294,7 +296,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
         <Button
           size="small"
           disabled={batchAdding || eligibleBatch.length === 0}
-          onClick={() => void onBatchAdd(eligibleBatch)}
+          onClick={() => void onBatchAdd(batchDrafts(eligibleBatch))}
         >
           {batchAdding ? t("正在添加…") : t("批量添加 {count} 个模型", { count: eligibleBatch.length })}
         </Button>

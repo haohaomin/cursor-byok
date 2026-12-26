@@ -35,6 +35,15 @@ export function LegacyModelImport({ children, afterImportFocusRef }: { children:
     };
   }, [pageActive]);
 
+  useLayoutEffect(() => {
+    // Navigation retires a review that has not been confirmed, or an import
+    // failure which settled on an inactive page. An already authorized
+    // import retains its request lock until its own response settles.
+    if (!pageActive && !importing && !(requestPending.current && pendingPreview.current === null)) {
+      setReview(null);
+    }
+  }, [pageActive, importing]);
+
   useEffect(() => {
     if (previewing || !previewFailed.current) return;
     previewFailed.current = false;
@@ -73,7 +82,7 @@ export function LegacyModelImport({ children, afterImportFocusRef }: { children:
   };
 
   const confirm = async () => {
-    if (!preview || requestPending.current) return;
+    if (!pageActive || !preview || requestPending.current) return;
     requestPending.current = true;
     setImporting(true);
     try {
@@ -97,7 +106,7 @@ export function LegacyModelImport({ children, afterImportFocusRef }: { children:
   return <>
     {children({ busy: previewing || importing, previewing, open: (event) => void readPreview(event.currentTarget) })}
     <ConfirmDialog
-      open={review !== null}
+      open={pageActive && review !== null}
       title={t("确认导入旧版模型配置")}
       busy={previewing || importing}
       returnFocus={returnFocus}
