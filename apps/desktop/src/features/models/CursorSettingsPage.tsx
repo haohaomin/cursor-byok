@@ -185,13 +185,12 @@ export function CursorSettingsPage() {
     const { signal } = controller;
     setDiscovering(true);
     try {
-      const custom_headers = parseHeaders(draft.customHeadersText);
       const result = draftChannel ? await api.discoverChannel(draftChannel.id, signal) : await api.discoverModels({
         type: draft.model.type,
         base_url: draft.model.base_url.trim(),
         api_key: draft.model.api_key.trim(),
         custom_headers_enabled: draft.model.custom_headers_enabled,
-        custom_headers,
+        custom_headers: draft.model.custom_headers_enabled ? parseHeaders(draft.customHeadersText) : {},
       }, signal);
       if (signal.aborted) return false;
       setModelOptions([...new Set(result.models)]);
