@@ -61,7 +61,7 @@ async page => {
   await page.getByRole('button',{name:'连接配置',exact:true}).click(); await config.waitFor();
   check((await config.getByRole('textbox',{name:'MCP 连接配置',exact:true}).inputValue()).includes('Bearer fixture-only-key-2'), 'retry export did not fetch current key');
   await config.getByRole('button',{name:'关闭',exact:true}).click();
-  await page.getByRole('button',{name:'删除',exact:true}).click();
+  await page.getByRole('button',{name:'删除: external',exact:true}).click();
   await page.getByRole('alertdialog',{name:'删除 MCP 后端？',exact:true}).getByRole('button',{name:'确认',exact:true}).click();
   await page.getByText('还没有 MCP 后端',{exact:true}).waitFor();
   base.search='?locale=en-US'; await page.goto(base.href);
