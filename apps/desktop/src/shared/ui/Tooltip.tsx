@@ -80,42 +80,50 @@ export function Tooltip({ id, anchor, children, onAnchorHidden, onPointerEnter, 
   onPointerLeave?: () => void;
 }) {
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
-  const [availableHeight, setAvailableHeight] = useState<number | null>(null);
+  const [position, setPosition] = useState<{
+    left: number; top: number; maxHeight: number; ready: boolean;
+  } | null>(null);
 
   useLayoutEffect(() => {
     const tooltip = tooltipRef.current;
-    if (!anchor || !tooltip) {
-      setPosition(null);
-      setAvailableHeight(null);
-      return;
-    }
-
     setPosition(null);
-    setAvailableHeight(null);
-    const updatePosition = () => {
+    if (!anchor || !tooltip) return;
+
+    let revision = 0;
+    const stop = autoUpdate(anchor, tooltip, () => {
+      const request = ++revision;
       const source = anchor.contextElement;
       if (source && (!source.isConnected || source.getClientRects().length === 0)) {
         onAnchorHidden?.(anchor);
         return;
       }
+      let maxHeight = 0;
+      let ready = false;
       void computePosition(anchor, tooltip, {
         placement: "top",
+        strategy: "fixed",
         middleware: [
           offset(8),
           flip({ padding: 12 }),
           shift({ padding: 12 }),
           size({
             padding: 12,
-            apply({ availableHeight }) {
-              setAvailableHeight((current) => current === availableHeight ? current : availableHeight);
+            apply({ availableHeight, rects }) {
+              maxHeight = Math.max(0, availableHeight);
+              // React applies the height after this measurement. If it shrinks
+              // the box, let autoUpdate measure it again before revealing it.
+              ready = rects.floating.height <= Math.ceil(maxHeight);
             },
           }),
         ],
-      }).then(({ x, y }) => setPosition({ left: x, top: y }));
+      }).then(({ x, y }) => {
+        if (request === revision) setPosition({ left: x, top: y, maxHeight, ready });
+      });
+    });
+    return () => {
+      revision++;
+      stop();
     };
-
-    return autoUpdate(anchor, tooltip, updatePosition);
   }, [anchor, onAnchorHidden]);
 
   if (!anchor) return null;
@@ -130,8 +138,8 @@ export function Tooltip({ id, anchor, children, onAnchorHidden, onPointerEnter, 
       style={{
         left: position?.left ?? 0,
         top: position?.top ?? 0,
-        maxHeight: availableHeight ? `${availableHeight}px` : undefined,
-        visibility: position ? "visible" : "hidden",
+        maxHeight: position?.maxHeight,
+        visibility: position?.ready ? "visible" : "hidden",
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}

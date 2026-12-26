@@ -139,10 +139,25 @@ async ({mode,open}, assert) => {
     const p=f.page,region=p.getByRole("region",{name:"Call statistics",exact:true});
     const article=region.getByRole("article").filter({hasText:"Estimated value"});
     const info=article.getByRole("button",{name:"View instructions",exact:true});
+    // Observe the first placement too. A second measurement can correct an
+    // off-screen box before Playwright's visibility checks finish.
+    await p.evaluate(()=>{
+      window.metricFrames=[];
+      window.metricObserver=new MutationObserver(()=>{
+        const tip=document.querySelector('[role="tooltip"]');
+        if(!tip||getComputedStyle(tip).visibility!=="visible"||!tip.textContent.includes("Estimated using global"))return;
+        const box=tip.getBoundingClientRect();
+        window.metricFrames.push([box.top,box.bottom,innerHeight]);
+      });
+      window.metricObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["style"]});
+    });
     await info.hover();
     const tip=p.getByRole("tooltip").filter({hasText:"Estimated using global and model-level token prices."});
     await tip.waitFor({state:"visible"});
     const dims=await tip.evaluate(t=>({height:t.clientHeight,scrollHeight:t.scrollHeight,top:t.scrollTop,id:t.getAttribute("id")}));
+    const frames=await p.evaluate(()=>{window.metricObserver.disconnect();return window.metricFrames;});
+    assert(frames.length&&frames.every(([top,bottom,height])=>top>=11&&bottom<=height-11),
+      "Metric explanation crossed the viewport margin: "+JSON.stringify(frames));
     const description = await info.getAttribute("aria-describedby");
     assert(description && dims.id === description + "-popup", "Metric explanation lost its own popup");
     assert(dims.scrollHeight>dims.height+8&&dims.top===0,"Expected a scrollable metric explanation");
