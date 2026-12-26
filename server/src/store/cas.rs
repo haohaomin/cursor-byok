@@ -129,6 +129,19 @@ impl Store {
         Ok(Some(data))
     }
 
+    pub(crate) async fn blob_children(&self, parent: &BlobId, field: &str) -> Result<Vec<BlobId>> {
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT child_blob_id FROM blob_edges WHERE parent_blob_id = ? AND field_name = ?",
+        )
+        .bind(parent.as_bytes().as_slice())
+        .bind(field)
+        .fetch_all(&self.pool)
+        .await?
+        .iter()
+        .map(|raw| BlobId::from_bytes(raw))
+        .collect()
+    }
+
     pub async fn blob_closure(&self, roots: &[BlobId]) -> Result<Vec<BlobId>> {
         let mut seen = std::collections::HashSet::new();
         let mut stack = roots.to_vec();

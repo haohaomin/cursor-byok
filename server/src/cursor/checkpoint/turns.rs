@@ -42,6 +42,58 @@ fn record_input(state: &mut pb::ConversationStateStructure, id: &str) -> Result<
     Ok(Some(id.to_owned()))
 }
 
+pub(super) const USER_ATTACHMENT: &str = "user_message.attachment";
+
+fn attachment_edges(
+    sync: &crate::cursor::services::blob_sync::BlobSynchronizer,
+    user: &pb::UserMessage,
+) -> Vec<BlobEdge> {
+    use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
+
+    let Some(selected) = &user.selected_context else {
+        return Vec::new();
+    };
+    let images = selected
+        .selected_images
+        .iter()
+        .filter_map(|image| match &image.data_or_blob_id {
+            Some(Image::BlobId(raw)) => Some(raw),
+            Some(Image::BlobIdWithData(pair)) if pair.data.is_empty() => Some(&pair.blob_id),
+            _ => None,
+        });
+    let entries =
+        selected
+            .extra_context_entries
+            .iter()
+            .filter_map(|entry| match &entry.data_or_blob_id {
+                Some(Text::BlobId(raw)) => Some(raw),
+                _ => None,
+            });
+    let mut seen = std::collections::HashSet::new();
+    images
+        .chain(entries)
+        .chain(
+            selected
+                .selected_pull_requests
+                .iter()
+                .filter_map(|pr| pr.blob_id.as_ref()),
+        )
+        .chain(
+            selected
+                .git_pr_diff_selections
+                .iter()
+                .filter_map(|diff| diff.blob_id.as_ref()),
+        )
+        .filter(|raw| seen.insert(*raw))
+        .filter_map(|raw| BlobId::from_bytes(raw).ok())
+        .filter(|id| sync.received(id))
+        .map(|child| BlobEdge {
+            child,
+            field_name: USER_ATTACHMENT.into(),
+        })
+        .collect()
+}
+
 pub(super) async fn create_turn(
     sync: &crate::cursor::services::blob_sync::BlobSynchronizer,
     state: &mut pb::ConversationStateStructure,
@@ -51,7 +103,8 @@ pub(super) async fn create_turn(
 ) -> Result<pb::AgentConversationTurnStructure> {
     let mut user = user.clone();
     user.mode = mode;
-    let user_id = sync.persist(&user.encode_to_vec(), &[]).await?;
+    let edges = attachment_edges(sync, &user);
+    let user_id = sync.persist(&user.encode_to_vec(), &edges).await?;
     Ok(pb::AgentConversationTurnStructure {
         user_message: user_id.as_bytes().to_vec(),
         request_id: Some(request_id.into()),

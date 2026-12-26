@@ -6,7 +6,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use tokio::sync::{oneshot, Mutex as AsyncMutex};
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -34,7 +34,8 @@ struct Inner {
     // KV replies have their own correlation IDs, separate from exec messages.
     ids: MessageIds,
     set_requests: Mutex<HashMap<u32, PendingSet>>,
-    client_blobs: AsyncMutex<HashSet<BlobId>>,
+    client_blobs: Mutex<HashSet<BlobId>>,
+    received_blobs: Mutex<HashSet<BlobId>>,
     get_requests: Mutex<HashMap<u32, PendingGet>>,
 }
 
@@ -80,7 +81,8 @@ impl BlobSynchronizer {
                 handle,
                 ids: MessageIds::default(),
                 set_requests: Mutex::new(HashMap::new()),
-                client_blobs: AsyncMutex::new(HashSet::new()),
+                client_blobs: Mutex::new(HashSet::new()),
+                received_blobs: Mutex::new(HashSet::new()),
                 get_requests: Mutex::new(HashMap::new()),
             }),
         }
@@ -176,19 +178,16 @@ impl BlobSynchronizer {
 
     // Register only the wire checkpoint, before recovery can replace it with
     // locally stored history. Persistence and dependency edges still run.
-    pub(in crate::cursor) async fn remember_supplied(
-        &self,
-        state: &pb::ConversationStateStructure,
-    ) {
-        self.inner.client_blobs.lock().await.extend(
+    pub(in crate::cursor) fn remember_supplied(&self, state: &pb::ConversationStateStructure) {
+        self.inner.client_blobs.lock().extend(
             state
                 .blob_references()
                 .filter_map(|raw| BlobId::from_bytes(raw).ok()),
         );
     }
 
-    pub(in crate::cursor) async fn client_has(&self, blob_id: &BlobId) -> bool {
-        self.inner.client_blobs.lock().await.contains(blob_id)
+    pub(in crate::cursor) fn client_has(&self, blob_id: &BlobId) -> bool {
+        self.received(blob_id) || self.inner.client_blobs.lock().contains(blob_id)
     }
 
     // True only when this call actually sent a SET and received its receipt.
@@ -201,7 +200,7 @@ impl BlobSynchronizer {
         if stop.is_some_and(CancellationToken::is_cancelled) {
             return Err(Error::Cancelled);
         }
-        if self.client_has(blob_id).await {
+        if self.client_has(blob_id) {
             return Ok(false);
         }
         let id = self.inner.ids.next()?;
@@ -370,6 +369,12 @@ impl BlobSynchronizer {
         result
     }
 
+    // A checkpoint reference or a local cache hit is not proof that this
+    // client supplied an attachment. Only verified input bytes count.
+    pub(in crate::cursor) fn received(&self, id: &BlobId) -> bool {
+        self.inner.received_blobs.lock().contains(id)
+    }
+
     pub async fn cache_received(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
         let actual = BlobId::digest(data);
         if actual != *blob_id {
@@ -380,6 +385,7 @@ impl BlobSynchronizer {
             )));
         }
         self.inner.store.put_blob(data, &[]).await?;
+        self.inner.received_blobs.lock().insert(blob_id.clone());
         Ok(())
     }
 
@@ -416,7 +422,7 @@ impl BlobSynchronizer {
                             elapsed_ms = pending.sent_at.elapsed().as_millis(),
                             "Cursor acknowledged Blob SET"
                         );
-                        self.inner.client_blobs.lock().await.insert(pending.blob_id);
+                        self.inner.client_blobs.lock().insert(pending.blob_id);
                         let _ = pending.result.send(Ok(()));
                     }
                 } else {
@@ -433,17 +439,9 @@ impl BlobSynchronizer {
                     let value = if let Some(error) = result.error {
                         Err(Error::Protocol(format!("KV GET: {}", error.message)))
                     } else if let Some(data) = result.blob_data {
-                        let actual = BlobId::digest(&data);
-                        if actual != pending.blob_id {
-                            Err(Error::Protocol(format!(
-                                "KV GET Blob hash mismatch: expected {}, got {}",
-                                pending.blob_id.to_base64(),
-                                actual.to_base64()
-                            )))
-                        } else {
-                            self.inner.store.put_blob(&data, &[]).await?;
-                            Ok(Some(data))
-                        }
+                        self.cache_received(&pending.blob_id, &data)
+                            .await
+                            .map(|()| Some(data))
                     } else {
                         Ok(None)
                     };
@@ -573,9 +571,9 @@ mod tests {
         sync.remember_supplied(&pb::ConversationStateStructure {
             turns: vec![id.as_bytes().to_vec()],
             ..Default::default()
-        })
-        .await;
-        assert!(!sync.client_has(&child).await);
+        });
+        assert!(!sync.client_has(&child));
+        assert!(!sync.received(&id));
         let edges = [BlobEdge {
             child: child.clone(),
             field_name: "user_message".into(),
@@ -600,12 +598,13 @@ mod tests {
         let next = BlobSynchronizer::new("fresh".into(), store.clone(), sync.inner.handle.clone());
         let resend = async {
             let request = next_blob_request(&mut output).await;
-            assert!(!next.client_has(&id).await);
+            assert!(!next.client_has(&id));
             acknowledge_blob(&next, request.id).await;
         };
         let (sent, ()) = tokio::join!(next.publish_stored(&id), resend);
         sent.unwrap();
-        assert!(next.client_has(&id).await);
+        assert!(next.client_has(&id));
+        assert!(!next.received(&id));
     }
 
     #[tokio::test]
@@ -638,9 +637,12 @@ mod tests {
         }
 
         reply_with_blob(&sync, first).await;
+        assert!(!sync.received(&blob));
         assert!(sync.inner.store.get_blob(&blob).await.unwrap().is_none());
         assert!(!retained.is_finished());
         reply_with_blob(&sync, second).await;
+        assert!(sync.received(&blob));
+        assert!(sync.client_has(&blob));
         assert_eq!(
             retained.await.unwrap().unwrap(),
             Some(FIXTURE_BLOB.to_vec())
@@ -665,13 +667,13 @@ mod tests {
         assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
 
         acknowledge_blob(&sync, first).await;
-        assert!(!sync.client_has(&blob).await);
+        assert!(!sync.client_has(&blob));
         let retry = request();
         let second = next_blob_request(&mut output).await.id;
         assert_ne!(first, second);
         acknowledge_blob(&sync, second).await;
         retry.await.unwrap().unwrap();
         assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
-        assert!(sync.client_has(&blob).await);
+        assert!(sync.client_has(&blob));
     }
 }

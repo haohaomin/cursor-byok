@@ -483,7 +483,7 @@ impl ConversationRuntime {
                                             }
                                         }
                                         if let Some(state) = &request.conversation_state {
-                                            blob_sync.remember_supplied(state).await;
+                                            blob_sync.remember_supplied(state);
                                         }
                                         start_generation(
                                             &registry,

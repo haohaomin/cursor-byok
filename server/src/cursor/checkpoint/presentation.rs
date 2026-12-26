@@ -130,7 +130,7 @@ impl<'a> MissingBlobs<'a> {
             let id = BlobId::from_bytes(raw)?;
             // Archives and active roots can name the same message. Check
             // before fetching the payload, including within the current batch.
-            if self.queued(&id) || self.sync.client_has(&id).await {
+            if self.queued(&id) || self.sync.client_has(&id) {
                 return Ok(());
             }
             if let Some(bytes) = self.store.claim_cached_blob(&id).await? {
@@ -230,10 +230,37 @@ impl<'a> MissingBlobs<'a> {
                 self.queue(id, bytes, true).await?;
             }
         }
+        self.flush().await
+    }
+
+    async fn flush(&mut self) -> Result<()> {
         while !self.ready.is_empty() {
             self.publish_ready().await?;
         }
         Ok(())
+    }
+
+    async fn queue_user(&mut self, raw: &[u8]) -> Result<()> {
+        if raw.is_empty() || self.known.contains(raw) {
+            return Ok(());
+        }
+        let user = BlobId::from_bytes(raw)?;
+        if self.queued(&user) || self.sync.client_has(&user) {
+            return Ok(());
+        }
+        // Only follow edges recorded from verified client bytes, never
+        // arbitrary IDs embedded in imported messages.
+        let attachments = self
+            .store
+            .blob_children(&user, super::turns::USER_ATTACHMENT)
+            .await?;
+        if !attachments.is_empty() {
+            for child in attachments {
+                self.queue_stored(child.as_bytes()).await?;
+            }
+            self.flush().await?;
+        }
+        self.queue_stored(raw).await
     }
 
     // Follow only references visible to Cursor. Storage edges also retain
@@ -246,7 +273,7 @@ impl<'a> MissingBlobs<'a> {
         };
         match pb::ConversationTurnStructure::decode(bytes.as_slice())?.turn {
             Some(Turn::AgentConversationTurn(turn)) => {
-                self.queue_stored(&turn.user_message).await?;
+                self.queue_user(&turn.user_message).await?;
                 for raw in &turn.steps {
                     self.publish_step(&BlobId::from_bytes(raw)?).await?;
                 }

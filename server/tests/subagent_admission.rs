@@ -107,6 +107,19 @@ async fn complete(
     headers: &[(&str, &str)],
     message: pb::AgentClientMessage,
 ) -> pb::ConversationStateStructure {
+    collect_blobs(registry, provider, request_id, headers, message)
+        .await
+        .0
+}
+
+async fn collect_blobs(
+    registry: &TransportRegistry,
+    provider: &fake_provider::FakeProvider,
+    request_id: &str,
+    headers: &[(&str, &str)],
+    message: pb::AgentClientMessage,
+) -> (pb::ConversationStateStructure, Vec<Vec<u8>>) {
+    let mut sent = Vec::new();
     provider.push(vec![
         ModelEvent::Start {
             model_call_id: request_id.into(),
@@ -140,10 +153,11 @@ async fn complete(
                 state = Some(checkpoint)
             }
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
-                assert!(matches!(
-                    kv.message,
-                    Some(pb::kv_server_message::Message::SetBlobArgs(_))
-                ));
+                let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = kv.message else {
+                    panic!("unexpected KV request")
+                };
+                assert_eq!(set.blob_id, BlobId::digest(&set.blob_data).as_bytes());
+                sent.push(set.blob_id);
                 handle
                     .command(TransportCommand::Append {
                         seqno,
@@ -172,7 +186,7 @@ async fn complete(
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.unwrap();
-    state.expect("checkpoint emitted")
+    (state.expect("checkpoint emitted"), sent)
 }
 
 #[tokio::test]

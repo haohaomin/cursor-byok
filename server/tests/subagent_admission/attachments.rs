@@ -70,6 +70,73 @@ async fn idless_child_uses_resolved_text_for_turns_and_retries() {
     }
 }
 
+#[tokio::test]
+async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let first = registry(&store, &provider);
+    let mut input = run("with-image", None);
+    let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let mut supply = |data: &[u8]| {
+        let id = BlobId::digest(data).as_bytes().to_vec();
+        req.pre_fetched_blobs.push(pb::PreFetchedBlob {
+            id: id.clone(),
+            value: data.to_vec(),
+        });
+        id
+    };
+    let image = supply(b"test image");
+    let note = supply(b"selected note");
+    let unused = supply(b"unrelated file");
+    let cached = store
+        .put_blob(b"cache only", &[])
+        .await
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+    let user = action.user_message.as_mut().unwrap();
+    user.text_blob_id = Some(unused.clone());
+    user.selected_context = Some(pb::SelectedContext {
+        selected_images: vec![pb::SelectedImage {
+            mime_type: "image/png".into(),
+            data_or_blob_id: Some(pb::selected_image::DataOrBlobId::BlobId(image.clone())),
+            ..Default::default()
+        }],
+        extra_context_entries: [note.clone(), note.clone(), cached.clone()]
+            .into_iter()
+            .map(|id| pb::ExtraContextEntry {
+                data_or_blob_id: Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)),
+            })
+            .collect(),
+        ..Default::default()
+    });
+    let user_id = BlobId::digest(&user.encode_to_vec()).as_bytes().to_vec();
+    let (initial, new) = collect_blobs(&first, &provider, "first", &[], input).await;
+    first.shutdown().await;
+    assert!(new.contains(&user_id));
+    assert!(!new.contains(&image) && !new.contains(&note));
+    let next = registry(&store, &provider);
+    let (restored, sent) = collect_blobs(&next, &provider, "fresh", &[], run("again", None)).await;
+    let pos = |id: &Vec<u8>| sent.iter().position(|v| v == id).unwrap();
+    for id in [&image, &note] {
+        assert_eq!(sent.iter().filter(|v| *v == id).count(), 1);
+        assert!(pos(id) < pos(&user_id));
+    }
+    assert!(pos(&user_id) < pos(&initial.turns[0]));
+    assert!(!sent.contains(&unused) && !sent.contains(&cached));
+    let (_, known) =
+        collect_blobs(&next, &provider, "known", &[], run("more", Some(restored))).await;
+    assert!(!known.contains(&image) && !known.contains(&note));
+    next.shutdown().await;
+}
+
 fn task_selection(paths: &[&str]) -> pb::SelectedContext {
     let arguments = serde_json::json!({"model":"child","prompt":"review","file_attachments":paths});
     let call = ToolCall {
