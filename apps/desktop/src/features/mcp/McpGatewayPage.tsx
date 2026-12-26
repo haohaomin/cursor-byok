@@ -7,7 +7,7 @@ import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { Switch } from "../../shared/ui/Switch";
 import { Modal } from "../../shared/ui/Modal";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { McpDestructiveConfirm as ConfirmDialog } from "./McpDestructiveConfirm";
 import { useMessage } from "../../shared/ui/message";
 import { BackendEditor } from "./BackendEditor";
 import { backendInput, useMcpGateway } from "./useMcpGateway";
