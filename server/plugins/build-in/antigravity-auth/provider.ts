@@ -6,9 +6,7 @@ import {
   streamPayloads,
 } from "cursor-byok:provider";
 import type {
-  LlmContentPart,
   LlmMessage,
-  LlmRequest,
   ModelUsage,
   ProviderInvokeInput,
   ProviderOutput,
@@ -17,6 +15,7 @@ import type {
 } from "cursor-byok:provider";
 import type { JsonValue, PluginContext } from "cursor-byok:plugin";
 import { HttpError } from "cursor-byok:protocol/openai-chat";
+import { sanitizeSchema } from "./tool_schema.ts";
 import {
   ANTIGRAVITY_CLIENT_HEADERS,
   ANTIGRAVITY_ENDPOINTS,
@@ -85,66 +84,6 @@ function randomHex(length = 8): string {
 
 function generateRequestId(): string {
   return `agent/${Date.now()}/${randomHex(8)}`;
-}
-
-// Keys the CloudCode v1internal Schema proto rejects with "Cannot find field"
-const UNSUPPORTED_SCHEMA_KEYS: Record<string, true> = {
-  "$schema": true,
-  "$ref": true,
-  "$defs": true,
-  "$comment": true,
-  "examples": true,
-  "unevaluatedProperties": true,
-  "unevaluatedItems": true,
-  "patternProperties": true,
-  "propertyNames": true,
-  "exclusiveMinimum": true,
-  "exclusiveMaximum": true,
-  "multipleOf": true,
-  "dependencies": true,
-  "dependentSchemas": true,
-  "dependentRequired": true,
-  "deprecated": true,
-  "readOnly": true,
-  "writeOnly": true,
-  "x-mcp-header": true,
-  "const": true,
-  "default": true,
-  "additionalProperties": true,
-  "title": true,
-  "format": true,
-};
-
-function enforceUppercaseTypes(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(enforceUppercaseTypes);
-  if (value === null || typeof value !== "object") return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (Object.hasOwn(UNSUPPORTED_SCHEMA_KEYS, key)) continue;
-    if (key === "properties" && child && typeof child === "object" && !Array.isArray(child)) {
-      // These keys are parameter names, even when named "title", "format" or "properties".
-      out[key] = Object.fromEntries(
-        Object.entries(child).map(([name, schema]) => [name, enforceUppercaseTypes(schema)]),
-      );
-    } else if (key === "type" && typeof child === "string") {
-      out[key] = child.toUpperCase();
-    } else {
-      out[key] = enforceUppercaseTypes(child);
-    }
-  }
-  if (!out.type && out.properties) {
-    out.type = "OBJECT";
-  }
-  return out;
-}
-
-function sanitizeSchema(value: unknown): unknown {
-  if (!value || typeof value !== "object") {
-    return { type: "OBJECT", properties: {} };
-  }
-  const clean = enforceUppercaseTypes(value) as Record<string, unknown>;
-  if (!clean.type) clean.type = "OBJECT";
-  return clean;
 }
 
 // Offsets refer to the visible assistant text. Store only the part boundaries

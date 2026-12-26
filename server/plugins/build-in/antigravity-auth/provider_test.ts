@@ -794,6 +794,81 @@ Deno.test("Google preserves the built-in AskQuestion title parameter", async () 
   assertEquals(parameters.required, ["questions"]);
 });
 
+Deno.test("Google retains types and descriptions for all subagent progress fields", async () => {
+  const tool = cursorTools.tools.find((t) => t.function.name === "UpdateCurrentStep")!.function;
+  const source = tool.parameters as unknown as JsonValue;
+  const original = JSON.stringify(source);
+  const parameters = await toolParameters(tool.name, source);
+  for (const [name, schema] of Object.entries(tool.parameters.properties)) {
+    const field = parameters.properties[name];
+    assertEquals(field.type, "STRING");
+    assertEquals(field.minLength, 1);
+    assertEquals(field.description, schema.description);
+    assert(!("$ref" in field));
+  }
+  assertEquals(await toolParameters(tool.name, source), parameters);
+  assertEquals(JSON.stringify(source), original);
+});
+
+Deno.test("Google resolves named local MCP definitions without confusing parameter names", async () => {
+  const parameters = await toolParameters("mcp__test__read", {
+    type: "object",
+    $defs: {
+      "entry/key~": { type: "string", minLength: 2, description: "entry" },
+      Node: { type: "object", properties: { next: { $ref: "#/$defs/Node" } } },
+    },
+    properties: {
+      $ref: { $ref: "#/$defs/entry~1key~0", description: "selected key" },
+      $defs: { type: "array", items: { $ref: "#/$defs/entry~1key~0" } },
+      node: { $ref: "#/$defs/Node" },
+    },
+    required: ["$ref", "$defs"],
+  });
+  assert(!("$defs" in parameters));
+  assertEquals(parameters.required, ["$ref", "$defs"]);
+  const fields = parameters.properties;
+  assertEquals(fields.$ref.type, "STRING");
+  assertEquals(fields.$ref.minLength, 2);
+  assertEquals(fields.$ref.description, "selected key");
+  assertEquals(fields.$defs.items.description, "entry");
+  assertEquals(fields.node.type, "OBJECT");
+  assert(!("$ref" in fields.node.properties.next));
+});
+
+Deno.test("Google sends scalar types, nullable and anyOf for MCP type arrays", async () => {
+  const { properties } = await toolParameters("mcp__test__filter", {
+    type: "object",
+    properties: {
+      type: { type: ["string", "null"], enum: ["ok", "wait", null] },
+      rows: { type: ["null", "array"], items: { type: ["integer"], minimum: 0 } },
+      filter: { type: ["object", "null"], properties: { format: { type: "boolean" } } },
+      choice: { type: ["string", "null"], enum: ["first", "last"] },
+      level: { type: ["null", "integer"], enum: [1, 2, null] },
+      query: { type: ["string", "integer", "null"], description: "name or id" },
+      nothing: { type: ["null"] },
+    },
+  });
+  assertEquals(properties.type.type, "STRING");
+  assertEquals(properties.type.nullable, true);
+  assertEquals(properties.type.enum, ["ok", "wait"]);
+  assertEquals(properties.rows.type, "ARRAY");
+  assertEquals(properties.rows.nullable, true);
+  assertEquals(properties.rows.items.type, "INTEGER");
+  assertEquals(properties.rows.items.minimum, 0);
+  assertEquals(properties.filter.type, "OBJECT");
+  assertEquals(properties.filter.nullable, true);
+  assertEquals(properties.filter.properties.format.type, "BOOLEAN");
+  assertEquals(properties.choice.enum, ["first", "last"]);
+  assert(!properties.choice.nullable);
+  assertEquals(properties.level.type, "INTEGER");
+  assertEquals(properties.level.enum, ["1", "2"]);
+  assertEquals(properties.level.nullable, true);
+  assertEquals(properties.query.description, "name or id");
+  assert(!("type" in properties.query));
+  assertEquals(properties.query.anyOf, [{ type: "STRING" }, { type: "INTEGER" }, { type: "NULL" }]);
+  assertEquals(properties.nothing.type, "NULL");
+});
+
 Deno.test("MCP argument names are not schema keywords in Google function declarations", async () => {
   const names = ["title", "format", "default", "examples", "constructor", "properties"];
   const fields = Object.fromEntries(names.map((name) => [

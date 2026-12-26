@@ -139,6 +139,13 @@ pub(super) const ANTIGRAVITY_AUTH: &[(&str, &str)] = &[
         )),
     ),
     (
+        "tool_schema.ts",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/plugins/build-in/antigravity-auth/tool_schema.ts"
+        )),
+    ),
+    (
         "models.ts",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -453,6 +460,7 @@ mod tests {
                 std::fs::write(path, manifest.to_string()).unwrap();
                 std::fs::remove_file(google.join("quota_retry.ts")).unwrap();
                 std::fs::remove_file(google.join("quota.ts")).unwrap();
+                std::fs::remove_file(google.join("tool_schema.ts")).unwrap();
                 // Reproduce the pre-publication CodeBuddy bundle already on disk.
                 let path = root.join("installed/codebuddy-cn-auth/plugin.json");
                 let mut manifest: serde_json::Value =
@@ -500,9 +508,10 @@ mod tests {
     fn installed_provider_and_quota_modules_refresh_from_previous_bundle_versions() {
         let root = tempfile::tempdir().unwrap();
         let previous = [
-            ("antigravity-auth", "0.1.16", "models.ts"),
-            ("antigravity-auth", "0.1.16", "provider.ts"),
-            ("antigravity-auth", "0.1.16", "quota.ts"),
+            ("antigravity-auth", "0.1.17", "models.ts"),
+            ("antigravity-auth", "0.1.17", "provider.ts"),
+            ("antigravity-auth", "0.1.17", "quota.ts"),
+            ("antigravity-auth", "0.1.17", "tool_schema.ts"),
             ("codebuddy-cn-auth", "0.1.1", "resources.ts"),
             ("codex-auth", "0.1.15", "resources.ts"),
             ("codex-auth", "0.1.15", "provider.ts"),
