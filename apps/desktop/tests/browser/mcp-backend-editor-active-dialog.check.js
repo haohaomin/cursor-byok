@@ -63,7 +63,7 @@ async page => {
     await openButton.click();
     const editor=page.getByRole('dialog',{name:isAdd?'添加 MCP 后端':'编辑 MCP 后端',exact:true});
     const name=editor.getByRole('textbox',{name:'后端名称',exact:true});
-    const token=editor.getByRole('textbox',{name:'后端 Bearer 令牌 显示敏感内容',exact:true});
+    const token=editor.getByRole('textbox',{name:/^后端 Bearer 令牌(?: 显示敏感内容)?$/});
     const save=editor.getByRole('button',{name:'保存',exact:true});
     const cancel=editor.getByRole('button',{name:'取消',exact:true});
     await name.fill(expected);await editor.getByRole('textbox',{name:'Streamable HTTP 地址',exact:true}).fill('https://fixture.invalid/draft');
