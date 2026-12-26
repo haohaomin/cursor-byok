@@ -8,5 +8,5 @@ mod overrides;
 
 pub use assets::*;
 pub use compiler::*;
-pub use derived_state::*;
+pub(crate) use derived_state::*;
 pub use overrides::*;

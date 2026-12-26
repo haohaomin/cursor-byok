@@ -1,50 +1,63 @@
 //! Builds deterministic prompt state derived from Conversation context.
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{CanonicalMessage, MessageContent};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-pub struct DerivedState {
-    pub todos: Option<Value>,
-    pub plan: Option<Value>,
+#[derive(Default)]
+pub(crate) struct DerivedChanges<'a> {
+    pub todo_writes: Vec<&'a Value>,
+    pub plan: Option<&'a Value>,
 }
 
-pub fn fold_derived_state(messages: &[CanonicalMessage]) -> DerivedState {
-    fold_derived_state_from(messages, DerivedState::default())
+impl DerivedChanges<'_> {
+    pub fn replaces_todos(&self) -> bool {
+        self.todo_writes
+            .first()
+            .is_some_and(|input| input["merge"] == false)
+    }
+
+    pub fn apply_todos(&self, initial: Option<Value>) -> Option<Value> {
+        self.todo_writes.iter().fold(initial, |current, input| {
+            Some(apply_todo_write(current, (*input).clone()))
+        })
+    }
 }
 
-pub fn fold_derived_state_from(
-    messages: &[CanonicalMessage],
-    mut state: DerivedState,
-) -> DerivedState {
-    let mut calls = std::collections::HashMap::<String, (String, Value)>::new();
+pub(crate) fn derived_changes(messages: &[CanonicalMessage]) -> DerivedChanges<'_> {
+    let mut changes = DerivedChanges::default();
+    let mut calls = std::collections::HashMap::new();
     for message in messages {
         match &message.content {
             MessageContent::Assistant { tool_calls, .. } => {
-                for call in tool_calls {
-                    calls.insert(
-                        call.call_id.clone(),
-                        (call.name.clone(), call.arguments.clone()),
-                    );
-                }
+                calls.clear();
+                calls.extend(tool_calls.iter().map(|call| (call.call_id.as_str(), call)));
             }
-            MessageContent::ToolResult(result) if !result.is_error => {
-                let Some((name, input)) = calls.get(&result.call_id).cloned() else {
+            MessageContent::ToolResult(result) => {
+                let Some(call) = calls.remove(result.call_id.as_str()) else {
                     continue;
                 };
-                match normalize(&name).as_str() {
+                if result.is_error || result.name != call.name {
+                    continue;
+                }
+                match normalize(&call.name).as_str() {
                     "todowrite" | "updatetodos" => {
-                        state.todos = Some(apply_todo_write(state.todos.take(), input));
+                        // Only a successful complete list supersedes the checkpoint
+                        // and every earlier patch, including an explicit clear.
+                        if call.arguments["merge"] == false {
+                            changes.todo_writes.clear();
+                        }
+                        changes.todo_writes.push(&call.arguments);
                     }
-                    "createplan" | "updateplan" | "writeplan" => state.plan = Some(input),
+                    "createplan" | "updateplan" | "writeplan" => {
+                        changes.plan = Some(&call.arguments)
+                    }
                     _ => {}
                 }
             }
             _ => {}
         }
     }
-    state
+    changes
 }
 
 pub(crate) fn apply_todo_write(current: Option<Value>, mut input: Value) -> Value {
@@ -92,7 +105,7 @@ fn normalize(value: &str) -> String {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::{fold_derived_state_from, DerivedState};
+    use super::derived_changes;
     use crate::model::{
         CanonicalMessage, MessageContent, Origin, Role, ToolCallContent, ToolResultContent,
     };
@@ -103,21 +116,18 @@ mod tests {
             "merge": true,
             "todos": [{"id": "tests", "status": "completed"}],
         }));
-        let initial = DerivedState {
-            todos: Some(json!({
-                "merge": false,
-                "todos": [{
-                    "id": "tests",
-                    "content": "Run focused tests",
-                    "status": "in_progress",
-                }],
-            })),
-            plan: None,
-        };
-
-        let state = fold_derived_state_from(&messages, initial);
+        let initial = json!({
+            "merge": false,
+            "todos": [{
+                "id": "tests",
+                "content": "Run focused tests",
+                "status": "in_progress",
+            }],
+        });
+        let changes = derived_changes(&messages);
+        assert!(!changes.replaces_todos());
         assert_eq!(
-            state.todos,
+            changes.apply_todos(Some(initial)),
             Some(json!({
                 "merge": false,
                 "todos": [{

@@ -3,7 +3,7 @@ use prost::Message;
 
 use crate::{
     cursor::{
-        prompting::{fold_derived_state, fold_derived_state_from, DerivedState},
+        prompting::{derived_changes, DerivedChanges},
         protocol::proto::agent::v1 as pb,
     },
     model::{CanonicalMessage, MessageContent},
@@ -18,20 +18,13 @@ impl CheckpointBuilder {
         &mut self,
         messages: &[CanonicalMessage],
     ) -> Result<()> {
-        let changes = fold_derived_state(messages);
-        let state = if changes.todos.is_some() && !self.base.todos.is_empty() {
-            fold_derived_state_from(
-                messages,
-                DerivedState {
-                    todos: Some(self.base_todo_state().await?),
-                    plan: None,
-                },
-            )
+        let changes = derived_changes(messages);
+        let todos = if changes.todo_writes.is_empty() {
+            None
         } else {
-            changes
+            Some(self.resolve_todos(&changes).await?)
         };
-        let todo_values = state
-            .todos
+        let todo_values = todos
             .as_ref()
             .map(crate::cursor::todos::checked_items)
             .transpose()
@@ -49,13 +42,18 @@ impl CheckpointBuilder {
             let mut encoded = Vec::new();
             message.encode(&mut encoded)?;
             let id = BlobId::digest(&encoded);
-            if self.base.todos.get(index).map(|raw| raw.as_slice()) == Some(id.as_bytes()) {
+            // A full write can restore a client-supplied item whose ID is
+            // unchanged but whose bytes were never stored on this machine.
+            let unchanged = self.base.todos.get(index).map(Vec::as_slice) == Some(id.as_bytes());
+            if unchanged
+                && (!changes.replaces_todos() || self.store.claim_cached_blob(&id).await?.is_some())
+            {
                 todo_ids.push(id);
             } else {
                 todo_ids.push(self.sync.persist_independent(&encoded).await?);
             }
         }
-        let plan_id = if let Some(value) = state.plan {
+        let plan_id = if let Some(value) = changes.plan {
             let text = value
                 .get("plan")
                 .and_then(serde_json::Value::as_str)
@@ -90,15 +88,18 @@ impl CheckpointBuilder {
         &self,
         messages: &[CanonicalMessage],
     ) -> Result<serde_json::Value> {
-        Ok(fold_derived_state_from(
-            messages,
-            DerivedState {
-                todos: Some(self.base_todo_state().await?),
-                plan: None,
-            },
-        )
-        .todos
-        .expect("Todo state was seeded"))
+        self.resolve_todos(&derived_changes(messages)).await
+    }
+
+    async fn resolve_todos(&self, changes: &DerivedChanges<'_>) -> Result<serde_json::Value> {
+        let base = if changes.replaces_todos() {
+            None
+        } else {
+            Some(self.base_todo_state().await?)
+        };
+        Ok(changes
+            .apply_todos(base)
+            .expect("checklist was seeded or replaced"))
     }
 
     /// This optional snapshot must never wait for Cursor to upload missing blobs.

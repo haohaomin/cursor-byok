@@ -12,6 +12,15 @@ fn supplied() -> pb::ConversationHistory {
 }
 
 fn history_with_read(question: &str, call_id: &str) -> pb::ConversationHistory {
+    history_with_tool(question, call_id, "Read", r#"{"path":"prior.rs"}"#)
+}
+
+fn history_with_tool(
+    question: &str,
+    call_id: &str,
+    name: &str,
+    args: &str,
+) -> pb::ConversationHistory {
     let note = |text: &str| pb::ConversationHistoryTextContent { text: text.into() };
     let assistant = |content| {
         Entry::Assistant(pb::ConversationHistoryAssistantMessage {
@@ -28,12 +37,12 @@ fn history_with_read(question: &str, call_id: &str) -> pb::ConversationHistory {
         }),
         assistant(Assistant::ToolCall(pb::ConversationHistoryToolCall {
             tool_call_id: call_id.into(),
-            tool_name: "Read".into(),
-            args_json: r#"{"path":"prior.rs"}"#.into(),
+            tool_name: name.into(),
+            args_json: args.into(),
         })),
         Entry::Tool(pb::ConversationHistoryToolMessage {
             tool_call_id: call_id.into(),
-            tool_name: "Read".into(),
+            tool_name: name.into(),
             content: vec![pb::ConversationHistoryToolResultContent {
                 content: Some(ResultPart::Text(note("previous result"))),
             }],
@@ -61,6 +70,54 @@ fn with_history(id: &str) -> pb::AgentRunRequest {
     };
     action.conversation_history = Some(supplied());
     req
+}
+
+#[tokio::test]
+async fn a_replacement_checklist_does_not_require_superseded_todo_blobs() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = request(user("after-replace", "continue"));
+    let kept = pb::TodoItem {
+        id: "keep".into(),
+        content: "Keep this".into(),
+        status: pb::TodoStatus::Pending as i32,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let kept_id = BlobId::digest(&kept);
+    req.conversation_state = Some(pb::ConversationStateStructure {
+        todos: vec![
+            kept_id.as_bytes().to_vec(),
+            BlobId::digest(b"unavailable prior todo")
+                .as_bytes()
+                .to_vec(),
+        ],
+        ..Default::default()
+    });
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.conversation_history = Some(history_with_tool(
+        "new list",
+        "replace",
+        "TodoWrite",
+        r#"{"merge":false,"todos":[
+            {"id":"keep","content":"Keep this","status":"pending"},
+            {"id":"new","content":"New task","status":"pending"}
+        ]}"#,
+    ));
+    let state = exchange(store.clone(), &provider, req, "after-replace", None).await;
+    assert_eq!(state.todos.len(), 2);
+    assert_eq!(state.todos[0], kept_id.as_bytes());
+    assert_eq!(store.get_blob(&kept_id).await.unwrap(), Some(kept));
+    let id = BlobId::from_bytes(&state.todos[1]).unwrap();
+    let bytes = store.get_blob(&id).await.unwrap().unwrap();
+    let todo = pb::TodoItem::decode(bytes.as_slice()).unwrap();
+    assert_eq!(todo.id, "new");
+    assert_eq!(todo.content, "New task");
+    assert_eq!(provider.requests().len(), 1);
 }
 
 #[tokio::test]
