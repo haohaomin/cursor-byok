@@ -118,3 +118,103 @@ test("calendar validation preserves generated valid dates and rejects all genera
     }
   }
 });
+
+test("space-separated dates and yearless named dates do not silently roll forward", () => {
+  for (const input of [
+    "2026 02 30 GMT",
+    "2026 02 30 10:00 GMT",
+    "02 30 2026 12:00 GMT",
+    "2026 04 31 12:00 UTC",
+    "2025 02 29 10:00 PST",
+    "2026-02 30 GMT",
+    "2026 02/30 GMT",
+    "Feb 30 GMT",
+    "30 Feb GMT",
+    "Feb 30 10:00 GMT",
+    "Feb, 30 GMT",
+    "30, Feb GMT",
+    "Feb 30, 10:00 GMT",
+    "30-Feb GMT",
+    "Apr 31 12:00 GMT-0330",
+    "June 31 GMT",
+    "12:00 GMT April 31",
+    "Feb, 30, 2026 GMT",
+    "30, Feb 2026 GMT",
+  ]) {
+    assert.equal(parseTimeInput(input), null, input);
+  }
+  for (const input of [
+    "2026 02 28 GMT",
+    "2026 02 28 10:00 GMT",
+    "02 28 2026 12:00 GMT",
+    "2024 02 29 10:00 GMT",
+    "02 29 2024 12:00 GMT",
+    "2024 02 29 24:00 GMT",
+    "99 02 28 GMT",
+    "49 02 28 GMT",
+    "Feb 28 GMT",
+    "28 Feb GMT",
+    "Feb 28 10:00 GMT",
+    "Feb, 28 GMT",
+    "28, Feb GMT",
+    "Feb 28, 10:00 GMT",
+    "28-Feb GMT",
+    "April 30 12:00 GMT-0330",
+    "June 30 GMT",
+    "12:00 GMT April 30",
+    "Feb, 29, 2024 GMT",
+    "29, Feb 2024 GMT",
+    "Feb 0 GMT",
+    "Feb 49 GMT",
+    "Feb 2026 GMT",
+  ]) {
+    const expected = nativeTimestamp(input);
+    assert.notEqual(expected, null, "Fixture requires a native fallback date: " + input);
+    assert.equal(parseTimeInput(input), expected, input);
+  }
+  // The implicit year belongs to the native parser, not the app's current
+  // year. Probe a safe date in the same syntax for the leap-day boundary.
+  for (const [safe, leap] of [
+    ["Feb 15 GMT", "Feb 29 GMT"],
+    ["15 Feb GMT", "29 Feb GMT"],
+    ["Feb 15 12:00 GMT", "Feb 29 12:00 GMT"],
+    ["15 Feb 12:00 GMT-0330", "29 Feb 12:00 GMT-0330"],
+  ]) {
+    const year = new Date(nativeTimestamp(safe)).getUTCFullYear();
+    const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    assert.equal(parseTimeInput(leap), leapYear ? nativeTimestamp(leap) : null, leap);
+  }
+});
+
+test("extended fallback forms preserve valid dates across months and time zones", () => {
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const pad = n => String(n).padStart(2, "0");
+  for (const year of [1900, 2000, 2024, 2025, 2026, 2100]) for (let month = 1; month <= 12; month++) {
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const variants = day => [
+      `${year} ${pad(month)} ${pad(day)}`,
+      `${pad(month)} ${pad(day)} ${year}`,
+      `${months[month - 1]}, ${day}, ${year}`,
+      `${day}, ${months[month - 1]} ${year}`,
+    ];
+    for (let day of [1, 15, last]) for (const form of variants(day)) for (const zone of ["GMT", "GMT-0330"]) {
+      const input = form + " 12:03:04 " + zone;
+      const expected = nativeTimestamp(input);
+      assert.notEqual(expected, null, "Fixture requires a native fallback date: " + input);
+      assert.equal(parseTimeInput(input), expected, input);
+    }
+    for (let day = last + 1; day <= 31; day++) for (const form of variants(day)) for (const zone of ["GMT", "GMT-0330"]) {
+      const input = form + " 12:03:04 " + zone;
+      assert.equal(parseTimeInput(input), null, input);
+    }
+  }
+  for (let month = 1; month <= 12; month++) {
+    const name = months[month - 1];
+    const implicitYear = new Date(nativeTimestamp(name + " 15 GMT")).getUTCFullYear();
+    const last = new Date(Date.UTC(implicitYear, month, 0)).getUTCDate();
+    for (let day = 1; day <= 31; day++) for (const form of [`${name} ${day}`, `${day} ${name}`]) for (const time of [" GMT", " 12:00 GMT-0330"]) {
+      const input = form + time;
+      assert.equal(parseTimeInput(input), day <= last ? nativeTimestamp(input) : null, input);
+    }
+  }
+});
