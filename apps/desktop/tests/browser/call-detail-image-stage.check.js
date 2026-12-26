@@ -15,11 +15,14 @@ async (page, {origin,base,mode}, assert) => {
         disabled:node instanceof HTMLButtonElement ? node.disabled : null, bounds:bounds(node)})),
     };
   };
-  function assertCommon(common,viewport) {
+  function assertCommon(common,viewport,variant) {
     assert.deepEqual(common.clip,[1,1,1,1]); assert.deepEqual(common.overflow,["hidden","hidden"]);
     assert.equal(common.radius,"6px"); assert.equal(common.stageTabIndex,0); assert.equal(common.region,visibleName);
     assert(Math.abs(common.stage[3] - viewport.height * .62) < .06);
-    assert.deepEqual(common.controls.map(x=>[x.type,x.disabled]),[["button",true],["span",null],["button",true],["a",null]]);
+    assert.deepEqual(common.controls.map(x=>[x.type,x.disabled]),[
+      ["button",true],["span",null],["button",true],...(variant === "broken" ? [["button",false]] : []),["a",null]
+    ]);
+    if (variant === "broken") assert.equal(common.controls[3].name,"Retry");
     assert.equal(common.controls[1].name,"1 / 1");
     assert(common.controls.every(x => x.name && x.bounds[2] > 0 && x.bounds[3] > 0));
   }
@@ -49,11 +52,11 @@ async (page, {origin,base,mode}, assert) => {
           natural:node instanceof HTMLImageElement ? [node.naturalWidth,node.naturalHeight] : null,
           text:node instanceof HTMLImageElement ? node.alt : node.textContent?.trim()};
       }, readCommon.toString());
-      assertCommon(geometry,viewport);
+      assertCommon(geometry,viewport,variant);
       assert.equal(page.url(),url);
       if (variant === "broken") {
         assert.equal(await section.locator("img").count(),0);
-        assert.equal(geometry.text,"Could not load the original. Reopen Conversation images.");
+        assert.equal(geometry.text,"Conversation images · Source unavailable");
         const [,innerY,,innerH] = geometry.inner;
         assert(Math.abs(geometry.box[1]+geometry.box[3]/2-innerY-innerH/2) < .03);
         results.push({variant,viewport,geometry,brokenPreserved:true});

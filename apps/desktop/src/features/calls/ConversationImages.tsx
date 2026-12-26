@@ -10,6 +10,8 @@ export function ConversationImages({ callId }: { callId: string }) {
   const [failed, setFailed] = useState(false);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const statusId = useId();
+  const stage = useRef<HTMLDivElement>(null);
+  const [imageAttempts, setImageAttempts] = useState<Record<number, number>>({});
   const label = t("对话图片");
   useEffect(() => {
     let active = true;
@@ -28,6 +30,15 @@ export function ConversationImages({ callId }: { callId: string }) {
     </div>}
   </section>;
 
+  const image = images[index];
+  const attempt = imageAttempts[image] ?? 0;
+  const retryOriginal = () => {
+    // A fresh URL avoids a cached error while retaining the same image ID.
+    stage.current?.focus({ preventScroll: true });
+    setImageAttempts((attempts) => ({ ...attempts, [image]: (attempts[image] ?? 0) + 1 }));
+    setFailed(false);
+  };
+
   const move = (delta: number) => {
     if (images.length < 2) return;
     setFailed(false);
@@ -45,9 +56,10 @@ export function ConversationImages({ callId }: { callId: string }) {
       <Button size="small" disabled={images.length < 2} onClick={() => move(-1)}>{t("上一张")}</Button>
       <span aria-live="polite">{index + 1} / {images.length}</span>
       <Button size="small" disabled={images.length < 2} onClick={() => move(1)}>{t("下一张")}</Button>
+      {failed && <Button size="small" onClick={retryOriginal}>{t("重试")}</Button>}
       <a href={api.generatedArchiveUrl(callId)} download="generated-images.zip">{t("下载全部原图 (ZIP)")}</a>
     </div>
-    <div className={styles.imageStage} tabIndex={0}
+    <div ref={stage} className={styles.imageStage} tabIndex={0}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
         event.currentTarget.focus({ preventScroll: true });
@@ -63,8 +75,8 @@ export function ConversationImages({ callId }: { callId: string }) {
         if (Math.abs(dx) > Math.max(40, Math.abs(event.clientY - from.y))) move(dx < 0 ? 1 : -1);
       }}>
       {failed
-        ? <div role="alert">{t("无法加载原图，请重新打开对话图片。")}</div>
-        : <img key={images[index]} src={api.generatedImageUrl(callId, images[index])}
+        ? <div role="alert">{t("对话图片")} · {t("来源不可用")}</div>
+        : <img key={`${image}:${attempt}`} src={api.generatedImageUrl(callId, image) + (attempt ? `?retry=${attempt}` : "")}
             alt={t("对话图片")} draggable={false} onError={() => setFailed(true)} />}
     </div>
   </section>;
