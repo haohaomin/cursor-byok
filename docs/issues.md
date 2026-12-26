@@ -1,5 +1,11 @@
 # Issue 清单
 
+## 2026-12-26 本地复测
+
+| 问题 | 修复与验证范围 |
+| --- | --- |
+| [#477](https://github.com/leookun/cursor-byok/issues/477)、[#504](https://github.com/leookun/cursor-byok/issues/504)、[#337](https://github.com/leookun/cursor-byok/issues/337) 子代理队列追问中止整轮 | 在 `35806dd8` 上，模拟客户端在 Read 期间经 `InjectContextAction` 重发首条指令或追加追问，消息缺 ID 时均报 `invalid_argument` 并取消读取。现在[复用子代理的消息识别逻辑](../server/src/cursor/compile/run.rs)，[队列仍按投递 ID 确认](../server/src/cursor/conversation/output/injection.rs)。Chat 和 Responses 共 18 组。首条指令重发保留读取，修改选区、发送新追问或指定新 ID 可打断。两种入口重发同一追问只入库一次，重启续聊历史前缀一致。过期投递和普通会话的缺 ID 校验保留。[启动时的重发](../server/tests/issue504_repro.rs)等首次写入后才确认。未确定原帖是否走过该入口。 |
+
 ## 2026-12-25 本地复测
 
 | 问题 | 修复与验证范围 |

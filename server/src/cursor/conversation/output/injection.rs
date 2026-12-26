@@ -43,9 +43,6 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
-            if self.context.kickoff_replay_id.as_deref() == Some(user_message.message_id.as_str()) {
-                return Ok(());
-            }
         }
         let injection_id = format!("user-message:{}", user_message.message_id);
         // A new transport sequence number can redeliver an already accepted
@@ -152,13 +149,25 @@ impl ConversationOutput {
             self.inputs.mark_seen(action.injection_id);
             return Ok(());
         }
-        let user_message = match action.payload.as_ref() {
+        let mut user_message = match action.payload.as_mut() {
             Some(pb::inject_context_action::Payload::UserContext(context)) => {
-                context.user_message.as_ref()
+                context.user_message.as_mut()
             }
             _ => None,
         };
-        if let Some(user) = user_message {
+        let mut child_input = None;
+        if let Some(user) = user_message.as_deref_mut() {
+            if user.message_id.is_empty() && self.context.context_projection.subagent_type.is_some()
+            {
+                // An already delivered ticket does not need to fetch its text again.
+                if self.inputs.saved_injection(&action.injection_id, None) {
+                    return self.confirm_persisted_input(action.injection_id, None);
+                }
+                child_input = super::super::inputs::idless_child_message(user, &[], None);
+                self.context
+                    .identify_live_subagent_user(user, &mut [], None, &self.blob_sync)
+                    .await?;
+            }
             let original = format!("user-message:{}", user.message_id);
             if !user.message_id.is_empty() && self.inputs.contains(&original) {
                 let id = action.injection_id;
@@ -172,7 +181,7 @@ impl ConversationOutput {
         }
         if self.inputs.saved_injection(
             &action.injection_id,
-            user_message.map(|user| user.message_id.as_str()),
+            user_message.as_deref().map(|user| user.message_id.as_str()),
         ) {
             return self.confirm_persisted_input(action.injection_id, None);
         }
@@ -232,7 +241,11 @@ impl ConversationOutput {
             message,
             state,
         )
-        .await
+        .await?;
+        if let Some(input) = child_input {
+            self.inputs.remember_child_input(self.tasks.owner, input);
+        }
+        Ok(())
     }
 
     async fn hydrate_live_context(

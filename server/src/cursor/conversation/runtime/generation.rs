@@ -326,7 +326,7 @@ pub(super) fn spawn_run_request(
             prepared.run_id = reserved_run_id.clone();
             let kickoff = generation.request.action.as_ref().and_then(|a| a.action.as_ref());
             if let Some(pb::conversation_action::Action::UserMessageAction(action)) =
-                kickoff.filter(|_| context.kickoff_replay_id.is_some())
+                kickoff.filter(|_| context.kickoff_replay.is_some())
             {
                 if let Some(input) = super::super::inputs::idless_child_input(action) {
                     generation.inputs.remember_child_input(generation.tasks.owner, input);

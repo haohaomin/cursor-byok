@@ -257,22 +257,33 @@ async fn idless_child_kickoff_replayed_as_live_input_keeps_the_active_read() {
 }
 
 #[tokio::test]
+async fn idless_child_kickoff_replayed_as_injection_confirms_without_aborting_read() {
+    duplicate_input(Replay::IdlessChildClaim).await;
+}
+
+#[tokio::test]
 async fn child_after_turn_end_ignores_replayed_kickoff() {
-    child_after_end(false, "").await;
+    child_after_end(None, "").await;
 }
 
 #[tokio::test]
 async fn child_after_turn_end_ignores_replayed_steer() {
-    child_after_end(true, "").await;
+    child_after_end(Some(runtime_user("", "STEER_504")), "").await;
+}
+
+#[tokio::test]
+async fn child_after_turn_end_ignores_replayed_idless_injection() {
+    child_after_end(Some(claim_user("", "STEER_504")), "").await;
 }
 
 #[tokio::test]
 async fn child_after_turn_end_accepts_same_text_with_a_new_id() {
-    child_after_end(false, "fresh").await;
+    child_after_end(None, "fresh").await;
 }
 
-async fn child_after_end(steer: bool, new_id: &str) {
+async fn child_after_end(followup: Option<pb::AgentClientMessage>, new_id: &str) {
     let provider = fake_provider::FakeProvider::default();
+    let steer = followup.is_some();
     if steer {
         provider.push_pending();
     }
@@ -284,9 +295,10 @@ async fn child_after_end(steer: bool, new_id: &str) {
         Some("generalPurpose".into()),
     )
     .await;
-    let text = if steer {
+    let text = if let Some(followup) = followup {
         client.wait_for_call(&provider).await;
-        client.send(runtime_user("", "STEER_504")).await;
+        client.send(followup.clone()).await;
+        client.send(followup).await;
         "STEER_504"
     } else {
         "KICKOFF_504"
@@ -376,8 +388,8 @@ async fn identical_text_with_a_new_message_id_is_a_new_instruction() {
     registry.shutdown().await;
 }
 
-fn initial_claim() -> pb::AgentClientMessage {
-    let mut retry = action("initial", "INITIAL_504");
+fn claim_user(id: &str, text: &str) -> pb::AgentClientMessage {
+    let mut retry = action(id, text);
     let Some(pb::conversation_action::Action::UserMessageAction(user)) = retry.action else {
         unreachable!()
     };
@@ -400,12 +412,22 @@ fn initial_claim() -> pb::AgentClientMessage {
 
 #[tokio::test]
 async fn initial_claim_during_preparation_waits_for_the_first_commit() {
+    claim_during_preparation("initial", None).await;
+}
+
+#[tokio::test]
+async fn idless_child_claim_during_preparation_waits_for_the_first_commit() {
+    claim_during_preparation("", Some("generalPurpose".into())).await;
+}
+
+async fn claim_during_preparation(id: &str, role: Option<String>) {
     let provider = fake_provider::FakeProvider::default();
     provider.push(response("first", None));
-    let (_directory, registry, mut client) = setup(&provider).await;
+    let (_directory, registry, mut client) =
+        setup_run(&provider, action(id, "INITIAL_504"), role).await;
     // Queue both claims on the same executor turn as the Run, before preparation.
-    client.send(initial_claim()).await;
-    client.send(initial_claim()).await;
+    client.send(claim_user(id, "INITIAL_504")).await;
+    client.send(claim_user(id, "INITIAL_504")).await;
     let mut delivered = 0;
     while !client.ended {
         let frame = client.next(Duration::from_secs(5)).await;
@@ -439,24 +461,28 @@ async fn initial_claim_during_preparation_waits_for_the_first_commit() {
     }
     assert_eq!(delivered, 1);
     assert_eq!(provider.requests().len(), 1);
-    assert_eq!(
-        client.checkpoint.unwrap().recent_user_message_ids,
-        ["initial"]
-    );
+    let ids = client.checkpoint.unwrap().recent_user_message_ids;
+    assert_eq!(ids.len(), 1);
+    if id.is_empty() {
+        assert!(ids[0].starts_with("subagent-input:"));
+    } else {
+        assert_eq!(ids, [id]);
+    }
     registry.shutdown().await;
 }
 
 enum Replay {
     Initial,
     IdlessChild,
+    IdlessChildClaim,
     InitialClaim,
     FollowUp,
 }
 
 async fn duplicate_input(replay: Replay) {
     let initial = !matches!(replay, Replay::FollowUp);
-    let child = matches!(replay, Replay::IdlessChild);
-    let claim = matches!(replay, Replay::InitialClaim);
+    let child = matches!(replay, Replay::IdlessChild | Replay::IdlessChildClaim);
+    let claim = matches!(replay, Replay::InitialClaim | Replay::IdlessChildClaim);
     let provider = fake_provider::FakeProvider::default();
     if !initial {
         provider.push_pending();
@@ -487,7 +513,7 @@ async fn duplicate_input(replay: Replay) {
     };
     let exec_id = client.wait_for_read().await;
     if claim {
-        let message = initial_claim();
+        let message = claim_user(id, text);
         client.send(message.clone()).await;
         client.send(message).await;
     } else {

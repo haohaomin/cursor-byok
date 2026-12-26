@@ -44,7 +44,9 @@ pub struct CursorRunContext {
     pub turn_users: Vec<pb::UserMessage>,
     // Unlike the presentation checkpoint, this survives internal continuations.
     subagent_turn: Option<SubagentTurn>,
-    pub(crate) kickoff_replay_id: Option<String>,
+    // An idless kickoff has a different scope at startup and on the live channel.
+    // Map live retries to the message whose commit owns all delivery receipts.
+    pub(crate) kickoff_replay: Option<(String, String)>,
     pub exec: ExecContext,
     workspace_env: Option<Box<pb::RequestContextEnv>>,
     pub dynamic_tools: BTreeMap<String, pb::McpToolDefinition>,
@@ -83,6 +85,11 @@ impl CursorRunContext {
             context::selected_context(user, blobs).await?,
             trailing,
         )?;
+        if let Some((live, original)) = &self.kickoff_replay {
+            if &user.message_id == live {
+                user.message_id.clone_from(original);
+            }
+        }
         Ok(())
     }
 
@@ -659,16 +666,22 @@ pub(crate) async fn prepare(
     });
     // A redelivery on the active transport has no startup checkpoint. Remember
     // how the same idless instruction is identified in this turn's live scope.
-    let kickoff_replay_id = match user_action.and_then(|a| a.user_message.as_ref()) {
-        Some(user) if starts_turn && user.message_id.is_empty() => Some(subagent_input_id(
-            None,
-            subagent_role(request.subagent_type_name.as_deref())?,
-            user,
-            &action_context,
-            &subagent_turn,
-            context::selected_context(user, blob_sync).await?,
-            trailing,
-        )?),
+    let kickoff_replay = match (
+        user_action.and_then(|a| a.user_message.as_ref()),
+        turn_user.as_ref(),
+    ) {
+        (Some(user), Some(original)) if starts_turn && user.message_id.is_empty() => Some((
+            subagent_input_id(
+                None,
+                subagent_role(request.subagent_type_name.as_deref())?,
+                user,
+                &action_context,
+                &subagent_turn,
+                context::selected_context(user, blob_sync).await?,
+                trailing,
+            )?,
+            original.message_id.clone(),
+        )),
         _ => None,
     };
     let mut turn_users: Vec<_> = turn_user.into_iter().collect();
@@ -809,7 +822,7 @@ pub(crate) async fn prepare(
         mode: mode_number,
         turn_users,
         subagent_turn,
-        kickoff_replay_id,
+        kickoff_replay,
         exec,
         workspace_env: None,
         dynamic_tools: dynamic

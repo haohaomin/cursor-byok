@@ -31,14 +31,25 @@ struct State {
 // for a Blob read to identify a replay. Compare the submitted instruction,
 // using the same content address for inline and referenced text.
 pub(super) fn idless_child_input(action: &pb::UserMessageAction) -> Option<BlobId> {
-    let user = action.user_message.as_ref()?;
+    idless_child_message(
+        action.user_message.as_ref()?,
+        &action.prepend_user_messages,
+        action.trailing_conversation_history.as_ref(),
+    )
+}
+
+pub(super) fn idless_child_message(
+    user: &pb::UserMessage,
+    prepended: &[pb::UserMessage],
+    trailing: Option<&pb::ConversationHistory>,
+) -> Option<BlobId> {
     if !user.message_id.is_empty() {
         return None;
     }
     let mut input = pb::UserMessageAction {
         user_message: Some(user.clone()),
-        prepend_user_messages: action.prepend_user_messages.clone(),
-        trailing_conversation_history: action.trailing_conversation_history.clone(),
+        prepend_user_messages: prepended.to_vec(),
+        trailing_conversation_history: trailing.cloned(),
         ..Default::default()
     };
     for message in input
