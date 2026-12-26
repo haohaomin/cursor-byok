@@ -9,11 +9,28 @@ export function McpDestructiveConfirm(props: ComponentProps<typeof ConfirmDialog
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
 
-  useLayoutEffect(() => {
-    // An operation that the user already confirmed is not canceled in flight.
-    // Retire an abandoned confirmation once it is no longer busy.
-    if (!active && open && !busy) cancel.current();
-  }, [active, open, busy]);
+  const opened = useRef(open);
+  const abandoned = useRef(false);
 
-  return <ConfirmDialog {...props} open={active && open} />;
+  useLayoutEffect(() => {
+    opened.current = open;
+    if (!open) abandoned.current = false;
+    else if (!active) abandoned.current = true;
+    // A submitted operation remains in flight. Once it fails after leaving,
+    // require an explicit fresh review rather than rearm the old confirmation.
+    if (open && !busy && abandoned.current) cancel.current();
+  }, [active, open, busy]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    // A hidden React Activity can disconnect layout effects before the
+    // operation settles. Remember the departure in the active cleanup too.
+    return () => { if (opened.current) abandoned.current = true; };
+  }, [active]);
+
+  return <ConfirmDialog {...props}
+    open={active && open}
+    onConfirm={() => {
+      if (active && open && !busy && !abandoned.current) props.onConfirm();
+    }}
+  />;
 }
