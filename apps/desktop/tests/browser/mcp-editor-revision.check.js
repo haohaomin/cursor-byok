@@ -57,7 +57,7 @@ async page => {
   const after = await page.evaluate(() => ({ writes: window.mcpFixture.writes, settings: window.mcpFixture.settings }));
   check(after.writes.length === 0, 'stale draft sent with a refreshed revision: '+JSON.stringify(after.writes));
   check(after.settings.backends[0].name === 'external' && after.settings.backends[0].url === 'https://new.example/mcp' && after.settings.backends[0].has_token, 'external changes were overwritten');
-  await editor.getByRole('alert').filter({ hasText: 'settings changed' }).waitFor();
+  await editor.getByRole('alert').filter({ hasText: 'MCP 配置已变更，请刷新后再试。' }).waitFor();
   check(await name.inputValue() === 'my-draft', 'stale conflict discarded editable draft');
   await save.click();
   check(await page.evaluate(() => window.mcpFixture.writes.length) === 0, 'repeat stale save issued write');

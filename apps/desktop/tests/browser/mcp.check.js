@@ -31,7 +31,7 @@ async page => {
   await edit.getByRole('textbox',{name:'后端名称',exact:true}).fill('stale-draft');
   await page.evaluate(() => { window.mcpFixture.settings.revision = 'external-change'; window.mcpFixture.settings.backends[0].name = 'external'; });
   await edit.getByRole('button',{name:'保存',exact:true}).click();
-  await edit.getByRole('alert').filter({hasText:'settings changed'}).waitFor();
+  await edit.getByRole('alert').filter({hasText:'MCP 配置已变更，请刷新后再试。'}).waitFor();
   check(await page.evaluate(() => window.mcpFixture.settings.backends[0].name === 'external'), 'stale save overwrote external settings');
   check(await edit.getByRole('textbox',{name:'后端名称',exact:true}).inputValue() === 'stale-draft', 'conflict lost editor draft');
   await edit.getByRole('button',{name:'取消',exact:true}).click();

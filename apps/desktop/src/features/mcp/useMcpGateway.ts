@@ -3,6 +3,9 @@ import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type McpBackend, type McpBackendInput, type McpSettings, type McpSettingsInput } from "../../shared/api";
 import { useMessage } from "../../shared/ui/message";
 
+// The settings API returns this message when its compare-and-swap fails.
+export const staleSettingsError = "MCP settings changed; reload settings before saving again";
+
 export function backendInput(backend: McpBackend): McpBackendInput {
   return { id: backend.id, name: backend.name, url: backend.url, enabled: backend.enabled };
 }
@@ -16,9 +19,6 @@ export function useMcpGateway() {
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const pending = useRef(false);
-  // Bind a clicked backend's revision to that exact draft object. This
-  // metadata never becomes part of a serialized management request.
-  const inputRevisions = useRef(new WeakMap<McpBackendInput, string>());
   const refresh = useCallback(async () => {
     if (pending.current) return;
     const current = ++revision.current;
@@ -45,15 +45,7 @@ export function useMcpGateway() {
     message(t("MCP 连接成功，共 {count} 个工具", { count: result.tools?.length ?? 0 }));
   };
   return { settings, error, reading, busy, refresh, test,
-    captureBackendInput: (backend: McpBackend) => {
-      const input = backendInput(backend);
-      if (settings) inputRevisions.current.set(input, settings.revision);
-      return input;
-    },
-    // An existing editor without its captured revision must fail closed.
-    confirmedRevisionFor: (input: McpBackendInput) => input.id
-      ? inputRevisions.current.get(input) ?? null : undefined,
-    saveBackend: (input: McpBackendInput, confirmedRevision?: string | null) => {
+    saveBackend: (input: McpBackendInput, confirmedRevision: string | undefined) => {
       const next = snapshot();
       if (input.id && !next.backends.some((backend) => backend.id === input.id)) {
         setError(t("该 MCP 后端已不存在，未保存修改。"));
@@ -61,8 +53,8 @@ export function useMcpGateway() {
       }
       // A form opened before a pending refresh is still based on its original
       // revision, including credentials which are intentionally not in the view.
-      if (confirmedRevision !== undefined && next.revision !== confirmedRevision) {
-        setError("MCP settings changed; reload settings before saving again");
+      if (input.id && next.revision !== confirmedRevision) {
+        setError(staleSettingsError);
         return Promise.resolve(false);
       }
       next.backends = input.id ? next.backends.map((b) => b.id === input.id ? input : b) : [...next.backends, input];
@@ -71,7 +63,7 @@ export function useMcpGateway() {
     remove: (id: string, confirmedRevision: string) => {
       const next = snapshot();
       if (next.revision !== confirmedRevision || !next.backends.some((backend) => backend.id === id)) {
-        setError("MCP settings changed; reload settings before saving again");
+        setError(staleSettingsError);
         return Promise.resolve(false);
       }
       next.backends = next.backends.filter((b) => b.id !== id);

@@ -44,6 +44,7 @@ async page => {
       dialog=page.getByRole("alertdialog",{name:"重置网关密钥？",exact:true});
     }
     await dialog.waitFor();
+    await dialog.locator(":focus").waitFor();
     const before=await page.evaluate(()=>({hash:location.hash,dialogs:document.querySelectorAll('[role=alertdialog],[role=dialog]').length,focus:document.activeElement?.closest('[role=alertdialog],[role=dialog]')?.getAttribute("role")}));
     await page.goBack();
     await page.waitForFunction(()=>location.hash==="#/model-groups",null,{timeout:90000});

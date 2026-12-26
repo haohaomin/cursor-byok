@@ -8,6 +8,7 @@ async page => {
   await page.locator('html[lang="zh-CN"]').waitFor({ state: "attached", timeout: 60000 });
   const problem = "Synthetic rotation persistence temporarily unavailable";
   const conflict = "MCP settings changed; reload settings before saving again";
+  const conflictText = "MCP 配置已变更，请刷新后再试。";
   await page.evaluate(({ problem, conflict }) => {
     const previous = window.fetch;
     const f = {
@@ -134,12 +135,12 @@ async page => {
 
   await page.evaluate(() => { window.mcpRotateReceiptFixture.settings.revision = "synthetic-external"; });
   await yes.click();
-  checks["revision rejection is local and gives a safe refresh path"] = await failure(conflict, "staleFailure")
+  checks["revision rejection is local and gives a safe refresh path"] = await failure(conflictText, "staleFailure")
     && await instructions.isVisible() && (await snapshot()).rotations === 1;
   await no.click();
   await confirmation.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "刷新", exact: true }).click();
-  await alerts.filter({ hasText: conflict }).waitFor({ state: "hidden" });
+  await alerts.filter({ hasText: conflictText }).waitFor({ state: "hidden" });
   await openConfig(1);
   await openRotate();
   await yes.click();

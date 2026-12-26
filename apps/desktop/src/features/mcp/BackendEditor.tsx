@@ -6,6 +6,7 @@ import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
 import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormControls";
 import styles from "./McpGateway.module.scss";
+import { McpSettingsError } from "./McpSettingsError";
 import { useBackendSaveFeedback } from "./useBackendSaveFeedback";
 
 export function BackendEditor({ initial, hasToken, busy, error: currentError, onClose, onSave, onTest }: {
@@ -56,9 +57,7 @@ export function BackendEditor({ initial, hasToken, busy, error: currentError, on
       {hasToken && <Checkbox label={t("清除已存后端令牌")} checked={clear} disabled={busy || testing} onChange={setClear} />}
       <Checkbox label={t("启用后端")} checked={draft.enabled} disabled={busy || testing} onChange={(enabled) => setDraft({ ...draft, enabled })} />
       <p className={styles.hint}>{t("连接测试只初始化并列出工具，不执行工具。")}</p>
-      {(testError || error) && <p className={styles.error} role="alert">{testError || error}</p>}
-      {(testError || error) === "MCP settings changed; reload settings before saving again"
-        && <p className={styles.hint}>{t("取消")} → {t("刷新")} → {t("编辑")}</p>}
+      <McpSettingsError error={testError || error} retry={t("编辑")} />
     </div>
   </Modal>;
 }
