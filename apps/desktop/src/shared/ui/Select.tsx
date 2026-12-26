@@ -163,6 +163,11 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
 
   const openMenu = (browseAll = false) => {
     if (disabled || choices.length === 0) return;
+    // A quick return to the input supersedes the previous blur's grace timer.
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
     setFiltering(!browseAll);
     setOpen(true);
     const matching = browseAll ? choices : matchingComboOptions(choices, value);
