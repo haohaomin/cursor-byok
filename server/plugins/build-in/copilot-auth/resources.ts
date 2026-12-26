@@ -202,7 +202,7 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
   if (data.quota && !data.quota.unlimited) {
     metrics.push({
       id: "premium",
-      label: { "zh-CN": "Premium 请求剩余", "en-US": "Premium requests left" },
+      label: { "zh-CN": "Premium 请求", "en-US": "Premium requests" },
       unit: "percent",
       value: data.quota.percentRemaining,
       ...(data.quota.resetAtMs !== null ? { resetAtMs: data.quota.resetAtMs } : {}),

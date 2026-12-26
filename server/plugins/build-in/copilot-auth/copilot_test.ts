@@ -1100,7 +1100,7 @@ Deno.test("account view shows plan and premium quota without credentials", () =>
     description: "Copilot individual",
     metrics: [{
       id: "premium",
-      label: { "zh-CN": "Premium 请求剩余", "en-US": "Premium requests left" },
+      label: { "zh-CN": "Premium 请求", "en-US": "Premium requests" },
       unit: "percent",
       value: 40,
       resetAtMs: 1_800_000_000_000,

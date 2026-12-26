@@ -505,6 +505,7 @@ mod tests {
             ("codebuddy-cn-auth", "0.1.1", "resources.ts"),
             ("codex-auth", "0.1.15", "resources.ts"),
             ("codex-auth", "0.1.15", "provider.ts"),
+            ("copilot-auth", "0.1.0", "resources.ts"),
             ("grok-auth", "0.1.9", "resources.ts"),
         ];
         for (plugin, version, module) in previous {
