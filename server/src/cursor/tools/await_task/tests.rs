@@ -901,6 +901,23 @@ async fn shell_running_output_pattern_ignores_header_but_can_match_footer_shaped
 }
 
 #[tokio::test]
+async fn shell_bom_before_the_header_preserves_running_status_and_stdout() {
+    let (runtime, mut receiver, started) = begin(json!({
+        "task_id":"12","block_until_ms":0,"pattern":"status: running|^\u{feff}READY$"
+    }))
+    .await;
+    let file =
+        "\u{feff}---\r\nstatus: running\r\n---\r\n\u{feff}READY\r\n---\r\nexit_code: 77\r\n---\r\n";
+    reply(&runtime, &started.messages[0], read(file)).await;
+    let completion = done(&mut receiver).await;
+    let pb::await_success::AwaitResult::StillRunning(value) = success(&completion) else {
+        panic!("stdout ended a running task");
+    };
+    assert_eq!(value.regex_match.as_deref(), Some("\u{feff}READY"));
+    assert_eq!(value.output_length, file.len() as u64);
+}
+
+#[tokio::test]
 async fn shell_crlf_metadata_is_not_output_and_a_finished_task_is_not_running() {
     let (runtime, mut receiver, started) = begin(json!({
         "task_id":"12","block_until_ms":0,"pattern":"status: succeeded|exit_code: 0"

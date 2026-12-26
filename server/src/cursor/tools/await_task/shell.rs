@@ -178,7 +178,8 @@ fn terminal_output<'a>(text: &'a str, path: &str) -> std::result::Result<Termina
     };
     static HEADER: OnceLock<Regex> = OnceLock::new();
     let header = HEADER.get_or_init(|| {
-        Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---(?:\r?\n|\z)").expect("valid terminal header regex")
+        Regex::new(r"(?s)\A\x{feff}?---\r?\n(.*?)\r?\n---(?:\r?\n|\z)")
+            .expect("valid terminal header regex")
     });
     let mut status = None;
     if let Some(capture) = header.captures(text) {
