@@ -40,6 +40,13 @@
   }
 }
 
+// Keep enabled inactive labels readable in the ordinary light theme.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .tab:enabled:not(:hover):not([aria-selected="true"]) {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
+  }
+}
+
 .panel {
   min-width: 0;
   padding-top: 16px;
