@@ -121,9 +121,8 @@ async fn dispatch(
         "SyncMerkleSubtreeV2" => {
             let request: MerkleRequest = connect::decode_unary(body)?;
             validate_id(&request.codebase_id)?;
-            let id = store.repository_id_for_sync(&request.codebase_id).await?;
-            let snapshot = store.repository_snapshot(&id).await?;
-            let tree = MerkleTree::new(&snapshot.files);
+            let files = store.repository_file_hashes(&request.codebase_id).await?;
+            let tree = MerkleTree::new(&files);
             let results = request
                 .paths
                 .iter()

@@ -528,6 +528,58 @@ fn merkle_children_preserve_encrypted_paths_and_file_hashes() {
 }
 
 #[tokio::test]
+async fn subtree_reads_only_paths_and_hashes_from_the_active_sync() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let engine = Arc::new(SearchEngine::with_embedder(
+        SembleConfig::new(temp.path()),
+        Arc::new(CountingEmbedder(AtomicUsize::new(0))),
+    ));
+    let read = async |sync: &Codebase| {
+        let body = MerkleRequest {
+            codebase_id: sync.codebase_id.clone(),
+            path: Some(PartialPath {
+                path: "encrypted".into(),
+                hash: String::new(),
+            }),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let response = dispatch(&store, "SyncMerkleSubtreeV2", &body, None).await?;
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        Ok::<_, Error>(MerkleResponse::decode(bytes).unwrap().result)
+    };
+    let first = handshake(&store, &engine, "one").await;
+    assert_eq!(
+        read(&first).await.unwrap(),
+        Some(MerkleValue::Mismatch(MerkleMismatch::default()))
+    );
+    let _: StatusResponse = call(
+        &store,
+        "FastUpdateFileV2",
+        &upload(&first.codebase_id, "text"),
+        &engine,
+    )
+    .await;
+    // Reconciliation uses the uploaded hash even when the source cannot be decoded.
+    sqlx::query("UPDATE repository_files SET content = CAST(X'FF' AS TEXT)")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let second = handshake(&store, &engine, "two").await;
+    assert!(matches!(read(&first).await, Err(Error::Protocol(_))));
+    assert_eq!(
+        read(&second).await.unwrap(),
+        Some(MerkleValue::Mismatch(MerkleMismatch {
+            children: vec![PartialPath {
+                path: "encrypted/invoice.rs".into(),
+                hash: hex::encode(Sha256::digest("text")),
+            }]
+        }))
+    );
+}
+
+#[tokio::test]
 async fn http_router_keeps_official_identity_on_upstream() {
     use crate::{
         cursor::prompting::{PromptAssets, PromptCompiler},

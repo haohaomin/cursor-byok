@@ -44,6 +44,26 @@ pub(crate) enum RepositoryManifest {
     Files(std::collections::BTreeMap<String, String>),
 }
 
+async fn active_repository<'a>(db: impl sqlx::SqliteExecutor<'a>, sync_id: &str) -> Result<String> {
+    sqlx::query_scalar("SELECT id FROM repository_indexes WHERE sync_id = ?")
+        .bind(sync_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| Error::Protocol("unknown or superseded codebase_id".into()))
+}
+
+async fn file_hashes<'a>(
+    db: impl sqlx::SqliteExecutor<'a>,
+    id: &str,
+) -> Result<Vec<(String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT wire_path, hash FROM repository_files WHERE repository_id = ? ORDER BY source_path",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?)
+}
+
 impl Store {
     pub(crate) async fn repository_handshake(
         &self,
@@ -71,12 +91,7 @@ impl Store {
             {
                 return Err(Error::Protocol("superseded repository file tree".into()));
             }
-            let stored: Vec<(String, String)> = sqlx::query_as(
-                "SELECT wire_path, hash FROM repository_files WHERE repository_id = ?",
-            )
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?;
+            let stored = file_hashes(&mut *tx, id).await?;
             let count = stored.len();
             let obsolete: Vec<_> = stored
                 .into_iter()
@@ -131,11 +146,7 @@ impl Store {
     ) -> Result<()> {
         let _guard = self.writes.lock().await;
         let mut tx = self.pool.begin().await?;
-        let id: String = sqlx::query_scalar("SELECT id FROM repository_indexes WHERE sync_id = ?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(|| Error::Protocol("unknown or superseded codebase_id".into()))?;
+        let id = active_repository(&mut *tx, id).await?;
         for path in deletes {
             if path == "." {
                 sqlx::query("DELETE FROM repository_files WHERE repository_id = ?")
@@ -214,11 +225,19 @@ impl Store {
     }
 
     pub(crate) async fn repository_id_for_sync(&self, sync_id: &str) -> Result<String> {
-        sqlx::query_scalar("SELECT id FROM repository_indexes WHERE sync_id = ?")
-            .bind(sync_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| Error::Protocol("unknown or superseded codebase_id".into()))
+        active_repository(&self.pool, sync_id).await
+    }
+
+    pub(crate) async fn repository_file_hashes(
+        &self,
+        sync_id: &str,
+    ) -> Result<Vec<(String, String)>> {
+        // Resolve the sync ID and read its tree in the same snapshot, even for an empty tree.
+        let mut tx = self.pool.begin().await?;
+        let id = active_repository(&mut *tx, sync_id).await?;
+        let files = file_hashes(&mut *tx, &id).await?;
+        tx.commit().await?;
+        Ok(files)
     }
 
     pub(crate) async fn repository_save_index(

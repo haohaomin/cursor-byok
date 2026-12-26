@@ -161,13 +161,13 @@ struct MerkleNode {
 }
 pub(super) struct MerkleTree(BTreeMap<String, MerkleNode>);
 impl MerkleTree {
-    pub(super) fn new(files: &[RepositoryFile]) -> Self {
+    pub(super) fn new(files: &[(String, String)]) -> Self {
         let mut nodes = BTreeMap::<String, MerkleNode>::new();
         nodes.insert(String::new(), MerkleNode::default());
-        for file in files {
-            let key = repository_path_key(&file.wire_path);
+        for (wire_path, hash) in files {
+            let key = repository_path_key(wire_path);
             let parts: Vec<_> = key.split('/').collect();
-            let leading = if file.wire_path.starts_with("./") || file.wire_path.starts_with(".\\") {
+            let leading = if wire_path.starts_with("./") || wire_path.starts_with(".\\") {
                 "./"
             } else {
                 ""
@@ -186,11 +186,11 @@ impl MerkleTree {
                     .insert(key.clone());
                 let node = nodes.entry(key.clone()).or_default();
                 node.wire_path = format!("{leading}{key}");
-                if file.wire_path.contains('\\') {
+                if wire_path.contains('\\') {
                     node.wire_path = node.wire_path.replace('/', "\\");
                 }
                 if index + 1 == parts.len() {
-                    node.hash = file.hash.clone();
+                    node.hash = hash.clone();
                 }
                 parent = key;
             }
@@ -230,5 +230,9 @@ impl MerkleTree {
 }
 #[cfg(test)]
 pub(super) fn merkle_result(path: &PartialPath, files: &[RepositoryFile]) -> Result<MerkleValue> {
-    MerkleTree::new(files).result(path)
+    let hashes = files
+        .iter()
+        .map(|f| (f.wire_path.clone(), f.hash.clone()))
+        .collect::<Vec<_>>();
+    MerkleTree::new(&hashes).result(path)
 }
