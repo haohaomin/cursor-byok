@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type ExternalApiSettings } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { FormField, SecretTextInput } from "../../shared/ui/FormControls";
@@ -18,20 +18,37 @@ export function externalApiAddress(page: Pick<Location, "hostname" | "protocol" 
 
 export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }) {
   const message = useMessage();
-  const [saved, setSaved] = useState<ExternalApiSettings | null>(null);
-  const [draft, setDraft] = useState<ExternalApiSettings>({ enabled: false, api_key: "" });
+  const [form, setForm] = useState<{
+    saved: ExternalApiSettings | null; enabledDraft: boolean | null; keyDraft: string | null;
+  }>({ saved: null, enabledDraft: null, keyDraft: null });
+  const { saved, enabledDraft, keyDraft } = form;
+  const draft: ExternalApiSettings = {
+    enabled: enabledDraft ?? saved?.enabled ?? false,
+    api_key: keyDraft ?? saved?.api_key ?? "",
+  };
+  const changed = saved && (saved.enabled !== draft.enabled || saved.api_key !== draft.api_key);
   const [saving, setSaving] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
+  const pendingSave = useRef(false);
+  const saveRevision = useRef(0);
 
   useEffect(() => {
+    if (pendingSave.current) return;
     let active = true;
+    const revision = saveRevision.current;
+    const current = () => active && !pendingSave.current && revision === saveRevision.current;
     void api.externalApiSettings().then((settings) => {
-      if (!active) return;
-      setSaved(settings);
-      setDraft(settings);
+      if (!current()) return;
+      setReadFailed(false);
+      // Refresh only confirmed values and preserve the user's field edits.
+      setForm(previous => ({
+        saved: settings,
+        enabledDraft: previous.enabledDraft === settings.enabled ? null : previous.enabledDraft,
+        keyDraft: previous.keyDraft === settings.api_key ? null : previous.keyDraft,
+      }));
     }).catch((cause: unknown) => {
-      if (!active) return;
+      if (!current()) return;
       setReadFailed(true);
       message(cause instanceof Error ? cause.message : String(cause));
     });
@@ -39,21 +56,23 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
   }, [message, readAttempt]);
 
   const save = async () => {
+    if (!changed || pendingSave.current) return;
+    pendingSave.current = true;
+    saveRevision.current++;
     try {
       setSaving(true);
       const settings = await api.setExternalApiSettings(draft);
-      setSaved(settings);
-      setDraft(settings);
+      setForm({ saved: settings, enabledDraft: null, keyDraft: null });
       message(t("外部 API 设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      pendingSave.current = false;
       setSaving(false);
     }
   };
 
   const address = externalApiAddress(window.location, servicePort);
-  const changed = saved && (saved.enabled !== draft.enabled || saved.api_key !== draft.api_key);
 
   return <TitledCard title={t("外部 API")} action={<Button size="small" variant="primary" disabled={!changed || saving} onClick={() => void save()}>
     {saving ? t("保存中…") : t("保存")}
@@ -72,11 +91,14 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
           <small>{t("允许本机应用使用密钥调用已配置的模型，包括插件模型。")}</small>
         </div>
         <Switch label={t("开启外部 API")} checked={draft.enabled} disabled={!saved || saving}
-          onChange={(enabled) => setDraft((current) => ({ ...current, enabled }))} />
+          onChange={(enabled) => setForm(current => ({ ...current, enabledDraft: enabled === current.saved?.enabled ? null : enabled }))} />
       </div>
       <FormField label={t("API 密钥")} hint={t("开启后，所有外部请求都必须提供此密钥。")}>
         <SecretTextInput value={draft.api_key} autoComplete="off" disabled={!saved || saving}
-          onChange={(event) => setDraft((current) => ({ ...current, api_key: event.target.value }))} />
+          onChange={(event) => {
+            const key = event.target.value;
+            setForm(current => ({ ...current, keyDraft: key === current.saved?.api_key ? null : key }));
+          }} />
       </FormField>
       <div className={styles.address}>
         <strong>{t("基础地址")}</strong>
