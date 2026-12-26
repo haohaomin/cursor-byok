@@ -950,6 +950,8 @@ impl ConversationOutput {
                                     round_id: round_id.clone(),
                                     stable_checkpoint_id: state.checkpoint_id,
                                 }
+                            } else if state.cause == CommitCause::AnswerBeforeInput {
+                                CheckpointKind::AnswerBeforeInput(state.checkpoint_id)
                             } else {
                                 CheckpointKind::Settled(state.checkpoint_id)
                             };

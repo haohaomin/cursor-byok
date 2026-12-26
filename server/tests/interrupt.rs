@@ -1236,6 +1236,82 @@ async fn detached_task_survives_failure_to_save_its_checkpoint() {
 }
 
 #[tokio::test]
+async fn committed_answer_survives_failure_to_append_a_live_task() {
+    detached_task_result_case(TaskTiming::FailLiveCommit, false, true, false).await;
+}
+
+#[tokio::test]
+async fn committed_answer_survives_failure_to_save_a_live_task_checkpoint() {
+    detached_task_result_case(TaskTiming::FailLiveCheckpoint, false, true, false).await;
+}
+
+#[tokio::test]
+async fn duplicate_input_does_not_restage_the_same_answer() {
+    use cursor_server::cursor::conversation::{CompiledMessages, MessageDelivery};
+    use tracing_subscriber::prelude::*;
+
+    let queued = Arc::new(tokio::sync::Notify::new());
+    let _subscriber = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(TaskQueued(queued.clone())),
+    );
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let release = provider.push_gated(text_response("only answer"));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let id = ConversationId::new("duplicate");
+    let mut message = fixtures::user("duplicate", "Already handled");
+    message.runtime_event_id = Some("user-message:duplicate".into());
+    let batch = CompiledMessages {
+        event_id: "user-message:duplicate".into(),
+        target_run_id: None,
+        messages: vec![message],
+        delivery: MessageDelivery::InsertMessages,
+        turn_users: Vec::new(),
+    };
+    assert_eq!(
+        registry.conversations().deliver(&id, batch.clone()).await,
+        CommandResult::RunEnded
+    );
+    let retry = async {
+        while provider.requests().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        registry.conversations().deliver(&id, batch).await
+    };
+    let respond = async {
+        queued.notified().await;
+        release.notify_one();
+    };
+    let run = run_to_end(&registry, "only", client_run_for("only", "duplicate"));
+    let (state, receipt, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(run, retry, respond)
+    })
+    .await
+    .unwrap();
+    assert_eq!(receipt, CommandResult::Duplicate);
+    assert_eq!(provider.requests().len(), 1);
+    assert!(state.pending_tool_calls.is_empty());
+    assert_eq!(state.turns.len(), 1);
+    let raw = store
+        .get_blob(&cursor_server::store::BlobId::from_bytes(&state.turns[0]).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+        pb::ConversationTurnStructure::decode(raw.as_slice())
+            .unwrap()
+            .turn
+    else {
+        panic!("agent turn")
+    };
+    assert_eq!(turn.steps.len(), 1);
+}
+
+#[tokio::test]
 async fn detached_task_is_shown_once_when_replaced_at_its_completion() {
     detached_task_result_case(TaskTiming::Handoff, false, true, false).await;
 }
@@ -1247,7 +1323,19 @@ enum TaskTiming {
     FailClaim,
     FailCommit,
     FailCheckpoint,
+    FailLiveCommit,
+    FailLiveCheckpoint,
     Handoff,
+}
+
+struct TaskQueued(Arc<tokio::sync::Notify>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TaskQueued {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().name() == "run.messages.queued" {
+            self.0.notify_one();
+        }
+    }
 }
 
 async fn detached_task_result_case(
@@ -1256,13 +1344,25 @@ async fn detached_task_result_case(
     queued_user_message: bool,
     create_goal: bool,
 ) {
-    let after_parent = !matches!(timing, TaskTiming::Live | TaskTiming::Handoff);
+    use tracing_subscriber::prelude::*;
+    let fail_live = matches!(
+        timing,
+        TaskTiming::FailLiveCommit | TaskTiming::FailLiveCheckpoint
+    );
+    let queued = Arc::new(tokio::sync::Notify::new());
+    let _subscriber = fail_live.then(|| {
+        tracing::subscriber::set_default(
+            tracing_subscriber::registry().with(TaskQueued(queued.clone())),
+        )
+    });
+    let after_parent = !fail_live && !matches!(timing, TaskTiming::Live | TaskTiming::Handoff);
     let handoff = matches!(timing, TaskTiming::Handoff);
     let cancel = matches!(timing, TaskTiming::Cancelled);
-    let fail = matches!(
-        timing,
-        TaskTiming::FailClaim | TaskTiming::FailCommit | TaskTiming::FailCheckpoint
-    );
+    let fail = fail_live
+        || matches!(
+            timing,
+            TaskTiming::FailClaim | TaskTiming::FailCommit | TaskTiming::FailCheckpoint
+        );
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut first_response = tool_response(
@@ -1429,9 +1529,15 @@ async fn detached_task_result_case(
         }
     }
     if fail {
+        if fail_live {
+            // Consume the notification for the queued user before the Task returns.
+            tokio::time::timeout(std::time::Duration::from_secs(5), queued.notified())
+                .await
+                .unwrap();
+        }
         let trigger = match timing {
             TaskTiming::FailClaim => "CREATE TRIGGER fail_next BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
-            TaskTiming::FailCheckpoint => "CREATE TRIGGER fail_next BEFORE INSERT ON cursor_checkpoints WHEN EXISTS(SELECT 1 FROM messages WHERE runtime_event_id LIKE 'task-completed:%') BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
+            TaskTiming::FailCheckpoint | TaskTiming::FailLiveCheckpoint => "CREATE TRIGGER fail_next BEFORE INSERT ON cursor_checkpoints WHEN EXISTS(SELECT 1 FROM messages WHERE runtime_event_id LIKE 'task-completed:%') BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
             _ => "CREATE TRIGGER fail_next BEFORE INSERT ON messages WHEN NEW.runtime_event_id LIKE 'task-completed:%' BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
         };
         sqlx::query(trigger).execute(store.pool()).await.unwrap();
@@ -1473,6 +1579,12 @@ async fn detached_task_result_case(
         .unwrap();
     append_seqno += 1;
     if !after_parent {
+        if fail_live {
+            // Let the reply finish only once the Task belongs to this model cycle.
+            tokio::time::timeout(std::time::Duration::from_secs(5), queued.notified())
+                .await
+                .unwrap();
+        }
         release.notify_one();
     }
 
@@ -1500,6 +1612,9 @@ async fn detached_task_result_case(
             break;
         }
         match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::KvServerMessage(_)) if fail_live => {
+                panic!("client KV acknowledgement required before accepting the Task")
+            }
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
                 checkpoint = Some(state)
             }

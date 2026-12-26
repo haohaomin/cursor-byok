@@ -874,7 +874,7 @@ impl RunEngine {
                     Err(error) => return (RunOutcome::Failed(error.into()), usage),
                 };
                 if !pending_insertions.is_empty() {
-                    let inserted = match super::messages::append_batches(
+                    let inserted = match super::messages::append_after_answer(
                         &self.store,
                         prepared,
                         client,
@@ -919,7 +919,7 @@ impl RunEngine {
                     Err(outcome) => return (outcome, usage),
                 };
                 if !closing_insertions.is_empty() {
-                    checkpoint = match super::messages::append_batches(
+                    checkpoint = match super::messages::append_after_answer(
                         &self.store,
                         prepared,
                         client,

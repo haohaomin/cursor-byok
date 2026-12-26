@@ -17,6 +17,26 @@ use super::{
 #[path = "messages_tests.rs"]
 mod tests;
 
+/// A pending batch can fail after the assistant message was saved. Preserve
+/// the exact visible reply before attempting that independent write.
+pub(super) async fn append_after_answer(
+    store: &Store,
+    prepared: &PreparedRun,
+    client: &mut RunPort,
+    cancellation: &CancellationToken,
+    checkpoint: CheckpointId,
+    batches: Vec<MessageBatch>,
+) -> Result<(CheckpointId, bool), RunOutcome> {
+    publish(
+        client,
+        cancellation,
+        checkpoint,
+        CommitCause::AnswerBeforeInput,
+    )
+    .await?;
+    append_batches(store, prepared, client, cancellation, checkpoint, batches).await
+}
+
 pub(super) async fn append_batches(
     store: &Store,
     prepared: &PreparedRun,
@@ -45,7 +65,13 @@ pub(super) async fn append_batches(
             .filter_map(|message| message.runtime_event_id)
             .collect();
         if !event_ids.is_empty() {
-            publish(client, cancellation, checkpoint, event_ids).await?;
+            publish(
+                client,
+                cancellation,
+                checkpoint,
+                CommitCause::RuntimeEvents(event_ids),
+            )
+            .await?;
         }
         let _ = batch.result.send(if batch_inserted {
             CommandResult::Applied
@@ -71,7 +97,13 @@ pub(super) async fn receive_reports(
         return Ok(None);
     };
     // All reports in the batch share one checkpoint. No client injection receipts.
-    publish(client, cancellation, next, vec![last]).await?;
+    publish(
+        client,
+        cancellation,
+        next,
+        CommitCause::RuntimeEvents(vec![last]),
+    )
+    .await?;
     Ok(Some(next))
 }
 
@@ -79,7 +111,7 @@ async fn publish(
     client: &mut RunPort,
     cancellation: &CancellationToken,
     checkpoint: CheckpointId,
-    event_ids: Vec<String>,
+    cause: CommitCause,
 ) -> Result<(), RunOutcome> {
     let (barrier, ready) = CommitBarrier::before_continue();
     emit(
@@ -87,7 +119,7 @@ async fn publish(
         RunEvent::MessagesCommitted(MessagesCommitted {
             checkpoint_id: checkpoint,
             tool_round_version: 0,
-            cause: CommitCause::RuntimeEvents(event_ids),
+            cause,
             barrier,
         }),
     )

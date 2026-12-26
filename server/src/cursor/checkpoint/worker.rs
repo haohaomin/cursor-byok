@@ -22,6 +22,7 @@ pub(crate) struct CheckpointJob {
 
 pub(crate) enum CheckpointKind {
     ModelSystemPrompt(Option<crate::model::SystemPromptConfig>),
+    AnswerBeforeInput(CheckpointId),
     Settled(CheckpointId),
     ToolStarted {
         round_id: ToolRoundId,
@@ -64,7 +65,9 @@ impl CheckpointWorker {
         let superseded = superseded.child_token();
         builder.sync.defer_sets(superseded.clone());
         let task = tokio::spawn(async move {
+            let mut saved_answer = None;
             while let Some(job) = receiver.recv().await {
+                let previous = saved_answer.take();
                 builder.record_context_tokens(job.context_tokens);
                 let presentation = job.presentation;
                 // This job owns the accepted turn. A later queued input must
@@ -105,13 +108,38 @@ impl CheckpointWorker {
                         )
                         .await
                     }
+                    CheckpointKind::AnswerBeforeInput(checkpoint_id) => {
+                        // Save the reply locally. Its blobs travel with the next
+                        // committed input, so the client cannot delay that write.
+                        build_final(
+                            &store,
+                            &mut builder,
+                            mode,
+                            checkpoint_id,
+                            &presentation,
+                            previous,
+                        )
+                        .await
+                        .map(|answer| saved_answer = Some((checkpoint_id, answer)))
+                    }
                     CheckpointKind::Final {
                         checkpoint_id,
                         result,
                     } => {
-                        let checkpoints =
-                            build_final(&store, &mut builder, mode, checkpoint_id, &presentation)
-                                .await;
+                        let checkpoints = async {
+                            let answer = build_final(
+                                &store,
+                                &mut builder,
+                                mode,
+                                checkpoint_id,
+                                &presentation,
+                                previous,
+                            )
+                            .await?;
+                            builder.sync.publish_deferred().await?;
+                            Ok(answer)
+                        }
+                        .await;
                         let _ = result.send(checkpoints);
                         Ok(())
                     }
@@ -245,7 +273,13 @@ async fn build_final(
     mode: i32,
     checkpoint_id: CheckpointId,
     presentation: &PendingSteps,
+    previous: Option<(CheckpointId, FinalCheckpoints)>,
 ) -> Result<FinalCheckpoints> {
+    // A duplicate input produces no new checkpoint. Reuse the saved reply
+    // instead of trying to stage it again against a shorter prefix.
+    if let Some((_, answer)) = previous.filter(|(id, _)| *id == checkpoint_id) {
+        return Ok(answer);
+    }
     let messages = store.load_checkpoint_messages(checkpoint_id).await?;
     let (assistant, stable) = messages
         .split_last()
@@ -259,7 +293,6 @@ async fn build_final(
         .await?;
     super::subagents::save(store, checkpoint_id, &mut settled).await?;
     super::subagents::preserve_recorded(&mut staged, &settled);
-    builder.sync.publish_deferred().await?;
     Ok(FinalCheckpoints { staged, settled })
 }
 

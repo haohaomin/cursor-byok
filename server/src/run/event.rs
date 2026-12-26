@@ -70,12 +70,19 @@ pub enum RunOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommitCause {
     InitialMessages,
+    /// A complete answer preceding a separately committed runtime batch.
+    AnswerBeforeInput,
     Interrupted,
     ToolRoundCancelled(ToolRoundId),
     ToolRoundStarted(ToolRoundId),
-    ToolResult { call_id: String, synthetic: bool },
+    ToolResult {
+        call_id: String,
+        synthetic: bool,
+    },
     FinalTurn,
-    Compaction { summary: String },
+    Compaction {
+        summary: String,
+    },
     RuntimeEvents(Vec<String>),
 }
 
