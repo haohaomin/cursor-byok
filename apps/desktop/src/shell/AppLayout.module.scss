@@ -41,7 +41,8 @@
 .navigationGroup {
   display: flex;
   align-items: center;
-  color: color-mix(in srgb, var(--vscode-descriptionForeground) 65%, transparent);
+  // Keep small section labels secondary without losing normal-text contrast.
+  color: color-mix(in srgb, var(--vscode-foreground) 70%, transparent);
   font-size: type.$font-size-xs;
   font-weight: normal;
   padding: 5px 9px 2px;
