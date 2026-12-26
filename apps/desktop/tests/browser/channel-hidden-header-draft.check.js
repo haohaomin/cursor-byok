@@ -14,8 +14,9 @@ async page => {
   const lines = (d) => d.locator(".monaco-editor .view-lines");
   const save = (d) => d.getByRole("button", { name: "保存", exact: true });
   const cancel = (d) => d.getByRole("button", { name: "取消", exact: true });
-  const invalidJson = page.getByText("自定义 Headers 必须是有效 JSON", { exact: true });
-  const invalidShape = page.getByText("自定义 Headers 的值必须都是字符串", { exact: true });
+  // The transient toast and the editor's retained error are distinct surfaces.
+  const invalidJson = page.getByRole("status").filter({ hasText: /^自定义 Headers 必须是有效 JSON$/ });
+  const invalidShape = page.getByRole("status").filter({ hasText: /^自定义 Headers 的值必须都是字符串$/ });
   const editorText = (marker) => page.waitForFunction((text) => document.querySelector(".monaco-editor .view-lines")?.textContent.includes(text), marker);
   async function text(dialog, replacement, marker) {
     await lines(dialog).click();
@@ -60,6 +61,7 @@ async page => {
   await editorText("unfinished");
   await save(edit).click();
   await invalidJson.waitFor();
+  await edit.getByRole("alert").getByText("自定义 Headers 必须是有效 JSON", { exact: true }).waitFor();
   check(puts(await snapshot()).length === 0, "Re-enabled malformed JSON must not be submitted");
   await setActive(edit, false);
   await field(edit, "渠道名称").fill(renamed);
@@ -80,6 +82,7 @@ async page => {
   await text(edit, '{"x-fixture-label":25}', "25");
   await save(edit).click();
   await invalidShape.waitFor();
+  await edit.getByRole("alert").getByText("自定义 Headers 的值必须都是字符串", { exact: true }).waitFor();
   check(puts(await snapshot()).length === 1, "Enabled invalid Header values must not be submitted");
   await setActive(edit, false);
   await save(edit).click();
