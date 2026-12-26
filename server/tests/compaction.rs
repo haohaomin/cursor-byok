@@ -166,7 +166,15 @@ async fn check_summary_history(client_state: bool, referenced: bool) {
             .pre_fetched_blobs
             .push(pb::PreFetchedBlob { id, value });
     }
-    let compacted = run(&registry, "compact", summary).await;
+    let compacted = if client_state {
+        run(&registry, "compact", summary).await
+    } else {
+        // The old roots fit in a single batch. Hold all their receipts
+        // until the last one arrives, then acknowledge in reverse order.
+        let roots = &old_roots[1..];
+        assert!((2..=8).contains(&roots.len()));
+        run_with_held_roots(&registry, "compact", summary, Duration::from_secs(5), roots).await
+    };
     assert_eq!(compacted.summary_started, 1);
     assert_eq!(compacted.summary, "Durable summary");
     assert_eq!(compacted.summary_completed, 1);
@@ -994,6 +1002,16 @@ async fn run_with_timeout(
     request: pb::AgentClientMessage,
     frame_timeout: Duration,
 ) -> Output {
+    run_with_held_roots(registry, request_id, request, frame_timeout, &[]).await
+}
+
+async fn run_with_held_roots(
+    registry: &TransportRegistry,
+    request_id: &str,
+    request: pb::AgentClientMessage,
+    frame_timeout: Duration,
+    roots: &[Vec<u8>],
+) -> Output {
     let handle = registry.get_or_create(request_id).await.unwrap();
     let mut receiver = handle.subscribe();
     handle
@@ -1005,6 +1023,7 @@ async fn run_with_timeout(
         .unwrap();
     let mut append_seqno = 1;
     let mut output = Output::default();
+    let mut held = Vec::new();
     loop {
         let frame = tokio::time::timeout(frame_timeout, receiver.recv())
             .await
@@ -1012,6 +1031,7 @@ async fn run_with_timeout(
             .unwrap();
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
+            assert!(held.is_empty());
             output.end_stream = serde_json::from_slice(&payload).unwrap();
             return output;
         }
@@ -1019,16 +1039,30 @@ async fn run_with_timeout(
         match server.message {
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
                 if let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = kv.message {
+                    let root = roots.contains(&set.blob_id);
                     output.blobs.insert(set.blob_id, set.blob_data);
+                    if root {
+                        held.push(kv.id);
+                        if held.len() < roots.len() {
+                            continue;
+                        }
+                    } else {
+                        assert!(held.is_empty(), "a dependency was published too early");
+                        held.push(kv.id);
+                    }
+                } else {
+                    panic!("unexpected KV request");
                 }
-                handle
-                    .command(TransportCommand::Append {
-                        seqno: append_seqno,
-                        message: Box::new(kv_ack(kv.id)),
-                    })
-                    .await
-                    .unwrap();
-                append_seqno += 1;
+                while let Some(id) = held.pop() {
+                    handle
+                        .command(TransportCommand::Append {
+                            seqno: append_seqno,
+                            message: Box::new(kv_ack(id)),
+                        })
+                        .await
+                        .unwrap();
+                    append_seqno += 1;
+                }
             }
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
                 output.checkpoints.push(state)

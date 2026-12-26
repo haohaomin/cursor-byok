@@ -157,9 +157,9 @@ impl CheckpointBuilder {
 
     async fn deliver_archive_roots(&mut self) -> Result<Vec<BlobId>> {
         let ids = std::mem::take(&mut self.local_archive_roots);
-        for id in &ids {
-            self.sync.publish_stored(id).await?;
-        }
+        // The archive references every root in order. The roots themselves
+        // are independent JSON messages and may be acknowledged out of order.
+        self.sync.publish_archive_roots(&ids).await?;
         Ok(ids)
     }
 }

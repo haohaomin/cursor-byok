@@ -59,7 +59,7 @@ struct CheckpointWrites {
 
 enum DeferredSet {
     Single { id: BlobId, edges: Vec<BlobEdge> },
-    Independent { ids: Vec<BlobId>, bytes: usize },
+    Independent(Vec<BlobId>),
 }
 
 struct Inner {
@@ -146,29 +146,33 @@ impl BlobSynchronizer {
         self.persist_until(data, edges, None).await
     }
 
-    // Only the writer knows which siblings cannot refer to each other. Other
-    // writes, including archived roots without explicit edges, remain barriers.
+    // Only the writer knows which siblings cannot refer to each other.
     pub(in crate::cursor) async fn persist_independent(&self, data: &[u8]) -> Result<BlobId> {
         let Some(queue) = &self.deferred else {
             return self.persist(data, &[]).await;
         };
         let id = self.inner.store.put_blob(data, &[]).await?;
         let mut entries = queue.entries.lock();
-        if let Some(DeferredSet::Independent { ids, bytes }) = entries.last_mut() {
-            if ids.contains(&id) {
-                return Ok(id);
-            }
-            if ids.len() < MAX_BATCH_BLOBS && *bytes + data.len() <= MAX_BATCH_BYTES {
-                ids.push(id.clone());
-                *bytes += data.len();
-                return Ok(id);
-            }
+        if let Some(DeferredSet::Independent(ids)) = entries.last_mut() {
+            ids.push(id.clone());
+        } else {
+            entries.push(DeferredSet::Independent(vec![id.clone()]));
         }
-        entries.push(DeferredSet::Independent {
-            ids: vec![id.clone()],
-            bytes: data.len(),
-        });
         Ok(id)
+    }
+
+    pub(in crate::cursor) async fn publish_archive_roots(&self, ids: &[BlobId]) -> Result<()> {
+        if let Some(queue) = &self.deferred {
+            queue
+                .entries
+                .lock()
+                .push(DeferredSet::Independent(ids.to_vec()));
+            return Ok(());
+        }
+        for id in ids {
+            self.publish_stored(id).await?;
+        }
+        Ok(())
     }
 
     // Keep only references until the local checkpoint owning the new turns
@@ -203,21 +207,38 @@ impl BlobSynchronizer {
                                 self.send_persisted(&id, &data, &edges, None).await?;
                             }
                         }
-                        DeferredSet::Independent { ids, .. } => {
-                            let mut blobs = Vec::new();
-                            for id in ids {
-                                if !self.client_has(&id) {
-                                    let data = self.stored_bytes(&id).await?;
-                                    blobs.push((id, data));
-                                }
-                            }
-                            self.send_batch(&blobs, true).await?;
-                        }
+                        DeferredSet::Independent(ids) => self.send_independent(ids).await?,
                     }
                 }
                 Ok(())
             } => result,
         }
+    }
+
+    // Stored roots have unknown lengths until loaded. Bound both the number
+    // and total bytes in flight, and send an oversized blob alone.
+    async fn send_independent(&self, ids: Vec<BlobId>) -> Result<()> {
+        let mut batch = Vec::with_capacity(MAX_BATCH_BLOBS);
+        let mut bytes = 0;
+        for id in ids {
+            if self.client_has(&id) || batch.iter().any(|(key, _)| key == &id) {
+                continue;
+            }
+            let data = self.stored_bytes(&id).await?;
+            if !batch.is_empty() && bytes + data.len() > MAX_BATCH_BYTES {
+                self.send_batch(&batch, true).await?;
+                batch.clear();
+                bytes = 0;
+            }
+            bytes += data.len();
+            batch.push((id, data));
+            if batch.len() == MAX_BATCH_BLOBS || bytes >= MAX_BATCH_BYTES {
+                self.send_batch(&batch, true).await?;
+                batch.clear();
+                bytes = 0;
+            }
+        }
+        self.send_batch(&batch, true).await
     }
 
     async fn stored_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
@@ -282,7 +303,6 @@ impl BlobSynchronizer {
 
     pub(crate) async fn publish_stored(&self, blob_id: &BlobId) -> Result<()> {
         if let Some(queue) = &self.deferred {
-            // Compaction publishes archived roots before their referring archive.
             queue.entries.lock().push(DeferredSet::Single {
                 id: blob_id.clone(),
                 edges: Vec::new(),
@@ -917,6 +937,49 @@ mod tests {
         acknowledge_blob(&sync, request.id).await;
         job.await.unwrap().unwrap();
         assert!(sync.client_has(&parent));
+        assert!(output.is_empty());
+    }
+
+    #[tokio::test]
+    async fn stored_roots_respect_the_byte_limit_and_skip_already_held_messages() {
+        let (mut sync, mut output) = blob_fixture().await;
+        let store = &sync.inner.store;
+        let first = store.put_blob(b"first", &[]).await.unwrap();
+        let held = store.put_blob(b"held", &[]).await.unwrap();
+        let large = store
+            .put_blob(&vec![0; MAX_BATCH_BYTES + 1], &[])
+            .await
+            .unwrap();
+        let last = store.put_blob(b"last", &[]).await.unwrap();
+        sync.remember_supplied(&pb::ConversationStateStructure {
+            root_prompt_messages_json: vec![held.as_bytes().to_vec()],
+            ..Default::default()
+        });
+        sync.defer_sets(CancellationToken::new());
+        sync.publish_archive_roots(&[
+            first.clone(),
+            held,
+            large.clone(),
+            first.clone(),
+            last.clone(),
+        ])
+        .await
+        .unwrap();
+        let parent = sync.persist(b"archive", &[]).await.unwrap();
+        assert!(output.is_empty());
+        let client = async {
+            for expected in [first, large, last, parent] {
+                let request = next_blob_request(&mut output).await;
+                let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = request.message else {
+                    panic!("expected a SET")
+                };
+                assert_eq!(set.blob_id, expected.as_bytes());
+                assert!(output.is_empty());
+                acknowledge_blob(&sync, request.id).await;
+            }
+        };
+        let (result, ()) = tokio::join!(sync.publish_deferred(), client);
+        result.unwrap();
         assert!(output.is_empty());
     }
 
