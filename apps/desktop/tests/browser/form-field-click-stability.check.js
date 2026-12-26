@@ -7,7 +7,7 @@ async page => {
   const channel = page.getByRole('dialog', { name: '新建渠道', exact: true });
   await channel.getByRole('textbox', { name: '渠道名称', exact: true }).fill('Pointer fixture');
   await channel.getByRole('textbox', { name: '服务器地址', exact: true }).fill('http://127.0.0.1:9');
-  await channel.getByRole('textbox', { name: 'API Key 显示敏感内容', exact: true }).fill('synthetic-browser-only');
+  await channel.getByRole('textbox', { name: /^API Key(?: 显示敏感内容)?$/ }).fill('synthetic-browser-only');
   await channel.getByRole('button', { name: '保存', exact: true }).click();
   await channel.waitFor({ state: 'hidden' });
 
