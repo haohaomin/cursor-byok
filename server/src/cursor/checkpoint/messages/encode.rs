@@ -34,8 +34,12 @@ pub fn stable_messages(
     }
     projected
         .iter()
-        .map(|message| serde_json::to_vec(&wire_message(message, model, None)?).map_err(Into::into))
-        .collect::<std::result::Result<_, _>>()
+        .map(|message| stable_message(message, model))
+        .collect()
+}
+
+pub(crate) fn stable_message(message: &ProjectedMessage, model: &str) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&wire_message(message, model, None)?)?)
 }
 
 pub fn staged_tool_round(

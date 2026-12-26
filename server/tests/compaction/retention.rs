@@ -508,6 +508,118 @@ async fn compact_checklist(previous: &str, status: &str, reduced: bool) {
 }
 
 #[tokio::test]
+async fn manual_summary_recovers_a_committed_todo_after_a_missing_display_write() {
+    recover_todo(false, false).await;
+}
+
+#[tokio::test]
+async fn summary_with_context_recovers_a_committed_todo_after_a_missing_display_write() {
+    recover_todo(false, true).await;
+}
+
+#[tokio::test]
+async fn automatic_summary_recovers_a_committed_todo_after_a_missing_display_write() {
+    recover_todo(true, false).await;
+}
+
+async fn recover_todo(automatic: bool, context: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::Start {
+            model_call_id: "list".into(),
+        },
+        ModelEvent::ToolCallStart {
+            index: 0,
+            call_id: "create".into(),
+            name: "TodoWrite".into(),
+        },
+        ModelEvent::ToolCallArgumentsDelta {
+            index: 0,
+            delta: serde_json::json!({"merge":false,"todos":[
+                {"id":"check-me","status":"in_progress","content":"Check the edits"}
+            ]})
+            .to_string(),
+        },
+        ModelEvent::ToolCallEnd { index: 0 },
+        ModelEvent::Done(FinishReason::ToolUse),
+    ]);
+    if automatic {
+        provider.push_error(cursor_server::Error::Provider(
+            "context_length_exceeded".into(),
+        ));
+    }
+    provider.push(text_response("short digest", 100, 10));
+    provider.push(text_response("continued", 100, 10));
+    let first = registry(store.clone(), &provider);
+    sqlx::query(
+        "CREATE TRIGGER fail_todo BEFORE INSERT ON cursor_checkpoints
+         WHEN EXISTS (SELECT 1 FROM tool_round_calls WHERE committed_checkpoint_id = NEW.checkpoint_id)
+         BEGIN SELECT RAISE(ABORT, 'interrupted todo projection'); END",
+    ).execute(store.pool()).await.unwrap();
+    let failed = run(
+        &first,
+        "start",
+        user_request("todos", "start", "Finish the list", "test-model", None),
+    )
+    .await;
+    assert!(
+        matches!(failed.end_stream, EndStream::Failure { error } if error.message.contains("interrupted todo projection"))
+    );
+    first.shutdown().await;
+    sqlx::query("DROP TRIGGER fail_todo")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let next = registry(store, &provider);
+    let mut summary = request(
+        "todos",
+        "test-model",
+        None,
+        if automatic {
+            pb::conversation_action::Action::ResumeAction(Default::default())
+        } else {
+            pb::conversation_action::Action::SummarizeAction(Default::default())
+        },
+    );
+    if context {
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut summary.message else {
+            unreachable!()
+        };
+        run.action.as_mut().unwrap().request_context_parts =
+            Some(pb::RequestContextPartReferences {
+                dynamic_context: Some(pb::RequestContext {
+                    hooks_additional_context: Some("CHECK_AFTER_RESTART".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+    }
+    let summary = run(&next, "summary", summary).await;
+    assert_eq!(summary.summary_completed, 1);
+    let state = summary.checkpoints.last().unwrap();
+    assert_eq!(state.todos.len(), 1);
+    let todo = pb::TodoItem::decode(summary.blobs[&state.todos[0]].as_slice()).unwrap();
+    assert_eq!(todo.id, "check-me");
+    assert_eq!(todo.status(), pb::TodoStatus::InProgress);
+    if !automatic {
+        run(
+            &next,
+            "after",
+            user_request("todos", "after", "continue", "test-model", None),
+        )
+        .await;
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3 + usize::from(automatic));
+    let text = serde_json::to_string(&requests.last().unwrap().history).unwrap();
+    assert_eq!(text.matches("check-me").count(), 1);
+    assert!(text.contains("short digest") && text.contains("in_progress"));
+    assert_eq!(text.contains("CHECK_AFTER_RESTART"), context);
+    next.shutdown().await;
+}
+
+#[tokio::test]
 async fn manual_summary_respects_selected_checklist_status_and_budget() {
     for (status, size, keep) in [
         (pb::TodoStatus::Pending, 10, true),

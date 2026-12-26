@@ -534,41 +534,6 @@ pub(super) fn spawn_run_request(
                     );
                 }
             }
-            let restore_inputs = async {
-                let base = prepared.base_checkpoint_id;
-                let store = &dependencies.store;
-                let messages = store.load_checkpoint_messages(base).await?;
-                // A compacted branch still owns acknowledgements for inputs
-                // that have left the model's active history.
-                let archived = if messages.iter().any(crate::model::CanonicalMessage::is_summary) {
-                    store.archived_runtime_events(base).await?
-                } else {
-                    Vec::new()
-                };
-                checkpoint.seed_goals(&messages);
-                generation.inputs.restore(&messages, &archived);
-                crate::Result::Ok(())
-            };
-            let restored = tokio::select! {
-                biased;
-                _ = generation.superseded.cancelled() => return,
-                _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
-                result = restore_inputs => result,
-            };
-            if let Err(error) = restored {
-                let finish = if matches!(error, crate::Error::Cancelled) {
-                    TransportFinish::Cancelled
-                } else {
-                    TransportFinish::Failed(error)
-                };
-                let _ = handle
-                    .command(TransportCommand::RunFinished {
-                        generation: generation.id,
-                        finish: RunFinish::Transport(finish),
-                    })
-                    .await;
-                return;
-            }
             // A promoted action still belongs to Cursor's unprocessed list.
             // Capture only its own user, before prepending inherited batches.
             let follow_up_id = if generation.start == GenerationStart::FollowUp && !context.compacting {
@@ -593,6 +558,52 @@ pub(super) fn spawn_run_request(
                 context.dynamic_tools.keys().cloned().collect(),
                 context.turn_users.clone(),
             );
+            let restore_inputs = async {
+                let base = prepared.base_checkpoint_id;
+                let store = &dependencies.store;
+                let messages = store.load_checkpoint_messages(base).await?;
+                // A compacted branch still owns acknowledgements for inputs
+                // that have left the model's active history.
+                let archived = if messages.iter().any(crate::model::CanonicalMessage::is_summary) {
+                    store.archived_runtime_events(base).await?
+                } else {
+                    Vec::new()
+                };
+                // Without a new input the engine can replace the history before
+                // publishing any checkpoint on this connection.
+                if request.conversation_state.is_none()
+                    && context.presentation_base == base
+                    && pending.is_empty()
+                    && prepared.initial_messages.is_empty()
+                    && matches!(prepared.action, crate::model::RunAction::Compact
+                        | crate::model::RunAction::Resume { pending_tool_round: None })
+                {
+                    checkpoint.complete_summary_source(base, &messages).await?;
+                }
+                checkpoint.seed_goals(&messages);
+                generation.inputs.restore(&messages, &archived);
+                crate::Result::Ok(())
+            };
+            let restored = tokio::select! {
+                biased;
+                _ = generation.superseded.cancelled() => return,
+                _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                result = restore_inputs => result,
+            };
+            if let Err(error) = restored {
+                let finish = if matches!(error, crate::Error::Cancelled) {
+                    TransportFinish::Cancelled
+                } else {
+                    TransportFinish::Failed(error)
+                };
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish: RunFinish::Transport(finish),
+                    })
+                    .await;
+                return;
+            }
             if generation.superseded.is_cancelled() {
                 return;
             }

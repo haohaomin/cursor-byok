@@ -205,9 +205,7 @@ impl CheckpointBuilder {
         self.record_subagents(presentation);
         let root_ids = self.project_roots(messages).await?;
         let turn_ids = self.project_turns(mode, presentation).await?;
-        let (todo_ids, plan_id) = self.build_derived_state(messages).await?;
-        self.base.todos = todo_ids.iter().map(|id| id.as_bytes().to_vec()).collect();
-        self.base.plan = plan_id.as_ref().map(|id| id.as_bytes().to_vec());
+        self.record_derived_state(messages).await?;
         let communicate_update_states_by_parent_tool_call_id = self
             .parent_tool_call_id
             .as_ref()

@@ -16,10 +16,10 @@ use crate::{
 use super::CheckpointBuilder;
 
 impl CheckpointBuilder {
-    pub(super) async fn build_derived_state(
-        &self,
+    pub(super) async fn record_derived_state(
+        &mut self,
         messages: &[CanonicalMessage],
-    ) -> Result<(Vec<BlobId>, Option<BlobId>)> {
+    ) -> Result<()> {
         let changes = fold_derived_state(messages);
         let state = if changes.todos.is_some() && !self.base.todos.is_empty() {
             fold_derived_state_from(
@@ -81,7 +81,9 @@ impl CheckpointBuilder {
                 .map(BlobId::from_bytes)
                 .transpose()?
         };
-        Ok((todo_ids, plan_id))
+        self.base.todos = todo_ids.iter().map(|id| id.as_bytes().to_vec()).collect();
+        self.base.plan = plan_id.as_ref().map(|id| id.as_bytes().to_vec());
+        Ok(())
     }
 
     /// Rebuild the state before a tool result using the same source as checkpoints.
@@ -102,24 +104,15 @@ impl CheckpointBuilder {
     }
 
     /// This optional snapshot must never wait for Cursor to upload missing blobs.
-    pub(crate) async fn compaction_context(
-        &self,
-        live: Option<&serde_json::Value>,
-        max_tokens: u64,
-    ) -> Result<Option<String>> {
-        let items = if let Some(state) = live {
-            crate::cursor::todos::checked_items(state).map_err(Error::Protocol)?
-        } else {
-            let mut items = Vec::with_capacity(self.base.todos.len());
-            for raw in &self.base.todos {
-                let id = BlobId::from_bytes(raw)?;
-                let Some(data) = self.store.get_blob(&id).await? else {
-                    return Ok(None);
-                };
-                items.push(pb::TodoItem::decode(data.as_slice())?);
-            }
-            items
-        };
+    pub(super) async fn compaction_context(&self, max_tokens: u64) -> Result<Option<String>> {
+        let mut items = Vec::with_capacity(self.base.todos.len());
+        for raw in &self.base.todos {
+            let id = BlobId::from_bytes(raw)?;
+            let Some(data) = self.store.get_blob(&id).await? else {
+                return Ok(None);
+            };
+            items.push(pb::TodoItem::decode(data.as_slice())?);
+        }
         crate::cursor::todos::compaction_context(&items, max_tokens)
     }
 

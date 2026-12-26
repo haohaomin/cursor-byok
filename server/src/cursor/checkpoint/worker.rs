@@ -33,6 +33,10 @@ pub(crate) enum CheckpointKind {
         checkpoint_id: CheckpointId,
         result: oneshot::Sender<Result<FinalCheckpoints>>,
     },
+    CompactionContext {
+        max_tokens: u64,
+        reply: oneshot::Sender<Option<String>>,
+    },
     Compaction {
         checkpoint_id: CheckpointId,
         summary: String,
@@ -141,6 +145,16 @@ impl CheckpointWorker {
                         }
                         .await;
                         let _ = result.send(checkpoints);
+                        Ok(())
+                    }
+                    CheckpointKind::CompactionContext { max_tokens, reply } => {
+                        // Read the checklist after all earlier committed changes, including
+                        // the initial projection of a resumed conversation.
+                        let context = builder.compaction_context(max_tokens).await.unwrap_or_else(|error| {
+                            tracing::warn!(%error, "omitting unavailable checklist from summary");
+                            None
+                        });
+                        let _ = reply.send(context);
                         Ok(())
                     }
                     CheckpointKind::Compaction {

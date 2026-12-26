@@ -41,12 +41,12 @@ pub(super) async fn run_edit(
 
 pub(super) async fn summarize(
     registry: &TransportRegistry,
-    state: pb::ConversationStateStructure,
+    state: Option<pb::ConversationStateStructure>,
 ) -> pb::ConversationStateStructure {
     run(
         registry,
         "summary",
-        Some(state),
+        state,
         FileReply::default(),
         "/summarize",
         Disconnect::Never,

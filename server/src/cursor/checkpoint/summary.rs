@@ -17,6 +17,70 @@ use crate::{
 use super::CheckpointBuilder;
 
 impl CheckpointBuilder {
+    /// A committed tool or answer can outlive its Cursor checkpoint. Complete
+    /// this branch before replacement so a second interruption can still
+    /// recover the archive, cards and Review from compacted_from.
+    pub(crate) async fn complete_summary_source(
+        &mut self,
+        checkpoint: CheckpointId,
+        history: &[CanonicalMessage],
+    ) -> Result<()> {
+        let published = self.local_archive_roots.len();
+        if history.len() <= published {
+            return Ok(());
+        }
+        // A parallel tool round may project to fewer roots than messages.
+        let roots = project_messages(history)?;
+        if roots.len() <= published {
+            return Ok(());
+        }
+        let mut source = self
+            .store
+            .cursor_checkpoint(checkpoint)
+            .await?
+            .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
+            .transpose()?
+            .unwrap_or_default();
+        if source.root_prompt_messages_json.is_empty() {
+            for data in messages::stable_messages(&self.effective_instructions(), &[], &self.model)?
+            {
+                source
+                    .root_prompt_messages_json
+                    .push(self.store.put_blob(&data, &[]).await?.as_bytes().to_vec());
+            }
+        }
+        // Keep the published IDs, including the original model's reasoning.
+        for root in &roots[published..] {
+            let data = messages::stable_message(root, &self.model)?;
+            let id = self.store.put_blob(&data, &[]).await?;
+            source
+                .root_prompt_messages_json
+                .push(id.as_bytes().to_vec());
+            self.local_archive_roots.push(id);
+        }
+        drop(roots);
+        self.record_derived_state(history).await?;
+        source.todos.clone_from(&self.base.todos);
+        source.plan.clone_from(&self.base.plan);
+        source.turns.clone_from(&self.base.turns);
+        source.file_states_v2.clone_from(&self.base.file_states_v2);
+        source.read_paths.clone_from(&self.base.read_paths);
+        source
+            .recent_user_message_ids
+            .clone_from(&self.base.recent_user_message_ids);
+        source.recent_user_message_ids_older_turn_count =
+            self.base.recent_user_message_ids_older_turn_count;
+        source
+            .subagent_states
+            .clone_from(&self.base.subagent_states);
+        source
+            .subagent_runs_by_parent_tool_call_id
+            .clone_from(&self.base.subagent_runs_by_parent_tool_call_id);
+        source.pending_tool_calls.clear();
+        source.token_details = None;
+        super::subagents::save(&self.store, checkpoint, &mut source).await
+    }
+
     pub async fn compacted(
         &mut self,
         messages: &[CanonicalMessage],

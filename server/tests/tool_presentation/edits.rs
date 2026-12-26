@@ -591,7 +591,7 @@ async fn review_snapshots_survive_manual_summary_and_statistics_cleanup() {
     ]);
     let registry = registry(store.clone(), &provider);
     let (_, initial) = run_edit(&registry, "before-summary", None, FileReply::default()).await;
-    let summarized = client::summarize(&registry, initial.clone()).await;
+    let summarized = client::summarize(&registry, Some(initial.clone())).await;
     assert_eq!(
         summarized.self_summary_count,
         initial.self_summary_count + 1
@@ -600,6 +600,62 @@ async fn review_snapshots_survive_manual_summary_and_statistics_cleanup() {
     store.clear_statistics_storage().await.unwrap();
     assert_files(&store, &summarized, Some(BEFORE), Some(AFTER)).await;
     assert_files(&store, &initial, Some(BEFORE), Some(AFTER)).await;
+}
+
+#[tokio::test]
+async fn manual_summary_archives_the_committed_edit_after_a_missing_display_write() {
+    summarize_recovered_edit(false).await;
+}
+
+#[tokio::test]
+async fn missing_summary_projection_still_recovers_the_previous_edit() {
+    summarize_recovered_edit(true).await;
+}
+
+async fn summarize_recovered_edit(lose_summary: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    push_edit(&provider, "edit", "Write", AFTER);
+    for text in ["summary of the edit", "continued"] {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: text.into(),
+            },
+            ModelEvent::TextStart,
+            ModelEvent::TextDelta(text.into()),
+            ModelEvent::TextEnd,
+            ModelEvent::Done(FinishReason::Stop),
+        ]);
+    }
+    let first = registry(store.clone(), &provider);
+    let (cards, committed) = run_edit(&first, "edit", None, FileReply::default()).await;
+    first.shutdown().await;
+    // Keep the canonical branch, but only the pre-edit Cursor state.
+    sqlx::query("DELETE FROM cursor_checkpoints WHERE checkpoint_id >= (SELECT committed_checkpoint_id FROM tool_round_calls WHERE call_id = 'call-edit')")
+        .execute(store.pool()).await.unwrap();
+    let second = registry(store.clone(), &provider);
+    let mut state = client::summarize(&second, None).await;
+    second.shutdown().await;
+    if lose_summary {
+        sqlx::query("DELETE FROM cursor_checkpoints WHERE checkpoint_id IN (SELECT checkpoint_id FROM conversation_checkpoints WHERE compacted_from_checkpoint_id IS NOT NULL)")
+            .execute(store.pool()).await.unwrap();
+        let reopened = registry(store.clone(), &provider);
+        let (repeated, restored) = run_edit(&reopened, "later", None, FileReply::default()).await;
+        assert!(repeated.is_empty());
+        state = restored;
+        reopened.shutdown().await;
+    }
+    assert_eq!(replay(&store, &state).await, cards);
+    assert_files(&store, &state, Some(BEFORE), Some(AFTER)).await;
+    assert_eq!(state.summary_archives.len(), 1);
+    let id = BlobId::from_bytes(&state.summary_archives[0]).unwrap();
+    let bytes = store.get_blob(&id).await.unwrap().unwrap();
+    let archive = pb::ConversationSummaryArchive::decode(bytes.as_slice()).unwrap();
+    assert_eq!(
+        archive.summarized_messages,
+        committed.root_prompt_messages_json[1..]
+    );
+    assert_eq!(provider.requests().len(), 3 + usize::from(lose_summary));
 }
 
 #[tokio::test]
@@ -856,7 +912,7 @@ async fn unknown_deleted_baseline_stays_unknown_after_recreate_and_reopen() {
                 ModelEvent::TextEnd,
                 ModelEvent::Done(FinishReason::Stop),
             ]);
-            deleted = client::summarize(&first_registry, deleted).await;
+            deleted = client::summarize(&first_registry, Some(deleted)).await;
             store.clear_statistics_storage().await.unwrap();
         }
         first_registry.shutdown().await;
