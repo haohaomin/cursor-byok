@@ -630,6 +630,41 @@ async fn missing_numeric_terminal_read_suggests_the_full_filename_without_retryi
 }
 
 #[tokio::test]
+async fn terminal_read_hint_compares_windows_separators_and_keeps_the_await_path() {
+    for (folder, path, reported, expected) in [
+        (
+            r"C:\项目 目录\terminals",
+            "C:/项目 目录/terminals/007",
+            r"C:\项目 目录\terminals\007",
+            Some(r"C:\项目 目录\terminals\007.txt"),
+        ),
+        (
+            r"\\host\share\terminals",
+            r"\\host\share\terminals/42",
+            "",
+            Some(r"\\host\share\terminals\42.txt"),
+        ),
+        ("D:/t", r"D:\t\42", "D:/t/42", Some("D:/t/42.txt")),
+        ("D:/t", r"D:\t\42", "D:/t/43", None),
+        ("D:/t", r"D:\t\42", "D:/other/42", None),
+        ("D:/t", r"D:\t\..\t\42", "", None),
+        ("D:/t", r"D:\t\\42", "", None),
+        (r"/tmp/a\b", "/tmp/a/b/42", "", None),
+    ] {
+        let missing = pb::read_result::Result::FileNotFound(pb::ReadFileNotFound {
+            path: reported.into(),
+        });
+        let text = read_error(path, folder, missing).await;
+        assert_eq!(
+            text.lines()
+                .find_map(|line| line.strip_prefix("output_file_path=")),
+            expected,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn read_failures_explain_blank_diagnostics_without_starting_a_write() {
     use pb::read_result::Result as Read;
     let path = "/remote/shared.md";

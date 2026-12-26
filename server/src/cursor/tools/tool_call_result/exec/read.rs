@@ -20,12 +20,10 @@ pub(super) fn render(
         Some(Input::FileNotFound(value)) => {
             let path = nonblank_or(&value.path, &args.path);
             let mut error = format!("file not found: {path}");
-            if path == args.path {
-                if let Some(full) = terminal_hint(terminals_folder, path) {
-                    error.push_str(&format!(
-                        "\nFor Shell output, try this path.\noutput_file_path={full}"
-                    ));
-                }
+            if let Some(full) = terminal_hint(terminals_folder, &args.path, path) {
+                error.push_str(&format!(
+                    "\nFor Shell output, try this path.\noutput_file_path={full}"
+                ));
             }
             Err(error)
         }
@@ -45,13 +43,27 @@ pub(super) fn render(
 }
 
 // Never redirect a Read. Only suggest the exact path Await would use.
-fn terminal_hint(folder: &str, path: &str) -> Option<String> {
-    let (_, id) = path.rsplit_once(['/', '\\'])?;
+fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String> {
+    use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
+
+    let (_, id) = requested.rsplit_once(['/', '\\'])?;
     if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let full = crate::cursor::tools::runtime::terminal_file_path(nonblank(folder)?, id);
-    (full.strip_suffix(".txt") == Some(path)).then_some(full)
+    let expected = full.strip_suffix(".txt")?;
+    // Compare separators only. Path normalization could silently collapse
+    // extra separators or dot components, or reinterpret a Unix filename.
+    let root = Utf8WindowsPath::new(folder);
+    let windows = root.is_absolute()
+        && matches!(
+            root.components().prefix_kind(),
+            Some(Utf8WindowsPrefix::Disk(_) | Utf8WindowsPrefix::UNC(..))
+        );
+    let matches = |path: &str| {
+        path == expected || windows && path.split(['/', '\\']).eq(expected.split(['/', '\\']))
+    };
+    (matches(requested) && matches(reported)).then_some(full)
 }
 
 fn project(
