@@ -525,9 +525,10 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
                         provider_identifier,
                         tool_name: tool.tool_name.clone(),
                         description: tool.description.clone().unwrap_or_default(),
-                        required_arguments: mcp_input_schema(tool)
-                            .and_then(|raw| serde_json::from_str(&raw).ok())
-                            .and_then(|schema| McpRoute::required_arguments(&schema)),
+                        input_schema: mcp_input_schema(tool)
+                            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                            .unwrap_or(Value::Null)
+                            .into(),
                     },
                 ))
             })

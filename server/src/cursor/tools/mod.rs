@@ -12,6 +12,7 @@ pub mod codec;
 pub(crate) mod compat;
 pub(crate) mod edit;
 pub(crate) mod image_generation;
+mod mcp;
 pub(crate) mod registry;
 pub mod runtime;
 mod schedule;
@@ -147,11 +148,21 @@ impl ToolDispatcher {
             }
             let message_index = first_tool_index + position;
             let publish_started = !state.started.contains(&call.call_id);
-            if let Some(error) = &call.argument_error {
-                dispatched.push(validation_failure(call, error.clone())?);
-                continue;
-            }
-            if !dynamic_mcp.contains_key(&call.name) {
+            if let Some(definition) = dynamic_mcp.get(&call.name) {
+                if let Some(error) = mcp::dynamic_argument_error(call, definition) {
+                    dispatched.push(DispatchedTool {
+                        messages: Vec::new(),
+                        completion: Some(tool_call_result::dynamic_mcp_failure(
+                            call, definition, error,
+                        )?),
+                    });
+                    continue;
+                }
+            } else {
+                if let Some(error) = &call.argument_error {
+                    dispatched.push(validation_failure(call, error.clone())?);
+                    continue;
+                }
                 let completion = if is_todo_write(call) {
                     Some(tool_call_result::todo_write(call, todo_state))
                 } else if super::goals::is_goal_tool(&call.name) {

@@ -235,6 +235,132 @@ async fn mcp_inline_schema_requires_keys_before_approval() {
 }
 
 #[tokio::test]
+async fn mcp_requires_one_complete_argument_set_without_requiring_every_alternative() {
+    for direct in [true, false] {
+        let provider = fake_provider::FakeProvider::default();
+        let mut req = request();
+        let context = action(&mut req).request_context.as_mut().unwrap();
+        let name = mcp_context(context, direct).to_owned();
+        let schema = json!({"type":"object","anyOf":[
+            {"type":"object","required":["query"]},
+            {"type":"object","required":["file","line"]}
+        ]})
+        .to_string();
+        if direct {
+            context.tools[0].input_schema_json = Some(schema);
+        } else {
+            context
+                .mcp_meta_tool_options
+                .as_mut()
+                .unwrap()
+                .mcp_descriptors[0]
+                .tools[0]
+                .input_schema_json = Some(schema);
+        }
+        for (id, args) in [
+            ("empty", json!({})),
+            ("incomplete", json!({"file":"test"})),
+            ("ok", json!({"file":"test","line":0})),
+        ] {
+            let args = if direct {
+                args
+            } else {
+                json!({"server":"repo-server","toolName":"lookup","arguments":args})
+            };
+            provider.push(tool(id, &name, args));
+        }
+        provider.push(allow());
+        let mut session = Session::start(provider.clone(), req).await;
+        let Server::ExecServerMessage(exec) = session.execution().await else {
+            panic!()
+        };
+        assert_eq!(exec.exec_id, "ok");
+        for request in &provider.requests()[1..=2] {
+            let ProjectedContent::ToolResult(result) = &request.history.last().unwrap().content
+            else {
+                panic!()
+            };
+            assert!(
+                result.is_error
+                    && result.content.contains("query")
+                    && result.content.contains("line")
+            );
+        }
+        assert_eq!(
+            review_input_at(&provider, 3)["action"]["arguments"]["line"].as_f64(),
+            Some(0.0)
+        );
+        session.disconnect().await;
+    }
+}
+
+#[tokio::test]
+async fn dynamic_mcp_requires_declared_keys_before_review() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    let context = action(&mut req).request_context.as_mut().unwrap();
+    let name = mcp_context(context, true).to_owned();
+    context.tools[0].input_schema_json = Some(
+        r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#.into(),
+    );
+    provider.push(tool("empty", &name, json!({})));
+    provider.push(tool("wrong", &name, json!({"other":true})));
+    provider.push(tool("corrected", &name, json!({"query":"status"})));
+    provider.push(allow());
+    let mut session = Session::start(provider.clone(), req).await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    assert_eq!(exec.exec_id, "corrected");
+    for request in &provider.requests()[1..=2] {
+        let ProjectedContent::ToolResult(result) = &request.history.last().unwrap().content else {
+            panic!()
+        };
+        assert!(result.is_error && result.content.contains("query"));
+    }
+    assert_eq!(
+        review_input_at(&provider, 3)["action"]["arguments"]["query"],
+        "status"
+    );
+    session.disconnect().await;
+}
+
+#[tokio::test]
+async fn missing_mcp_schema_after_discovery_does_not_authorize_an_empty_call() {
+    let provider = fake_provider::FakeProvider::default();
+    let mut req = request();
+    mcp_context(action(&mut req).request_context.as_mut().unwrap(), false);
+    let mut target = json!({"server":"repo-server","toolName":"search"});
+    provider.push(tool("discover", "GetMcpTools", target.clone()));
+    provider.push(tool("empty", "CallMcpTool", target.clone()));
+    target["arguments"] = json!({"query":"status"});
+    provider.push(tool("corrected", "CallMcpTool", target));
+    provider.push(allow());
+    let mut session = Session::start(provider.clone(), req).await;
+    discover(
+        &mut session,
+        pb::mcp_state_exec_result::Result::Success(pb::McpStateSuccess {
+            servers: vec![repository()],
+        }),
+    )
+    .await;
+    let Server::ExecServerMessage(exec) = session.execution().await else {
+        panic!()
+    };
+    assert_eq!(exec.exec_id, "corrected");
+    let requests = provider.requests();
+    let ProjectedContent::ToolResult(result) = &requests[2].history.last().unwrap().content else {
+        panic!()
+    };
+    assert!(result.is_error && result.content.contains("No input schema"));
+    assert_eq!(
+        review_input_at(&provider, 3)["action"]["arguments"]["query"],
+        "status"
+    );
+    session.disconnect().await;
+}
+
+#[tokio::test]
 async fn name_only_mcp_requires_discovery_for_empty_arguments_before_review() {
     let provider = fake_provider::FakeProvider::default();
     let mut req = request();

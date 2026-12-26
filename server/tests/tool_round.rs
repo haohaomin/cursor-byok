@@ -153,7 +153,7 @@ fn mcp_context(server: &str, provider: &str, tool: &str) -> ExecContext {
             provider_identifier: provider.into(),
             tool_name: tool.into(),
             description: "fixture MCP tool".into(),
-            required_arguments: Some(vec![]),
+            input_schema: json!({}).into(),
         },
     );
     context

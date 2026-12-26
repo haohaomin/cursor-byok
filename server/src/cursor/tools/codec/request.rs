@@ -6,6 +6,7 @@ use crate::{
         protocol::proto::agent::v1 as pb,
         tools::{
             edit::{self, EditWrite},
+            mcp,
             runtime::{ExecContext, TaskTarget},
         },
     },
@@ -255,8 +256,7 @@ pub fn mcp_request(
     let args = call
         .arguments
         .as_object()
-        .map(json_object_to_prost)
-        .unwrap_or_default();
+        .ok_or_else(|| Error::Protocol(format!("{} arguments must be a JSON object", call.name)))?;
     Ok(pb::AgentServerMessage {
         ttft_breakdown: None,
         message: Some(pb::agent_server_message::Message::ExecServerMessage(
@@ -267,7 +267,7 @@ pub fn mcp_request(
                 accept_hook_additional_contexts: None,
                 message: Some(pb::exec_server_message::Message::McpArgs(pb::McpArgs {
                     name: definition.name.clone(),
-                    args,
+                    args: json_object_to_prost(args),
                     tool_call_id: call.call_id.clone(),
                     provider_identifier: definition.provider_identifier.clone(),
                     tool_name: definition.tool_name.clone(),
@@ -313,17 +313,15 @@ pub(crate) fn mcp_meta_args(call: &ToolCall, context: &ExecContext) -> Result<pb
             })
         })
         .transpose()?;
-    if route.required_arguments.is_none() && arguments.is_none_or(|args| args.is_empty()) {
+    if !route.input_schema.is_object() && arguments.is_none_or(|args| args.is_empty()) {
         return Err(Error::Protocol(format!(
             "No input schema for {server}/{tool}. Use GetMcpTools with this server and toolName before calling it without arguments."
         )));
     }
-    for field in route.required_arguments.as_deref().unwrap_or_default() {
-        if !arguments.is_some_and(|args| args.contains_key(field)) {
-            return Err(Error::Protocol(format!(
-                "CallMcpTool arguments for {server}/{tool} require {field}"
-            )));
-        }
+    if let Some(fields) = mcp::missing_keys(&route.input_schema, arguments) {
+        return Err(Error::Protocol(format!(
+            "CallMcpTool arguments for {server}/{tool} require {fields}"
+        )));
     }
     Ok(pb::McpArgs {
         name: route.name.clone(),

@@ -9,6 +9,28 @@ use crate::{
 
 use super::{now_ms, ToolCompletion};
 
+fn error_result(error: String) -> pb::McpToolResult {
+    pb::McpToolResult {
+        result: Some(pb::mcp_tool_result::Result::Error(pb::McpToolError {
+            error,
+            read_tool_def_reminder: String::new(),
+        })),
+    }
+}
+
+pub(crate) fn dynamic_failure(
+    call: &ToolCall,
+    definition: &pb::McpToolDefinition,
+    error: String,
+) -> Result<ToolCompletion> {
+    let mut rendered = codec::render_dynamic_mcp(call, definition, true);
+    let Some(pb::tool_call::Tool::McpToolCall(tool)) = rendered.tool.as_mut() else {
+        unreachable!()
+    };
+    tool.result = Some(error_result(error.clone()));
+    ToolCompletion::from_rendered(call, now_ms(), error, true, rendered)
+}
+
 pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> {
     let server = call
         .arguments
@@ -45,12 +67,7 @@ pub(crate) fn failure(call: &ToolCall, error: String) -> Result<ToolCompletion> 
                 server_identifier: server.into(),
                 ..Default::default()
             }),
-            result: Some(pb::McpToolResult {
-                result: Some(pb::mcp_tool_result::Result::Error(pb::McpToolError {
-                    error,
-                    read_tool_def_reminder: String::new(),
-                })),
-            }),
+            result: Some(error_result(error)),
             description: call
                 .arguments
                 .get("description")

@@ -1,8 +1,6 @@
 //! Builds the visible MCP catalog and the matching per-Run route update.
 use std::collections::HashMap;
 
-use serde_json::Value;
-
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
@@ -12,7 +10,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{prost_json, ToolCompletion};
+use super::ToolCompletion;
 
 /// Carry only this query's scope and discoveries until the Run accepts its result.
 #[derive(Clone, Debug)]
@@ -81,7 +79,7 @@ pub(super) fn complete(
                     {
                         continue;
                     }
-                    let input_schema = schema(tool);
+                    let input_schema = crate::cursor::tools::mcp::input_schema(tool);
                     update.routes.insert(
                         (server.server_identifier.clone(), tool.tool_name.clone()),
                         McpRoute {
@@ -89,7 +87,7 @@ pub(super) fn complete(
                             provider_identifier: tool.provider_identifier.clone(),
                             tool_name: tool.tool_name.clone(),
                             description: tool.description.clone(),
-                            required_arguments: McpRoute::required_arguments(&input_schema),
+                            input_schema: input_schema.clone().into(),
                         },
                     );
                     matched_tool = true;
@@ -166,19 +164,4 @@ fn failure(message: &str) -> (String, bool, pb::get_mcp_tools_agent_result::Resu
             error: message.into(),
         }),
     )
-}
-
-fn schema(tool: &pb::McpToolDefinition) -> Value {
-    match tool
-        .input_schema_json
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
-        Some(raw) => serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.into())),
-        None => tool
-            .input_schema
-            .as_ref()
-            .map(prost_json)
-            .unwrap_or_else(|| serde_json::json!({})),
-    }
 }
