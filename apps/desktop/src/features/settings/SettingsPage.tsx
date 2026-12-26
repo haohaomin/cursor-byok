@@ -19,7 +19,7 @@ import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { StorageClearConfirmDialog as ConfirmDialog } from "./StorageClearConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
 import { TitledCard } from "../../shared/ui/TitledCard";
