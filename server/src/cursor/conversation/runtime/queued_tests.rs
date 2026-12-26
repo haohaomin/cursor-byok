@@ -82,12 +82,18 @@ async fn disconnect_after_turn_ended_preserves_success() {
     delayed_follow_up(Delay::Disconnect).await;
 }
 
+#[tokio::test]
+async fn replacing_a_continuation_does_not_wait_for_its_blocked_preparation() {
+    delayed_follow_up(Delay::Continuation).await;
+}
+
 enum Delay {
     Cli,
     Admission,
     Sequence,
     Both,
     Disconnect,
+    Continuation,
 }
 
 async fn delayed_follow_up(delay: Delay) {
@@ -200,6 +206,15 @@ async fn delayed_follow_up(delay: Delay) {
                 }
                 Some(pb::interaction_update::Message::TurnEnded(_)) => {
                     turns += 1;
+                    if matches!(delay, Delay::Continuation) {
+                        replace_blocked_continuation(registry.conversations(), &handle).await;
+                        assert_eq!(
+                            terminal_payload(&mut output).await["error"]["code"],
+                            "canceled"
+                        );
+                        registry.shutdown().await;
+                        return;
+                    }
                     if matches!(delay, Delay::Disconnect) {
                         handle
                             .command(TransportCommand::DisconnectIfUnsubscribed)
@@ -282,6 +297,64 @@ async fn delayed_follow_up(delay: Delay) {
         assert_eq!(turns, 2);
         assert_eq!(text, "first-outputsecond-output");
     }
+}
+
+async fn replace_blocked_continuation(registry: &ConversationRegistry, handle: &TransportHandle) {
+    use crate::cursor::conversation::{Activation, CompiledMessages, MessageDelivery};
+    use crate::model::{ConversationId, RunId};
+    let id = ConversationId::new("closing-queue");
+    registry.wait_until_idle(&id).await;
+    // A late input wakes the existing transport. Its new Run cannot yet read
+    // the base checkpoint, and has not started any durable work.
+    let _blocked = registry.dependencies().store.writes.lock().await;
+    handle
+        .command(TransportCommand::InputDelivered {
+            owner: 1,
+            result: CommandResult::RunClosing,
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while registry.claim_goal(id.as_str()).await.is_some() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("continuation never took ownership");
+    let receipt = registry
+        .queue_delivery(
+            &id,
+            CompiledMessages {
+                event_id: "accepted".into(),
+                target_run_id: None,
+                messages: Vec::new(),
+                delivery: MessageDelivery::InsertMessages,
+                turn_users: Vec::new(),
+            },
+            None,
+        )
+        .await;
+    let replacement = RunId::new("replacement");
+    let (_port, _core, run) = crate::run::channel(replacement.clone(), 4);
+    let activated = tokio::time::timeout(
+        Duration::from_secs(2),
+        registry.activate(
+            id.clone(),
+            replacement.clone(),
+            run,
+            CancellationToken::new(),
+            CancellationToken::new(),
+            Activation::Replace,
+        ),
+    )
+    .await
+    .expect("handoff waited for the cancelled preparation");
+    assert!(activated);
+    assert_eq!(receipt.await, CommandResult::RunEnded);
+    let inherited = registry.inherit_pending(&id, &replacement).await;
+    assert_eq!(inherited.len(), 1);
+    assert_eq!(inherited[0].event_id, "accepted");
+    registry.forget(&id, &replacement).await;
 }
 
 #[tokio::test]

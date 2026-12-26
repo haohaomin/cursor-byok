@@ -312,15 +312,16 @@ pub(super) fn spawn_run_request(
                 context.turn_users.clear();
                 context.background_completion = false;
                 context.compacting = false;
-                dependencies
-                    .store
-                    .ensure_conversation(&prepared.conversation_id)
-                    .await
-                    .map(|checkpoint| {
+                tokio::select! {
+                    biased;
+                    _ = generation.superseded.cancelled() => return,
+                    _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                    base = dependencies.store.ensure_conversation(&prepared.conversation_id) => base.map(|checkpoint| {
                         prepared.base_checkpoint_id = checkpoint;
                         context.presentation_base = checkpoint;
                         (prepared, context)
-                    })
+                    }),
+                }
             } else {
                 tokio::select! {
                     biased;
@@ -528,7 +529,7 @@ pub(super) fn spawn_run_request(
                     );
                 }
             }
-            let restored = async {
+            let restore_inputs = async {
                 let base = prepared.base_checkpoint_id;
                 let store = &dependencies.store;
                 let messages = store.load_checkpoint_messages(base).await?;
@@ -542,12 +543,23 @@ pub(super) fn spawn_run_request(
                 checkpoint.seed_goals(&messages);
                 generation.inputs.restore(&messages, &archived);
                 crate::Result::Ok(())
-            }.await;
+            };
+            let restored = tokio::select! {
+                biased;
+                _ = generation.superseded.cancelled() => return,
+                _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                result = restore_inputs => result,
+            };
             if let Err(error) = restored {
+                let finish = if matches!(error, crate::Error::Cancelled) {
+                    TransportFinish::Cancelled
+                } else {
+                    TransportFinish::Failed(error)
+                };
                 let _ = handle
                     .command(TransportCommand::RunFinished {
                         generation: generation.id,
-                        finish: RunFinish::Transport(TransportFinish::Failed(error)),
+                        finish: RunFinish::Transport(finish),
                     })
                     .await;
                 return;
