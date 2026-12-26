@@ -56,9 +56,12 @@ fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
     }
 }
 
-pub(super) fn user_action_context(prepended: &[pb::UserMessage], user: &pb::UserMessage) -> String {
+pub(super) fn user_action_context<'a>(
+    prepended: impl IntoIterator<Item = &'a pb::UserMessage>,
+    user: &pb::UserMessage,
+) -> String {
     let mut action_context = prepended
-        .iter()
+        .into_iter()
         .map(|message| {
             hooks::append(
                 message_body(message, true),

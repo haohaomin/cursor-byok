@@ -3,6 +3,7 @@
 mod builder;
 mod derived;
 mod files;
+mod inputs;
 pub mod messages;
 mod presentation;
 mod recovery;
@@ -15,6 +16,7 @@ mod turns;
 pub(crate) mod worker;
 
 pub use builder::CheckpointBuilder;
+pub(crate) use inputs::SavedInputs;
 pub(crate) use presentation::publish_missing;
 pub use steps::{PendingSteps, StepBuffer};
 pub(crate) use turns::same_turn;

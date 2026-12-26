@@ -7,8 +7,7 @@ use uuid::Uuid;
 use crate::{
     cursor::prompting::{Mode, PromptCompiler},
     cursor::{
-        checkpoint::messages,
-        checkpoint::CheckpointBuilder,
+        checkpoint::{messages, CheckpointBuilder, SavedInputs},
         protocol::proto::agent::v1 as pb,
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
@@ -80,7 +79,7 @@ impl CursorRunContext {
             None,
             role,
             user,
-            &break_messages::user_action_context(prepended, user),
+            &break_messages::user_action_context(prepended.iter(), user),
             &self.subagent_turn,
             context::selected_context(user, blobs).await?,
             trailing,
@@ -209,6 +208,11 @@ pub(crate) async fn preflight(
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
+    if let Some(Action::UserMessageAction(action)) =
+        request.action.as_mut().and_then(|a| a.action.as_mut())
+    {
+        action.retain_unconfirmed(|_| false);
+    }
     let incoming = request.action.as_ref().and_then(|a| a.action.as_ref());
     let mut pending = None;
     match incoming {
@@ -289,7 +293,28 @@ pub(crate) async fn preflight(
                 .as_deref()
                 .unwrap_or(blobs.request_id()),
         );
-        Some(messages::hydrate(store, blobs, &conversation, state).await?)
+        let history = messages::hydrate(store, blobs, &conversation, state).await?;
+        if let Some(Action::UserMessageAction(action)) =
+            request.action.as_mut().and_then(|a| a.action.as_mut())
+        {
+            // A retry can select an earlier branch than the one supplied.
+            // Only skip fetching old text when the selected input is known.
+            let user = required_user(action)?;
+            if !user.message_id.is_empty()
+                && action
+                    .prepend_user_messages
+                    .iter()
+                    .any(|m| m.pending_text_blob().is_some())
+                && store
+                    .input_anchor(&conversation, &format!("cursor:user:{}", user.message_id))
+                    .await?
+                    .is_none()
+            {
+                let saved = SavedInputs::from_history(&history, &[]);
+                action.retain_unconfirmed(|id| saved.has_user(id));
+            }
+        }
+        Some(history)
     } else {
         None
     };
@@ -381,7 +406,7 @@ pub(crate) async fn prepare(
     let ActionProjection {
         mode: mut mode_number,
         turn_user,
-        action_context,
+        mut action_context,
         mut event_id,
         input_id,
         starts_turn,
@@ -567,6 +592,30 @@ pub(crate) async fn prepare(
         Some((full, _)) if !retry => full,
         _ => store.load_checkpoint_messages(base_checkpoint_id).await?,
     };
+    // Cursor prepends bubbles it considers unconfirmed. A stale client can
+    // resend committed instructions, including ones behind a summary.
+    if let (Some(action), Some(user)) = (user_action, turn_user.as_ref()) {
+        if !compacting
+            && action
+                .prepend_user_messages
+                .iter()
+                .any(|m| !m.message_id.is_empty())
+        {
+            let archived = if context_history.iter().any(CanonicalMessage::is_summary) {
+                store.archived_runtime_events(base_checkpoint_id).await?
+            } else {
+                Vec::new()
+            };
+            let saved = SavedInputs::from_history(&context_history, &archived);
+            action_context = break_messages::user_action_context(
+                action
+                    .prepend_user_messages
+                    .iter()
+                    .filter(|m| !saved.has_user(&m.message_id)),
+                user,
+            );
+        }
+    }
     if let Some(trace) = blob_sync.trace() {
         let hydrated_messages = &context_history;
         let hydrated_images = hydrated_messages

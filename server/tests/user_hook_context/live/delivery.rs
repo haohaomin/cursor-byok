@@ -20,6 +20,163 @@ fn replay_message(inject: bool, marker: &str) -> pb::ConversationAction {
     msg
 }
 
+fn with_unconfirmed(id: &str) -> pb::ConversationAction {
+    let mut next = action(id, None, false, false);
+    let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+    else {
+        unreachable!()
+    };
+    for (key, text) in [
+        ("initial", "stale-first"),
+        ("replayed", "stale-live"),
+        ("fresh", "new-unconfirmed"),
+        ("fresh", "new-unconfirmed"),
+        ("different", "new-unconfirmed"),
+        ("", "idless-note"),
+        ("", "idless-note"),
+        (id, "self-replay"),
+    ] {
+        update.prepend_user_messages.push(pb::UserMessage {
+            message_id: key.into(),
+            text: text.into(),
+            ..Default::default()
+        });
+    }
+    next
+}
+
+fn assert_unconfirmed(request: &ModelRequest) {
+    let body = runtime(request);
+    assert!(!body.contains("stale-first"), "{body}");
+    assert!(!body.contains("stale-live"), "{body}");
+    assert!(!body.contains("self-replay"), "{body}");
+    assert_eq!(body.matches("new-unconfirmed").count(), 2, "{body}");
+    assert_eq!(body.matches("idless-note").count(), 2, "{body}");
+    assert_eq!(body.matches("steer-next").count(), 1);
+}
+
+#[tokio::test]
+async fn live_unconfirmed_messages_skip_accepted_user_ids() {
+    for inject in [false, true] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        exchange_actions(
+            store,
+            &provider,
+            initial("SESSION_A"),
+            "live-context",
+            vec![replay_message(inject, "A"), with_unconfirmed("next")],
+        )
+        .await;
+        let calls = provider.requests();
+        assert_eq!(calls.len(), 3);
+        assert!(calls[2].history.starts_with(&calls[1].history));
+        assert_unconfirmed(&calls[2]);
+    }
+}
+
+#[tokio::test]
+async fn unconfirmed_messages_skip_only_users_saved_on_the_selected_branch() {
+    for compact in [false, true] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let mut req = initial("SESSION_A");
+        req.conversation_state = Some(
+            exchange(
+                store.clone(),
+                &provider,
+                req.clone(),
+                "live-context",
+                Some(replay_message(true, "A")),
+            )
+            .await,
+        );
+        if compact {
+            req.action = Some(pb::ConversationAction {
+                action: Some(pb::conversation_action::Action::SummarizeAction(
+                    Default::default(),
+                )),
+                ..Default::default()
+            });
+            req.conversation_state =
+                Some(exchange(store.clone(), &provider, req.clone(), "summary", None).await);
+        }
+        req.action = Some(with_unconfirmed("next"));
+        exchange(store, &provider, req, "after", None).await;
+        assert_unconfirmed(provider.requests().last().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn unconfirmed_message_from_a_different_branch_is_still_delivered() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("SESSION_A");
+    let first = exchange(store.clone(), &provider, req.clone(), "first", None).await;
+    req.conversation_state = Some(first);
+    req.action = Some(action("replayed", None, false, false));
+    exchange(store.clone(), &provider, req.clone(), "other", None).await;
+    req.action = Some(with_unconfirmed("next"));
+    exchange(store, &provider, req, "selected", None).await;
+    let body = runtime(provider.requests().last().unwrap());
+    assert!(!body.contains("stale-first"));
+    assert_eq!(body.matches("stale-live").count(), 1);
+}
+
+#[tokio::test]
+async fn live_unconfirmed_messages_do_not_need_stale_or_repeated_text_blobs() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut next = with_unconfirmed("next");
+    let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+    else {
+        unreachable!()
+    };
+    for index in [0, 1, 3, 7] {
+        let repeated = &mut update.prepend_user_messages[index];
+        repeated.text.clear();
+        repeated.text_blob_id = Some(BlobId::digest(b"unavailable").as_bytes().to_vec());
+    }
+    exchange_actions(
+        store,
+        &provider,
+        initial("SESSION_A"),
+        "live-context",
+        vec![replay_message(true, "A"), next],
+    )
+    .await;
+    assert_unconfirmed(provider.requests().last().unwrap());
+}
+
+#[tokio::test]
+async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store.clone(),
+        &provider,
+        initial("SESSION_A"),
+        "first",
+        None,
+    )
+    .await;
+    let mut req = initial("SESSION_B");
+    req.conversation_state = Some(state);
+    req.action = Some(action("next", None, false, false));
+    let Some(pb::conversation_action::Action::UserMessageAction(update)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    update.prepend_user_messages.push(pb::UserMessage {
+        message_id: "initial".into(),
+        text_blob_id: Some(BlobId::digest(b"unavailable").as_bytes().to_vec()),
+        ..Default::default()
+    });
+    exchange(store, &provider, req, "second", None).await;
+    assert!(runtime(provider.requests().last().unwrap()).contains("steer-next"));
+}
+
 #[tokio::test]
 async fn replayed_live_input_is_acknowledged_without_restarting_the_model() {
     exercise(Case::RepeatInjection).await;

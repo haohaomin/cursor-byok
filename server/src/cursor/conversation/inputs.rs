@@ -1,12 +1,13 @@
 //! Keeps accepted input identities and delivery presentation across internal Runs.
 use crate::{
     cursor::{
+        checkpoint::SavedInputs,
         compile::RuntimeAction,
-        protocol::{events, input_ids, proto::agent::v1 as pb},
+        protocol::{events, proto::agent::v1 as pb},
         services::blob_sync::TextBlobIds,
         transport::TransportHandle,
     },
-    model::{CanonicalMessage, Origin, Role},
+    model::CanonicalMessage,
     store::BlobId,
 };
 use parking_lot::Mutex;
@@ -162,15 +163,6 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
     Some(())
 }
 
-// Rebuilt for the selected checkpoint, independently of receipts still in flight.
-#[derive(Default)]
-struct SavedInputs {
-    steers: HashSet<String>,
-    users: HashSet<String>,
-    injections: HashSet<String>,
-    injected_users: HashSet<String>,
-}
-
 pub(crate) struct PendingInput {
     pub user_message: Option<pb::UserMessage>,
     pub acknowledgements: Vec<String>,
@@ -186,31 +178,7 @@ impl Inputs {
     }
 
     pub fn restore(&self, messages: &[CanonicalMessage], archived: &[(String, String)]) {
-        let mut saved = SavedInputs::default();
-        let current = messages
-            .iter()
-            .filter(|m| m.role == Role::User && m.origin == Origin::Runtime)
-            .filter_map(|m| Some((m.message_id.as_str(), m.runtime_event_id.as_deref()?)));
-        let previous = archived
-            .iter()
-            .map(|(id, event)| (id.as_str(), event.as_str()));
-        for (message_id, event) in current.chain(previous) {
-            if event.starts_with("task-steer:") {
-                saved.steers.insert(event.to_owned());
-            } else if let Some(id) = event.strip_prefix("user-message:") {
-                saved.users.insert(id.to_owned());
-            } else if let Some(id) = event.strip_prefix("inject-context:") {
-                saved.injections.insert(id.to_owned());
-                if let Some(user) = input_ids::injected_user_id(message_id) {
-                    saved.injected_users.insert(user);
-                }
-            } else if let Some((id, _digest)) = event
-                .strip_prefix("cursor:user:")
-                .and_then(|value| value.rsplit_once(':'))
-            {
-                saved.users.insert(id.to_owned());
-            }
-        }
+        let saved = SavedInputs::from_history(messages, archived);
         self.0.lock().saved = saved;
     }
     pub fn has_steer(&self, event: &str) -> bool {
@@ -222,8 +190,7 @@ impl Inputs {
     }
 
     pub fn saved_user(&self, id: &str) -> bool {
-        let state = self.0.lock();
-        state.saved.users.contains(id) || state.saved.injected_users.contains(id)
+        self.0.lock().saved.has_user(id)
     }
     pub fn saved_injection(&self, id: &str, user_id: Option<&str>) -> bool {
         let state = self.0.lock();
@@ -331,6 +298,10 @@ impl Inputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        cursor::protocol::input_ids,
+        model::{Origin, Role},
+    };
 
     fn saved(id: &str) -> CanonicalMessage {
         let mut message = CanonicalMessage::text(id, Role::User, Origin::Runtime, "same text");

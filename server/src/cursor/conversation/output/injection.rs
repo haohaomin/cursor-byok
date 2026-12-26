@@ -28,6 +28,9 @@ impl ConversationOutput {
         state: InjectionState<'_>,
     ) -> Result<()> {
         let mut child_input = None;
+        action.retain_unconfirmed(|id| {
+            self.is_initial_user(id) || self.inputs.contains_user(id) || self.inputs.saved_user(id)
+        });
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
