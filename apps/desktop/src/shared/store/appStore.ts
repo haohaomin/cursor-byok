@@ -119,6 +119,14 @@ function update(patch: Partial<AppSnapshot>) {
   listeners.forEach((listener) => listener());
 }
 
+function acceptCallsRead(revision: number) {
+  // A pending newer read must not starve the table. Once a result settles,
+  // neither an older success nor an older error may supersede its status.
+  if (revision <= settledCallsRevision) return false;
+  settledCallsRevision = revision;
+  return true;
+}
+
 function pluginRuntimeReadCanPublish(revision: number, request: number) {
   return revision === pluginRevision && request > publishedPluginRuntimeRead;
 }
@@ -486,18 +494,12 @@ export const appStore = {
 
   async refreshCalls() {
     const revision = ++callsRevision;
-    // A pending newer read must not starve the table. Once a result settles,
-    // neither an older success nor an older error may supersede its status.
-    const accept = () => {
-      if (revision <= settledCallsRevision) return false;
-      settledCallsRevision = revision;
-      return true;
-    };
     try {
       const calls = await api.calls();
-      if (accept()) update({ calls, callsRead: "ready" });
+      // Faster polling than the server can respond must not starve the table.
+      if (acceptCallsRead(revision)) update({ calls, callsRead: "ready" });
     } catch (cause) {
-      if (accept()) update({
+      if (acceptCallsRead(revision)) update({
         callsRead: "unavailable",
         ...(revision === callsRevision ? { error: cause instanceof Error ? cause.message : String(cause) } : {}),
       });
