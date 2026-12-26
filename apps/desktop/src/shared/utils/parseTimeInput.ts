@@ -36,6 +36,46 @@ function localDate(parts: RegExpMatchArray) {
     : null;
 }
 
+function validCalendarDate(year: number, month: number, day: number) {
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day >= 1 && day <= (monthLengths[month - 1] ?? 0);
+}
+
+const ENGLISH_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+function hasImpossibleCalendarDate(value: string) {
+  // Date.parse normalizes overflowing days in several accepted non-ISO forms,
+  // including explicit GMT/UTC dates and RFC-style text. Validate the written day
+  // independently of the eventual timezone conversion.
+  // Date.parse ignores parenthesized comments and accepts zone/weekday prefixes.
+  const text = value.replace(/\([^)]*\)/g, " ");
+  const yearFirst = text.match(/(?:^|[\s,])([+-]\d{6}|\d{4})[-/.](\d+)[-/.](\d+)(?!\d)/);
+  if (yearFirst) return !validCalendarDate(+yearFirst[1], +yearFirst[2], +yearFirst[3]);
+  const yearLast = text.match(/(?:^|[\s,])(\d+)[-/.](\d+)[-/.](\d{2,4})(?!\d)/);
+  if (yearLast) {
+    const [, first, second, third] = yearLast;
+    // Preserve the platform's interpretation of ambiguous numeric dates, including
+    // legacy two-digit year-first forms such as 99-02-28.
+    return !validCalendarDate(+third, +first, +second)
+      && !validCalendarDate(+third, +second, +first)
+      && !(third.length <= 3 && validCalendarDate(+first, +second, +third));
+  }
+  const monthMiddle = text.match(/(?:^|[\s,])(\d+)[\s/-]+((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s,/-]+(\d+)(?!\d)/);
+  const monthFirst = text.match(/(?:^|[\s,])((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)[\s/-]+(\d+)[\s,/-]+(\d+)(?!\d)/);
+  const named = monthMiddle ? { first: monthMiddle[1], month: monthMiddle[2], second: monthMiddle[3] }
+    : monthFirst ? { first: monthFirst[2], month: monthFirst[1], second: monthFirst[3] }
+    : null;
+  if (!named) return false;
+  const month = ENGLISH_MONTHS.indexOf(named.month.slice(0, 3)) + 1;
+  // Date.parse permits both 28 Feb 2026 and 2026 Feb 28, with either a named
+  // month first or in the middle. A first number >31 unambiguously denotes a year.
+  return +named.first > 31
+    ? !validCalendarDate(+named.first, month, +named.second)
+    : !validCalendarDate(+named.second, month, +named.first);
+
+}
+
 export function parseTimeInput(input: string, now = new Date()): number | null {
   const value = input.trim().toLowerCase();
   if (!value) return null;
@@ -78,17 +118,7 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
   const local = normalized.match(/^(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?:[ t]+(\d{1,2})(?::(\d{1,2}))?(?::(\d{1,2}))?)?$/);
   if (local) return localDate(local);
 
-  // Date.parse can roll an invalid date into the next month even with an explicit timezone.
-  const iso = value.match(/^([+-]\d{6}|\d{4})-(\d{2})-(\d{2})[ t]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:z|[+-]\d{2}:?\d{2})?$/);
-  if (iso) {
-    const [, yearText, monthText, dayText] = iso;
-    const year = Number(yearText);
-    const month = Number(monthText);
-    const day = Number(dayText);
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    const monthLengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (day < 1 || day > (monthLengths[month - 1] ?? 0)) return null;
-  }
+  if (hasImpossibleCalendarDate(value)) return null;
 
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : null;

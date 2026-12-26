@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseTimeInput } from "../src/shared/utils/parseTimeInput.ts";
+
+const nativeTimestamp = input => {
+  const parsed = Date.parse(input);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+test("reject impossible dates written in accepted numeric/RFC formats", () => {
+  for (const input of [
+    "2026-02-30 10:00 GMT",
+    "2026-02-30Z",
+    "2026/02/30Z",
+    "02/30/2026Z",
+    "2026-02-30GMT",
+    "2026/02/30GMT",
+    "Feb 30 2026Z",
+    "Tue, 30 Feb 2026Z",
+    "2026.02.30 GMT",
+    "2026-02-30 10:00 UTC",
+    "2026/02/30 10:00 GMT",
+    "2026-04-31 12:00 PST",
+    "2025-02-29 10:00 GMT",
+    "2026-02-30T10:00:00Z",
+    "+002026-02-30T10:00:00Z",
+    "Feb 30, 2026 10:00 GMT",
+    "Tue, 30 Feb 2026 10:00:00 GMT",
+    "2026 Feb 30 10:00 GMT",
+    "02/30/2026 10:00 GMT",
+    "99-02-30 GMT",
+    "02/30/26 GMT",
+    "04/31/2026 10:00 GMT",
+    "30 February 2026 GMT",
+    "2026-02-030 GMT",
+    "2026-002-30 GMT",
+    "Feb 030, 2026 GMT",
+    "Tue, 030 Feb 2026 GMT",
+    "GMT 2026-02-30",
+    "(GMT) 2026-02-30",
+    "30-FEB-2026 GMT",
+    "Feb-30-2026 GMT",
+    "2026-Feb-30 GMT",
+    "Feb 2026 30 GMT",
+  ]) {
+    assert.equal(parseTimeInput(input), null, input);
+  }
+});
+
+test("valid zone, leap day, RFC, local and relative paths stay unchanged", () => {
+  for (const input of [
+    "2024-02-29 10:00 GMT",
+    "99-02-28 GMT",
+    "70/02/28 GMT",
+    "49-02-28 GMT",
+    "2024-02-29Z",
+    "2024-02-29GMT",
+    "Feb 29 2024Z",
+    "02/29/2024Z",
+    "2024/02/29 10:00 UTC",
+    "Feb 29, 2024 10:00 GMT",
+    "Thu, 29 Feb 2024 10:00:00 GMT",
+    "2024 Feb 29 10:00 GMT",
+    "02/29/2024 10:00 GMT",
+    "2024-02-29T10:00:00.123+08:00",
+    "2024-02-29T23:30:15.007-03:30",
+    "2024-02-29T24:00:00Z",
+    "0000-02-29T00:00:00Z",
+    "Fri, 18 Dec 2026 15:00:00 GMT",
+    "2026-02-28 10:00 GMT",
+    "GMT 2026-02-28",
+    "(GMT) 2026-02-28",
+    "2026-002-28 GMT",
+    "Feb 028, 2026 GMT",
+    "2026-Feb-28 GMT",
+    "Feb 2026 28 GMT",
+  ]) {
+    assert.equal(parseTimeInput(input), nativeTimestamp(input), input);
+  }
+  const now = new Date("2026-12-18T15:00:00Z");
+  assert.equal(parseTimeInput("1小时前", now), +now - 3_600_000);
+  assert.equal(parseTimeInput("há 1 hora", now), +now - 3_600_000);
+  assert.equal(parseTimeInput(String(+now), now), +now);
+  assert.equal(parseTimeInput("2024/02/29 09:32", now), +new Date(2024, 1, 29, 9, 32));
+});
+
+test("calendar validation preserves generated valid dates and rejects all generated overflow days", () => {
+  const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const pad = n => String(n).padStart(2, "0");
+  const variants = (year, month, day) => {
+    const yy = String(year), mm = pad(month), dd = pad(day), name = names[month - 1];
+    return [
+      `${yy}-${mm}-${dd}T10:00:00Z`, `${yy}-${mm}-${dd} 10:00 GMT`, `${yy}/${mm}/${dd} 10:00 UTC`,
+      `${yy}.${mm}.${dd} GMT`, `${yy}-${mm}-${dd}Z`, `${yy}-${mm}-${dd}GMT`, `${mm}/${dd}/${yy} 10:00 GMT`,
+      `${name} ${day}, ${yy} 10:00 GMT`, `Tue, ${day} ${name} ${yy} 10:00:00 GMT`, `${yy} ${name} ${day} 10:00 GMT`,
+      `${yy}-${mm}-${dd} 24:00 GMT`, `${yy}-${mm}-${dd}T23:30:15.007-03:30`,
+    ];
+  };
+  for (const year of [1900, 1999, 2000, 2024, 2025, 2026, 2100]) for (let month = 1; month <= 12; month++) {
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (const day of [1, 15, last]) for (const input of variants(year, month, day)) {
+      assert.equal(parseTimeInput(input), nativeTimestamp(input), input);
+    }
+    for (let day = last + 1; day <= 31; day++) for (const input of variants(year, month, day)) {
+      assert.equal(parseTimeInput(input), null, input);
+    }
+  }
+  for (const shortYear of [49, 50, 69, 70, 99]) for (let month = 1; month <= 12; month++) {
+    const year = shortYear >= 50 ? 1900 + shortYear : 2000 + shortYear;
+    const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (const day of [1, last]) {
+      const input = `${shortYear}-${pad(month)}-${pad(day)} GMT`;
+      assert.equal(parseTimeInput(input), nativeTimestamp(input), input);
+    }
+    for (let day = last + 1; day <= 31; day++) {
+      const input = `${shortYear}-${pad(month)}-${pad(day)} GMT`;
+      assert.equal(parseTimeInput(input), null, input);
+    }
+  }
+});
