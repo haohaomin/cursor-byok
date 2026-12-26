@@ -23,17 +23,8 @@ async fn hide_model(store: &cursor_server::store::Store) -> String {
 async fn later_accepted_run_cancels_an_older_unresolved_selection() {
     let (_directory, store) = fixtures::temp_store().await;
     let hidden = hide_model(&store).await;
-    let provider = fake_provider::FakeProvider::default();
-    provider.push(text_response("accepted"));
-    let registry = TransportRegistry::new(
-        store,
-        Arc::new(provider.clone()),
-        PromptCompiler::new(PromptAssets::embedded().unwrap()),
-    );
     // A hidden selection is valid for /summarize only. Hold it in preflight
     // deterministically, without relying on database or provider timing.
-    let older = registry.get_or_create("older").await.unwrap();
-    let mut waiting = older.subscribe();
     let mut message = client_run_for_model("older", "parent", &hidden);
     let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message else {
         unreachable!()
@@ -50,6 +41,34 @@ async fn later_accepted_run_cancels_an_older_unresolved_selection() {
             .as_bytes()
             .to_vec(),
     );
+    assert_waiting_request_is_superseded(store, message).await;
+}
+
+#[tokio::test]
+async fn later_accepted_run_cancels_an_older_checkpoint_read() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let id = cursor_server::store::BlobId::digest(br#"{"role":"system","content":"waiting"}"#);
+    let state = pb::ConversationStateStructure {
+        root_prompt_messages_json: vec![id.as_bytes().to_vec()],
+        ..Default::default()
+    };
+    let message = client_run_for_model_with_state("older", "parent", "test-model", Some(state));
+    assert_waiting_request_is_superseded(store, message).await;
+}
+
+async fn assert_waiting_request_is_superseded(
+    store: cursor_server::store::Store,
+    message: pb::AgentClientMessage,
+) {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("accepted"));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let older = registry.get_or_create("older").await.unwrap();
+    let mut waiting = older.subscribe();
     append(&older, 0, message).await;
     let frame = tokio::time::timeout(std::time::Duration::from_secs(5), waiting.recv())
         .await
@@ -72,7 +91,7 @@ async fn later_accepted_run_cancels_an_older_unresolved_selection() {
     drain_successfully(&newer, &mut output, &mut 1).await;
     let frame = tokio::time::timeout(std::time::Duration::from_secs(2), waiting.recv())
         .await
-        .expect("obsolete selection still waiting for user text")
+        .expect("superseded request still waiting for KV data")
         .unwrap();
     let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
     assert_ne!(flags & connect::END_STREAM_FLAG, 0);
@@ -118,6 +137,11 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "blob",
         "prefetch",
         "history",
+        "root-prefetch",
+        "root-cache",
+        "root-kv",
+        "root-pair",
+        "root-order",
         "context",
         "mcp",
         "image",
@@ -185,6 +209,39 @@ async fn malformed_replacements_leave_the_active_read_running() {
                     ..Default::default()
                 })
             }
+            "root-prefetch" | "root-cache" | "root-kv" | "root-pair" | "root-order" => {
+                let data = match case {
+                    "root-kv" => br#"{"role":"user","content":"from client"}"#.as_slice(),
+                    "root-pair" => br#"{"role":"assistant","content":[{"type":"tool-call","toolName":"Read","toolCallId":"a"}]}"#,
+                    _ => br#"{"role":"user","content":"missing prompt"}"#,
+                };
+                let id = cursor_server::store::BlobId::digest(data)
+                    .as_bytes()
+                    .to_vec();
+                let mut state = pb::ConversationStateStructure::default();
+                if matches!(case, "root-pair" | "root-order") {
+                    let prompt = store
+                        .put_blob(br#"{"role":"system","content":"prompt"}"#, &[])
+                        .await
+                        .unwrap();
+                    state
+                        .root_prompt_messages_json
+                        .push(prompt.as_bytes().to_vec());
+                }
+                if case == "root-prefetch" {
+                    request.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                        id: id.clone(),
+                        value: data.to_vec(),
+                    });
+                } else if case != "root-kv" {
+                    store.put_blob(data, &[]).await.unwrap();
+                }
+                state.root_prompt_messages_json.push(id);
+                if case == "root-order" {
+                    state.root_prompt_messages_json.reverse();
+                }
+                request.conversation_state = Some(state);
+            }
             "context" => {
                 request.action.as_mut().unwrap().request_context_parts =
                     Some(pb::RequestContextPartReferences {
@@ -233,7 +290,11 @@ async fn malformed_replacements_leave_the_active_read_running() {
             if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
                 pb::AgentServerMessage::decode(payload).unwrap().message
             {
-                assert_eq!(case, "hidden-kv");
+                let reply: &[u8] = match case {
+                    "hidden-kv" => b"client",
+                    "root-kv" => br#"{"role":"user","content":"from client"}"#,
+                    _ => panic!("unexpected KV GET for {case}"),
+                };
                 assert!(matches!(
                     kv.message,
                     Some(pb::kv_server_message::Message::GetBlobArgs(_))
@@ -247,7 +308,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
                                 id: kv.id,
                                 message: Some(pb::kv_client_message::Message::GetBlobResult(
                                     pb::GetBlobResult {
-                                        blob_data: Some(b"client".to_vec()),
+                                        blob_data: Some(reply.to_vec()),
                                         ..Default::default()
                                     },
                                 )),

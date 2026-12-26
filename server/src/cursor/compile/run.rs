@@ -156,10 +156,12 @@ pub(crate) struct RunInputs {
     subagent_model_overrides: BTreeMap<String, SubagentModel>,
     dynamic: context::DynamicTools,
     pending: Option<crate::model::RecoveredToolRound>,
+    base_messages: Option<Vec<CanonicalMessage>>,
 }
 
 /// Reject malformed input before a replacement can cancel another transport.
-/// Only a possible summary on a hidden channel needs client text for admission.
+/// Decode explicit history once. A missing checkpoint still selects the local
+/// head after the previous owner has finished committing its final changes.
 pub(crate) async fn preflight(
     request: &mut pb::AgentRunRequest,
     blobs: &BlobSynchronizer,
@@ -209,7 +211,7 @@ pub(crate) async fn preflight(
             BlobId::from_bytes(id)?;
         }
     }
-    let inputs = RunInputs {
+    let mut inputs = RunInputs {
         model: model::requested_model(request)?,
         subagent_model_overrides: model::overrides(request)?,
         dynamic: context::dynamic_mcp(
@@ -217,6 +219,7 @@ pub(crate) async fn preflight(
             context::inline_tools(request).unwrap_or(&Default::default()),
         )?,
         pending,
+        base_messages: None,
     };
     blobs.import_prefetched(&request.pre_fetched_blobs).await?;
     if role.is_none()
@@ -248,6 +251,15 @@ pub(crate) async fn preflight(
         if !action.as_deref().is_some_and(super::is_compaction) {
             return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
         }
+    }
+    if let Some(state) = &request.conversation_state {
+        let conversation = ConversationId::new(
+            request
+                .conversation_id
+                .as_deref()
+                .unwrap_or(blobs.request_id()),
+        );
+        inputs.base_messages = Some(messages::hydrate(store, blobs, &conversation, state).await?);
     }
     Ok(inputs)
 }
@@ -282,14 +294,12 @@ pub(crate) async fn prepare(
             .unwrap_or_else(|| request_id.into()),
     );
     let run_id = execution_run_id(request_id);
-    let mut base_messages = if request.conversation_state.is_some() {
-        Some(
-            checkpoint
-                .hydrate_messages(&conversation_id, request.conversation_state.as_ref())
-                .await?,
-        )
-    } else {
-        None
+    let mut base_messages = match (inputs.base_messages, request.conversation_state.as_ref()) {
+        // Goal admission can select a stored checkpoint after preflight.
+        (None, Some(state)) => {
+            Some(messages::hydrate(store, blob_sync, &conversation_id, state).await?)
+        }
+        (messages, _) => messages,
     };
     let mut request_context = context::hydrate(request, context_sync).await?;
     if let Some(rules_dir) = local_rules_dir {
@@ -350,6 +360,7 @@ pub(crate) async fn prepare(
         mut subagent_model_overrides,
         mut dynamic,
         pending,
+        ..
     } = inputs;
     if starts_turn
         && !background_completion
@@ -381,7 +392,6 @@ pub(crate) async fn prepare(
     let mut interrupted_head = None;
     let proposed_base_checkpoint_id = match base_messages.as_mut() {
         Some(messages) if !messages.is_empty() => {
-            validate_prompt_root(messages)?;
             messages.retain(|message| {
                 !(message.role == Role::System && message.origin == Origin::Prompt)
             });
@@ -952,30 +962,6 @@ fn runtime_message_text(message: &CanonicalMessage) -> Result<String> {
         ));
     };
     Ok(text.clone())
-}
-
-fn validate_prompt_root(messages: &[CanonicalMessage]) -> Result<()> {
-    let prompts = messages
-        .iter()
-        .filter(|message| message.role == Role::System && message.origin == Origin::Prompt)
-        .collect::<Vec<_>>();
-    let [prompt] = prompts.as_slice() else {
-        return Err(Error::Protocol(format!(
-            "Cursor history contains {} system prompt roots",
-            prompts.len()
-        )));
-    };
-    let MessageContent::Parts { parts, .. } = &prompt.content else {
-        return Err(Error::Protocol(
-            "Cursor system prompt root is not textual content".into(),
-        ));
-    };
-    let [ContentPart::Text { .. }] = parts.as_slice() else {
-        return Err(Error::Protocol(
-            "Cursor system prompt root is not one text part".into(),
-        ));
-    };
-    Ok(())
 }
 
 pub(crate) fn execution_run_id(request_id: &str) -> RunId {

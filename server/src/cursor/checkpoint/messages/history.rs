@@ -120,7 +120,7 @@ async fn decode_messages(
 
 /// Both checkpoint roots and imported history represent completed rounds.
 /// Results can arrive in any order, but never after the next message.
-pub(crate) fn validate_tool_pairs(history: &[CanonicalMessage]) -> Result<()> {
+pub(super) fn validate_tool_pairs(history: &[CanonicalMessage]) -> Result<()> {
     let mut pending = HashMap::new();
     let incomplete = || Error::Protocol("conversation history is missing tool results".into());
     for message in history {

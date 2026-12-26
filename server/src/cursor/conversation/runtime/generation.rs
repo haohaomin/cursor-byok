@@ -184,25 +184,30 @@ pub(super) fn spawn_run_request(
                     activation,
                 )
             };
-            // A client KV read may block. Claim this Run before asking for text,
-            // and defer background follow-ups until we can rule out /summarize.
+            // Validate client history before replacing another transport. Defer
+            // background follow-ups until we can rule out /summarize.
             let mut inputs = None;
             let restore_goal = if continuation.is_none() {
                 let prepare = async {
-                    if automatic_goal {
+                    let wakeup = if automatic_goal {
                         // A wakeup can simply return the stored state without a model.
                         let goal = crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await?;
-                        if matches!(goal, GoalAction::Run { .. }) {
-                            inputs = Some(compile::preflight(&mut request, &blob_sync, &dependencies.store).await?);
+                        if !matches!(goal, GoalAction::Run { .. }) {
+                            return Ok(goal);
                         }
-                        return Ok(goal);
-                    }
+                        Some(goal)
+                    } else {
+                        None
+                    };
                     inputs = Some(tokio::select! {
                         biased;
                         _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                         _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
                         result = compile::preflight(&mut request, &blob_sync, &dependencies.store) => result?,
                     });
+                    if let Some(goal) = wakeup {
+                        return Ok(goal);
+                    }
                     let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
                         .is_some_and(compile::is_compaction);
                     let pending = request.action.as_mut().and_then(|a| a.action.as_mut())

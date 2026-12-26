@@ -1722,8 +1722,6 @@ async fn detached_task_result_case(
         store.clone(),
         handle.clone(),
     );
-    let builder =
-        cursor_server::cursor::checkpoint::CheckpointBuilder::new(store.clone(), sync, None, None);
     let cursor_state = checkpoint.as_ref().expect("final Cursor checkpoint");
     if create_goal {
         let goal = cursor_state
@@ -1796,13 +1794,14 @@ async fn detached_task_result_case(
             .any(|text| text == "continued while subagent runs"),
         "previous reply missing from Cursor presentation: {visible_replies:?}"
     );
-    let hydrated = builder
-        .hydrate_messages(
-            &ConversationId::new("detach-subagent-conversation"),
-            checkpoint.as_ref(),
-        )
-        .await
-        .unwrap();
+    let hydrated = cursor_server::cursor::checkpoint::messages::hydrate(
+        &store,
+        &sync,
+        &ConversationId::new("detach-subagent-conversation"),
+        cursor_state,
+    )
+    .await
+    .unwrap();
     let restored = hydrated
         .iter()
         .find(|message| message.runtime_event_id == events[0].runtime_event_id)

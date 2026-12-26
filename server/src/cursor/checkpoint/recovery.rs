@@ -5,7 +5,7 @@ use crate::{
         project_messages, CanonicalMessage, CheckpointId, ConversationId, MessageContent, Origin,
         RecoveredToolRound, Role,
     },
-    store::{BlobId, ToolRoundSnapshot, ToolRoundStatus},
+    store::{ToolRoundSnapshot, ToolRoundStatus},
     Error, Result,
 };
 
@@ -445,44 +445,5 @@ impl CheckpointBuilder {
             }
         }
         Err(mismatch())
-    }
-
-    pub async fn hydrate_messages(
-        &self,
-        conversation: &ConversationId,
-        state: Option<&pb::ConversationStateStructure>,
-    ) -> Result<Vec<CanonicalMessage>> {
-        let mut messages = Vec::new();
-        let Some(state) = state else {
-            return Ok(messages);
-        };
-        for (ordinal, raw_id) in state.root_prompt_messages_json.iter().enumerate() {
-            let id = BlobId::from_bytes(raw_id)?;
-            let Some(data) = self.sync.get(&id).await? else {
-                return Err(Error::Protocol(format!(
-                    "missing message Blob {}",
-                    id.to_base64()
-                )));
-            };
-            let mut message =
-                messages::decode(&data, format!("cursor-root:{}:{ordinal}", id.to_base64()))?;
-            // A client root may name a history entry, never arbitrary local Blobs.
-            // Only the identical tool result in this conversation owns its images.
-            if message.role == Role::Tool && message.message_id.starts_with("cursor-history:") {
-                let invalid = || Error::Protocol("unmatched inline history tool result".into());
-                let saved = self
-                    .store
-                    .message(conversation, &message.message_id)
-                    .await?
-                    .ok_or_else(invalid)?;
-                if messages::stable_messages("", std::slice::from_ref(&saved), "")? != [data] {
-                    return Err(invalid());
-                }
-                message = saved;
-            }
-            messages.push(message);
-        }
-        messages::validate_tool_pairs(&messages)?;
-        Ok(messages)
     }
 }
