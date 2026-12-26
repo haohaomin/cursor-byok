@@ -586,6 +586,7 @@
   "d14f558eca3aad99": "Configurações da API do aplicativo salvas",
   "d176afa63837e7ac": "Somente backups de canais e modelos da versão 2 são aceitos.",
   "d181404b1f98a4fd": "Em uma janela remota padrão, always encaminha as solicitações de modelo do Agent pelo Cursor local. Os arquivos e as ferramentas de terminal permanecem no espaço de trabalho remoto. A Inferência Privada ignora essa opção. O BYOK ainda não foi testado no WSL.",
+  "d1d92fc43be173e8": "Executar esta ação em {name}? Esta ação pode ser irreversível.",
   "d2423c58c6ba63af": "Limite de saída por lote de resumo, de 1024 a 65536 tokens. Aumente-o se os resumos forem truncados. O limite efetivo também depende do modelo e do contexto restante; alguns provedores incluem os tokens de raciocínio.",
   "d2d648bd1c94b7f9": "Autenticação",
   "d2fcdde81f06645c": "Exportar em lote",

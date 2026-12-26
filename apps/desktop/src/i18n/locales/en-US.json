@@ -586,6 +586,7 @@
   "d14f558eca3aad99": "App API settings saved",
   "d176afa63837e7ac": "Only version 2 channel and model backups are supported.",
   "d181404b1f98a4fd": "In a standard remote window, always routes Agent model requests through the local Cursor client. Files and terminal tools stay in the remote workspace. Private Inference ignores this option. BYOK has yet to be tested on WSL.",
+  "d1d92fc43be173e8": "Run this action on {name}? This action may be irreversible.",
   "d2423c58c6ba63af": "Output limit per summary batch, from 1024 to 65536 tokens. Increase it if summaries are truncated. The effective limit also depends on the model limit and remaining context; some providers count reasoning tokens toward it.",
   "d2d648bd1c94b7f9": "Authentication",
   "d2fcdde81f06645c": "Bulk export",

@@ -8825,6 +8825,20 @@
         }
       ]
     },
+    "d1d92fc43be173e8": {
+      "source": "确认对 {name} 执行此操作？此操作可能无法撤销。",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 323,
+          "column": 10
+        }
+      ]
+    },
     "d2423c58c6ba63af": {
       "source": "每批摘要的输出上限，范围 1024–65536。摘要被截断时可调大；实际额度还受模型上限和剩余上下文限制，部分服务也会计入思考 token。",
       "kind": "text",

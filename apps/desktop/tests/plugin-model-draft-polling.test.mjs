@@ -37,6 +37,11 @@ function hooks(){
       if(!(n in values)) values[n]=typeof initial==="function"?initial():initial;
       return [values[n],next=>{values[n]=typeof next==="function"?next(values[n]):next;}];
     },
+    useRef(initial){
+      const n=k++;
+      if(!(n in values)) values[n]={current:initial};
+      return values[n];
+    },
     useEffect(run,deps){
       const n=k++,old=effects.get(n);
       if(same(old?.deps,deps)) return;

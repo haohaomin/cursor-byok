@@ -150,7 +150,14 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   </Card>;
 }
 
+type ResourceActionSelection = {
+  resource: PluginResourceDescriptor;
+  item: PluginResourceView;
+  action: PluginResourceAction;
+};
+
 export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
+  const { locale } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +170,26 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   } | null>(null);
   const [resourceActionResult, setResourceActionResult] = useState<PluginResourceActionResult | null>(null);
   const [resourceActionError, setResourceActionError] = useState<string | null>(null);
+  const [pendingResourceAction, setPendingResourceAction] = useState<ResourceActionSelection | null>(null);
+  const resourceActionFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
+  const pendingResource = pendingResourceAction && plugin.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
+  const pendingItem = pendingResource && pendingResource.resources.find((item) => item.id === pendingResourceAction?.item.id);
+  const pendingAction = pendingResource && pendingResource.actions.find((action) =>
+    action.id === pendingResourceAction?.action.id && action.target === "resource" && action.destructive);
+  const pendingAvailable = Boolean(pendingResource && pendingItem && pendingAction);
+  useEffect(() => {
+    if (pendingResourceAction && !pendingAvailable) {
+      setPendingResourceAction(null);
+      setError(t("来源不可用"));
+    }
+  }, [pendingResourceAction, pendingAvailable]);
+
+  const restoreResourceActionFocus = () => {
+    const focus = resourceActionFocus.current;
+    if (!focus) return null;
+    if (focus.trigger.isConnected && !focus.trigger.disabled) return focus.trigger;
+    return focus.manager;
+  };
   const modelProvider = modelProviderId ? plugin.providers.find((provider) => provider.id === modelProviderId) ?? null : null;
 
   const run = async (key: string, task: () => Promise<void>) => {
@@ -203,11 +230,24 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     }
   };
 
-  const openResourceAction = (resource: PluginResourceDescriptor, item: PluginResourceView, action: PluginResourceAction) => {
-    setResourceAction({ resource, item, action });
+  const showResourceAction = (target: ResourceActionSelection) => {
+    setResourceAction(target);
     setResourceActionResult(null);
     setResourceActionError(null);
-    void executeResourceAction({ resource, item }, action);
+    void executeResourceAction(target, target.action);
+  };
+
+  const openResourceAction = (resource: PluginResourceDescriptor, item: PluginResourceView, action: PluginResourceAction, trigger: HTMLButtonElement) => {
+    resourceActionFocus.current = {
+      trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]'),
+    };
+    const target = { resource, item, action };
+    if (action.destructive) {
+      setError(null);
+      setPendingResourceAction(target);
+      return;
+    }
+    showResourceAction(target);
   };
 
   return <div className={styles.panel}>
@@ -227,7 +267,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       resource={resource}
       busy={busy !== null}
       refreshing={automaticRefresh.pending}
-      onAction={(item, action) => openResourceAction(resource, item, action)}
+      onAction={(item, action, trigger) => openResourceAction(resource, item, action, trigger)}
       onEnabledChange={(item, enabled) => void run(`enabled:${item.id}`, async () => {
         await api.setPluginResourceEnabled(plugin.id, resource.type, item.id, enabled);
       })}
@@ -265,12 +305,31 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
         }
       })}
     />}
+    {pendingResourceAction && <ConfirmDialog
+      open
+      title={pluginText((pendingAction ?? pendingResourceAction.action).displayName, locale) || t("确认")}
+      busy={busy !== null}
+      returnFocus={restoreResourceActionFocus}
+      onCancel={() => setPendingResourceAction(null)}
+      onConfirm={() => {
+        setPendingResourceAction(null);
+        if (pendingResource && pendingItem && pendingAction && busy === null) {
+          showResourceAction({ resource: pendingResource, item: pendingItem, action: pendingAction });
+        } else {
+          setError(t("来源不可用"));
+        }
+      }}
+    >
+      <p>{t("确认对 {name} 执行此操作？此操作可能无法撤销。", { name: (pendingItem ?? pendingResourceAction.item).displayName })}</p>
+      {(pendingAction ?? pendingResourceAction.action).description && <p>{pluginText((pendingAction ?? pendingResourceAction.action).description, locale)}</p>}
+    </ConfirmDialog>}
     {resourceAction && <ResourceActionModal
       action={resourceAction.action}
       cardAction={resourceAction.resource.actions.find((item) => item.target === "card") ?? null}
       result={resourceActionResult}
       busy={busy !== null}
       error={resourceActionError}
+      returnFocus={restoreResourceActionFocus}
       onClose={() => setResourceAction(null)}
       onCardAction={(action, card) => void executeResourceAction(resourceAction, action, { cardId: card.id })}
     />}
@@ -378,7 +437,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   pluginId: string;
   busy: boolean;
   refreshing: string | null;
-  onAction: (item: PluginResourceView, action: PluginResourceAction) => void;
+  onAction: (item: PluginResourceView, action: PluginResourceAction, trigger: HTMLButtonElement) => void;
   onEnabledChange: (item: PluginResourceView, enabled: boolean) => void;
   onSelect: (item: PluginResourceView) => void;
   onAutoSwitchChange: (enabled: boolean) => void;
@@ -438,7 +497,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
           refreshing={refreshing === resourceKey(resource.type, item.id)}
           onEnabledChange={(enabled) => onEnabledChange(item, enabled)}
           onSelect={() => onSelect(item)}
-          onAction={(action) => onAction(item, action)}
+          onAction={(action, trigger) => onAction(item, action, trigger)}
           onRefresh={() => onRefresh(item)}
           onDelete={() => onDelete(item)}
         />)}
@@ -466,7 +525,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
   selected: boolean;
   disabled: boolean;
   refreshing: boolean;
-  onAction: (action: PluginResourceAction) => void;
+  onAction: (action: PluginResourceAction, trigger: HTMLButtonElement) => void;
   onEnabledChange: (enabled: boolean) => void;
   onSelect: () => void;
   onRefresh: () => void;
@@ -496,19 +555,20 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       {!item.enabled && <span>{t("已停用")}</span>}
       {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
-      {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={() => onAction(action)}>{pluginText(action.displayName, locale)}</Button>)}
+      {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
       <Button size="small" disabled={disabled} onClick={onDelete}>{t("删除")}</Button>
     </div>
   </Card>;
 }
 
-function ResourceActionModal({ action, cardAction, result, busy, error, onClose, onCardAction }: {
+function ResourceActionModal({ action, cardAction, result, busy, error, returnFocus, onClose, onCardAction }: {
   action: PluginResourceAction | null;
   cardAction: PluginResourceAction | null;
   result: PluginResourceActionResult | null;
   busy: boolean;
   error: string | null;
+  returnFocus: () => HTMLElement | null;
   onClose: () => void;
   onCardAction: (action: PluginResourceAction, card: PluginResourceActionCard) => void;
 }) {
@@ -519,7 +579,7 @@ function ResourceActionModal({ action, cardAction, result, busy, error, onClose,
   const description = result?.description ? pluginText(result.description, locale) : "";
 
   return <>
-    <Modal compact open title={title} busy={busy} onClose={onClose} submitLabel={t("关闭")} onSubmit={onClose}>
+    <Modal compact open title={title} busy={busy} returnFocus={returnFocus} onClose={onClose} submitLabel={t("关闭")} onSubmit={onClose}>
       <div className={styles.actionBody}>
         {description.trim() && <span className={styles.actionDescription}>{description}</span>}
         {busy && <span className={styles.empty}>{t("正在加载…")}</span>}
