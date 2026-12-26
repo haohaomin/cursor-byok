@@ -4,6 +4,7 @@ mod handle;
 mod inbox;
 mod lifecycle;
 mod output;
+mod receipts;
 mod registry;
 
 pub use handle::*;

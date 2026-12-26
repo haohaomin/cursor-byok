@@ -73,6 +73,9 @@ impl ConversationOutput {
         if self.is_initial_user(&user_message.message_id)
             || self.inputs.contains_user(&user_message.message_id)
         {
+            if !idless {
+                self.handle.replay_user(user_message)?;
+            }
             return Ok(());
         }
         if self.inputs.saved_user(&user_message.message_id) {
@@ -303,7 +306,7 @@ impl ConversationOutput {
         if self.inputs.mark_seen(id.clone()) {
             self.handle.emit(&Self::delivered_claim(id))?;
             if let Some(user) = user {
-                self.handle.emit(&events::user_message_appended(user))?;
+                self.handle.replay_saved_user(&user)?;
             }
         }
         Ok(())

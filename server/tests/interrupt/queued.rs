@@ -323,6 +323,67 @@ async fn cancelled_preparation_cannot_be_revived_by_a_queued_action() {
 }
 
 #[tokio::test]
+async fn replay_during_preparation_confirms_the_original_after_save() {
+    replay_initial(false).await;
+}
+
+#[tokio::test]
+async fn replay_during_preparation_is_not_confirmed_if_the_turn_cannot_be_saved() {
+    replay_initial(true).await;
+}
+
+async fn replay_initial(fail_save: bool) {
+    let (_directory, store) = fixtures::temp_store().await;
+    let (registry, provider) = registry(&store);
+    let handle = registry.get_or_create("initial-replay").await.unwrap();
+    let mut output = handle.subscribe();
+    if fail_save {
+        sqlx::query(
+            "CREATE TRIGGER reject_turn BEFORE INSERT ON cursor_checkpoints
+             BEGIN SELECT RAISE(ABORT, 'turn not saved'); END",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+    }
+    append(&handle, 2, follow_up("cancel-user")).await;
+    append(&handle, 1, follow_up("cancel-user")).await;
+    append(
+        &handle,
+        0,
+        client_run_for("initial-replay", "initial-replay"),
+    )
+    .await;
+    if fail_save {
+        let mut seq = 3;
+        loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+            if flags & connect::END_STREAM_FLAG != 0 {
+                assert!(String::from_utf8_lossy(&payload).contains("turn not saved"));
+                break;
+            }
+            if let Some(pb::agent_server_message::Message::InteractionUpdate(update)) =
+                pb::AgentServerMessage::decode(payload).unwrap().message
+            {
+                assert!(!matches!(
+                    update.message,
+                    Some(pb::interaction_update::Message::UserMessageAppended(_))
+                ));
+            }
+            acknowledge_kv(&handle, &mut seq, &frame).await;
+        }
+        assert!(provider.requests().is_empty());
+    } else {
+        assert_eq!(finish(&handle, &mut output, 3).await, ["cancel-user"]);
+        assert_eq!(provider.requests().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn replayed_user_action_after_turn_end_does_not_repeat_model_work() {
     let (_directory, store) = fixtures::temp_store().await;
     let (registry, provider) = registry(&store);
@@ -340,7 +401,56 @@ async fn replayed_user_action_after_turn_end_does_not_repeat_model_work() {
     }
     assert_eq!(provider.requests().len(), 2);
     append(&handle, seqno, runtime_user_message()).await;
-    assert!(finish(&handle, &mut output, seqno + 1).await.is_empty());
+    assert_eq!(
+        finish(&handle, &mut output, seqno + 1).await,
+        ["queued-user"]
+    );
+    assert_eq!(provider.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn replay_after_append_and_again_after_turn_end_only_repeats_the_receipt() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let (registry, provider) = registry(&store);
+    let handle = registry.get_or_create("receipts").await.unwrap();
+    let mut output = handle.subscribe();
+    append(&handle, 0, client_run_for("receipts", "receipts")).await;
+    let mut seq = 1;
+    wait_for_turn_ended(&handle, &mut output, &mut seq).await;
+    append(&handle, seq, runtime_user_message()).await;
+    seq += 1;
+    let mut receipts = 0;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags & connect::END_STREAM_FLAG, 0);
+        if let Some(pb::agent_server_message::Message::InteractionUpdate(update)) =
+            pb::AgentServerMessage::decode(payload).unwrap().message
+        {
+            match update.message {
+                Some(pb::interaction_update::Message::UserMessageAppended(event)) => {
+                    assert_eq!(event.user_message.unwrap().message_id, "queued-user");
+                    receipts += 1;
+                    if receipts == 1 {
+                        // Retry before acknowledging even the first blob of the new turn.
+                        assert_delivered_turn_saved(&store, "receipts", "queued-user").await;
+                        append(&handle, seq + 1, runtime_user_message()).await;
+                        append(&handle, seq, runtime_user_message()).await;
+                        seq += 2;
+                    }
+                }
+                Some(pb::interaction_update::Message::TurnEnded(_)) => break,
+                _ => {}
+            }
+        }
+        acknowledge_kv(&handle, &mut seq, &frame).await;
+    }
+    assert_eq!(receipts, 2);
+    append(&handle, seq, runtime_user_message()).await;
+    assert_eq!(finish(&handle, &mut output, seq + 1).await, ["queued-user"]);
     assert_eq!(provider.requests().len(), 2);
 }
 

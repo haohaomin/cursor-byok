@@ -119,9 +119,10 @@ impl RunGeneration {
         action: pb::UserMessageAction,
         parts: Option<pb::RequestContextPartReferences>,
     ) -> bool {
-        if action.user_message.as_ref().is_some_and(|user| {
+        if let Some(user) = action.user_message.as_ref().filter(|user| {
             !user.message_id.is_empty() && self.inputs.contains_user(&user.message_id)
         }) {
+            let _ = handle.replay_user(user);
             return true;
         }
         let action = if self.accepts_user_message() {
@@ -158,7 +159,7 @@ impl RunGeneration {
             .inputs
             .mark_seen(format!("user-message:{}", user.message_id))
         {
-            let _ = handle.emit(&events::user_message_appended(user));
+            let _ = handle.replay_saved_user(&user);
         }
         true
     }

@@ -607,6 +607,7 @@ async fn duplicate_input(replay: Replay) {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
     let mut queued_again = false;
     let mut receipts = Vec::new();
+    let mut appended = Vec::new();
     while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
         let Some(message) = client.next(remaining).await else {
             break;
@@ -618,6 +619,11 @@ async fn duplicate_input(replay: Replay) {
             );
         }
         if let pb::agent_server_message::Message::InteractionUpdate(update) = message {
+            if let Some(pb::interaction_update::Message::UserMessageAppended(event)) =
+                &update.message
+            {
+                appended.push(event.user_message.as_ref().unwrap().message_id.clone());
+            }
             if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
                 update.message
             {
@@ -634,6 +640,11 @@ async fn duplicate_input(replay: Replay) {
     assert!(!queued_again, "duplicate user input was queued again");
     if claim {
         assert_eq!(receipts, ["initial-claim"]);
+    }
+    if !claim && !child {
+        // Cursor registers a resubmitted ordinary input as unprocessed again.
+        // The first delivery's receipt predates that new registration.
+        assert_eq!(appended, [id]);
     }
     client.send(read_success(exec_id)).await;
     client.finish().await;

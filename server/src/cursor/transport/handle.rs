@@ -43,6 +43,7 @@ pub struct TransportHandle {
     commands: mpsc::Sender<TransportCommand>,
     output: Arc<OutputHub>,
     bindings: Arc<Mutex<Bindings>>,
+    pub(super) receipts: Arc<parking_lot::Mutex<super::receipts::UserReceipts>>,
     latest_checkpoint: Arc<Mutex<Option<pb::ConversationStateStructure>>>,
     trace: CursorTraceRecorder,
     traced_frames: Arc<parking_lot::Mutex<usize>>,
@@ -65,6 +66,7 @@ impl TransportHandle {
             commands,
             output,
             bindings: Arc::default(),
+            receipts: Arc::default(),
             latest_checkpoint: Arc::new(Mutex::new(None)),
             trace,
             traced_frames: Arc::default(),
@@ -282,19 +284,32 @@ impl TransportHandle {
     }
 
     pub fn emit(&self, message: &pb::AgentServerMessage) -> Result<()> {
-        let checkpoint = match &message.message {
+        match &message.message {
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
-                Some(state)
+                // Serialize checkpoint emission and its cached presentation together.
+                let mut latest = self.latest_checkpoint.lock().expect("checkpoint lock");
+                self.publish(message)?;
+                *latest = Some(state.clone());
+                Ok(())
             }
-            _ => None,
-        };
-        // Serialize checkpoint emission and its cached presentation together.
-        let mut latest =
-            checkpoint.map(|_| self.latest_checkpoint.lock().expect("checkpoint lock"));
+            Some(pb::agent_server_message::Message::InteractionUpdate(update))
+                if matches!(
+                    update.message,
+                    Some(pb::interaction_update::Message::TurnEnded(_))
+                ) =>
+            {
+                // Retries on opposite sides of the frame need separate receipts.
+                let mut receipts = self.receipts.lock();
+                self.publish(message)?;
+                receipts.end_turn();
+                Ok(())
+            }
+            _ => self.publish(message),
+        }
+    }
+
+    fn publish(&self, message: &pb::AgentServerMessage) -> Result<()> {
         if self.emit_frame(connect::encode_message(message)?) {
-            if let (Some(latest), Some(state)) = (latest.as_mut(), checkpoint) {
-                **latest = Some(state.clone());
-            }
             Ok(())
         } else {
             Err(Error::RunNotFound(self.request_id.clone()))

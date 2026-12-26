@@ -272,7 +272,7 @@ async fn publish_turns(
         if builder.sync.superseded() {
             break;
         }
-        handle.emit(event)?;
+        handle.announce_saved(event)?;
     }
     builder.sync.publish_deferred().await?;
     if builder.sync.superseded() {

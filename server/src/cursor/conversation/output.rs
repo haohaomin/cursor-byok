@@ -994,6 +994,9 @@ impl ConversationOutput {
                                     return Err(error);
                                 }
                                 if initial {
+                                    for user in &self.context.turn_users {
+                                        self.handle.initial_user_saved(user)?;
+                                    }
                                     // Committing messages alone does not save their
                                     // visible turns. Retain them until both succeed.
                                     self.registry
