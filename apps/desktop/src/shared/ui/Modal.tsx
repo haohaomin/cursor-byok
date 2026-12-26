@@ -42,6 +42,12 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
+// Modal masks are sibling portals with the same stacking level. Only the
+// last rendered (topmost) dialog may trap focus or handle dismissal.
+function topDialog() {
+  return [...document.body.querySelectorAll<HTMLElement>("[data-byok-modal]")].at(-1);
+}
+
 export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -56,7 +62,7 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || dialog.current !== topDialog()) return;
       if (event.key === "Escape" && !busyRef.current && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         closeRef.current();
@@ -84,14 +90,15 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     return () => {
       document.removeEventListener("keydown", onKey);
       const target = returnFocusRef.current ? returnFocusRef.current() : previous;
-      if (target && document.contains(target)) target.focus();
+      const top = topDialog();
+      if (target && document.contains(target) && (!top || top.contains(target))) target.focus();
     };
   }, [open]);
   useEffect(() => {
     if (!open) return;
     const focusFrame = requestAnimationFrame(() => {
       const currentDialog = dialog.current;
-      if (!currentDialog) return;
+      if (!currentDialog || currentDialog !== topDialog()) return;
       const active = document.activeElement;
       if (active !== currentDialog && currentDialog.contains(active) && !active?.matches(":disabled")) return;
       const target = initialFocus === "submit" && !submitButton.current?.disabled
@@ -104,7 +111,7 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
   if (!open) return null;
   return createPortal(<div className={styles.mask}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
-    <div id={id} ref={dialog} className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
+    <div id={id} ref={dialog} data-byok-modal className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
       <header id={titleId}>{title}</header>
       {banner && <div className={styles.banner}>{banner}</div>}
       {scrollBody
