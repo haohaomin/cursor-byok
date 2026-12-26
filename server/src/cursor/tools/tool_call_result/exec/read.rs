@@ -2,7 +2,7 @@
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::text::{line_breaks, missing_lines, nonblank_or},
+        tools::text::{line_breaks, nonblank_or},
     },
     Error, Result,
 };
@@ -106,7 +106,7 @@ fn project(
     card.output = Some(match success.output.as_ref() {
         Some(Input::Content(text)) => {
             // The CLI counts LF only and strips a UTF-8 BOM from text but not file_size.
-            // Recount CR only when the window covers every reported line.
+            // Only recompute the file's total when we have the whole file.
             let full_text = !success.range_applied
                 || (text.contains('\r')
                     && (success.file_size == text.len() as i64
@@ -124,39 +124,37 @@ fn project(
             }
             let selected = if window && !card.is_empty {
                 let range = line_range(args, card.total_lines)?;
-                let selected = if !full_text {
-                    // The client reports the whole file length even when it sliced the text.
+                let selected = if full_text {
+                    select_lines(text, &range)?
+                } else {
                     let expected = range.end_line - range.start_line + 1;
-                    // Cursor slices by LF. A lone CR can belong to a returned
-                    // line, but another LF puts text outside this window. We
-                    // cannot infer where a mismatched slice actually starts.
+                    // Another LF proves the client sent a different window.
                     if text.split('\n').nth(expected as usize).is_some() {
                         return Err(
                             "Read returned more lines than requested. Retry with offset and limit."
                                 .into(),
                         );
                     }
-                    if missing_lines(text, expected as i32) {
+                    let returned = line_breaks(text).count() as u32 + 1;
+                    if returned < expected {
                         return Err(INCOMPLETE.into());
                     }
-                    text.clone()
-                } else {
-                    let mut breaks = line_breaks(text);
-                    let from = if range.start_line == 1 {
-                        0
+                    // An LF-only client can include extra CR-separated lines.
+                    // A prefix is anchored at the start, a negative offset at
+                    // EOF. Interior slices lack the omitted line boundaries.
+                    let anchored = if args.offset.unwrap_or(1) < 0 {
+                        range.end_line == card.total_lines
                     } else {
-                        breaks
-                            .nth((range.start_line - 2) as usize)
-                            .ok_or("Requested lines are outside the returned Read content")?
-                            .end
+                        range.start_line == 1
                     };
-                    let to = breaks
-                        .nth((range.end_line - range.start_line) as usize)
-                        .map_or(text.len(), |separator| separator.start);
-                    text[from..to].to_owned()
+                    if anchored && returned > expected {
+                        select_lines(text, &line_range(args, returned)?)?
+                    } else {
+                        text.as_str()
+                    }
                 };
                 card.read_range = Some(range);
-                selected
+                selected.to_owned()
             } else {
                 text.clone()
             };
@@ -169,6 +167,22 @@ fn project(
         None => return Err("Read result has no file content".into()),
     });
     Ok(card)
+}
+
+fn select_lines<'a>(text: &'a str, range: &pb::ReadRange) -> std::result::Result<&'a str, String> {
+    let mut breaks = line_breaks(text);
+    let from = if range.start_line == 1 {
+        0
+    } else {
+        breaks
+            .nth((range.start_line - 2) as usize)
+            .ok_or("Requested lines are outside the returned Read content")?
+            .end
+    };
+    let to = breaks
+        .nth((range.end_line - range.start_line) as usize)
+        .map_or(text.len(), |separator| separator.start);
+    Ok(&text[from..to])
 }
 
 fn line_range(args: &pb::ReadToolArgs, total: u32) -> std::result::Result<pb::ReadRange, String> {
