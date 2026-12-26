@@ -25,6 +25,11 @@ pub(super) async fn pending_base_checkpoint(
         .await?
         .map(|bytes| pb::ConversationStateStructure::decode(bytes.as_slice()))
         .transpose()?;
+    // The canonical history of a checkpoint is immutable. The presentation
+    // above can still have changed while this notification was queued.
+    if prepared == current {
+        return Ok((current, state));
+    }
     let incoming = project_messages(&store.load_checkpoint_messages(prepared).await?)?;
     let local = project_messages(&store.load_checkpoint_messages(current).await?)?;
     if messages::matches_prefix(&local, &incoming) {
@@ -183,6 +188,27 @@ impl BackgroundCompletions {
         });
         Ok(Admission::New(guard))
     }
+}
+
+#[tokio::test]
+async fn pending_batch_on_the_current_checkpoint_only_reads_the_head_and_cursor_state() {
+    let (store, checkouts) = Store::counting_checkouts().await;
+    let parent = ConversationId::new("parent");
+    let head = store.ensure_conversation(&parent).await.unwrap();
+    let state = pb::ConversationStateStructure {
+        turns: vec![vec![9; 32]],
+        ..Default::default()
+    };
+    store
+        .save_cursor_checkpoint(head, &state.encode_to_vec())
+        .await
+        .unwrap();
+    let before = checkouts();
+    let base = pending_base_checkpoint(&store, &parent, head, None)
+        .await
+        .unwrap();
+    assert_eq!(base, (head, Some(state)));
+    assert_eq!(checkouts() - before, 2);
 }
 
 #[tokio::test]
