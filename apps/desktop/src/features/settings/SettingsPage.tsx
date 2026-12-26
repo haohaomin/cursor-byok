@@ -48,11 +48,35 @@ export function SettingsPage() {
   const [servicePort, setServicePort] = useState(String(ports.service_port));
   const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
-  const [storage, setStorage] = useState<StatisticsStorage | null>(null);
+  const [storage, setStorage] = useState<
+    { phase: "loading"; retrying: boolean } | { phase: "failed" } | { phase: "ready"; counts: StatisticsStorage }
+  >({ phase: "loading", retrying: false });
+  const storageRead = useRef<symbol | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
   const clearingScope = useRef<StatisticsStorageScope | null>(null);
   const [clearing, setClearing] = useState(false);
+  const readStorage = useCallback(async (retrying = false) => {
+    if (storageRead.current !== null || clearingScope.current !== null) return;
+    const request = Symbol();
+    storageRead.current = request;
+    setStorage({ phase: "loading", retrying });
+    try {
+      const counts = await api.statisticsStorage();
+      if (storageRead.current === request) setStorage({ phase: "ready", counts });
+    } catch (cause) {
+      if (storageRead.current !== request) return;
+      setStorage({ phase: "failed" });
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (storageRead.current === request) storageRead.current = null;
+    }
+  }, [message]);
+  useEffect(() => {
+    void readStorage();
+    return () => { storageRead.current = null; };
+  }, [readStorage]);
+
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyReadFailed, setProxyReadFailed] = useState(false);
   const proxyRead = useRef<symbol | null>(null);
@@ -90,7 +114,6 @@ export function SettingsPage() {
   }, [message]);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
-    void api.statisticsStorage().then(setStorage).catch(report);
     void readProxySettings();
     void api.compactionSettings().then((next) => {
       setCompaction(next);
@@ -166,12 +189,17 @@ export function SettingsPage() {
     clearingScope.current = scope;
     setClearing(true);
     try {
-      setStorage(await api.clearStatisticsStorage(scope));
+      const counts = await api.clearStatisticsStorage(scope);
+      storageRead.current = null;
+      setStorage({ phase: "ready", counts });
       setConfirmClear(false);
       await appStore.refresh();
       message(scope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
     } catch (cause) {
       setClearScope(scope);
+      // If hiding the page invalidated a pending count read, failure to clear
+      // must not leave the count status loading without a request in flight.
+      if (storageRead.current === null) setStorage(current => current.phase === "loading" ? { phase: "failed" } : current);
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
       clearingScope.current = null;
@@ -430,7 +458,11 @@ export function SettingsPage() {
         <div className={styles.storageRow}>
           <div>
             <strong>{t("统计数据")}</strong>
-            <small>{storage ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.call_count, traces: storage.trace_count }) : t("计算中…")}</small>
+            <small role="status">{storage.phase === "ready"
+              ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.counts.call_count, traces: storage.counts.trace_count })
+              : storage.phase === "failed" ? t("来源不可用") : t("计算中…")}</small>
+            {(storage.phase === "failed" || (storage.phase === "loading" && storage.retrying)) &&
+              <Button size="small" disabled={clearing || storage.phase === "loading"} onClick={() => void readStorage(true)}>{t("刷新")}</Button>}
           </div>
           <button
             type="button"
