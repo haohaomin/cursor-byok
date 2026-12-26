@@ -55,6 +55,32 @@ impl Store {
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
+
+    #[cfg(test)]
+    pub(crate) async fn counting_checkouts() -> (Self, impl Fn() -> usize) {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering::Relaxed},
+            Arc,
+        };
+
+        let checkouts = Arc::new(AtomicUsize::new(0));
+        let count = checkouts.clone();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .before_acquire(move |_, _| {
+                count.fetch_add(1, Relaxed);
+                Box::pin(async { Ok(true) })
+            })
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let store = Self {
+            pool,
+            writes: Default::default(),
+        };
+        (store, move || checkouts.load(Relaxed))
+    }
 }
 
 pub fn now_ms() -> i64 {

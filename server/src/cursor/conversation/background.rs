@@ -156,18 +156,15 @@ impl BackgroundCompletions {
                 })
                 .collect::<Vec<_>>()
         };
-        let mut admitted = HashSet::new();
-        for (index, key) in claimed {
-            // Each task has a durable canonical identity, independent of how
-            // Cursor batches or retries completion notifications.
-            if store
-                .message(&key.0, &format!("runtime:{}", key.1))
-                .await?
-                .is_none()
-            {
-                admitted.insert(index);
-            }
+        if claimed.is_empty() {
+            return Ok(Admission::Duplicate);
         }
+        let ids: Vec<_> = claimed.iter().map(|(_, key)| key.1.as_str()).collect();
+        let recorded = store.recorded_runtime_events(&conversation, &ids).await?;
+        let admitted: HashSet<_> = claimed
+            .into_iter()
+            .filter_map(|(index, key)| (!recorded.contains(&key.1)).then_some(index))
+            .collect();
         if admitted.is_empty() {
             return Ok(Admission::Duplicate);
         }
@@ -186,4 +183,96 @@ impl BackgroundCompletions {
         });
         Ok(Admission::New(guard))
     }
+}
+
+#[tokio::test]
+async fn completion_admission_looks_up_the_batch_once_and_keeps_pending_ownership() {
+    use crate::model::RuntimeEvent;
+
+    let (store, checkouts) = Store::counting_checkouts().await;
+    let pending = BackgroundCompletions::default();
+    let completions = (0..40)
+        .map(|i| pb::BackgroundTaskCompletion {
+            task_id: format!("task-{i}"),
+            kind: pb::BackgroundTaskKind::Shell as i32,
+            title: "Shell completed".into(),
+            reason: pb::BackgroundTaskCompletionReason::TaskFinished as i32,
+            status: pb::BackgroundTaskStatus::Success as i32,
+            ..Default::default()
+        })
+        .collect();
+    let request = pb::AgentRunRequest {
+        conversation_id: Some("parent".into()),
+        action: Some(pb::ConversationAction {
+            action: Some(
+                pb::conversation_action::Action::BackgroundTaskCompletionAction(
+                    pb::BackgroundTaskCompletionAction {
+                        completions,
+                        ..Default::default()
+                    },
+                ),
+            ),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let events = compile::background_completion_events(&request).unwrap();
+    let messages = events
+        .iter()
+        .map(|(_, id)| {
+            RuntimeEvent {
+                event_id: id.clone(),
+                text: "saved".into(),
+            }
+            .into_message()
+        })
+        .collect::<Vec<_>>();
+    let parent = ConversationId::new("parent");
+    store
+        .import_checkpoint(&parent, &messages[..2])
+        .await
+        .unwrap();
+    store
+        .import_checkpoint(&ConversationId::new("other"), &messages)
+        .await
+        .unwrap();
+    let ids: Vec<_> = events.iter().map(|(_, id)| id.as_str()).collect();
+    let before = checkouts();
+    let saved = store.runtime_messages(&parent, &ids).await.unwrap();
+    assert_eq!(checkouts() - before, 1);
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[ids[0]], messages[0]);
+    assert_eq!(saved[ids[1]], messages[1]);
+    let mut first = request.clone();
+    let before = checkouts();
+    let Admission::New(guard) = pending.admit(&store, "a", &mut first).await.unwrap() else {
+        panic!("missing new notifications");
+    };
+    assert_eq!(checkouts() - before, 1);
+    let ids = |request| {
+        compile::background_completion_events(request)
+            .unwrap()
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&first), ids(&request)[2..]);
+    assert!(matches!(
+        pending
+            .admit(&store, "b", &mut request.clone())
+            .await
+            .unwrap(),
+        Admission::Duplicate
+    ));
+    drop(guard);
+    store.import_checkpoint(&parent, &messages).await.unwrap();
+    let before = checkouts();
+    assert!(matches!(
+        pending
+            .admit(&store, "c", &mut request.clone())
+            .await
+            .unwrap(),
+        Admission::Duplicate
+    ));
+    assert_eq!(checkouts() - before, 1);
 }

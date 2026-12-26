@@ -5,27 +5,7 @@ use sqlx::{migrate::Migrator, sqlite::SqlitePoolOptions};
 
 #[tokio::test]
 async fn prefix_matching_checks_committed_batches_instead_of_every_notification() {
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering::Relaxed},
-        Arc,
-    };
-
-    let reads = Arc::new(AtomicUsize::new(0));
-    let count = reads.clone();
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .before_acquire(move |_, _| {
-            count.fetch_add(1, Relaxed);
-            Box::pin(async { Ok(true) })
-        })
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
-    let store = Store {
-        pool,
-        writes: Default::default(),
-    };
+    let (store, checkouts) = Store::counting_checkouts().await;
     let conversation = ConversationId::new("notifications");
     let root = store.ensure_conversation(&conversation).await.unwrap();
     let batch: Vec<_> = (0..40)
@@ -57,13 +37,13 @@ async fn prefix_matching_checks_committed_batches_instead_of_every_notification(
         (root, &batch[..], (child, 40)),
         (root, &other[..], (sibling, 2)),
     ] {
-        reads.store(0, Relaxed);
+        let before = checkouts();
         let found = store
             .match_checkpoint_prefix(&conversation, base, messages)
             .await
             .unwrap();
         assert_eq!(found, expected);
-        let n = reads.load(Relaxed);
+        let n = checkouts() - before;
         assert!(n <= 3, "one checkpoint batch took {n} pool checkouts");
     }
     // The same IDs with different content must not advance the branch.

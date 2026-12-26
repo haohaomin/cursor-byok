@@ -1,4 +1,6 @@
 //! Persists canonical Messages and enforces event idempotency.
+use std::collections::{HashMap, HashSet};
+
 use sqlx::{Row, Sqlite, Transaction};
 
 use crate::{
@@ -17,6 +19,44 @@ pub(crate) fn trailing_history_prefix(input_id: &str) -> String {
 }
 
 impl Store {
+    /// Admission needs only IDs, even when a client repeats a whole batch.
+    pub(crate) async fn recorded_runtime_events(
+        &self,
+        conversation: &ConversationId,
+        events: &[&str],
+    ) -> Result<HashSet<String>> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT e.value FROM json_each(?) e WHERE EXISTS (
+                 SELECT 1 FROM messages WHERE conversation_id = ? AND message_id = 'runtime:' || e.value
+             )",
+        )
+        .bind(serde_json::to_string(events)?)
+        .bind(conversation.as_str())
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    /// Preparation may race with delivery of an earlier queued notification.
+    /// Reuse the exact stored body and timestamp in that case.
+    pub(crate) async fn runtime_messages(
+        &self,
+        conversation: &ConversationId,
+        events: &[&str],
+    ) -> Result<HashMap<String, CanonicalMessage>> {
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT e.value, m.payload_json FROM json_each(?) e
+             CROSS JOIN messages m ON m.conversation_id = ? AND m.message_id = 'runtime:' || e.value",
+        )
+        .bind(serde_json::to_string(events)?)
+        .bind(conversation.as_str())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(id, body)| Ok((id, serde_json::from_str(&body)?)))
+            .collect()
+    }
+
     pub async fn message(
         &self,
         conversation_id: &ConversationId,

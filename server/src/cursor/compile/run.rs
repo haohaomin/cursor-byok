@@ -731,13 +731,16 @@ pub(crate) async fn prepare(
         else {
             unreachable!()
         };
-        let mut messages = Vec::new();
-        for mut projection in insert_messages::project(action, mode_number)? {
+        let projections = insert_messages::project(action, mode_number)?;
+        let ids: Vec<_> = projections
+            .iter()
+            .map(|p| p.turn_user.message_id.as_str())
+            .collect();
+        let mut saved = store.runtime_messages(&conversation_id, &ids).await?;
+        let mut messages = Vec::with_capacity(projections.len());
+        for mut projection in projections {
             let event_id = projection.turn_user.message_id.clone();
-            let (message, text) = match store
-                .message(&conversation_id, &format!("runtime:{event_id}"))
-                .await?
-            {
+            let (message, text) = match saved.remove(&event_id) {
                 Some(message) => {
                     let text = runtime_message_text(&message)?;
                     (message, text)
