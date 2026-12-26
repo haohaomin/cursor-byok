@@ -303,7 +303,7 @@ pub(super) fn read_image_edge(call: &pb::ToolCall) -> Result<Option<BlobEdge>> {
     }))
 }
 
-async fn persist_turn(
+pub(super) async fn persist_turn(
     sync: &crate::cursor::services::blob_sync::BlobSynchronizer,
     turn: &pb::AgentConversationTurnStructure,
 ) -> Result<BlobId> {
