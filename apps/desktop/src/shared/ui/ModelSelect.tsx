@@ -77,16 +77,16 @@ export function ModelSelect(props: ModelSelectProps) {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const firstOption = useRef<HTMLLabelElement>(null);
   const listbox = useRef<HTMLDivElement>(null);
   const listApi = useRef<VirtualListApi | null>(null);
   // null is not an option identity: the default direct route uses the empty string.
   const pendingFocus = useRef<string | null>(null);
+  const lastFocusedOption = useRef<string | null>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 220, maxHeight: 280 });
   const items = useMemo(() => groupedItems(options), [options]);
-  const singleOptions = useMemo(() => items.flatMap((item) => item.kind === "option" ? [item.option] : []), [items]);
+  const orderedOptions = useMemo(() => items.flatMap((item) => item.kind === "option" ? [item.option] : []), [items]);
   const selected = useMemo(
     () => new Set(mode === "multiple" ? props.value : [props.value]),
     [mode, props.value],
@@ -115,7 +115,7 @@ export function ModelSelect(props: ModelSelectProps) {
   };
 
   const optionRows = () => [...(listbox.current?.querySelectorAll<HTMLLabelElement>("[data-model-select-value]") ?? [])];
-  const focusedOption = () => optionRows().find((row) => row === document.activeElement);
+  const focusedOption = () => optionRows().find((row) => row.contains(document.activeElement));
   const visibleOption = (row: HTMLLabelElement) => {
     const frame = listbox.current;
     if (!frame?.contains(row) || !row.isConnected) return false;
@@ -135,7 +135,7 @@ export function ModelSelect(props: ModelSelectProps) {
     pendingFocus.current = null;
     return true;
   };
-  const focusSingleOption = (value: string) => {
+  const focusOption = (value: string) => {
     // The virtual index includes provider headers, unlike the keyboard order.
     const index = items.findIndex((item) => item.kind === "option" && item.option.value === value);
     pendingFocus.current = index < 0 ? null : value;
@@ -149,12 +149,12 @@ export function ModelSelect(props: ModelSelectProps) {
     listApi.current?.scrollToIndex(index);
     finishPendingFocus();
   };
-  const bindSingleOption = (node: HTMLLabelElement | null) => {
+  const bindOption = (node: HTMLLabelElement | null) => {
     if (!node) return;
     if (node.dataset.modelSelectValue === pendingFocus.current) queueMicrotask(() => finishPendingFocus(node));
     const frame = node.closest<HTMLDivElement>('[role="listbox"]');
     return () => {
-      if (document.activeElement !== node) return;
+      if (!node.contains(document.activeElement)) return;
       // Wheel/drag (or an options update) can unmount a focused virtual row.
       // A ref refresh or a closed menu must not take focus back.
       queueMicrotask(() => {
@@ -164,7 +164,7 @@ export function ModelSelect(props: ModelSelectProps) {
       });
     };
   };
-  const onSingleScroll = () => {
+  const onListScroll = () => {
     if (pendingFocus.current !== null) { finishPendingFocus(); return; }
     const current = focusedOption();
     if (current && !visibleOption(current)) listbox.current?.focus({ preventScroll: true });
@@ -172,10 +172,9 @@ export function ModelSelect(props: ModelSelectProps) {
 
   useEffect(() => {
     if (!open) return;
-    if (mode === "single") {
-      listbox.current?.focus({ preventScroll: true });
-      if (singleOptions[0]) focusSingleOption(singleOptions[0].value);
-    } else firstOption.current?.focus();
+    lastFocusedOption.current = null;
+    listbox.current?.focus({ preventScroll: true });
+    if (orderedOptions[0]) focusOption(orderedOptions[0].value);
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
       if (!root.current?.contains(target) && !menu.current?.contains(target)) close();
@@ -200,29 +199,31 @@ export function ModelSelect(props: ModelSelectProps) {
       : [...props.value, option.value]);
   };
 
-  const handleSingleKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+  const handleOptionKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    // In multiple mode, group checkboxes and bulk actions retain their own keys.
+    if (mode === "multiple" && document.activeElement !== listbox.current && !focusedOption()) return;
     const { key } = event;
     if (!["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(key)) return;
     event.preventDefault();
     event.stopPropagation();
-    if (disabled || !singleOptions.length) return;
+    if (disabled || !orderedOptions.length) return;
     const row = focusedOption();
-    const active = singleOptions.findIndex((option) => option.value === (pendingFocus.current ?? row?.dataset.modelSelectValue));
+    const active = orderedOptions.findIndex((option) => option.value === (pendingFocus.current ?? row?.dataset.modelSelectValue));
     if (key === "Enter" || key === " ") {
-      if (pendingFocus.current === null && active >= 0 && row && visibleOption(row)) choose(singleOptions[active]);
+      if (pendingFocus.current === null && active >= 0 && row && visibleOption(row)) choose(orderedOptions[active]);
       return;
     }
-    const last = singleOptions.length - 1;
+    const last = orderedOptions.length - 1;
     const down = key === "ArrowDown";
     let next = key === "Home" ? 0 : key === "End" ? last : -1;
     if (next < 0 && active >= 0) next = Math.max(0, Math.min(last, active + (down ? 1 : -1)));
     if (next < 0) {
       const visible = optionRows().filter(visibleOption);
       const value = (down ? visible[0] : visible.at(-1))?.dataset.modelSelectValue;
-      next = singleOptions.findIndex((option) => option.value === value);
+      next = orderedOptions.findIndex((option) => option.value === value);
     }
-    focusSingleOption(singleOptions[next < 0 ? (down ? 0 : last) : next].value);
+    focusOption(orderedOptions[next < 0 ? (down ? 0 : last) : next].value);
   };
 
   const toggleGroup = (groupOptions: ModelSelectOption[], checked: boolean) => {
@@ -283,20 +284,26 @@ export function ModelSelect(props: ModelSelectProps) {
             .filter((element) => element.getClientRects().length > 0);
           if (controls.length) {
             event.preventDefault(); event.stopPropagation();
-            const current = controls.indexOf(document.activeElement as HTMLElement);
-            controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+            // All virtual model rows share one Tab stop, independent of which are mounted.
+            const current = controls.indexOf(focusedOption() ? listbox.current! : document.activeElement as HTMLElement);
+            const next = controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length];
+            if (next === listbox.current) {
+              next.focus({ preventScroll: true });
+              const last = orderedOptions.find(option => option.value === lastFocusedOption.current) ?? orderedOptions[0];
+              if (last) focusOption(last.value);
+            } else next.focus();
           }
         }
-        if (mode === "single") handleSingleKeys(event);
+        handleOptionKeys(event);
       }}
     >
       <div
-        ref={mode === "single" ? listbox : undefined}
+        ref={listbox}
         className={styles.listFrame}
         role="listbox"
-        tabIndex={mode === "single" ? -1 : undefined}
-        onScrollCapture={mode === "single" ? onSingleScroll : undefined}
-        onWheelCapture={mode === "single" ? (event) => { if (event.deltaY && !event.ctrlKey) pendingFocus.current = null; } : undefined}
+        tabIndex={mode === "multiple" ? 0 : -1}
+        onScrollCapture={onListScroll}
+        onWheelCapture={(event) => { if (event.deltaY && !event.ctrlKey) pendingFocus.current = null; }}
         aria-label={label}
         aria-multiselectable={mode === "multiple" ? "true" : undefined}
         style={{ height: Math.min(items.length * 32, Math.max(32, position.maxHeight - (mode === "multiple" ? 45 : 0))) }}
@@ -307,12 +314,12 @@ export function ModelSelect(props: ModelSelectProps) {
           style={{ height: "100%" }}
           estimatedItemHeight={32}
           overscan={4}
-          onReady={mode === "single" ? (api) => {
+          onReady={(api) => {
             listApi.current = api;
-            if (pendingFocus.current !== null) focusSingleOption(pendingFocus.current);
-          } : undefined}
+            if (pendingFocus.current !== null) focusOption(pendingFocus.current);
+          }}
           empty={<div className={styles.empty}>{t("暂无选项")}</div>}
-        >{(item, index) => item.kind === "group"
+        >{(item) => item.kind === "group"
           ? mode === "multiple"
             ? <GroupCheckbox
                 label={item.label}
@@ -322,18 +329,13 @@ export function ModelSelect(props: ModelSelectProps) {
               />
             : <div className={styles.groupLabel}>{item.label}</div>
           : <label
-              ref={mode === "single" ? bindSingleOption : index === 1 ? firstOption : undefined}
+              ref={bindOption}
               className={styles.optionRow}
               role="option"
-              data-model-select-value={mode === "single" ? item.option.value : undefined}
+              data-model-select-value={item.option.value}
               aria-selected={selected.has(item.option.value)}
-              tabIndex={mode === "multiple" && index === 1 ? 0 : -1}
-              onKeyDown={mode === "multiple" ? (event) => {
-                if (event.key === " " || event.key === "Enter") {
-                  event.preventDefault();
-                  choose(item.option);
-                }
-              } : undefined}
+              tabIndex={-1}
+              onFocus={() => { lastFocusedOption.current = item.option.value; }}
             >
               <input
                 type="checkbox"
