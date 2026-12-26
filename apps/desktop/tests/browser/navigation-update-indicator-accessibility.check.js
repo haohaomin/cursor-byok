@@ -93,7 +93,10 @@ async (page, { origin, mode = "candidate", locale = "zh-CN", available = true, n
       return target && target.hidden && target.getClientRects().length === 0;
     }, ids), "Keep the description out of the visible layout");
   } else check(!ids, "No dangling description on links without a notice");
-  check(await page.getByRole("status").count() === 0, "The already-notified fixture must not show another toast");
+  // The page also exposes independent status messages while data loads.
+  const notifications = page.locator('body > [aria-live="polite"][aria-atomic="true"]');
+  check(await notifications.count() === 1, "Missing notification region");
+  check(await notifications.getByRole("status").count() === 0, "The already-notified fixture must not show another toast");
   const nativeChecks = await page.evaluate(() => window.fixtureNativeUpdateChecks);
   check(nativeChecks.every(command => command === "plugin:updater|check"), "No real updater action");
   check(notices.length === (available && native ? 1 : 0), "Only the synthetic notice claim associated with a discovered update");

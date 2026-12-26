@@ -25,7 +25,7 @@ async page => {
   const lines = headers.locator("xpath=../..").locator(".monaco-editor .view-lines");
   const payloads = () => page.evaluate(() => window.discoveryHeaderPayloads);
   const replaceHeaders = async (json, marker) => {
-    await lines.click(); await page.keyboard.press("Control+a");
+    await lines.click(); await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace"); await page.keyboard.insertText(json);
     await page.waitForFunction(text => document.querySelector(".monaco-editor .view-lines")?.textContent.includes(text), marker);
   };

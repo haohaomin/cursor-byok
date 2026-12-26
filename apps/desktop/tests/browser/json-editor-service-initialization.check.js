@@ -59,7 +59,7 @@ async (page, { origin, mode = "candidate" }) => {
   const extraLines = extraEditor.locator(".view-lines");
   const replace = async (lines, text) => {
     await lines.click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.insertText(text);
     await page.waitForFunction(text => [...document.querySelectorAll(".monaco-editor .view-lines")].some(node =>

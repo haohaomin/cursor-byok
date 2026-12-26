@@ -19,7 +19,7 @@ async page => {
   const editorText = (marker) => page.waitForFunction((text) => document.querySelector(".monaco-editor .view-lines")?.textContent.includes(text), marker);
   async function text(dialog, replacement, marker) {
     await lines(dialog).click();
-    await page.keyboard.press("Control+a");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.keyboard.insertText(replacement);
     await editorText(marker);
