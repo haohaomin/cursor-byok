@@ -155,7 +155,8 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
   const [modelProviderId, setModelProviderId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null } | null>(null);
+  const deleteReturnFocus = useRef<HTMLElement | null>(null);
   const [resourceAction, setResourceAction] = useState<{
     resource: PluginResourceDescriptor;
     item: PluginResourceView;
@@ -240,14 +241,24 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
         await automaticRefresh.refresh(resource.type, item.id);
       })}
-      onDelete={(item) => setPendingDelete({ type: resource.type, item })}
+      onDelete={(item, trigger, focusAnchor) => {
+        deleteReturnFocus.current = trigger;
+        setPendingDelete({ type: resource.type, item, focusAnchor });
+      }}
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
     {error && <span className={styles.error} role="alert">{error}</span>}
     {pendingDelete && <ConfirmDialog open title={t("删除账号")} busy={busy !== null}
+      returnFocus={() => {
+        const target = deleteReturnFocus.current;
+        return target?.isConnected && !target.matches(":disabled") ? target : pendingDelete.focusAnchor;
+      }}
       confirmLabel={t("删除")} onCancel={() => setPendingDelete(null)}
       onConfirm={() => void run(`delete:${pendingDelete.item.id}`, async () => {
         await api.deletePluginResource(plugin.id, pendingDelete.type, pendingDelete.item.id);
+        // The row's trigger will be removed by the confirmed snapshot, so
+        // return to its persistent resource-list label rather than the body.
+        deleteReturnFocus.current = pendingDelete.focusAnchor;
         setPendingDelete(null);
       })}>
       <p>{t("确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。", { name: pendingDelete.item.displayName })}</p>
@@ -383,10 +394,11 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   onSelect: (item: PluginResourceView) => void;
   onAutoSwitchChange: (enabled: boolean) => void;
   onRefresh: (item: PluginResourceView) => void;
-  onDelete: (item: PluginResourceView) => void;
+  onDelete: (item: PluginResourceView, trigger: HTMLButtonElement, focusAnchor: HTMLElement | null) => void;
 }) {
   const { locale } = useI18n();
   const labelId = useId();
+  const labelRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
@@ -409,7 +421,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   };
 
   return <div role="group" aria-labelledby={labelId} className={fieldStyles.field}>
-    <div id={labelId} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
+    <div id={labelId} ref={labelRef} tabIndex={-1} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
     <div className={styles.resourceSection}>
       {resource.selection && <div className={styles.selectionControl}>
         <label className={styles.toolbar}>
@@ -440,7 +452,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
           onSelect={() => onSelect(item)}
           onAction={(action) => onAction(item, action)}
           onRefresh={() => onRefresh(item)}
-          onDelete={() => onDelete(item)}
+          onDelete={(trigger) => onDelete(item, trigger, labelRef.current)}
         />)}
         {visible.length === 0 && <span className={styles.empty} role="status">{resource.resources.length === 0
           ? t("还没有资源，请先添加。")
@@ -470,7 +482,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
   onEnabledChange: (enabled: boolean) => void;
   onSelect: () => void;
   onRefresh: () => void;
-  onDelete: () => void;
+  onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const { locale } = useI18n();
   return <Card className={styles.resourceRow}>
@@ -498,7 +510,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
       {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={() => onAction(action)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
-      <Button size="small" disabled={disabled} onClick={onDelete}>{t("删除")}</Button>
+      <Button size="small" disabled={disabled} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
     </div>
   </Card>;
 }
