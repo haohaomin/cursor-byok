@@ -25,8 +25,8 @@ import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 
-const EDITOR_CANCEL_SETTLE_MS = 12_000;
-type EditorTestCancellation = {
+const SINGLE_CANCEL_SETTLE_MS = 12_000;
+type SingleTestCancellation = {
   status: ModelTestCancellationStatus;
   controller: AbortController;
   timer?: number;
@@ -37,7 +37,7 @@ type ActiveModelTest = {
   controller: AbortController;
   cancelling: boolean;
   batch: boolean;
-  editorCancellation?: EditorTestCancellation;
+  singleCancellation?: SingleTestCancellation;
 };
 type TestModelIdentity = Pick<Model, "model_hash" | "display_name">;
 type BatchTestOutcome = "success" | "failure" | "cancelled";
@@ -253,13 +253,13 @@ export function CursorSettingsPage() {
       message(errorText(cause));
     }
   };
-  const requestEditorTestCancellation = async (modelHash: string, active: ActiveModelTest) => {
-    if (active.editorCancellation && active.editorCancellation.status !== "cancel_unconfirmed") return;
-    const attempt: EditorTestCancellation = {
+  const requestSingleTestCancellation = async (modelHash: string, active: ActiveModelTest) => {
+    if (active.singleCancellation && active.singleCancellation.status !== "cancel_unconfirmed") return;
+    const attempt: SingleTestCancellation = {
       status: "cancel_pending", controller: new AbortController(), stoppedWaiting: false,
     };
-    active.editorCancellation = attempt;
-    const current = () => activeModelTests.current.get(modelHash) === active && active.editorCancellation === attempt;
+    active.singleCancellation = attempt;
+    const current = () => activeModelTests.current.get(modelHash) === active && active.singleCancellation === attempt;
     const publish = (status: ModelTestCancellationStatus) => {
       attempt.status = status;
       setModelTestResults((results) => new Map(results).set(modelHash, { status }));
@@ -276,7 +276,7 @@ export function CursorSettingsPage() {
         attempt.stoppedWaiting = true;
         active.controller.abort();
       }
-    }, EDITOR_CANCEL_SETTLE_MS);
+    }, SINGLE_CANCEL_SETTLE_MS);
     try {
       await api.cancelModelTest(modelHash, active.testId, attempt.controller.signal);
       if (current() && attempt.status === "cancel_pending") publish("cancel_requested");
@@ -287,11 +287,11 @@ export function CursorSettingsPage() {
       message(t("取消测试失败：{error}", { error: errorText(cause) }), { duration: 5000 });
     }
   };
-  const cancelModelTest = async (modelHash: string, fromEditor = false) => {
+  const cancelModelTest = async (modelHash: string) => {
     const active = activeModelTests.current.get(modelHash);
     if (!active || active.cancelling) return;
-    if (!active.batch && (fromEditor || active.editorCancellation)) {
-      await requestEditorTestCancellation(modelHash, active);
+    if (!active.batch) {
+      await requestSingleTestCancellation(modelHash, active);
       return;
     }
     active.cancelling = true;
@@ -328,12 +328,12 @@ export function CursorSettingsPage() {
       if (notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
       return "success";
     } catch (cause) {
-      if (active.editorCancellation) {
+      if (active.singleCancellation) {
         if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted") {
           setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
           return "cancelled";
         }
-        if (active.editorCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
+        if (active.singleCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
       } else if (active.cancelling || active.controller.signal.aborted) {
         setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
         return "cancelled";
@@ -351,7 +351,7 @@ export function CursorSettingsPage() {
           return next;
         });
       }
-      const attempt = active.editorCancellation;
+      const attempt = active.singleCancellation;
       if (attempt) {
         window.clearTimeout(attempt.timer);
         attempt.controller.abort();
@@ -487,7 +487,7 @@ export function CursorSettingsPage() {
     // already attempted cancellation implicitly.
     if (editing) {
       const active = activeModelTests.current.get(editing.model_hash);
-      if (active && !active.editorCancellation) void cancelModelTest(editing.model_hash, true);
+      if (active && !active.singleCancellation) void cancelModelTest(editing.model_hash);
     }
     changeDraft(null);
     setEditing(null);
@@ -554,7 +554,7 @@ export function CursorSettingsPage() {
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
     </ConfirmDialog>
-    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash, true) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
