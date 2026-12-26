@@ -121,6 +121,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
   const dateReadoutId = `${dateExplorerId}-readout`;
   const layout = useMemo(() => buildCalendarLayout(data, locale), [data, locale]);
   const tokenFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  // The chart's persistent pointer handler must read the current locale after a settings change.
+  const tokenFormatterRef = useRef(tokenFormatter);
+  tokenFormatterRef.current = tokenFormatter;
   const explorerDateFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
   }), [locale]);
@@ -150,7 +153,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       };
       showTooltip(anchor, undefined, <div className={styles.tooltipContent}>
         <strong>{extra.date} UTC</strong>
-        <span>{t("Token 用量：{tokens}", { tokens: tokenFormatter.format(extra.tokens) })}</span>
+        <span>{t("Token 用量：{tokens}", { tokens: tokenFormatterRef.current.format(extra.tokens) })}</span>
       </div>);
     };
     const handleMouseOut = (event: ElementEvent) => {
