@@ -356,12 +356,13 @@ export const appStore = {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
       update({ pluginRuntime, plugins: [], pluginBatches: new Map() });
-      return true;
+      return null;
     } catch (cause) {
       pluginRevision += 1;
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
       await appStore.refreshPluginRuntime();
-      return false;
+      return error;
     }
   },
   async initializePluginRuntime() {

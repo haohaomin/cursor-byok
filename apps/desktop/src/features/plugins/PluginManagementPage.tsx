@@ -18,8 +18,9 @@ import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
-  const { pluginRuntime, plugins, pluginListRead, error } = useAppStore();
+  const { pluginRuntime, plugins, pluginListRead } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const [resetting, setResetting] = useState(false);
   const message = useMessage();
@@ -80,11 +81,13 @@ export function PluginManagementPage() {
   const reset = async () => {
     if (resetting) return;
     setResetting(true);
+    setResetError(null);
     setProgressOpen(false);
     cancelRequested.current = true;
-    const succeeded = await appStore.resetPlugins();
+    const error = await appStore.resetPlugins();
     setResetting(false);
-    if (succeeded) {
+    setResetError(error);
+    if (error === null) {
       selectPlugin(null);
       setResetOpen(false);
       message(t("插件已恢复到未初始化状态"));
@@ -114,12 +117,12 @@ export function PluginManagementPage() {
       title={t("恢复未初始化状态")}
       busy={resetting}
       confirmLabel={t("删除并重置")}
-      onCancel={() => setResetOpen(false)}
+      onCancel={() => { setResetOpen(false); setResetError(null); }}
       onConfirm={() => void reset()}
     >
       <p>{t("将停止所有插件请求和登录，删除全部插件、账号、模型缓存和运行环境。再次使用时需要重新初始化并登录账号。")}</p>
       <p>{t("普通 API 模型配置和调用记录会保留。此操作无法撤销。")}</p>
-      {error && <span className={styles.error} role="alert">{error}</span>}
+      {resetError && <span className={styles.error} role="alert">{resetError}</span>}
     </DestructiveConfirm>
     <PageContent
       title={t("插件配置")}

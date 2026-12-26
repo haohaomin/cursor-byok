@@ -22,7 +22,7 @@ export function DestructiveConfirm(props: ComponentProps<typeof ConfirmDialog>) 
 
   return <ConfirmDialog
     {...props}
-    open={active && open}
+    open={active && open && (!abandoned.current || Boolean(busy))}
     returnFocus={active ? returnFocus : () => null}
     onConfirm={() => { if (active && open && !busy && !abandoned.current) onConfirm(); }}
   />;

@@ -71,7 +71,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 338,
+          "line": 341,
           "column": 16
         },
         {
@@ -286,7 +286,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 435,
+          "line": 438,
           "column": 21
         }
       ]
@@ -370,7 +370,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 335,
+          "line": 338,
           "column": 27
         }
       ]
@@ -1141,7 +1141,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 121,
+          "line": 124,
           "column": 11
         }
       ]
@@ -1214,7 +1214,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 239,
+          "line": 242,
           "column": 23
         }
       ]
@@ -1613,7 +1613,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 196,
+          "line": 199,
           "column": 20
         },
         {
@@ -1697,7 +1697,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 419,
+          "line": 422,
           "column": 122
         }
       ]
@@ -1983,7 +1983,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 399,
+          "line": 402,
           "column": 70
         },
         {
@@ -2643,7 +2643,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 367,
+          "line": 370,
           "column": 32
         }
       ]
@@ -2974,7 +2974,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 399,
+          "line": 402,
           "column": 80
         },
         {
@@ -3003,7 +3003,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 176,
+          "line": 179,
           "column": 68
         }
       ]
@@ -3463,7 +3463,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 196,
+          "line": 199,
           "column": 60
         },
         {
@@ -3563,7 +3563,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 398,
+          "line": 401,
           "column": 12
         }
       ]
@@ -3587,7 +3587,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 176,
+          "line": 179,
           "column": 46
         }
       ]
@@ -3723,7 +3723,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 90,
+          "line": 93,
           "column": 15
         }
       ]
@@ -4201,7 +4201,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 391,
+          "line": 394,
           "column": 7
         }
       ]
@@ -4277,7 +4277,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 361,
+          "line": 364,
           "column": 47
         },
         {
@@ -4552,7 +4552,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 140,
+          "line": 143,
           "column": 13
         },
         {
@@ -4971,7 +4971,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 196,
+          "line": 199,
           "column": 47
         },
         {
@@ -5208,12 +5208,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 497,
+          "line": 498,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 504,
+          "line": 505,
           "column": 25
         }
       ]
@@ -5451,7 +5451,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 434,
+          "line": 437,
           "column": 31
         }
       ]
@@ -5608,7 +5608,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 330,
+          "line": 333,
           "column": 36
         },
         {
@@ -5691,7 +5691,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 169,
+          "line": 172,
           "column": 25
         }
       ]
@@ -5733,7 +5733,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 419,
+          "line": 422,
           "column": 20
         }
       ]
@@ -5921,7 +5921,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 431,
+          "line": 434,
           "column": 32
         }
       ]
@@ -6206,7 +6206,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 348,
+          "line": 351,
           "column": 18
         }
       ]
@@ -6333,7 +6333,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 433,
+          "line": 436,
           "column": 31
         }
       ]
@@ -6526,7 +6526,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 116,
+          "line": 119,
           "column": 21
         }
       ]
@@ -6697,12 +6697,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 162,
+          "line": 165,
           "column": 9
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 393,
+          "line": 396,
           "column": 9
         }
       ]
@@ -6757,7 +6757,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 141,
+          "line": 144,
           "column": 13
         }
       ]
@@ -6769,7 +6769,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 432,
+          "line": 435,
           "column": 30
         }
       ]
@@ -6795,7 +6795,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 242,
+          "line": 245,
           "column": 22
         },
         {
@@ -7205,7 +7205,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 142,
+          "line": 145,
           "column": 11
         }
       ]
@@ -7467,7 +7467,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 99,
+          "line": 102,
           "column": 7
         },
         {
@@ -7564,12 +7564,12 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 198,
+          "line": 201,
           "column": 59
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 199,
+          "line": 202,
           "column": 10
         },
         {
@@ -7667,12 +7667,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 109,
+          "line": 112,
           "column": 10
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 114,
+          "line": 117,
           "column": 14
         }
       ]
@@ -7737,12 +7737,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 167,
+          "line": 170,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 422,
+          "line": 425,
           "column": 70
         }
       ]
@@ -7790,7 +7790,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 165,
+          "line": 168,
           "column": 11
         }
       ]
@@ -8321,7 +8321,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 176,
+          "line": 179,
           "column": 83
         }
       ]
@@ -8424,7 +8424,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 399,
+          "line": 402,
           "column": 45
         }
       ]
@@ -8515,7 +8515,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 164,
+          "line": 167,
           "column": 11
         }
       ]
@@ -8764,7 +8764,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 170,
+          "line": 173,
           "column": 9
         }
       ]
@@ -8783,7 +8783,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 290,
+          "line": 293,
           "column": 16
         }
       ]
@@ -9057,7 +9057,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 307,
+          "line": 310,
           "column": 20
         }
       ]
@@ -9250,7 +9250,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 423,
+          "line": 426,
           "column": 44
         }
       ]
@@ -9413,7 +9413,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 330,
+          "line": 333,
           "column": 25
         },
         {
@@ -10173,7 +10173,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 120,
+          "line": 123,
           "column": 11
         }
       ]
@@ -10221,7 +10221,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 361,
+          "line": 364,
           "column": 35
         }
       ]
@@ -10629,12 +10629,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 297,
+          "line": 300,
           "column": 32
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 353,
+          "line": 356,
           "column": 30
         }
       ]
@@ -10663,12 +10663,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 125,
+          "line": 128,
           "column": 14
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 198,
+          "line": 201,
           "column": 71
         },
         {
@@ -10850,7 +10850,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 145,
+          "line": 148,
           "column": 20
         },
         {
@@ -10867,7 +10867,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 408,
+          "line": 411,
           "column": 23
         }
       ]
@@ -10896,7 +10896,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 176,
+          "line": 179,
           "column": 19
         },
         {
@@ -10939,12 +10939,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 160,
+          "line": 163,
           "column": 7
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 430,
+          "line": 433,
           "column": 29
         }
       ]
@@ -11070,12 +11070,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 297,
+          "line": 300,
           "column": 45
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 353,
+          "line": 356,
           "column": 43
         }
       ]
