@@ -61,13 +61,18 @@ function fixture(){
   const deps={
     el,fragment,useState,useMemo:compute=>compute(),useEffect:effect=>effect(),useRef:x=>useState(()=>({current:x}))[0],api,appStore,useAppStore:()=>status,
     useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditor,ConfirmDialog,
+    useKeepAliveContext:()=>({active:true}),
     emptyChannelDraft:forbid,channelInput:forbid,modelProviderName:()=>"fake",
     t:(s,d={})=>s.replace(/\{(\w+)\}/g,(_,k)=>d[k]),styles:{},
   };
-  const run=Function(...Object.keys(deps),body+"\nreturn useChannelControls")(...Object.values(deps));
+  const {useChannelControls:run,ChannelBulkDialog}=Function(...Object.keys(deps),body+"\nreturn {useChannelControls,ChannelBulkDialog}")(...Object.values(deps));
   const controls=()=>render(run);
   function view(){
-    const dialog=demand(walk(controls().dialogs).filter(x=>x.type===Modal&&x.props.title==="移动模型"));
+    // Render the real route wrapper in this active-route harness; the old
+    // operation assertions still inspect the resulting actual Modal props.
+    const bulk=demand(walk(controls().dialogs).filter(x=>x.type===ChannelBulkDialog&&x.props.title==="移动模型"));
+    const dialog=ChannelBulkDialog(bulk.props);
+    assert.equal(dialog.type,Modal);
     return {dialog:dialog.props, model:walk(dialog).find(x=>x.type===ModelSelect),
       target:walk(dialog).find(x=>x.type===Select&&x.props.ariaLabel==="目标渠道")};
   }
