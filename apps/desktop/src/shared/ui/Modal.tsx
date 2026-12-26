@@ -21,10 +21,11 @@ type ModalProps = {
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onSubmit?: () => void;
-  onSubmitKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
+  onSubmitKeyDown?: KeyboardEventHandler<HTMLButtonElement | HTMLAnchorElement>;
   secondaryAction?: ReactNode;
   closeLabel?: string;
   submitLabel?: string;
+  submitHref?: `https://${string}`;
   submitDisabled?: boolean;
 };
 
@@ -42,9 +43,10 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
-export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
+export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitHref, submitDisabled = false }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
+  const submitControl = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const rememberSubmit = (node: HTMLButtonElement | HTMLAnchorElement | null) => { submitControl.current = node; };
   const closeRef = useRef(onClose);
   const busyRef = useRef(Boolean(busy));
   const returnFocusRef = useRef(returnFocus);
@@ -94,8 +96,8 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       if (!currentDialog) return;
       const active = document.activeElement;
       if (active !== currentDialog && currentDialog.contains(active) && !active?.matches(":disabled")) return;
-      const target = initialFocus === "submit" && !submitButton.current?.disabled
-        ? submitButton.current
+      const target = initialFocus === "submit" && !submitControl.current?.matches(":disabled")
+        ? submitControl.current
         : focusableElements(currentDialog)[0];
       (target ?? currentDialog).focus();
     });
@@ -113,7 +115,9 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       <footer>
         <button type="button" className={controls.primary} disabled={busy} onClick={onClose}>{closeLabel}</button>
         {secondaryAction}
-        {onSubmit && <button ref={submitButton} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>}
+        {onSubmit && (submitHref && !busy && !submitDisabled
+          ? <a ref={rememberSubmit} className={controls.primary} href={submitHref} target="_blank" rel="noopener noreferrer" onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{submitLabel}</a>
+          : <button ref={rememberSubmit} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>)}
       </footer>
     </div>
   </div>, document.body);

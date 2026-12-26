@@ -3,7 +3,7 @@ import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
-import { api } from "../shared/api";
+import { api, packagedDesktop } from "../shared/api";
 import { PageLayout } from "./layout/PageLayout";
 import { Card } from "../shared/ui/Card";
 import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
@@ -56,18 +56,23 @@ export function AppLayout() {
     { kind: "external", id: "tutorial", label: t("使用教程"), icon: flatColorAboutIcon },
   ];
 
-  const openTutorial = useCallback(() => {
+  const openTutorial = useCallback(async () => {
     setConfirmTutorial(false);
-    void api.openExternalUrl(tutorialUrl)
-      .then(() => {
-        setTutorialRead(true);
-        try {
-          localStorage.setItem(tutorialReadStorageKey, "true");
-        } catch {
-          // Read state remains valid for the current session when storage is unavailable.
-        }
-      })
-      .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
+    if (packagedDesktop) {
+      try {
+        await api.openExternalUrl(tutorialUrl);
+      } catch (cause) {
+        message(cause instanceof Error ? cause.message : String(cause));
+        return;
+      }
+    }
+    // On the Web the confirm control is a real link; no desktop bridge is present.
+    setTutorialRead(true);
+    try {
+      localStorage.setItem(tutorialReadStorageKey, "true");
+    } catch {
+      // Read state remains valid for the current session when storage is unavailable.
+    }
   }, [message]);
 
   const refresh = () => {
@@ -122,6 +127,7 @@ export function AppLayout() {
       title={t("打开使用教程？")}
       cancelLabel={t("取消")}
       confirmLabel={t("打开教程")}
+      confirmHref={packagedDesktop ? undefined : tutorialUrl}
       onCancel={() => setConfirmTutorial(false)}
       onConfirm={openTutorial}
     >
