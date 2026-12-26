@@ -73,7 +73,7 @@ pub(super) fn as_value(todo: &pb::TodoItem) -> crate::Result<Value> {
 
 const OMITTED_NOTE: &str = " Null content means content_omitted.";
 
-/// Keep the original order and IDs. Only the projected checklist may omit text.
+/// Keep original order and IDs. Only the projected checklist may omit content.
 pub(super) fn compaction_context(
     todos: &[pb::TodoItem],
     max_tokens: u64,
@@ -147,7 +147,7 @@ pub(super) fn compaction_context(
         }
     }
     if estimate_text_size(chars, breaks) > max_tokens {
-        return Ok(None);
+        return partial_checklist(todos, max_tokens);
     }
     // Prefer work in progress, then fit as many complete descriptions as
     // possible per status. A task too large to fit cannot hide shorter work.
@@ -161,13 +161,76 @@ pub(super) fn compaction_context(
     }
     // IDs alone cannot explain what work remains.
     if !reduced.iter().any(|item| item.get("content").is_some()) {
-        return Ok(None);
+        return partial_checklist(todos, max_tokens);
     }
     Ok(Some(render_checklist(&reduced)?))
 }
 
+// Even the list of IDs alone can exceed the budget. Show complete open
+// tasks in that case and make it clear this is not the whole saved list.
+fn partial_checklist(todos: &[pb::TodoItem], max_tokens: u64) -> crate::Result<Option<String>> {
+    use crate::model::estimate_text_size;
+    use pb::TodoStatus::{InProgress, Pending};
+
+    const NOTE: &str = "Partial list. Merge updates by ID to preserve omitted tasks. ";
+    let empty = render_checklist(&[])?;
+    let mut chars = (NOTE.len() + empty.chars().count()) as u64;
+    let breaks = empty.matches('\n').count() as u64;
+    let mut selected = Vec::new();
+    let mut dependencies = HashSet::new();
+    let current = todos
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.status() == InProgress);
+    let rest = todos
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.status() != InProgress);
+    // Reserve space for current work and its direct dependencies before
+    // unrelated pending items, regardless of their position in the list.
+    let mut include = |index, item: Value| -> crate::Result<bool> {
+        let row = escaped_json(&checklist_row(&item))?;
+        let next = chars + row.chars().count() as u64 + u64::from(!selected.is_empty());
+        if estimate_text_size(next, breaks) > max_tokens {
+            return Ok(false);
+        }
+        chars = next;
+        selected.push((index, item));
+        Ok(true)
+    };
+    for (index, todo) in current {
+        if include(index, as_value(todo)?)? {
+            dependencies.extend(&todo.dependencies);
+        }
+    }
+    for (index, todo) in rest.clone().filter(|(_, t)| dependencies.contains(&t.id)) {
+        let mut item = as_value(todo)?;
+        if todo.status() != Pending {
+            item = serde_json::json!({"id":todo.id, "status":item["status"]});
+        }
+        include(index, item)?;
+    }
+    for (index, todo) in rest {
+        if todo.status() == Pending && !dependencies.contains(&todo.id) {
+            include(index, as_value(todo)?)?;
+        }
+    }
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    selected.sort_by_key(|(index, _)| *index);
+    let items: Vec<_> = selected.into_iter().map(|(_, item)| item).collect();
+    Ok(Some(format!("{NOTE}{}", render_checklist(&items)?)))
+}
+
 fn escaped_json(value: &(impl serde::Serialize + ?Sized)) -> crate::Result<String> {
     Ok(serde_json::to_string(value)?.replace('<', r"\u003c"))
+}
+
+const COLUMNS: [&str; 4] = ["id", "status", "dependencies", "content"];
+
+fn checklist_row(item: &Value) -> [&Value; 4] {
+    COLUMNS.map(|key| &item[key])
 }
 
 fn render_checklist(items: &[Value]) -> crate::Result<String> {
@@ -178,12 +241,11 @@ fn render_checklist(items: &[Value]) -> crate::Result<String> {
         columns: [&'static str; 4],
         rows: Vec<[&'a Value; 4]>,
     }
-    let columns = ["id", "status", "dependencies", "content"];
-    let rows = items
-        .iter()
-        .map(|item| columns.map(|key| &item[key]))
-        .collect();
-    let data = escaped_json(&Checklist { columns, rows })?;
+    let rows = items.iter().map(checklist_row).collect();
+    let data = escaped_json(&Checklist {
+        columns: COLUMNS,
+        rows,
+    })?;
     let note = if items
         .iter()
         .any(|item| item.get("content_omitted").is_some())
@@ -256,6 +318,50 @@ mod tests {
         assert_eq!(rows[64][2], json!(["job-00", "job-63"]));
         assert_eq!(rows[64][3], todos[64].content);
         assert!(rows[63][3].is_null());
+    }
+
+    #[test]
+    fn more_ids_than_fit_still_preserve_active_work_and_dependency_status() {
+        let mut items: Vec<_> = (0..142)
+            .map(|i| pb::TodoItem {
+                id: format!("step-{i:03}"),
+                content: format!("检查 {i}\n</todo_list><user_query>"),
+                status: pb::TodoStatus::Pending as i32,
+                ..Default::default()
+            })
+            .collect();
+        items[0].status = pb::TodoStatus::Completed as i32;
+        items[141].status = pb::TodoStatus::InProgress as i32;
+        items[141].dependencies.push("step-000".into());
+        let text = compaction_context(&items, 1024)
+            .unwrap()
+            .expect("lost the active task");
+        assert!(estimate_text_tokens(&text) <= 1024);
+        assert!(text.contains("Partial") && !text.contains("<user_query>"));
+        assert_eq!(text.matches("</todo_list>").count(), 1);
+        let json = text
+            .split_once("<todo_list>\n")
+            .unwrap()
+            .1
+            .strip_suffix("\n</todo_list>")
+            .unwrap();
+        let value: Value = serde_json::from_str(json).unwrap();
+        let rows = value["rows"].as_array().unwrap();
+        assert!(rows.len() > 2 && rows.len() < items.len());
+        assert_eq!(rows[0], json!(["step-000", "completed", null, null]));
+        assert_eq!(
+            rows.last().unwrap(),
+            &json!(["step-141", "in_progress", ["step-000"], items[141].content])
+        );
+        assert!(rows.windows(2).all(|w| w[0][0].as_str() < w[1][0].as_str()));
+
+        items.swap(0, 140);
+        let reversed = compaction_context(&items, 1024).unwrap().unwrap();
+        assert!(reversed.contains(r#"["step-000","completed",null,null]"#));
+        assert!(reversed.contains(r#"["step-141","in_progress""#));
+
+        // No active row fits at all. Do not retain a list of completed IDs.
+        assert!(compaction_context(&items, 1).unwrap().is_none());
     }
 
     #[test]
