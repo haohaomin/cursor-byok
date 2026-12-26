@@ -112,11 +112,28 @@ fn normalized_text(value: &str) -> Cow<'_, str> {
     }
 }
 
-fn is_full_replacement(before: &[&str], after: &[&str]) -> bool {
-    if before.is_empty()
-        || after.is_empty()
-        || before.first() == after.first()
-        || before.last() == after.last()
+fn is_contiguous_replacement(before: &[&str], after: &[&str]) -> bool {
+    // Myers strips matching ends before checking its deadline. Only the
+    // remaining lines can contribute another match inside the changed block.
+    let head = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let previous = before[..head].last();
+    let (before, after) = (&before[head..], &after[head..]);
+    let tail = before
+        .iter()
+        .rev()
+        .zip(after.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let next = before.get(before.len() - tail);
+    let (before, after) = (&before[..before.len() - tail], &after[..after.len() - tail]);
+    if before.is_empty() || after.is_empty() {
+        return false;
+    }
+    // A repeated line at either edge lets similar shift an edit into the
+    // surrounding context. Keep its normal tie-breaking for those cases.
+    if [before, after]
+        .iter()
+        .any(|lines| lines.last() == previous || lines.first() == next)
     {
         return false;
     }
@@ -153,18 +170,33 @@ fn preview<'a>(diff: &'a TextDiff<'a, 'a, 'a, str>, limit: usize) -> String {
         .map_or(compact.as_str(), |(h, _)| h);
     if first.len() > limit {
         if let Some((removed, added)) = first.split_once("\n+") {
-            let budget = limit - 2;
-            let left = removed
-                .len()
-                .min((budget / 2).max(budget.saturating_sub(added.len())));
-            return format!(
-                "{}\n+{}",
-                excerpt(removed, left),
-                excerpt(added, budget - left)
-            );
+            if let Some((header, old)) = removed.split_once("\n-") {
+                return replacement_preview(header, old, added, limit);
+            }
         }
     }
     compact
+}
+
+fn replacement_preview(header: &str, old: &str, new: &str, limit: usize) -> String {
+    // Both sides can begin with the same very long line. Keep the first
+    // changed character in view, including when it ends a UTF-8 sequence.
+    let common = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let start = old.floor_char_boundary(common.saturating_sub(limit / 8));
+    let mark = if start == 0 { "" } else { "[truncated] " };
+    let (old, new) = (&old[start..], &new[start..]);
+    let prefix = header.len() + 2;
+    let budget = limit - 2 - mark.len() * 2;
+    let left = (prefix + old.len()).min((budget / 2).max(budget.saturating_sub(new.len())));
+    format!(
+        "{header}\n-{mark}{}\n+{mark}{}",
+        excerpt(old, left - prefix),
+        excerpt(new, budget - left)
+    )
 }
 
 fn excerpt(text: &str, limit: usize) -> Cow<'_, str> {
@@ -183,9 +215,8 @@ pub(crate) fn success(path: String, write: &EditWrite, limit: usize) -> pb::Edit
     let old = before.tokenize_lines();
     let new = after.tokenize_lines();
     let mut config = TextDiff::configure();
-    if is_full_replacement(&old, &new) {
-        // With no common lines the only possible diff is a full replacement.
-        // Tell Myers to emit it immediately instead of searching quadratically.
+    if is_contiguous_replacement(&old, &new) {
+        // The changed block has no common lines. Skip the quadratic search.
         config.timeout(Duration::ZERO);
     }
     let diff = config.newline_terminated(true).diff_slices(&old, &new);
@@ -429,7 +460,7 @@ fn normalized(value: &str) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{edit_notebook, is_full_replacement, pb, success, EditWrite, TextDiff};
+    use super::{edit_notebook, is_contiguous_replacement, pb, success, EditWrite, TextDiff};
     use crate::model::ToolCall;
 
     #[test]
@@ -469,10 +500,40 @@ mod tests {
     }
 
     #[test]
+    fn preview_shows_a_change_after_a_long_shared_prefix() {
+        let common = "同一行🙂".repeat(4000);
+        for (old, new) in [("旧值", "新值"), ("", "新增"), ("移除", "")] {
+            for suffix in ["", "\n", &common] {
+                let before = format!("{common}{old}{suffix}");
+                let after = format!("{common}{new}{suffix}");
+                let diff = TextDiff::from_lines(&before, &after);
+                for limit in [4096, 32768] {
+                    let text = super::preview(&diff, limit);
+                    let (deleted, inserted) = text.split_once("\n+").unwrap();
+                    assert!(text.len() <= limit);
+                    assert!(
+                        deleted.contains(old) && inserted.contains(new),
+                        "{old} → {new}"
+                    );
+                    assert!(deleted.contains("[truncated]") && inserted.contains("[truncated]"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn full_replacements_keep_context_and_shared_lines_match_the_regular_diff() {
-        assert!(is_full_replacement(&["x", "x"], &["y", "y"]));
-        assert!(!is_full_replacement(&["a", "x", "b"], &["a", "y", "b"]));
-        assert!(!is_full_replacement(&["x", "a", "x"], &["y", "a", "y"]));
+        assert!(is_contiguous_replacement(&["x", "x"], &["y", "y"]));
+        assert!(is_contiguous_replacement(
+            &["a", "x", "b"],
+            &["a", "y", "b"]
+        ));
+        assert!(!is_contiguous_replacement(
+            &["x", "a", "x"],
+            &["y", "a", "y"]
+        ));
+        assert!(!is_contiguous_replacement(&["a", "b"], &["a", "x", "b"]));
+        assert!(!is_contiguous_replacement(&["y", "x"], &["x", "x"]));
         let samples = [
             "",
             "x",
@@ -485,11 +546,19 @@ mod tests {
             "head\ny\ny\ntail\n",
             "head\nx\ny\nx\ntail\n",
         ];
-        for before in samples {
-            for after in samples {
+        let mut samples = samples.map(str::to_owned).to_vec();
+        for bits in 1..32_u32 {
+            samples.push(
+                (0..bits.ilog2())
+                    .map(|i| if bits & (1 << i) == 0 { "a\n" } else { "b\n" })
+                    .collect(),
+            );
+        }
+        for before in &samples {
+            for after in &samples {
                 let write = EditWrite {
-                    before: Some(before.into()),
-                    after: after.into(),
+                    before: Some(before.clone()),
+                    after: after.clone(),
                 };
                 let Some(pb::edit_result::Result::Success(card)) =
                     success("file".into(), &write, 4096).result
