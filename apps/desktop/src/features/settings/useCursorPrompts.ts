@@ -54,5 +54,5 @@ export function useCursorPrompts() {
     } catch (cause) { report(cause); }
     finally { setSaving(false); }
   };
-  return { view, draft, setDraft, loading: loadingView || opening, saving, open, save, close: () => setDraft(null) };
+  return { active: pageActive, view, draft, setDraft, loading: loadingView || opening, saving, open, save, close: () => setDraft(null) };
 }
