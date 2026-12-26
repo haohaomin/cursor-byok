@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
+import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
 import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
 import { Button } from "../../shared/ui/Button";
@@ -72,11 +73,12 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   channelName?: string;
 }) {
   const manualBatchChoice = useRef(false);
+  const headerKey = useMemo(() => discoveryHeadersKey(draft.customHeadersText), [draft.customHeadersText]);
   // Changing the discovery source starts a new selection. An empty response
   // from the same source must not silently opt a manual selection back in.
   useEffect(() => {
     manualBatchChoice.current = false;
-  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, draft.customHeadersText]);
+  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, headerKey]);
   const modelCombobox = useRef<ComboboxHandle>(null);
   const editorFocusRevision = useRef(0);
   const [completedDiscovery, setCompletedDiscovery] = useState<{

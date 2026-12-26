@@ -6,6 +6,7 @@ import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } 
 import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
+import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
@@ -169,7 +170,8 @@ export function CursorSettingsPage() {
       || draft.model.base_url !== next.model.base_url
       || draft.model.api_key !== next.model.api_key
       || draft.model.custom_headers_enabled !== next.model.custom_headers_enabled
-      || draft.customHeadersText !== next.customHeadersText) {
+      || (draft.customHeadersText !== next.customHeadersText
+        && discoveryHeadersKey(draft.customHeadersText) !== discoveryHeadersKey(next.customHeadersText))) {
       discovery.current?.abort();
       discovery.current = null;
       setDiscovering(false);
