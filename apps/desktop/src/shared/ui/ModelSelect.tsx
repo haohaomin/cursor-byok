@@ -1,3 +1,4 @@
+import { restoreFocusOnRemoval } from "./virtualFocus";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -162,17 +163,7 @@ function RouteModelSelect(props: ModelSelectProps) {
   const bindOption = (node: HTMLLabelElement | null) => {
     if (!node) return;
     if (node.dataset.modelSelectValue === pendingFocus.current) queueMicrotask(() => finishPendingFocus(node));
-    const frame = node.closest<HTMLDivElement>('[role="listbox"]');
-    return () => {
-      if (!node.contains(document.activeElement)) return;
-      // Wheel/drag (or an options update) can unmount a focused virtual row.
-      // A ref refresh or a closed menu must not take focus back.
-      queueMicrotask(() => {
-        if (!node.isConnected && frame?.isConnected && frame === listbox.current && document.activeElement === document.body) {
-          frame.focus({ preventScroll: true });
-        }
-      });
-    };
+    return () => restoreFocusOnRemoval(node, listbox);
   };
   const onListScroll = () => {
     if (pendingFocus.current !== null) { finishPendingFocus(); return; }

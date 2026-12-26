@@ -51,6 +51,11 @@
   }
 }
 
+.longMenu {
+  width: min(320px, calc(100vw - 20px));
+  overflow-y: hidden;
+}
+
 .openIcon {
   transform: rotate(180deg);
 }

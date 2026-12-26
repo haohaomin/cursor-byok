@@ -2,7 +2,10 @@ import { autoUpdate, computePosition, flip, offset, shift, size } from "@floatin
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
+import { VirtualList } from "../virtual/VirtualList";
+import type { VirtualListApi } from "../virtual/virtualTypes";
 import { Button } from "./Button";
+import { restoreFocusOnRemoval } from "./virtualFocus";
 import { Icon } from "./Icon";
 import { chevronDownIcon } from "./icons";
 import styles from "./ActionMenu.module.scss";
@@ -28,30 +31,13 @@ type ActionMenuProps = {
   triggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
-type MenuEdge = "first" | "last";
+const rowHeight = 30;
+const visibleRows = 10;
 
-function availableActions(menu: HTMLElement | null) {
-  return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
-}
-
-function revealAction(menu: HTMLElement, action: HTMLElement) {
-  const frame = menu.getBoundingClientRect();
-  const item = action.getBoundingClientRect();
-  const top = frame.top + menu.clientTop;
-  const bottom = top + menu.clientHeight;
-  // Scroll the portal itself, without moving the page underneath it.
-  if (item.top < top) menu.scrollTop += item.top - top;
-  else if (item.bottom > bottom) menu.scrollTop += item.bottom - bottom;
-}
-
-function focusAction(menu: HTMLElement | null, action: HTMLButtonElement | undefined) {
-  if (!menu || !action) return;
-  action.focus({ preventScroll: true });
-  revealAction(menu, action);
-}
-
-function focusMenuEdge(menu: HTMLElement | null, edge: MenuEdge) {
-  focusAction(menu, availableActions(menu).at(edge === "first" ? 0 : -1));
+function focusAction(button: HTMLButtonElement) {
+  button.focus({ preventScroll: true });
+  // A virtual row can mount before the list receives its resized viewport.
+  button.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 /** 触发器 + 动作列表的下拉菜单,用于容纳卡片上的次要操作。 */
@@ -71,35 +57,73 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
   }, [triggerRef]);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
-  const focusOnOpen = useRef<MenuEdge | null>(null);
+  const list = useRef<VirtualListApi | null>(null);
+  const pendingFocus = useRef<number | null>(null);
+  const virtual = items.length > visibleRows;
+  const actions = items.flatMap((item, index) => item.type === "text" ? [] : [index]);
+  const enabled = actions.filter((index) => {
+    const item = items[index];
+    return item.type !== "text" && !item.disabled;
+  });
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState({ left: 0, top: 0 });
+  const [position, setPosition] = useState<{ left: number; top: number; maxHeight?: number }>({ left: 0, top: 0 });
+
+  const focus = (index: number | undefined) => {
+    if (index === undefined) return;
+    const root = menu.current;
+    pendingFocus.current = index;
+    if (!root) return;
+    if (virtual) list.current?.scrollToIndex(index);
+    const target = root.querySelector<HTMLButtonElement>(`[data-action-index="${index}"]`);
+    if (target) {
+      pendingFocus.current = null;
+      focusAction(target);
+    } else {
+      // Keep key events inside the menu until the destination row mounts.
+      root.focus({ preventScroll: true });
+    }
+  };
 
   useLayoutEffect(() => {
-    if (!open || !trigger.current || !menu.current) return;
-    return autoUpdate(trigger.current, menu.current, () =>
-      void computePosition(trigger.current!, menu.current!, {
+    const reference = trigger.current;
+    const popup = menu.current;
+    if (!open || !reference || !popup) return;
+    let revision = 0;
+    const stop = autoUpdate(reference, popup, () => {
+      const request = ++revision;
+      let maxHeight: number | undefined;
+      void computePosition(reference, popup, {
         placement: "bottom-end",
         middleware: [
           offset(5),
           flip({ padding: 10 }),
           shift({ padding: 10 }),
-          size({ padding: 10, apply: ({ availableHeight, elements }) => {
-            elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
-            const active = document.activeElement;
-            if (active instanceof HTMLButtonElement && elements.floating.contains(active)) {
-              revealAction(elements.floating, active);
-            }
+          size({ padding: 10, apply: ({ availableHeight }) => {
+            maxHeight = Math.max(0, availableHeight);
           } }),
         ],
-      }).then(({ x, y }) => setPosition({ left: x, top: y })));
+      }).then(({ x, y }) => {
+        if (request === revision) setPosition({ left: x, top: y, maxHeight });
+      });
+    });
+    return () => {
+      revision++;
+      stop();
+    };
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!open || !focusOnOpen.current) return;
-    focusMenuEdge(menu.current, focusOnOpen.current);
-    focusOnOpen.current = null;
-  }, [open]);
+    if (!open) {
+      pendingFocus.current = null;
+      list.current = null;
+      return;
+    }
+    const active = document.activeElement;
+    if (pendingFocus.current !== null) focus(pendingFocus.current);
+    else if (active instanceof HTMLButtonElement && menu.current?.contains(active)) {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [open, virtual, position.maxHeight]);
 
   useEffect(() => {
     if (!open) return;
@@ -114,8 +138,36 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
 
   const close = () => {
     setOpen(false);
-    trigger.current?.focus();
+    trigger.current?.focus({ preventScroll: true });
   };
+
+  const renderItem = (item: ActionMenuItem, index: number) => item.type === "text" ? (
+    <span key={item.id} className={styles.textItem}>{item.label}</span>
+  ) : (
+    <button
+      key={item.id}
+      ref={(node) => {
+        if (!node) return;
+        if (pendingFocus.current === index) {
+          pendingFocus.current = null;
+          focusAction(node);
+        }
+        return () => restoreFocusOnRemoval(node, menu);
+      }}
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      disabled={item.disabled}
+      data-action-index={index}
+      aria-posinset={virtual ? actions.indexOf(index) + 1 : undefined}
+      aria-setsize={virtual ? actions.length : undefined}
+      onClick={() => {
+        // The action can open a dialog, which must capture the trigger as its opener.
+        close();
+        item.onSelect();
+      }}
+    >{item.label}</button>
+  );
 
   return <>
     <Button
@@ -127,7 +179,7 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
       aria-expanded={open}
       onClick={(event) => {
         // Native keyboard or assistive activation has no click count.
-        if (!open) focusOnOpen.current = event.detail === 0 ? "first" : null;
+        if (!open && event.detail === 0) focus(enabled[0]);
         setOpen(!open);
       }}
       onKeyDown={(event) => {
@@ -137,13 +189,8 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
           setOpen(false);
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
-          const edge = event.key === "ArrowDown" ? "first" : "last";
-          if (open) {
-            focusMenuEdge(menu.current, edge);
-          } else {
-            focusOnOpen.current = edge;
-            setOpen(true);
-          }
+          focus(event.key === "ArrowDown" ? enabled[0] : enabled.at(-1));
+          setOpen(true);
         }
       }}
     >
@@ -154,9 +201,16 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
       <div
         id={menuId}
         ref={menu}
-        className={styles.menu}
+        className={virtual ? `${styles.menu} ${styles.longMenu}` : styles.menu}
         role="menu"
-        style={{ left: position.left, top: position.top }}
+        tabIndex={-1}
+        style={position}
+        onPointerDown={(event) => event.stopPropagation()}
+        onWheelCapture={(event) => {
+          if (event.ctrlKey || !event.deltaY) return;
+          pendingFocus.current = null;
+          if (event.currentTarget.contains(document.activeElement)) event.currentTarget.focus({ preventScroll: true });
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.preventDefault();
@@ -167,37 +221,26 @@ function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps
             setOpen(false);
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            const actions = availableActions(event.currentTarget);
-            if (!actions.length) return;
-            const index = actions.findIndex((action) => action === event.target);
+            if (!enabled.length) return;
+            const current = pendingFocus.current ?? Number((event.target as HTMLElement).dataset.actionIndex);
+            const index = enabled.indexOf(current);
             const step = event.key === "ArrowDown" ? 1 : -1;
-            const next = index < 0 ? (step === 1 ? 0 : actions.length - 1)
-              : (index + step + actions.length) % actions.length;
-            focusAction(event.currentTarget, actions[next]);
+            const next = index < 0 ? (step === 1 ? 0 : enabled.length - 1)
+              : (index + step + enabled.length) % enabled.length;
+            focus(enabled[next]);
           }
         }}
       >
-        {items.map((item) => item.type === "text" ? (
-          <span key={item.id} className={styles.textItem}>
-            {item.label}
-          </span>
-        ) : (
-          <button
-            key={item.id}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            disabled={item.disabled}
-            onClick={() => {
-              // Restore the opener before invoking an action. An action that
-              // opens a dialog can then capture the trigger for its return focus.
-              close();
-              item.onSelect();
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+        {virtual ? <VirtualList
+          items={items}
+          itemKey="id"
+          estimatedItemHeight={rowHeight}
+          style={{ height: Math.max(0, Math.min(rowHeight * visibleRows, (position.maxHeight ?? Infinity) - 10)) }}
+          onReady={(api) => {
+            list.current = api;
+            if (pendingFocus.current !== null) api.scrollToIndex(pendingFocus.current);
+          }}
+        >{renderItem}</VirtualList> : items.map(renderItem)}
       </div>,
       document.body,
     )}
