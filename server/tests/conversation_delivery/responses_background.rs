@@ -10,6 +10,94 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 #[tokio::test]
+async fn invalid_checkpoint_tools_cannot_consume_a_background_notification() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("retry", "Received."));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let call = |id: &str| json!({"type":"tool-call","toolName":"Shell","toolCallId":id,"args":{}});
+    let result = |id: &str| json!({"type":"tool-result","toolName":"Shell","toolCallId":id,"result":"Running"});
+    let assistant = |calls: Vec<Value>| json!({"role":"assistant","content":calls});
+    let tool = |part: Value| json!({"role":"tool","content":[part]});
+    let a = assistant(vec![call("a")]);
+    let t = tool(result("a"));
+    let mut wrong_name = t.clone();
+    wrong_name["content"][0]["toolName"] = json!("Read");
+    let mut extra = t.clone();
+    extra["content"].as_array_mut().unwrap().push(result("b"));
+    let prefix = [
+        json!({"role":"system","content":"Prompt"}),
+        json!({"role":"user","content":"Start work."}),
+    ];
+    let invalid = [
+        vec![assistant(vec![call(" ")]), tool(result(" "))],
+        vec![a.clone()],
+        vec![t.clone()],
+        vec![a.clone(), t.clone(), tool(result("b"))],
+        vec![assistant(vec![call("a"), call("a")]), t.clone()],
+        vec![a.clone(), t.clone(), t.clone()],
+        vec![a.clone(), wrong_name],
+        vec![a.clone(), tool(call("a"))],
+        vec![a.clone(), extra],
+    ];
+    // Results may be returned out of order, and the next round may reuse an ID.
+    let valid = vec![
+        assistant(vec![call("a"), call("b")]),
+        tool(result("b")),
+        t.clone(),
+        a,
+        t,
+    ];
+    let retries = invalid.len();
+    for (index, roots) in invalid.into_iter().chain([valid]).enumerate() {
+        let mut state = pb::ConversationStateStructure::default();
+        for root in prefix.iter().chain(&roots) {
+            let id = store
+                .put_blob(&serde_json::to_vec(root).unwrap(), &[])
+                .await
+                .unwrap();
+            state.root_prompt_messages_json.push(id.as_bytes().to_vec());
+        }
+        let handle = registry
+            .get_or_create(&format!("import-{index}"))
+            .await
+            .unwrap();
+        if index == retries {
+            drive_completion(&handle, shell_completion_run(state)).await;
+            break;
+        }
+        drive_completion_expecting(
+            &handle,
+            shell_completion_run(state),
+            Some("invalid_argument"),
+        )
+        .await;
+        assert!(provider.requests().is_empty());
+        let messages: i64 = sqlx::query_scalar("SELECT count(*) FROM messages")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(messages, 0, "bad history was imported on attempt {index}");
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let results: Vec<_> = requests[0]
+        .history
+        .iter()
+        .filter_map(|m| match &m.content {
+            ProjectedContent::ToolResult(result) => Some(result.call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results, ["b", "a", "a"]);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn responses_shell_completion_preserves_tool_pairing_after_restart() {
     verify_completion(false, ProviderKind::OpenAiResponses).await;
 }

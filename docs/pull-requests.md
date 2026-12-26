@@ -2,6 +2,8 @@
 
 ## 2026-12-26 上游 PR 复测
 
+复核 [#421](https://github.com/leookun/cursor-byok/pull/421) 的 `8c3cedff`。补丁按 Responses 输出项补全正文，未涉及客户端导入历史。保留本仓库已有的正文修复，另为 [#379 的历史工具调用和回执](issues.md#2026-12-26-本地复测)补上导入校验。
+
 复核 [#378](https://github.com/leookun/cursor-byok/pull/378) 的 `1b29c79f`。原补丁关注摘要完成与检查点发布的顺序。另测压缩前的显示状态已经落后一轮的情况，本地独立修复[编辑归档、Review 和待办恢复](issues.md#2026-12-26-本地复测)。保留本仓库每批请求各自超时的设置。未合入冲突补丁。
 
 复查 [#296 关联的 hainuoli/cursor-byok PR #21](https://github.com/hainuoli/cursor-byok/pull/21) `ce803c83`。该补丁处理写入和编辑快照，未处理 Delete 原文。[本地删除回放](issues.md#2026-12-26-本地复测)中无需调整已知原文的识别，也未发现需要另行移植的内容。

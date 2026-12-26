@@ -225,6 +225,16 @@ pub(super) fn assistant_content(
     calls: Vec<ToolCallContent>,
     reasoning: Vec<ReasoningPart>,
 ) -> Result<MessageContent> {
+    // Staged assistants can be resumed before any results exist. Their call
+    // IDs must already identify a single tool within this round.
+    let mut ids = std::collections::HashSet::new();
+    if calls.iter().any(|call| {
+        call.call_id.trim().is_empty() || call.name.trim().is_empty() || !ids.insert(&call.call_id)
+    }) {
+        return Err(Error::Protocol(
+            "invalid conversation history tool call".into(),
+        ));
+    }
     let mut thinking = String::new();
     let mut signatures = Vec::new();
     let mut redacted = false;
@@ -309,11 +319,18 @@ fn decode_replay_state(signature: &str) -> Result<crate::model::ProviderReplaySt
 }
 
 fn decode_tool_result(value: &Value) -> Result<ToolResultContent> {
-    let part = value
+    let part = match value
         .get("content")
         .and_then(Value::as_array)
-        .and_then(|parts| parts.first())
-        .ok_or_else(|| Error::Protocol("Cursor tool message has no result part".into()))?;
+        .map(Vec::as_slice)
+    {
+        Some([part]) if part.get("type").and_then(Value::as_str) == Some("tool-result") => part,
+        _ => {
+            return Err(Error::Protocol(
+                "Cursor tool message must contain exactly one tool result".into(),
+            ))
+        }
+    };
     Ok(ToolResultContent {
         call_id: required_string(part, "toolCallId")?.into(),
         name: required_string(part, "toolName")?.into(),

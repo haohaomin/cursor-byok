@@ -482,6 +482,7 @@ impl CheckpointBuilder {
             }
             messages.push(message);
         }
+        messages::validate_tool_pairs(&messages)?;
         Ok(messages)
     }
 }

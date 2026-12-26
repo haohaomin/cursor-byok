@@ -58,7 +58,6 @@ async fn decode_messages(
         conversation_history_message::Message as Entry,
         conversation_history_user_content::Content as User,
     };
-    let mut pending = HashMap::new();
     let mut messages = Vec::new();
     let mut images = HashMap::new();
     for (index, entry) in history.messages.iter().enumerate() {
@@ -84,11 +83,6 @@ async fn decode_messages(
             )) => continue,
             _ => {}
         }
-        if !pending.is_empty() && !matches!(entry, Entry::Tool(_)) {
-            return Err(Error::Protocol(
-                "conversation history is missing tool results".into(),
-            ));
-        }
         let (role, origin, content) = match entry {
             Entry::User(user) => {
                 let mut parts = Vec::new();
@@ -106,19 +100,8 @@ async fn decode_messages(
                 messages.push(CanonicalMessage::parts(id, Role::User, Origin::User, parts));
                 continue;
             }
-            Entry::Assistant(value) => (
-                Role::Assistant,
-                Origin::Assistant,
-                assistant(value, &id, &mut pending)?,
-            ),
-            Entry::Tool(value) => {
-                if pending.remove(value.tool_call_id.as_str()) != Some(value.tool_name.as_str()) {
-                    return Err(Error::Protocol(
-                        "unmatched conversation history tool result".into(),
-                    ));
-                }
-                (Role::Tool, Origin::Tool, tool(value, &mut images)?)
-            }
+            Entry::Assistant(value) => (Role::Assistant, Origin::Assistant, assistant(value, &id)?),
+            Entry::Tool(value) => (Role::Tool, Origin::Tool, tool(value, &mut images)?),
         };
         messages.push(CanonicalMessage {
             message_id: id,
@@ -128,21 +111,47 @@ async fn decode_messages(
             runtime_event_id: None,
         });
     }
-    if !pending.is_empty() {
-        return Err(Error::Protocol(
-            "conversation history is missing tool results".into(),
-        ));
-    }
+    validate_tool_pairs(&messages)?;
     for data in images.into_values() {
         store.put_blob(&data, &[]).await?;
     }
     Ok(messages)
 }
 
-fn assistant<'a>(
-    message: &'a pb::ConversationHistoryAssistantMessage,
+/// Both checkpoint roots and imported history represent completed rounds.
+/// Results can arrive in any order, but never after the next message.
+pub(crate) fn validate_tool_pairs(history: &[CanonicalMessage]) -> Result<()> {
+    let mut pending = HashMap::new();
+    let incomplete = || Error::Protocol("conversation history is missing tool results".into());
+    for message in history {
+        match &message.content {
+            MessageContent::ToolResult(result) => {
+                if pending.remove(result.call_id.as_str()) != Some(result.name.as_str()) {
+                    return Err(Error::Protocol(
+                        "unmatched conversation history tool result".into(),
+                    ));
+                }
+            }
+            _ if !pending.is_empty() => return Err(incomplete()),
+            MessageContent::Assistant { tool_calls, .. } => {
+                pending.extend(
+                    tool_calls
+                        .iter()
+                        .map(|call| (call.call_id.as_str(), call.name.as_str())),
+                );
+            }
+            _ => {}
+        }
+    }
+    if !pending.is_empty() {
+        return Err(incomplete());
+    }
+    Ok(())
+}
+
+fn assistant(
+    message: &pb::ConversationHistoryAssistantMessage,
     id: &str,
-    pending: &mut HashMap<&'a str, &'a str>,
 ) -> Result<MessageContent> {
     use pb::conversation_history_assistant_content::Content;
     let mut text = String::new();
@@ -160,16 +169,6 @@ fn assistant<'a>(
                 data: value.data.clone(),
             }),
             Content::ToolCall(call) => {
-                if call.tool_call_id.trim().is_empty()
-                    || call.tool_name.trim().is_empty()
-                    || pending
-                        .insert(&call.tool_call_id, &call.tool_name)
-                        .is_some()
-                {
-                    return Err(Error::Protocol(
-                        "invalid conversation history tool call".into(),
-                    ));
-                }
                 calls.push(ToolCallContent {
                     index: calls.len(),
                     call_id: call.tool_call_id.clone(),

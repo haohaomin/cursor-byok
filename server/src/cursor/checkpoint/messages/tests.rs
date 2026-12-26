@@ -92,6 +92,28 @@ fn pending_tool_round_is_one_complete_assistant_message_and_round_trips() {
 }
 
 #[test]
+fn pending_tool_calls_need_distinct_nonempty_ids_and_names() {
+    let part = |id: &str, name: &str| {
+        json!({
+            "type": "tool-call", "toolCallId":id, "toolName":name, "args":{}
+        })
+    };
+    for content in [
+        vec![part("", "Read")],
+        vec![part("  ", "Read")],
+        vec![part("a", " ")],
+        vec![part("a", "Read"), part("a", "Grep")],
+    ] {
+        let raw = json!({
+            "role":"assistant", "content":content,
+            "providerOptions":{"cursor":{"pendingToolCallStartedAtMs":42}}
+        })
+        .to_string();
+        assert!(decode_pending(&raw).is_err(), "{raw}");
+    }
+}
+
+#[test]
 fn cursor_wire_ids_are_projection_metadata_not_internal_message_ids() {
     let assistant = ProjectedMessage {
         message_id: "internal-assistant-id".into(),

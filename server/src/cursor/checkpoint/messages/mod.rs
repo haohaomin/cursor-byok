@@ -6,6 +6,7 @@ mod decode;
 mod encode;
 mod history;
 
+pub(super) use history::validate_tool_pairs;
 pub(crate) use history::{import, import_trailing, replaces_user_info};
 
 pub use decode::{decode, decode_pending};
