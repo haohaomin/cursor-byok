@@ -1,5 +1,6 @@
 import { maxSystemPromptBytes, systemPromptBytes, trimSystemPrompt } from "../../shared/utils/modelSystemPrompt";
-import { cloneElement, isValidElement, useCallback, useEffect, useRef, useState } from "react";
+import { cloneElement, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiRequestError, configuredPluginModels, type Model, type ModelBackup, type ModelInput, type ModelChannel } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
@@ -63,7 +64,10 @@ export function CursorSettingsPage() {
   const discovery = useRef<AbortController | null>(null);
   useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
-  const [caCommand, setCaCommand] = useState<string | null>(null);
+  const { active: caPageActive } = useKeepAliveContext();
+  const caVisit = useRef({ active: caPageActive, revision: 0 });
+  const [caVisitCommand, setCaCommand] = useState<string | null>(null);
+  const caCommand = caPageActive ? caVisitCommand : null;
   const [caCopyStatus, setCaCopyStatus] = useState<"pending" | "copied" | "manual">("pending");
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
@@ -99,6 +103,15 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
+  useLayoutEffect(() => {
+    caVisit.current.active = caPageActive;
+    if (!caPageActive) {
+      caVisit.current.revision += 1;
+      // The cached page no longer owns an unconfirmed installation prompt.
+      setCaCommand(null);
+      setCaCopyStatus("pending");
+    }
+  }, [caPageActive]);
   useEffect(() => {
     if (!caCommand) return;
     let active = true;
@@ -110,8 +123,10 @@ export function CursorSettingsPage() {
   }, [caCommand]);
 
   const initializeCa = async () => {
+    if (!caVisit.current.active) return;
+    const revision = caVisit.current.revision;
     const status = await appStore.initializeCursorCa();
-    if (status?.ca === "untrusted" && status.ca_install_command) {
+    if (caVisit.current.active && caVisit.current.revision === revision && status?.ca === "untrusted" && status.ca_install_command) {
       setCaCopyStatus("pending");
       setCaCommand(status.ca_install_command);
     }
