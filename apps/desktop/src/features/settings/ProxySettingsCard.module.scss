@@ -49,5 +49,20 @@
 }
 
 @media (max-width: 680px) {
-  .control { width: 68%; }
+  .row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .control,
+  .value {
+    width: 100%;
+    max-width: none;
+    text-align: left;
+  }
+
+  .row > label {
+    max-width: 100%;
+  }
 }
