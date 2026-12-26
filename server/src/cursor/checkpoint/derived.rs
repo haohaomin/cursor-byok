@@ -1,6 +1,4 @@
 //! Derives Todo, Plan, and related checkpoint state from Messages.
-use std::collections::HashMap;
-
 use prost::Message;
 
 use crate::{
@@ -133,33 +131,42 @@ impl CheckpointBuilder {
 pub(super) fn update_current_step_state(
     messages: &[CanonicalMessage],
 ) -> Option<pb::CommunicateUpdateTurnState> {
-    let result_indices = messages
-        .iter()
-        .filter_map(|message| match &message.content {
-            MessageContent::ToolResult(result) => {
-                update_message_index(&result.content).map(|index| (result.call_id.as_str(), index))
-            }
-            _ => None,
-        })
-        .collect::<HashMap<_, _>>();
     let mut state = pb::CommunicateUpdateTurnState::default();
-    for message in messages {
-        let MessageContent::Assistant { tool_calls, .. } = &message.content else {
+    // A call ID is unique only inside its own tool round. Iterate the calls
+    // in declaration order even when their receipts arrived in reverse.
+    for round in messages.chunk_by(|_, next| matches!(next.content, MessageContent::ToolResult(_)))
+    {
+        let MessageContent::Assistant { tool_calls, .. } = &round[0].content else {
             continue;
         };
         for call in tool_calls {
             if normalize(&call.name) != "updatecurrentstep" {
                 continue;
             }
+            let Some(result) = round[1..]
+                .iter()
+                .find_map(|message| match &message.content {
+                    MessageContent::ToolResult(result)
+                        if !result.is_error
+                            && result.call_id == call.call_id
+                            && result.name == call.name =>
+                    {
+                        Some(result)
+                    }
+                    _ => None,
+                })
+            else {
+                continue;
+            };
             if let (Some(step), Some(message_index)) = (
                 call.arguments
                     .get("current_step")
                     .and_then(serde_json::Value::as_str),
-                result_indices.get(call.call_id.as_str()),
+                update_message_index(&result.content),
             ) {
                 state.history.push(pb::CommunicateUpdateHistoryEntry {
                     step: step.into(),
-                    message_index: *message_index,
+                    message_index,
                 });
             }
             if let Some(summary) = call

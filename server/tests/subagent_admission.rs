@@ -837,22 +837,31 @@ async fn missing_message_id_on_a_root_run_is_still_rejected() {
 async fn idless_subagent_with_only_tool_header_keeps_parent_progress() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
-    provider.push(vec![
-        ModelEvent::Start {
-            model_call_id: "progress".into(),
-        },
-        ModelEvent::ToolCallStart {
-            index: 0,
-            call_id: "progress-call".into(),
-            name: "UpdateCurrentStep".into(),
-        },
-        ModelEvent::ToolCallArgumentsDelta {
-            index: 0,
-            delta: r#"{"current_step":"reviewing","final_summary":"review complete"}"#.into(),
-        },
-        ModelEvent::ToolCallEnd { index: 0 },
-        ModelEvent::Done(FinishReason::ToolUse),
-    ]);
+    // A provider can reuse a tool call ID in the next model response.
+    for (index, step) in [
+        serde_json::json!({"current_step":"reading","completed_subtitle":"file read"}),
+        serde_json::json!({"current_step":"reviewing","final_summary":"review complete"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        provider.push(vec![
+            ModelEvent::Start {
+                model_call_id: format!("progress-{index}"),
+            },
+            ModelEvent::ToolCallStart {
+                index: 0,
+                call_id: "progress-call".into(),
+                name: "UpdateCurrentStep".into(),
+            },
+            ModelEvent::ToolCallArgumentsDelta {
+                index: 0,
+                delta: step.to_string(),
+            },
+            ModelEvent::ToolCallEnd { index: 0 },
+            ModelEvent::Done(FinishReason::ToolUse),
+        ]);
+    }
     let registry = registry(&store, &provider);
     let state = complete(
         &registry,
@@ -867,6 +876,13 @@ async fn idless_subagent_with_only_tool_header_keeps_parent_progress() {
         .get("parent-task")
         .expect("parent association survives partial headers");
     assert_eq!(progress.final_summary.as_deref(), Some("review complete"));
-    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(progress.completed_subtitle.as_deref(), Some("file read"));
+    let history: Vec<_> = progress
+        .history
+        .iter()
+        .map(|entry| (entry.step.as_str(), entry.message_index))
+        .collect();
+    assert_eq!(history, [("reading", 1), ("reviewing", 2)]);
+    assert_eq!(provider.requests().len(), 3);
     registry.shutdown().await;
 }
