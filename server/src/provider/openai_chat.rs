@@ -1,4 +1,6 @@
 //! Implements the OpenAI Chat Completions provider adapter.
+mod reasoning;
+
 use std::collections::BTreeMap;
 
 use async_stream::try_stream;
@@ -88,7 +90,8 @@ impl Provider for OpenAiChatProvider {
                 tools_count = request.prompt.tools.len(),
                 "OpenAI Chat provider stream started"
             );
-            let messages = openai_chat_messages(&request.model.instructions(&request.prompt.instructions), &request.history, &request.model.model_id)?;
+            let route = reasoning::route(&config.request_url, &request.model.model_id);
+            let messages = openai_chat_messages(&request.model.instructions(&request.prompt.instructions), &request.history, &request.model.model_id, &route)?;
             let mut body = json!({
                 "model": request.model.model_id,
                 "messages": messages,
@@ -136,6 +139,7 @@ impl Provider for OpenAiChatProvider {
             let mut text_open = false;
             let mut thinking_open = false;
             let mut reasoning = None::<String>;
+            let mut details = reasoning::Details::default();
             let mut tools = BTreeMap::<usize, ChatToolState>::new();
             let mut final_usage = Usage::default();
             let mut finish = None;
@@ -188,6 +192,7 @@ impl Provider for OpenAiChatProvider {
                     || delta.get("tool_calls").and_then(Value::as_array).is_some_and(|calls| !calls.is_empty())) {
                     Err(Error::Provider("OpenAI Chat received a choice after its finish reason".into()))?;
                 }
+                details.push(delta)?;
                 if let Some(reasoning_delta) = delta.get("reasoning_content").and_then(Value::as_str)
                     .or_else(|| delta.get("reasoning").and_then(Value::as_str)) {
                     // An explicit empty string is native replay data; null or
@@ -242,8 +247,8 @@ impl Provider for OpenAiChatProvider {
                 yield ModelEvent::ToolCallEnd { index: *index };
             }
             if final_usage != Usage::default() { yield ModelEvent::Usage(final_usage); }
-            if let Some(reasoning) = reasoning {
-                yield ModelEvent::ProviderReplayState(ProviderReplayState::openai_chat(&reasoning));
+            if let Some(state) = details.finish(&route, reasoning) {
+                yield ModelEvent::ProviderReplayState(state);
             }
             if require_explicit_completion && !explicit_normal_stop {
                 Err(Error::Provider("Approval requires an explicit normal OpenAI Chat finish reason".into()))?;
@@ -272,6 +277,7 @@ fn openai_chat_messages(
     instructions: &str,
     messages: &[ProjectedMessage],
     model_id: &str,
+    route: &str,
 ) -> Result<Vec<Value>> {
     let mut output = Vec::with_capacity(messages.len() + usize::from(!instructions.is_empty()));
     if !instructions.is_empty() {
@@ -293,12 +299,17 @@ fn openai_chat_messages(
                 calls,
                 ..
             } => {
+                let details = reasoning::replay(replay_state.as_ref(), route);
                 let replay_reasoning = chat_reasoning(replay_state.as_ref(), model_id);
 
                 // Chat Completions rejects an empty assistant content string. Tool-call
                 // assistant messages use null content, while an assistant with no visible
                 // content at all does not need to be sent.
-                if text.is_empty() && calls.is_empty() && replay_reasoning.is_none() {
+                if text.is_empty()
+                    && calls.is_empty()
+                    && replay_reasoning.is_none()
+                    && details.is_none()
+                {
                     continue;
                 }
                 value.insert(
@@ -309,7 +320,9 @@ fn openai_chat_messages(
                         Value::String(text.clone())
                     },
                 );
-                if let Some(reasoning) = replay_reasoning {
+                if let Some(details) = details {
+                    value.insert("reasoning_details".into(), details.clone());
+                } else if let Some(reasoning) = replay_reasoning {
                     value.insert("reasoning_content".into(), Value::String(reasoning));
                 }
                 if !calls.is_empty() {
@@ -343,6 +356,9 @@ fn openai_chat_messages(
 
 fn chat_reasoning(state: Option<&ProviderReplayState>, model_id: &str) -> Option<String> {
     let state = state?;
+    if state.has_chat_details() {
+        return None;
+    }
     if let Some(reasoning) = state.chat_reasoning() {
         return Some(reasoning.to_owned());
     }

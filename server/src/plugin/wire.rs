@@ -67,10 +67,11 @@ fn wire_message(message: &ProjectedMessage) -> Result<serde_json::Value> {
             "role": "assistant",
             "text": text,
             "thinking": thinking,
-            // Native Cursor signatures and internal mixed-provider sequences
-            // belong to the checkpoint, not to a plugin's replay protocol.
+            // Keep Cursor signatures, mixed sequences and route-bound Chat
+            // details local when switching to a plugin.
             "replayState": replay_state.as_ref()
                 .filter(|state| !matches!(state.provider_kind.as_str(), "cursor_opaque" | "cursor_byok_sequence"))
+                .filter(|state| !state.has_chat_details())
                 .map(|state| serde_json::json!({
                     "providerKind": state.provider_kind,
                     "value": state.value,
@@ -281,13 +282,15 @@ mod tests {
 
     #[test]
     fn cursor_signatures_and_redactions_stay_out_of_plugin_requests() {
-        for kind in ["cursor_opaque", "cursor_byok_sequence"] {
+        for kind in ["cursor_opaque", "cursor_byok_sequence", "openai_chat"] {
             let state = serde_json::json!({"parts":[
                 {"type":"reasoning","text":"one","signature":"opaque-signature"},
                 {"type":"redacted-reasoning","data":"opaque-redaction"}
             ]});
             let value = if kind == "cursor_byok_sequence" {
                 serde_json::json!([{"provider_kind":"cursor_opaque", "value":state}])
+            } else if kind == "openai_chat" {
+                serde_json::json!({"reasoning_details":state["parts"]})
             } else {
                 state
             };

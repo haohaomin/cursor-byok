@@ -41,6 +41,23 @@ async fn duplicate_provider_replay_states_are_kept_in_order() {
 }
 
 #[test]
+fn chat_details_from_one_route_are_kept_in_sequence_without_crossing_routes() {
+    let state = |route, label| ProviderReplayState {
+        provider_kind: "openai_chat".into(),
+        value: json!({"route":route, "reasoning_content":label,
+            "reasoning_details":[{"type":"reasoning.text", "text":label, "signature":label}]}),
+    };
+    let merged = merge_replay_states([state("same", "first"), state("same", "second")]).unwrap();
+    assert_eq!(merged.provider_kind, "openai_chat");
+    assert_eq!(merged.value["route"], "same");
+    assert_eq!(merged.value["reasoning_content"], "firstsecond");
+    assert_eq!(merged.value["reasoning_details"][0]["signature"], "first");
+    assert_eq!(merged.value["reasoning_details"][1]["signature"], "second");
+    let mixed = merge_replay_states([merged, state("different", "third")]).unwrap();
+    assert_eq!(mixed.provider_kind, "cursor_byok_sequence");
+}
+
+#[test]
 fn anthropic_replay_blocks_are_concatenated_without_reordering() {
     let merged = merge_replay_states([
         ProviderReplayState {

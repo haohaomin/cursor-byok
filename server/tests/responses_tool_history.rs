@@ -19,6 +19,8 @@ use cursor_server::{
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
+#[path = "responses_tool_history/chat_details.rs"]
+mod chat_details;
 #[path = "responses_tool_history/deepseek.rs"]
 mod deepseek;
 
@@ -154,6 +156,48 @@ async fn try_cycle_model(
     )
     .await
     .unwrap()
+}
+
+fn append_cycle(messages: &mut Vec<CanonicalMessage>, id: &str, cycle: ModelCycleResult) {
+    let calls = cycle
+        .calls
+        .iter()
+        .map(|call| ToolCallContent {
+            index: call.index,
+            call_id: call.call_id.clone(),
+            name: call.name.clone(),
+            arguments: call.arguments.clone(),
+        })
+        .collect();
+    messages.push(CanonicalMessage {
+        message_id: id.into(),
+        role: Role::Assistant,
+        origin: Origin::Assistant,
+        runtime_event_id: None,
+        content: MessageContent::Assistant {
+            text: cycle.text,
+            thinking: cycle.reasoning,
+            replay_state: cycle.replay_state,
+            tool_round_id: None,
+            tool_calls: calls,
+        },
+    });
+    for call in cycle.calls {
+        messages.push(CanonicalMessage {
+            message_id: format!("result-{}", call.call_id),
+            role: Role::Tool,
+            origin: Origin::Tool,
+            runtime_event_id: None,
+            content: MessageContent::ToolResult(ToolResultContent {
+                call_id: call.call_id,
+                name: call.name,
+                content: "file contents".into(),
+                is_error: false,
+                image: None,
+                provider_parts: vec![],
+            }),
+        });
+    }
 }
 
 async fn verify_replay(kind: ProviderKind, events: Vec<Value>) {

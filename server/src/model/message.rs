@@ -85,6 +85,47 @@ impl ProviderReplayState {
         }
         self.value.get("reasoning_content")?.as_str()
     }
+
+    pub(crate) fn has_chat_details(&self) -> bool {
+        self.provider_kind == "openai_chat" && self.value.get("reasoning_details").is_some()
+    }
+
+    pub(crate) fn chat_details(
+        route: &str,
+        details: Vec<Value>,
+        reasoning: Option<String>,
+    ) -> Self {
+        let mut value = json!({"route":route});
+        value["reasoning_details"] = Value::Array(details);
+        if let Some(text) = reasoning {
+            value["reasoning_content"] = Value::String(text);
+        }
+        Self {
+            provider_kind: "openai_chat".into(),
+            value,
+        }
+    }
+
+    fn merge_chat(states: &[Self]) -> Option<Self> {
+        let reasoning = states
+            .iter()
+            .map(Self::chat_reasoning)
+            .collect::<Option<Vec<_>>>()
+            .map(|parts| parts.concat());
+        if !states.iter().any(Self::has_chat_details) {
+            return reasoning.as_deref().map(Self::openai_chat);
+        }
+        // Different routes and mixed representations must remain separate.
+        let route = states.first()?.value.get("route")?.as_str()?;
+        let mut details = Vec::new();
+        for state in states {
+            if state.value.get("route")?.as_str()? != route {
+                return None;
+            }
+            details.extend_from_slice(state.value.get("reasoning_details")?.as_array()?);
+        }
+        Some(Self::chat_details(route, details, reasoning))
+    }
 }
 
 /// Combines replay states emitted by one model cycle without discarding a
@@ -129,13 +170,8 @@ pub fn merge_replay_states(
                 }
             }
             "openai_chat" => {
-                let reasoning = states
-                    .iter()
-                    .map(ProviderReplayState::chat_reasoning)
-                    .collect::<Option<Vec<_>>>()
-                    .map(|parts| parts.concat());
-                if let Some(reasoning) = reasoning {
-                    return Some(ProviderReplayState::openai_chat(&reasoning));
+                if let Some(merged) = ProviderReplayState::merge_chat(&states) {
+                    return Some(merged);
                 }
             }
             "cursor_opaque" if states.iter().all(|state| state.value.is_string()) => {
