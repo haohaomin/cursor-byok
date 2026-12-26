@@ -38,7 +38,7 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
-function createDateLabels(locale: string) {
+export function createDateLabels(locale: string) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   return {
@@ -67,7 +67,7 @@ function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranulari
   return formatDay(value);
 }
 
-function totalTokens(day: DailyTokenUsage) {
+export function totalTokens(day: DailyTokenUsage) {
   return day.inputTokens + day.cacheReadTokens + day.cacheWriteTokens + day.outputTokens;
 }
 

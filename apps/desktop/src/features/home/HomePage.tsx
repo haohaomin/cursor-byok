@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
 import { DailyTokenUsageChart } from "./charts/DailyTokenUsageChart";
+import { DailyTokenBucketExplorer } from "./charts/DailyTokenBucketExplorer";
 import { ModelUsageDialog, type UsageMetric } from "./metrics/ModelUsageDialog";
 import { HomeMetrics } from "./metrics/HomeMetrics";
 import { PageContent } from "../../shell/layout/PageContent";
@@ -192,11 +193,11 @@ export function HomePage() {
   const sections: VirtualPageSection[] = filteredOverview && metrics && request ? [
     {
       key: "daily-token-usage",
-      estimatedHeight: 240,
-      content: <DailyTokenUsageChart
-        data={dailyTokenUsage}
-        granularity={filteredOverview.token_usage_granularity}
-      />,
+      estimatedHeight: dailyTokenUsage.length > 0 ? 300 : 240,
+      content: <>
+        <DailyTokenUsageChart data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} />
+        <DailyTokenBucketExplorer data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} />
+      </>,
     },
     {
       key: "metrics",
