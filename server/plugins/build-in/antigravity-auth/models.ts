@@ -1,4 +1,9 @@
-import type { ModelDefinition, ModelSnapshot, ModelSupport } from "cursor-byok:model";
+import {
+  type ModelDefinition,
+  ModelListAuthError,
+  type ModelSnapshot,
+  type ModelSupport,
+} from "cursor-byok:model";
 import { accountData } from "./resources.ts";
 
 export const ANTIGRAVITY_PROD_ENDPOINT = "https://cloudcode-pa.googleapis.com";
@@ -114,6 +119,9 @@ export const antigravityModels: ModelSupport = {
           return parseAntigravityModels(body);
         }
         lastError = new Error(`Google model discovery failed (HTTP ${response.status})`);
+        if (response.status === 401 && data.refreshToken) {
+          throw new ModelListAuthError(lastError.message);
+        }
         // A project may be forbidden while account-wide discovery is still available.
         if (response.status === 403 && "project" in payload) continue;
         if ([404, 408, 500, 502, 503, 504].includes(response.status)) break;

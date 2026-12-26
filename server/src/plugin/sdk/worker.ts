@@ -1,5 +1,6 @@
 import { __getRegisteredPlugin, NetworkError, type JsonValue, type NetworkEventStream, type PluginContext } from "cursor-byok:plugin";
 import type { ModelEvent, ProviderSupport } from "cursor-byok:provider";
+import { ModelListAuthError } from "cursor-byok:model";
 import type { ResourceAddMethod, ResourceSupport } from "cursor-byok:resource";
 
 if (Deno.args.length !== 1) throw new Error("plugin entry URL is required");
@@ -112,7 +113,12 @@ async function dispatch(message: { id: string; method: string; params?: JsonValu
       case "models.list": {
         const models = provider(params.providerId).models;
         if (!models) throw new Error(`plugin provider ${params.providerId} has no models`);
-        result = await models.list({ resource: (params.resource ?? null) as never }, context);
+        try {
+          result = await models.list({ resource: (params.resource ?? null) as never }, context);
+        } catch (error) {
+          if (!(error instanceof ModelListAuthError)) throw error;
+          result = { status: "auth-error", message: error.message };
+        }
         break;
       }
       case "resource.present": {

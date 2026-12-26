@@ -11,6 +11,10 @@ async fn fixture(mode: &str) -> (tempfile::TempDir, PluginRegistry) {
 import { defineProviderPlugin } from "cursor-byok:plugin";
 import { antigravityModels } from "./google/models.ts";
 import { antigravityProvider } from "./google/provider.ts";
+import { prepareAccount } from "./google/credentials.ts";
+let rotations = 0;
+let discoveries = 0;
+const concurrent = Promise.withResolvers();
 const catalog = {
   "gemini-3.1-pro-high": { maxOutputTokens: 16384 },
   "claude-opus-4-6-thinking": { maxOutputTokens: 8192 },
@@ -63,6 +67,23 @@ export default defineProviderPlugin({
     models: { list: (input, context) => antigravityModels.list(input, {
       ...context, network: {
         fetch: async (_url, init) => {
+          const data = input.resource.privateData;
+          if (data.displayName?.startsWith("auth-")) {
+            discoveries++;
+            const parallel = data.displayName === "auth-parallel";
+            if (parallel && data.accessToken === "old-access") {
+              if (discoveries === 2) concurrent.resolve();
+              await concurrent.promise;
+            }
+            if (data.accessToken === "old-access" || data.displayName === "auth-rejected") {
+              return { status: 401, headers: {}, body: "private-error-body" };
+            }
+            if (init.headers.authorization !== "Bearer new-access" || (!parallel && discoveries !== 2) ||
+                rotations !== 1 || data.refreshToken !== "new-refresh") throw new Error("wrong rotation");
+            return { status: 200, headers: {}, body: JSON.stringify({ models: {
+              "gemini-3.8-flash": { displayName: "Gemini 3.8 Flash", maxOutputTokens: 32768 },
+            } }) };
+          }
           if (init.headers.authorization !== "Bearer prepared-access") throw new Error("unprepared token");
           const mode = input.resource.privateData.mode;
           return { status: mode === "failure" ? 503 : 200, headers: {},
@@ -76,7 +97,19 @@ export default defineProviderPlugin({
   }],
   resources: [{
     type: "account", displayName: "Account", present: () => ({ displayName: "Synthetic" }),
-    prepare: async (resource) => ({ privateData: { ...resource.privateData, accessToken: "prepared-access" } }),
+    prepare: async (resource, rejected, context) => {
+      if (!resource.privateData.displayName?.startsWith("auth-")) {
+        return { privateData: { ...resource.privateData, accessToken: "prepared-access" } };
+      }
+      return prepareAccount(resource, rejected, { ...context, network: {
+        fetch: async () => ({
+          status: 200, headers: {}, body: JSON.stringify({
+            access_token: ++rotations === 1 ? "new-access" : "unexpected-rotation",
+            refresh_token: "new-refresh", expires_in: 3600,
+          }),
+        }),
+      } });
+    },
   }],
 });
 "#,
@@ -98,7 +131,10 @@ export default defineProviderPlugin({
             "account",
             vec![ResourceDraft {
                 key: record.key,
-                private_data: json!({ "accessToken": "old-access", "mode": mode }),
+                private_data: json!({
+                    "accessToken": "old-access", "mode": mode, "displayName": mode,
+                    "refreshToken": "old-refresh", "expiresAtMs": 4_000_000_000_000_i64,
+                }),
                 state: None,
             }],
         )
@@ -225,6 +261,54 @@ async fn google_parallel_tool_ids_and_signed_parts_survive_pending_checkpoint() 
             {"offset":2,"index":1,"id":"native-b"}
         ])
     );
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn google_catalog_retries_one_rejected_token_and_preserves_the_rotation_on_failure() {
+    for mode in ["auth-rotated", "auth-rejected"] {
+        let (_root, registry) = fixture(mode).await;
+        let before = stored_models(&registry).await;
+        let result = registry.sync_models("dev.refresh", "catalog").await;
+        stop_workers(&registry).await;
+        let after = stored_models(&registry).await;
+        let reopened = PluginStateStore::new(
+            PluginDataStore::for_test(registry.inner.root.join("data")).unwrap(),
+        );
+        let records = reopened.resources("dev.refresh", "account").await.unwrap();
+        assert_eq!(
+            records[0].private_data["accessToken"], "new-access",
+            "{result:?}"
+        );
+        assert_eq!(records[0].private_data["refreshToken"], "new-refresh");
+        if mode == "auth-rotated" {
+            assert_eq!(result.unwrap(), 1);
+            assert_eq!(after[0]["id"], "gemini-3.8-flash");
+            assert_eq!(after[0]["max_output_tokens"], 32768);
+        } else {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("401") && !error.contains("private-error-body"));
+            assert_eq!(after, before);
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires DENO_TEST_EXECUTABLE"]
+async fn concurrent_google_syncs_refresh_the_same_rejected_credential_only_once() {
+    let (_root, registry) = fixture("auth-parallel").await;
+    let results = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            registry.sync_models("dev.refresh", "catalog"),
+            registry.sync_models("dev.refresh", "catalog"),
+        )
+    })
+    .await;
+    stop_workers(&registry).await;
+    let (first, second) = results.unwrap();
+    assert_eq!(first.unwrap(), 1);
+    assert_eq!(second.unwrap(), 1);
+    assert_eq!(stored_models(&registry).await[0]["id"], "gemini-3.8-flash");
 }
 
 #[tokio::test]

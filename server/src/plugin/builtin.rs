@@ -500,8 +500,9 @@ mod tests {
     fn installed_provider_and_quota_modules_refresh_from_previous_bundle_versions() {
         let root = tempfile::tempdir().unwrap();
         let previous = [
-            ("antigravity-auth", "0.1.14", "provider.ts"),
-            ("antigravity-auth", "0.1.14", "quota.ts"),
+            ("antigravity-auth", "0.1.15", "models.ts"),
+            ("antigravity-auth", "0.1.15", "provider.ts"),
+            ("antigravity-auth", "0.1.15", "quota.ts"),
             ("codebuddy-cn-auth", "0.1.1", "resources.ts"),
             ("codex-auth", "0.1.15", "resources.ts"),
             ("codex-auth", "0.1.15", "provider.ts"),

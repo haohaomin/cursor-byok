@@ -1,4 +1,5 @@
 import type { NetworkResponse, PluginContext } from "cursor-byok:plugin";
+import { ModelListAuthError } from "cursor-byok:model";
 import type { ResourceSnapshot } from "cursor-byok:resource";
 import { ANTIGRAVITY_ENDPOINTS, antigravityModels, parseAntigravityModels } from "./models.ts";
 
@@ -147,6 +148,30 @@ Deno.test("terminal HTTP errors are reported without endpoint retries", async ()
         }),
       ), `HTTP ${status}`);
     assert(requests === 1, `HTTP ${status} was retried`);
+  }
+});
+
+Deno.test("only rejected renewable credentials request host recovery during discovery", async () => {
+  for (
+    const [status, renewable] of [[401, true], [401, false], [403, true], [429, true]] as const
+  ) {
+    let requests = 0;
+    const account = resource();
+    if (renewable) account.privateData = { accessToken: "test", refreshToken: "synthetic" };
+    const result = await antigravityModels.list(
+      { resource: account },
+      fixture(() => {
+        requests++;
+        return Promise.resolve(response(status, { error: "private response" }));
+      }),
+    ).catch((error) => error);
+    assert(result instanceof Error && result.message.includes(String(status)), "missing status");
+    assert(!result.message.includes("private response"), "error body leaked");
+    assert(
+      (result instanceof ModelListAuthError) === (renewable && status === 401),
+      "wrong recovery signal",
+    );
+    assert(requests === 1, "the plugin retried before the host rotated credentials");
   }
 });
 

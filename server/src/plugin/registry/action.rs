@@ -5,13 +5,7 @@ use super::*;
 #[serde(untagged)]
 enum ActionOutcome {
     Completed(ResourceActionResult),
-    AuthError(ActionAuthError),
-}
-
-#[derive(serde::Deserialize)]
-#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
-enum ActionAuthError {
-    AuthError { message: String },
+    AuthError(PluginAuthError),
 }
 
 impl PluginRegistry {
@@ -149,7 +143,7 @@ impl PluginRegistry {
                     }
                     return Ok(serde_json::to_value(ResourceActionResponse::from(result))?);
                 }
-                ActionOutcome::AuthError(ActionAuthError::AuthError { message }) => {
+                ActionOutcome::AuthError(PluginAuthError::AuthError { message }) => {
                     if attempt != 0 || !resource.can_prepare {
                         return Err(Error::Provider(message));
                     }

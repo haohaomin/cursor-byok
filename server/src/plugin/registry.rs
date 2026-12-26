@@ -1414,7 +1414,7 @@ impl PluginRegistry {
             )));
         }
         let plugin_id = &entry.manifest.id;
-        let resource = match &provider.resource_type {
+        let mut resource = match &provider.resource_type {
             Some(resource_type) => {
                 let selected = self
                     .inner
@@ -1432,21 +1432,51 @@ impl PluginRegistry {
             }
             None => None,
         };
-        let value = self
-            .worker(entry, executable)
-            .await
-            .invoke(
-                "models.list",
-                serde_json::json!({ "providerId": provider.id, "resource": resource.as_ref().map(|(kind, _, record)| record.snapshot(kind)) }),
-                self.cancellation(),
-            )
-            .await?;
-        let definitions = value
-            .as_array()
-            .ok_or_else(|| Error::Protocol("plugin models.list must return an array".into()))?;
+        let worker = self.worker(entry, executable).await;
+        let mut retried = false;
+        let definitions = loop {
+            let snapshot = resource
+                .as_ref()
+                .map(|(kind, _, record)| record.snapshot(kind));
+            let value = worker
+                .invoke(
+                    "models.list",
+                    serde_json::json!({ "providerId": provider.id, "resource": snapshot }),
+                    self.cancellation(),
+                )
+                .await?;
+            if let serde_json::Value::Array(models) = value {
+                break models;
+            }
+            let PluginAuthError::AuthError { message } = serde_json::from_value(value)
+                .map_err(|_| Error::Protocol("invalid plugin models.list result".into()))?;
+            let Some((kind, selected, record)) = resource.as_mut() else {
+                return Err(Error::Provider(message));
+            };
+            if retried || !find_resource(entry, kind)?.can_prepare {
+                return Err(Error::Provider(message));
+            }
+            // Keep the original selection. Never rotate or query a newly selected account.
+            let current = self.inner.state.selection_snapshot(plugin_id, kind).await?;
+            if !selected.matches(&current) {
+                return Err(Error::Provider(
+                    "account selection changed during model discovery; retry the sync".into(),
+                ));
+            }
+            *record = self
+                .prepare_invocation_resource(
+                    entry,
+                    executable,
+                    kind,
+                    record.clone(),
+                    Some(record.clone()),
+                )
+                .await?;
+            retried = true;
+        };
         let mut models = Vec::with_capacity(definitions.len());
         let mut seen = std::collections::HashSet::new();
-        for definition in definitions {
+        for definition in &definitions {
             let model = StoredModel::from_definition(definition)?;
             if seen.insert(model.id.clone()) {
                 models.push(model);
@@ -1756,6 +1786,12 @@ impl PluginRegistry {
             })
             .clone()
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
+enum PluginAuthError {
+    AuthError { message: String },
 }
 
 #[derive(Debug, serde::Deserialize)]

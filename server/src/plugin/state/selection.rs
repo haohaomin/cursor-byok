@@ -34,7 +34,7 @@ impl SelectionSnapshot {
         }
     }
 
-    fn matches(&self, other: &Self) -> bool {
+    pub(in crate::plugin) fn matches(&self, other: &Self) -> bool {
         self.revision == other.revision && self.public() == other.public()
     }
 }

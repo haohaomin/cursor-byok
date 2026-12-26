@@ -37,6 +37,7 @@ pub struct PluginManifest {
 #[serde(rename_all = "kebab-case")]
 pub enum PluginCapability {
     ResourceActionAuthRetry,
+    ModelListAuthRetry,
     DailyResourceActions,
     ResponsesWebsocket,
 }
@@ -226,7 +227,7 @@ mod tests {
             "apiVersion": 2, "id": "test.capabilities", "name": "Capabilities",
             "version": "0.1.0", "minAppVersion": "0.1.0", "entry": "main.ts",
             "icon": "icon.svg", "requiredCapabilities": [
-                "resource-action-auth-retry", "daily-resource-actions"
+                "resource-action-auth-retry", "daily-resource-actions", "model-list-auth-retry"
             ]
         });
         let manifest: PluginManifest = serde_json::from_value(value.clone()).unwrap();
