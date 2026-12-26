@@ -46,6 +46,13 @@ impl TextBlobIds {
 #[derive(Clone)]
 pub struct BlobSynchronizer {
     inner: Arc<Inner>,
+    // Scoped to the checkpoint worker's clone, never to the whole transport.
+    deferred: Option<Arc<Mutex<Vec<DeferredSet>>>>,
+}
+
+struct DeferredSet {
+    id: BlobId,
+    edges: Vec<BlobEdge>,
 }
 
 struct Inner {
@@ -97,6 +104,7 @@ impl<T> Drop for PendingBlobRequest<'_, T> {
 impl BlobSynchronizer {
     pub fn new(request_id: String, store: Store, handle: TransportHandle) -> Self {
         Self {
+            deferred: None,
             inner: Arc::new(Inner {
                 request_id,
                 store,
@@ -127,6 +135,26 @@ impl BlobSynchronizer {
         self.persist_until(data, edges, None).await
     }
 
+    // Keep only references until the local checkpoint owning the new turns
+    // is durable. Replay SETs in their original child-before-parent order.
+    pub(in crate::cursor) fn defer_sets(&mut self) {
+        self.deferred = Some(Default::default());
+    }
+
+    pub(in crate::cursor) async fn publish_deferred(&mut self) -> Result<()> {
+        let Some(queue) = self.deferred.take() else {
+            return Ok(());
+        };
+        let entries = std::mem::take(&mut *queue.lock());
+        for DeferredSet { id, edges } in entries {
+            let data = self.inner.store.get_blob(&id).await?.ok_or_else(|| {
+                Error::Store(format!("missing checkpoint blob {}", id.to_base64()))
+            })?;
+            self.send_persisted(&id, &data, &edges, None).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn persist_until(
         &self,
         data: &[u8],
@@ -137,12 +165,30 @@ impl BlobSynchronizer {
             return Err(Error::Cancelled);
         }
         let id = self.inner.store.put_blob(data, edges).await?;
-        let result = self.set_until(&id, data, stop).await;
+        if let Some(queue) = &self.deferred {
+            queue.lock().push(DeferredSet {
+                id: id.clone(),
+                edges: edges.to_vec(),
+            });
+        } else {
+            self.send_persisted(&id, data, edges, stop).await?;
+        }
+        Ok(id)
+    }
+
+    async fn send_persisted(
+        &self,
+        id: &BlobId,
+        data: &[u8],
+        edges: &[BlobEdge],
+        stop: Option<&CancellationToken>,
+    ) -> Result<()> {
+        let result = self.set_until(id, data, stop).await;
         if let Some(trace) = self.inner.handle.trace() {
             trace.linked_blob(
                 "blob_set",
                 "byok_server",
-                &id,
+                id,
                 serde_json::json!({
                     "byte_count": data.len(),
                     "status": match &result {
@@ -158,8 +204,7 @@ impl BlobSynchronizer {
                 }),
             );
         }
-        result?;
-        Ok(id)
+        result.map(|_| ())
     }
 
     pub(crate) async fn publish_stored(&self, blob_id: &BlobId) -> Result<()> {

@@ -8,6 +8,7 @@ use crate::cursor::{
 
 #[derive(Default)]
 pub struct PendingSteps {
+    pub(super) announcements: Vec<pb::UserMessage>,
     pub(super) next_users: Vec<pb::UserMessage>,
     pub steps: Vec<pb::ConversationStep>,
     pub read_paths: Vec<String>,
@@ -16,6 +17,7 @@ pub struct PendingSteps {
 
 #[derive(Default)]
 pub struct StepBuffer {
+    announcements: Vec<pb::UserMessage>,
     next_users: Vec<pb::UserMessage>,
     steps: Vec<pb::ConversationStep>,
     read_paths: Vec<String>,
@@ -121,6 +123,10 @@ impl StepBuffer {
         });
     }
 
+    pub(crate) fn announce_after_save(&mut self, user: pb::UserMessage) {
+        self.announcements.push(user);
+    }
+
     pub(crate) fn start_next_turn(&mut self, user: pb::UserMessage) {
         self.finish_model_attempt();
         self.next_users.push(user);
@@ -128,6 +134,7 @@ impl StepBuffer {
 
     pub fn take(&mut self) -> PendingSteps {
         PendingSteps {
+            announcements: std::mem::take(&mut self.announcements),
             next_users: std::mem::take(&mut self.next_users),
             steps: std::mem::take(&mut self.steps),
             read_paths: std::mem::take(&mut self.read_paths),

@@ -671,8 +671,7 @@ impl ConversationOutput {
                                             pb::SimulatedMsgReason::BackgroundTaskCompletion as i32,
                                         )
                                 {
-                                    self.handle
-                                        .emit(&events::user_message_appended(user.clone()))?;
+                                    presentation.announce_after_save(user.clone());
                                 }
                             }
                             for id in std::mem::take(&mut self.initial_claims) {
@@ -712,8 +711,7 @@ impl ConversationOutput {
                                     .await;
                                 for mut user in users {
                                     user.mode = self.context.mode;
-                                    self.handle
-                                        .emit(&events::user_message_appended(user.clone()))?;
+                                    presentation.announce_after_save(user.clone());
                                     self.checkpoint.set_presentation_user(user.clone());
                                     presentation.start_next_turn(user);
                                 }

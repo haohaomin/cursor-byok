@@ -3,7 +3,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     cursor::{
-        checkpoint::PendingSteps, protocol::proto::agent::v1 as pb, transport::TransportHandle,
+        checkpoint::PendingSteps,
+        protocol::{events, proto::agent::v1 as pb},
+        transport::TransportHandle,
     },
     model::{CheckpointId, ToolRoundId},
     store::Store,
@@ -66,6 +68,9 @@ impl CheckpointWorker {
                 // not change an earlier checkpoint still waiting on blob writes.
                 if let Some(user) = presentation.next_users.last() {
                     mode = user.mode;
+                }
+                if !presentation.announcements.is_empty() {
+                    builder.sync.defer_sets();
                 }
                 let ready = job.ready;
                 let result = match job.kind {
@@ -171,7 +176,7 @@ async fn publish_settled(
     let messages = store.load_checkpoint_messages(checkpoint_id).await?;
     let mut checkpoint = builder.settled(&messages, mode, presentation).await?;
     super::subagents::save(store, checkpoint_id, &mut checkpoint).await?;
-    builder.publish(handle, &checkpoint).await
+    publish_turns(builder, handle, &checkpoint, presentation).await
 }
 
 async fn publish_started(
@@ -208,7 +213,22 @@ async fn publish_started(
     } else {
         super::subagents::refresh(store, stable_checkpoint_id, &mut checkpoint).await?;
     }
-    builder.publish(handle, &checkpoint).await
+    publish_turns(builder, handle, &checkpoint, presentation).await
+}
+
+async fn publish_turns(
+    builder: &mut CheckpointBuilder,
+    handle: &TransportHandle,
+    checkpoint: &pb::ConversationStateStructure,
+    presentation: &PendingSteps,
+) -> Result<()> {
+    // The client may disconnect on the very first notification. The local
+    // state must already own every turn, including the preceding answer.
+    for user in &presentation.announcements {
+        handle.emit(&events::user_message_appended(user.clone()))?;
+    }
+    builder.sync.publish_deferred().await?;
+    builder.publish(handle, checkpoint).await
 }
 
 async fn build_final(

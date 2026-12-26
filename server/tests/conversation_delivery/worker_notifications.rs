@@ -613,6 +613,67 @@ fn with_batch_context(mut message: pb::AgentClientMessage) -> pb::AgentClientMes
 }
 
 #[tokio::test]
+async fn background_turns_are_durable_before_the_first_notification_or_blob() {
+    use pb::agent_server_message::Message as Server;
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let first = registry(store.clone(), &provider);
+    let handle = first.get_or_create("unacknowledged-batch").await.unwrap();
+    let mut output = handle.subscribe();
+    let request = || with_batch_context(completion_batch(&["A", "B"], Default::default()));
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(request()),
+        })
+        .await
+        .unwrap();
+    let mut live = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags & connect::END_STREAM_FLAG, 0);
+        let message = pb::AgentServerMessage::decode(payload).unwrap();
+        live.extend(appended(std::slice::from_ref(&message)));
+        match message.message {
+            Some(Server::KvServerMessage(_)) => break,
+            Some(Server::ConversationCheckpointUpdate(_)) => panic!("checkpoint before KV receipt"),
+            _ => {}
+        }
+    }
+    assert_eq!(live.len(), 2);
+    handle.command(TransportCommand::Disconnect).await.unwrap();
+    first.shutdown().await;
+    let state: Vec<u8> = sqlx::query_scalar(
+        "SELECT s.state FROM conversations c JOIN cursor_checkpoints s
+         ON s.checkpoint_id = c.current_checkpoint_id WHERE c.conversation_id = 'parent-conversation'"
+    ).fetch_optional(store.pool()).await.unwrap().expect("lost the announced batch");
+    let saved = pb::ConversationStateStructure::decode(state.as_slice()).unwrap();
+    assert_eq!(saved.turns.len(), live.len());
+    for (raw, user) in saved.turns.iter().zip(&live) {
+        let id = cursor_server::store::BlobId::from_bytes(raw).unwrap();
+        let data = store.get_blob(&id).await.unwrap().unwrap();
+        let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+            pb::ConversationTurnStructure::decode(data.as_slice())
+                .unwrap()
+                .turn
+        else {
+            panic!("agent turn")
+        };
+        assert_eq!(turn.user_message_id.as_ref(), Some(&user.message_id));
+        assert!(turn.steps.is_empty());
+    }
+    let retry = registry(store, &provider);
+    let handle = retry.get_or_create("repeated-batch").await.unwrap();
+    drive_forwarded_completion(&handle, request()).await;
+    assert!(provider.requests().is_empty());
+    retry.shutdown().await;
+}
+
+#[tokio::test]
 async fn notification_context_supplies_tools_without_an_extra_context_request() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
