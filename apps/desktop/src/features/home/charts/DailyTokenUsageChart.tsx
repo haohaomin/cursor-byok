@@ -92,7 +92,8 @@ export function DailyTokenUsageChart({
   const option = useMemo<EChartsCoreOption>(() => ({
     animationDuration: 450,
     animationEasing: "cubicOut",
-    grid: { top: 8, right: 0, bottom: 0, left: 0 },
+    // Leave room above the maximum bucket for the average mark-line label.
+    grid: { top: 28, right: 0, bottom: 0, left: 0 },
     tooltip: {
       trigger: "axis",
       confine: true,
