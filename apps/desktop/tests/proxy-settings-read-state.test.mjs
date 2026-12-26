@@ -96,6 +96,7 @@ function fixture(locale = "zh-CN") {
     window: { location: { href: "https://fixture.invalid/settings" } },
     useAppApiSettings: () => ({}), useImageGenerationSettings: () => ({}), useMessage: () => message,
     useI18n: () => ({ preference: "system", locale }),
+    UNCONFIRMED_PORT_SETTINGS: { proxy_port: 0, service_port: 0 },
     useAppStore: () => ({ busy: false, detailed: null, ports: { proxy_port: 0, service_port: 0 }, theme: "system", themeSaving: false }),
   });
   return {

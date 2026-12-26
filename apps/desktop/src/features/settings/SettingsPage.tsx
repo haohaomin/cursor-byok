@@ -19,13 +19,13 @@ import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { StorageClearConfirmDialog as ConfirmDialog } from "./StorageClearConfirmDialog";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { setLocalePreference, useI18n, type LocalePreference } from "../../i18n/store";
 import { useMessage } from "../../shared/ui/message";
-import { appStore, useAppStore } from "../../shared/store/appStore";
+import { appStore, UNCONFIRMED_PORT_SETTINGS, useAppStore } from "../../shared/store/appStore";
 import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
@@ -40,6 +40,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 
 export function SettingsPage() {
   const { busy, detailed, ports, theme, themeSaving } = useAppStore();
+  const portsReady = ports !== UNCONFIRMED_PORT_SETTINGS;
   const appApi = useAppApiSettings();
   const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
@@ -48,11 +49,35 @@ export function SettingsPage() {
   const [servicePort, setServicePort] = useState(String(ports.service_port));
   const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
-  const [storage, setStorage] = useState<StatisticsStorage | null>(null);
+  const [storage, setStorage] = useState<
+    { phase: "loading"; retrying: boolean } | { phase: "failed" } | { phase: "ready"; counts: StatisticsStorage }
+  >({ phase: "loading", retrying: false });
+  const storageRead = useRef<symbol | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearScope, setClearScope] = useState<StatisticsStorageScope>("details");
   const clearingScope = useRef<StatisticsStorageScope | null>(null);
   const [clearing, setClearing] = useState(false);
+  const readStorage = useCallback(async (retrying = false) => {
+    if (storageRead.current !== null || clearingScope.current !== null) return;
+    const request = Symbol();
+    storageRead.current = request;
+    setStorage({ phase: "loading", retrying });
+    try {
+      const counts = await api.statisticsStorage();
+      if (storageRead.current === request) setStorage({ phase: "ready", counts });
+    } catch (cause) {
+      if (storageRead.current !== request) return;
+      setStorage({ phase: "failed" });
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (storageRead.current === request) storageRead.current = null;
+    }
+  }, [message]);
+  useEffect(() => {
+    void readStorage();
+    return () => { storageRead.current = null; };
+  }, [readStorage]);
+
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyReadFailed, setProxyReadFailed] = useState(false);
   const proxyRead = useRef<symbol | null>(null);
@@ -69,8 +94,10 @@ export function SettingsPage() {
   const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
-  const [editingCompaction, setEditingCompaction] = useState(false);
+  const [compactionEditBase, setCompactionEditBase] = useState<CompactionSettings | null>(null);
   const [savingCompaction, setSavingCompaction] = useState(false);
+  const compactionRead = useRef<symbol | null>(null);
+  const compactionSavePending = useRef(false);
   const readProxySettings = useCallback(async () => {
     if (proxyRead.current !== null || proxySavePending.current) return;
     const request = Symbol();
@@ -90,24 +117,31 @@ export function SettingsPage() {
   }, [message]);
   useEffect(() => {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
-    void api.statisticsStorage().then(setStorage).catch(report);
     void readProxySettings();
-    void api.compactionSettings().then((next) => {
-      setCompaction(next);
-      setCompactionDraft(compactionDraftOf(next));
-    }).catch(report);
-    return () => { proxyRead.current = null; };
+    if (!compactionSavePending.current) {
+      const request = Symbol();
+      compactionRead.current = request;
+      void api.compactionSettings().then((next) => {
+        // The refresh updates confirmed data only, not the open editor.
+        if (compactionRead.current === request) setCompaction(next);
+      }).catch((cause: unknown) => {
+        if (compactionRead.current === request) report(cause);
+      }).finally(() => {
+        if (compactionRead.current === request) compactionRead.current = null;
+      });
+    }
+    return () => { proxyRead.current = null; compactionRead.current = null; };
   }, [message, readProxySettings]);
   const readTabSettings = useCallback(async () => {
-    if (tabRead.current !== null) return;
+    if (tabRead.current !== null || tabSavePending.current) return;
     const request = Symbol();
     tabRead.current = request;
     setTabReadFailed(false);
     try {
       const next = await api.tabSettings();
       if (tabRead.current !== request) return;
+      // Refresh only the confirmed settings. The open editor owns its draft.
       setTabSettings(next);
-      setTabDraft(next);
     } catch (cause: unknown) {
       if (tabRead.current !== request) return;
       setTabReadFailed(true);
@@ -128,7 +162,7 @@ export function SettingsPage() {
     return port;
   };
   const savePorts = async () => {
-    if (!portEditBase) return;
+    if (!portEditBase || !portsReady || savingPorts) return;
     try {
       const proxy = parsePort(proxyPort, t("代理端口"));
       const service = parsePort(servicePort, t("服务端口"));
@@ -155,6 +189,7 @@ export function SettingsPage() {
     }
   };
   const editPorts = () => {
+    if (!portsReady) return;
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
     setPortEditBase(ports);
@@ -166,13 +201,18 @@ export function SettingsPage() {
     clearingScope.current = scope;
     setClearing(true);
     try {
-      setStorage(await api.clearStatisticsStorage(scope));
+      const counts = await api.clearStatisticsStorage(scope);
+      storageRead.current = null;
+      setStorage({ phase: "ready", counts });
       setConfirmClear(false);
       if (scope === "all") appStore.discardClearedCalls();
       await appStore.refresh();
       message(scope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
     } catch (cause) {
       setClearScope(scope);
+      // If hiding the page invalidated a pending count read, failure to clear
+      // must not leave the count status loading without a request in flight.
+      if (storageRead.current === null) setStorage(current => current.phase === "loading" ? { phase: "failed" } : current);
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
       clearingScope.current = null;
@@ -222,6 +262,7 @@ export function SettingsPage() {
     tabSavePending.current = true;
     try {
       if (tabDraft.mode === "custom" && !tabDraft.address.trim()) throw new Error(t("TAB 服务地址不能为空"));
+      tabRead.current = null; // A pre-save read cannot overwrite the receipt.
       setSavingTab(true);
       const saved = await api.setTabSettings({ ...tabDraft, address: tabDraft.address.trim() });
       setTabSettings(saved);
@@ -238,14 +279,14 @@ export function SettingsPage() {
   const editCompaction = () => {
     if (!compaction) return;
     setCompactionDraft(compactionDraftOf(compaction));
-    setEditingCompaction(true);
+    setCompactionEditBase(compaction);
   };
   const cancelCompactionEdit = () => {
     if (compaction) setCompactionDraft(compactionDraftOf(compaction));
-    setEditingCompaction(false);
+    setCompactionEditBase(null);
   };
   const saveCompaction = async () => {
-    if (savingCompaction || !compaction) return;
+    if (compactionSavePending.current || !compactionEditBase) return;
     const reserveTokens = parseCompactionReserveTokens(compactionDraft.reserveTokens);
     if (reserveTokens === undefined) {
       message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
@@ -262,24 +303,27 @@ export function SettingsPage() {
       return;
     }
     const changes: Partial<CompactionSettings> = {};
-    if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
-    if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
-    if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
-    if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
+    if (compactionDraft.promptFile !== compactionEditBase.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
+    if (reserveTokens !== compactionEditBase.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
+    if (seconds !== compactionEditBase.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
+    if (outputTokens !== compactionEditBase.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
     if (Object.keys(changes).length === 0) {
-      setEditingCompaction(false);
+      setCompactionEditBase(null);
       return;
     }
+    compactionSavePending.current = true;
+    compactionRead.current = null;
     try {
       setSavingCompaction(true);
       const saved = await api.setCompactionSettings(changes);
       setCompaction(saved);
       setCompactionDraft(compactionDraftOf(saved));
-      setEditingCompaction(false);
+      setCompactionEditBase(null);
       message(t("自动压缩设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      compactionSavePending.current = false;
       setSavingCompaction(false);
     }
   };
@@ -311,11 +355,11 @@ export function SettingsPage() {
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
         </div>
       ) : (
-        <button type="button" className={styles.textButton} onClick={editPorts}>{t("编辑")}</button>
+        <button type="button" className={styles.textButton} disabled={!portsReady} onClick={editPorts}>{t("编辑")}</button>
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
-            {portEditBase ? <><FormField
+            {!portsReady ? <small role="status">{busy ? t("加载中…") : t("来源不可用")}</small> : portEditBase ? <><FormField
               label={t("代理端口")}
               hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >
@@ -366,7 +410,7 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
-      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
       <ExploreSettingsCard />
@@ -431,7 +475,11 @@ export function SettingsPage() {
         <div className={styles.storageRow}>
           <div>
             <strong>{t("统计数据")}</strong>
-            <small>{storage ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.call_count, traces: storage.trace_count }) : t("计算中…")}</small>
+            <small role="status">{storage.phase === "ready"
+              ? t("调用记录 {calls} 条 · 追踪记录 {traces} 条", { calls: storage.counts.call_count, traces: storage.counts.trace_count })
+              : storage.phase === "failed" ? t("来源不可用") : t("计算中…")}</small>
+            {(storage.phase === "failed" || (storage.phase === "loading" && storage.retrying)) &&
+              <Button size="small" disabled={clearing || storage.phase === "loading"} onClick={() => void readStorage(true)}>{t("刷新")}</Button>}
           </div>
           <button
             type="button"

@@ -37,7 +37,9 @@ export function CursorPromptsCard() {
         <small>{t("编辑公共前缀及各模式的完整系统提示词。保存只影响新任务，正在运行的任务保持原有指令。")}</small>
       </div>
     </TitledCard>
-    <Modal open={draft !== null} title={t("Cursor 模式提示词")} wide fullHeight scrollBody={false} busy={saving}
+    {/* Browser Back can leave a cached Settings page with an existing draft.
+        Hide the portal without discarding that draft or interrupting its save. */}
+    <Modal open={state.active && draft !== null} title={t("Cursor 模式提示词")} wide fullHeight scrollBody={false} busy={saving}
       onClose={state.close} onSubmit={() => void state.save()} submitDisabled={Boolean(blockers)}
       secondaryAction={<Button disabled={saving} onClick={restore}>{t("恢复当前文档默认值")}</Button>}>
       {draft && <div className={styles.editor}>
