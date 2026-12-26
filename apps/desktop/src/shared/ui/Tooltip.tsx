@@ -5,9 +5,13 @@ import styles from "./Tooltip.module.scss";
 
 export type TooltipAnchor = VirtualElement;
 
+type RetireTooltip = (anchor: TooltipAnchor) => void;
+type TooltipState = { anchor: TooltipAnchor; id?: string; content: ReactNode; onRetire?: RetireTooltip } | null;
+
 type TooltipContextValue = {
-  show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode) => void;
+  show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode, onRetire?: RetireTooltip) => void;
   hide: () => void;
+  hideOwned: (anchor: TooltipAnchor) => void;
   release: (anchor: TooltipAnchor) => void;
 };
 
@@ -20,7 +24,18 @@ export function useTooltip() {
 }
 
 export function TooltipProvider({ children }: { children: ReactNode }) {
-  const [active, setActive] = useState<{ anchor: TooltipAnchor; id?: string; content: ReactNode } | null>(null);
+  const [active, updateActive] = useState<TooltipState>(null);
+  const activeRef = useRef<TooltipState>(null);
+  // Provider events and delayed dismissal need the actual current owner, not
+  // whichever tooltip a previous render captured. Retire only its own trigger.
+  const setActive = useCallback((next: TooltipState | ((current: TooltipState) => TooltipState)) => {
+    const previous = activeRef.current;
+    const current = typeof next === "function" ? next(previous) : next;
+    if (previous === current) return;
+    activeRef.current = current;
+    updateActive(current);
+    if (previous && previous.anchor !== current?.anchor) previous.onRetire?.(previous.anchor);
+  }, []);
   const dismissAnchor = useCallback((anchor: TooltipAnchor) => {
     setActive((current) => current?.anchor === anchor ? null : current);
   }, []);
@@ -31,23 +46,32 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
       hideTimer.current = null;
     }
   };
-  const context = useMemo(() => ({
-    release: (anchor: TooltipAnchor) => {
-      // Unmounting a previous trigger must not hide its replacement or touch its timer.
-      setActive((current) => current?.anchor === anchor ? null : current);
-    },
-    show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode) => {
+  const context = useMemo(() => {
+    const scheduleHide = (owner?: TooltipAnchor) => {
+      const current = activeRef.current?.anchor;
+      // Leaving an older pointer owner must not cancel or schedule the focused
+      // replacement's hide timer. Keep the ordinary popup hover grace period.
+      if (owner && owner !== current) return;
       clearHide();
-      setActive({ anchor, id, content });
-    },
-    hide: () => {
-      clearHide();
+      if (!current) return;
       hideTimer.current = window.setTimeout(() => {
-        setActive(null);
         hideTimer.current = null;
+        setActive((active) => active?.anchor === current ? null : active);
       }, 150);
-    },
-  }), []);
+    };
+    return {
+      release: (anchor: TooltipAnchor) => {
+        // Unmounting a previous trigger must not hide its replacement or touch its timer.
+        setActive((current) => current?.anchor === anchor ? null : current);
+      },
+      show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode, onRetire?: RetireTooltip) => {
+        clearHide();
+        setActive({ anchor, id, content, onRetire });
+      },
+      hide: () => scheduleHide(),
+      hideOwned: (anchor: TooltipAnchor) => scheduleHide(anchor),
+    };
+  }, []);
 
   return <TooltipContext.Provider value={context}>
     {children}
