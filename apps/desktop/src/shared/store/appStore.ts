@@ -36,6 +36,7 @@ export type AppSnapshot = {
   calls: LlmCall[];
   callsRead: "pending" | "ready" | "unavailable";
   overview: Overview;
+  overviewModels: { applied: string[]; draft: string[] };
   detailed: boolean | null;
   ports: PortSettings;
   pricing: TokenPricingSettings;
@@ -68,6 +69,7 @@ let snapshot: AppSnapshot = {
   aliasMetricsError: null,
   calls: [],
   callsRead: "pending",
+  overviewModels: { applied: [], draft: [] },
   overview: {
     metrics: {
       llm_calls: 0,
@@ -201,7 +203,12 @@ function publishSavedModel(previousHash: string, saved: Model) {
     return targets.some((target, i) => target !== alias.targets[i]) ? { ...alias, targets } : alias;
   });
   aliasRevision += 1;
-  update({ models, modelChannels, aliases });
+  // A hidden overview may miss several renames. Move its filters with each confirmed ID.
+  const rekey = (ids: string[]) => ids.includes(previousHash)
+    ? [...new Set(ids.map(id => id === previousHash ? nextHash : id))]
+    : ids;
+  const { applied, draft } = snapshot.overviewModels;
+  update({ models, modelChannels, aliases, overviewModels: { applied: rekey(applied), draft: rekey(draft) } });
 }
 
 async function perform(task: () => Promise<void>) {
@@ -253,6 +260,14 @@ export const appStore = {
     return () => listeners.delete(listener);
   },
   getSnapshot: () => snapshot,
+
+  selectOverviewModels(draft: string[]) {
+    update({ overviewModels: { ...snapshot.overviewModels, draft } });
+  },
+
+  applyOverviewModels(applied: string[]) {
+    update({ overviewModels: { ...snapshot.overviewModels, applied } });
+  },
 
   updateAliases(change: (aliases: Alias[]) => Alias[]) {
     aliasRevision += 1;

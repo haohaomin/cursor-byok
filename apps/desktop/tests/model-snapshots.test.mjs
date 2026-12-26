@@ -134,6 +134,34 @@ test("a confirmed model receipt updates the catalog even if statistics fail and 
   });
 });
 
+test("confirmed model IDs follow both active and draft usage filters across edits", async () => {
+  await withFixture(async ({ api, appStore, oldModel, other }) => {
+    const saved = { ...oldModel, model_hash: "renamed", display_name: "Renamed" };
+    const applied = [oldModel.model_hash, other.model_hash];
+    const draft = ["alias", oldModel.model_hash, "plugin"];
+    appStore.applyOverviewModels(applied);
+    appStore.selectOverviewModels(draft);
+    const filters = () => appStore.getSnapshot().overviewModels;
+    api.updateModel = async () => { throw new Error("Rejected"); };
+    await appStore.updateCursorModel(oldModel.model_hash, {});
+    assert.deepEqual(filters(), { applied, draft });
+
+    api.overview = async () => { throw new Error("Refresh unavailable"); };
+    api.updateModel = async () => saved;
+    await appStore.updateCursorModel(oldModel.model_hash, {});
+    assert.deepEqual(filters(), {
+      applied: [saved.model_hash, other.model_hash],
+      draft: ["alias", saved.model_hash, "plugin"],
+    });
+    // A hidden overview can miss multiple catalog changes before it becomes visible again.
+    appStore.selectOverviewModels([]);
+    api.updateModel = async () => oldModel;
+    await appStore.updateCursorModel(saved.model_hash, {});
+    assert.deepEqual(filters(), { applied, draft: [] });
+    assert.deepEqual(draft, ["alias", oldModel.model_hash, "plugin"]);
+  });
+});
+
 test("a rejected model write preserves the prior state and a same-ID receipt updates only the record", async () => {
   await withFixture(async ({ api, appStore, oldModel, other }) => {
     const before = appStore.getSnapshot();

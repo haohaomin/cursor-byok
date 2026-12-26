@@ -14,8 +14,11 @@ async (page) => {
 
   await waitForCount(9);
   await page.evaluate(() => { window.overviewFixture.hold = true; });
+  const openedAfter = await page.evaluate(() => Date.now());
   await page.getByRole("button", { name: "自定义", exact: true }).click();
   const filter = page.getByRole("dialog", { name: "自定义概览筛选" });
+  await filter.waitFor();
+  const openedBefore = await page.evaluate(() => Date.now());
   await filter.getByRole("button", { name: "筛选项：模型，全部", exact: true }).click();
   await page.getByRole("option", { name: "GPT-5.2", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -34,6 +37,10 @@ async (page) => {
   await waitForRequest(1);
   const [firstQuery, retryQuery] = await page.evaluate(() => window.overviewFixture.requests.map(request => request.query));
   check(firstQuery === retryQuery, "Retry changed the custom filter");
+  const range = new URLSearchParams(firstQuery);
+  const endMs = Number(range.get("end_ms"));
+  check(endMs >= openedAfter && endMs <= openedBefore && endMs - Number(range.get("start_ms")) === 3600000,
+    "Default custom range must include calls from the current minute and span one hour");
   check(new URLSearchParams(retryQuery).get("model_hashes") === '["mock-gpt"]', "Model filter missing");
   await respond(1, 7);
   await waitForCount(7);

@@ -29,6 +29,15 @@ type AppliedTimeText = {
   exactEndMs?: number;
 };
 
+function timeText({ startMs, endMs }: TimeRange): AppliedTimeText {
+  return {
+    start: formatTimeInput(new Date(startMs)),
+    end: formatTimeInput(new Date(endMs)),
+    exactStartMs: startMs,
+    exactEndMs: endMs,
+  };
+}
+
 type OverviewRequest = TimeRange & { modelHashes: string[] };
 type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | { error: string });
 
@@ -36,7 +45,9 @@ type CalendarRequest = AnnualUsageRange & { modelHashes: string[] };
 type CalendarResult = { request: CalendarRequest } & ({ days: AnnualUsageDay[] } | { error: string | null });
 
 export function HomePage() {
-  const { overview: globalOverview, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
+  const { overview: globalOverview, overviewModels, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
+  const { applied: appliedModels, draft: selectedModels } = overviewModels;
+  const { applyOverviewModels: setAppliedModels, selectOverviewModels: setSelectedModels } = appStore;
   const { locale } = useI18n();
   const [usageMetric, setUsageMetric] = useState<UsageMetric | null>(null);
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
@@ -46,8 +57,6 @@ export function HomePage() {
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [appliedTimeText, setAppliedTimeText] = useState<AppliedTimeText | null>(null);
-  const [selectedModels, setSelectedModels] = useState<string[]>([]);
-  const [appliedModels, setAppliedModels] = useState<string[]>([]);
   const [rangeResult, setRangeResult] = useState<OverviewResult | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [calendarVersion, setCalendarVersion] = useState(0);
@@ -117,11 +126,11 @@ export function HomePage() {
   } : null;
   const openCustom = (open: boolean) => {
     if (open) {
-      // Draft inputs belong to this opening. Restore the last applied text
-      // rather than reformatting the range and dropping accepted seconds.
-      const now = new Date();
-      setCustomStart(appliedTimeText?.start ?? formatTimeInput(new Date(now.getTime() - 60 * 60_000)));
-      setCustomEnd(appliedTimeText?.end ?? formatTimeInput(now));
+      // Until a range is applied, each opening gets a fresh hour including the current minute.
+      const time = customRange && appliedTimeText ? appliedTimeText : timeText(presetRange("hour"));
+      setAppliedTimeText(time);
+      setCustomStart(time.start);
+      setCustomEnd(time.end);
       setSelectedModels(appliedModels);
     }
     setCustomOpen(open);
@@ -146,15 +155,9 @@ export function HomePage() {
     setCustomOpen(false);
   };
   const selectQuick = (durationMs: number) => {
-    const end = new Date();
-    const start = new Date(end.getTime() - durationMs);
-    const range = { startMs: start.getTime(), endMs: end.getTime() };
-    setAppliedTimeText({
-      start: formatTimeInput(start),
-      end: formatTimeInput(end),
-      exactStartMs: range.startMs,
-      exactEndMs: range.endMs,
-    });
+    const endMs = Date.now();
+    const range = { startMs: endMs - durationMs, endMs };
+    setAppliedTimeText(timeText(range));
     setCustomRange(range);
     setAppliedModels(selectedModels);
     setQuick(durationMs === 4 * 60 * 60_000 ? "four-hours" : "twenty-four-hours");
