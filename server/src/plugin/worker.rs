@@ -368,12 +368,12 @@ fn spawn_stdout_reader(
                 } => {
                     if let Some(sender) = pending.lock().await.remove(&id) {
                         let value = match error {
-                            Some(error) if network_error => Err(
-                                crate::provider::failure::ProviderFailure::transient(format!(
+                            Some(error) if network_error => {
+                                Err(crate::provider::failure::ProviderFailure::network(format!(
                                     "plugin '{plugin_id}': {error}"
                                 ))
-                                .into(),
-                            ),
+                                .into())
+                            }
                             Some(error) => {
                                 Err(Error::Provider(format!("plugin '{plugin_id}': {error}")))
                             }

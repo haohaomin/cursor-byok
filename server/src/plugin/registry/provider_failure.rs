@@ -16,7 +16,7 @@ pub(super) fn request_error(value: &Value, message: &str) -> Error {
             return Error::ProviderRefusal(message.into());
         }
         if value.get("networkError").and_then(Value::as_bool) == Some(true) {
-            return ProviderFailure::transient(message).into();
+            return ProviderFailure::network(message).into();
         }
     }
     crate::provider::failure::stream_error(
@@ -64,7 +64,7 @@ mod tests {
         assert_eq!(failover_kind(&request_error(&json!({}), misleading)), None);
         assert_eq!(
             failover_kind(&request_error(&json!({"networkError":true}), "reset")),
-            Some(FailureKind::Transient)
+            Some(FailureKind::Network)
         );
         assert_eq!(
             failover_kind(&request_error(
@@ -74,7 +74,10 @@ mod tests {
             None
         );
         assert_eq!(
-            failover_kind(&request_error(&json!({"httpStatus":503}), "down")),
+            failover_kind(&request_error(
+                &json!({"httpStatus":503,"networkError":true}),
+                "down"
+            )),
             Some(FailureKind::Transient)
         );
         let error = request_error(&json!({"httpStatus":429,"retryAfter":"123"}), "busy");

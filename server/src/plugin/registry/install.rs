@@ -3,6 +3,8 @@ use super::*;
 use crate::plugin::user_install::PrepareOutcome;
 
 #[cfg(test)]
+mod proxy_tests;
+#[cfg(test)]
 mod stream_tests;
 #[cfg(test)]
 mod tests;
