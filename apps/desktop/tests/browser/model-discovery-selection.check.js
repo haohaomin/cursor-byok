@@ -13,6 +13,7 @@ async (page) => {
       }
       if (init?.method === "POST" && path.endsWith("/api/models")) {
         const { models } = JSON.parse(String(init.body));
+        if (models.some(m => "manualBatchIds" in m)) throw Error("Selection leaked into saved model");
         fixture.writes.push(models.map(m => m.model_id));
         return Promise.resolve(Response.json(models.map((m, i) => ({ ...m, model_hash: "batch-fixture-" + i })), { status: 201 }));
       }
@@ -32,6 +33,11 @@ async (page) => {
     await page.evaluate(values => { window.batchModelFixture.next = values; }, values);
     await dialog.getByRole("button", { name: "获取模型", exact: true }).click();
     const combo = dialog.getByRole("combobox", { expanded: true });
+    if (!values.length) {
+      await batch.waitFor({ state: "detached" });
+      if (await combo.count()) throw Error("Expanded model picker without a catalog");
+      return;
+    }
     await combo.waitFor(); await combo.press("Escape");
   };
   const count = async (stage, expected) => {
@@ -61,6 +67,11 @@ async (page) => {
   await refresh(["two", "extra"]); await count("cleared choice survives a temporarily empty catalog", 0);
   await url.fill("https://other.example.invalid");
   await refresh(["fresh-a", "fresh-b"]); await count("new endpoint", 2);
+  await dialog.getByRole("button", { name: /^清除选择要添加的模型筛选$/ }).click();
+  await count("cleared before credential change", 0);
+  await key.fill("different-local-fixture");
+  await batch.waitFor({ state: "detached" });
+  await refresh(["fresh-a", "fresh-b"]); await count("new credential, same model IDs", 2);
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   const writes = await page.evaluate(() => window.batchModelFixture.writes);
   if (states.some(s => s.actual !== s.expected || s.disabled !== (s.expected === 0)) || JSON.stringify(writes) !== '[["keep"]]') {

@@ -192,6 +192,7 @@ export function CursorSettingsPage() {
       discovery.current = null;
       setDiscovering(false);
       setModelOptions([]);
+      if (next) next = { ...next, manualBatchIds: undefined };
     }
     setDraft(next);
   };

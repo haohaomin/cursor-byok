@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
-import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
 import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
 import { Button } from "../../shared/ui/Button";
@@ -20,6 +19,8 @@ import styles from "./CursorSettings.module.scss";
 export type CursorModelDraft = {
   providerId: string;
   model: ModelInput;
+  // Unset follows the catalog. An empty list is an explicit choice of no models.
+  manualBatchIds?: string[];
   tokenLimitEdits: Partial<Record<CursorTokenLimitField, CursorTokenLimitEdit>>;
   openAIExtraParamsText: string;
   customHeadersText: string;
@@ -72,13 +73,6 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   batchAdding?: boolean;
   channelName?: string;
 }) {
-  const manualBatchChoice = useRef(false);
-  const headerKey = useMemo(() => discoveryHeadersKey(draft.customHeadersText), [draft.customHeadersText]);
-  // Changing the discovery source starts a new selection. An empty response
-  // from the same source must not silently opt a manual selection back in.
-  useEffect(() => {
-    manualBatchChoice.current = false;
-  }, [draft.model.type, draft.model.base_url, draft.model.api_key, draft.model.custom_headers_enabled, headerKey]);
   const modelCombobox = useRef<ComboboxHandle>(null);
   const editorFocusRevision = useRef(0);
   const [completedDiscovery, setCompletedDiscovery] = useState<{
@@ -88,10 +82,6 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   const [deferredOptions, setDeferredOptions] = useState<string[] | null>(null);
   const canOpenDiscovery = deferredOptions === modelOptions && modelOptions.length > 0;
   const protocolPreferences = useRef<Partial<Record<ModelType, { baseUrl: string; modelId: string; setting: string | null }>>>({});
-  const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
-  useEffect(() => {
-    if (!manualBatchChoice.current) setSelectedDiscoveredModels(modelOptions);
-  }, [modelOptions]);
   useEffect(() => {
     if (deferredOptions && deferredOptions !== modelOptions) setDeferredOptions(null);
   }, [deferredOptions, modelOptions]);
@@ -181,9 +171,10 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     .flatMap((preset) => preset.models.map((item) => item.model_id));
   const combinedOptions = [...new Set([...modelOptions, ...presetModelOptions])];
   const eligibleBatch = useMemo(() => {
+    if (!draft.manualBatchIds) return modelOptions;
     const available = new Set(modelOptions);
-    return selectedDiscoveredModels.filter(id => available.has(id));
-  }, [modelOptions, selectedDiscoveredModels]);
+    return draft.manualBatchIds.filter(id => available.has(id));
+  }, [modelOptions, draft.manualBatchIds]);
   const batchOptions: ModelSelectOption[] = modelOptions.map((model_id) => ({
     value: model_id,
     label: model_id,
@@ -290,7 +281,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
           options={batchOptions}
           mode="multiple"
           value={eligibleBatch}
-          onChange={(ids) => { manualBatchChoice.current = true; setSelectedDiscoveredModels(ids); }}
+          onChange={(manualBatchIds) => onChange({ ...draft, manualBatchIds })}
           disabled={batchAdding}
         />
         <Button
