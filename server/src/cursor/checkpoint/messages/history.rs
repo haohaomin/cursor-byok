@@ -313,6 +313,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reused_call_id_is_scoped_to_the_input_that_supplied_the_history() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let tail = pb::ConversationHistory {
+            messages: vec![call("a"), result("a"), call("a"), result("a")],
+            ..Default::default()
+        };
+        let first = import_trailing(&tail, &store, "input-1", std::iter::empty())
+            .await
+            .unwrap();
+        let later = import_trailing(&tail, &store, "input-2", std::iter::empty())
+            .await
+            .unwrap();
+        assert_eq!(first.len(), 4);
+        let mut queued = first.clone();
+        queued.extend(later);
+        assert_eq!(
+            crate::model::history_with_inputs(Vec::new(), &queued).unwrap(),
+            first
+        );
+    }
+
+    #[tokio::test]
     async fn queued_histories_recheck_tool_pairs_when_they_commit() {
         use crate::model::{history_with_inputs, RuntimeEvent};
         let store = Store::connect("sqlite::memory:").await.unwrap();

@@ -414,6 +414,43 @@ fn with_tail(id: &str, tail: pb::ConversationHistory) -> pb::AgentRunRequest {
 }
 
 #[tokio::test]
+async fn live_trailing_history_retains_separate_rounds_with_the_same_call_id() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut tail = history_with_read("older read", "shared");
+    let second = history_with_tool("later glob", "shared", "Glob", r#"{"glob_pattern":"*.rs"}"#);
+    tail.messages.extend(second.messages);
+    let follow = with_tail("live", tail).action.unwrap();
+    let state = exchange(
+        store.clone(),
+        &provider,
+        with_history("first"),
+        "live-rounds",
+        Some(follow),
+    )
+    .await;
+    let mut next = request(user("after", "continue"));
+    next.conversation_state = Some(state);
+    exchange(store, &provider, next, "check-rounds", None).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    for request in &requests[1..] {
+        let results: Vec<_> = request
+            .history
+            .iter()
+            .filter_map(|message| match &message.content {
+                ProjectedContent::ToolResult(result) if result.call_id == "shared" => {
+                    Some(result.name.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(results, ["Read", "Glob"]);
+    }
+    assert!(requests[2].history.starts_with(&requests[1].history));
+}
+
+#[tokio::test]
 async fn live_trailing_history_precedes_its_user_and_survives_retransmission_and_restart() {
     let (dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

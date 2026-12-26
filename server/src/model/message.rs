@@ -396,6 +396,8 @@ pub(crate) fn history_with_inputs(
     messages: &[CanonicalMessage],
 ) -> crate::Result<Vec<CanonicalMessage>> {
     let mut skipped_calls = std::collections::HashSet::new();
+    let mut trailing_owner = None;
+    let mut prior_len = 0;
     for message in messages {
         if let Some(existing) = history.iter().find(|previous| {
             previous.message_id == message.message_id
@@ -410,14 +412,25 @@ pub(crate) fn history_with_inputs(
             }
             continue;
         }
-        // Queued inputs can be decoded against the same checkpoint. Recheck
-        // imported calls at commit, including when a new Run inherits the queue.
-        if message.message_id.starts_with(TRAILING_HISTORY) {
+        // Check each queued input against the history before that input.
+        // Within one import, different rounds can legitimately reuse a call ID.
+        if let Some((owner, _)) = message
+            .message_id
+            .strip_prefix(TRAILING_HISTORY)
+            .and_then(|tail| tail.split_once(':'))
+        {
+            if trailing_owner != Some(owner) {
+                trailing_owner = Some(owner);
+                prior_len = history.len();
+                skipped_calls.clear();
+            }
             match &message.content {
                 MessageContent::Assistant { tool_calls, .. } if !tool_calls.is_empty() => {
                     let known = tool_calls
                         .iter()
-                        .filter(|call| history_call_ids(&history).any(|id| id == call.call_id))
+                        .filter(|call| {
+                            history_call_ids(&history[..prior_len]).any(|id| id == call.call_id)
+                        })
                         .count();
                     if known != 0 {
                         if known != tool_calls.len() {
