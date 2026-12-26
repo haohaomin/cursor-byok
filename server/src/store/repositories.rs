@@ -1,6 +1,8 @@
 //! Transactional storage for client-uploaded repositories and their derived indexes.
 use super::Store;
 use crate::{Error, Result};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
 
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub(crate) struct RepositoryFile {
@@ -24,6 +26,16 @@ pub(crate) struct RepositorySnapshot {
     pub indexed_revision: i64,
     pub snapshot_json: Option<String>,
     pub files: Vec<RepositoryFile>,
+}
+
+// A new handshake can change the sync ID while retaining the indexed revision.
+fn snapshot_checksum(id: &str, revision: i64, json: &str) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(id.as_bytes())
+        .chain_update(revision.to_le_bytes())
+        .chain_update(json.as_bytes())
+        .finalize()
+        .into()
 }
 
 pub(crate) enum RepositoryManifest {
@@ -172,14 +184,29 @@ impl Store {
 
     pub(crate) async fn repository_snapshot(&self, id: &str) -> Result<RepositorySnapshot> {
         let mut tx = self.pool.begin().await?;
-        let (sync_id, revision, indexed_revision, snapshot_json): (String, i64, i64, Option<String>) = sqlx::query_as("SELECT sync_id, revision, indexed_revision, snapshot_json FROM repository_indexes WHERE id = ?")
-            .bind(id).fetch_optional(&mut *tx).await?.ok_or_else(|| Error::Protocol("unknown repository".into()))?;
+        let row = sqlx::query(
+            "SELECT sync_id, revision, indexed_revision, snapshot_json, snapshot_checksum
+             FROM repository_indexes WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| Error::Protocol("unknown repository".into()))?;
         let files = sqlx::query_as::<_, RepositoryFile>("SELECT wire_path, source_path, content, hash FROM repository_files WHERE repository_id = ? ORDER BY source_path")
             .bind(id).fetch_all(&mut *tx).await?;
         tx.commit().await?;
+        let indexed_revision = row.try_get("indexed_revision")?;
+        let checksum: Option<&[u8]> = row.try_get("snapshot_checksum")?;
+        let snapshot_json = row
+            .try_get::<Option<&[u8]>, _>("snapshot_json")?
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .filter(|json| {
+                checksum.is_some_and(|saved| saved == snapshot_checksum(id, indexed_revision, json))
+            })
+            .map(str::to_owned);
         Ok(RepositorySnapshot {
-            sync_id,
-            revision,
+            sync_id: row.try_get("sync_id")?,
+            revision: row.try_get("revision")?,
             indexed_revision,
             snapshot_json,
             files,
@@ -201,9 +228,21 @@ impl Store {
         sync_id: &str,
         json: &str,
     ) -> Result<bool> {
+        let checksum = snapshot_checksum(id, revision, json);
         let _guard = self.writes.lock().await;
-        Ok(sqlx::query("UPDATE repository_indexes SET snapshot_json = ?, indexed_revision = ? WHERE id = ? AND revision = ? AND sync_id = ?")
-            .bind(json).bind(revision).bind(id).bind(revision).bind(sync_id).execute(&self.pool).await?.rows_affected() == 1)
+        let saved = sqlx::query(
+            "UPDATE repository_indexes SET snapshot_json = ?, snapshot_checksum = ?, indexed_revision = ?
+             WHERE id = ? AND revision = ? AND sync_id = ?",
+        )
+        .bind(json)
+        .bind(checksum.as_slice())
+        .bind(revision)
+        .bind(id)
+        .bind(revision)
+        .bind(sync_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(saved.rows_affected() == 1)
     }
 
     pub(crate) async fn repository_sync_complete(&self, id: &str, success: bool) -> Result<()> {
@@ -403,6 +442,79 @@ mod tests {
             .repository_save_index("repo", 0, &second, "current")
             .await
             .unwrap());
+    }
+
+    #[tokio::test]
+    async fn migration_32_keeps_sources_and_only_reuses_verified_repository_indexes() {
+        use sqlx::migrate::Migrator;
+        let temp = tempfile::tempdir().unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            temp.path().join("index.db").display()
+        );
+        let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+        let all = sqlx::migrate!("./migrations");
+        Migrator {
+            migrations: std::borrow::Cow::Owned(
+                all.iter().filter(|m| m.version <= 31).cloned().collect(),
+            ),
+            ..Migrator::DEFAULT
+        }
+        .run(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO repository_indexes (id, sync_id, revision, indexed_revision, snapshot_json) VALUES ('one', 'sync', 8, 8, '{}')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO repository_files (repository_id, wire_path, source_path, content, hash) VALUES ('one', './enc', 'lib.rs', 'fn main() {}', 'hash')")
+            .execute(&pool).await.unwrap();
+        pool.close().await;
+
+        let store = Store::connect(&url).await.unwrap();
+        let original = store.repository_snapshot("one").await.unwrap();
+        assert_eq!(original.files[0].content, "fn main() {}");
+        assert_eq!(original.revision, 8);
+        assert_eq!(original.sync_id, "sync");
+        assert!(original.snapshot_json.is_none());
+        assert!(store
+            .repository_save_index("one", 8, "sync", "index")
+            .await
+            .unwrap());
+        assert_eq!(
+            store
+                .repository_snapshot("one")
+                .await
+                .unwrap()
+                .snapshot_json
+                .as_deref(),
+            Some("index")
+        );
+        assert!(
+            sqlx::query("UPDATE repository_indexes SET snapshot_checksum = X'01'")
+                .execute(store.pool())
+                .await
+                .is_err()
+        );
+
+        // Neither another workspace nor another revision can reuse this cache.
+        sqlx::query("INSERT INTO repository_indexes (id, sync_id, revision, indexed_revision, snapshot_json, snapshot_checksum)
+            SELECT 'two', 'other', revision, indexed_revision, snapshot_json, snapshot_checksum FROM repository_indexes WHERE id = 'one'")
+            .execute(store.pool()).await.unwrap();
+        assert!(store
+            .repository_snapshot("two")
+            .await
+            .unwrap()
+            .snapshot_json
+            .is_none());
+        sqlx::query("UPDATE repository_indexes SET indexed_revision = 7 WHERE id = 'one'")
+            .execute(store.pool())
+            .await
+            .unwrap();
+        assert!(store
+            .repository_snapshot("one")
+            .await
+            .unwrap()
+            .snapshot_json
+            .is_none());
     }
 
     #[tokio::test]

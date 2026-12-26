@@ -963,7 +963,7 @@ async fn path_key_change_replaces_obsolete_wire_paths_even_with_unchanged_conten
 }
 
 #[tokio::test]
-async fn unreadable_cache_rebuilds_from_persisted_files_without_reupload() {
+async fn damaged_cache_rebuilds_from_persisted_files_without_reupload() {
     let temp = tempfile::tempdir().unwrap();
     let url = format!("sqlite://{}", temp.path().join("cache.db").display());
     let store = Store::connect(&url).await.unwrap();
@@ -990,17 +990,26 @@ async fn unreadable_cache_rebuilds_from_persisted_files_without_reupload() {
         .unwrap();
     let state = store.repository_snapshot(&id).await.unwrap();
     let initial = state.snapshot_json.unwrap();
-    let mut stale: IndexSnapshot = serde_json::from_str(&initial).unwrap();
-    stale.model_id = "different-model-with-same-dimensions".into();
-    let mut bad_vectors: IndexSnapshot = serde_json::from_str(&initial).unwrap();
-    bad_vectors.files[0].vectors.clear();
+    let altered = |change: fn(&mut IndexSnapshot)| {
+        let mut snapshot = serde_json::from_str(&initial).unwrap();
+        change(&mut snapshot);
+        serde_json::to_string(&snapshot).unwrap()
+    };
     for broken in [
-        serde_json::to_string(&stale).unwrap(),
-        serde_json::to_string(&bad_vectors).unwrap(),
+        altered(|cache| cache.model_id = "different-model-with-same-dimensions".into()),
+        altered(|cache| cache.files[0].vectors.clear()),
+        altered(|cache| cache.files[0].vectors[0] ^= 1),
+        altered(|cache| cache.files[0].chunks[0].end_line = 1000),
+        altered(|cache| cache.files[0].chunks[0].file_path = "other.rs".into()),
+        altered(|cache| cache.files.clear()),
         initial[..initial.len() - 1].to_string(),
         "{}".to_owned(),
-    ] {
-        sqlx::query("UPDATE repository_indexes SET snapshot_json = ? WHERE id = ?")
+    ]
+    .into_iter()
+    .map(String::into_bytes)
+    .chain([vec![b'{', 0xff, b'}']])
+    {
+        sqlx::query("UPDATE repository_indexes SET snapshot_json = CAST(? AS TEXT) WHERE id = ?")
             .bind(broken)
             .bind(&id)
             .execute(store.pool())
@@ -1008,6 +1017,7 @@ async fn unreadable_cache_rebuilds_from_persisted_files_without_reupload() {
             .unwrap();
         let before = embedder.0.load(Ordering::SeqCst);
         let result: SearchResponse = call(&store, "SearchRepositoryV2", &query(), &engine).await;
+        assert_eq!(result.code_results.len(), 1);
         assert_eq!(
             result.code_results[0].code_block.as_ref().unwrap().contents,
             "pub fn invoice() {}"
