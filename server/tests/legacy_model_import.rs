@@ -133,6 +133,47 @@ async fn v0049_import_preserves_model_configuration_and_is_idempotent() {
 }
 
 #[tokio::test]
+async fn v0049_keeps_valid_disabled_drafts_without_sending_or_enabling_them() {
+    let (directory, store) = fixtures::temp_store().await;
+    let config_path = directory.path().join("config.yaml");
+    let disabled = V0049_CONFIG.replace("Enabled: true", "Enabled: false");
+    fs::write(&config_path, &disabled).unwrap();
+    let outcome = store.import_v0049_model_config(&config_path).await.unwrap();
+    assert_eq!(outcome.imported, 2);
+    for model in store.models().await.unwrap() {
+        assert!(!model.custom_headers_enabled);
+        assert!(!model.openai_extra_params_enabled);
+        assert!(!model.anthropic_extra_params_enabled);
+        assert_eq!(model.extra_params(), &serde_json::json!({}));
+        match model.model_type {
+            ModelType::OpenAi => {
+                assert_eq!(model.openai_extra_params["temperature"], 0.2);
+                assert_eq!(model.custom_headers["x-tenant"], "legacy");
+            }
+            ModelType::Anthropic => assert_eq!(model.anthropic_extra_params["temperature"], 0.1),
+        }
+    }
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), disabled);
+
+    // The old editor allowed incomplete text while the corresponding switch was off.
+    let unfinished = disabled
+        .replace(r#"{"x-tenant":"legacy"}"#, r#"{"x-tenant":1}"#)
+        .replace(r#"{"temperature":0.2}"#, "{")
+        .replace(r#"{"temperature":0.1}"#, "[]");
+    fs::write(&config_path, &unfinished).unwrap();
+    let plan = store
+        .preview_v0049_model_config(&config_path)
+        .await
+        .unwrap();
+    for model in plan.models {
+        assert!(model.existing);
+        assert_eq!(model.input.custom_headers, serde_json::json!({}));
+        assert_eq!(model.input.openai_extra_params, serde_json::json!({}));
+        assert_eq!(model.input.anthropic_extra_params, serde_json::json!({}));
+    }
+}
+
+#[tokio::test]
 async fn v0049_invalid_later_model_preserves_existing_models_and_source() {
     let (directory, store) = fixtures::temp_store().await;
     let config_path = directory.path().join("config.yaml");

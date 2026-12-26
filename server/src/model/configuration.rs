@@ -490,7 +490,7 @@ fn validate_object(value: &serde_json::Value, label: &str) -> Result<()> {
     }
 }
 
-fn validate_headers(value: &serde_json::Value) -> Result<()> {
+pub(crate) fn validate_headers(value: &serde_json::Value) -> Result<()> {
     validate_object(value, "custom headers")?;
     for (name, value) in value.as_object().expect("validated object") {
         if name.trim().is_empty() || !value.is_string() {

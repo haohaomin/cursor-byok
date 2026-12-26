@@ -6,8 +6,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     model::{
-        model_hash, normalize_model_input, normalize_request_url, ModelConfigInput, ModelType,
-        OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT,
+        model_hash, normalize_model_input, normalize_request_url, validate_headers,
+        ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT, OPENAI_RESPONSES_ENDPOINT,
     },
     Error, Result,
 };
@@ -245,20 +245,23 @@ fn model_input(model: LegacyModel) -> Result<ModelConfigInput> {
         reasoning_effort: optional_string(model.reasoning_effort),
         openai_endpoint,
         openai_extra_params_enabled: model.openai_extra_params_enabled,
-        openai_extra_params: enabled_json_object(
+        openai_extra_params: json_draft(
             model_type == ModelType::OpenAi && model.openai_extra_params_enabled,
-            &model.openai_extra_params_json,
+            json_object(&model.openai_extra_params_json),
         )?,
         custom_headers_enabled: model.custom_headers_enabled,
         strip_images: false,
-        custom_headers: enabled_json_object(
+        custom_headers: json_draft(
             model.custom_headers_enabled,
-            &model.custom_headers_json,
+            json_object(&model.custom_headers_json).and_then(|headers| {
+                validate_headers(&headers)?;
+                Ok(headers)
+            }),
         )?,
         anthropic_extra_params_enabled: model.anthropic_extra_params_enabled,
-        anthropic_extra_params: enabled_json_object(
+        anthropic_extra_params: json_draft(
             model_type == ModelType::Anthropic && model.anthropic_extra_params_enabled,
-            &model.anthropic_extra_params_json,
+            json_object(&model.anthropic_extra_params_json),
         )?,
         context_window_tokens: positive(model.context_window_tokens),
         max_completion_tokens: positive(model.max_completion_tokens),
@@ -320,11 +323,11 @@ fn url_path_ends_with(value: &str, suffix: &str) -> bool {
     })
 }
 
-fn enabled_json_object(enabled: bool, value: &str) -> Result<serde_json::Value> {
-    if enabled {
-        json_object(value)
-    } else {
-        Ok(serde_json::json!({}))
+fn json_draft(enabled: bool, parsed: Result<serde_json::Value>) -> Result<serde_json::Value> {
+    // A disabled draft can be unfinished. Only enabled fields must pass validation.
+    match parsed {
+        Err(_) if !enabled => Ok(serde_json::json!({})),
+        result => result,
     }
 }
 
