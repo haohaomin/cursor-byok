@@ -79,6 +79,100 @@ pub(super) fn follow_up(id: &str) -> pb::AgentClientMessage {
 }
 
 #[tokio::test]
+async fn preparation_failure_rejects_each_queued_input_once() {
+    rejected_while_preparing(false).await;
+}
+
+#[tokio::test]
+async fn rejected_preparation_input_can_be_retried_on_the_replacement() {
+    rejected_while_preparing(true).await;
+}
+
+async fn rejected_while_preparing(replace: bool) {
+    use pb::agent_client_message::Message;
+    let (_directory, store) = fixtures::temp_store().await;
+    let (registry, provider) = registry(&store);
+    let handle = registry.get_or_create("preparing").await.unwrap();
+    let mut output = handle.subscribe();
+    let mut initial = client_run_for("preparing", "missing-blob");
+    let Some(Message::RunRequest(request)) = &mut initial.message else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        &mut request.action.as_mut().unwrap().action
+    else {
+        unreachable!()
+    };
+    let user = action.user_message.as_mut().unwrap();
+    user.text.clear();
+    user.text_blob_id = Some(vec![1; 32]);
+    append(&handle, 0, initial).await;
+    let mut rejected = Vec::new();
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .expect("missing terminal frame");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            assert!(!replace, "replacement closed before retrying the input");
+            let end: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            assert_eq!(end["error"]["code"], "invalid_argument");
+            break;
+        }
+        match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
+                assert!(matches!(
+                    kv.message,
+                    Some(pb::kv_server_message::Message::GetBlobArgs(_))
+                ));
+                let missing = pb::AgentClientMessage {
+                    message: Some(Message::KvClientMessage(pb::KvClientMessage {
+                        id: kv.id,
+                        message: Some(pb::kv_client_message::Message::GetBlobResult(
+                            Default::default(),
+                        )),
+                    })),
+                };
+                let reply = if replace {
+                    client_run_for("replacement", "missing-blob")
+                } else {
+                    missing
+                };
+                let follow = follow_up("early");
+                let inject = runtime_injection_for("early-ticket", "preparing");
+                for (index, input) in [follow.clone(), inject.clone(), follow, inject, reply]
+                    .into_iter()
+                    .enumerate()
+                {
+                    append(&handle, index as i64 + 1, input).await;
+                }
+            }
+            Some(pb::agent_server_message::Message::InteractionUpdate(update)) => {
+                if let Some(pb::interaction_update::Message::ContextInjectionState(update)) =
+                    update.message
+                {
+                    assert!(matches!(
+                        update.state.and_then(|s| s.state),
+                        Some(pb::context_injection_state::State::Rejected(_))
+                    ));
+                    rejected.push(update.injection_id);
+                    if replace && rejected.len() == 2 {
+                        append(&handle, 6, follow_up("early")).await;
+                        assert_eq!(finish(&handle, &mut output, 7).await, ["early"]);
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(rejected, ["user-message:early", "early-ticket"]);
+    assert_eq!(provider.requests().is_empty(), !replace);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn queued_input_during_initial_preparation_preserves_the_original_user() {
     burst(false).await;
 }

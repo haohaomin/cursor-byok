@@ -31,7 +31,6 @@ pub(super) fn spawn_run_request(
     generation: RunGeneration,
     previous_finished: Option<CancellationToken>,
     results: ToolResultReceiver,
-    runtime_actions: mpsc::UnboundedReceiver<compile::RuntimeAction>,
 ) {
     tokio::spawn(async move {
         let _finished = FinishGeneration(generation.finished.clone());
@@ -552,6 +551,10 @@ pub(super) fn spawn_run_request(
                 .collect::<Vec<_>>();
             messages.extend(prepared.initial_messages);
             prepared.initial_messages = messages;
+            let Some(runtime_actions) = generation.preparing.lock().take() else {
+                // The transport already closed or replaced this preparation.
+                return;
+            };
             let cancellation = run_handle.cancellation();
             *generation.prepared.lock() = Some((prepared.clone(), context.clone()));
             let engine = RunEngine::new(

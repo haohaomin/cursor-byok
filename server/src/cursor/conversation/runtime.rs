@@ -59,6 +59,8 @@ struct RunGeneration {
     run: Arc<parking_lot::Mutex<Option<RunHandle>>>,
     results: ToolResultSender,
     runtime_actions: mpsc::UnboundedSender<compile::RuntimeAction>,
+    // The transport owns undelivered actions until ConversationOutput takes them.
+    preparing: Arc<parking_lot::Mutex<Option<mpsc::UnboundedReceiver<compile::RuntimeAction>>>>,
     tool_runtime: CursorToolRuntime,
     tools: ToolDispatcher,
     tasks: super::task::Tasks,
@@ -68,6 +70,27 @@ struct RunGeneration {
 }
 
 impl RunGeneration {
+    fn reject_preparation_inputs(&self, handle: &TransportHandle) {
+        let Some(mut actions) = self.preparing.lock().take() else {
+            return;
+        };
+        actions.close();
+        let initial = match self.request.action.as_ref().and_then(|a| a.action.as_ref()) {
+            Some(pb::conversation_action::Action::UserMessageAction(user)) => {
+                user.user_message.as_slice()
+            }
+            _ => &[],
+        };
+        // Duplicates in this queue share a rejection. The same input may
+        // legitimately be submitted to the replacement on this transport.
+        let mut rejected = std::collections::HashSet::new();
+        while let Ok(action) = actions.try_recv() {
+            self.inputs.reject_once(handle, action, initial, |id| {
+                !self.inputs.contains(&id) && rejected.insert(id)
+            });
+        }
+    }
+
     fn reject_stopped_input(&self, handle: &TransportHandle, action: pb::ConversationAction) {
         use pb::conversation_action::Action;
         let input = match action.action {
@@ -884,6 +907,7 @@ async fn start_generation(
         } else {
             previous.tasks.cancel();
             previous.superseded.cancel();
+            previous.reject_preparation_inputs(handle);
             if let Some(run) = previous.run.lock().clone() {
                 run.cancel();
             }
@@ -952,6 +976,7 @@ async fn start_generation(
         run: Arc::new(parking_lot::Mutex::new(None)),
         results,
         runtime_actions,
+        preparing: Arc::new(parking_lot::Mutex::new(Some(runtime_action_receiver))),
         tool_runtime,
         tools,
         tasks,
@@ -970,7 +995,6 @@ async fn start_generation(
         generation,
         previous_finished,
         result_receiver,
-        runtime_action_receiver,
     );
 }
 
@@ -998,6 +1022,9 @@ fn finish_pending(
         return false;
     };
     if current.as_ref().map(|current| current.id) == generation {
+        if let Some(current) = current {
+            current.reject_preparation_inputs(handle);
+        }
         // TurnEnded still permits more appends. The CLI will reject a Task
         // resume until its previous child stream has actually ended.
         let outcome = match finish {

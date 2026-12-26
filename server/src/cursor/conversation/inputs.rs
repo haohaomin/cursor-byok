@@ -250,6 +250,16 @@ impl Inputs {
         action: RuntimeAction,
         initial: &[pb::UserMessage],
     ) {
+        self.reject_once(handle, action, initial, |id| self.mark_seen(id));
+    }
+
+    pub(super) fn reject_once(
+        &self,
+        handle: &TransportHandle,
+        action: RuntimeAction,
+        initial: &[pb::UserMessage],
+        first_rejection: impl FnOnce(String) -> bool,
+    ) {
         let id = match action {
             RuntimeAction::Steer(_) => return,
             RuntimeAction::Inject(action, _) => {
@@ -275,7 +285,7 @@ impl Inputs {
                 format!("user-message:{id}")
             }
         };
-        if self.mark_seen(id.clone()) {
+        if first_rejection(id.clone()) {
             let _ = handle.emit(&events::context_injection_rejected(
                 id,
                 "The target Run ended before accepting this input; submit it in a new turn".into(),
