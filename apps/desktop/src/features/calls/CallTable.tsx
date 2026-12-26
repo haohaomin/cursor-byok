@@ -194,7 +194,7 @@ export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]
         <TooltipTrigger label={t("查看详情")}>
           <button
             className={controls.iconButton}
-            aria-label={t("查看详情")}
+            aria-label={`${t("查看详情")}: ${call.display_name} (${call.call_id})`}
             onClick={() => onDetails(call)}
           >
             <Icon icon={eyeIcon} size="1.1em" />

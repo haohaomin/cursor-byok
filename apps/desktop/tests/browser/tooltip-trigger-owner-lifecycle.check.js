@@ -1,7 +1,7 @@
 async ({mode,open}, assert) => {
   const cases=[];
   const row=(p,n)=>p.locator("tbody tr").filter({has:p.getByText("Synthetic tooltip item "+n,{exact:true})});
-  const details=(p,n)=>row(p,n).getByRole("button",{name:"View details",exact:true});
+  const details=(p,n)=>row(p,n).getByRole("button",{name:/^View details: /});
   const byId=(p,id)=>p.locator('[role="tooltip"][id="'+id+'"]');
   const focusViaTab=async (p,target)=>{
     await p.mouse.move(1,1);

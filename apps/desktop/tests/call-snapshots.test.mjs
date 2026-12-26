@@ -100,6 +100,25 @@ test("a late failure from an older global call request cannot replace the curren
   assert.equal(appStore.getSnapshot().busy, false);
 });
 
+test("confirmed clear discards old rows and protects against reads already in flight", async () => {
+  api.calls = async () => [{ call_id: "deleted" }];
+  await appStore.refreshCalls();
+  const requests = deferCalls();
+  const oldSuccess = appStore.refreshCalls();
+  const oldFailure = appStore.refreshCalls();
+  appStore.discardClearedCalls();
+  assert.deepEqual(callIds(), []);
+  requests[0].resolve([{ call_id: "deleted" }]);
+  requests[1].reject(new Error("retired failure"));
+  await Promise.all([oldSuccess, oldFailure]);
+  assert.deepEqual(callIds(), []);
+  assert.equal(appStore.getSnapshot().error, null);
+  const next = appStore.refreshCalls();
+  requests[2].resolve([{ call_id: "new" }]);
+  await next;
+  assert.deepEqual(callIds(), ["new"]);
+});
+
 test("a current call list failure is reported without dropping models from a global refresh", async () => {
   api.models = async () => [{ model_hash: "new-model" }];
   api.calls = async () => { throw new Error("call list unavailable"); };
@@ -107,4 +126,50 @@ test("a current call list failure is reported without dropping models from a glo
   assert.deepEqual(appStore.getSnapshot().models.map(model => model.model_hash), ["new-model"]);
   assert.equal(appStore.getSnapshot().error, "call list unavailable");
   assert.equal(appStore.getSnapshot().busy, false);
+});
+
+
+test("cold, empty, unavailable, and recovered call reads remain distinct", async () => {
+  assert.equal(initial.callsRead, "pending");
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
+  api.calls = async () => { throw new Error("Unavailable"); };
+  await appStore.refreshCalls();
+  assert.deepEqual(callIds(), []);
+  assert.equal(appStore.getSnapshot().callsRead, "unavailable");
+  api.calls = async () => [{ call_id: "last-confirmed" }];
+  await appStore.refreshCalls();
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
+  api.calls = async () => { throw new Error("Unavailable again"); };
+  await appStore.refreshCalls();
+  assert.deepEqual(callIds(), ["last-confirmed"]);
+  assert.equal(appStore.getSnapshot().callsRead, "unavailable");
+  api.calls = async () => [];
+  await appStore.refreshCalls();
+  assert.deepEqual(callIds(), []);
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
+});
+
+test("newer failure cannot be hidden by a late older success", async () => {
+  const requests = deferCalls();
+  const older = appStore.refreshCalls();
+  const newer = appStore.refreshCalls();
+  requests[1].reject(new Error("Unavailable"));
+  await newer;
+  requests[0].resolve([{ call_id: "old" }]);
+  await older;
+  assert.deepEqual(callIds(), []);
+  assert.equal(appStore.getSnapshot().callsRead, "unavailable");
+});
+
+test("a failure can settle while a newer request remains pending", async () => {
+  const requests = deferCalls();
+  const first = appStore.refreshCalls();
+  const second = appStore.refreshCalls();
+  requests[0].reject(new Error("First failed"));
+  await first;
+  assert.equal(appStore.getSnapshot().callsRead, "unavailable");
+  requests[1].resolve([{ call_id: "recovered" }]);
+  await second;
+  assert.deepEqual(callIds(), ["recovered"]);
+  assert.equal(appStore.getSnapshot().callsRead, "ready");
 });

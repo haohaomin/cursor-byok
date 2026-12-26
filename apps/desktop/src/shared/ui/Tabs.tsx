@@ -48,6 +48,11 @@ export function Tabs({ items, defaultValue }: { items: TabItem[]; defaultValue?:
         >{item.label}</button>;
       })}
     </div>
+    {/* Keep aria-controls targets present without mounting inactive editors
+        or image galleries, which can start management requests. */}
+    {items.filter((item) => item.value !== activeItem.value).map((item) =>
+      <div key={item.value} id={`${tabsId}-panel-${item.value}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${item.value}`} hidden />
+    )}
     <div
       id={`${tabsId}-panel-${activeItem.value}`}
       className={styles.panel}

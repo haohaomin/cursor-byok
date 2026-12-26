@@ -168,6 +168,7 @@ export function SettingsPage() {
     try {
       setStorage(await api.clearStatisticsStorage(scope));
       setConfirmClear(false);
+      if (scope === "all") appStore.discardClearedCalls();
       await appStore.refresh();
       message(scope === "all" ? t("全部统计数据已清理") : t("详细记录已清理"));
     } catch (cause) {

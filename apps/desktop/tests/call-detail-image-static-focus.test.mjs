@@ -87,7 +87,7 @@ function expectStatic({ host, html }, copy, role) {
   assert.equal(host.type, "section");
   assert.equal(host.props.tabIndex, 0);
   assert.equal(host.props["aria-label"], "对话图片");
-  const note = host.props.children;
+  const note = host.props.children.type === Fragment ? host.props.children.props.children[0] : host.props.children;
   assert.ok(note.props.id);
   assert.equal(host.props["aria-describedby"], note.props.id);
   assert.equal(note.props.role, role);
@@ -101,8 +101,10 @@ test("loading feedback has one sequential stop and a linked description", () => 
 test("empty feedback has one sequential stop and a linked description", async () => {
   expectStatic(await mountImages().publish([]), "此对话暂无可下载的原图。");
 });
-test("failure feedback has one sequential stop and keeps its alert", async () => {
-  expectStatic(await mountImages().publish(new Error("synthetic 503")), "synthetic 503", "alert");
+test("failure feedback keeps its labelled region and alert and offers a retry", async () => {
+  const failure = await mountImages().publish(new Error("synthetic 503"));
+  expectStatic(failure, "synthetic 503", "alert");
+  assert.match(failure.html, /<button[^>]*>重试<\/button>/);
 });
 test("loading to ready keeps the keyed host and no extra sequential stop", async () => {
   const fixture = mountImages();

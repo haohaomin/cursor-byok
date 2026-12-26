@@ -10,3 +10,5 @@
 
 .completed { color: #56b870; }
 .failed, .error { color: var(--vscode-errorForeground, #f48771); }
+
+:root[data-theme="default-light"] .completed { color: #20763c; }

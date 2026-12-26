@@ -25,6 +25,7 @@ export type AppSnapshot = {
   aliasMetricsStatus: AliasReadStatus;
   aliasMetricsError: string | null;
   calls: LlmCall[];
+  callsRead: "pending" | "ready" | "unavailable";
   overview: Overview;
   detailed: boolean | null;
   ports: PortSettings;
@@ -56,6 +57,7 @@ let snapshot: AppSnapshot = {
   aliasMetricsStatus: "unknown",
   aliasMetricsError: null,
   calls: [],
+  callsRead: "pending",
   overview: {
     metrics: {
       llm_calls: 0,
@@ -101,7 +103,7 @@ let aliasMetricsReadRevision = 0;
 let portsRevision = 0;
 let pricingRevision = 0;
 let callsRevision = 0;
-let publishedCallsRevision = 0;
+let settledCallsRevision = 0;
 
 export function pluginListStatus(read: PluginListRead): PluginListRead["status"] {
   // A retired read no longer owns the directory indicator.
@@ -115,6 +117,14 @@ const listeners = new Set<() => void>();
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
+}
+
+function acceptCallsRead(revision: number) {
+  // A pending newer read must not starve the table. Once a result settles,
+  // neither an older success nor an older error may supersede its status.
+  if (revision <= settledCallsRevision) return false;
+  settledCallsRevision = revision;
+  return true;
 }
 
 function pluginRuntimeReadCanPublish(revision: number, request: number) {
@@ -482,25 +492,26 @@ export const appStore = {
     }
   },
 
-  async refreshCalls() {
+  async refreshCalls(confirmedClear = false) {
     const revision = ++callsRevision;
     try {
-      const calls = await api.calls();
+      const calls = confirmedClear ? [] : await api.calls();
       // Faster polling than the server can respond must not starve the table.
-      // Publish progress until a newer snapshot actually arrives.
-      if (revision > publishedCallsRevision) {
-        publishedCallsRevision = revision;
-        update({ calls });
-      }
+      if (acceptCallsRead(revision)) update({ calls, callsRead: "ready" });
     } catch (cause) {
-      if (revision === callsRevision) {
-        update({ error: cause instanceof Error ? cause.message : String(cause) });
-      }
+      if (acceptCallsRead(revision)) update({
+        callsRead: "unavailable",
+        ...(revision === callsRevision ? { error: cause instanceof Error ? cause.message : String(cause) } : {}),
+      });
     }
   },
 
   async openCallDetails(callId: string) {
     await perform(() => api.openCallDetails(callId));
+  },
+  discardClearedCalls() {
+    // Publish the clear receipt through the same generation gate as ordinary reads.
+    void appStore.refreshCalls(true);
   },
   async updateDetailed(detailed: boolean) {
     await perform(async () => {
