@@ -1,4 +1,10 @@
-import { ProviderRefusal, requestError, streamError, streamPayloads } from "cursor-byok:provider";
+import {
+  ProviderRefusal,
+  ProviderStreamError,
+  requestError,
+  streamError,
+  streamPayloads,
+} from "cursor-byok:provider";
 import type {
   LlmContentPart,
   LlmMessage,
@@ -26,29 +32,35 @@ import {
   RESOURCE_TYPE,
 } from "./resources.ts";
 
-export function isQuotaError(error: string): boolean {
-  const message = error.toLowerCase();
-  return message.includes("resource_exhausted") ||
-    message.includes("quota_exceeded") ||
-    message.includes("quota_exhausted") ||
-    message.includes("rate_limit_exceeded") ||
-    message.includes("rate limit") ||
-    message.includes("model_capacity_exhausted") ||
-    message.includes("too many requests") ||
-    message.includes("429");
+const QUOTA_CODES = new Set([
+  "RESOURCE_EXHAUSTED",
+  "QUOTA_EXCEEDED",
+  "QUOTA_EXHAUSTED",
+  "RATE_LIMIT_EXCEEDED",
+  "MODEL_CAPACITY_EXHAUSTED",
+]);
+
+export function isQuotaError(message: string): boolean {
+  return /\b(?:rate limit|too many requests|HTTP 429)\b/i.test(message) ||
+    message.toUpperCase().split(/\W+/).some((word) => QUOTA_CODES.has(word));
 }
 
-function isQuotaHttpError(error: HttpError): boolean {
+function isQuotaFailure(error: HttpError | ProviderStreamError): boolean {
   if (error.status === 429) return true;
-  const body = error.body.toLowerCase();
-  return body.includes("resource_exhausted") ||
-    body.includes("quota_exceeded") ||
-    body.includes("quota_exhausted") ||
-    body.includes("rate_limit_exceeded") ||
-    body.includes("rate limit") ||
-    body.includes("model_capacity_exhausted") ||
-    body.includes("user rate limit exceeded") ||
-    body.includes("too many requests");
+  // Validation responses can quote arbitrary input, including retry instructions.
+  if (error.status === 400 || error.status === 401 || error.status === 422) return false;
+  if (error instanceof ProviderStreamError) {
+    const reason = error.detail.status ?? error.code ?? error.category;
+    return typeof reason === "string" && QUOTA_CODES.has(reason.toUpperCase());
+  }
+  try {
+    const detail = JSON.parse(error.body)?.error;
+    const reason = detail?.status ?? detail?.code ?? detail?.type;
+    if (typeof reason === "string") return QUOTA_CODES.has(reason.toUpperCase());
+  } catch {
+    // Some upstream errors contain plain text only.
+  }
+  return isQuotaError(error.body);
 }
 
 function invalidResult(message: string, stateMessage: string): ProviderResult {
@@ -418,7 +430,7 @@ async function streamCloudCode(
         );
         lastError = httpError;
         if (
-          !isQuotaHttpError(httpError) &&
+          !isQuotaFailure(httpError) &&
           (response.status === 503 || response.status === 502 || response.status === 504 ||
             response.status === 404)
         ) {
@@ -455,11 +467,19 @@ async function streamCloudCode(
         if (resp.usageMetadata && typeof resp.usageMetadata === "object") {
           updateUsage(usage, resp.usageMetadata as Record<string, unknown>);
         }
-        const error = (json.error ?? resp.error) as { code?: unknown } | undefined;
-        if (typeof error?.code === "number" && error.code >= 400 && error.code <= 599) {
+        const error = (json.error ?? resp.error) as Record<string, unknown> | undefined;
+        if (
+          typeof error?.code === "number" && Number.isInteger(error.code) && error.code >= 400 &&
+          error.code <= 599
+        ) {
           throw new HttpError(error.code, JSON.stringify({ error }));
         }
         const failure = streamError("Google", json) ?? streamError("Google", resp);
+        if (
+          failure && !(failure instanceof ProviderStreamError) && typeof error?.status === "string"
+        ) {
+          throw new ProviderStreamError(failure.message, undefined, error.status, undefined, error);
+        }
         if (failure) throw failure;
         const feedback = resp.promptFeedback as { blockReason?: string } | undefined;
         if (feedback?.blockReason) {
@@ -628,20 +648,19 @@ async function invoke(
     if (error instanceof AccountAuthenticationError && data.refreshToken) {
       return { status: "auth-error", message: error.message };
     }
-    if (error instanceof HttpError) {
-      if (
-        (error.status === 401 || error.status === 403) && data.refreshToken &&
-        !isQuotaHttpError(error)
-      ) {
+    if (error instanceof HttpError || error instanceof ProviderStreamError) {
+      if (error.status === 401 && data.refreshToken) {
         return { status: "auth-error", message: error.message };
       }
-      if (isQuotaHttpError(error)) {
+      if (isQuotaFailure(error)) {
+        const body = error instanceof HttpError ? error.body : JSON.stringify(error.detail);
         return {
           status: "resource-error",
           message: error.message,
-          patch: quotaExhaustedPatch(data, error.body),
+          patch: quotaExhaustedPatch(data, body),
         };
       }
+      if (error instanceof ProviderStreamError) return requestError(error);
       return {
         status: "request-error",
         message: error.message,
@@ -650,7 +669,7 @@ async function invoke(
       };
     }
     const message = error instanceof Error ? error.message : String(error);
-    if (isQuotaError(message)) {
+    if (!(error instanceof ProviderRefusal) && isQuotaError(message)) {
       return { status: "resource-error", message, patch: quotaExhaustedPatch(data, message) };
     }
     return requestError(error);

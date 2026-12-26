@@ -196,8 +196,14 @@ async fn google_errors_and_refusals_never_dispatch_pending_tools() {
         &registry,
         "error",
         json!([pending,
-            {"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad tool schema"}}
+            {"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad tool schema: rate limit retry after 86400s"}}
         ]),
+    )
+    .await;
+    let next = google_cycle(
+        &registry,
+        "after-validation",
+        json!([{"response":{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}]}}]),
     )
     .await;
     stop_workers(&registry).await;
@@ -214,6 +220,14 @@ async fn google_errors_and_refusals_never_dispatch_pending_tools() {
         "{error:?}"
     );
     assert!(!error.retryable);
+    assert_eq!(next.unwrap().text, "ok");
+    let records = registry
+        .inner
+        .state
+        .resources("dev.refresh", "account")
+        .await
+        .unwrap();
+    assert!(records[0].state.is_ready(now_ms()));
 }
 
 #[tokio::test]

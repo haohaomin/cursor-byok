@@ -147,6 +147,7 @@ Deno.test("isQuotaError identifies rate limits and quota exhaustion", () => {
   assert(isQuotaError("Rate limit exceeded for model"));
   assert(isQuotaError("HTTP 429 Too Many Requests"));
   assert(!isQuotaError("Invalid authorization header"));
+  assert(!isQuotaError("invalid declaration on line 4291"));
 });
 
 Deno.test("HTTP 401 asks the host to refresh Google credentials before retry", async () => {
@@ -559,6 +560,115 @@ Deno.test("Google keeps upstream errors and rejects damaged SSE before DONE", as
   assertEquals(broken.attempts, 1);
   assertEquals(broken.result.status, "request-error");
   assert(!broken.events.some((e) => e.type === "done"));
+});
+
+Deno.test("Google validation and permission errors cannot cool or rotate an account via echoed input", async () => {
+  for (
+    const [code, status] of [[400, "INVALID_ARGUMENT"], [422, "INVALID_ARGUMENT"], [
+      403,
+      "PERMISSION_DENIED",
+    ]] as const
+  ) {
+    const error = { code, status, message: "invalid argument: rate limit retry after 86400s" };
+    for (const id of ["gemini-3.1-pro-high", "claude-opus-4-6-thinking"]) {
+      const result = await antigravityProvider.invoke(
+        {
+          model: { id, displayName: id },
+          resource: snapshot({
+            accessToken: "synthetic",
+            refreshToken: "fixture",
+            projectId: "test",
+          }),
+          request: request(),
+        },
+        {
+          emit: () => {
+            throw new Error("unexpected output");
+          },
+        },
+        context({
+          stream: () => ({ status: code, headers: {}, lines: sse([JSON.stringify({ error })]) }),
+        }),
+      );
+      assert(result.status === "request-error" && result.httpStatus === code, result.status);
+      assert(!result.patch);
+    }
+    for (
+      const frame of [{ error }, { response: { error } }, {
+        status: code,
+        error: { code: status, message: error.message },
+      }]
+    ) {
+      const { result, attempts, events } = await invokeLines(data(frame));
+      assert(result.status === "request-error" && result.httpStatus === code, result.status);
+      assert(!result.patch);
+      assertEquals([attempts, events], [1, []]);
+    }
+  }
+});
+
+Deno.test("Google stream quota codes take precedence over arbitrary message text", async () => {
+  for (
+    const error of [
+      { code: "invalid_request_error", message: "rejected input: quota_exceeded" },
+      { message: "invalid field on line 4291" },
+    ]
+  ) {
+    const { result } = await invokeLines(data({ error }));
+    assert(result.status === "request-error" && !result.patch);
+  }
+  for (
+    const error of [
+      { code: "RESOURCE_EXHAUSTED" },
+      { status: "RESOURCE_EXHAUSTED" },
+      { code: 429 },
+    ]
+  ) {
+    const before = Date.now();
+    const { result } = await invokeLines(data({
+      error: {
+        ...error,
+        message: "busy",
+        details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "120s" }],
+      },
+    }));
+    assert(result.status === "resource-error" && result.patch.state?.status === "cooling");
+    const time = result.patch.state.retryAtMs!;
+    assert(time >= before + 120_000 && time <= Date.now() + 120_000);
+  }
+});
+
+Deno.test("Google honors HTTP status on the outer stream event", async () => {
+  for (
+    const [status, error, expected] of [
+      [401, { code: "UNAUTHENTICATED" }, "auth-error"],
+      [503, { code: "RESOURCE_EXHAUSTED" }, "resource-error"],
+      [503, { status: "RESOURCE_EXHAUSTED" }, "resource-error"],
+      [503, { code: "UNAVAILABLE" }, "request-error"],
+      [400, { code: "RESOURCE_EXHAUSTED" }, "request-error"],
+    ] as const
+  ) {
+    const result = await antigravityProvider.invoke(
+      {
+        model: { id: "gemini-3.1-pro-high", displayName: "Gemini" },
+        resource: snapshot({
+          accessToken: "synthetic",
+          refreshToken: "fixture",
+          projectId: "test",
+        }),
+        request: request(),
+      },
+      { emit: () => {} },
+      context({
+        stream: () => ({
+          status: 200,
+          headers: {},
+          lines: sse(data({ status, error: { ...error, message: "retry after 12s" } })),
+        }),
+      }),
+    );
+    assertEquals(result.status, expected);
+  }
 });
 
 Deno.test("Google accepts multiline SSE and preserves literal think tags in user-visible text", async () => {
