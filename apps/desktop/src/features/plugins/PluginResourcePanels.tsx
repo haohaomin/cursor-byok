@@ -5,6 +5,7 @@ import {
   type PluginAddMethod,
   type PluginDescriptor,
   type PluginOAuthBegin,
+  type PluginOAuthPoll,
   type PluginProviderDescriptor,
   type PluginResourceAction,
   type PluginResourceActionCard,
@@ -77,41 +78,71 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
   };
 
   useEffect(() => () => { stopped.current = true; }, []);
+  const configured = useRef(onConfigured);
+  configured.current = onConfigured;
+  const pollRequest = useRef<{ sessionId: string; promise: Promise<PluginOAuthPoll> } | null>(null);
 
   useEffect(() => {
+    // Activity can disconnect effects temporarily without unmounting this
+    // card. A resumed authorization still owns its original session.
+    stopped.current = false;
     if (!begun || status !== "polling") return;
     let timer = 0;
+    let retired = false;
+    const current = () => !retired && !stopped.current;
     const poll = async (intervalMs: number) => {
-      if (stopped.current) return;
+      if (!current()) return;
+      let request = pollRequest.current;
+      const consume = () => {
+        if (pollRequest.current === request) pollRequest.current = null;
+      };
       try {
-        const result = await api.pluginOAuthPoll(begun.sessionId);
-        if (stopped.current) return;
+        if (request?.sessionId !== begun.sessionId) {
+          request = { sessionId: begun.sessionId, promise: api.pluginOAuthPoll(begun.sessionId) };
+          pollRequest.current = request;
+        }
+        // The server consumes a terminal session when it replies. Do not
+        // discard an in-flight reply or issue a duplicate poll on re-entry.
+        const result = await request.promise;
+        if (!current()) return;
         if (result.status === "pending") {
+          consume();
           timer = window.setTimeout(() => void poll(result.pollIntervalMs), Math.max(1000, result.pollIntervalMs));
           return;
         }
         if (result.status === "completed") {
           await appStore.refreshPlugins();
+          if (!current()) return;
+          consume();
           if (result.modelSyncError) {
             setStatus("error");
             setError(t("账号已保存，但同步模型失败：{error}", { error: result.modelSyncError }));
             return;
           }
           setStatus("success");
-          onConfigured();
+          configured.current();
           return;
         }
+        consume();
         setStatus("error");
         setError(result.message || t("授权被拒绝或已失败。"));
       } catch (cause) {
-        if (stopped.current) return;
+        if (!current()) return;
+        consume();
         setError(errorText(cause));
         timer = window.setTimeout(() => void poll(intervalMs), Math.max(1000, intervalMs));
       }
     };
-    timer = window.setTimeout(() => void poll(begun.pollIntervalMs), Math.max(1000, begun.pollIntervalMs));
-    return () => window.clearTimeout(timer);
-  }, [begun, onConfigured, status]);
+    if (pollRequest.current?.sessionId === begun.sessionId) {
+      void poll(begun.pollIntervalMs);
+    } else {
+      timer = window.setTimeout(() => void poll(begun.pollIntervalMs), Math.max(1000, begun.pollIntervalMs));
+    }
+    return () => {
+      retired = true;
+      window.clearTimeout(timer);
+    };
+  }, [begun, status]);
 
   const start = async () => {
     setStatus("starting");
