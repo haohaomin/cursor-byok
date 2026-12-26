@@ -9,7 +9,7 @@ import styles from "./CallsPage.module.scss";
 const CALL_REFRESH_INTERVAL_MS = 2_000;
 
 export function CallsPage() {
-  const { calls } = useAppStore();
+  const { calls, callsRead } = useAppStore();
   const { active } = useKeepAliveContext();
   const manualRefreshRevision = useManualRefreshRevision();
 
@@ -36,10 +36,18 @@ export function CallsPage() {
 
   // Leaving this log view ends the reading session; do not pin stale rows across
   // navigation (including a visit to Settings to clear logs).
-  const content = <div className={styles.page}>{active && <CallTable
-    calls={calls}
-    historyScope={`recent-calls:${manualRefreshRevision}`}
-    onDetails={(call) => void appStore.openCallDetails(call.call_id)}
-  />}</div>;
+  const content = <div className={styles.page}>{active && <>
+    <div className={styles.readStatus} role="status">
+      {callsRead === "pending" ? t("正在加载…")
+        : callsRead === "unavailable" ? <>{t("调用")} · {t("来源不可用")}</> : null}
+    </div>
+    <div className={styles.table} hidden={callsRead !== "ready" && calls.length === 0}>
+      <CallTable
+        calls={calls}
+        historyScope={`recent-calls:${manualRefreshRevision}`}
+        onDetails={(call) => void appStore.openCallDetails(call.call_id)}
+      />
+    </div>
+  </>}</div>;
   return <PageContent fixed title={t("调用")} contentClassName={styles.pageContent} sections={[{ key: "calls", estimatedHeight: 720, content }]} />;
 }
