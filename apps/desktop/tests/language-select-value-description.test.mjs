@@ -166,7 +166,9 @@ test("the original click, arrow and Escape keep open and closed semantics for op
       return Children.toArray(OpenSelect(props).props.children);
     }
     const first = view();
-    assert.equal(first.length, 1);
+    assert.equal(first.length, 2);
+    assert.equal(first[1].props["aria-live"], "polite");
+    assert.equal(first[1].props.children, "");
     assert.equal(first[0].props["aria-expanded"], false);
     assert.equal(first[0].props["aria-controls"], undefined);
     if (!optedIn) assert.equal(first[0].props["aria-describedby"], undefined);
@@ -177,7 +179,10 @@ test("the original click, arrow and Escape keep open and closed semantics for op
     opened.props.onKeyDown({ key: "ArrowDown", preventDefault: () => arrowPrevented++ });
     assert.equal(arrowPrevented, 1);
 
-    const [button, popup] = view();
+    const [button, popup, feedback] = view();
+    assert.equal(feedback.props["aria-live"], "polite");
+    assert.equal(feedback.props["aria-atomic"], "true");
+    assert.equal(feedback.props.children, `${optionB.label} (2/2)`);
     assert.equal(button.props["aria-expanded"], true);
     assert.equal(button.props["aria-controls"], "fixture-listbox");
     assert.equal(button.props["aria-describedby"], undefined);
@@ -196,7 +201,9 @@ test("the original click, arrow and Escape keep open and closed semantics for op
     button.props.onKeyDown({ key: "Escape", preventDefault: () => escapePrevented++, stopPropagation: () => escapeStopped++ });
     assert.deepEqual([escapePrevented, escapeStopped], [1, 1]);
     const after = view();
-    assert.equal(after.length, 1);
+    assert.equal(after.length, 2);
+    assert.equal(after[1].props["aria-live"], "polite");
+    assert.equal(after[1].props.children, "");
     assert.equal(after[0].props["aria-expanded"], false);
     assert.equal(after[0].props["aria-controls"], undefined);
     assert.equal(after[0].props["aria-describedby"], first[0].props["aria-describedby"]);
