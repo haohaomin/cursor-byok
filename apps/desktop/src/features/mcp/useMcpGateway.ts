@@ -51,7 +51,15 @@ export function useMcpGateway() {
       next.backends = input.id ? next.backends.map((b) => b.id === input.id ? input : b) : [...next.backends, input];
       return save(next);
     },
-    remove: (id: string) => { const next = snapshot(); next.backends = next.backends.filter((b) => b.id !== id); return save(next); },
+    remove: (id: string, confirmedRevision: string) => {
+      const next = snapshot();
+      if (next.revision !== confirmedRevision || !next.backends.some((backend) => backend.id === id)) {
+        setError("MCP settings changed; reload settings before saving again");
+        return Promise.resolve(false);
+      }
+      next.backends = next.backends.filter((b) => b.id !== id);
+      return save(next);
+    },
     enable: (enabled: boolean) => save({ ...snapshot(), enabled }),
     rotate: () => save({ ...snapshot(), rotate_token: true }),
   };

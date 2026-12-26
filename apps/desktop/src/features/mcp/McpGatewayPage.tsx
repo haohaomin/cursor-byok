@@ -18,7 +18,9 @@ export function McpGatewayPage() {
   const loading = state.settings === null && state.reading;
   const message = useMessage();
   const [editing, setEditing] = useState<{ input: McpBackendInput; hasToken: boolean } | null>(null);
-  const [deleting, setDeleting] = useState<McpBackend | null>(null);
+  const [deleting, setDeleteTarget] = useState<(McpBackend & { confirmedRevision: string }) | null>(null);
+  const setDeleting = (backend: McpBackend | null) => setDeleteTarget(backend
+    ? { ...backend, confirmedRevision: state.settings?.revision ?? "" } : null);
   const [deleteAttempted, setDeleteAttempted] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [configuration, setConfiguration] = useState("");
@@ -40,10 +42,10 @@ export function McpGatewayPage() {
   const deleteError = deleting && deleteAttempted && !state.busy ? state.error : "";
   const confirmRemove = () => {
     if (!deleting) return;
-    const { id } = deleting;
+    const { id, confirmedRevision } = deleting;
     setDeleteAttempted(true);
-    void state.remove(id).then((saved) => {
-      if (saved) setDeleting((current) => current?.id === id ? null : current);
+    void state.remove(id, confirmedRevision).then((saved) => {
+      if (saved) setDeleteTarget((current) => current?.id === id && current.confirmedRevision === confirmedRevision ? null : current);
     });
   };
   const sections = [{ key: "help", estimatedHeight: 90, content: <div className={styles.help}>
