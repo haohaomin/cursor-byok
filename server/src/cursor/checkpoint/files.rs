@@ -2,10 +2,8 @@
 use std::collections::HashSet;
 
 use crate::{
-    cursor::{
-        protocol::proto::agent::v1 as pb, services::blob_sync::BlobSynchronizer,
-        tools::tool_call_result::FileChange,
-    },
+    cursor::{protocol::proto::agent::v1 as pb, services::blob_sync::BlobSynchronizer},
+    model::FileChange,
     store::{BlobEdge, BlobId},
     Error, Result,
 };

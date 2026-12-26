@@ -491,6 +491,16 @@ async fn review_keeps_complete_original_and_actual_written_content_across_later_
     )
     .await;
     assert_files(&store, &first, Some(&before), Some(&after)).await;
+    let recovery_bytes: i64 = sqlx::query_scalar(
+        "SELECT length(CAST(file_change AS BLOB)) FROM cursor_tool_completions WHERE call_id = 'call-large'",
+    )
+    .fetch_one(store.pool())
+    .await
+    .unwrap();
+    assert!(
+        recovery_bytes < 512,
+        "recovery duplicated file snapshots in {recovery_bytes} bytes"
+    );
     let Some(pb::edit_result::Result::Success(card)) =
         live[0].result.as_ref().unwrap().result.as_ref()
     else {

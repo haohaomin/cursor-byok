@@ -1,9 +1,9 @@
 //! Buffers Conversation steps that have not yet been persisted.
 use std::time::Duration;
 
-use crate::cursor::{
-    protocol::proto::agent::v1 as pb,
-    tools::tool_call_result::{FileChange, ToolCompletion},
+use crate::{
+    cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result::ToolCompletion},
+    model::FileChange,
 };
 
 #[derive(Default)]

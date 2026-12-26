@@ -46,15 +46,8 @@ pub struct BlobEdge {
 impl Store {
     pub async fn put_blob(&self, data: &[u8], edges: &[BlobEdge]) -> Result<BlobId> {
         let _write = self.writes.lock().await;
-        let blob_id = BlobId::digest(data);
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if !Self::insert_blob_tx(&mut tx, &blob_id, data).await? {
-            // A trace may have stored these bytes before the conversation did.
-            sqlx::query("DELETE FROM trace_only_blobs WHERE blob_id = ?")
-                .bind(blob_id.as_bytes().as_slice())
-                .execute(&mut *tx)
-                .await?;
-        }
+        let blob_id = Self::put_blob_tx(&mut tx, data).await?;
         for edge in edges {
             sqlx::query(
                 "INSERT OR IGNORE INTO blob_edges(parent_blob_id, child_blob_id, field_name) VALUES (?, ?, ?)",
@@ -66,6 +59,21 @@ impl Store {
             .await?;
         }
         tx.commit().await?;
+        Ok(blob_id)
+    }
+
+    pub(super) async fn put_blob_tx(
+        tx: &mut Transaction<'_, Sqlite>,
+        data: &[u8],
+    ) -> Result<BlobId> {
+        let blob_id = BlobId::digest(data);
+        if !Self::insert_blob_tx(tx, &blob_id, data).await? {
+            // A trace may have stored these bytes before the conversation did.
+            sqlx::query("DELETE FROM trace_only_blobs WHERE blob_id = ?")
+                .bind(blob_id.as_bytes().as_slice())
+                .execute(&mut **tx)
+                .await?;
+        }
         Ok(blob_id)
     }
 

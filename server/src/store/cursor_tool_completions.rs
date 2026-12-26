@@ -1,16 +1,18 @@
 //! Durable native tool presentation, joined to committed canonical results.
+mod snapshots;
+
 use super::Store;
 use crate::{
-    model::{CheckpointId, RunId, ToolRoundId},
+    model::{CheckpointId, FileChange, RunId, ToolRoundId},
     Error, Result,
 };
 
-pub(crate) struct CursorToolCompletion {
+pub(crate) struct CursorToolCompletion<'a> {
     pub request_id: String,
     pub tool_call: Vec<u8>,
     pub user_message: Vec<u8>,
     pub leading_steps: Vec<u8>,
-    pub file_change: Option<String>,
+    pub file_change: Option<&'a FileChange>,
     pub cli_agent_id: Option<String>,
 }
 
@@ -33,10 +35,18 @@ impl Store {
         &self,
         run: &RunId,
         call_id: &str,
-        value: &CursorToolCompletion,
+        value: &CursorToolCompletion<'_>,
     ) -> Result<String> {
         let _write = self.writes.lock().await;
-        let round = sqlx::query_scalar(
+        // A rejected or superseded call must leave neither snapshots nor a card.
+        let (mut transaction, file_change) = if let Some(change) = value.file_change {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            let encoded = snapshots::save(&mut tx, change).await?;
+            (Some(tx), Some(encoded))
+        } else {
+            (None, None)
+        };
+        let insert = sqlx::query_scalar(
             "INSERT INTO cursor_tool_completions
              (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change, cli_agent_id)
              SELECT t.round_id, t.call_id, ?, ?, ?, ?, ?, ?
@@ -50,13 +60,19 @@ impl Store {
         .bind(&value.tool_call)
         .bind(&value.user_message)
         .bind(&value.leading_steps)
-        .bind(&value.file_change)
+        .bind(file_change)
         .bind(&value.cli_agent_id)
         .bind(run.as_str())
-        .bind(call_id)
-        .fetch_optional(&self.pool)
-        .await?;
-        round.ok_or_else(|| Error::Store("tool presentation has no owned pending call".into()))
+        .bind(call_id);
+        let round = match &mut transaction {
+            Some(tx) => insert.fetch_optional(&mut **tx).await?,
+            None => insert.fetch_optional(&self.pool).await?,
+        }
+        .ok_or_else(|| Error::Store("tool presentation has no owned pending call".into()))?;
+        if let Some(tx) = transaction {
+            tx.commit().await?;
+        }
+        Ok(round)
     }
 
     /// A detached Task has already settled its tool round with the running
@@ -117,18 +133,23 @@ impl Store {
     pub(crate) async fn cursor_tool_details(
         &self,
         card: &CursorToolCard,
-    ) -> Result<(Vec<u8>, Option<String>)> {
+    ) -> Result<(Vec<u8>, Option<FileChange>)> {
         if !card.has_details {
             return Ok((Vec::new(), None));
         }
-        Ok(sqlx::query_as(
+        let (steps, encoded): (Vec<u8>, Option<String>) = sqlx::query_as(
             "SELECT leading_steps, file_change FROM cursor_tool_completions
              WHERE round_id = ? AND call_id = ?",
         )
         .bind(card.round_id.as_str())
         .bind(&card.call_id)
         .fetch_one(&self.pool)
-        .await?)
+        .await?;
+        let change = match encoded {
+            Some(encoded) => Some(snapshots::load(self, &encoded).await?),
+            None => None,
+        };
+        Ok((steps, change))
     }
 }
 

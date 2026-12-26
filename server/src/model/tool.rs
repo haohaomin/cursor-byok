@@ -63,6 +63,16 @@ impl ToolResult {
     }
 }
 
+/// Complete client snapshots for review and recovery, kept out of model history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileChange {
+    pub path: String,
+    pub before: Option<String>,
+    /// False when Delete succeeded without returning the original file text.
+    pub before_is_known: bool,
+    pub after: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolImageReference {
     pub blob_id: String,

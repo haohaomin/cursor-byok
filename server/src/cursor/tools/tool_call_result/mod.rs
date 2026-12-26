@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 
 use crate::{
     cursor::protocol::proto::agent::v1 as pb,
-    model::{ToolCall, ToolImageReference, ToolResult},
+    model::{FileChange, ToolCall, ToolImageReference, ToolResult},
     store::BlobId,
     Error, Result,
 };
@@ -37,16 +37,6 @@ pub struct ToolCompletion {
     tool_call: pb::ToolCall,
     image: Option<ToolImage>,
     pub(crate) file_change: Option<FileChange>,
-}
-
-/// Complete client file snapshots; never projected into model-visible results.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct FileChange {
-    pub path: String,
-    pub before: Option<String>,
-    /// False when Delete succeeded without returning the original file text.
-    pub before_is_known: bool,
-    pub after: Option<String>,
 }
 
 #[derive(Clone, Debug)]

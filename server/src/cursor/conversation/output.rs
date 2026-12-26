@@ -1263,11 +1263,7 @@ impl ConversationOutput {
                         tool_call: prost::Message::encode_to_vec(completion.tool_call()),
                         user_message: prost::Message::encode_to_vec(&user),
                         leading_steps: std::mem::take(leading_steps),
-                        file_change: completion
-                            .file_change
-                            .as_ref()
-                            .map(serde_json::to_string)
-                            .transpose()?,
+                        file_change: completion.file_change.as_ref(),
                     },
                 )
                 .await?;

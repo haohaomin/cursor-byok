@@ -1,7 +1,7 @@
 //! Restores native completions whose canonical results committed before disconnect.
 use super::CheckpointBuilder;
 use crate::{
-    cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result::FileChange},
+    cursor::protocol::proto::agent::v1 as pb,
     model::CheckpointId,
     store::{BlobId, CursorToolCard},
     Error, Result,
@@ -142,8 +142,7 @@ impl CheckpointBuilder {
                     turn.steps.push(id.as_bytes().to_vec());
                 }
             }
-            let mut edges = if let Some(change) = file_change.as_deref() {
-                let change: FileChange = serde_json::from_str(change)?;
+            let mut edges = if let Some(change) = file_change {
                 super::files::record(
                     &self.sync,
                     &mut self.base,
