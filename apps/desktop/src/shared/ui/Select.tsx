@@ -68,7 +68,7 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
     <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-describedby={selectedValueId} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActiveValue(selected?.value ?? options[0]?.value ?? null); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-      if (event.key === "Enter" && open) {
+      if (open && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
         const highlighted = options[activeIndex];
         if (highlighted) choose(highlighted);
