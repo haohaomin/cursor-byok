@@ -211,22 +211,11 @@ async fn prewarm_without_a_run_releases_the_split_route_even_with_heartbeats() {
     registry.shutdown().await;
 }
 
-async fn finished_trace(
-    registry: &TransportRegistry,
-    id: &str,
-) -> cursor_server::model::CursorRunTraceSummary {
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            if let Some(trace) = registry.store().cursor_trace(id).await.unwrap() {
-                if trace.finished_at_ms.is_some() {
-                    return trace;
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("trace still running after transport ended")
+async fn wait_for_recorded_upload(registry: &TransportRegistry, id: &str) {
+    // Advancing Tokio time also advances SQLx's connection timeout. Let the
+    // trace worker persist the upload before jumping past the RunSSE deadline.
+    let trace = wait_for_trace(registry, id, |trace| trace.request_bytes > 0).await;
+    assert!(trace.finished_at_ms.is_none());
 }
 
 #[tokio::test]
@@ -319,6 +308,7 @@ async fn split_failure_before_run_sse_is_delivered_until_the_original_deadline()
         assert!(String::from_utf8_lossy(&terminal).contains("no message_id"));
         let repeated = app.clone().oneshot(upload("other")).await.unwrap();
         assert_eq!(repeated.status(), StatusCode::BAD_REQUEST);
+        wait_for_recorded_upload(&registry, id).await;
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(25)).await;
         assert!(registry.local(id).await.is_some());
@@ -391,6 +381,7 @@ async fn split_upload_without_run_sse_releases_its_id_but_a_live_stream_keeps_it
         })
         .await
         .unwrap();
+        wait_for_recorded_upload(&registry, id).await;
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(25)).await;
         assert_eq!(

@@ -23,6 +23,7 @@ use cursor_server::{
         },
         transport::TransportRegistry,
     },
+    model::CursorRunTraceSummary,
     network::NetworkClients,
     provider::{FinishReason, ModelEvent},
 };
@@ -582,9 +583,31 @@ async fn replacing_an_http_stream_does_not_disconnect_its_live_replacement() {
     registry.shutdown().await;
 }
 
+async fn wait_for_trace(
+    registry: &TransportRegistry,
+    id: &str,
+    ready: fn(&CursorRunTraceSummary) -> bool,
+) -> CursorRunTraceSummary {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let trace = registry.store().cursor_trace(id).await.unwrap();
+            if let Some(trace) = trace.filter(ready) {
+                return trace;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("Cursor trace {id} did not reach the expected state"))
+}
+
+async fn finished_trace(registry: &TransportRegistry, id: &str) -> CursorRunTraceSummary {
+    wait_for_trace(registry, id, |trace| trace.finished_at_ms.is_some()).await
+}
+
 #[tokio::test]
 async fn replacement_run_sse_records_one_complete_transport_trace() {
-    use cursor_server::{cursor::protocol::events, model::CursorRunTraceSummary};
+    use cursor_server::cursor::protocol::events;
 
     let (_dir, registry, _, app) = setup().await;
     let id = "trace-replacement";
@@ -595,19 +618,6 @@ async fn replacement_run_sse_records_one_complete_transport_trace() {
         .await
         .unwrap());
     let handle = registry.get_or_create(id).await.unwrap();
-    let wait_for_trace = |ready: fn(&CursorRunTraceSummary) -> bool| async move {
-        tokio::time::timeout(Duration::from_secs(3), async {
-            loop {
-                let trace = store.cursor_trace(id).await.unwrap().unwrap();
-                if ready(&trace) {
-                    break trace;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("Cursor trace worker did not settle")
-    };
     let text_frame = |text: &str| {
         let message = events::response_event(
             &ModelEvent::TextDelta(text.into()),
@@ -634,7 +644,7 @@ async fn replacement_run_sse_records_one_complete_transport_trace() {
     // Ensure the first chunk reached the trace before its replay. A subscriber-
     // owned trace now either records a duplicate or finishes with a stale error.
     assert_eq!(
-        wait_for_trace(|trace| trace.response_event_count > 0)
+        wait_for_trace(&registry, id, |trace| trace.response_event_count > 0)
             .await
             .response_event_count,
         1
@@ -655,7 +665,7 @@ async fn replacement_run_sse_records_one_complete_transport_trace() {
     assert_eq!(replacement.next().await.unwrap().unwrap(), end);
     assert!(replacement.next().await.is_none());
 
-    let trace = wait_for_trace(|trace| trace.finished_at_ms.is_some()).await;
+    let trace = finished_trace(&registry, id).await;
     assert_eq!(trace.status, "completed", "{trace:?}");
     assert_eq!(trace.error_message, None);
     assert_eq!(trace.http_status, Some(200));
