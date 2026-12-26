@@ -19,6 +19,7 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
   // An open menu can receive a fresh catalog; a numeric position can then
   // refer to an unrelated option.
   const [activeValue, setActiveValue] = useState<string | null>(null);
+  const [keyboardFeedback, setKeyboardFeedback] = useState<{ value: string; label: string; index: number; total: number } | null>(null);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
   const selected = options.find((option) => option.value === value);
   const activeIndex = options.findIndex((option) => option.value === activeValue);
@@ -45,6 +46,15 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
   useEffect(() => {
     if (expanded && activeIndex >= 0) listApi.current?.scrollToIndex(activeIndex);
   }, [activeIndex, expanded]);
+  // Announce a pending keyboard choice, not a committed value. The trigger
+  // deliberately remains a button; aria-activedescendant is not valid on it.
+  const feedback = expanded && keyboardFeedback && keyboardFeedback.value === activeValue
+    && keyboardFeedback.label === options[activeIndex]?.label
+    && keyboardFeedback.index === activeIndex && keyboardFeedback.total === options.length
+    ? `${keyboardFeedback.label} (${keyboardFeedback.index + 1}/${keyboardFeedback.total})` : "";
+  useLayoutEffect(() => {
+    if (keyboardFeedback && !feedback) setKeyboardFeedback(null);
+  }, [keyboardFeedback, feedback]);
   useEffect(() => {
     if (!open) return;
     if (disabled) {
@@ -71,7 +81,9 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
     const current = open ? activeValue : value;
     const index = options.findIndex((option) => option.value === current);
     const next = index < 0 ? (step < 0 ? options.length - 1 : 0) : (index + step + options.length) % options.length;
-    setActiveValue(options[next].value);
+    const pending = options[next];
+    setActiveValue(pending.value);
+    setKeyboardFeedback({ value: pending.value, label: pending.label, index: next, total: options.length });
     setOpen(true);
   };
   const choose = (option: SelectOption) => { onChange(option.value); setOpen(false); button.current?.focus(); };
@@ -86,11 +98,14 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
       }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }}><span className={styles.optionContent}>{(selected?.icon || selected?.iconSrc) && <Icon icon={selected.icon} src={selected.iconSrc} />}<span id={selectedValueId}>{selected?.label ?? value}</span></span><Icon icon={chevronDownIcon} size="1.1em" className={[styles.dropdownIcon, expanded && styles.dropdownIconOpen].filter(Boolean).join(" ")} /></button>
-    {expanded && createPortal(<div id={menuId} ref={menu} className={styles.menu} role="listbox" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }} style={{ left: position.left, top: position.top, width: position.width }}>
+    {/* Moving the pointer chooses a hover target; opening under a stationary
+        cursor must not replace a pending keyboard choice. */}
+    {expanded && createPortal(<div id={menuId} ref={menu} className={[styles.menu, styles.selectMenu].join(" ")} role="listbox" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }} style={{ left: position.left, top: position.top, width: position.width }}>
       <VirtualList items={options} itemKey="value" estimatedItemHeight={30} onReady={(api) => { listApi.current = api; if (activeIndex >= 0) api.scrollToIndex(activeIndex); }} style={{ height: Math.min(options.length * 30, Math.max(30, position.maxHeight - 8)) }}>
-        {(option) => <button type="button" role="option" aria-selected={option.value === value} data-active={option.value === activeValue || undefined} onMouseEnter={() => setActiveValue(option.value)} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
+        {(option) => <button type="button" role="option" aria-selected={option.value === value} data-active={option.value === activeValue || undefined} onMouseMove={() => { setKeyboardFeedback(null); setActiveValue(option.value); }} onClick={() => choose(option)}><span className={styles.optionContent}>{(option.icon || option.iconSrc) && <Icon icon={option.icon} src={option.iconSrc} />}<span>{option.label}</span></span></button>}
       </VirtualList>
     </div>, document.body)}
+    <span className={styles.selectFeedback} aria-live="polite" aria-atomic="true">{feedback}</span>
   </>;
 }
 
