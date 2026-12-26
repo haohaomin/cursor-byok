@@ -165,6 +165,7 @@ pub(crate) struct PrepareDependencies<'a> {
     pub supports_image_generation: bool,
     pub compiler: &'a PromptCompiler,
     pub store: &'a Store,
+    pub plugins: Option<&'a crate::plugin::PluginRegistry>,
     pub checkpoint: &'a mut CheckpointBuilder,
     pub blob_sync: &'a BlobSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
@@ -344,6 +345,7 @@ pub(crate) async fn prepare(
         supports_image_generation,
         compiler,
         store,
+        plugins,
         checkpoint,
         blob_sync,
         local_rules_dir,
@@ -740,20 +742,8 @@ pub(crate) async fn prepare(
             .restore_local_presentation(base_checkpoint_id)
             .await?;
     }
-    let mut local_model_names: std::collections::BTreeMap<String, String> = store
-        .models()
-        .await?
-        .into_iter()
-        .map(|model| (model.model_hash, model.display_name))
-        .collect();
-    local_model_names.extend(
-        store
-            .aliases()
-            .await?
-            .into_iter()
-            .filter(|alias| alias.config.enabled)
-            .map(|alias| (alias.id, alias.config.display_name)),
-    );
+    let local_model_names =
+        model::selected_model_names(request, &exec.subagent_models, store, plugins).await?;
     let context_projection = super::ContextProjection {
         debug_mode: checkpoint_mode == Mode::Debug,
         subagent_models: model::subagent_model_context(

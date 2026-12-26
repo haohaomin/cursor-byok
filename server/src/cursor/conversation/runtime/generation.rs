@@ -376,6 +376,7 @@ pub(super) fn spawn_run_request(
                             supports_image_generation: generation.tools.supports_image_generation(),
                             compiler: &dependencies.compiler,
                             store: &dependencies.store,
+                            plugins: dependencies.plugins.as_ref(),
                             checkpoint: &mut checkpoint,
                             blob_sync: &blob_sync,
                             local_rules_dir: dependencies.local_rules_dir.as_deref(),

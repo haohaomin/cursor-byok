@@ -34,6 +34,7 @@ pub struct ConversationRegistry {
 pub(crate) struct ConversationDependencies {
     pub store: Store,
     pub provider: Arc<dyn Provider>,
+    pub plugins: Option<crate::plugin::PluginRegistry>,
     pub compiler: PromptCompiler,
     pub web_cache: WebCache,
     /// 本地 rules 服务的 md 存储目录;编译请求上下文时合并其中的规则。
@@ -83,6 +84,7 @@ impl ConversationRegistry {
         compiler: PromptCompiler,
         web_cache: WebCache,
         local_rules_dir: Option<std::path::PathBuf>,
+        plugins: Option<crate::plugin::PluginRegistry>,
     ) -> Self {
         Self {
             inner: Arc::new(RegistryInner {
@@ -96,6 +98,7 @@ impl ConversationRegistry {
                 dependencies: ConversationDependencies {
                     store,
                     provider,
+                    plugins,
                     compiler,
                     web_cache,
                     local_rules_dir,

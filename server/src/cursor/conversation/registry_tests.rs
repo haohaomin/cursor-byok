@@ -25,6 +25,7 @@ async fn live_delivery_is_queued_before_receipts_are_awaited() {
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
         None,
+        None,
     );
     let conversation = ConversationId::new("ordered");
     let run_id = RunId::new("active");
@@ -96,6 +97,7 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
         Arc::new(NoProvider),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
+        None,
         None,
     );
     let conversation = ConversationId::new("handoff");
@@ -189,6 +191,7 @@ async fn successful_unpolled_receipt_is_not_transferred_again() {
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
         None,
+        None,
     );
     let conversation = ConversationId::new("success");
     let run_id = RunId::new("finished");
@@ -237,6 +240,7 @@ async fn abandoned_preparation_preserves_transferred_input_for_the_next_owner() 
         Arc::new(NoProvider),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
+        None,
         None,
     );
     let conversation = ConversationId::new("abandoned-preparation");
@@ -295,6 +299,7 @@ async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit()
             Arc::new(NoProvider),
             PromptCompiler::new(PromptAssets::embedded().unwrap()),
             WebCache::default(),
+            None,
             None,
         );
         let conversation = ConversationId::new("startup");
@@ -360,6 +365,7 @@ async fn only_an_accepted_foreground_request_retires_earlier_candidates() {
         Arc::new(NoProvider),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
+        None,
         None,
     );
     let conversation = ConversationId::new("selection");
@@ -433,6 +439,7 @@ async fn three_generations_wait_for_the_entire_predecessor_chain() {
         Arc::new(NoProvider),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
         WebCache::default(),
+        None,
         None,
     );
     let conversation = ConversationId::new("chain");
@@ -558,6 +565,7 @@ async fn late_notification(
         Arc::new(NoProvider),
         compiler.clone(),
         WebCache::default(),
+        None,
         None,
     );
     let transports = TransportRegistry::new(store.clone(), Arc::new(NoProvider), compiler);

@@ -31,7 +31,6 @@ struct RegistryInner {
     route_changed: Notify,
     store: Store,
     traces: CursorTraceService,
-    plugins: Option<PluginRegistry>,
     conversations: ConversationRegistry,
 }
 
@@ -139,9 +138,9 @@ impl TransportRegistry {
                     compiler,
                     web_cache,
                     local_rules_dir,
+                    plugins,
                 ),
                 store,
-                plugins,
             }),
         }
     }
@@ -158,7 +157,7 @@ impl TransportRegistry {
     }
 
     pub fn plugins(&self) -> Option<&PluginRegistry> {
-        self.inner.plugins.as_ref()
+        self.inner.conversations.dependencies().plugins.as_ref()
     }
 
     pub fn conversations(&self) -> &ConversationRegistry {

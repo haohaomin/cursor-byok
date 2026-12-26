@@ -1,4 +1,5 @@
 //! Channel admission is a new-user-turn boundary, never a continuation boundary.
+mod plugin_models;
 use super::*;
 use crate::{
     cursor::{
@@ -24,7 +25,7 @@ async fn prepare_request(
     store: &Store,
     request: &pb::AgentRunRequest,
 ) -> crate::Result<CursorRunContext> {
-    prepare_for_client(store, request, false, false).await
+    prepare_for_client(store, request, false, false, None).await
 }
 
 async fn prepare_for_client(
@@ -32,6 +33,7 @@ async fn prepare_for_client(
     request: &pb::AgentRunRequest,
     is_cli: bool,
     can_report: bool,
+    plugins: Option<&crate::plugin::PluginRegistry>,
 ) -> crate::Result<CursorRunContext> {
     let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
     let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler.clone());
@@ -66,6 +68,7 @@ async fn prepare_for_client(
             supports_image_generation: false,
             compiler: &compiler,
             store,
+            plugins,
             checkpoint: &mut checkpoint,
             blob_sync: &sync,
             local_rules_dir: None,
@@ -1104,7 +1107,7 @@ async fn cli_agent_messages_distinguish_delegation_and_bound_workers() {
             panic!()
         };
         user.user_message.as_mut().unwrap().mode = mode as i32;
-        let ctx = prepare_for_client(&store, &req, is_cli, false)
+        let ctx = prepare_for_client(&store, &req, is_cli, false, None)
             .await
             .unwrap();
         let tools = &ctx.checkpoint_prompt.tools;
@@ -1116,7 +1119,7 @@ async fn cli_agent_messages_distinguish_delegation_and_bound_workers() {
     }
 
     let store = Store::connect("sqlite::memory:").await.unwrap();
-    let ctx = prepare_for_client(&store, &role_request(Some("explore")), true, true)
+    let ctx = prepare_for_client(&store, &role_request(Some("explore")), true, true, None)
         .await
         .unwrap();
     let tool = ctx

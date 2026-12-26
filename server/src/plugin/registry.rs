@@ -283,16 +283,27 @@ impl PluginRegistry {
         models
     }
 
-    /// Validate a configured selection from disk. Unlike `model_descriptor`,
-    /// this doesn't load plugin code or start account preparation on a cold cache.
     pub(crate) async fn has_enabled_saved_model(&self, model_id: &str) -> Result<bool> {
-        let Some((plugin_id, provider_id, upstream_id)) = parse_model_id(model_id) else {
+        let Some((plugin_id, provider_id, _)) = parse_model_id(model_id) else {
             return Ok(false);
         };
+        Ok(self
+            .saved_model_names(plugin_id, provider_id)
+            .await?
+            .contains_key(model_id))
+    }
+
+    /// Read a provider's enabled IDs and labels without loading any plugin code
+    /// or starting account preparation. Keep private catalog fields here.
+    pub(crate) async fn saved_model_names(
+        &self,
+        plugin_id: &str,
+        provider_id: &str,
+    ) -> Result<HashMap<String, String>> {
         if super::manifest::validate_id(plugin_id, "plugin id").is_err()
             || super::manifest::validate_id(provider_id, "plugin provider id").is_err()
         {
-            return Ok(false);
+            return Ok(HashMap::new());
         }
         let _operation = self.begin_operation()?;
         if self
@@ -312,7 +323,7 @@ impl PluginRegistry {
                 })
             })
         {
-            return Ok(false);
+            return Ok(HashMap::new());
         }
         let catalog = self.inner.catalog.clone();
         let installed_id = plugin_id.to_owned();
@@ -320,7 +331,7 @@ impl PluginRegistry {
             .await
             .map_err(|_| Error::Store("Could not check the installed plugin catalog".into()))?;
         if !installed {
-            return Ok(false);
+            return Ok(HashMap::new());
         }
         Ok(self
             .inner
@@ -328,8 +339,15 @@ impl PluginRegistry {
             .models(plugin_id, provider_id)
             .await
             .map_err(|_| Error::Store("Could not read the saved plugin model catalog".into()))?
-            .iter()
-            .any(|model| model.enabled && model.id == upstream_id))
+            .into_iter()
+            .filter(|model| model.enabled)
+            .map(|model| {
+                (
+                    super::descriptor::model_id(plugin_id, provider_id, &model.id),
+                    model.display_name,
+                )
+            })
+            .collect())
     }
 
     pub async fn model_descriptor(&self, model_id: &str) -> Result<PluginModelDescriptor> {

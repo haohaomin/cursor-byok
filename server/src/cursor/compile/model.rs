@@ -5,7 +5,7 @@ use crate::{
     model::{parse_token_count, ModelLatency, ModelSpec},
     Error, Result,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn requested_model(request: &pb::AgentRunRequest) -> Result<ModelSpec> {
     let id = request
@@ -155,6 +155,64 @@ fn parse_bool(parameter: &pb::requested_model::ModelParameterValue) -> Result<bo
             parameter.id, parameter.value
         ))),
     }
+}
+
+/// Cursor can send just the IDs of the models selected for a review. Resolve
+/// only those IDs and explicit role settings, reading each plugin catalog once.
+pub(super) async fn selected_model_names(
+    request: &pb::AgentRunRequest,
+    overrides: &BTreeMap<String, SubagentModel>,
+    store: &crate::store::Store,
+    plugins: Option<&crate::plugin::PluginRegistry>,
+) -> Result<BTreeMap<String, String>> {
+    let mut selected: BTreeSet<_> = selected_subagents(request).into_iter().collect();
+    selected.extend(overrides.values().filter_map(|selection| match selection {
+        SubagentModel::Model { id, .. } => Some(id.as_str()),
+        _ => None,
+    }));
+    let mut names = BTreeMap::new();
+    if selected.is_empty() {
+        return Ok(names);
+    }
+    names.extend(
+        store
+            .models()
+            .await?
+            .into_iter()
+            .filter(|model| selected.contains(model.model_hash.as_str()))
+            .map(|model| (model.model_hash, model.display_name)),
+    );
+    if selected
+        .iter()
+        .any(|id| id.starts_with(crate::alias::ALIAS_ID_PREFIX))
+    {
+        names.extend(
+            store
+                .aliases()
+                .await?
+                .into_iter()
+                .filter(|alias| alias.config.enabled && selected.contains(alias.id.as_str()))
+                .map(|alias| (alias.id, alias.config.display_name)),
+        );
+    }
+    if let Some(plugins) = plugins {
+        let providers = selected
+            .iter()
+            .filter_map(|id| crate::plugin::parse_model_id(id))
+            .map(|(plugin, provider, _)| (plugin, provider))
+            .collect::<BTreeSet<_>>();
+        for (plugin, provider) in providers {
+            // An unreadable label must not block a Run or change its routing.
+            if let Ok(saved) = plugins.saved_model_names(plugin, provider).await {
+                names.extend(
+                    saved
+                        .into_iter()
+                        .filter(|(id, _)| selected.contains(id.as_str())),
+                );
+            }
+        }
+    }
+    Ok(names)
 }
 
 /// Projects only model identity into the append-only context, never credentials.
