@@ -37,6 +37,11 @@ function hooks(){
       if(!(n in values)) values[n]=typeof initial==="function"?initial():initial;
       return [values[n],next=>{values[n]=typeof next==="function"?next(values[n]):next;}];
     },
+    useRef(initial){
+      const n=k++;
+      if(!(n in values)) values[n]={current:initial};
+      return values[n];
+    },
     useEffect(run,deps){
       const n=k++,old=effects.get(n);
       if(same(old?.deps,deps)) return;
@@ -99,7 +104,7 @@ function fixture(){
   function open(id){
     const row=one(readBoard().filter(x=>x.type===Panel.ProviderRow&&x.props.provider.id===id));
     const button=Button(one(walk(Panel.ProviderRow(row.props)).filter(n=>n.type===Button&&n.props.children==="模型管理")).props);
-    assert.notEqual(button.props.disabled,true);button.props.onClick();assert(modal());
+    assert.notEqual(button.props.disabled,true);button.props.onClick({currentTarget:{closest:()=>null}});assert(modal());
   }
   function toggle(id){
     const tree=modal();assert(tree);

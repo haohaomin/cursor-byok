@@ -164,6 +164,26 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [resourceActionResult, setResourceActionResult] = useState<PluginResourceActionResult | null>(null);
   const [resourceActionError, setResourceActionError] = useState<string | null>(null);
   const modelProvider = modelProviderId ? plugin.providers.find((provider) => provider.id === modelProviderId) ?? null : null;
+  const modelManagementFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
+
+  // The nested dialog can suspend and reopen with the cached route. Its
+  // generic focus cleanup may then remember a different page, not the opener.
+  // Restore only when the selected model dialog is actually dismissed.
+  useEffect(() => {
+    if (modelProvider) return;
+    // A vanished provider's dialog is closed, not silently resurrected if it returns.
+    if (modelProviderId !== null) setModelProviderId(null);
+    if (!modelManagementFocus.current) return;
+    const { trigger, manager } = modelManagementFocus.current;
+    modelManagementFocus.current = null;
+    if (!manager?.isConnected || !manager.getClientRects().length ||
+        getComputedStyle(manager).visibility === "hidden" || manager.closest("[inert]")) return;
+    const target = trigger.isConnected && manager.contains(trigger) &&
+      !trigger.disabled && trigger.getClientRects().length &&
+      getComputedStyle(trigger).visibility !== "hidden" && !trigger.closest("[inert]") ? trigger : manager;
+    if (document.activeElement !== target) target.focus();
+    if (!manager.contains(document.activeElement)) manager.focus();
+  }, [modelProvider, modelProviderId]);
 
   const run = async (key: string, task: () => Promise<void>) => {
     setBusy(key);
@@ -213,6 +233,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   return <div className={styles.panel}>
     {plugin.providers.map((provider) => <ProviderRow
       key={provider.id}
+      recordManageModelsFocus={(trigger) => {
+        modelManagementFocus.current = { trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]') };
+      }}
       provider={provider}
       busy={busy !== null}
       syncing={busy === `sync:${provider.id}`}
@@ -277,8 +300,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   </div>;
 }
 
-function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
+function ProviderRow({ provider, busy, syncing, onManageModels, onSync, recordManageModelsFocus }: {
   provider: PluginProviderDescriptor;
+  recordManageModelsFocus: (trigger: HTMLButtonElement) => void;
   busy: boolean;
   syncing: boolean;
   onManageModels: () => void;
@@ -297,7 +321,10 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
       </span>
     </div>
     {provider.hasModels && <div className={styles.actions}>
-      <Button size="small" disabled={busy || provider.models.length === 0} onClick={onManageModels}>{t("模型管理")}</Button>
+      <Button size="small" disabled={busy || provider.models.length === 0} onClick={(event) => {
+        recordManageModelsFocus(event.currentTarget);
+        onManageModels();
+      }}>{t("模型管理")}</Button>
       <Button size="small" disabled={busy} onClick={onSync}>
         {syncing ? t("正在同步…") : t("同步模型")}
       </Button>
