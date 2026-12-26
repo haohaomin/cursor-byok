@@ -355,9 +355,12 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
         const rangeMap = rangeMapRef.current
         const itemTop = contentInsetTop + rangeMap.positionAt(index)
         const itemHeight = rangeMap.sizeAt(index)
-        const currentScrollState = scrollStateRef.current
-        const viewportHeight = currentScrollState?.viewportHeight ?? 0
-        const currentTop = currentScrollState?.scrollTop ?? 0
+        // Focusing a group can scroll the viewport before its scroll event.
+        // A second key in the same frame needs the current visible bounds.
+        const viewport = scrollApiRef.current?.getScrollElement()
+        if (!viewport) return
+        const viewportHeight = viewport.clientHeight
+        const currentTop = viewport.scrollTop
         const currentBottom = currentTop + viewportHeight
 
         let nextTop = itemTop

@@ -78,6 +78,20 @@ async page => {
   await page.keyboard.press("End"); await focused(64);
   await page.keyboard.press("Enter"); await selected(64, false); await summary(2);
 
+  // Focusing the group can scroll the viewport before the scroll event runs.
+  // Return in the same task so the last option cannot rely on that event.
+  const groupFocused = await page.evaluate(() => {
+    const tab = shiftKey => document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }),
+    );
+    tab(false);
+    const landed = document.activeElement.matches('input[type="checkbox"]');
+    tab(true);
+    return landed;
+  });
+  check(groupFocused, "Fast Tab did not reach the group checkbox");
+  await focused(64);
+
   // The one list Tab stop and the group checkboxes / bulk actions all remain reachable.
   await page.keyboard.press("Tab");
   check(await page.evaluate(() => document.activeElement.tagName === "INPUT" && document.activeElement.type === "checkbox"),
