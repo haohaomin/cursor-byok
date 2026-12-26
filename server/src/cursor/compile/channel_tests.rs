@@ -833,7 +833,14 @@ async fn new_custom_tasks_use_the_selected_role_model_and_its_parameters() {
             };
             args
         };
-    for model in [None, Some("inherit"), Some(" INHERIT ")] {
+    for model in [
+        None,
+        Some(""),
+        Some(" \t "),
+        Some("\u{feff}"),
+        Some("inherit"),
+        Some(" INHERIT "),
+    ] {
         let args = dispatch(&ctx, "Inspector", model, None);
         assert_eq!(args.model_id, "writer");
         assert_eq!(args.model_parameters, alternate.parameters);
@@ -1004,6 +1011,8 @@ fn cli_resume_uses_the_selected_branch_and_only_available_models() {
     };
     assert_eq!(dispatch(&reader, "child", None), "reader");
     assert_eq!(dispatch(&writer, "child", None), "writer");
+    assert_eq!(dispatch(&reader, "child", Some("")), "reader");
+    assert_eq!(dispatch(&writer, "child", Some(" \t ")), "writer");
     assert_eq!(dispatch(&reader, "child", Some("inherit")), "reader");
     assert_eq!(dispatch(&reader, "child", Some("writer")), "writer");
     assert_eq!(dispatch(&branch("removed"), "child", None), "parent");

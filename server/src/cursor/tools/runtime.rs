@@ -227,8 +227,8 @@ fn explicit_model(call: &ToolCall) -> Option<&str> {
     call.arguments
         .get("model")
         .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|model| !model.eq_ignore_ascii_case("inherit"))
+        .map(|model| model.trim_matches(super::text::js_whitespace))
+        .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("inherit"))
 }
 
 impl ExecContext {
