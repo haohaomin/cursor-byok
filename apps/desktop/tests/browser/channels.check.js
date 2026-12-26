@@ -23,6 +23,11 @@ async page => {
   check(await page.evaluate(()=>window.channelFixture.catalog.selection.channel_id)===alpha,'selection lost UUID');
   await(await create('Beta')).waitFor({state:'hidden'});
   const header=name=>page.getByRole('button',{name:new RegExp('^'+name+' ·')}).locator('..').locator('..');
+  for (const name of ['Alpha', 'Beta']) {
+    check(await header(name).getByText('待添加模型',{exact:true}).count()===1, name+' reported publication before adding any models');
+  }
+  await page.getByText(/保存后刷新 Cursor 模型列表/).waitFor();
+  await page.getByText(/选择此渠道或“全部 API 模型”/).waitFor();
   await page.getByRole('button',{name:'拖动渠道 Alpha 排序',exact:true}).dragTo(header('Beta'));
   await page.waitForFunction(()=>window.channelFixture.catalog.channels[0].name==='Beta');
   await page.getByRole('button',{name:'上移渠道 Alpha',exact:true}).click();
@@ -31,6 +36,7 @@ async page => {
   await more('全部目录测速');
   await page.waitForFunction(()=>window.channelFixture.events.filter(e=>e.endsWith('/discover')).length===2);
   await page.getByText('目录 3 个模型 · 17 ms',{exact:true}).first().waitFor();
+  check(await header('Alpha').getByText('待添加模型',{exact:true}).count()===1,'discovery published a model');
   check(before===await page.evaluate(()=>JSON.stringify({catalog:window.channelFixture.catalog,models:window.channelFixture.models})),'measurement saved settings');
   check(!(await page.evaluate(()=>window.channelFixture.events)).some(e=>e.includes('/test/')),'measurement used inference');
   await page.evaluate(()=>{window.channelFixture.failMeasure=true;});
@@ -48,6 +54,7 @@ async page => {
   await page.getByRole('option',{name:'catalog-c',exact:true}).click(); await page.keyboard.press('Escape');
   await model.getByRole('button',{name:'批量添加 1 个模型',exact:true}).click(); await model.waitFor({state:'hidden'});
   check(await page.evaluate(()=>window.channelFixture.models.filter(m=>m.model_id.startsWith('catalog')).map(m=>m.model_id).join(','))==='catalog-a','imported unselected models');
+  await header('Alpha').getByText('已发布',{exact:true}).waitFor();
   await header('Alpha').getByRole('button',{name:'推理强度',exact:true}).click();
   const effort=page.getByRole('dialog',{name:'批量设置推理强度',exact:true});
   await effort.getByRole('button',{name:'推理强度',exact:true}).click(); await page.getByRole('option',{name:'high',exact:true}).click();
@@ -71,6 +78,7 @@ async page => {
   await moving.getByRole('button',{name:'目标渠道',exact:true}).click();await page.getByRole('option',{name:'Beta',exact:true}).click();
   await moving.getByRole('button',{name:'移动',exact:true}).click();await moving.waitFor({state:'hidden'});
   check(await page.evaluate(()=>window.channelFixture.catalog.channels.find(c=>c.name==='Beta').model_hashes.includes('standalone')),'move lost membership');
+  await header('Beta').getByText('未发布',{exact:true}).waitFor();
   await page.setViewportSize({width:820,height:558});await page.getByRole('button',{name:'新建渠道',exact:true}).click();
   const small=page.getByRole('dialog',{name:'新建渠道',exact:true});const bounds=await small.boundingBox();check(bounds.y>=0&&bounds.y+bounds.height<=558,'editor exceeds minimum window');
   const footer=await small.getByRole('button',{name:'保存',exact:true}).boundingBox();check(footer.y+footer.height<=558,'footer outside window');

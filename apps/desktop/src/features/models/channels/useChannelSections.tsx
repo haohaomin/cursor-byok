@@ -35,6 +35,9 @@ export function useChannelSections({ models, catalog, pluginModels, disabled, te
     const channel = group.channel;
     const measurement = measurements[group.id];
     const active = catalog.selection.mode === "all" || (catalog.selection.mode === "channel" && catalog.selection.channel_id === group.id);
+    const status = group.models.length
+      ? active ? t("已发布") : t("未发布")
+      : channel && t("待添加模型");
     sections.push({ key: `header:${group.id}`, estimatedHeight: 88, content: <Card className={styles.header} onDragOver={(e) => dragOver(e, "application/x-byok-channel")} onDrop={(e) => {
       e.preventDefault(); if (!channel || disabled) return;
       const next = move(channelIds, e.dataTransfer.getData("application/x-byok-channel"), group.id); if (next) onReorderChannels(next);
@@ -42,7 +45,7 @@ export function useChannelSections({ models, catalog, pluginModels, disabled, te
       <div className={styles.identity}>
         {channel && <button draggable={!disabled} disabled={disabled} className={styles.drag} aria-label={t("拖动渠道 {name} 排序", { name: group.name })} onDragStart={(e) => start(e, "application/x-byok-channel", group.id)}><Icon icon={dragIcon} /></button>}
         <button className={styles.toggle} aria-expanded={!collapsed.has(group.id)} onClick={() => toggle(group.id)}>{group.name} · {group.models.length}</button>
-        <span className={styles.status}>{active ? t("已发布") : t("未发布")}</span>
+        {status && <span className={styles.status}>{status}</span>}
       </div>
       {channel && <div className={styles.actions}>
         <button disabled={disabled} onClick={() => onAdd(channel)}>{t("添加模型")}</button>
@@ -57,7 +60,13 @@ export function useChannelSections({ models, catalog, pluginModels, disabled, te
       {measurement?.error && <span className={styles.error} role="alert">{measurement.error}</span>}
     </Card> });
     if (collapsed.has(group.id)) continue;
-    if (!group.models.length) sections.push({ key: `empty:${group.id}`, estimatedHeight: 48, content: <div className={styles.empty}>{t("暂无模型；可手动添加或获取目录后选择添加。")}</div> });
+    if (!group.models.length) {
+      const hint = !channel ? t("暂无模型；可手动添加或获取目录后选择添加。")
+        : active ? t("点击“添加模型”选择要使用的模型，保存后刷新 Cursor 模型列表。")
+        : t("点击“添加模型”保存模型，再在顶部选择此渠道或“全部 API 模型”。");
+      sections.push({ key: `empty:${group.id}`, estimatedHeight: 48, content: <div className={styles.empty}>{hint}</div> });
+      continue;
+    }
     const hashes = group.models.map((m) => m.model_hash);
     const reorder = (from: string, to: string) => {
       const ordered = move(hashes, from, to); if (!ordered) return;

@@ -267,6 +267,18 @@
         }
       ]
     },
+    "05dbf4c56adb7181": {
+      "source": "点击“添加模型”保存模型，再在顶部选择此渠道或“全部 API 模型”。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/channels/useChannelSections.tsx",
+          "line": 66,
+          "column": 11
+        }
+      ]
+    },
     "0638a5a518ae433b": {
       "source": "提示词文档",
       "kind": "text",
@@ -1083,7 +1095,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 48,
+          "line": 51,
           "column": 69
         },
         {
@@ -1388,7 +1400,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 176,
+          "line": 179,
           "column": 85
         },
         {
@@ -1487,7 +1499,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 71,
+          "line": 80,
           "column": 66
         }
       ]
@@ -1514,7 +1526,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 268,
+          "line": 271,
           "column": 10
         },
         {
@@ -1608,7 +1620,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 228,
+          "line": 231,
           "column": 36
         },
         {
@@ -1893,8 +1905,20 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 240,
+          "line": 243,
           "column": 32
+        }
+      ]
+    },
+    "2ae9f33785ea0ee6": {
+      "source": "待添加模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/channels/useChannelSections.tsx",
+          "line": 40,
+          "column": 20
         }
       ]
     },
@@ -4519,7 +4543,7 @@
         },
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 54,
+          "line": 57,
           "column": 79
         }
       ]
@@ -5107,7 +5131,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 51,
+          "line": 54,
           "column": 132
         }
       ]
@@ -5218,12 +5242,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 500,
+          "line": 515,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 507,
+          "line": 522,
           "column": 25
         }
       ]
@@ -5637,7 +5661,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 225,
+          "line": 228,
           "column": 19
         }
       ]
@@ -6034,7 +6058,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 52,
+          "line": 55,
           "column": 87
         }
       ]
@@ -6180,7 +6204,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 72,
+          "line": 81,
           "column": 82
         }
       ]
@@ -6243,7 +6267,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 56,
+          "line": 59,
           "column": 84
         }
       ]
@@ -6267,8 +6291,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 45,
-          "column": 62
+          "line": 39,
+          "column": 29
         }
       ]
     },
@@ -6466,7 +6490,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 268,
+          "line": 271,
           "column": 64
         },
         {
@@ -6659,7 +6683,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 43,
+          "line": 46,
           "column": 107
         }
       ]
@@ -7354,7 +7378,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 81,
+          "line": 90,
           "column": 135
         }
       ]
@@ -7970,6 +7994,18 @@
         }
       ]
     },
+    "b81462d494ea5d62": {
+      "source": "点击“添加模型”选择要使用的模型，保存后刷新 Cursor 模型列表。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/models/channels/useChannelSections.tsx",
+          "line": 65,
+          "column": 20
+        }
+      ]
+    },
     "b8436cae115898c4": {
       "source": "压缩提示词文件",
       "kind": "text",
@@ -8026,12 +8062,12 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 226,
+          "line": 229,
           "column": 130
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 238,
+          "line": 241,
           "column": 89
         },
         {
@@ -8250,8 +8286,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 60,
-          "column": 134
+          "line": 64,
+          "column": 31
         }
       ]
     },
@@ -8305,7 +8341,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 237,
+          "line": 240,
           "column": 31
         }
       ]
@@ -8542,7 +8578,7 @@
         },
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 49,
+          "line": 52,
           "column": 77
         }
       ]
@@ -8617,7 +8653,7 @@
         },
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 50,
+          "line": 53,
           "column": 75
         },
         {
@@ -8663,7 +8699,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 268,
+          "line": 271,
           "column": 46
         },
         {
@@ -9079,8 +9115,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 45,
-          "column": 51
+          "line": 39,
+          "column": 18
         }
       ]
     },
@@ -9669,7 +9705,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 218,
+          "line": 221,
           "column": 42
         }
       ]
@@ -9881,7 +9917,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 53,
+          "line": 56,
           "column": 107
         }
       ]
@@ -10308,7 +10344,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 51,
+          "line": 54,
           "column": 120
         },
         {
@@ -10461,7 +10497,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelSections.tsx",
-          "line": 70,
+          "line": 79,
           "column": 97
         }
       ]
@@ -10656,12 +10692,12 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 220,
+          "line": 223,
           "column": 35
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 224,
+          "line": 227,
           "column": 19
         }
       ]
@@ -11162,7 +11198,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 264,
+          "line": 267,
           "column": 25
         }
       ]
