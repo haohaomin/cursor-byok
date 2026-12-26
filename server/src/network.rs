@@ -28,6 +28,10 @@ pub struct NetworkClients {
     cache: Arc<RwLock<ClientCache>>,
 }
 
+/// Equality only. The fingerprint can include proxy credentials.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProxyRoute(u64);
+
 #[derive(Default)]
 struct ClientCache {
     default: Option<reqwest::Client>,
@@ -152,6 +156,11 @@ impl NetworkClients {
 
     pub async fn invalidate(&self) {
         *self.cache.write().await = ClientCache::default();
+    }
+
+    pub(crate) async fn proxy_route(&self) -> Option<ProxyRoute> {
+        self.refresh_proxy_config().await;
+        self.cache.read().await.proxy_fingerprint.map(ProxyRoute)
     }
 
     async fn refresh_proxy_config(&self) {

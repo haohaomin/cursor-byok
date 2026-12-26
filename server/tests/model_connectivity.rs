@@ -526,6 +526,100 @@ fn connectivity_control(store: cursor_server::store::Store) -> ControlService {
     ControlService::new(store, provider, runtime, plugins, clients).unwrap()
 }
 
+async fn group_for_test(store: &cursor_server::store::Store, url: &str, name: &str) -> String {
+    let mut input = model_input();
+    input.base_url = format!("{url}/v1");
+    input.model_id = name.into();
+    let model = store.create_model(&input).await.unwrap();
+    let group = serde_json::from_value(json!({
+        "display_name":name, "enabled":true,
+        "targets":[{"source":{"type":"api","model_hash":model.model_hash},"enabled":true}]
+    }))
+    .unwrap();
+    store.create_alias(&group).await.unwrap().id
+}
+
+#[tokio::test]
+async fn proxy_change_preserves_group_cooldowns_from_upstream_responses() {
+    use cursor_server::store::{ProxyMode, ProxySettingsInput};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().fallback(|Json(body): Json<Value>| async move {
+        let code = body["model"].as_str().unwrap().parse::<u16>().unwrap();
+        (
+            StatusCode::from_u16(code).unwrap(),
+            [("retry-after", "120")],
+            "upstream refused",
+        )
+    });
+    let origin = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (_directory, store) = fixtures::temp_store().await;
+    let control = connectivity_control(store.clone());
+    // Explicit proxy settings bypass loopback. Replacing the proxy changes the
+    // client pool but must not erase a response already received from the API.
+    let settings = |port| ProxySettingsInput {
+        mode: ProxyMode::Custom,
+        address: format!("http://127.0.0.1:{port}"),
+        auth_enabled: false,
+        username: String::new(),
+        password: None,
+    };
+    control.set_proxy_settings(settings(9)).await.unwrap();
+    let mut groups = Vec::new();
+    for code in ["401", "429", "503"] {
+        let id = group_for_test(&store, &url, code).await;
+        let error = control.test_model(&id, code).await.unwrap_err().to_string();
+        assert!(
+            error.contains(code) && error.contains("upstream refused"),
+            "{error}"
+        );
+        groups.push(id);
+    }
+    control.set_proxy_settings(settings(10)).await.unwrap();
+    for id in groups {
+        let error = control
+            .test_model(&id, "changed")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("cooling down"), "{error}");
+    }
+    origin.abort();
+}
+
+#[test]
+fn model_group_rechecks_a_failed_connection_when_the_proxy_changes() {
+    use proxy::{isolated, set_proxy, REFRESH};
+    if !isolated("model_group_rechecks_a_failed_connection_when_the_proxy_changes") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let (direct, origin) = connectivity_peer("direct").await;
+            let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let proxy = format!("http://{}", closed.local_addr().unwrap());
+            drop(closed);
+            set_proxy(&proxy, "");
+            let (_directory, store) = fixtures::temp_store().await;
+            let group = group_for_test(&store, &direct, "connection").await;
+            let control = connectivity_control(store);
+            let attempt = async |id: &str| control.test_model(&group, id).await;
+            let error = attempt("dead-proxy").await.unwrap_err().to_string();
+            assert!(error.contains("error sending request"), "{error}");
+            let cooling = attempt("still-dead").await.unwrap_err().to_string();
+            assert!(cooling.contains("cooling down"), "{cooling}");
+
+            // No unrelated HTTP request should be needed to refresh the route.
+            set_proxy("", "127.0.0.1");
+            tokio::time::sleep(REFRESH).await;
+            assert_eq!(attempt("direct").await.unwrap().output, "direct");
+            origin.abort();
+        });
+}
+
 #[test]
 fn connectivity_recovers_after_system_proxy_switch_without_restart() {
     use proxy::{isolated, set_proxy, REFRESH};

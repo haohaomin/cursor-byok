@@ -60,7 +60,10 @@ impl ProviderRouter {
                     AliasSource::Plugin { model_id } => model_id.clone(),
                     _ => continue,
                 };
-                if existing_binding.is_none() && router.alias_health.cooling(&source_model) { continue; }
+                // Check even if all candidates are cooling and no HTTP client
+                // would otherwise be acquired to notice a proxy change.
+                let route = router.clients.proxy_route().await;
+                if existing_binding.is_none() && router.alias_health.cooling(&source_model, route) { continue; }
                 if let AliasSource::Plugin { model_id } = &target.source {
                     if !matches!(router.plugins.model_descriptor(model_id).await, Ok(model) if model.enabled) { continue; }
                 }
@@ -145,7 +148,7 @@ impl ProviderRouter {
                 drop(stream);
                 if cancellation.is_cancelled() { Err(Error::Cancelled)?; }
                 if let Some(candidate_error) = error {
-                    router.alias_health.finish(&source_model, health_generation, Some(&candidate_error), &settings);
+                    router.alias_health.finish(&source_model, health_generation, route, Some(&candidate_error), &settings);
                     if emitted || existing_binding.is_some() || !is_failover_error(&candidate_error) {
                         Err(candidate_error)?;
                     } else {
@@ -154,7 +157,7 @@ impl ProviderRouter {
                     }
                 }
                 if completed {
-                    router.alias_health.finish(&source_model, health_generation, None, &settings);
+                    router.alias_health.finish(&source_model, health_generation, route, None, &settings);
                     return;
                 }
                 last_error = Some(Error::Provider("provider ended before a response".into()));

@@ -1,6 +1,7 @@
 //! Source cooldowns; a late attempt cannot overwrite a newer health result.
 use super::AliasSettings;
 use crate::{
+    network::ProxyRoute,
     provider::failure::{failover_kind, FailureKind},
     Error,
 };
@@ -18,13 +19,20 @@ struct Entry {
     generation: u64,
     completed_generation: u64,
     until: Option<Instant>,
+    failed_route: Option<ProxyRoute>,
 }
 
 impl AliasHealth {
-    pub fn cooling(&self, source: &str) -> bool {
+    pub fn cooling(&self, source: &str, route: Option<ProxyRoute>) -> bool {
         self.0
             .lock()
             .get(source)
+            .filter(|entry| {
+                entry
+                    .failed_route
+                    .zip(route)
+                    .is_none_or(|(old, new)| old == new)
+            })
             .and_then(|entry| entry.until)
             .is_some_and(|until| until > Instant::now())
     }
@@ -40,6 +48,7 @@ impl AliasHealth {
         &self,
         source: &str,
         generation: u64,
+        route: Option<ProxyRoute>,
         error: Option<&Error>,
         settings: &AliasSettings,
     ) {
@@ -53,6 +62,12 @@ impl AliasHealth {
         // Only a completed result supersedes earlier observations. Starting
         // an attempt that is later cancelled must not erase an observed 429.
         entry.completed_generation = generation;
+        // Only a failure to connect belongs to the old route. An upstream
+        // response, including Retry-After, still applies after a proxy switch.
+        entry.failed_route = match error {
+            Some(Error::Http(error)) if error.is_connect() => route,
+            _ => None,
+        };
         let seconds = error.and_then(|error| match failover_kind(error)? {
             FailureKind::Authorization => Some(settings.authorization_seconds),
             FailureKind::RateLimit => Some(match error {
@@ -80,11 +95,17 @@ mod tests {
         let error =
             crate::provider::failure::ProviderFailure::http(429, "rate limited".into(), Some(60))
                 .into();
-        health.finish("source", new, None, &AliasSettings::default());
-        health.finish("source", old, Some(&error), &AliasSettings::default());
-        assert!(!health.cooling("source"));
+        health.finish("source", new, None, None, &AliasSettings::default());
+        health.finish("source", old, None, Some(&error), &AliasSettings::default());
+        assert!(!health.cooling("source", None));
         let newest = health.begin("source");
-        health.finish("source", newest, Some(&error), &AliasSettings::default());
-        assert!(health.cooling("source"));
+        health.finish(
+            "source",
+            newest,
+            None,
+            Some(&error),
+            &AliasSettings::default(),
+        );
+        assert!(health.cooling("source", None));
     }
 }
