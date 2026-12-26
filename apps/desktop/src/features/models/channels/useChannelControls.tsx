@@ -8,7 +8,8 @@ import { Modal } from "../../../shared/ui/Modal";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { useMessage } from "../../../shared/ui/message";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
-import { ChannelEditor, channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
+import { channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
+import { ChannelEditorDialog } from "./ChannelEditorDialog";
 import styles from "../CursorSettings.module.scss";
 
 export type CatalogMeasurement = { pending?: boolean; elapsed?: number; count?: number; error?: string };
@@ -110,9 +111,8 @@ export function useChannelControls() {
     ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name })),
   ]} onChange={(value) => { const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value }; void change(() => api.selectChannel(next)); }} />;
   const dialogs = <>
-    <Modal open={editor !== null} title={editor?.id ? t("编辑渠道") : t("新建渠道")} busy={cursorBusy} onClose={() => setEditor(null)} onSubmit={() => void save()} submitLabel={t("保存")}>
-      {editor && <ChannelEditor value={editor.draft} onChange={(draft) => setEditor({ ...editor, draft })} />}
-    </Modal>
+    {editor && <ChannelEditorDialog id={editor.id} draft={editor.draft} busy={cursorBusy}
+      onChange={(draft) => setEditor({ ...editor, draft })} onClose={() => setEditor(null)} onSubmit={() => void save()} />}
     <ConfirmDialog open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </ConfirmDialog>
