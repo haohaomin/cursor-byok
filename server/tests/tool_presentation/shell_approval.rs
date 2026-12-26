@@ -695,16 +695,58 @@ async fn blank_shell_preview_does_not_hide_the_final_stream_or_restore_filtered_
 
 #[tokio::test]
 async fn blank_shell_stream_does_not_hide_combined_output_from_the_model() {
-    let mut session = Session::new().await;
-    let reply = pb::shell_result::Result::Success(pb::ShellSuccess {
-        stdout: " \n".into(),
-        interleaved_output: Some("  中文\n".into()),
-        ..Default::default()
-    });
-    session.direct(reply.clone()).await;
-    let history = session.finish(false).await;
-    assert_eq!(history[0].content, "  中文\n");
-    assert_eq!(session.shell_result.unwrap().result, Some(reply));
+    for blank in [" \n".to_owned(), " \n\u{feff}".repeat(5000)] {
+        let mut session = Session::new().await;
+        let reply = pb::shell_result::Result::Success(pb::ShellSuccess {
+            stdout: blank.clone(),
+            interleaved_output: Some("  中文\n".into()),
+            ..Default::default()
+        });
+        session.direct(reply.clone()).await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].content, "  中文\n");
+        if blank.len() <= 16 * 1024 {
+            assert_eq!(session.shell_result.unwrap().result, Some(reply));
+        }
+    }
+}
+
+#[tokio::test]
+async fn oversized_blank_shell_fields_do_not_turn_into_visible_truncation_markers() {
+    let visible = r#"{"结果":"保留🙂"}"#;
+    let gap = "\r\n\u{feff}　".repeat(4000);
+    for reply in [
+        pb::ShellFailure {
+            stdout: gap.clone(),
+            output_tail: Some(visible.into()),
+            ..Default::default()
+        },
+        pb::ShellFailure {
+            stdout: visible.into(),
+            output_head: Some(gap.clone()),
+            output_tail: Some("partial".into()),
+            elided_chars: Some(40),
+            ..Default::default()
+        },
+    ] {
+        let mut session = Session::new().await;
+        session
+            .direct(pb::shell_result::Result::Failure(reply))
+            .await;
+        let history = session.finish(false).await;
+        assert!(history[0].content.ends_with(visible));
+        let Some(pb::shell_result::Result::Failure(result)) = session.shell_result.unwrap().result
+        else {
+            panic!("expected failure");
+        };
+        assert_eq!(
+            result
+                .interleaved_output
+                .as_deref()
+                .unwrap_or(&result.stdout),
+            visible
+        );
+    }
 }
 
 #[tokio::test]

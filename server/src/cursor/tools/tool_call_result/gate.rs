@@ -72,6 +72,17 @@ fn shell_diagnostic(text: &mut String, description: &str) {
     }
 }
 
+fn bound_shell_field(text: &mut String, name: &str, limit: usize) {
+    if text.len() > limit {
+        // A truncation notice would make a blank field look like real output
+        // and hide a visible excerpt or combined stream on subsequent reads.
+        *text = match nonblank(text) {
+            Some(value) => truncate_edges(name, value, limit),
+            None => String::new(),
+        };
+    }
+}
+
 pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     use pb::shell_result::Result;
     let (stdout, stderr, combined, head, tail, omitted) = match result.result.as_mut() {
@@ -105,11 +116,11 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
         }
         _ => return,
     };
-    *stdout = truncate_edges("Shell stdout", stdout, SHELL_STREAM_LIMIT);
-    *stderr = truncate_edges("Shell stderr", stderr, SHELL_STREAM_LIMIT);
+    bound_shell_field(stdout, "Shell stdout", SHELL_STREAM_LIMIT);
+    bound_shell_field(stderr, "Shell stderr", SHELL_STREAM_LIMIT);
     // Leave room for the omission marker in the bounded card preview.
     for part in [head.as_mut(), tail.as_mut()].into_iter().flatten() {
-        *part = truncate_edges("Shell excerpt", part, (SHELL_INTERLEAVED_LIMIT - 128) / 2);
+        bound_shell_field(part, "Shell excerpt", (SHELL_INTERLEAVED_LIMIT - 128) / 2);
     }
     if let Some(text) = combined.as_mut().filter(|text| nonblank(text).is_some()) {
         *text = truncate_edges("Shell interleaved output", text, SHELL_INTERLEAVED_LIMIT);
