@@ -5,7 +5,7 @@ async page => {
     return { ids: x.count(), reads: x.reads, writes: x.writes, commits: x.committed, commands: x.commands };
   });
   const flag = key => page.evaluate(key => { window.mcpDeleteFeedbackFixture[key] = true; }, key);
-  const del = page.getByRole("button", { name: "删除", exact: true });
+  const del = page.getByRole("button", { name: "删除: Fixture dummy backend", exact: true });
   const dialog = page.getByRole("alertdialog", { name: "删除 MCP 后端？", exact: true });
   const yes = dialog.getByRole("button", { name: "确认", exact: true });
   const no = dialog.getByRole("button", { name: "取消", exact: true });
