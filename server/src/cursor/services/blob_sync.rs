@@ -323,9 +323,7 @@ impl BlobSynchronizer {
     pub(crate) async fn hydrate_user_action(
         &self,
         action: &mut pb::UserMessageAction,
-        prefetched: &mut Vec<pb::PreFetchedBlob>,
     ) -> Result<()> {
-        self.import_prefetched(&std::mem::take(prefetched)).await?;
         for user in action
             .user_message
             .iter_mut()
@@ -448,7 +446,7 @@ impl BlobSynchronizer {
         self.inner.received_blobs.lock().contains(id)
     }
 
-    pub async fn cache_received(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
+    pub(crate) fn verify_received(blob_id: &BlobId, data: &[u8]) -> Result<()> {
         let actual = BlobId::digest(data);
         if actual != *blob_id {
             return Err(Error::Protocol(format!(
@@ -457,6 +455,11 @@ impl BlobSynchronizer {
                 actual.to_base64()
             )));
         }
+        Ok(())
+    }
+
+    pub async fn cache_received(&self, blob_id: &BlobId, data: &[u8]) -> Result<()> {
+        Self::verify_received(blob_id, data)?;
         self.inner.store.put_blob(data, &[]).await?;
         self.inner.received_blobs.lock().insert(blob_id.clone());
         self.inner.text_ids.observe(blob_id, data);

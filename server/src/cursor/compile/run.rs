@@ -15,8 +15,8 @@ use crate::{
         tools::runtime::{EditPolicy, ExecContext, SubagentModel},
     },
     model::{
-        CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, PreparedRun,
-        PromptSpec, Role, RunAction, RunId, RunKind,
+        CanonicalMessage, ContentPart, ConversationId, MessageContent, ModelSpec, Origin,
+        PreparedRun, PromptSpec, Role, RunAction, RunId, RunKind,
     },
     store::{BlobId, InputAnchor, Store},
     Error, Result,
@@ -151,9 +151,80 @@ pub(crate) fn background_completion_events(
     )
 }
 
+pub(crate) struct RunInputs {
+    model: ModelSpec,
+    subagent_model_overrides: BTreeMap<String, SubagentModel>,
+    dynamic: context::DynamicTools,
+    pending: Option<crate::model::RecoveredToolRound>,
+}
+
+/// Reject malformed input before a replacement can cancel another transport.
+/// Reads that need Cursor or the previous owner's final checkpoint must wait.
+pub(crate) async fn preflight(
+    request: &pb::AgentRunRequest,
+    blobs: &BlobSynchronizer,
+) -> Result<RunInputs> {
+    use pb::conversation_action::Action;
+    let role = request.subagent_type_name.as_deref();
+    let incoming = request.action.as_ref().and_then(|a| a.action.as_ref());
+    let mut pending = None;
+    match incoming {
+        Some(Action::UserMessageAction(action)) => {
+            let user = required_user(action)?;
+            if user.message_id.is_empty() {
+                subagent_role(role)?;
+            }
+            if user.mode != pb::AgentMode::Unspecified as i32 {
+                prompt_mode(user.mode, role)?;
+            }
+            for message in std::iter::once(user).chain(&action.prepend_user_messages) {
+                if let Some(id) = message.pending_text_blob() {
+                    BlobId::from_bytes(id)?;
+                }
+            }
+            if !incoming.is_some_and(super::is_compaction) {
+                super::images::validate(user)?;
+                if let Some(selection) = &user.selected_context {
+                    context::validate_selection(selection)?;
+                }
+            }
+        }
+        Some(Action::ExecutePlanAction(action)) => {
+            plan_content(action)?;
+            prompt_mode(action.execution_mode, role)?;
+        }
+        Some(Action::SummarizeAction(_) | Action::BackgroundTaskCompletionAction(_)) => {}
+        _ => pending = decode_pending_assistant(request)?,
+    }
+    if let Some(parts) = request
+        .action
+        .as_ref()
+        .and_then(|a| a.request_context_parts.as_ref())
+    {
+        context::validate_parts(parts)?;
+    }
+    if let Some(state) = &request.conversation_state {
+        for id in &state.root_prompt_messages_json {
+            BlobId::from_bytes(id)?;
+        }
+    }
+    let inputs = RunInputs {
+        model: model::requested_model(request)?,
+        subagent_model_overrides: model::overrides(request)?,
+        dynamic: context::dynamic_mcp(
+            request,
+            context::inline_tools(request).unwrap_or(&Default::default()),
+        )?,
+        pending,
+    };
+    blobs.import_prefetched(&request.pre_fetched_blobs).await?;
+    Ok(inputs)
+}
+
 pub(crate) async fn prepare(
     request_id: &str,
     request: &pb::AgentRunRequest,
+    inputs: RunInputs,
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
     let PrepareDependencies {
@@ -173,9 +244,6 @@ pub(crate) async fn prepare(
         .map(str::to_owned);
     let compiler = compiler.with_overrides(prompt_settings)?;
     let compiler = &compiler;
-    blob_sync
-        .import_prefetched(&request.pre_fetched_blobs)
-        .await?;
     let conversation_id = ConversationId::new(
         request
             .conversation_id
@@ -246,8 +314,12 @@ pub(crate) async fn prepare(
     .await?;
     let project_root =
         crate::cursor::projects::is_root(request, &conversation_id, store, blob_sync).await?;
-    let mut model = model::requested_model(request)?;
-    let mut subagent_model_overrides = model::overrides(request)?;
+    let RunInputs {
+        mut model,
+        mut subagent_model_overrides,
+        mut dynamic,
+        pending,
+    } = inputs;
     if starts_turn && !background_completion && request.subagent_type_name.is_none() {
         let catalog = store.cursor_model_catalog().await?;
         let mut selected = Vec::new();
@@ -292,11 +364,17 @@ pub(crate) async fn prepare(
         configured_model.configure(&mut model);
     }
     model.supports_image_generation = supports_image_generation;
-    let dynamic = context::dynamic_mcp(request, &request_context)?;
+    if context::inline_tools(request).is_none() {
+        context::add_mcp_tools(&mut dynamic, &request_context.tools)?;
+    }
     let mut pending_tool_round = if starts_turn || compacting {
         None
     } else {
-        decode_pending_assistant(request)?
+        match pending {
+            Some(round) => Some(round),
+            // An omitted goal checkpoint may have been restored after admission.
+            None => decode_pending_assistant(request)?,
+        }
     };
     let had_pending = pending_tool_round.is_some();
     let mut interrupted_head = None;
@@ -923,20 +1001,7 @@ fn subagent_input_id(
 ) -> Result<String> {
     let empty = Vec::new();
     let images = super::images::embedded(user)
-        .map(|image| {
-            use pb::selected_image::DataOrBlobId;
-            let id = match image.data_or_blob_id.as_ref() {
-                Some(DataOrBlobId::Data(bytes)) => BlobId::digest(bytes),
-                Some(DataOrBlobId::BlobId(id)) => BlobId::from_bytes(id)?,
-                Some(DataOrBlobId::BlobIdWithData(value)) => BlobId::from_bytes(&value.blob_id)?,
-                None => {
-                    return Err(Error::Protocol(
-                        "selected image is missing data_or_blob_id".into(),
-                    ))
-                }
-            };
-            Ok((image.mime_type.trim(), id.to_base64()))
-        })
+        .map(super::images::identity)
         .collect::<Result<Vec<_>>>()?;
     // A new Task can deliberately repeat the prompt. The parent's transport
     // request ID, cursor position and line counts can all change on retry.
@@ -1014,6 +1079,13 @@ pub(crate) fn inherited_mode(current: i32, preferred: i32) -> i32 {
     }
 }
 
+fn required_user(action: &pb::UserMessageAction) -> Result<&pb::UserMessage> {
+    action
+        .user_message
+        .as_ref()
+        .ok_or_else(|| Error::Protocol("Cursor user message action has no UserMessage".into()))
+}
+
 async fn action(
     request: &pb::AgentRunRequest,
     conversation_mode: Option<i32>,
@@ -1041,9 +1113,7 @@ async fn action(
     let compacting = super::action::is_compaction(action);
     match action {
         pb::conversation_action::Action::UserMessageAction(action) => {
-            let user = action.user_message.as_ref().ok_or_else(|| {
-                Error::Protocol("Cursor user message action has no UserMessage".into())
-            })?;
+            let user = required_user(action)?;
             let mode = if user.mode == pb::AgentMode::Unspecified as i32 {
                 conversation_mode.unwrap_or(user.mode)
             } else {
@@ -1154,13 +1224,17 @@ async fn action(
     }
 }
 
-fn execute_plan(action: &pb::ExecutePlanAction) -> Result<ActionProjection> {
-    let plan = action
+fn plan_content(action: &pb::ExecutePlanAction) -> Result<&str> {
+    action
         .plan_file_content
         .as_deref()
         .or_else(|| action.plan.as_ref().map(|plan| plan.plan.as_str()))
         .filter(|plan| !plan.trim().is_empty())
-        .ok_or_else(|| Error::Protocol("ExecutePlan is missing plan content".into()))?;
+        .ok_or_else(|| Error::Protocol("ExecutePlan is missing plan content".into()))
+}
+
+fn execute_plan(action: &pb::ExecutePlanAction) -> Result<ActionProjection> {
+    let plan = plan_content(action)?;
     let source = action
         .plan_file_uri
         .as_deref()

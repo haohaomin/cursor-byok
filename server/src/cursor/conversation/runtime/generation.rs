@@ -150,8 +150,18 @@ pub(super) fn spawn_run_request(
             // A client KV read may block. Claim this Run before asking for text,
             // and defer background follow-ups until we can rule out /summarize.
             let mut reserved = false;
+            let mut inputs = None;
             let restore_goal = if continuation.is_none() {
                 let prepare = async {
+                    if automatic_goal {
+                        // A wakeup can simply return the stored state without a model.
+                        let goal = crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await?;
+                        if matches!(goal, GoalAction::Run { .. }) {
+                            inputs = Some(compile::preflight(&request, &blob_sync).await?);
+                        }
+                        return Ok(goal);
+                    }
+                    inputs = Some(compile::preflight(&request, &blob_sync).await?);
                     let pending = request.action.as_mut().and_then(|a| a.action.as_mut())
                         .and_then(|action| match action {
                             pb::conversation_action::Action::UserMessageAction(user) => Some(user),
@@ -165,7 +175,7 @@ pub(super) fn spawn_run_request(
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                             _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
-                            result = blob_sync.hydrate_user_action(user, &mut request.pre_fetched_blobs) => result?,
+                            result = blob_sync.hydrate_user_action(user) => result?,
                         }
                         if !request.action.as_ref().and_then(|a| a.action.as_ref()).is_some_and(compile::is_compaction) {
                             registry.allow_background_followups(&reserved_conversation_id, &reserved_run_id).await;
@@ -263,6 +273,7 @@ pub(super) fn spawn_run_request(
                     prepared = compile::prepare(
                         handle.request_id(),
                         &request,
+                        inputs.expect("client Run passed preflight"),
                         compile::PrepareDependencies {
                             can_report: generation.tool_runtime.cli_reporter.is_some(),
                             parent: if generation.start == GenerationStart::Request { handle.parent() } else { None },

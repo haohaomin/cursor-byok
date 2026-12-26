@@ -57,6 +57,7 @@ async fn prepare_for_client(
     let result = prepare(
         "channel-compile",
         request,
+        preflight(request, &sync).await?,
         PrepareDependencies {
             can_report,
             parent: None,

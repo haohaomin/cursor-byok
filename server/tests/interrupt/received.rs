@@ -3,6 +3,152 @@ use super::queued::{append, follow_up};
 use super::*;
 
 #[tokio::test]
+async fn malformed_replacements_leave_the_active_read_running() {
+    use cursor_server::model::ProjectedContent;
+
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(tool_response("read", "Read", r#"{"path":"/tmp/a"}"#));
+    provider.push(text_response("done"));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("active").await.unwrap();
+    let mut output = handle.subscribe();
+    append(&handle, 0, client_run_for("active", "parent")).await;
+    let mut seq = 1;
+    let id = wait_for_exec(&handle, &mut output, &mut seq, "Read").await;
+    let conversation = ConversationId::new("parent");
+    let owner = store
+        .conversation(&conversation)
+        .await
+        .unwrap()
+        .unwrap()
+        .active_run_id;
+    assert!(owner.is_some());
+
+    for case in [
+        "missing-user",
+        "missing-id",
+        "mode",
+        "model",
+        "blob",
+        "prefetch",
+        "history",
+        "context",
+        "mcp",
+        "image",
+        "resume",
+    ] {
+        let mut message = client_run_for(case, "parent");
+        let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message
+        else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            &mut request.action.as_mut().unwrap().action
+        else {
+            unreachable!()
+        };
+        let user = action.user_message.as_mut().unwrap();
+        user.message_id = case.into();
+        match case {
+            "missing-user" => action.user_message = None,
+            "missing-id" => user.message_id.clear(),
+            "mode" => user.mode = 999,
+            "model" => request.requested_model.as_mut().unwrap().parameters.push(
+                pb::requested_model::ModelParameterValue {
+                    id: "context".into(),
+                    value: "broken".into(),
+                },
+            ),
+            "blob" => {
+                user.text.clear();
+                user.text_blob_id = Some(vec![1]);
+            }
+            "prefetch" => request.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                id: vec![1; 32],
+                value: b"wrong digest".to_vec(),
+            }),
+            "history" => {
+                request.conversation_state = Some(pb::ConversationStateStructure {
+                    root_prompt_messages_json: vec![vec![1]],
+                    ..Default::default()
+                })
+            }
+            "context" => {
+                request.action.as_mut().unwrap().request_context_parts =
+                    Some(pb::RequestContextPartReferences {
+                        rules_blob_id: vec![1],
+                        ..Default::default()
+                    })
+            }
+            "mcp" => {
+                action.request_context = Some(pb::RequestContext {
+                    tools: vec![pb::McpToolDefinition::default()],
+                    ..Default::default()
+                })
+            }
+            "image" => {
+                user.selected_context = Some(pb::SelectedContext {
+                    selected_images: vec![pb::SelectedImage {
+                        mime_type: "image/png".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+            }
+            "resume" => {
+                request.action.as_mut().unwrap().action = Some(
+                    pb::conversation_action::Action::ResumeAction(pb::ResumeAction::default()),
+                );
+                request.conversation_state = Some(pb::ConversationStateStructure {
+                    pending_tool_calls: vec!["{}".into()],
+                    ..Default::default()
+                });
+            }
+            _ => unreachable!(),
+        }
+        let replacement = registry.get_or_create(case).await.unwrap();
+        let mut rejected = replacement.subscribe();
+        append(&replacement, 0, message).await;
+        let terminal = loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), rejected.recv())
+                .await
+                .unwrap()
+                .expect("EndStream for malformed request");
+            let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+            if flags & connect::END_STREAM_FLAG != 0 {
+                break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+            }
+        };
+        assert_eq!(terminal["error"]["code"], "invalid_argument", "{case}");
+        assert_eq!(
+            store
+                .conversation(&conversation)
+                .await
+                .unwrap()
+                .unwrap()
+                .active_run_id,
+            owner,
+            "{case}"
+        );
+    }
+
+    append(&handle, seq, read_success(id)).await;
+    seq += 1;
+    drain_successfully(&handle, &mut output, &mut seq).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].history.iter().filter(|message| matches!(
+        &message.content, ProjectedContent::ToolResult(result) if result.content.contains("late")
+    )).count(), 1);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn pending_shell_approval_outlives_the_command_wait_and_resumes_once_on_rejection() {
     use cursor_server::model::ProjectedContent;
     use pb::agent_client_message::Message;

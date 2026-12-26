@@ -170,21 +170,39 @@ fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
     }
 }
 
+fn part_id(name: &str, raw_id: &[u8], expected_length: u32) -> Result<Option<BlobId>> {
+    if !raw_id.is_empty() {
+        return BlobId::from_bytes(raw_id).map(Some);
+    }
+    if expected_length != 0 {
+        return Err(Error::Protocol(format!(
+            "{name} context has a byte length but no BlobID"
+        )));
+    }
+    Ok(None)
+}
+
+pub(super) fn validate_parts(parts: &pb::RequestContextPartReferences) -> Result<()> {
+    part_id("rules", &parts.rules_blob_id, parts.rules_byte_length)?;
+    part_id("skills", &parts.skills_blob_id, parts.skills_byte_length)?;
+    part_id(
+        "subagents",
+        &parts.subagents_blob_id,
+        parts.subagents_byte_length,
+    )?;
+    part_id("MCP", &parts.mcps_blob_id, parts.mcps_byte_length)?;
+    Ok(())
+}
+
 async fn decode_part<T: Message + Default>(
     name: &str,
     raw_id: &[u8],
     expected_length: u32,
     context_sync: &RequestContextSynchronizer,
 ) -> Result<Option<T>> {
-    if raw_id.is_empty() {
-        if expected_length != 0 {
-            return Err(Error::Protocol(format!(
-                "{name} context has a byte length but no BlobID"
-            )));
-        }
+    let Some(id) = part_id(name, raw_id, expected_length)? else {
         return Ok(None);
-    }
-    let id = BlobId::from_bytes(raw_id)?;
+    };
     let data = context_sync.get(&id).await?.ok_or_else(|| {
         Error::Protocol(format!(
             "{name} context Blob is missing: {}",
@@ -572,6 +590,26 @@ fn selection_range(range: Option<&pb::Range>) -> String {
     )
 }
 
+pub(super) fn validate_selection(selection: &pb::SelectedContext) -> Result<()> {
+    for entry in &selection.extra_context_entries {
+        if let Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)) = &entry.data_or_blob_id {
+            BlobId::from_bytes(id)?;
+        }
+    }
+    let reviews = selection
+        .selected_pull_requests
+        .iter()
+        .filter_map(|pr| pr.blob_id.as_deref());
+    let diffs = selection
+        .git_pr_diff_selections
+        .iter()
+        .filter_map(|diff| diff.blob_id.as_deref());
+    for id in reviews.chain(diffs).filter(|id| !id.is_empty()) {
+        BlobId::from_bytes(id)?;
+    }
+    Ok(())
+}
+
 pub(super) async fn selected_context(
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
@@ -706,17 +744,35 @@ pub(super) fn render_selection(
     (!body.is_empty()).then_some(body)
 }
 
+pub(super) type DynamicTools = BTreeMap<String, (pb::McpToolDefinition, ToolDefinition)>;
+
+// A refresh or an MCP part can replace the inline list. In that case only
+// compile the direct definitions until we have the selected context.
+pub(super) fn inline_tools(request: &pb::AgentRunRequest) -> Option<&pb::RequestContext> {
+    if request.action.as_ref()?.request_context_parts.is_some() {
+        return None;
+    }
+    request_context(request)
+}
+
 pub fn dynamic_mcp(
     request: &pb::AgentRunRequest,
     context: &pb::RequestContext,
-) -> Result<BTreeMap<String, (pb::McpToolDefinition, ToolDefinition)>> {
+) -> Result<DynamicTools> {
     let direct = request
         .mcp_tools
         .iter()
         .flat_map(|tools| tools.mcp_tools.iter());
-    let contextual = context.tools.iter();
     let mut output = BTreeMap::new();
-    for wire in direct.chain(contextual) {
+    add_mcp_tools(&mut output, direct.chain(&context.tools))?;
+    Ok(output)
+}
+
+pub(super) fn add_mcp_tools<'a>(
+    output: &mut DynamicTools,
+    tools: impl IntoIterator<Item = &'a pb::McpToolDefinition>,
+) -> Result<()> {
+    for wire in tools {
         if wire.name.is_empty() {
             return Err(Error::Protocol(
                 "MCP tool definition is missing name".into(),
@@ -744,7 +800,7 @@ pub fn dynamic_mcp(
             )));
         }
     }
-    Ok(output)
+    Ok(())
 }
 
 fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Value> {

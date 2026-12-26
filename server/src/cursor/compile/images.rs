@@ -46,14 +46,14 @@ pub async fn parts(
     let mut parts = vec![ContentPart::Text { text }];
     for image in embedded(message) {
         parts.push(ContentPart::Image {
-            mime_type: image_mime_type(image)?,
+            mime_type: image_mime_type(image)?.into(),
             data: image_data(image, blobs).await?,
         });
     }
     Ok(parts)
 }
 
-fn image_mime_type(image: &pb::SelectedImage) -> Result<String> {
+fn image_mime_type(image: &pb::SelectedImage) -> Result<&str> {
     let mime_type = image.mime_type.trim();
     if !mime_type.starts_with("image/") || mime_type.len() == "image/".len() {
         return Err(Error::Protocol(format!(
@@ -61,41 +61,68 @@ fn image_mime_type(image: &pb::SelectedImage) -> Result<String> {
             image.mime_type
         )));
     }
-    Ok(mime_type.into())
+    Ok(mime_type)
 }
 
-async fn image_data(image: &pb::SelectedImage, blobs: &BlobSynchronizer) -> Result<Vec<u8>> {
+enum Source<'a> {
+    Inline(&'a [u8]),
+    Blob(BlobId),
+    Supplied(BlobId, &'a [u8]),
+}
+
+fn source(image: &pb::SelectedImage) -> Result<Source<'_>> {
     use pb::selected_image::DataOrBlobId;
 
-    let data = match image.data_or_blob_id.as_ref() {
-        Some(DataOrBlobId::Data(data)) => data.clone(),
-        Some(DataOrBlobId::BlobId(raw_id)) => {
-            let id = BlobId::from_bytes(raw_id)?;
-            blobs.get(&id).await?.ok_or_else(|| {
-                Error::Protocol(format!(
-                    "selected image Blob is missing: {}",
-                    id.to_base64()
-                ))
-            })?
+    match image.data_or_blob_id.as_ref() {
+        Some(DataOrBlobId::Data(data)) if data.is_empty() => {
+            Err(Error::Protocol("selected image data is empty".into()))
         }
+        Some(DataOrBlobId::Data(data)) => Ok(Source::Inline(data)),
+        Some(DataOrBlobId::BlobId(raw_id)) => Ok(Source::Blob(BlobId::from_bytes(raw_id)?)),
         Some(DataOrBlobId::BlobIdWithData(value)) => {
             let id = BlobId::from_bytes(&value.blob_id)?;
             if value.data.is_empty() {
-                blobs.get(&id).await?.ok_or_else(|| {
-                    Error::Protocol(format!(
-                        "selected image Blob is missing: {}",
-                        id.to_base64()
-                    ))
-                })?
+                Ok(Source::Blob(id))
             } else {
-                blobs.cache_received(&id, &value.data).await?;
-                value.data.clone()
+                Ok(Source::Supplied(id, &value.data))
             }
         }
-        None => {
-            return Err(Error::Protocol(
-                "selected image is missing data_or_blob_id".into(),
+        None => Err(Error::Protocol(
+            "selected image is missing data_or_blob_id".into(),
+        )),
+    }
+}
+
+pub(super) fn validate(user: &pb::UserMessage) -> Result<()> {
+    for image in embedded(user) {
+        image_mime_type(image)?;
+        if let Source::Supplied(id, data) = source(image)? {
+            BlobSynchronizer::verify_received(&id, data)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn identity(image: &pb::SelectedImage) -> Result<(&str, String)> {
+    let id = match source(image)? {
+        Source::Inline(data) => BlobId::digest(data),
+        Source::Blob(id) | Source::Supplied(id, _) => id,
+    };
+    Ok((image.mime_type.trim(), id.to_base64()))
+}
+
+async fn image_data(image: &pb::SelectedImage, blobs: &BlobSynchronizer) -> Result<Vec<u8>> {
+    let data = match source(image)? {
+        Source::Inline(bytes) => bytes.to_vec(),
+        Source::Blob(id) => blobs.get(&id).await?.ok_or_else(|| {
+            Error::Protocol(format!(
+                "selected image Blob is missing: {}",
+                id.to_base64()
             ))
+        })?,
+        Source::Supplied(id, bytes) => {
+            blobs.cache_received(&id, bytes).await?;
+            bytes.to_vec()
         }
     };
     if data.is_empty() {
