@@ -11,6 +11,8 @@
 }
 
 .tableRegion {
+  // The pinned action column must respond to the actual table width, not the window.
+  container-type: inline-size;
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
@@ -105,4 +107,11 @@ thead .stickyRight {
 
 tbody .stickyRight {
   background: var(--vscode-editorWidget-background);
+}
+
+// A 72px pin consumes the whole data viewport on very narrow web surfaces.
+// When less than two columns of that width fit, let users reach the action
+// column by scrolling to it; the sticky header remains pinned vertically.
+@container (max-width: 144px) {
+  .stickyRight { right: auto; }
 }
