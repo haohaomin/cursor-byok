@@ -21,6 +21,8 @@ type BlobSetSender = oneshot::Sender<Result<()>>;
 
 const SET_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const GET_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+pub(in crate::cursor) const MAX_BATCH_BLOBS: usize = 8;
+pub(in crate::cursor) const MAX_BATCH_BYTES: usize = 4 * 1024 * 1024;
 
 // Idle input handling owns the KV reply loop and cannot wait for a GET.
 // Only remember IDs whose decoded text differs because of a UTF-8 BOM.
@@ -55,9 +57,9 @@ struct CheckpointWrites {
     entries: Mutex<Vec<DeferredSet>>,
 }
 
-struct DeferredSet {
-    id: BlobId,
-    edges: Vec<BlobEdge>,
+enum DeferredSet {
+    Single { id: BlobId, edges: Vec<BlobEdge> },
+    Independent { ids: Vec<BlobId>, bytes: usize },
 }
 
 struct Inner {
@@ -140,6 +142,31 @@ impl BlobSynchronizer {
         self.persist_until(data, edges, None).await
     }
 
+    // Only the writer knows which siblings cannot refer to each other. Other
+    // writes, including archived roots without explicit edges, remain barriers.
+    pub(in crate::cursor) async fn persist_independent(&self, data: &[u8]) -> Result<BlobId> {
+        let Some(queue) = &self.deferred else {
+            return self.persist(data, &[]).await;
+        };
+        let id = self.inner.store.put_blob(data, &[]).await?;
+        let mut entries = queue.entries.lock();
+        if let Some(DeferredSet::Independent { ids, bytes }) = entries.last_mut() {
+            if ids.contains(&id) {
+                return Ok(id);
+            }
+            if ids.len() < MAX_BATCH_BLOBS && *bytes + data.len() <= MAX_BATCH_BYTES {
+                ids.push(id.clone());
+                *bytes += data.len();
+                return Ok(id);
+            }
+        }
+        entries.push(DeferredSet::Independent {
+            ids: vec![id.clone()],
+            bytes: data.len(),
+        });
+        Ok(id)
+    }
+
     // Keep only references until the local checkpoint owning the new turns
     // is durable. Replay SETs in their original child-before-parent order.
     pub(in crate::cursor) fn defer_sets(&mut self, superseded: CancellationToken) {
@@ -164,18 +191,37 @@ impl BlobSynchronizer {
             biased;
             _ = queue.superseded.cancelled() => Ok(()),
             result = async {
-                for DeferredSet { id, edges } in entries {
-                    if self.client_has(&id) {
-                        continue;
+                for entry in entries {
+                    match entry {
+                        DeferredSet::Single { id, edges } => {
+                            if !self.client_has(&id) {
+                                let data = self.stored_bytes(&id).await?;
+                                self.send_persisted(&id, &data, &edges, None).await?;
+                            }
+                        }
+                        DeferredSet::Independent { ids, .. } => {
+                            let mut blobs = Vec::new();
+                            for id in ids {
+                                if !self.client_has(&id) {
+                                    let data = self.stored_bytes(&id).await?;
+                                    blobs.push((id, data));
+                                }
+                            }
+                            self.send_batch(&blobs, true).await?;
+                        }
                     }
-                    let data = self.inner.store.get_blob(&id).await?.ok_or_else(|| {
-                        Error::Store(format!("missing checkpoint blob {}", id.to_base64()))
-                    })?;
-                    self.send_persisted(&id, &data, &edges, None).await?;
                 }
                 Ok(())
             } => result,
         }
+    }
+
+    async fn stored_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
+        self.inner
+            .store
+            .get_blob(id)
+            .await?
+            .ok_or_else(|| Error::Store(format!("missing checkpoint blob {}", id.to_base64())))
     }
 
     pub(crate) async fn persist_until(
@@ -189,7 +235,7 @@ impl BlobSynchronizer {
         }
         let id = self.inner.store.put_blob(data, edges).await?;
         if let Some(queue) = &self.deferred {
-            queue.entries.lock().push(DeferredSet {
+            queue.entries.lock().push(DeferredSet::Single {
                 id: id.clone(),
                 edges: edges.to_vec(),
             });
@@ -233,7 +279,7 @@ impl BlobSynchronizer {
     pub(crate) async fn publish_stored(&self, blob_id: &BlobId) -> Result<()> {
         if let Some(queue) = &self.deferred {
             // Compaction publishes archived roots before their referring archive.
-            queue.entries.lock().push(DeferredSet {
+            queue.entries.lock().push(DeferredSet::Single {
                 id: blob_id.clone(),
                 edges: Vec::new(),
             });
@@ -259,11 +305,21 @@ impl BlobSynchronizer {
     // The caller groups independent children only. On rejection, drain the
     // other requests so none can leave a pending waiter or block on timeout.
     pub(in crate::cursor) async fn publish_batch(&self, blobs: &[(BlobId, Vec<u8>)]) -> Result<()> {
+        self.send_batch(blobs, false).await
+    }
+
+    async fn send_batch(&self, blobs: &[(BlobId, Vec<u8>)], record_writes: bool) -> Result<()> {
         use futures_util::{stream::FuturesUnordered, StreamExt};
         let stop = CancellationToken::new();
         let mut pending = blobs
             .iter()
-            .map(|(id, data)| self.set_until(id, data, Some(&stop)))
+            .map(|(id, data)| async {
+                if record_writes {
+                    self.send_persisted(id, data, &[], Some(&stop)).await
+                } else {
+                    self.set_until(id, data, Some(&stop)).await.map(|_| ())
+                }
+            })
             .collect::<FuturesUnordered<_>>();
         while let Some(result) = pending.next().await {
             if let Err(error) = result {
@@ -810,6 +866,98 @@ mod tests {
             Some(FIXTURE_BLOB.to_vec())
         );
         assert!(sync.inner.get_requests.try_lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn deferred_siblings_use_bounded_batches_before_the_parent() {
+        let (mut sync, mut output) = blob_fixture().await;
+        sync.defer_sets(CancellationToken::new());
+        let mut children = Vec::new();
+        for byte in 0..9 {
+            children.push(sync.persist_independent(&[byte]).await.unwrap());
+            sync.persist_independent(&[byte]).await.unwrap();
+        }
+        sync.persist_independent(&[0]).await.unwrap();
+        let parent = sync
+            .persist(
+                b"parent",
+                &[BlobEdge {
+                    child: children[0].clone(),
+                    field_name: "child".into(),
+                }],
+            )
+            .await
+            .unwrap();
+        assert!(output.is_empty());
+        let publisher = sync.clone();
+        let job = tokio::spawn(async move { publisher.publish_deferred().await });
+        let mut pending = Vec::new();
+        for child in &children[..8] {
+            let request = next_blob_request(&mut output).await;
+            let Some(pb::kv_server_message::Message::SetBlobArgs(set)) = request.message else {
+                panic!("expected a SET")
+            };
+            assert_eq!(set.blob_id, child.as_bytes());
+            pending.push(request.id);
+        }
+        for id in pending.into_iter().rev() {
+            assert!(output.is_empty());
+            acknowledge_blob(&sync, id).await;
+        }
+        let last = next_blob_request(&mut output).await;
+        assert!(output.is_empty());
+        assert!(!sync.client_has(&parent));
+        acknowledge_blob(&sync, last.id).await;
+        let request = next_blob_request(&mut output).await;
+        assert!(children.iter().all(|child| sync.client_has(child)));
+        acknowledge_blob(&sync, request.id).await;
+        job.await.unwrap().unwrap();
+        assert!(sync.client_has(&parent));
+        assert!(output.is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejected_or_superseded_siblings_do_not_release_the_next_batch() {
+        for supersede in [false, true] {
+            let (mut sync, mut output) = blob_fixture().await;
+            let stop = CancellationToken::new();
+            sync.defer_sets(stop.clone());
+            let a = sync.persist_independent(b"a").await.unwrap();
+            let b = sync.persist_independent(b"b").await.unwrap();
+            sync.persist_independent(&vec![0; MAX_BATCH_BYTES])
+                .await
+                .unwrap();
+            sync.persist(b"later", &[]).await.unwrap();
+            let publisher = sync.clone();
+            let job = tokio::spawn(async move { publisher.publish_deferred().await });
+            let first = next_blob_request(&mut output).await;
+            let second = next_blob_request(&mut output).await;
+            assert!(output.is_empty());
+            if supersede {
+                stop.cancel();
+                job.await.unwrap().unwrap();
+            } else {
+                sync.handle_client(pb::KvClientMessage {
+                    id: second.id,
+                    message: Some(pb::kv_client_message::Message::SetBlobResult(
+                        pb::SetBlobResult {
+                            error: Some(pb::Error {
+                                message: "rejected".into(),
+                            }),
+                        },
+                    )),
+                })
+                .await
+                .unwrap();
+                let error = job.await.unwrap().unwrap_err();
+                assert!(error.to_string().contains("rejected"));
+            }
+            assert!(sync.inner.set_requests.lock().is_empty());
+            acknowledge_blob(&sync, first.id).await;
+            acknowledge_blob(&sync, second.id).await;
+            assert!(!sync.client_has(&a) && !sync.client_has(&b));
+            assert!(output.is_empty());
+        }
     }
 
     #[tokio::test]

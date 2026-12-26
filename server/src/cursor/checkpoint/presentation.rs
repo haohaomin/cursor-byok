@@ -5,7 +5,10 @@ use prost::Message;
 
 use super::{turns::read_image_edge, CheckpointBuilder};
 use crate::{
-    cursor::{protocol::proto::agent::v1 as pb, services::blob_sync::BlobSynchronizer},
+    cursor::{
+        protocol::proto::agent::v1 as pb,
+        services::blob_sync::{BlobSynchronizer, MAX_BATCH_BLOBS, MAX_BATCH_BYTES},
+    },
     model::CheckpointId,
     store::{BlobId, Store},
     Result,
@@ -160,9 +163,9 @@ impl<'a> MissingBlobs<'a> {
                 .chain(&self.parents)
                 .map(|(_, data)| data.len())
                 .sum();
-            if self.ready.len() < 8
-                && self.parents.len() < 8
-                && buffered + bytes.len() <= 4 * 1024 * 1024
+            if self.ready.len() < MAX_BATCH_BLOBS
+                && self.parents.len() < MAX_BATCH_BLOBS
+                && buffered + bytes.len() <= MAX_BATCH_BYTES
             {
                 break;
             }

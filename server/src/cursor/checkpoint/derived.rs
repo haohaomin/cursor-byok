@@ -54,7 +54,7 @@ impl CheckpointBuilder {
             if self.base.todos.get(index).map(|raw| raw.as_slice()) == Some(id.as_bytes()) {
                 todo_ids.push(id);
             } else {
-                todo_ids.push(self.sync.persist(&encoded, &[]).await?);
+                todo_ids.push(self.sync.persist_independent(&encoded).await?);
             }
         }
         let plan_id = if let Some(value) = state.plan {
