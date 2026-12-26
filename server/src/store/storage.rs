@@ -98,6 +98,7 @@ impl Store {
         )
         .execute(&mut *transaction)
         .await?;
+        Self::compact_edit_snapshots_tx(&mut transaction).await?;
         transaction.commit().await?;
         self.reclaim_storage_space().await.map_err(|error| {
             Error::Store(format!(

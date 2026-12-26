@@ -347,3 +347,101 @@ async fn recovery_distinguishes_missing_empty_unknown_and_literal_reference_text
         .unwrap();
     assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn cleanup_reclaims_only_exact_copies_of_durable_edit_snapshots() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite://{}", dir.path().join("cleanup.db").display());
+    let store = Store::connect(&url).await.unwrap();
+    let (conversation, _, run, round) = pending_writes(&store).await;
+    let before = "original\0\r\n".repeat(1000);
+    let after = "中🙂\r\n".repeat(1000);
+    let change = FileChange {
+        path: "file".into(),
+        before: Some(before.clone()),
+        before_is_known: true,
+        after: Some(after.clone()),
+    };
+    let inline = serde_json::json!({
+        "path": "file", "before": before, "before_is_known": true, "after": after,
+    })
+    .to_string();
+    store
+        .save_cursor_tool_completion(&run, "committed", &edit(&change))
+        .await
+        .unwrap();
+    let checkpoint = commit_write(&store, &conversation, &run, &round).await;
+    let card = store
+        .cursor_tool_completions(checkpoint)
+        .await
+        .unwrap()
+        .remove(0);
+    let overwrite = async |value: &str| {
+        sqlx::query(
+            "UPDATE cursor_tool_completions SET file_change = ? WHERE call_id = 'committed'",
+        )
+        .bind(value)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    };
+    let persisted = async || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT file_change FROM cursor_tool_completions WHERE call_id='committed'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap()
+    };
+
+    let id = BlobId::digest(after.as_bytes());
+    for defect in ["corrupt", "missing"] {
+        let query = match defect {
+            "corrupt" => "UPDATE blobs SET data=X'6162' WHERE blob_id=?",
+            _ => "DELETE FROM blobs WHERE blob_id=?",
+        };
+        sqlx::query(query)
+            .bind(id.as_bytes().as_slice())
+            .execute(store.pool())
+            .await
+            .unwrap();
+        overwrite(&inline).await;
+        store.clear_statistics_storage().await.unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&persisted().await).unwrap();
+        assert_eq!(
+            saved["before"]["blob_id"],
+            BlobId::digest(before.as_bytes()).to_base64()
+        );
+        assert_eq!(saved["after"], after);
+        assert_eq!(
+            store.cursor_tool_details(&card).await.unwrap().1.as_ref(),
+            Some(&change)
+        );
+    }
+
+    store.put_blob(after.as_bytes(), &[]).await.unwrap();
+    let malformed = inline.trim_end_matches('}');
+    overwrite(malformed).await;
+    store.clear_all_statistics_storage().await.unwrap();
+    assert_eq!(persisted().await, malformed);
+    overwrite(&inline).await;
+    sqlx::query("CREATE TRIGGER reject_edit BEFORE UPDATE ON cursor_tool_completions BEGIN SELECT RAISE(ABORT, 'edit failed'); END")
+        .execute(store.pool()).await.unwrap();
+    assert!(store.clear_statistics_storage().await.is_err());
+    assert_eq!(persisted().await, inline);
+    sqlx::query("DROP TRIGGER reject_edit")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    store.clear_all_statistics_storage().await.unwrap();
+    let compacted = persisted().await;
+    assert!(compacted.len() < 512);
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(persisted().await, compacted);
+    store.pool.close().await;
+    let reopened = Store::connect(&url).await.unwrap();
+    assert_eq!(
+        reopened.cursor_tool_details(&card).await.unwrap().1,
+        Some(change)
+    );
+}
