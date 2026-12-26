@@ -117,6 +117,15 @@ fn project(
                 let selected = if !full_text {
                     // The client reports the whole file length even when it sliced the text.
                     let expected = range.end_line - range.start_line + 1;
+                    // Cursor slices by LF. A lone CR can belong to a returned
+                    // line, but another LF puts text outside this window. We
+                    // cannot infer where a mismatched slice actually starts.
+                    if text.split('\n').nth(expected as usize).is_some() {
+                        return Err(
+                            "Read returned more lines than requested. Retry with offset and limit."
+                                .into(),
+                        );
+                    }
                     if missing_lines(text, expected as i32) {
                         return Err(INCOMPLETE.into());
                     }

@@ -4,6 +4,7 @@
 
 | 问题 | 修复与验证范围 |
 | --- | --- |
+| [#473](https://github.com/leookun/cursor-byok/issues/473) Read 返回已裁剪但超出指定行数的正文 | 本地构造的 16 组超长回执原先都进入模型、卡片和历史。现[按客户端切片使用的 LF 核对上限](../server/src/cursor/tools/tool_call_result/exec/read.rs)，超出时明确报错，16 组合法回执保留原文。官方 CLI 配合模拟 Chat、Responses 各 16 组，覆盖空行、CR、CRLF、UTF-8 BOM、负偏移及 1,200,005 字节文件末尾，均读到预期内容。含[越界与空行](../server/tests/write_guard.rs)的相关回归 166 项通过。未确认截图与超长回执有关。 |
 | [#172](https://github.com/leookun/cursor-byok/issues/172) 接管丢首条消息或最终回答 | 在 `12786346` 上，旧连接未确认首个数据块，接管后 8 组模型历史有内容，显示却缺首条消息或回答。现[先保存本地显示状态，再同步数据块](../server/src/cursor/checkpoint/worker.rs)，接管时等待已入队的本地写入，停止等待旧客户端。Chat、Responses 在首条消息、回答和 Read 结果三个时点分别发新消息或恢复，12 组接管和 12 组强停重启均保留一次，旧任务均标为取消。含[接管](../server/tests/interrupt.rs)、写锁、压缩和大附件在内 485 项回归通过。未实测桌面客户端选择的恢复分支。 |
 | [#337](https://github.com/leookun/cursor-byok/issues/337) 输入准备期间的追问没有回执 | `0f290e75` 对应的旧路径中，等待首条正文期间收到的追问，在取值失败、用户停止、另一连接接管时静默丢弃。现在[由连接保管输入，启动后交给输出循环](../server/src/cursor/conversation/runtime.rs)，未交接的追问在结束前各拒绝一次。拒绝仅在本轮队列内去重。Chat、Responses 共 48 组，含等正文或上下文、同连接重试和后台通知重发。重试可重新投递，通知重发无新增回合和模型调用。[9 项队列回归](../server/tests/interrupt/queued.rs)通过。未实测桌面队列收到拒绝后的交互。 |
 | [#172](https://github.com/leookun/cursor-byok/issues/172) 带目标的会话在接管时遗漏最后的工具结果 | 在 `e6d840d3` 上，旧任务取消 Read 并推进到检查点 4，新请求未带检查点却从 3 开始。只推迟读取仍会取到较早的显示记录。现在[交接后恢复目标，用当前分支的最新进度继续](../server/src/cursor/conversation/runtime/generation.rs)。Chat、Responses 共 24 组，省略检查点的 16 组保留取消结果或中断文字，Read 未重跑。明确选中创建目标前分支的 8 组均未引入后续记录。含[取消结果仅一次](../server/tests/interrupt.rs)、自动继续和交接的 28 项测试通过。所测为取消回执，未模拟真实供应商。 |

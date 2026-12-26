@@ -769,6 +769,19 @@ async fn short_client_windows_never_claim_the_full_requested_range() {
 }
 
 #[tokio::test]
+async fn client_windows_never_forward_lines_outside_the_requested_range() {
+    for (args, text) in [
+        (json!({"offset":2,"limit":1}), "one\nwanted\nold\nfour"),
+        (json!({"offset":2,"limit":1}), "wanted\r\nold"),
+        (json!({"offset":-1}), "old\nwanted"),
+        (json!({"offset":3,"limit":100}), "wanted\nallowed\nold"),
+        (json!({"offset":2,"limit":2}), "wanted\n\nold"),
+    ] {
+        assert_incomplete_read(args, text_reply(text, true)).await;
+    }
+}
+
+#[tokio::test]
 async fn full_read_rejects_an_unrequested_slice_even_without_a_line_count() {
     for total_lines in [0, 1] {
         assert_incomplete_read(
@@ -1113,6 +1126,15 @@ async fn read_selects_the_same_lines_for_the_model_and_card_exactly_once() {
         (json!({"offset":0,"limit":1}), full, false, "one", 1, 1),
         (json!({"offset":-1}), "one\n二\nthree\n", false, "", 4, 4),
         (json!({"offset":-1}), "", true, "", 4, 4),
+        (json!({"offset":2,"limit":2}), "two\n", true, "two\n", 2, 3),
+        (
+            json!({"offset":2,"limit":2}),
+            "\nthree",
+            true,
+            "\nthree",
+            2,
+            3,
+        ),
         (
             json!({"offset":3,"limit":20}),
             full,
