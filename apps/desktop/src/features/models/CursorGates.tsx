@@ -40,7 +40,7 @@ export function CursorModelGate({ busy, previewingImport, onAdd, onImport, child
   if (ready) return children;
   return <div className={styles.gate}>
     <strong>{t("还没有可供 Cursor 使用的模型")}</strong>
-    {cursorHarness && <span>{cursorHarness.settings_applied
+    {cursorHarness && <span>{cursorHarness.integration === "degraded" ? t("接管未生效") : cursorHarness.settings_applied
       ? t("Cursor 接管已生效；添加模型配置后即可使用 BYOK 模型。")
       : t("本机未接管")}</span>}
     <div className={styles.gateActions}>

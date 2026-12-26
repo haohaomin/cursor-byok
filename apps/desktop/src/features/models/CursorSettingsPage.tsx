@@ -98,8 +98,10 @@ export function CursorSettingsPage() {
   const modelEditorFocus = useRef<{ opener: HTMLButtonElement | null; originalHash?: string; savedHash?: string } | null>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const caReady = cursorHarness?.ca === "ready";
-  const cursorTakenOver = cursorHarness?.settings_applied ?? false;
-  const takeoverLabel = cursorTakenOver ? t("关闭接管Cursor") : t("开启接管Cursor");
+  const degraded = cursorHarness?.integration === "degraded";
+  const takeoverEnabled = degraded || cursorHarness?.integration === "enabled";
+  const takeoverStatus = degraded ? t("接管未生效") : takeoverEnabled ? t("本机已接管") : t("本机未接管");
+  const takeoverLabel = takeoverEnabled ? t("关闭接管Cursor") : t("开启接管Cursor");
   const pluginModels = configuredPluginModels(plugins);
   const testTargets = [
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
@@ -513,11 +515,11 @@ export function CursorSettingsPage() {
   return <>
     <PageActions position="left">
       <div className={styles.takeoverActions}>
-        <span className={styles.takeoverStatus} title={cursorTakenOver ? t("本机已接管") : t("本机未接管")}>{cursorTakenOver ? t("本机已接管") : t("本机未接管")}</span>
+        <span className={styles.takeoverStatus} title={degraded ? t("如需重新接管，请完全退出 Cursor，关闭接管后再开启。") : takeoverStatus}>{takeoverStatus}</span>
         <TooltipTrigger label={takeoverLabel}>
           <Switch
-            checked={cursorTakenOver}
-            disabled={cursorBusy || backupBusy || (!cursorTakenOver && !caReady)}
+            checked={takeoverEnabled}
+            disabled={cursorBusy || backupBusy || (!takeoverEnabled && !caReady)}
             label={takeoverLabel}
             onChange={(enabled) => {
               if (enabled) void appStore.setCursorEnabled(true);
@@ -569,7 +571,7 @@ export function CursorSettingsPage() {
         void appStore.setCursorEnabled(false);
       }}
     >
-      <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
+      <p>{t("请先保存工作并完全退出 Cursor。关闭接管后，BYOK 会恢复原代理设置和接管前的账号状态，保留你后来修改的设置、登录的账号或退出登录的选择。随后可重新打开 Cursor。")}</p>
     </DestructiveConfirm>
     <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>

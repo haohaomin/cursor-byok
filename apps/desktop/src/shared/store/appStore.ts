@@ -114,6 +114,7 @@ let aliasConfigReadRevision = 0;
 let aliasConfigPublishedRevision = 0;
 let aliasMetricsReadRevision = 0;
 let portsRevision = 0;
+let cursorHarnessRevision = 0;
 let pricingRevision = 0;
 let callsRevision = 0;
 let settledCallsRevision = 0;
@@ -293,6 +294,7 @@ export const appStore = {
     const pluginRevisionAtStart = pluginRevision;
     const pluginRuntimeRequest = ++pluginRuntimeReadRevision;
     const portsRevisionAtStart = portsRevision;
+    const harnessRevisionAtStart = cursorHarnessRevision;
     const pricingRevisionAtStart = pricingRevision;
     update({ busy: true, error: null });
     // Optional model-group statistics must not gate configuration or global refresh.
@@ -333,7 +335,8 @@ export const appStore = {
           overview,
           ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
           ...configuration.accept(aliasConfiguration),
-          detailed: settings.detailed, cursorHarness,
+          detailed: settings.detailed,
+          ...(harnessRevisionAtStart === cursorHarnessRevision ? { cursorHarness } : {}),
           ...(portsRevisionAtStart === portsRevision ? { ports } : {}),
           ...(pricingRevisionAtStart === pricingRevision ? { pricing: tokenPricing.global, modelPricing: tokenPricing.models } : {}),
           ...(pluginRuntime && acceptPluginRuntimeRead(pluginRevisionAtStart, pluginRuntimeRequest) ? { pluginRuntime } : {}),
@@ -357,6 +360,7 @@ export const appStore = {
     update({ cursorBusy: true, error: null });
     try {
       const status = await api.initializeCursorCa();
+      cursorHarnessRevision += 1;
       update({ cursorHarness: status });
       return status;
     } catch (cause) {
@@ -460,7 +464,11 @@ export const appStore = {
   },
   async setCursorEnabled(enabled: boolean) {
     update({ cursorBusy: true, error: null });
-    try { update({ cursorHarness: await api.setCursorEnabled(enabled) }); }
+    try {
+      const cursorHarness = await api.setCursorEnabled(enabled);
+      cursorHarnessRevision += 1;
+      update({ cursorHarness });
+    }
     catch (cause) { update({ error: cause instanceof Error ? cause.message : String(cause) }); }
     finally { update({ cursorBusy: false }); }
   },

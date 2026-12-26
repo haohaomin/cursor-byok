@@ -182,3 +182,31 @@ test("a rejected model write preserves the prior state and a same-ID receipt upd
     assert.equal(appStore.getSnapshot().aliases, before.aliases);
   });
 });
+
+for (const action of ["disable", "enable", "initialize"]) {
+  test(`a delayed model refresh cannot roll back a confirmed Cursor ${action}`, () =>
+    withFixture(async ({ api, appStore, oldModel }) => {
+      const status = (enabled, ca = "ready") => ({
+        ca, integration: enabled ? "enabled" : "disabled", settings_applied: enabled,
+      });
+      const before = status(action === "disable", action === "initialize" ? "missing" : "ready");
+      const confirmed = status(action === "enable", action === "initialize" ? "untrusted" : "ready");
+      api.cursorHarness = async () => before;
+      api.setCursorEnabled = async enabled => status(enabled);
+      api.initializeCursorCa = async () => confirmed;
+      let finish;
+      api.models = () => new Promise(resolve => { finish = resolve; });
+      const pending = appStore.refresh();
+      if (action === "initialize") await appStore.initializeCursorCa();
+      else await appStore.setCursorEnabled(action === "enable");
+      assert.deepEqual(appStore.getSnapshot().cursorHarness, confirmed);
+      finish([oldModel]);
+      await pending;
+      assert.deepEqual(appStore.getSnapshot().models, [oldModel]);
+      assert.deepEqual(appStore.getSnapshot().cursorHarness, confirmed);
+
+      api.models = async () => [];
+      await appStore.refresh();
+      assert.deepEqual(appStore.getSnapshot().cursorHarness, before);
+    }));
+}

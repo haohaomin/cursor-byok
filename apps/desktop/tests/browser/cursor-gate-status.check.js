@@ -5,8 +5,8 @@ async page => {
   const init = page.getByRole("button", { name: "初始化 CA", exact: true });
   const doneCopy = "Cursor 接管已生效；添加模型配置后即可使用 BYOK 模型。";
   const readError = "Synthetic Cursor status is unavailable";
-  const fakeHtml = `<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"></head>
-    <body><div id="root"></div><script type="module">
+  // Let Vite serve its normal React entry preamble, replacing only the mock API.
+  const fixture = `
     import { installDemoApi } from "/__byok-api__/src/demo/api.ts";
     installDemoApi();
     const demo = window.fetch;
@@ -29,19 +29,19 @@ async page => {
         });
         return Promise.resolve(Response.json({
           platform:"linux", ca:mode === "missing-ca" ? "missing" : "ready", configured_models:0, enabled_models:0,
-          integration:applied ? "enabled" : "disabled", settings_applied:applied, proxy_url:null, ca_install_command:null,
+          integration:mode === "drift" ? "degraded" : applied ? "enabled" : "disabled", settings_applied:applied, proxy_url:null, ca_install_command:null,
         }));
       }
       return demo(input, init);
     };
     localStorage.setItem("cursor-byok.locale", "zh-CN");
     void import("/__byok-api__/src/index.tsx");
-    </script></body></html>`;
-  await page.route(url => url.pathname === "/__byok-api__/tests/browser/cursor-gate-probe.html",
-    route => route.fulfill({ contentType: "text/html", body: fakeHtml }));
+    `;
+  await page.route(url => url.pathname === "/__byok-api__/tests/browser/channels-fixture.ts",
+    route => route.fulfill({ contentType: "text/javascript", body: fixture }));
   async function start(which) {
     const entry = new URL(page.url());
-    entry.pathname = "/__byok-api__/tests/browser/cursor-gate-probe.html";
+    entry.pathname = "/__byok-api__/tests/browser/channels.html";
     entry.searchParams.set("case", which);
     entry.hash = "/harness/cursor";
     await page.goto(entry.href);
@@ -66,6 +66,19 @@ async page => {
     await hint.getByText(doneCopy, { exact: true }).isVisible() && await writes() === 0,
     "confirmed takeover still shows normal onboarding");
   cases.push("confirmed ON keeps original empty-state onboarding text");
+
+  await start("drift");
+  await empty.waitFor();
+  const stop = page.getByRole("switch", { name: "关闭接管Cursor", exact: true });
+  check(await stop.isVisible() && await stop.isEnabled() && await stop.getAttribute("aria-checked") === "true",
+    "a changed proxy must still offer to turn off takeover");
+  check(await hint.getByText("接管未生效", { exact: true }).isVisible(), "changed proxy is not reported as working");
+  await stop.click();
+  const confirm = page.getByRole("alertdialog", { name: "关闭接管Cursor？" });
+  check(await confirm.getByText(/恢复.*原/).isVisible(), "explain how to restore the profile");
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+  check(await writes() === 0, "cancel must not write settings");
+  cases.push("degraded takeover can be disabled or cancelled");
 
   await start("missing-ca");
   await page.getByText("需要先初始化本地 CA", { exact: true }).waitFor();

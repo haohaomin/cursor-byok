@@ -118,9 +118,9 @@ export function AppLayout() {
                 <span>{item.label}</span>
                 {item.path === "/harness/cursor" && cursorHarness && <span
                   className={styles.menuStatusTag}
-                  data-taken={cursorHarness.settings_applied || undefined}
+                  data-taken={cursorHarness.integration === "enabled" || undefined}
                 >
-                  {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
+                  {cursorHarness.integration === "degraded" ? t("未生效") : cursorHarness.settings_applied ? t("已接管") : t("未接管")}
                 </span>}
                 {item.path === "/settings" && availableVersion && <>
                   <span className={styles.menuIndicatorDot} aria-hidden="true" />
