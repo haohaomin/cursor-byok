@@ -29,13 +29,14 @@ async page => {
     for (const [i, field] of fields.entries()) {
       await page.keyboard.press("Tab");
       check(await field.evaluate(e => e === document.activeElement), "the normal field order changed");
-      const hint = field.locator("xpath=ancestor::label[1]").getByText(hints[i], { exact: true });
+      const hint = page.getByRole("tooltip").filter({ hasText: hints[i] });
       await hint.waitFor({ state: "visible" });
       const text = await field.evaluate(e =>
         (e.getAttribute("aria-describedby") || "").split(/\s+/).map(id => document.getElementById(id)?.textContent)
       );
       check(text.filter(t => t === hints[i]).length === 1, "focused field must reference its own hint exactly once");
-      if (i) check(!await card.getByText(hints[i - 1], { exact: true }).isVisible(), "previous hint stayed visible");
+      check(await hint.evaluate(e => getComputedStyle(e).pointerEvents === "none"), "focus help intercepted pointer input");
+      if (i) check(!await page.getByRole("tooltip").filter({ hasText: hints[i - 1] }).isVisible(), "previous hint stayed visible");
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "field hint caused page overflow");
     }
     // A separately provided field description should survive the hint association.
@@ -67,8 +68,16 @@ async page => {
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   check(await display.evaluate(e => e === document.activeElement && e.labels[0].control === e), "model field lost its original label or tab order");
-  await owner.getByText(modelHint, { exact: true }).waitFor({ state: "visible" });
-  check(await display.evaluate((e, text) => (e.getAttribute("aria-describedby") || "").split(/\\s+/).some(id => document.getElementById(id)?.textContent === text), modelHint), "the model field lacks its pointer-equivalent description");
-  scenarios.push("model editor: unchanged native field name, keyboard return and matching help without an extra tab stop");
+  await page.getByRole("tooltip").filter({ hasText: modelHint }).waitFor({ state: "visible" });
+  check(await display.evaluate((e, text) => (e.getAttribute("aria-describedby") || "").split(/\s+/).some(id => document.getElementById(id)?.textContent === text), modelHint), "the model field lacks its pointer-equivalent description");
+  const key = dialog.getByPlaceholder("sk-xxxxxx");
+  const keyOwner = key.locator("xpath=ancestor::label[1]");
+  await key.focus();
+  await page.getByRole("tooltip").filter({ hasText: "访问模型服务所需的密钥。" }).waitFor({ state: "visible" });
+  await keyOwner.getByRole("button", { name: "显示敏感内容", exact: true }).click();
+  check(await key.getAttribute("type") === "text",
+    "The field help prevented activation of an adjacent control");
+  await page.getByRole("tooltip").filter({ hasText: "访问模型服务所需的密钥。" }).waitFor({ state: "hidden" });
+  scenarios.push("model editor: unchanged native field name, keyboard return, matching help, and pointer activation within the field");
   return { passed: true, scenarios };
 }

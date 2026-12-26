@@ -28,13 +28,14 @@
 }
 
 .focusHint {
+  // Kept in the DOM for aria-describedby, independent of focus and layout.
   display: none;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
-.field:focus-within > .focusHint {
-  display: block;
+// A focus-owned help overlay must not cover the next pointer target. The
+// separately hovered info icon still uses the normal scrollable tooltip.
+:global([role="tooltip"]):has(.focusHelp) {
+  pointer-events: none;
 }
 
 .input {
