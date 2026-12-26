@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import controls from "../../../shared/ui/Controls.module.scss";
 import { Icon } from "../../../shared/ui/Icon";
@@ -151,6 +151,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
         <label htmlFor={startId}>{t("开始时间")}</label>
         <input id={startId} type="text" placeholder={t("如：2026-08-23 09:00、1小时前")} value={customStart}
           aria-invalid={startIssue ? true : undefined} aria-describedby={startIssue ? startId + "-error" : undefined}
+          onKeyDown={keepComposingEscape}
           onChange={(event) => onCustomStartChange(event.target.value)} />
         {startIssue && <p id={startId + "-error"} className={styles.fieldError}>{timeIssueText(startIssue)}</p>}
       </div>
@@ -158,6 +159,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
         <label htmlFor={endId}>{t("结束时间")}</label>
         <input id={endId} type="text" placeholder={t("如：现在、2026-08-23 18:00")} value={customEnd}
           aria-invalid={endIssue ? true : undefined} aria-describedby={endIssue ? endId + "-error" : undefined}
+          onKeyDown={keepComposingEscape}
           onChange={(event) => onCustomEndChange(event.target.value)} />
         {endIssue && <p id={endId + "-error"} className={styles.fieldError}>{timeIssueText(endIssue)}</p>}
       </div>
@@ -168,6 +170,12 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
       </div>
     </div>, document.body)}
   </div>;
+}
+
+function keepComposingEscape(event: KeyboardEvent<HTMLInputElement>) {
+  const { isComposing, keyCode } = event.nativeEvent;
+  // Let the input method consume its own Escape without cancelling the range draft.
+  if (event.key === "Escape" && (isComposing || keyCode === 229)) event.stopPropagation();
 }
 
 function timeIssueText(issue: "required" | "invalid" | "order"): string {
