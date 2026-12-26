@@ -21,8 +21,25 @@ export function SecretTextInput({ className, ...props }: InputHTMLAttributes<HTM
 export function FormField({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
   const hintId = useId();
   const linked = useRef<HTMLElement | null>(null);
+  const named = useRef<HTMLInputElement | null>(null);
   const linkHint = useCallback((element: HTMLLabelElement | null) => {
-    const control = hint ? element?.control ?? null : null;
+    const input = element?.control;
+    const labelId = `${hintId}-label`;
+    // The implicit label also encloses the reveal/browse/fetch buttons of
+    // compound inputs. Name the input from the visible caption alone; the
+    // adjacent buttons retain their own accessible names and roles.
+    const compound = input instanceof HTMLInputElement
+      && (input.type === "text" || input.type === "password")
+      && element?.querySelector("button")
+      && !input.hasAttribute("aria-label")
+      && (!input.hasAttribute("aria-labelledby") || input.getAttribute("aria-labelledby") === labelId)
+      ? input : null;
+    if (named.current && named.current !== compound && named.current.getAttribute("aria-labelledby") === labelId) {
+      named.current.removeAttribute("aria-labelledby");
+    }
+    named.current = compound;
+    if (compound && compound.getAttribute("aria-labelledby") !== labelId) compound.setAttribute("aria-labelledby", labelId);
+    const control = hint ? input ?? null : null;
     const previous = linked.current;
     if (previous && previous !== control) {
       const ids = (previous.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== hintId);
@@ -37,7 +54,7 @@ export function FormField({ label, hint, className, children }: { label: string;
   }, [hint, hintId]);
   return <label ref={linkHint} onFocusCapture={(event) => linkHint(event.currentTarget)} className={[styles.field, className].filter(Boolean).join(" ")}>
     <div className={styles.label}>
-      <div>{label}</div>
+      <div id={`${hintId}-label`}>{label}</div>
       {hint && <TooltipTrigger label={hint}><div className={styles.hint}><Icon icon={informationOutlineIcon} size="1.1em" /></div></TooltipTrigger>}
     </div>
     {children}
