@@ -21,6 +21,7 @@ export function McpGatewayPage() {
   const [deleting, setDeleting] = useState<McpBackend | null>(null);
   const [deleteAttempted, setDeleteAttempted] = useState(false);
   const [rotating, setRotating] = useState(false);
+  const [rotateAttempted, setRotateAttempted] = useState(false);
   const [configuration, setConfiguration] = useState("");
   const [exporting, setExporting] = useState(false);
   const exportConfiguration = async () => {
@@ -37,6 +38,15 @@ export function McpGatewayPage() {
       message(t("已复制"));
     } catch (cause) { message(String(cause)); }
   };
+  const rotationOwnsError = rotating && rotateAttempted;
+  const rotateError = rotationOwnsError && !state.busy ? state.error : "";
+  const closeRotation = () => { setRotateAttempted(false); setRotating(false); };
+  const confirmRotation = () => {
+    setRotateAttempted(true);
+    void state.rotate().then((saved) => {
+      if (saved) { closeRotation(); void exportConfiguration(); }
+    });
+  };
   const deleteError = deleting && deleteAttempted && !state.busy ? state.error : "";
   const confirmRemove = () => {
     if (!deleting) return;
@@ -49,7 +59,7 @@ export function McpGatewayPage() {
   const sections = [{ key: "help", estimatedHeight: 90, content: <div className={styles.help}>
     <p>{t("把多个 HTTP MCP 后端接入一个本机网关。客户端只加载两个工具，按后端名称查看目录并调用。")}</p>
     <p className={styles.hint}>{t("仅支持 Streamable HTTP 和可选 Bearer 令牌；不启动本地命令，不代替后端 OAuth 登录。")}</p>
-    {state.error && !deleteError && !loading && <p className={styles.error} role="alert">{state.error}</p>}
+    {state.error && !deleteError && !rotationOwnsError && !loading && <p className={styles.error} role="alert">{state.error}</p>}
     {loading ? <p role="status">{t("加载中…")}</p> : state.settings?.backends.length === 0 ? <p role="status">{t("还没有 MCP 后端")}</p> : null}
   </div> }, ...(state.settings?.backends ?? []).map((backend) => ({ key: backend.id, estimatedHeight: 96, content: <Card className={styles.card}>
     <div className={styles.row}>
@@ -82,6 +92,11 @@ export function McpGatewayPage() {
         <p className={styles.hint}>{t("此地址属于运行 BYOK 的电脑。远程客户端需要自行建立端口转发，并使用转发后的地址。")}</p>
       </div>
     </Modal>
-    <ConfirmDialog open={rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={() => setRotating(false)} onConfirm={() => { void state.rotate().then((saved) => { if (saved) { setRotating(false); void exportConfiguration(); } }); }}>{t("原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。")}</ConfirmDialog>
+    <ConfirmDialog open={rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={closeRotation} onConfirm={confirmRotation}>
+      {t("原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。")}
+      {rotateError && <p className={styles.error} role="alert">{rotateError}</p>}
+      {rotateError === "MCP settings changed; reload settings before saving again"
+        && <p className={styles.hint}>{t("取消")} → {t("刷新")} → {t("连接配置")}</p>}
+    </ConfirmDialog>
   </>;
 }
