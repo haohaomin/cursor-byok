@@ -148,23 +148,25 @@ impl CheckpointBuilder {
         presentation: &PendingSteps,
     ) -> Result<Vec<BlobId>> {
         let mut ids = self.project_steps(mode, presentation).await?;
-        // A new message joined an active Run. Commit the preceding steps to
-        // their original turn before letting the next reply own a new turn.
-        if let Some(user) = &presentation.next_user {
+        // Preserve the previous reply on its original turn. As at startup,
+        // each new input gets a turn and only the last owns the next reply.
+        for (index, user) in presentation.next_users.iter().enumerate() {
             let current = create_turn(
                 &self.sync,
                 &mut self.base,
                 user,
-                mode,
+                user.mode,
                 self.sync.request_id(),
             )
             .await?;
             let id = persist_turn(&self.sync, &current).await?;
-            self.turn = Some(TurnFrontier {
-                preceding: ids.clone(),
-                current_id: Some(id.clone()),
-                current,
-            });
+            if index + 1 == presentation.next_users.len() {
+                self.turn = Some(TurnFrontier {
+                    preceding: ids.clone(),
+                    current_id: Some(id.clone()),
+                    current,
+                });
+            }
             ids.push(id);
         }
         Ok(ids)

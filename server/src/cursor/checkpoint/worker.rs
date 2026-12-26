@@ -64,7 +64,7 @@ impl CheckpointWorker {
                 let presentation = job.presentation;
                 // This job owns the accepted turn. A later queued input must
                 // not change an earlier checkpoint still waiting on blob writes.
-                if let Some(user) = &presentation.next_user {
+                if let Some(user) = presentation.next_users.last() {
                     mode = user.mode;
                 }
                 let ready = job.ready;

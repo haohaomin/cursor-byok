@@ -493,18 +493,21 @@ impl ConversationRegistry {
     }
 
     // The active owner retains the batch until the commit barrier is acknowledged.
-    pub(super) async fn background_user(
+    pub(super) async fn background_users(
         &self,
         conversation_id: &ConversationId,
         run_id: &RunId,
-        event_id: &str,
-    ) -> Option<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        event_ids: &[String],
+    ) -> Vec<pb::UserMessage> {
         let current = self.inner.current.lock().await;
-        let active = current
+        let Some(active) = current
             .get(conversation_id)
-            .filter(|run| &run.run_id == run_id)?;
-        let user = active.pending.lock().background_user(event_id);
-        user
+            .filter(|run| &run.run_id == run_id)
+        else {
+            return Vec::new();
+        };
+        let users = active.pending.lock().background_users(event_ids);
+        users
     }
 
     pub(crate) async fn confirm_initial_messages(

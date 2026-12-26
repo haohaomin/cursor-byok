@@ -38,13 +38,14 @@ pub(super) async fn append_batches(
         checkpoint = next;
         let batch_inserted = !inserted.is_empty();
         inserted_any |= batch_inserted;
-        // Context and user messages are already durable together. Publish their
-        // checkpoint before acknowledging delivery or calling the model again.
-        for event_id in inserted
-            .iter()
-            .filter_map(|message| message.runtime_event_id.clone())
-        {
-            publish(client, cancellation, checkpoint, event_id).await?;
+        // A single commit must not expose checkpoints containing only some
+        // of its visible turns. Acknowledge the whole batch after publication.
+        let event_ids: Vec<_> = inserted
+            .into_iter()
+            .filter_map(|message| message.runtime_event_id)
+            .collect();
+        if !event_ids.is_empty() {
+            publish(client, cancellation, checkpoint, event_ids).await?;
         }
         let _ = batch.result.send(if batch_inserted {
             CommandResult::Applied
@@ -70,7 +71,7 @@ pub(super) async fn receive_reports(
         return Ok(None);
     };
     // All reports in the batch share one checkpoint. No client injection receipts.
-    publish(client, cancellation, next, last).await?;
+    publish(client, cancellation, next, vec![last]).await?;
     Ok(Some(next))
 }
 
@@ -78,7 +79,7 @@ async fn publish(
     client: &mut RunPort,
     cancellation: &CancellationToken,
     checkpoint: CheckpointId,
-    event_id: String,
+    event_ids: Vec<String>,
 ) -> Result<(), RunOutcome> {
     let (barrier, ready) = CommitBarrier::before_continue();
     emit(
@@ -86,7 +87,7 @@ async fn publish(
         RunEvent::MessagesCommitted(MessagesCommitted {
             checkpoint_id: checkpoint,
             tool_round_version: 0,
-            cause: CommitCause::RuntimeEvent { event_id },
+            cause: CommitCause::RuntimeEvents(event_ids),
             barrier,
         }),
     )

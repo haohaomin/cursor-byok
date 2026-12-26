@@ -321,7 +321,7 @@ async fn unreadable_prompt_commits_already_accepted_messages_before_ending() {
         while let Some(event) = session.events.recv().await {
             match event {
                 RunEvent::MessagesCommitted(committed) => {
-                    if matches!(committed.cause, CommitCause::RuntimeEvent { .. }) {
+                    if matches!(committed.cause, CommitCause::RuntimeEvents(_)) {
                         assert_eq!(
                             late_handle.insert_messages("late".into(), Vec::new()).await,
                             CommandResult::RunClosing,

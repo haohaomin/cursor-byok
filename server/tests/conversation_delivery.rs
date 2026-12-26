@@ -1631,9 +1631,10 @@ async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() 
     );
     let handle = registry.get_or_create("active-batch-first").await.unwrap();
     let running = tokio::spawn(async move {
-        drive_completion(
+        drive_completion_end(
             &handle,
             completion_batch(&["task-A", "task-B"], Default::default()),
+            false,
         )
         .await
     });
@@ -1648,7 +1649,7 @@ async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() 
     let incoming = tokio::spawn(async move {
         drive_completion_end(
             &handle,
-            completion_batch(&["task-B", "task-C"], Default::default()),
+            completion_batch(&["task-B", "task-C", "task-D"], Default::default()),
             false,
         )
         .await;
@@ -1660,18 +1661,54 @@ async fn overlapping_batch_joins_active_run_without_repeating_the_shared_task() 
         .expect("the overlapping batch must reach the gated active Run");
     ready.notify_one();
     incoming.await.unwrap();
-    let (state, _) = running.await.unwrap();
+    let frames = running.await.unwrap();
+    let states: Vec<_> = frames
+        .iter()
+        .filter_map(|frame| match &frame.message {
+            Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
+                Some(state)
+            }
+            _ => None,
+        })
+        .collect();
+    // Both new notifications enter the canonical history in one transaction.
+    // A reconnect can resume from any published checkpoint, including the first.
+    assert!(
+        states.iter().all(|s| matches!(s.turns.len(), 2 | 4)),
+        "a checkpoint exposed only part of the joined batch: {:?}",
+        states.iter().map(|s| s.turns.len()).collect::<Vec<_>>()
+    );
+    let state = states.last().unwrap();
+    assert_eq!(state.turns.len(), 4);
+    let ids = ["task-A", "task-B", "task-C", "task-D"];
+    for (index, raw) in state.turns.iter().enumerate() {
+        let id = cursor_server::store::BlobId::from_bytes(raw).unwrap();
+        let bytes = store.get_blob(&id).await.unwrap().unwrap();
+        let turn = pb::ConversationTurnStructure::decode(bytes.as_slice()).unwrap();
+        let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = turn.turn
+        else {
+            panic!("agent turn")
+        };
+        assert_eq!(
+            turn.steps.len(),
+            index % 2,
+            "only the last task owns each reply"
+        );
+        let user = turn.user_message_id.unwrap();
+        assert!(user.contains(ids[index]));
+        assert_eq!(state.recent_user_message_ids[index], user);
+    }
     let requests = provider.requests();
     assert_eq!(requests.len(), 2);
     assert!(requests[1].history.starts_with(&requests[0].history));
     let history = serde_json::to_string(&requests[1].history).unwrap();
-    for id in ["task-A", "task-B", "task-C"] {
+    for id in ids {
         assert_eq!(history.matches(&format!("task_id: {id}")).count(), 1);
     }
     let handle = registry.get_or_create("active-batch-retry").await.unwrap();
     drive_completion_end(
         &handle,
-        completion_batch(&["task-C", "task-B", "task-A"], state),
+        completion_batch(&["task-D", "task-C", "task-B", "task-A"], (*state).clone()),
         false,
     )
     .await;

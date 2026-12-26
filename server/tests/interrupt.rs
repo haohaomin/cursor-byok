@@ -160,7 +160,7 @@ async fn break_messages_emits_one_cycle_boundary_before_the_runtime_commit() {
         match session.events.recv().await.unwrap() {
             RunEvent::CycleInterrupted => lifecycle.push("interrupted"),
             RunEvent::MessagesCommitted(committed) => {
-                if matches!(committed.cause, CommitCause::RuntimeEvent { .. }) {
+                if matches!(committed.cause, CommitCause::RuntimeEvents(_)) {
                     lifecycle.push("runtime-committed");
                 }
                 committed.barrier.complete(Ok(()));

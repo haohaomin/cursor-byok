@@ -24,16 +24,20 @@ impl PendingMessages {
         true
     }
 
-    pub(super) fn background_user(
+    pub(super) fn background_users(
         &self,
-        event_id: &str,
-    ) -> Option<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        event_ids: &[String],
+    ) -> Vec<crate::cursor::protocol::proto::agent::v1::UserMessage> {
+        // The pending presentation follows the order of the submitted batch.
+        // The commit can omit a notification that was already delivered.
+        let mut wanted: HashSet<_> = event_ids.iter().map(String::as_str).collect();
         self.queued
             .iter()
             .filter(|batch| batch.delivery == super::MessageDelivery::BackgroundCompletion)
             .flat_map(|batch| &batch.turn_users)
-            .find(|user| user.message_id == event_id)
+            .filter(|user| wanted.remove(user.message_id.as_str()))
             .cloned()
+            .collect()
     }
 
     pub fn remove(&mut self, event_id: &str) {

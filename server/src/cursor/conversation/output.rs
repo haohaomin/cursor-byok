@@ -647,16 +647,19 @@ impl ConversationOutput {
                             }
                             _ => false,
                         };
-                        let completion_ids = match &state.cause {
-                            CommitCause::RuntimeEvent { event_id } => vec![event_id.clone()],
-                            _ if initial => self
-                                .store
+                        let initial_ids = if initial {
+                            self.store
                                 .load_checkpoint_messages(state.checkpoint_id)
                                 .await?
                                 .into_iter()
                                 .filter_map(|message| message.runtime_event_id)
-                                .collect(),
-                            _ => Vec::new(),
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
+                        let completion_ids = match &state.cause {
+                            CommitCause::RuntimeEvents(ids) => ids,
+                            _ => &initial_ids,
                         };
                         if initial {
                             for user in &self.context.turn_users {
@@ -679,11 +682,11 @@ impl ConversationOutput {
                                 .confirm_initial_messages(
                                     &ConversationId::new(&self.context.exec.conversation_id),
                                     self.run.run_id(),
-                                    &completion_ids,
+                                    completion_ids,
                                 )
                                 .await;
                         }
-                        for event_id in &completion_ids {
+                        for event_id in completion_ids {
                             if let Some((call, completion)) = self.tasks.take_presentation(event_id)
                             {
                                 self.handle
@@ -692,20 +695,22 @@ impl ConversationOutput {
                             }
                         }
 
-                        if let CommitCause::RuntimeEvent { event_id } = &state.cause {
-                            if self.pending_steers.remove(event_id).is_some() {
-                                self.inputs.save_steer(event_id);
+                        if let CommitCause::RuntimeEvents(ids) = &state.cause {
+                            for event_id in ids {
+                                if self.pending_steers.remove(event_id).is_some() {
+                                    self.inputs.save_steer(event_id);
+                                }
                             }
-                            if event_id.starts_with("background-completed:") {
-                                if let Some(mut user) = self
+                            if ids.iter().any(|id| id.starts_with("background-completed:")) {
+                                let users = self
                                     .registry
-                                    .background_user(
+                                    .background_users(
                                         &ConversationId::new(&self.context.exec.conversation_id),
                                         self.run.run_id(),
-                                        event_id,
+                                        ids,
                                     )
-                                    .await
-                                {
+                                    .await;
+                                for mut user in users {
                                     user.mode = self.context.mode;
                                     self.handle
                                         .emit(&events::user_message_appended(user.clone()))?;
@@ -718,7 +723,7 @@ impl ConversationOutput {
                             calls.clear();
                             streams.clear();
                         }
-                        for event_id in &completion_ids {
+                        for event_id in completion_ids {
                             // Inputs retain injection identities across internal Runs.
                             // Injections use their raw
                             // injection id and commit under `inject-context:{id}`,
@@ -733,7 +738,7 @@ impl ConversationOutput {
                             // Initial batches were already projected by generation startup.
                             // A live commit opens a turn only after the preceding steps.
                             if let Some(user) = self.confirm_input(injection_id)? {
-                                if matches!(&state.cause, CommitCause::RuntimeEvent { .. }) {
+                                if matches!(&state.cause, CommitCause::RuntimeEvents(_)) {
                                     self.context.mode = user.mode;
                                     self.checkpoint.set_presentation_user(user.clone());
                                     presentation.start_next_turn(user);

@@ -76,7 +76,7 @@ pub enum CommitCause {
     ToolResult { call_id: String, synthetic: bool },
     FinalTurn,
     Compaction { summary: String },
-    RuntimeEvent { event_id: String },
+    RuntimeEvents(Vec<String>),
 }
 
 #[derive(Debug)]

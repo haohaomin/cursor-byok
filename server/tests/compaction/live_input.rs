@@ -240,7 +240,7 @@ async fn scenario(interrupt: bool, summary: Summary) {
         causes
             .iter()
             .filter(|cause| matches!(cause,
-        run::CommitCause::RuntimeEvent { event_id } if event_id == "during"))
+        run::CommitCause::RuntimeEvents(ids) if ids == &["during"]))
             .count(),
         1
     );
