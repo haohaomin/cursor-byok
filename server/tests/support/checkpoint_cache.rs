@@ -42,6 +42,11 @@ impl Cache {
             args.blob_id.as_slice()
         );
         assert!(
+            !self.supplied.contains(&args.blob_id),
+            "KV SET repeated a client-supplied blob ({} bytes)",
+            args.blob_data.len()
+        );
+        assert!(
             self.received.insert(args.blob_id, args.blob_data).is_none(),
             "duplicate KV SET"
         );

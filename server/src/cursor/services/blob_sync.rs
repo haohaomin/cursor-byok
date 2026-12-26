@@ -34,7 +34,7 @@ struct Inner {
     // KV replies have their own correlation IDs, separate from exec messages.
     ids: MessageIds,
     set_requests: Mutex<HashMap<u32, PendingSet>>,
-    acked_blobs: AsyncMutex<HashSet<BlobId>>,
+    client_blobs: AsyncMutex<HashSet<BlobId>>,
     get_requests: Mutex<HashMap<u32, PendingGet>>,
 }
 
@@ -80,7 +80,7 @@ impl BlobSynchronizer {
                 handle,
                 ids: MessageIds::default(),
                 set_requests: Mutex::new(HashMap::new()),
-                acked_blobs: AsyncMutex::new(HashSet::new()),
+                client_blobs: AsyncMutex::new(HashSet::new()),
                 get_requests: Mutex::new(HashMap::new()),
             }),
         }
@@ -120,7 +120,11 @@ impl BlobSynchronizer {
                 &id,
                 serde_json::json!({
                     "byte_count": data.len(),
-                    "status": if result.is_ok() { "acknowledged" } else { "error" },
+                    "status": match &result {
+                        Ok(true) => "acknowledged",
+                        Ok(false) => "already_present",
+                        Err(_) => "error",
+                    },
                     "error": result.as_ref().err().map(ToString::to_string),
                     "edges": edges.iter().map(|edge| serde_json::json!({
                         "child_blob_id": edge.child.to_base64(),
@@ -170,21 +174,35 @@ impl BlobSynchronizer {
         Ok(())
     }
 
-    pub(in crate::cursor) async fn acknowledged(&self, blob_id: &BlobId) -> bool {
-        self.inner.acked_blobs.lock().await.contains(blob_id)
+    // Register only the wire checkpoint, before recovery can replace it with
+    // locally stored history. Persistence and dependency edges still run.
+    pub(in crate::cursor) async fn remember_supplied(
+        &self,
+        state: &pb::ConversationStateStructure,
+    ) {
+        self.inner.client_blobs.lock().await.extend(
+            state
+                .blob_references()
+                .filter_map(|raw| BlobId::from_bytes(raw).ok()),
+        );
     }
 
+    pub(in crate::cursor) async fn client_has(&self, blob_id: &BlobId) -> bool {
+        self.inner.client_blobs.lock().await.contains(blob_id)
+    }
+
+    // True only when this call actually sent a SET and received its receipt.
     async fn set_until(
         &self,
         blob_id: &BlobId,
         data: &[u8],
         stop: Option<&CancellationToken>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if stop.is_some_and(CancellationToken::is_cancelled) {
             return Err(Error::Cancelled);
         }
-        if self.acknowledged(blob_id).await {
-            return Ok(());
+        if self.client_has(blob_id).await {
+            return Ok(false);
         }
         let id = self.inner.ids.next()?;
         let (sender, mut receiver) = oneshot::channel();
@@ -223,7 +241,8 @@ impl BlobSynchronizer {
             },
             _ = cancellation.cancelled() => Err(Error::Cancelled),
             _ = tokio::time::sleep(SET_TIMEOUT) => Err(Error::Protocol(format!("KV SET timed out: {}", blob_id.to_base64()))),
-        }
+        }?;
+        Ok(true)
     }
 
     pub(crate) async fn import_prefetched(&self, blobs: &[pb::PreFetchedBlob]) -> Result<()> {
@@ -397,7 +416,7 @@ impl BlobSynchronizer {
                             elapsed_ms = pending.sent_at.elapsed().as_millis(),
                             "Cursor acknowledged Blob SET"
                         );
-                        self.inner.acked_blobs.lock().await.insert(pending.blob_id);
+                        self.inner.client_blobs.lock().await.insert(pending.blob_id);
                         let _ = pending.result.send(Ok(()));
                     }
                 } else {
@@ -546,6 +565,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn supplied_blob_still_persists_its_edges_and_is_sent_on_reconnect() {
+        let (sync, mut output) = blob_fixture().await;
+        let store = &sync.inner.store;
+        let child = store.put_blob(b"child", &[]).await.unwrap();
+        let id = BlobId::digest(FIXTURE_BLOB);
+        sync.remember_supplied(&pb::ConversationStateStructure {
+            turns: vec![id.as_bytes().to_vec()],
+            ..Default::default()
+        })
+        .await;
+        assert!(!sync.client_has(&child).await);
+        let edges = [BlobEdge {
+            child: child.clone(),
+            field_name: "user_message".into(),
+        }];
+        let persisted =
+            tokio::time::timeout(Duration::from_secs(1), sync.persist(FIXTURE_BLOB, &edges))
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(persisted, id);
+        assert!(output.is_empty());
+        assert_eq!(
+            store.get_blob(&id).await.unwrap().as_deref(),
+            Some(FIXTURE_BLOB)
+        );
+        assert!(store
+            .blob_closure(&[persisted])
+            .await
+            .unwrap()
+            .contains(&child));
+
+        let next = BlobSynchronizer::new("fresh".into(), store.clone(), sync.inner.handle.clone());
+        let resend = async {
+            let request = next_blob_request(&mut output).await;
+            assert!(!next.client_has(&id).await);
+            acknowledge_blob(&next, request.id).await;
+        };
+        let (sent, ()) = tokio::join!(next.publish_stored(&id), resend);
+        sent.unwrap();
+        assert!(next.client_has(&id).await);
+    }
+
+    #[tokio::test]
     async fn dropping_a_blob_get_releases_only_its_own_pending_request() {
         let (sync, mut output) = blob_fixture().await;
         let blob = BlobId::digest(FIXTURE_BLOB);
@@ -602,13 +665,13 @@ mod tests {
         assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
 
         acknowledge_blob(&sync, first).await;
-        assert!(!sync.inner.acked_blobs.lock().await.contains(&blob));
+        assert!(!sync.client_has(&blob).await);
         let retry = request();
         let second = next_blob_request(&mut output).await.id;
         assert_ne!(first, second);
         acknowledge_blob(&sync, second).await;
         retry.await.unwrap().unwrap();
         assert!(sync.inner.set_requests.try_lock().unwrap().is_empty());
-        assert!(sync.inner.acked_blobs.lock().await.contains(&blob));
+        assert!(sync.client_has(&blob).await);
     }
 }

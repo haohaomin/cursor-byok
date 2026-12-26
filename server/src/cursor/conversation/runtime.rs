@@ -482,6 +482,9 @@ impl ConversationRuntime {
                                                 return;
                                             }
                                         }
+                                        if let Some(state) = &request.conversation_state {
+                                            blob_sync.remember_supplied(state).await;
+                                        }
                                         start_generation(
                                             &registry,
                                             &handle,

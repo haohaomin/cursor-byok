@@ -106,13 +106,6 @@ struct MissingBlobs<'a> {
     parents: Vec<(BlobId, Vec<u8>)>,
 }
 
-fn files(state: &pb::ConversationStateStructure) -> impl Iterator<Item = &Vec<u8>> {
-    state
-        .file_states_v2
-        .values()
-        .flat_map(|file| file.initial_content.iter().chain(&file.content))
-}
-
 impl<'a> MissingBlobs<'a> {
     fn new(
         store: &'a Store,
@@ -121,17 +114,7 @@ impl<'a> MissingBlobs<'a> {
     ) -> Self {
         let known = supplied
             .into_iter()
-            .flat_map(|state| {
-                files(state)
-                    .chain(&state.todos)
-                    .chain(&state.turns)
-                    .chain(&state.root_prompt_messages_json)
-                    .chain(&state.plan)
-                    .chain(&state.summary)
-                    .chain(&state.summary_archive)
-                    .chain(&state.summary_archives)
-            })
-            .map(Vec::as_slice)
+            .flat_map(pb::ConversationStateStructure::blob_references)
             .collect();
         Self {
             store,
@@ -147,7 +130,7 @@ impl<'a> MissingBlobs<'a> {
             let id = BlobId::from_bytes(raw)?;
             // Archives and active roots can name the same message. Check
             // before fetching the payload, including within the current batch.
-            if self.queued(&id) || self.sync.acknowledged(&id).await {
+            if self.queued(&id) || self.sync.client_has(&id).await {
                 return Ok(());
             }
             if let Some(bytes) = self.store.claim_cached_blob(&id).await? {

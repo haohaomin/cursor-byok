@@ -29,6 +29,23 @@ impl agent::v1::AgentRunRequest {
     }
 }
 
+impl agent::v1::ConversationStateStructure {
+    // Only direct references are evidence of what the client already has.
+    pub(crate) fn blob_references(&self) -> impl Iterator<Item = &[u8]> {
+        self.file_states_v2
+            .values()
+            .flat_map(|file| file.initial_content.iter().chain(&file.content))
+            .chain(&self.todos)
+            .chain(&self.turns)
+            .chain(&self.root_prompt_messages_json)
+            .chain(&self.plan)
+            .chain(&self.summary)
+            .chain(&self.summary_archive)
+            .chain(&self.summary_archives)
+            .map(Vec::as_slice)
+    }
+}
+
 impl agent::v1::UserMessage {
     pub(crate) fn pending_text_blob(&self) -> Option<&[u8]> {
         self.text_blob_id
