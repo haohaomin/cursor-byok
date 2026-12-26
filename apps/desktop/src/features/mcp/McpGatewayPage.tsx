@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { api, type McpBackend, type McpBackendInput } from "../../shared/api";
 import { PageActions } from "../../shell/PageActions";
@@ -23,6 +23,7 @@ export function McpGatewayPage() {
   const [rotating, setRotating] = useState(false);
   const [configuration, setConfiguration] = useState("");
   const [exporting, setExporting] = useState(false);
+  const editorRevision = useRef<string | undefined>(undefined);
   const exportConfiguration = async () => {
     setConfiguration("");
     setExporting(true);
@@ -55,7 +56,7 @@ export function McpGatewayPage() {
     <div className={styles.row}>
       <strong className={styles.name}>{backend.name}</strong>
       <Switch label={t("启用后端")} checked={backend.enabled} disabled={state.busy} onChange={(enabled) => void state.saveBackend({ ...backendInput(backend), enabled })} />
-      <Button size="small" aria-label={`${t("编辑 MCP 后端")}: ${backend.name}`} disabled={state.busy} onClick={() => setEditing({ input: backendInput(backend), hasToken: backend.has_token })}>{t("编辑")}</Button>
+      <Button size="small" aria-label={`${t("编辑 MCP 后端")}: ${backend.name}`} disabled={state.busy} onClick={() => { editorRevision.current = state.settings?.revision; setEditing({ input: backendInput(backend), hasToken: backend.has_token }); }}>{t("编辑")}</Button>
       <Button size="small" disabled={state.busy} onClick={() => { setDeleteAttempted(false); setDeleting(backend); }}>{t("删除")}</Button>
     </div>
     <div className={styles.url}>{backend.url}</div>
@@ -68,7 +69,7 @@ export function McpGatewayPage() {
       <Button variant="primary" disabled={!state.settings || state.busy || state.settings.backends.length >= 32} onClick={() => setEditing({ input: { name: "", url: "", enabled: true }, hasToken: false })}>{t("添加后端")}</Button>
     </PageActions>
     <PageContent title={t("MCP 网关")} sections={sections} />
-    {editing && <BackendEditor initial={editing.input} hasToken={editing.hasToken} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onTest={state.test} onSave={(input) => { void state.saveBackend(input).then((saved) => { if (saved) setEditing(null); }); }} />}
+    {editing && <BackendEditor initial={editing.input} hasToken={editing.hasToken} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onTest={state.test} onSave={(input) => { void state.saveBackend(input, editing.input.id ? editorRevision.current : undefined).then((saved) => { if (saved) setEditing(null); }); }} />}
     <ConfirmDialog open={!!deleting} busy={state.busy} title={t("删除 MCP 后端？")} onCancel={() => setDeleting(null)} onConfirm={confirmRemove}>
       {deleting?.name}
       {deleteError && <p className={styles.error} role="alert">{deleteError}</p>}

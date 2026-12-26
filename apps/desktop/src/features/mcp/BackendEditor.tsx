@@ -49,6 +49,8 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
       <Checkbox label={t("启用后端")} checked={draft.enabled} disabled={busy || testing} onChange={(enabled) => setDraft({ ...draft, enabled })} />
       <p className={styles.hint}>{t("连接测试只初始化并列出工具，不执行工具。")}</p>
       {(testError || error) && <p className={styles.error} role="alert">{testError || error}</p>}
+      {(testError || error) === "MCP settings changed; reload settings before saving again"
+        && <p className={styles.hint}>{t("取消")} → {t("刷新")} → {t("编辑")}</p>}
     </div>
   </Modal>;
 }

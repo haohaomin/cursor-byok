@@ -42,10 +42,16 @@ export function useMcpGateway() {
     message(t("MCP 连接成功，共 {count} 个工具", { count: result.tools?.length ?? 0 }));
   };
   return { settings, error, reading, busy, refresh, test,
-    saveBackend: (input: McpBackendInput) => {
+    saveBackend: (input: McpBackendInput, confirmedRevision?: string) => {
       const next = snapshot();
       if (input.id && !next.backends.some((backend) => backend.id === input.id)) {
         setError(t("该 MCP 后端已不存在，未保存修改。"));
+        return Promise.resolve(false);
+      }
+      // A form opened before a pending refresh is still based on its original
+      // revision, including credentials which are intentionally not in the view.
+      if (confirmedRevision !== undefined && next.revision !== confirmedRevision) {
+        setError("MCP settings changed; reload settings before saving again");
         return Promise.resolve(false);
       }
       next.backends = input.id ? next.backends.map((b) => b.id === input.id ? input : b) : [...next.backends, input];
