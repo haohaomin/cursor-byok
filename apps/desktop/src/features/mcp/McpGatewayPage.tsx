@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { api, type McpBackend, type McpBackendInput } from "../../shared/api";
 import { PageActions } from "../../shell/PageActions";
@@ -14,6 +15,7 @@ import { backendInput, useMcpGateway } from "./useMcpGateway";
 import styles from "./McpGateway.module.scss";
 
 export function McpGatewayPage() {
+  const { active } = useKeepAliveContext();
   const state = useMcpGateway();
   const loading = state.settings === null && state.reading;
   const message = useMessage();
@@ -23,12 +25,37 @@ export function McpGatewayPage() {
   const [rotating, setRotating] = useState(false);
   const [configuration, setConfiguration] = useState("");
   const [exporting, setExporting] = useState(false);
+  const activeRef = useRef(active);
+  const exportRequest = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    if (!active) {
+      setConfiguration("");
+      setExporting(false);
+    }
+    return () => {
+      activeRef.current = false;
+      exportRequest.current = null;
+    };
+  }, [active]);
   const exportConfiguration = async () => {
+    if (!activeRef.current) return;
+    const request = {};
+    exportRequest.current = request;
+    const ownsExport = () => activeRef.current && exportRequest.current === request;
     setConfiguration("");
     setExporting(true);
-    try { setConfiguration(JSON.stringify(await api.mcpConfiguration(), null, 2)); }
-    catch (cause) { message(String(cause)); }
-    finally { setExporting(false); }
+    try {
+      const result = await api.mcpConfiguration();
+      if (ownsExport()) setConfiguration(JSON.stringify(result, null, 2));
+    } catch (cause) {
+      if (ownsExport()) message(String(cause));
+    } finally {
+      if (ownsExport()) {
+        exportRequest.current = null;
+        setExporting(false);
+      }
+    }
   };
   const copy = async () => {
     try {
@@ -75,7 +102,7 @@ export function McpGatewayPage() {
       {deleteError === "MCP settings changed; reload settings before saving again"
         && <p className={styles.hint}>{t("取消")} → {t("刷新")} → {t("删除")}</p>}
     </ConfirmDialog>
-    <Modal open={!!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration("")} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { setConfiguration(""); setRotating(true); }}>{t("重置网关密钥")}</Button>}>
+    <Modal open={active && !!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration("")} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { setConfiguration(""); setRotating(true); }}>{t("重置网关密钥")}</Button>}>
       <div className={styles.form}>
         <p>{t("在 Cursor 的 MCP 设置中，将 cursor-byok-gateway 条目加入 mcpServers，保留其他已有条目。配置含网关密钥，请勿公开。")}</p>
         <textarea className={styles.configuration} aria-label={t("MCP 连接配置")} readOnly value={configuration} rows={12} spellCheck={false} />
