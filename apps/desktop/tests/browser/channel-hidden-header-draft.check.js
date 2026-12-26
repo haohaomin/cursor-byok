@@ -37,7 +37,7 @@ async page => {
   await page.getByRole("button", { name: "新建渠道", exact: true }).click();
   await field(create, "渠道名称").fill(title);
   await field(create, "服务器地址").fill("https://fixture-channel.invalid");
-  await field(create, "API Key 显示敏感内容").fill("synthetic-fixture-placeholder");
+  await field(create, "API Key").fill("synthetic-fixture-placeholder");
   await setActive(create, true);
   await text(create, JSON.stringify(originalHeaders), "previous");
   await save(create).click();

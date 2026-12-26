@@ -7,7 +7,7 @@ async page => {
   const add = page.getByRole('dialog', { name: '添加 MCP 后端', exact: true });
   await add.getByRole('textbox', { name: '后端名称', exact: true }).fill('alpha');
   await add.getByRole('textbox', { name: 'Streamable HTTP 地址', exact: true }).fill('http://127.0.0.1:8000/mcp');
-  await add.getByRole('textbox', { name: '后端 Bearer 令牌 显示敏感内容', exact: true }).fill('fixture-secret');
+  await add.getByRole('textbox', { name: '后端 Bearer 令牌', exact: true }).fill('fixture-secret');
   await add.getByRole('button', { name: '测试连接', exact: true }).click();
   await page.getByText('MCP 连接成功，共 1 个工具', { exact: true }).waitFor();
   await page.screenshot({path:'output/playwright/mcp-editor-zh.png'});
@@ -19,7 +19,7 @@ async page => {
   }), 'connection test did not use the complete editor draft');
   await page.getByRole('button', { name: '编辑 MCP 后端: alpha', exact: true }).click();
   const edit = page.getByRole('dialog', { name: '编辑 MCP 后端', exact: true });
-  check(await edit.getByRole('textbox', { name: '后端 Bearer 令牌 显示敏感内容', exact: true }).inputValue() === '', 'saved secret exposed in editor');
+  check(await edit.getByRole('textbox', { name: '后端 Bearer 令牌', exact: true }).inputValue() === '', 'saved secret exposed in editor');
   await edit.getByRole('textbox', {name:'后端名称',exact:true}).fill('renamed');
   await page.evaluate(() => { window.mcpFixture.failSave = true; });
   await edit.getByRole('button',{name:'保存',exact:true}).click();

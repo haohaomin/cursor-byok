@@ -1,6 +1,7 @@
-import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
+import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { chevronDownIcon } from "./icons";
@@ -20,23 +21,49 @@ export type ActionMenuItem =
       type: "text";
     };
 
+type ActionMenuProps = {
+  label: string;
+  items: ActionMenuItem[];
+  disabled?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+};
+
 type MenuEdge = "first" | "last";
 
 function availableActions(menu: HTMLElement | null) {
   return Array.from(menu?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
 }
 
+function revealAction(menu: HTMLElement, action: HTMLElement) {
+  const frame = menu.getBoundingClientRect();
+  const item = action.getBoundingClientRect();
+  const top = frame.top + menu.clientTop;
+  const bottom = top + menu.clientHeight;
+  // Scroll the portal itself, without moving the page underneath it.
+  if (item.top < top) menu.scrollTop += item.top - top;
+  else if (item.bottom > bottom) menu.scrollTop += item.bottom - bottom;
+}
+
+function focusAction(menu: HTMLElement | null, action: HTMLButtonElement | undefined) {
+  if (!menu || !action) return;
+  action.focus({ preventScroll: true });
+  revealAction(menu, action);
+}
+
 function focusMenuEdge(menu: HTMLElement | null, edge: MenuEdge) {
-  availableActions(menu).at(edge === "first" ? 0 : -1)?.focus({ preventScroll: true });
+  focusAction(menu, availableActions(menu).at(edge === "first" ? 0 : -1));
 }
 
 /** 触发器 + 动作列表的下拉菜单,用于容纳卡片上的次要操作。 */
-export function ActionMenu({ label, items, disabled, triggerRef }: {
-  label: string;
-  items: ActionMenuItem[];
-  disabled?: boolean;
-  triggerRef?: RefObject<HTMLButtonElement | null>;
-}) {
+export function ActionMenu(props: ActionMenuProps) {
+  const { active, _cacheKey } = useKeepAliveContext();
+  // A cached page is hidden, not necessarily unmounted. The menu is a body
+  // portal, so unmount its transient owner when that actual route is inactive.
+  // Components outside a KeepAlive provider have an empty key and work as before.
+  return _cacheKey && !active ? null : <RouteActionMenu {...props} />;
+}
+
+function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
     trigger.current = button;
@@ -53,7 +80,18 @@ export function ActionMenu({ label, items, disabled, triggerRef }: {
     return autoUpdate(trigger.current, menu.current, () =>
       void computePosition(trigger.current!, menu.current!, {
         placement: "bottom-end",
-        middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 })],
+        middleware: [
+          offset(5),
+          flip({ padding: 10 }),
+          shift({ padding: 10 }),
+          size({ padding: 10, apply: ({ availableHeight, elements }) => {
+            elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
+            const active = document.activeElement;
+            if (active instanceof HTMLButtonElement && elements.floating.contains(active)) {
+              revealAction(elements.floating, active);
+            }
+          } }),
+        ],
       }).then(({ x, y }) => setPosition({ left: x, top: y })));
   }, [open]);
 
@@ -135,7 +173,7 @@ export function ActionMenu({ label, items, disabled, triggerRef }: {
             const step = event.key === "ArrowDown" ? 1 : -1;
             const next = index < 0 ? (step === 1 ? 0 : actions.length - 1)
               : (index + step + actions.length) % actions.length;
-            actions[next]?.focus({ preventScroll: true });
+            focusAction(event.currentTarget, actions[next]);
           }
         }}
       >
@@ -151,7 +189,9 @@ export function ActionMenu({ label, items, disabled, triggerRef }: {
             tabIndex={-1}
             disabled={item.disabled}
             onClick={() => {
-              setOpen(false);
+              // Restore the opener before invoking an action. An action that
+              // opens a dialog can then capture the trigger for its return focus.
+              close();
               item.onSelect();
             }}
           >

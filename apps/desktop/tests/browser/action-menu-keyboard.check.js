@@ -98,6 +98,11 @@ async page => {
   await key("Space");
   cases["keyboard activates the focused dummy item exactly once"] =
     !await opened() && await events() === "second,first";
+  const afterAction = await active();
+  await key("Tab");
+  cases["activating an item returns focus and continues Tab after the trigger"] =
+    afterAction.name === "Mock menu" && (await active()).name === "After mock menu";
+  details.afterAction = afterAction;
 
   const allDisabled = page.getByRole("button", { name: "All unavailable", exact: true });
   await allDisabled.focus();
@@ -114,6 +119,41 @@ async page => {
       && !(await events()).includes("disabled") && !(await events()).includes("unexpected");
   details.allDisabled = { allDisabledOnTrigger, afterUnavailable, open: await opened(), events: await events() };
 
+  // The plugin batch dialog uses Modal's default focus restoration.
+  // Open and dismiss it; never invoke the batch operation itself.
+  const pluginResults = [];
+  for (const locale of ["zh-CN", "en-US"]) {
+    await page.goto(new URL("/__byok-api__/tests/browser/plugin-automation.html?locale=" + locale + "#/plugins", page.url()).href);
+    const more = page.getByRole("button", { name: locale === "zh-CN" ? "更多" : "More", exact: true });
+    const label = locale === "zh-CN" ? "批量 每日签到" : "Batch Daily check-in";
+    const item = menu.getByRole("menuitem", { name: label, exact: true });
+    const dialog = page.getByRole("dialog", { name: label, exact: true });
+    for (const pointer of [false, true]) {
+      if (pointer) {
+        await more.click();
+        await item.click();
+      } else {
+        await more.focus();
+        await key("ArrowDown");
+        await item.waitFor();
+        if (!await item.evaluate(element => element === document.activeElement))
+          throw new Error("The expected batch action is not focused");
+        await key("Enter");
+      }
+      await dialog.waitFor();
+      const cancel = dialog.getByRole("button", { name: locale === "zh-CN" ? "取消" : "Cancel", exact: true });
+      await page.waitForFunction(element => element === document.activeElement, await cancel.elementHandle());
+      await key("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      const restored = await more.evaluate(element => element === document.activeElement);
+      const actions = await page.evaluate(() => window.managerFixture.actions.length);
+      pluginResults.push({ locale, pointer, restored, actions });
+    }
+  }
+  cases["real plugin batch dialog restores focus to More on cancellation"] =
+    pluginResults.every(({ restored, actions }) => restored && actions === 0);
+  details.pluginResults = pluginResults;
+
   return { passed: Object.values(cases).every(Boolean), cases, details,
-    boundary: "real React portaled ActionMenu in Chromium, synthetic controls only, no real menu command/provider/backup/config mutation" };
+    boundary: "real React portaled ActionMenu and plugin batch dialog in Chromium, synthetic controls/responses only, no real menu command/provider/backup/config mutation" };
 }

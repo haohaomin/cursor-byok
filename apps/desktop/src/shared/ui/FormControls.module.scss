@@ -28,13 +28,14 @@
 }
 
 .focusHint {
+  // Kept in the DOM for aria-describedby, independent of focus and layout.
   display: none;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
-.field:focus-within > .focusHint {
-  display: block;
+// A focus-owned help overlay must not cover the next pointer target. The
+// separately hovered info icon still uses the normal scrollable tooltip.
+:global([role="tooltip"]):has(.focusHelp) {
+  pointer-events: none;
 }
 
 .input {
@@ -94,5 +95,14 @@
 
   &:hover {
     color: var(--vscode-foreground);
+  }
+}
+
+// Field captions are normal-size text, not inactive controls. Keep their
+// contrast readable on the ordinary light surfaces without changing the hint
+// icon, input, dark theme, or the browser's forced-colors palette.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .label > div:first-child {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
   }
 }

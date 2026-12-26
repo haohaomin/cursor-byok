@@ -80,6 +80,7 @@ function fixture() {
   const env = { el, frag, t: trans, styles, controls: styles, Icon: leaf };
   const Select = vm.runInNewContext(selectSource, {
     ...env, ...SelectHooks, forwardRef: render => render,
+    useKeepAliveContext: () => ({ active: false, _cacheKey: "" }),
     chevronDownIcon: "", VirtualList: virtualList, createPortal: child => child,
     document: { body: {}, addEventListener() {}, removeEventListener() {} },
   });

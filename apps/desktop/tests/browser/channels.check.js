@@ -8,7 +8,7 @@ async page => {
     const d=page.getByRole('dialog',{name:'新建渠道',exact:true});
     await d.getByRole('textbox',{name:'渠道名称',exact:true}).fill(name);
     await d.getByRole('textbox',{name:'服务器地址',exact:true}).fill('https://example.test:8443/prefix');
-    await d.getByRole('textbox',{name:'API Key 显示敏感内容',exact:true}).fill('synthetic-browser-key');
+    await d.getByRole('textbox',{name:'API Key',exact:true}).fill('synthetic-browser-key');
     await d.getByRole('button',{name:'保存',exact:true}).click(); return d;
   };
   await page.evaluate(()=>{window.channelFixture.failSave=true;});
