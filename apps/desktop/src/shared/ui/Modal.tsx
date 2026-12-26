@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, type KeyboardEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ScrollableContent } from "../virtual/ScrollableContent";
 import controls from "./Controls.module.scss";
 import styles from "./Modal.module.scss";
+import { registerModalLayer } from "./modalIsolation";
 
 type ModalProps = {
   id?: string;
@@ -49,12 +50,19 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
   const busyRef = useRef(Boolean(busy));
   const returnFocusRef = useRef(returnFocus);
   const titleId = useId();
+  const openingFocus = useRef<HTMLElement | null>(null);
   closeRef.current = onClose;
   busyRef.current = Boolean(busy);
   returnFocusRef.current = returnFocus;
+  useLayoutEffect(() => {
+    if (!open || !dialog.current) return;
+    // Capture the opener before the new layer makes its containing dialog inert.
+    openingFocus.current = document.activeElement as HTMLElement | null;
+    return registerModalLayer(dialog.current);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = openingFocus.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape" && !busyRef.current && !event.isComposing && event.keyCode !== 229) {
@@ -80,9 +88,14 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
+    // Inert elements cannot receive focus, but a document key listener can
+    // still run for their covered dialog. Do not compete with the new layer.
+    const onActiveKey = (event: KeyboardEvent) => {
+      if (!dialog.current?.inert) onKey(event);
+    };
+    document.addEventListener("keydown", onActiveKey);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onActiveKey);
       const target = returnFocusRef.current ? returnFocusRef.current() : previous;
       if (target && document.contains(target)) target.focus();
     };
