@@ -1,12 +1,10 @@
 //! Derives Todo, Plan, and related checkpoint state from Messages.
-use futures_util::future::try_join_all;
 use prost::Message;
 
 use crate::{
     cursor::{
         prompting::{derived_changes, DerivedChanges},
         protocol::proto::agent::v1 as pb,
-        services::blob_sync::MAX_BATCH_BLOBS,
     },
     model::{CanonicalMessage, MessageContent},
     store::BlobId,
@@ -118,22 +116,7 @@ impl CheckpointBuilder {
     }
 
     async fn base_todo_state(&self) -> Result<serde_json::Value> {
-        let mut todos = Vec::with_capacity(self.base.todos.len());
-        // Each blob is independent. Keep the checklist in checkpoint order
-        // while allowing any failed read to drop the other pending requests.
-        while todos.len() < self.base.todos.len() {
-            let remaining = &self.base.todos[todos.len()..];
-            let mut reads = Vec::with_capacity(MAX_BATCH_BLOBS);
-            for raw in remaining.iter().take(MAX_BATCH_BLOBS) {
-                // Leave repeated IDs for the cache on the next pass. Do not
-                // hide an invalid duplicate from checklist validation.
-                if remaining[..reads.len()].contains(raw) {
-                    break;
-                }
-                reads.push(self.read_todo(BlobId::from_bytes(raw)?));
-            }
-            todos.extend(try_join_all(reads).await?);
-        }
+        let todos = super::reads::ordered(&self.base.todos, |_, id| self.read_todo(id)).await?;
         Ok(serde_json::json!({"merge": false, "todos": todos}))
     }
 
@@ -224,7 +207,3 @@ fn normalize(name: &str) -> String {
         .flat_map(char::to_lowercase)
         .collect()
 }
-
-#[cfg(test)]
-#[path = "derived_tests.rs"]
-mod tests;

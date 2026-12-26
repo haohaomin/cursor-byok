@@ -6,7 +6,7 @@ use crate::{
         CanonicalMessage, ContentPart, ConversationId, MessageContent, Origin, ProjectedMessage,
         Role,
     },
-    store::{BlobId, Store},
+    store::Store,
     Error, Result,
 };
 
@@ -29,31 +29,31 @@ pub async fn hydrate(
     conversation: &ConversationId,
     state: &pb::ConversationStateStructure,
 ) -> Result<Vec<CanonicalMessage>> {
-    let mut messages = Vec::with_capacity(state.root_prompt_messages_json.len());
-    for (ordinal, raw_id) in state.root_prompt_messages_json.iter().enumerate() {
-        let id = BlobId::from_bytes(raw_id)?;
-        let Some(data) = sync.get(&id).await? else {
-            return Err(Error::Protocol(format!(
-                "missing message Blob {}",
-                id.to_base64()
-            )));
-        };
-        let mut message = decode(&data, format!("cursor-root:{}:{ordinal}", id.to_base64()))?;
-        // A client root may name a history entry, never arbitrary local Blobs.
-        // Only the identical tool result in this conversation owns its images.
-        if message.role == Role::Tool && message.message_id.starts_with("cursor-history:") {
-            let invalid = || Error::Protocol("unmatched inline history tool result".into());
-            let saved = store
-                .message(conversation, &message.message_id)
-                .await?
-                .ok_or_else(invalid)?;
-            if stable_messages("", std::slice::from_ref(&saved), "")? != [data] {
-                return Err(invalid());
+    let messages =
+        super::reads::ordered(&state.root_prompt_messages_json, |ordinal, id| async move {
+            let Some(data) = sync.get(&id).await? else {
+                return Err(Error::Protocol(format!(
+                    "missing message Blob {}",
+                    id.to_base64()
+                )));
+            };
+            let mut message = decode(&data, format!("cursor-root:{}:{ordinal}", id.to_base64()))?;
+            // A client root may name a history entry, never arbitrary local Blobs.
+            // Only the identical tool result in this conversation owns its images.
+            if message.role == Role::Tool && message.message_id.starts_with("cursor-history:") {
+                let invalid = || Error::Protocol("unmatched inline history tool result".into());
+                let saved = store
+                    .message(conversation, &message.message_id)
+                    .await?
+                    .ok_or_else(invalid)?;
+                if stable_messages("", std::slice::from_ref(&saved), "")? != [data] {
+                    return Err(invalid());
+                }
+                message = saved;
             }
-            message = saved;
-        }
-        messages.push(message);
-    }
+            Ok(message)
+        })
+        .await?;
     history::validate_tool_pairs(&messages)?;
     validate_prompt_root(&messages)?;
     Ok(messages)

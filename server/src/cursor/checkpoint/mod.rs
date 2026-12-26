@@ -6,6 +6,7 @@ mod files;
 mod inputs;
 pub mod messages;
 mod presentation;
+mod reads;
 mod recovery;
 mod roots;
 mod steps;
