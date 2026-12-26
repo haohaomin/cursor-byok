@@ -41,7 +41,8 @@
 .navigationGroup {
   display: flex;
   align-items: center;
-  color: color-mix(in srgb, var(--vscode-descriptionForeground) 65%, transparent);
+  // Keep small section labels secondary without losing normal-text contrast.
+  color: color-mix(in srgb, var(--vscode-foreground) 70%, transparent);
   font-size: type.$font-size-xs;
   font-weight: normal;
   padding: 5px 9px 2px;
@@ -98,6 +99,15 @@
     color: var(--vscode-testing-iconPassed, #73c991);
     background: color-mix(in srgb, var(--vscode-testing-iconPassed, #73c991) 10%, transparent);
     border-color: color-mix(in srgb, var(--vscode-testing-iconPassed, #73c991) 28%, transparent);
+  }
+}
+
+// The light theme needs a darker status foreground over the tinted badge.
+:global(:root[data-theme="default-light"]) .menuStatusTag {
+  color: color-mix(in srgb, var(--vscode-foreground) 80%, transparent);
+
+  &[data-taken] {
+    color: color-mix(in srgb, var(--vscode-foreground) 60%, var(--vscode-testing-iconPassed, #73c991));
   }
 }
 
@@ -163,6 +173,26 @@
   transform: translateX(6px);
 
   > button {
+    flex-shrink: 0;
+  }
+}
+
+// The overview has its own responsive range control. Other pages can have
+// arbitrarily wide action groups: keep their intrinsic controls in a real,
+// keyboard- and pointer-scrollable strip instead of pushing them behind the
+// sidebar or the right viewport edge.
+.scrollableActions {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--app-toolbar-height);
+  max-height: calc(var(--app-content-top) - var(--window-safe-top));
+  padding-block: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scroll-padding-inline: 24px;
+
+  > .pageActions {
     flex-shrink: 0;
   }
 }

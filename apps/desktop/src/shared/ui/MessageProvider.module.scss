@@ -14,6 +14,12 @@
 
 .message {
   max-width: min(520px, calc(100vw - 32px));
+  // A management error can include a long diagnostic. The app shell cannot
+  // scroll the notification portal, so keep the message inside the viewport
+  // and let its own scroll container expose the remaining text.
+  max-height: max(0px, calc(100vh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  max-height: max(0px, calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  overflow-y: auto;
   padding: 10px 16px;
   color: var(--vscode-notifications-foreground);
   background: var(--vscode-notifications-background);

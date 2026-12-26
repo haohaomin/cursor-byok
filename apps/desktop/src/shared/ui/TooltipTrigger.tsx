@@ -1,5 +1,6 @@
 import { cloneElement, useCallback, useEffect, useId, useRef, useState, type FocusEventHandler, type MouseEventHandler, type PointerEventHandler, type ReactElement } from "react";
 import { useTooltip, type TooltipAnchor } from "./Tooltip";
+import { useLayoutEffectOnActive } from "keepalive-for-react";
 
 
 function anchorFor(element: HTMLElement): TooltipAnchor {
@@ -29,6 +30,17 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
       timerRef.current = null;
     }
   }, []);
+  // The provider can retire a tooltip when its cached route is hidden, even
+  // though this trigger (and its hover state) remains mounted. Reset precisely
+  // this trigger's ownership before paint when that route becomes active again.
+  useLayoutEffectOnActive(() => {
+    clearTimer();
+    const previous = ownedAnchor.current;
+    ownedAnchor.current = null;
+    if (previous) releaseTooltip(previous);
+    setAnchor(null);
+  }, [clearTimer, releaseTooltip], true);
+
   const hide = useCallback(() => {
     clearTimer();
     setAnchor(null);

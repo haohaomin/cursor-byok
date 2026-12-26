@@ -46,6 +46,13 @@
   }
 }
 
+// VirtualPage extends behind the top toolbar and fades that part of its
+// viewport. Reserve that same region for native keyboard focus scrolling,
+// without changing pointer scrolling or the physical viewport dimensions.
+:global(.scroll-shadow-top) > .viewport {
+  scroll-padding-top: var(--oa-scrollbar-inset-top);
+}
+
 .content {
   min-width: 0;
 }

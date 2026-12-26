@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../shared/ui/Icon";
+import { useMessage } from "../shared/ui/message";
 import {
   windowCloseIcon,
   windowMaximizeIcon,
@@ -11,6 +12,7 @@ import styles from "./WindowControls.module.scss";
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const message = useMessage();
   const readMaximized = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -60,6 +62,13 @@ export function WindowControls() {
     await appWindow.toggleMaximize();
     await read?.();
   };
+  const runWindowAction = async (action: () => Promise<void>) => {
+    try {
+      await action();
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
   const maximizeLabel = maximized ? t("还原窗口") : t("最大化窗口");
 
   return <div className={styles.root}>
@@ -68,7 +77,7 @@ export function WindowControls() {
       className={styles.button}
       aria-label={t("最小化窗口")}
       title={t("最小化窗口")}
-      onClick={() => void appWindow.minimize()}
+      onClick={() => void runWindowAction(() => appWindow.minimize())}
     >
       <Icon icon={windowMinimizeIcon} size="1.1em" />
     </button>
@@ -77,7 +86,7 @@ export function WindowControls() {
       className={styles.button}
       aria-label={maximizeLabel}
       title={maximizeLabel}
-      onClick={() => void toggleMaximized()}
+      onClick={() => void runWindowAction(toggleMaximized)}
     >
       <Icon icon={maximized ? windowRestoreIcon : windowMaximizeIcon} size="1.1em" />
     </button>
@@ -86,7 +95,7 @@ export function WindowControls() {
       className={[styles.button, styles.close].join(" ")}
       aria-label={t("关闭窗口")}
       title={t("关闭窗口")}
-      onClick={() => void appWindow.close()}
+      onClick={() => void runWindowAction(() => appWindow.close())}
     >
       <Icon icon={windowCloseIcon} size="1.1em" />
     </button>

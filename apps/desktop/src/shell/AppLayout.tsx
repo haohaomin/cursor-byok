@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { IconifyIcon } from "@iconify/react/offline";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 import { NavLink, useLocation } from "react-router-dom";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
-import { api } from "../shared/api";
+import { api, packagedDesktop } from "../shared/api";
 import { PageLayout } from "./layout/PageLayout";
 import { Card } from "../shared/ui/Card";
 import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
@@ -30,6 +30,7 @@ const tutorialUrl = "https://docs.leokun.cn";
 export function AppLayout() {
   const { busy, cursorHarness } = useAppStore();
   const { availableVersion } = useUpdateStore();
+  const updateNoticeId = useId();
   const message = useMessage();
   const location = useLocation();
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
@@ -56,24 +57,36 @@ export function AppLayout() {
     { kind: "external", id: "tutorial", label: t("使用教程"), icon: flatColorAboutIcon },
   ];
 
-  const openTutorial = useCallback(() => {
+  const openTutorial = useCallback(async () => {
     setConfirmTutorial(false);
-    void api.openExternalUrl(tutorialUrl)
-      .then(() => {
-        setTutorialRead(true);
-        try {
-          localStorage.setItem(tutorialReadStorageKey, "true");
-        } catch {
-          // Read state remains valid for the current session when storage is unavailable.
-        }
-      })
-      .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
+    if (packagedDesktop) {
+      try {
+        await api.openExternalUrl(tutorialUrl);
+      } catch (cause) {
+        message(cause instanceof Error ? cause.message : String(cause));
+        return;
+      }
+    }
+    // On the Web the confirm control is a real link; no desktop bridge is present.
+    setTutorialRead(true);
+    try {
+      localStorage.setItem(tutorialReadStorageKey, "true");
+    } catch {
+      // Read state remains valid for the current session when storage is unavailable.
+    }
   }, [message]);
 
   const refresh = () => {
     if (location.pathname === "/calls") setManualRefreshRevision((revision) => revision + 1);
     void appStore.refresh();
   };
+
+  // Reuse the portal targets, but start a different route at the beginning
+  // of its own action strip. Ordinary store/poll updates keep scroll position.
+  const resetActionScroll = useCallback((region: HTMLDivElement | null) => {
+    const actions = region?.firstElementChild;
+    if (actions instanceof HTMLElement) actions.scrollLeft = 0;
+  }, [location.pathname]);
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
@@ -98,7 +111,7 @@ export function AppLayout() {
               </button>
             </div>
             : <div className={styles.navigationRow} key={item.path}>
-              <NavLink to={item.path} end={item.path === "/"}>
+              <NavLink to={item.path} end={item.path === "/"} aria-describedby={item.path === "/settings" && availableVersion ? updateNoticeId : undefined}>
                 {typeof item.icon === "string"
                   ? <Icon src={item.icon} size="1.3em" />
                   : <Icon icon={item.icon} size="1.3em" />}
@@ -109,7 +122,10 @@ export function AppLayout() {
                 >
                   {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
                 </span>}
-                {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
+                {item.path === "/settings" && availableVersion && <>
+                  <span className={styles.menuIndicatorDot} aria-hidden="true" />
+                  <span id={updateNoticeId} hidden>{t("发现新版本 {version}", { version: availableVersion })}</span>
+                </>}
               </NavLink>
             </div>)}
           </div>
@@ -122,14 +138,15 @@ export function AppLayout() {
       title={t("打开使用教程？")}
       cancelLabel={t("取消")}
       confirmLabel={t("打开教程")}
+      confirmHref={packagedDesktop ? undefined : tutorialUrl}
       onCancel={() => setConfirmTutorial(false)}
       onConfirm={openTutorial}
     >
       <p>{t("将在系统浏览器中打开使用教程，是否继续？")}</p>
     </ConfirmDialog>
     <main className={styles.content}>
-      <div className={styles.actionRegion}>
-        <Card className={styles.actions}>
+      <div className={styles.actionRegion} ref={resetActionScroll}>
+        <Card className={location.pathname === "/" ? styles.actions : `${styles.actions} ${styles.scrollableActions}`}>
           <div ref={setLeftActionTarget} className={styles.pageActions} />
           {location.pathname !== "/" && location.pathname !== "/mcp" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={refresh}>
             <Icon className={busy ? controls.spin : ""} icon={refreshIcon} size="1.1em" />

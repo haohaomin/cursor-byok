@@ -11,6 +11,7 @@ import {
   type Ref,
 } from "react"
 import {
+  hasScrollBelow,
   useScrollableModel,
   type ScrollAreaApi,
   type ScrollAreaState,
@@ -316,6 +317,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         className={hostClassName}
         style={hostStyle}
         data-scrolled={state.scrollTop > 0 ? "true" : "false"}
+        data-scroll-below={hasScrollBelow(state) ? "true" : "false"}
       >
         <div
           ref={setViewportRef}

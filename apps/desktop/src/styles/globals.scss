@@ -81,6 +81,9 @@ button {
 
 .scroll-shadow-bottom {
   --scroll-shadow-bottom-size: 16px;
+}
+
+.scroll-shadow-bottom[data-scroll-below="true"] {
   -webkit-mask-image: linear-gradient(
     to bottom,
     black 0,

@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, type KeyboardEventHandler, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ScrollableContent } from "../virtual/ScrollableContent";
 import controls from "./Controls.module.scss";
 import styles from "./Modal.module.scss";
+import { registerModalLayer } from "./modalIsolation";
 
 type ModalProps = {
   id?: string;
@@ -21,10 +22,11 @@ type ModalProps = {
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onSubmit?: () => void;
-  onSubmitKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
+  onSubmitKeyDown?: KeyboardEventHandler<HTMLButtonElement | HTMLAnchorElement>;
   secondaryAction?: ReactNode;
   closeLabel?: string;
   submitLabel?: string;
+  submitHref?: `https://${string}`;
   submitDisabled?: boolean;
 };
 
@@ -42,21 +44,29 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
-export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
+export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitHref, submitDisabled = false }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const submitButton = useRef<HTMLButtonElement>(null);
+  const submitControl = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const rememberSubmit = (node: HTMLButtonElement | HTMLAnchorElement | null) => { submitControl.current = node; };
   const closeRef = useRef(onClose);
   const busyRef = useRef(Boolean(busy));
   const returnFocusRef = useRef(returnFocus);
   const titleId = useId();
+  const openingFocus = useRef<HTMLElement | null>(null);
   closeRef.current = onClose;
   busyRef.current = Boolean(busy);
   returnFocusRef.current = returnFocus;
+  useLayoutEffect(() => {
+    if (!open || !dialog.current) return;
+    // Capture the opener before the new layer makes its containing dialog inert.
+    openingFocus.current = document.activeElement as HTMLElement | null;
+    return registerModalLayer(dialog.current);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    const previous = document.activeElement as HTMLElement | null;
+    const previous = openingFocus.current;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || dialog.current !== topDialog()) return;
       if (event.key === "Escape" && !busyRef.current && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
         closeRef.current();
@@ -80,22 +90,28 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
         first.focus();
       }
     };
-    document.addEventListener("keydown", onKey);
+    // Inert elements cannot receive focus, but a document key listener can
+    // still run for their covered dialog. Do not compete with the new layer.
+    const onActiveKey = (event: KeyboardEvent) => {
+      if (!dialog.current?.inert) onKey(event);
+    };
+    document.addEventListener("keydown", onActiveKey);
     return () => {
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onActiveKey);
       const target = returnFocusRef.current ? returnFocusRef.current() : previous;
-      if (target && document.contains(target)) target.focus();
+      const top = topDialog();
+      if (target && document.contains(target) && (!top || top.contains(target))) target.focus();
     };
   }, [open]);
   useEffect(() => {
     if (!open) return;
     const focusFrame = requestAnimationFrame(() => {
       const currentDialog = dialog.current;
-      if (!currentDialog) return;
+      if (!currentDialog || currentDialog !== topDialog()) return;
       const active = document.activeElement;
       if (active !== currentDialog && currentDialog.contains(active) && !active?.matches(":disabled")) return;
-      const target = initialFocus === "submit" && !submitButton.current?.disabled
-        ? submitButton.current
+      const target = initialFocus === "submit" && !submitControl.current?.matches(":disabled")
+        ? submitControl.current
         : focusableElements(currentDialog)[0];
       (target ?? currentDialog).focus();
     });
@@ -104,7 +120,7 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
   if (!open) return null;
   return createPortal(<div className={styles.mask}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
-    <div id={id} ref={dialog} className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
+    <div id={id} ref={dialog} data-byok-modal className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
       <header id={titleId}>{title}</header>
       {banner && <div className={styles.banner}>{banner}</div>}
       {scrollBody
@@ -113,8 +129,16 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       <footer>
         <button type="button" className={controls.primary} disabled={busy} onClick={onClose}>{closeLabel}</button>
         {secondaryAction}
-        {onSubmit && <button ref={submitButton} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>}
+        {onSubmit && (submitHref && !busy && !submitDisabled
+          ? <a ref={rememberSubmit} className={controls.primary} href={submitHref} target="_blank" rel="noopener noreferrer" onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{submitLabel}</a>
+          : <button ref={rememberSubmit} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>)}
       </footer>
     </div>
   </div>, document.body);
+}
+
+// Modal masks are sibling portals with the same stacking level. Only the
+// last rendered (topmost) dialog may trap focus or handle dismissal.
+function topDialog() {
+  return [...document.body.querySelectorAll<HTMLElement>("[data-byok-modal]")].at(-1);
 }

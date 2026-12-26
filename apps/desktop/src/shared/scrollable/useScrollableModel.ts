@@ -23,6 +23,12 @@ export interface ScrollAreaState {
   isScrolling: boolean
 }
 
+/** Only show a lower scroll affordance while content actually remains below. */
+export function hasScrollBelow(state: ScrollAreaState): boolean {
+  return state.viewportHeight > 0 && state.isScrollable
+    && state.scrollTop + state.viewportHeight < state.scrollHeight - 1
+}
+
 export interface ScrollMetrics extends ScrollAreaState {
   maxScrollTop: number
   trackHeight: number
@@ -116,6 +122,7 @@ function shouldCommitState(
     previous.scrollHeight !== next.scrollHeight ||
     previous.isScrollable !== next.isScrollable ||
     previous.isScrolling !== next.isScrolling ||
+    hasScrollBelow(previous) !== hasScrollBelow(next) ||
     (previous.scrollTop > 0) !== (next.scrollTop > 0)
   )
 }
