@@ -46,8 +46,19 @@ async page => {
       await dlg.getByRole("button",{name:buttonName,exact:true}).click();await page.getByRole("option",{name:option,exact:true}).click();await page.keyboard.press("Escape");
     };
     await open();await dlg.waitFor();await selectModel(allName,"GPT-5.2");
+    if (locale === "zh-CN") {
+      // A closed list can uncover an underlying Help button under the pointer.
+      await page.getByRole("button", {name:"查看说明", exact:true}).first().hover();
+      check(!await page.getByRole("tooltip").count(), "A background explanation covered the range filter");
+    }
     check(!await status(oneName).count(),"Unapplied draft was exposed as an active model filter");
     await dlg.getByRole("button",{name:cancelName,exact:true}).click();await dlg.waitFor({state:"hidden"});
+    if (locale === "zh-CN") {
+      await page.getByRole("button", {name:"查看说明", exact:true}).nth(1).hover();
+      await page.getByRole("tooltip").waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("tooltip").waitFor({state:"hidden"});
+    }
     check(!await status(oneName).count(),"Cancelled draft was exposed as an active model filter");
     await open();await selectModel(allName,"GPT-5.2");before=await requestCount();await dlg.getByRole("button",{name:applyName,exact:true}).click();await waitRequest(before,true);await dlg.waitFor({state:"hidden"});
     check(await status(oneName).count()===1,`${locale} ${width}: applied filter has no visible status`);

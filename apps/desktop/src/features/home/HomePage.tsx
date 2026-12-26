@@ -204,6 +204,7 @@ export function HomePage() {
       estimatedHeight: 130,
       content: <HomeMetrics
         data={metrics}
+        suspendTooltips={customOpen}
         refreshVersion={refreshVersion}
         onOpen={setUsageMetric}
       />,

@@ -14,7 +14,9 @@ async (page) => {
     const dialog = page.getByRole("dialog", { name: "自定义概览筛选", exact: true });
     const open = async () => {
       await trigger.focus();
-      await trigger.press(width === 1100 ? "Enter" : "End");
+      // Native selects use platform-specific navigation keys.
+      if (width === 1100) await trigger.press("Enter");
+      else await trigger.selectOption("custom");
       await dialog.waitFor();
     };
     const checkFocus = async (target, label) => {

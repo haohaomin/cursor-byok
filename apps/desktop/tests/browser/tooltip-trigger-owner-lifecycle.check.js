@@ -137,13 +137,15 @@ async ({mode,open}, assert) => {
   {
     const f=await open({surface:"home",width:960,height:230});
     const p=f.page,region=p.getByRole("region",{name:"Call statistics",exact:true});
-    const article=region.locator("article").filter({has:p.getByText("Estimated value",{exact:true})});
+    const article=region.getByRole("article").filter({hasText:"Estimated value"});
     const info=article.getByRole("button",{name:"View instructions",exact:true});
     await info.hover();
     const tip=p.getByRole("tooltip").filter({hasText:"Estimated using global and model-level token prices."});
     await tip.waitFor({state:"visible"});
     const dims=await tip.evaluate(t=>({height:t.clientHeight,scrollHeight:t.scrollHeight,top:t.scrollTop,id:t.getAttribute("id")}));
-    assert(dims.scrollHeight>dims.height+8&&dims.top===0&&!dims.id,"Expected real scrollable rich consumer without trigger-owned ID");
+    const description = await info.getAttribute("aria-describedby");
+    assert(description && dims.id === description + "-popup", "Metric explanation lost its own popup");
+    assert(dims.scrollHeight>dims.height+8&&dims.top===0,"Expected a scrollable metric explanation");
     const box=await tip.boundingBox();assert(box&&box.height>25);
     const inside={x:box.x+box.width/2,y:box.y+Math.min(box.height/2,40)};
     assert(await p.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest('[role="tooltip"]')),inside));
@@ -159,7 +161,7 @@ async ({mode,open}, assert) => {
     const scrolled=await handle.evaluate(t=>t.scrollTop);
     await p.mouse.move(1,1);
     await tip.waitFor({state:"hidden"});
-    cases.push({case:"direct idless shared-provider rich tooltip remains hoverable and scrollable",dims,scrolled,boundary:await f.finish()});
+    cases.push({case:"metric explanation remains hoverable and scrollable",dims,scrolled,boundary:await f.finish()});
   }
 
   return {passed:true,mode,cases};

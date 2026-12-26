@@ -1,4 +1,4 @@
-import { useEffect, useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
@@ -44,19 +44,26 @@ function elementAnchor(element: HTMLElement): TooltipAnchor {
   };
 }
 
-function InfoTooltip({ content }: { content: string }) {
-  const { show, hide } = useTooltip();
+function InfoTooltip({ content, suspended }: { content: string; suspended: boolean }) {
+  const { show, hide, release } = useTooltip();
+  const anchor = useRef<TooltipAnchor | null>(null);
   const descriptionId = useId();
-  const popupId = `${descriptionId}-popup`;
-  const open = (element: HTMLElement) => show(elementAnchor(element), popupId, <div className={styles.tooltipText}>{content}</div>);
 
-  useEffect(() => {
-    const dismiss = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.getElementById(popupId)) hide();
+  // Dismissing the model list can expose an icon underneath a stationary
+  // pointer. Its explanation must not cover the filter's Apply or Cancel.
+  useLayoutEffect(() => {
+    if (suspended) return;
+    return () => {
+      if (anchor.current) release(anchor.current);
+      anchor.current = null;
     };
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
-  }, [hide, popupId]);
+  }, [suspended, release]);
+
+  const open = (element: HTMLElement) => {
+    if (suspended) return;
+    anchor.current = elementAnchor(element);
+    show(anchor.current, `${descriptionId}-popup`, <div className={styles.tooltipText}>{content}</div>);
+  };
 
   return <button
     type="button"
@@ -70,7 +77,12 @@ function InfoTooltip({ content }: { content: string }) {
   ><Icon icon={informationOutlineIcon} size="1.1em" /><span id={descriptionId} hidden>{content}</span></button>;
 }
 
-export function HomeMetrics({ data, onOpen, refreshVersion = 0 }: { data: HomeMetricsData; onOpen?: (metric: UsageMetric) => void; refreshVersion?: number }) {
+export function HomeMetrics({ data, onOpen, refreshVersion = 0, suspendTooltips }: {
+  data: HomeMetricsData;
+  onOpen?: (metric: UsageMetric) => void;
+  refreshVersion?: number;
+  suspendTooltips: boolean;
+}) {
   const inputTokens = Math.max(0, data.promptTokens - data.cacheReadTokens - data.cacheWriteTokens);
   const outputTokens = Math.max(0, data.tokenUsage - data.promptTokens);
   const defaultCacheHitRate = calculateRate(data.cacheReadTokens, data.cacheReadTokens + inputTokens);
@@ -126,13 +138,13 @@ export function HomeMetrics({ data, onOpen, refreshVersion = 0 }: { data: HomeMe
   return <div className={styles.scroller}>
     <section className={styles.root} aria-label={t("调用统计")}>
       <article className={styles.metric}>
-        <div className={styles.label}>{t("缓存命中率")}<InfoTooltip content={cacheTooltip} /></div>
+        <div className={styles.label}>{t("缓存命中率")}<InfoTooltip suspended={suspendTooltips} content={cacheTooltip} /></div>
         <button type="button" className={styles.details} aria-label={t("按模型查看：{metric}", { metric: t("缓存命中率") })} onClick={() => onOpen?.("cache")} disabled={!onOpen}>
           <CacheHitRateChart rate={defaultCacheHitRate} animationKey={refreshVersion} />
         </button>
       </article>
       <article className={styles.metric}>
-        <div className={styles.label}>{t("LLM 调用")}<InfoTooltip content={callsTooltip} /></div>
+        <div className={styles.label}>{t("LLM 调用")}<InfoTooltip suspended={suspendTooltips} content={callsTooltip} /></div>
         <button type="button" className={styles.details} aria-label={t("按模型查看：{metric}", { metric: t("LLM 调用") })} onClick={() => onOpen?.("calls")} disabled={!onOpen}>
           <div className={styles.value} title={formatInteger(data.llmCalls)}>{formatCompactInteger(data.llmCalls)}</div>
           <div className={styles.secondary}>{t("成功 {successful} / 异常 {failed}", {
@@ -142,14 +154,14 @@ export function HomeMetrics({ data, onOpen, refreshVersion = 0 }: { data: HomeMe
         </button>
       </article>
       <article className={styles.metric}>
-        <div className={styles.label}>{t("Token 消耗")}<InfoTooltip content={tokensTooltip} /></div>
+        <div className={styles.label}>{t("Token 消耗")}<InfoTooltip suspended={suspendTooltips} content={tokensTooltip} /></div>
         <button type="button" className={styles.details} aria-label={t("按模型查看：{metric}", { metric: t("Token 消耗") })} onClick={() => onOpen?.("tokens")} disabled={!onOpen}>
           <div className={styles.value} title={formatInteger(data.tokenUsage)}>{formatCompactInteger(data.tokenUsage)}</div>
           <div className={styles.secondary}>{t("提示词 {tokens}", { tokens: formatCompactInteger(data.promptTokens) })}</div>
         </button>
       </article>
       <article className={styles.metric}>
-        <div className={styles.label}>{t("价值估算")}<InfoTooltip content={costTooltip} /></div>
+        <div className={styles.label}>{t("价值估算")}<InfoTooltip suspended={suspendTooltips} content={costTooltip} /></div>
         <button type="button" className={styles.details} aria-label={t("按模型查看：{metric}", { metric: t("价值估算") })} onClick={() => onOpen?.("cost")} disabled={!onOpen}>
           <div className={styles.value} title={formatUSD(totalCost)}>{formatUSD(totalCost)}</div>
           <div className={styles.secondary}>{t("缓存读写 {cost}", { cost: formatUSD(cacheCost) })}</div>
