@@ -167,6 +167,26 @@
   }
 }
 
+// The overview has its own responsive range control. Other pages can have
+// arbitrarily wide action groups: keep their intrinsic controls in a real,
+// keyboard- and pointer-scrollable strip instead of pushing them behind the
+// sidebar or the right viewport edge.
+.scrollableActions {
+  justify-content: flex-start;
+  height: auto;
+  min-height: var(--app-toolbar-height);
+  max-height: calc(var(--app-content-top) - var(--window-safe-top));
+  padding-block: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scroll-padding-inline: 24px;
+
+  > .pageActions {
+    flex-shrink: 0;
+  }
+}
+
 .pageActions {
   display: flex;
   min-width: 0;

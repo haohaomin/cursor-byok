@@ -75,6 +75,13 @@ export function AppLayout() {
     void appStore.refresh();
   };
 
+  // Reuse the portal targets, but start a different route at the beginning
+  // of its own action strip. Ordinary store/poll updates keep scroll position.
+  const resetActionScroll = useCallback((region: HTMLDivElement | null) => {
+    const actions = region?.firstElementChild;
+    if (actions instanceof HTMLElement) actions.scrollLeft = 0;
+  }, [location.pathname]);
+
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
       <nav className={styles.navigation} aria-label={t("主菜单")}>
@@ -128,8 +135,8 @@ export function AppLayout() {
       <p>{t("将在系统浏览器中打开使用教程，是否继续？")}</p>
     </ConfirmDialog>
     <main className={styles.content}>
-      <div className={styles.actionRegion}>
-        <Card className={styles.actions}>
+      <div className={styles.actionRegion} ref={resetActionScroll}>
+        <Card className={location.pathname === "/" ? styles.actions : `${styles.actions} ${styles.scrollableActions}`}>
           <div ref={setLeftActionTarget} className={styles.pageActions} />
           {location.pathname !== "/" && location.pathname !== "/mcp" && <TooltipTrigger label={t("刷新")}><button className={controls.iconButton} aria-label={t("刷新")} disabled={busy} onClick={refresh}>
             <Icon className={busy ? controls.spin : ""} icon={refreshIcon} size="1.1em" />
