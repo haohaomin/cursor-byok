@@ -267,6 +267,126 @@ fn review_skill(content: &str, disabled: bool) -> pb::AgentSkill {
 }
 
 #[test]
+fn globally_delivered_agents_rules_remain_local_to_their_source_directory() {
+    use pb::cursor_rule_type::Type;
+    let global = pb::CursorRule {
+        r#type: Some(pb::CursorRuleType {
+            r#type: Some(Type::Global(pb::CursorRuleTypeGlobal {})),
+        }),
+        content: "Project conventions".into(),
+        ..Default::default()
+    };
+    for (path, directory) in [
+        ("/repo/frontend/AGENTS.md", "/repo/frontend"),
+        (r"C:\repo\backend\AGENTS.md", r"C:\repo\backend"),
+        ("//host/app & test/AGENTS.md", "//host/app &amp; test"),
+        (r"\\host\share\应用\AGENTS.md", r"\\host\share\应用"),
+        ("frontend/AGENTS.md", "frontend"),
+        ("C:/AGENTS.md", "C:/"),
+        ("/AGENTS.md", "/"),
+        (r"C:\AGENTS.md", r"C:\"),
+    ] {
+        let rule = pb::CursorRule {
+            full_path: path.into(),
+            ..global.clone()
+        };
+        let compiled = context::compile_context(&request_context(rule.clone()), "2026-12-26");
+        let selected = context::render_selection(
+            &pb::SelectedContext {
+                cursor_rules: vec![pb::SelectedCursorRule {
+                    rule: Some(rule.clone()),
+                }],
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(selected, compiled);
+        assert!(
+            compiled.contains(&format!("<scope>{directory}</scope>")),
+            "{compiled}"
+        );
+        assert!(!compiled.contains("type=\"global\""));
+        let narrower = pb::CursorRule {
+            scoped_to: vec!["specific".into()],
+            ..rule
+        };
+        let text = context::compile_context(&request_context(narrower), "2026-12-26");
+        assert!(text.contains("<scope>specific</scope>"));
+        assert_eq!(text.matches("<scope>").count(), 1);
+    }
+    for path in [
+        "",
+        "AGENTS.md",
+        "/repo/.cursor/rules/all.mdc",
+        "/repo/not-AGENTS.md",
+    ] {
+        let rule = pb::CursorRule {
+            full_path: path.into(),
+            ..global.clone()
+        };
+        let text = context::compile_context(&request_context(rule), "2026-12-26");
+        assert!(text.contains("type=\"global\""));
+        assert!(!text.contains("<scoped_to>"));
+    }
+}
+
+#[test]
+fn skill_scope_changes_append_context_and_survive_checkpoint_recovery() {
+    let mut skill = review_skill("internal skill body", false);
+    skill.globs = vec!["ui/**/*.tsx".into()];
+    skill.scoped_to = vec!["/work/a&b".into()];
+    skill.environments = vec!["dev".into()];
+    skill.disabled_environments = vec!["cloud".into()];
+    let original = skill.clone();
+    let mut history = Vec::new();
+    for change in 0..=5 {
+        match change {
+            0 => {}
+            1 => skill.globs[0] = "api/**/*.py".into(),
+            2 => skill.scoped_to[0] = "/work/other".into(),
+            3 => skill.environments[0] = "cli".into(),
+            4 => skill.disabled_environments[0] = "desktop".into(),
+            _ => skill = original.clone(),
+        }
+        let context = pb::RequestContext {
+            agent_skills: vec![skill.clone()],
+            ..Default::default()
+        };
+        let before = project_messages(&history).unwrap();
+        let event = format!("skill-change-{change}");
+        history.push(
+            compile_request_context(&event, "", &context, &history)
+                .unwrap()
+                .expect("a change in applicability needs a new snapshot"),
+        );
+        let rendered = context::compile_context(&context, "2026-12-26");
+        assert!(!rendered.contains("internal skill body"));
+        for part in [
+            format!("<glob>{}</glob>", skill.globs[0]),
+            format!("<scope>{}</scope>", context::xml(&skill.scoped_to[0])),
+            format!("<environment>{}</environment>", skill.environments[0]),
+            format!(
+                "<disabled_environment>{}</disabled_environment>",
+                skill.disabled_environments[0]
+            ),
+        ] {
+            assert!(rendered.contains(&part), "{rendered}");
+        }
+        let wire = messages::stable_messages("", &history, "test").unwrap();
+        let recovered = wire
+            .iter()
+            .map(|v| messages::decode(v, "blob".into()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(recovered, history);
+        assert!(project_messages(&recovered).unwrap().starts_with(&before));
+        assert!(compile_request_context(&event, "", &context, &recovered)
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[test]
 fn skill_disabled_for_model_does_not_suppress_identical_scoped_rule() {
     let rule = scoped_rule("frontend/**/*.tsx");
     let expected = context::compile_context(&request_context(rule.clone()), "2026-10-14");

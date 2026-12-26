@@ -386,15 +386,7 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         )
     }));
     sections.extend(rules::section(rules));
-    let skills = visible_skills
-        .map(|skill| {
-            format!(
-                "<agent_skill fullPath=\"{}\">{}</agent_skill>",
-                xml(&skill.full_path),
-                xml(&skill.description),
-            )
-        })
-        .collect::<Vec<_>>();
+    let skills = visible_skills.map(rules::skill).collect::<Vec<_>>();
     if !skills.is_empty() {
         sections.push(format!(
             "<agent_skills>\n<available_skills>\n{}\n</available_skills>\n</agent_skills>",
