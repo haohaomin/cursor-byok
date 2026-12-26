@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { init, Rect, type ElementEvent } from "zrender";
 import type { Locale } from "../../../i18n/runtime";
 import { useI18n } from "../../../i18n/store";
@@ -105,6 +105,44 @@ function dayIndex(cells: CalendarCell[], date: string | null) {
     distance = next;
   }
   return nearest;
+}
+
+function CalendarAxis({ labels, canvasRef }: {
+  labels: AxisLabel[];
+  canvasRef: RefObject<HTMLDivElement | null>;
+}) {
+  const axisRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const axis = axisRef.current;
+    const canvas = canvasRef.current;
+    if (!axis || !canvas) return;
+    const nodes = [...axis.querySelectorAll<HTMLSpanElement>("span")];
+    const place = () => {
+      // Use the full chart content width, not the narrower scrolling viewport.
+      const width = canvas.clientWidth;
+      if (width <= 0) return;
+      const sizes = nodes.map((node) => node.getBoundingClientRect().width);
+      let lastEnd = -Infinity;
+      nodes.forEach((node, index) => {
+        const size = sizes[index];
+        const left = Math.max(0, Math.min(labels[index].left, width - size));
+        node.style.left = `${left}px`;
+        const fits = size <= width && left >= lastEnd;
+        node.style.visibility = fits ? "" : "hidden";
+        if (fits) lastEnd = left + size;
+      });
+    };
+    place();
+    // Font/locale changes and chart resizes can change the actual text width.
+    const observer = new ResizeObserver(place);
+    observer.observe(canvas);
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [labels, canvasRef]);
+
+  return <div ref={axisRef} className={styles.axis} aria-hidden="true">
+    {labels.map((label) => <span key={label.key} style={{ left: label.left }}>{label.text}</span>)}
+  </div>;
 }
 
 export function ContributionCalendarChart({ data }: ContributionCalendarChartProps) {
@@ -302,9 +340,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
           width: cellSize.width,
           height: cellSize.height,
         }} />}
-        <div className={styles.axis} aria-hidden="true">
-          {axisLabels.map((label) => <span key={label.key} style={{ left: label.left }}>{label.text}</span>)}
-        </div>
+        <CalendarAxis labels={axisLabels} canvasRef={canvasRef} />
       </div>
       <div className={styles.dateExplorer}>
         <label htmlFor={dateExplorerId}>{t("按日期查看 Token 用量")}</label>

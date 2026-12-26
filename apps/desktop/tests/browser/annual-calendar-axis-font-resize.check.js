@@ -1,0 +1,14 @@
+// Force a real rendered font width change without requerying or moving the canvas.
+async page=>{
+ const url=new URL(page.url());
+ if(!["127.0.0.1","localhost","[::1]"].includes(url.hostname)||!url.pathname.endsWith("/product-demo/demo/index.html"))throw new Error("Open local product demo first");
+ url.search="?locale=zh-CN";url.hash="/";
+ page.setDefaultTimeout(30000);await page.setViewportSize({width:1100,height:900});await page.emulateMedia({reducedMotion:'reduce'});await page.goto(url.href);await page.reload();
+ await page.getByRole('button',{name:'自定义',exact:true}).click();const dialog=page.getByRole('dialog',{name:'自定义概览筛选',exact:true});await dialog.locator('input[type=text]').nth(0).fill('2026-09-01 00:00');await dialog.locator('input[type=text]').nth(1).fill('2026-09-02 12:00');await dialog.getByRole('button',{name:'应用',exact:true}).click();await dialog.waitFor({state:'hidden'});
+ const region=page.getByRole('region',{name:'过去一年的 Token 用量',exact:true});const chart=region.getByRole('img');const axis=chart.locator('..').locator('div[aria-hidden=true]');await chart.locator('canvas').first().waitFor();await axis.locator('span').first().waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('section[aria-label="过去一年的 Token 用量"] input[type=range]')].some(el=>el.getAttribute("aria-valuetext")?.startsWith("2026年9月2日 UTC")));
+ const inspect=()=>region.evaluate(el=>{const chart=el.querySelector('[role=img]'),b=chart.getBoundingClientRect();const labels=[...chart.parentElement.querySelectorAll('div[aria-hidden=true] span')].filter(s=>getComputedStyle(s).visibility!=='hidden').map(s=>{const r=document.createRange();r.selectNodeContents(s);const v=r.getBoundingClientRect();return{text:s.textContent,left:v.left-b.left,right:v.right-b.left};});return{width:b.width,labels,clipped:labels.filter(l=>l.left<-.5||l.right>b.width+.5),overlap:labels.filter((l,i)=>i&&labels[i-1].right>l.left+.5)};});
+ await page.waitForTimeout(250);const original=await inspect();await axis.evaluate(el=>el.style.fontSize='24px');await page.waitForTimeout(350);const enlarged=await inspect();await axis.evaluate(el=>el.style.fontSize='');await page.waitForTimeout(350);const restored=await inspect();
+ if(original.labels.at(-1)?.text!=="9月"||enlarged.labels.at(-1)?.text!=="9月"||enlarged.labels.at(-1).right-enlarged.labels.at(-1).left < original.labels.at(-1).right-original.labels.at(-1).left+10||[original,enlarged,restored].some(i=>i.clipped.length||i.overlap.length)||restored.labels.length!==original.labels.length||enlarged.labels.length<8)throw new Error(JSON.stringify({original,enlarged,restored}));
+ return {passed:true,original:original.labels.length,enlarged:enlarged.labels.length,restored:restored.labels.length,lastEnlarged:enlarged.labels.at(-1),clipAndOverlap:0};
+}
