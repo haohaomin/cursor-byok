@@ -63,7 +63,10 @@
   border: 1px solid var(--vscode-dropdown-border);
   border-radius: var(--oa-overlay-radius);
   box-shadow: var(--oa-dropdown-shadow);
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  > * { flex-shrink: 0; }
 
   .timeField {
     display: grid;

@@ -58,7 +58,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
         padding: 10,
         apply: ({ availableHeight }) => setPosition((current) => ({
           ...current,
-          maxHeight: Math.max(240, availableHeight),
+          maxHeight: Math.max(0, availableHeight),
         })),
       })],
     }).then(({ x, y }) => setPosition((current) => ({ ...current, left: x, top: y }))));
