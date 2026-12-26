@@ -16,7 +16,7 @@ import {
 } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { appStore } from "../../shared/store/appStore";
-import { formatPercentageValue } from "../../shared/utils/numberFormat";
+import { formatMetricCount, formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
@@ -741,7 +741,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       {item.metrics.map((metric) => <div key={metric.id} className={styles.resourceMetric}>
         <span>{metric.unit === "percent"
           ? t("{label} 剩余 {percent}%", { label: pluginText(metric.label, locale), percent: formatPercentageValue(metric.value) })
-          : `${pluginText(metric.label, locale)}: ${metric.value}`}</span>
+          : `${pluginText(metric.label, locale)}: ${formatMetricCount(metric.value)}`}</span>
         {(metric.unit === "percent" || metric.resetAtMs != null) && <ResourceTime kind="reset" value={metric.resetAtMs} />}
         {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}

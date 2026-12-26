@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatCompactInteger, formatInteger, formatPercentageValue, setNumberFormatLocale } from "../src/shared/utils/numberFormat.ts";
+import { formatCompactInteger, formatInteger, formatMetricCount, formatPercentageValue, setNumberFormatLocale } from "../src/shared/utils/numberFormat.ts";
+
+test("plugin credits retain small amounts without displaying floating point noise", () => {
+  try {
+    for (const locale of ["zh-CN", "en-US", "pt-BR", "ru-RU"]) {
+      setNumberFormatLocale(locale);
+      const decimal = locale === "pt-BR" || locale === "ru-RU" ? "," : ".";
+      assert.deepEqual(
+        [0, 7, 0.25, 97.75, 0.1 + 0.2, 0.00000123].map(formatMetricCount),
+        ["0", "7", "0.25", "97.75", "0.3", "0.00000123"].map((value) => value.replace(".", decimal)),
+        locale,
+      );
+      assert.equal(formatMetricCount(1_234_567_890_123), formatInteger(1_234_567_890_123));
+    }
+  } finally {
+    setNumberFormatLocale("en-US");
+  }
+});
 
 test("remaining percentages preserve real endpoints and use the active decimal separator", () => {
   try {

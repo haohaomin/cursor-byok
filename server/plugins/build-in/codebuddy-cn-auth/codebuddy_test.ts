@@ -14,7 +14,7 @@ import { codeBuddyProvider } from "./provider.ts";
 import { accountData, credentialDraft } from "./credentials.ts";
 import { parseCredentialFiles } from "./import.ts";
 import { parseCodeBuddyQuota, quotaExhaustedPatch, quotaState } from "./quota.ts";
-import { refreshAccount } from "./resources.ts";
+import { presentAccount, refreshAccount } from "./resources.ts";
 import { RESOURCE_TYPE } from "./constants.ts";
 
 async function runCheckIn(resource: ResourceSnapshot, input: JsonValue, ctx: PluginContext) {
@@ -243,6 +243,27 @@ Deno.test("quota reads the spendable pool and skips expired grants", () => {
   assertEquals(quota.grants.length, 1);
   assertEquals(quota.grants[0].name, "Grant");
   assertEquals(quota.grants[0].remaining, 97.75);
+});
+
+Deno.test("account metrics preserve fractional credits in each pool and the total", () => {
+  const fixed = {
+    CycleEndTime: "2099-03-01T00:00:00Z",
+    DeductionEndTime: "2099-04-01T00:00:00Z",
+    CycleCapacitySizePrecise: 200,
+    CycleCapacityRemainPrecise: 0.25,
+  };
+  const bonus = { CapacitySizePrecise: 100, CapacityRemainPrecise: 97.75 };
+  for (const Accounts of [[fixed], [fixed, bonus]]) {
+    const quota = parseCodeBuddyQuota({ Accounts });
+    const view = presentAccount(snapshot({ accessToken: "test", quota }));
+    assertEquals(
+      view.metrics?.map(({ id, value }) => [id, value]),
+      Accounts.length === 1
+        ? [["subscription", 0.25], ["total", 0.25]]
+        : [["subscription", 0.25], ["grants", 97.75], ["total", 98]],
+    );
+    assertEquals(quotaState(quota), { status: "ready" });
+  }
 });
 
 Deno.test("a spent cycle reports zero even when the lifetime pool is full", () => {

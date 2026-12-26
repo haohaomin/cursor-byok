@@ -3,6 +3,7 @@ import type { Locale } from "../../i18n/runtime";
 function makeNumberFormatters(locale: Locale) {
   return {
     integer: new Intl.NumberFormat(locale),
+    metric: new Intl.NumberFormat(locale, { maximumSignificantDigits: 12 }),
     percentage: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }),
     compact: new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false }),
   };
@@ -27,6 +28,11 @@ function normalizeInteger(value: number) {
 
 export function formatInteger(value: number) {
   return formatters.integer.format(normalizeInteger(value));
+}
+
+// Credits can be fractional. Suppress rounding noise without rounding tiny balances to zero.
+export function formatMetricCount(value: number) {
+  return Number.isInteger(value) ? formatInteger(value) : formatters.metric.format(value);
 }
 
 // The translated metric label supplies the percent sign.

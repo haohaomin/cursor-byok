@@ -2,7 +2,7 @@
   "apiVersion": 2,
   "id": "dev.cursorbyok.plugins.codebuddy-cn-auth",
   "name": "CodeBuddy",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "@czpGhost",
   "minAppVersion": "0.1.0",
   "icon": "assets/codebuddy.svg",

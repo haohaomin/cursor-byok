@@ -41,7 +41,7 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
       id: "subscription",
       label: { "en-US": "Fixed credits", "zh-CN": "固定额度" },
       unit: "count",
-      value: Math.round(subscription.remaining),
+      value: subscription.remaining,
       ...(subscription.resetAtMs !== null ? { resetAtMs: subscription.resetAtMs } : {}),
     });
   }
@@ -53,7 +53,7 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
       id: "grants",
       label: { "en-US": "Bonus credits", "zh-CN": "赠送额度" },
       unit: "count",
-      value: Math.round(grants.reduce((sum, grant) => sum + grant.remaining, 0)),
+      value: grants.reduce((sum, grant) => sum + grant.remaining, 0),
       ...(grants.some((grant) => grant.resetAtMs !== null)
         ? { resetAtMs: Math.min(...grants.map((grant) => grant.resetAtMs ?? Infinity)) }
         : {}),
@@ -64,7 +64,7 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
       id: "total",
       label: { "en-US": "Total available", "zh-CN": "总额度" },
       unit: "count",
-      value: Math.round(data.quota.remaining),
+      value: data.quota.remaining,
       ...(data.quota.resetAtMs !== null ? { resetAtMs: data.quota.resetAtMs } : {}),
     });
   }
