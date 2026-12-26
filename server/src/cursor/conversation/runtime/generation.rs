@@ -305,7 +305,9 @@ pub(super) fn spawn_run_request(
                 // separately from their current RequestContext.
                 context.exec.auto_review = None;
                 prepared.run_id = reserved_run_id.clone();
-                prepared.initial_messages = generation.tasks.take_ready();
+                // Detached results arrive via inherit_pending, just like queued
+                // user input. Never reuse the previous Run's initial messages.
+                prepared.initial_messages.clear();
                 prepared.action = crate::model::RunAction::Resume {
                     pending_tool_round: None,
                 };
@@ -489,7 +491,10 @@ pub(super) fn spawn_run_request(
                         request.conversation_state.as_ref(),
                     ).await?;
                     if let Some(local) = &state {
-                        super::super::reconcile_pending_turns(&mut pending, local, &prepared.model.model_id)?;
+                        let delivered = super::super::reconcile_pending_turns(&mut pending, local, &prepared.model.model_id)?;
+                        if !delivered.is_empty() {
+                            registry.confirm_initial_messages(&prepared.conversation_id, &prepared.run_id, &delivered).await;
+                        }
                         crate::cursor::checkpoint::publish_missing(
                             &dependencies.store, &blob_sync, supplied, local,
                         ).await?;

@@ -1187,46 +1187,82 @@ async fn injected_user_context_aborts_pending_tools_and_ignores_late_results() {
 
 #[tokio::test]
 async fn injected_user_context_detaches_subagents_without_cancelling_them() {
-    detached_task_result_case(false, false, false, false, false).await;
+    detached_task_result_case(TaskTiming::Live, false, false, false).await;
 }
 
 #[tokio::test]
 async fn detached_task_result_after_parent_ends_survives_idle_timeout() {
-    detached_task_result_case(true, false, false, false, false).await;
+    detached_task_result_case(TaskTiming::AfterParent, false, false, false).await;
 }
 
 #[tokio::test]
 async fn cancelled_detached_task_does_not_restart_parent() {
-    detached_task_result_case(true, true, false, false, false).await;
+    detached_task_result_case(TaskTiming::Cancelled, false, false, false).await;
 }
 
 #[tokio::test]
 async fn steer_preserves_task_and_aborts_read_in_the_same_round() {
-    detached_task_result_case(false, false, true, false, false).await;
+    detached_task_result_case(TaskTiming::Live, true, false, false).await;
 }
 
 #[tokio::test]
 async fn queued_user_message_continues_while_subagent_runs() {
-    detached_task_result_case(false, false, false, true, false).await;
+    detached_task_result_case(TaskTiming::Live, false, true, false).await;
 }
 
 #[tokio::test]
 async fn queued_user_message_keeps_the_later_subagent_result_after_parent_finishes() {
-    detached_task_result_case(true, false, false, true, false).await;
+    detached_task_result_case(TaskTiming::AfterParent, false, true, false).await;
 }
 
 #[tokio::test]
 async fn detached_task_continuation_preserves_a_created_goal() {
-    detached_task_result_case(true, false, false, false, true).await;
+    detached_task_result_case(TaskTiming::AfterParent, false, false, true).await;
+}
+
+#[tokio::test]
+async fn detached_task_survives_failure_to_claim_the_continuation() {
+    detached_task_result_case(TaskTiming::FailClaim, false, true, false).await;
+}
+
+#[tokio::test]
+async fn detached_task_survives_failure_to_commit_its_result() {
+    detached_task_result_case(TaskTiming::FailCommit, false, true, false).await;
+}
+
+#[tokio::test]
+async fn detached_task_survives_failure_to_save_its_checkpoint() {
+    detached_task_result_case(TaskTiming::FailCheckpoint, false, true, false).await;
+}
+
+#[tokio::test]
+async fn detached_task_is_shown_once_when_replaced_at_its_completion() {
+    detached_task_result_case(TaskTiming::Handoff, false, true, false).await;
+}
+
+enum TaskTiming {
+    Live,
+    AfterParent,
+    Cancelled,
+    FailClaim,
+    FailCommit,
+    FailCheckpoint,
+    Handoff,
 }
 
 async fn detached_task_result_case(
-    after_parent: bool,
-    cancel: bool,
+    timing: TaskTiming,
     mixed: bool,
     queued_user_message: bool,
     create_goal: bool,
 ) {
+    let after_parent = !matches!(timing, TaskTiming::Live | TaskTiming::Handoff);
+    let handoff = matches!(timing, TaskTiming::Handoff);
+    let cancel = matches!(timing, TaskTiming::Cancelled);
+    let fail = matches!(
+        timing,
+        TaskTiming::FailClaim | TaskTiming::FailCommit | TaskTiming::FailCheckpoint
+    );
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut first_response = tool_response(
@@ -1392,6 +1428,14 @@ async fn detached_task_result_case(
             }
         }
     }
+    if fail {
+        let trigger = match timing {
+            TaskTiming::FailClaim => "CREATE TRIGGER fail_next BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
+            TaskTiming::FailCheckpoint => "CREATE TRIGGER fail_next BEFORE INSERT ON cursor_checkpoints WHEN EXISTS(SELECT 1 FROM messages WHERE runtime_event_id LIKE 'task-completed:%') BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
+            _ => "CREATE TRIGGER fail_next BEFORE INSERT ON messages WHEN NEW.runtime_event_id LIKE 'task-completed:%' BEGIN SELECT RAISE(ABORT, 'failed continuation'); END",
+        };
+        sqlx::query(trigger).execute(store.pool()).await.unwrap();
+    }
     if cancel {
         handle
             .command(TransportCommand::Append {
@@ -1442,6 +1486,16 @@ async fn detached_task_result_case(
             .unwrap();
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
+            if fail {
+                assert!(String::from_utf8_lossy(&payload).contains("failed continuation"));
+                assert_eq!(provider.requests().len(), 2);
+                assert_eq!(tool_completions, 0);
+                sqlx::query("DROP TRIGGER fail_next")
+                    .execute(store.pool())
+                    .await
+                    .unwrap();
+                break;
+            }
             assert_eq!(payload.as_ref(), b"{}");
             break;
         }
@@ -1455,7 +1509,10 @@ async fn detached_task_result_case(
                     Some(pb::interaction_update::Message::ToolCallCompleted(call))
                         if call.call_id == "task-call" =>
                     {
-                        tool_completions += 1
+                        tool_completions += 1;
+                        if handoff {
+                            break;
+                        }
                     }
                     _ => {}
                 }
@@ -1464,7 +1521,20 @@ async fn detached_task_result_case(
         }
         acknowledge_kv(&handle, &mut append_seqno, &frame).await;
     }
-    if !cancel {
+    if fail || handoff {
+        assert_eq!(tool_completions, usize::from(handoff));
+        let mut next = client_run_for("next", "detach-subagent-conversation");
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut next.message else {
+            unreachable!()
+        };
+        let Some(pb::agent_client_message::Message::ConversationAction(action)) =
+            queued::follow_up("new-owner").message
+        else {
+            unreachable!()
+        };
+        run.action = Some(action);
+        checkpoint = Some(run_to_end(&registry, "next", next).await);
+    } else if !cancel {
         assert_eq!(
             turn_ends, 1,
             "Cursor interaction ends exactly once after all results"
@@ -1562,6 +1632,9 @@ async fn detached_task_result_case(
                         tool: Some(pb::tool_call::Tool::TaskToolCall(task)),
                         ..
                     })) => {
+                        if fail || handoff {
+                            assert_eq!(turn.user_message_id.as_deref(), Some("queued-user"));
+                        }
                         assert!(matches!(
                             task.result.and_then(|r| r.result),
                             Some(pb::task_result::Result::Success(_))

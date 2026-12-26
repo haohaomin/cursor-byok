@@ -17,7 +17,9 @@ use crate::{
     store::Store,
 };
 
-use super::{CompiledMessages, MessageDelivery, PendingMessages, TransportCommand};
+use super::{
+    CompiledMessages, MessageDelivery, PendingBatch, PendingMessages, TaskCard, TransportCommand,
+};
 
 #[cfg(test)]
 #[path = "registry_tests.rs"]
@@ -331,12 +333,14 @@ impl ConversationRegistry {
 
     /// Reserve delivery order before returning the acknowledgement future.
     /// The output loop must keep running to publish the Run's commit barrier.
-    pub(crate) async fn queue_delivery(
+    pub(super) async fn queue_delivery(
         &self,
         conversation_id: &ConversationId,
-        compiled: CompiledMessages,
+        batch: impl Into<PendingBatch>,
         detached_results: Option<(crate::model::ToolRoundId, Vec<crate::model::ToolResult>)>,
     ) -> impl std::future::Future<Output = CommandResult> + Send + 'static {
+        let batch = batch.into();
+        let compiled = &batch.input;
         let current = self.inner.current.lock().await;
         let active = current.get(conversation_id).cloned();
         let queued = match active.as_ref() {
@@ -370,13 +374,13 @@ impl ConversationRegistry {
         // Keep unconfirmed input with its owning generation before returning
         // the receipt. Handoff transfers that generation's remaining batches;
         // it never consumes input already queued to the replacement itself.
-        let pending = active.as_ref().map(|active| active.pending.clone());
+        let event_id = compiled.event_id.clone();
         if matches!(
             queued,
             Ok(_) | Err(CommandResult::RunClosing | CommandResult::RunEnded)
         ) {
-            if let Some(pending) = &pending {
-                pending.lock().push(compiled.clone());
+            if let Some(active) = &active {
+                active.pending.lock().push(batch);
             } else {
                 self.inner
                     .pending
@@ -384,7 +388,7 @@ impl ConversationRegistry {
                     .await
                     .entry(conversation_id.clone())
                     .or_default()
-                    .push(compiled.clone());
+                    .push(batch);
             }
         }
         let delivered = match queued {
@@ -394,7 +398,7 @@ impl ConversationRegistry {
                 active.deliveries.spawn(async move {
                     let result = receipt.await;
                     if matches!(result, CommandResult::Applied | CommandResult::Duplicate) {
-                        active.pending.lock().remove(&compiled.event_id);
+                        active.pending.lock().remove(&event_id);
                     }
                     let _ = sender.send(result);
                 });
@@ -513,7 +517,7 @@ impl ConversationRegistry {
             return Vec::new();
         };
         let (deferred, batches): (Vec<_>, Vec<_>) = inherited.drain().partition(|batch| {
-            active.compacting && batch.delivery == MessageDelivery::BackgroundCompletion
+            active.compacting && batch.input.delivery == MessageDelivery::BackgroundCompletion
         });
         // A second summary can replace the one that deferred these completions.
         // Keep them at conversation scope until a normal Run can follow up;
@@ -530,7 +534,24 @@ impl ConversationRegistry {
             inherited.push(batch);
         }
         *owned = inherited;
-        batches
+        batches.into_iter().map(|batch| batch.input).collect()
+    }
+
+    pub(super) async fn task_cards(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        ids: &[String],
+    ) -> Vec<TaskCard> {
+        let current = self.inner.current.lock().await;
+        let Some(active) = current
+            .get(conversation_id)
+            .filter(|run| &run.run_id == run_id)
+        else {
+            return Vec::new();
+        };
+        let pending = active.pending.lock();
+        ids.iter().filter_map(|id| pending.task(id)).collect()
     }
 
     // The active owner retains the batch until the commit barrier is acknowledged.
@@ -579,7 +600,7 @@ impl ConversationRegistry {
             .lock()
             .await
             .remove(conversation_id)
-            .map(|mut pending| pending.drain().collect())
+            .map(|mut pending| pending.drain().map(|batch| batch.input).collect())
             .unwrap_or_default()
     }
 

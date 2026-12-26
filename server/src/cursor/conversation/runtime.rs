@@ -363,19 +363,23 @@ impl ConversationRuntime {
                         }) else {
                             continue;
                         };
-                        let run = generation.run.lock().clone();
+                        let Some(batch) = generation.tasks.pending(message) else {
+                            continue;
+                        };
+                        let event_id = batch.input.event_id.clone();
+                        // Like a client background notification, a detached result
+                        // needs a retry copy until its owning Run actually commits it.
+                        let conversation = crate::model::ConversationId::new(
+                            generation
+                                .request
+                                .conversation_id
+                                .as_deref()
+                                .unwrap_or(handle.request_id()),
+                        );
+                        let receipt = registry.queue_delivery(&conversation, batch, None).await;
                         let handle = handle.clone();
                         tokio::spawn(async move {
-                            let event_id = message
-                                .runtime_event_id
-                                .clone()
-                                .expect("Task completion identity");
-                            let result = match run {
-                                Some(run) => {
-                                    run.insert_messages(event_id.clone(), vec![message]).await
-                                }
-                                None => CommandResult::RunEnded,
-                            };
+                            let result = receipt.await;
                             let _ = handle
                                 .command(TransportCommand::TaskDelivered {
                                     owner,

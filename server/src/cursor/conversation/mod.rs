@@ -13,6 +13,6 @@ mod task;
 pub use command::*;
 pub use delivery::*;
 pub(crate) use output::*;
-pub(crate) use pending::*;
+use pending::*;
 pub use registry::*;
 pub(crate) use runtime::*;

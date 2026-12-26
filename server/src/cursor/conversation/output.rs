@@ -32,10 +32,7 @@ use crate::{
         },
     },
     model::{ConversationId, ToolCall, ToolRoundId, Usage},
-    run::{
-        CommandResult, CommitBarrier, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome,
-        RunSession,
-    },
+    run::{CommandResult, CommitCause, RunEvent, RunFailure, RunHandle, RunOutcome, RunSession},
     store::{Store, ToolRoundStatus},
     Error, Result,
 };
@@ -668,6 +665,25 @@ impl ConversationOutput {
                             CommitCause::RuntimeEvents(ids) => ids,
                             _ => &initial_ids,
                         };
+                        if completion_ids
+                            .iter()
+                            .any(|id| id.starts_with("task-completed:"))
+                        {
+                            let tasks = self
+                                .registry
+                                .task_cards(
+                                    &ConversationId::new(&self.context.exec.conversation_id),
+                                    self.run.run_id(),
+                                    completion_ids,
+                                )
+                                .await;
+                            for task in tasks {
+                                let (call, completion) = task.as_ref();
+                                presentation
+                                    .announce_after_save(codec::tool_completed(call, completion));
+                                presentation.task_completed(completion, initial);
+                            }
+                        }
                         if initial {
                             for user in &self.context.turn_users {
                                 self.inputs
@@ -686,23 +702,7 @@ impl ConversationOutput {
                             for id in std::mem::take(&mut self.initial_claims) {
                                 presentation.announce_after_save(Self::delivered_claim(id));
                             }
-                            self.registry
-                                .confirm_initial_messages(
-                                    &ConversationId::new(&self.context.exec.conversation_id),
-                                    self.run.run_id(),
-                                    completion_ids,
-                                )
-                                .await;
                         }
-                        for event_id in completion_ids {
-                            if let Some((call, completion)) = self.tasks.take_presentation(event_id)
-                            {
-                                self.handle
-                                    .emit(&codec::tool_completed(&call, &completion))?;
-                                presentation.tool_completed(&completion);
-                            }
-                        }
-
                         if let CommitCause::RuntimeEvents(ids) = &state.cause {
                             for event_id in ids {
                                 if self.pending_steers.remove(event_id).is_some() {
@@ -915,106 +915,51 @@ impl ConversationOutput {
                                     return Err(error);
                                 }
                             }
-                        } else if let CommitCause::ToolRoundStarted(round_id) = &state.cause {
-                            // The staged turn may never be acknowledged. Keep the exact
-                            // pre-tool narration until the first result is submitted.
-                            let pending = presentation.take();
-                            leading_steps.clear();
-                            for step in &pending.steps {
-                                if matches!(
-                                    step.message,
-                                    Some(
-                                        pb::conversation_step::Message::AssistantMessage(_)
-                                            | pb::conversation_step::Message::ThinkingMessage(_)
-                                    )
-                                ) {
-                                    prost::Message::encode_length_delimited(
-                                        step,
-                                        &mut leading_steps,
-                                    )?;
-                                }
-                            }
-                            worker
-                                .jobs
-                                .send(CheckpointJob {
-                                    kind: CheckpointKind::ToolStarted {
-                                        round_id: round_id.clone(),
-                                        stable_checkpoint_id: state.checkpoint_id,
-                                    },
-                                    presentation: pending,
-                                    context_tokens,
-                                    ready: match state.barrier {
-                                        CommitBarrier::BeforeContinue(ready) => Some(ready),
-                                        CommitBarrier::None => None,
-                                    },
-                                })
-                                .await
-                                .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
-                        } else if tool_round_settled {
-                            if !state.barrier.is_required() {
-                                return Err(Error::Protocol(
-                                    "settled tool round has no completion barrier".into(),
-                                ));
-                            }
-                            let (ready, published) = oneshot::channel();
-                            worker
-                                .jobs
-                                .send(CheckpointJob {
-                                    kind: CheckpointKind::ToolSettled(state.checkpoint_id),
-                                    presentation: presentation.take(),
-                                    context_tokens,
-                                    ready: Some(ready),
-                                })
-                                .await
-                                .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
-                            let result = published
-                                .await
-                                .map_err(|_| Error::Protocol("checkpoint worker stopped".into()))?
-                                .map_err(Error::Protocol);
-                            // Stop can arrive while Cursor is acknowledging the settled
-                            // checkpoint. Prevent a new model request at the barrier.
-                            if !stopping && self.user_stop.signal.is_cancelled() {
-                                self.run.stop_by_user();
-                            }
-                            match result {
-                                Ok(()) => state.barrier.complete(Ok(())),
-                                Err(error) => {
-                                    state.barrier.complete(Err(error.to_string()));
-                                    return Err(error);
-                                }
-                            }
-                            if let Some(round_id) = active_round.take() {
-                                interrupted_rounds.remove(&round_id);
-                            }
-                            active_tool_calls.clear();
-                            self.tool_runtime.clear_completed().await;
-                        } else if !matches!(&state.cause, CommitCause::ToolResult { .. })
-                            && active_round.is_some()
+                        } else if tool_round_settled
+                            || !matches!(&state.cause, CommitCause::ToolResult { .. })
                         {
-                            let round_id = active_round.clone().ok_or_else(|| {
-                                Error::Protocol("active tool round disappeared".into())
-                            })?;
-                            worker
-                                .jobs
-                                .send(CheckpointJob {
-                                    kind: CheckpointKind::ToolStarted {
-                                        round_id,
-                                        stable_checkpoint_id: state.checkpoint_id,
-                                    },
-                                    presentation: presentation.take(),
-                                    context_tokens,
-                                    ready: None,
-                                })
-                                .await
-                                .map_err(|_| Error::Protocol("checkpoint worker closed".into()))?;
-                        } else if !matches!(&state.cause, CommitCause::ToolResult { .. }) {
+                            let pending = presentation.take();
+                            let kind = if tool_round_settled {
+                                if !state.barrier.is_required() {
+                                    return Err(Error::Protocol(
+                                        "settled tool round has no completion barrier".into(),
+                                    ));
+                                }
+                                CheckpointKind::ToolSettled(state.checkpoint_id)
+                            } else if let Some(round_id) = &active_round {
+                                if matches!(&state.cause, CommitCause::ToolRoundStarted(_)) {
+                                    // Keep the original narration if the staged turn
+                                    // is never acknowledged before the first result.
+                                    leading_steps.clear();
+                                    for step in &pending.steps {
+                                        if matches!(
+                                            step.message,
+                                            Some(
+                                                pb::conversation_step::Message::AssistantMessage(_)
+                                                    | pb::conversation_step::Message::ThinkingMessage(_)
+                                            )
+                                        ) {
+                                            prost::Message::encode_length_delimited(
+                                                step,
+                                                &mut leading_steps,
+                                            )?;
+                                        }
+                                    }
+                                }
+                                CheckpointKind::ToolStarted {
+                                    round_id: round_id.clone(),
+                                    stable_checkpoint_id: state.checkpoint_id,
+                                }
+                            } else {
+                                CheckpointKind::Settled(state.checkpoint_id)
+                            };
                             let requires_ready = state.barrier.is_required();
                             let (ready, published) = oneshot::channel();
                             worker
                                 .jobs
                                 .send(CheckpointJob {
-                                    kind: CheckpointKind::Settled(state.checkpoint_id),
-                                    presentation: presentation.take(),
+                                    kind,
+                                    presentation: pending,
                                     context_tokens,
                                     ready: requires_ready.then_some(ready),
                                 })
@@ -1027,13 +972,39 @@ impl ConversationOutput {
                                         Error::Protocol("checkpoint worker stopped".into())
                                     })?
                                     .map_err(Error::Protocol);
-                                match result {
-                                    Ok(()) => state.barrier.complete(Ok(())),
-                                    Err(error) => {
-                                        state.barrier.complete(Err(error.to_string()));
-                                        return Err(error);
-                                    }
+                                // Stop can arrive during publication of the last tool.
+                                // Prevent a new model request at the barrier.
+                                if tool_round_settled
+                                    && !stopping
+                                    && self.user_stop.signal.is_cancelled()
+                                {
+                                    self.run.stop_by_user();
                                 }
+                                if let Err(error) = result {
+                                    state.barrier.complete(Err(error.to_string()));
+                                    return Err(error);
+                                }
+                                if initial {
+                                    // Committing messages alone does not save their
+                                    // visible turns. Retain them until both succeed.
+                                    self.registry
+                                        .confirm_initial_messages(
+                                            &ConversationId::new(
+                                                &self.context.exec.conversation_id,
+                                            ),
+                                            self.run.run_id(),
+                                            completion_ids,
+                                        )
+                                        .await;
+                                }
+                                state.barrier.complete(Ok(()));
+                            }
+                            if tool_round_settled {
+                                if let Some(round_id) = active_round.take() {
+                                    interrupted_rounds.remove(&round_id);
+                                }
+                                active_tool_calls.clear();
+                                self.tool_runtime.clear_completed().await;
                             }
                         }
                     }

@@ -147,10 +147,17 @@ impl CheckpointBuilder {
         mode: i32,
         presentation: &PendingSteps,
     ) -> Result<Vec<BlobId>> {
+        // A recovered Task finished before this Run's own question. Its card
+        // belongs to the existing turn even if the retry brings a new user.
+        let inherited = if presentation.tasks_before_users && !self.base.turns.is_empty() {
+            std::mem::take(&mut self.turn_users)
+        } else {
+            Vec::new()
+        };
         let mut ids = self.project_steps(mode, presentation).await?;
         // Preserve the previous reply on its original turn. As at startup,
         // each new input gets a turn and only the last owns the next reply.
-        for (index, user) in presentation.next_users.iter().enumerate() {
+        for (index, user) in inherited.iter().chain(&presentation.next_users).enumerate() {
             let current = create_turn(
                 &self.sync,
                 &mut self.base,
@@ -160,7 +167,7 @@ impl CheckpointBuilder {
             )
             .await?;
             let id = persist_turn(&self.sync, &current).await?;
-            if index + 1 == presentation.next_users.len() {
+            if index + 1 == inherited.len() + presentation.next_users.len() {
                 self.turn = Some(TurnFrontier {
                     preceding: ids.clone(),
                     current_id: Some(id.clone()),

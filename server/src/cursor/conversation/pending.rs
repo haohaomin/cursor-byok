@@ -1,6 +1,9 @@
 //! Stores messages waiting across Run lifecycle boundaries.
 
-use std::collections::{HashSet, VecDeque};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+};
 
 use crate::{
     cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
@@ -10,26 +13,44 @@ use crate::{
 
 use super::CompiledMessages;
 
+pub(super) type TaskCard = Arc<(
+    crate::model::ToolCall,
+    crate::cursor::tools::tool_call_result::ToolCompletion,
+)>;
+
+#[derive(Clone)]
+pub(super) struct PendingBatch {
+    pub input: CompiledMessages,
+    pub task: Option<TaskCard>,
+}
+
+impl From<CompiledMessages> for PendingBatch {
+    fn from(input: CompiledMessages) -> Self {
+        Self { input, task: None }
+    }
+}
+
 // A previous owner may have saved its turns but still be waiting for a KV
 // receipt. Only the selected local presentation proves which inputs it owns.
-// Keep the messages themselves for normal commit-time identity checks.
+// Keep the messages for commit-time identity checks. Return the Task receipts
+// whose native completion is already on this branch.
 pub(super) fn reconcile_pending_turns(
     batches: &mut [CompiledMessages],
     state: &pb::ConversationStateStructure,
     model: &str,
-) -> Result<()> {
+) -> Result<Vec<String>> {
+    let mut completed = Vec::new();
     if state.turns.is_empty() {
-        return Ok(());
+        return Ok(completed);
     }
     let roots: HashSet<_> = state
         .root_prompt_messages_json
         .iter()
         .map(Vec::as_slice)
         .collect();
-    for batch in batches
-        .iter_mut()
-        .filter(|batch| !batch.turn_users.is_empty())
-    {
+    for batch in batches.iter_mut().filter(|batch| {
+        !batch.turn_users.is_empty() || batch.event_id.starts_with("task-completed:")
+    }) {
         let mut saved = HashSet::new();
         for message in &batch.messages {
             let Some(event) = message.runtime_event_id.as_deref() else {
@@ -42,7 +63,10 @@ pub(super) fn reconcile_pending_turns(
                 }
             }
         }
-        if batch.delivery == super::MessageDelivery::BackgroundCompletion {
+        if batch.event_id.starts_with("task-completed:") && saved.contains(batch.event_id.as_str())
+        {
+            completed.push(batch.event_id.clone());
+        } else if batch.delivery == super::MessageDelivery::BackgroundCompletion {
             batch
                 .turn_users
                 .retain(|user| !saved.contains(user.message_id.as_str()));
@@ -50,12 +74,12 @@ pub(super) fn reconcile_pending_turns(
             batch.turn_users.clear();
         }
     }
-    Ok(())
+    Ok(completed)
 }
 
 #[derive(Default)]
-pub struct PendingMessages {
-    queued: VecDeque<CompiledMessages>,
+pub(super) struct PendingMessages {
+    queued: VecDeque<PendingBatch>,
     event_ids: HashSet<String>,
 }
 
@@ -65,12 +89,23 @@ impl PendingMessages {
         self.queued.is_empty()
     }
 
-    pub fn push(&mut self, messages: CompiledMessages) -> bool {
-        if !self.event_ids.insert(messages.event_id.clone()) {
+    pub fn push(&mut self, messages: PendingBatch) -> bool {
+        if !self.event_ids.insert(messages.input.event_id.clone()) {
             return false;
         }
         self.queued.push_back(messages);
         true
+    }
+
+    pub fn task(&self, id: &str) -> Option<TaskCard> {
+        if !self.event_ids.contains(id) {
+            return None;
+        }
+        self.queued
+            .iter()
+            .find(|batch| batch.input.event_id == id)?
+            .task
+            .clone()
     }
 
     pub(super) fn background_users(
@@ -82,6 +117,7 @@ impl PendingMessages {
         let mut wanted: HashSet<_> = event_ids.iter().map(String::as_str).collect();
         self.queued
             .iter()
+            .map(|batch| &batch.input)
             .filter(|batch| batch.delivery == super::MessageDelivery::BackgroundCompletion)
             .flat_map(|batch| &batch.turn_users)
             .filter(|user| wanted.remove(user.message_id.as_str()))
@@ -91,11 +127,11 @@ impl PendingMessages {
 
     pub fn remove(&mut self, event_id: &str) {
         if self.event_ids.remove(event_id) {
-            self.queued.retain(|batch| batch.event_id != event_id);
+            self.queued.retain(|batch| batch.input.event_id != event_id);
         }
     }
 
-    pub fn drain(&mut self) -> impl Iterator<Item = CompiledMessages> + '_ {
+    pub fn drain(&mut self) -> impl Iterator<Item = PendingBatch> + '_ {
         self.event_ids.clear();
         self.queued.drain(..)
     }

@@ -1,8 +1,5 @@
 //! Owns Task executions across foreground rounds and completion-driven continuations.
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::Arc,
-};
+use std::{collections::HashMap, sync::Arc};
 
 use parking_lot::Mutex;
 
@@ -15,7 +12,7 @@ use crate::{
     model::{CanonicalMessage, ToolCall, ToolResult, ToolRoundId},
 };
 
-use super::TransportCommand;
+use super::{CompiledMessages, MessageDelivery, PendingBatch, TaskCard, TransportCommand};
 
 #[derive(Clone)]
 pub(crate) struct Tasks {
@@ -26,8 +23,7 @@ pub(crate) struct Tasks {
 #[derive(Default)]
 struct State {
     executions: HashMap<u32, Task>,
-    deliveries: BTreeMap<String, (CanonicalMessage, bool)>,
-    presentations: BTreeMap<String, (ToolCall, ToolCompletion)>,
+    deliveries: HashMap<String, TaskCard>,
     cancelled: bool,
 }
 
@@ -127,19 +123,12 @@ impl Tasks {
         }
         let task = state.executions.remove(&id).expect("detached Task exists");
         let message = compile::task_completion(&task.round, completion.result());
-        state.presentations.insert(
-            message
-                .runtime_event_id
-                .clone()
-                .expect("Task event identity"),
-            (task.call, completion.clone()),
-        );
         state.deliveries.insert(
             message
                 .runtime_event_id
                 .clone()
                 .expect("Task event identity"),
-            (message.clone(), false),
+            Arc::new((task.call, completion.clone())),
         );
         let owner = self.owner;
         let handle = handle.clone();
@@ -151,8 +140,19 @@ impl Tasks {
         true
     }
 
-    pub fn take_presentation(&self, event_id: &str) -> Option<(ToolCall, ToolCompletion)> {
-        self.state.lock().presentations.remove(event_id)
+    pub(super) fn pending(&self, message: CanonicalMessage) -> Option<PendingBatch> {
+        let event_id = message.runtime_event_id.clone()?;
+        let task = self.state.lock().deliveries.get(&event_id)?.clone();
+        Some(PendingBatch {
+            input: CompiledMessages {
+                event_id,
+                target_run_id: None,
+                messages: vec![message],
+                delivery: MessageDelivery::BackgroundCompletion,
+                turn_users: Vec::new(),
+            },
+            task: Some(task),
+        })
     }
 
     pub fn has_pending(&self) -> bool {
@@ -162,34 +162,13 @@ impl Tasks {
 
     pub fn delivered(&self, event_id: &str, result: crate::run::CommandResult) -> bool {
         let mut state = self.state.lock();
-        if state.cancelled {
+        if state.deliveries.remove(event_id).is_none() {
             return false;
         }
-        if matches!(
+        matches!(
             result,
             crate::run::CommandResult::RunClosing | crate::run::CommandResult::RunEnded
-        ) {
-            if let Some((_, ready)) = state.deliveries.get_mut(event_id) {
-                *ready = true;
-            }
-            true
-        } else {
-            state.deliveries.remove(event_id);
-            false
-        }
-    }
-
-    pub fn take_ready(&self) -> Vec<CanonicalMessage> {
-        let mut state = self.state.lock();
-        let ids = state
-            .deliveries
-            .iter()
-            .filter(|(_, (_, ready))| *ready)
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        ids.into_iter()
-            .filter_map(|id| state.deliveries.remove(&id).map(|(message, _)| message))
-            .collect()
+        )
     }
 
     pub fn cancel(&self) {
@@ -197,7 +176,6 @@ impl Tasks {
         state.cancelled = true;
         state.executions.clear();
         state.deliveries.clear();
-        state.presentations.clear();
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -271,9 +249,12 @@ mod tests {
             assert!(serde_json::to_string(&message)
                 .unwrap()
                 .contains("TASK_FAILURE_MARKER"));
+            let pending = tasks.pending(message.clone()).unwrap();
+            assert_eq!(pending.task.unwrap().0.call_id, "task");
+            assert_eq!(pending.input.messages, [message.clone()]);
             assert!(tasks.delivered(event_id, crate::run::CommandResult::RunClosing));
-            assert_eq!(tasks.take_ready(), vec![message]);
-            assert!(tasks.take_ready().is_empty());
+            assert!(!tasks.delivered(event_id, crate::run::CommandResult::RunClosing));
+            assert!(tasks.pending(message).is_none());
             assert!(!tasks.has_pending());
             assert!(events.try_recv().is_err());
         }

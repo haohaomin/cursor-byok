@@ -36,6 +36,8 @@
 
 复测 [#130](https://github.com/haohaomin/cursor-byok/pull/130) 的交接等待。`075c729d` 上，父回合结束后由迟到的输入唤醒续跑，持有数据库写锁时再次接管，2 秒内无法完成。[续跑准备和输入历史读取现响应取消](../server/src/cursor/conversation/runtime/generation.rs)，仍等待前任已提交的检查点写完。保持锁不释放，[新请求接管并继承队列](../server/src/cursor/conversation/runtime/queued_tests.rs)。含三次连续接管、回执、重启和中断等 232 项测试通过。仅覆盖准备等待，数据库实际写入失败另测。
 
+沿着 [#130](https://github.com/haohaomin/cursor-byok/pull/130) 的输入交接审查，发现追问后仍在执行的 Task 使用另一条投递路径。父回合结束后，续跑启动失败会丢结果，检查点写入失败会丢卡片。[现让结果和卡片随会话队列一起交接](../server/src/cursor/conversation/registry.rs)，在检查点成功后确认。上游 [#245](https://github.com/leookun/cursor-byok/pull/245) 处理旧版编排，未移植其实现。[回放范围](issues.md#2026-12-26-本地复测)不包含原版桌面或真实模型。
+
 ## 2026-12-24 本仓库复查
 
 [#121](https://github.com/haohaomin/cursor-byok/pull/121) 的 `2837cf50` 已合入 `2a709006`。保留模型读取时的版本记录和整写时的冲突检查。精简成功回执、补齐失败诊断后，官方 CLI 配合两种本地模型协议均拒绝过期写入，重读后成功。[测试范围与限制](issues.md#2026-12-24-本地复测)。
