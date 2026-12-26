@@ -1,6 +1,7 @@
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { chevronDownIcon } from "./icons";
@@ -20,6 +21,13 @@ export type ActionMenuItem =
       type: "text";
     };
 
+type ActionMenuProps = {
+  label: string;
+  items: ActionMenuItem[];
+  disabled?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+};
+
 type MenuEdge = "first" | "last";
 
 function availableActions(menu: HTMLElement | null) {
@@ -31,12 +39,15 @@ function focusMenuEdge(menu: HTMLElement | null, edge: MenuEdge) {
 }
 
 /** 触发器 + 动作列表的下拉菜单,用于容纳卡片上的次要操作。 */
-export function ActionMenu({ label, items, disabled, triggerRef }: {
-  label: string;
-  items: ActionMenuItem[];
-  disabled?: boolean;
-  triggerRef?: RefObject<HTMLButtonElement | null>;
-}) {
+export function ActionMenu(props: ActionMenuProps) {
+  const { active, _cacheKey } = useKeepAliveContext();
+  // A cached page is hidden, not necessarily unmounted. The menu is a body
+  // portal, so unmount its transient owner when that actual route is inactive.
+  // Components outside a KeepAlive provider have an empty key and work as before.
+  return _cacheKey && !active ? null : <RouteActionMenu {...props} />;
+}
+
+function RouteActionMenu({ label, items, disabled, triggerRef }: ActionMenuProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const setTrigger = useCallback((button: HTMLButtonElement | null) => {
     trigger.current = button;
