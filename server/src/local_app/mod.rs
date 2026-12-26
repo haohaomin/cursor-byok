@@ -6,6 +6,9 @@ mod process;
 mod proxy;
 mod settings;
 
+#[cfg(all(test, target_os = "macos"))]
+mod takeover_tests;
+
 use std::{net::SocketAddr, sync::Arc};
 
 use parking_lot::RwLock;
@@ -113,11 +116,23 @@ impl CursorHarness {
         self.inner.proxy.lock().await.port()
     }
 
-    pub async fn cleanup_stale_settings(&self) -> Result<()> {
-        let _proxy = self.inner.proxy.lock().await;
-        let settings_result = settings::clear_stale_managed_settings();
-        let account_result = account::restore_injected().await;
-        settings_result.and(account_result)
+    /// Called once by the desktop shell, even when no webview is opened.
+    pub async fn start_desktop(&self, address: SocketAddr) -> Result<()> {
+        self.set_backend_addr(address);
+        let mut proxy = self.inner.proxy.lock().await;
+        let enabled = self.inner.store.cursor_takeover_enabled().await?;
+        if !enabled && !has_pending_restore()? {
+            return Ok(());
+        }
+        if process::cursor_running().await? {
+            return Ok(());
+        }
+        // Recover an interrupted session before taking a new snapshot.
+        restore_cursor_configuration().await?;
+        if enabled && matches!(self.inner.ca.state()?, CaState::Ready) {
+            self.enable(&mut proxy).await?;
+        }
+        Ok(())
     }
 
     pub async fn status(&self) -> Result<CursorHarnessStatus> {
@@ -125,23 +140,23 @@ impl CursorHarness {
         let configured_models = catalog.all.len();
         let enabled_models = catalog.published.len();
         let ca = self.inner.ca.state()?;
-        if self.inner.store.cursor_takeover_enabled().await?
-            && matches!(ca, CaState::Ready)
-            && self.inner.backend_addr.read().is_some()
-        {
-            self.enable().await?;
-        }
         let proxy = self.inner.proxy.lock().await;
         let proxy_url = proxy.url();
-        let settings_applied = proxy_url
-            .as_deref()
-            .map(settings::settings_match)
-            .transpose()?
-            .unwrap_or(false);
-        let integration = match (proxy.running(), settings_applied) {
-            (false, false) => IntegrationState::Disabled,
-            (true, true) => IntegrationState::Enabled,
-            _ => IntegrationState::Degraded,
+        let settings_applied = proxy_url.as_deref().is_some_and(|url| {
+            settings::settings_match(url).unwrap_or_else(|error| {
+                tracing::warn!(%error, "could not check Cursor settings");
+                false
+            })
+        });
+        let integration = if settings_applied && matches!(ca, CaState::Ready) {
+            IntegrationState::Enabled
+        } else if proxy.started()
+            || self.inner.store.cursor_takeover_enabled().await?
+            || has_pending_restore()?
+        {
+            IntegrationState::Degraded
+        } else {
+            IntegrationState::Disabled
         };
         Ok(CursorHarnessStatus {
             platform: std::env::consts::OS,
@@ -165,13 +180,28 @@ impl CursorHarness {
     }
 
     pub async fn set_enabled(&self, enabled: bool) -> Result<CursorHarnessStatus> {
+        let mut proxy = self.inner.proxy.lock().await;
         if enabled {
-            self.inner.store.set_cursor_takeover_enabled(true).await?;
-            self.enable().await?;
+            if !matches!(self.inner.ca.state()?, CaState::Ready) {
+                return Err(Error::Config(
+                    "initialize and trust the CA before enabling Cursor".into(),
+                ));
+            }
+            if process::cursor_running().await? {
+                return Err(Error::Config(
+                    "Quit Cursor completely before enabling takeover, then try again.".into(),
+                ));
+            }
+            self.enable(&mut proxy).await?;
+            if let Err(error) = self.inner.store.set_cursor_takeover_enabled(true).await {
+                stop_takeover(&mut proxy).await?;
+                return Err(error);
+            }
         } else {
             self.inner.store.set_cursor_takeover_enabled(false).await?;
-            self.disable().await?;
+            stop_takeover(&mut proxy).await?;
         }
+        drop(proxy);
         self.status().await
     }
 
@@ -185,36 +215,14 @@ impl CursorHarness {
         Ok(saved)
     }
 
-    async fn enable(&self) -> Result<()> {
-        if !matches!(self.inner.ca.state()?, CaState::Ready) {
-            return Err(Error::Config(
-                "initialize and trust the CA before enabling Cursor".into(),
-            ));
-        }
+    async fn enable(&self, proxy: &mut ProxyRuntime) -> Result<()> {
         let backend_addr = self
             .inner
             .backend_addr
             .read()
             .ok_or_else(|| Error::Config("desktop management server is not ready".into()))?;
-        let mut proxy = self.inner.proxy.lock().await;
-        if !self.inner.store.cursor_takeover_enabled().await? {
-            return Ok(());
-        }
-        let settings_applied = proxy
-            .url()
-            .as_deref()
-            .map(settings::settings_match)
-            .transpose()?
-            .unwrap_or(false);
-        if !settings_applied {
-            // Terminating Cursor only makes the freshly written http.proxy take effect
-            // sooner; it is optional, so a failed probe or kill must not block takeover.
-            if let Err(error) = process::terminate_cursor().await {
-                tracing::warn!(%error, "could not terminate Cursor before applying proxy settings");
-            }
-        }
-        if proxy.running() {
-            if let Some(url) = proxy.url() {
+        if let Some(url) = proxy.url() {
+            if !settings::settings_match(&url)? {
                 apply_cursor_configuration(&url).await?;
             }
             return Ok(());
@@ -241,13 +249,30 @@ impl CursorHarness {
         Ok(())
     }
 
-    pub async fn disable(&self) -> Result<()> {
+    pub(crate) async fn shutdown(&self) -> Result<()> {
         let mut proxy = self.inner.proxy.lock().await;
-        let settings_result = settings::clear_proxy_settings();
-        let account_result = account::restore_injected().await;
-        proxy.stop().await;
-        settings_result.and(account_result)
+        *self.inner.backend_addr.write() = None;
+        if !proxy.started() {
+            return Ok(());
+        }
+        stop_takeover(&mut proxy).await
     }
+}
+
+async fn stop_takeover(proxy: &mut ProxyRuntime) -> Result<()> {
+    let result = restore_cursor_configuration().await;
+    proxy.stop().await;
+    result
+}
+
+fn has_pending_restore() -> Result<bool> {
+    Ok(settings::backup_path()?.try_exists()? || account::backup_path()?.try_exists()?)
+}
+
+async fn restore_cursor_configuration() -> Result<()> {
+    let settings = settings::clear_proxy_settings();
+    let account = account::restore_injected().await;
+    settings.and(account)
 }
 
 async fn apply_cursor_configuration(proxy_url: &str) -> Result<()> {

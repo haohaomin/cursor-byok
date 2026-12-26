@@ -37,6 +37,10 @@ pub struct ProxyRuntime {
 }
 
 impl ProxyRuntime {
+    pub(super) fn started(&self) -> bool {
+        self.task.is_some()
+    }
+
     pub fn running(&self) -> bool {
         self.task.as_ref().is_some_and(|task| !task.is_finished())
     }

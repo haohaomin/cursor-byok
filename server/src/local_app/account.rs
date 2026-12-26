@@ -111,8 +111,8 @@ pub async fn restore_injected() -> Result<()> {
     restore_injected_at(&state_db_path()?, &backup_path()?).await
 }
 
-fn backup_path() -> Result<PathBuf> {
-    Ok(crate::config::managed_data_dir()?.join(BACKUP_FILE_NAME))
+pub(super) fn backup_path() -> Result<PathBuf> {
+    Ok(crate::config::managed_data_path()?.join(BACKUP_FILE_NAME))
 }
 
 pub(super) fn state_db_path() -> Result<PathBuf> {

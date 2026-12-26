@@ -47,8 +47,8 @@ fn path() -> Result<PathBuf> {
     }
 }
 
-fn backup_path() -> Result<PathBuf> {
-    Ok(crate::config::managed_data_dir()?.join(BACKUP_FILE_NAME))
+pub(super) fn backup_path() -> Result<PathBuf> {
+    Ok(crate::config::managed_data_path()?.join(BACKUP_FILE_NAME))
 }
 
 fn read_at(settings_path: &Path) -> Result<BTreeMap<String, Value>> {
@@ -205,10 +205,6 @@ pub fn settings_match(proxy_url: &str) -> Result<bool> {
             && settings.get(KEYS[4]) == Some(&Value::Bool(true))
             && !settings.contains_key(NO_PROXY_KEY),
     )
-}
-
-pub fn clear_stale_managed_settings() -> Result<()> {
-    clear_proxy_settings()
 }
 
 #[cfg(test)]

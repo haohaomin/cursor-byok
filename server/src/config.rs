@@ -39,10 +39,14 @@ pub(crate) fn valid_path_component(part: &str) -> bool {
         && !part.chars().any(char::is_control)
 }
 
-pub fn managed_data_dir() -> Result<PathBuf> {
+pub(crate) fn managed_data_path() -> Result<PathBuf> {
     let home_dir = dirs::home_dir()
         .ok_or_else(|| Error::Config("cannot resolve user home directory".into()))?;
-    let data_dir = home_dir.join(DATA_DIR_NAME);
+    Ok(home_dir.join(DATA_DIR_NAME))
+}
+
+pub fn managed_data_dir() -> Result<PathBuf> {
+    let data_dir = managed_data_path()?;
     fs::create_dir_all(&data_dir)?;
     #[cfg(unix)]
     fs::set_permissions(&data_dir, fs::Permissions::from_mode(0o700))?;

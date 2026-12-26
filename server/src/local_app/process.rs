@@ -1,58 +1,33 @@
-//! Terminates the Cursor desktop process before an explicit takeover.
-
+//! Probe Cursor before taking over a profile. Never terminate the editor.
+use crate::{Error, Result};
 use tokio::process::Command;
 
-use crate::{Error, Result};
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-#[cfg(windows)]
-fn hide_console(command: &mut Command) {
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-pub async fn terminate_cursor() -> Result<()> {
-    terminate_platform_cursor().await
-}
-
-#[cfg(target_os = "macos")]
-async fn terminate_platform_cursor() -> Result<()> {
-    terminate_unix_process("Cursor").await
-}
-
-#[cfg(target_os = "linux")]
-async fn terminate_platform_cursor() -> Result<()> {
-    terminate_unix_process("cursor").await?;
-    terminate_unix_process("Cursor").await
-}
-
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-async fn terminate_unix_process(name: &str) -> Result<()> {
-    let running = Command::new("pgrep").args(["-x", name]).status().await?;
-    if !running.success() {
-        return match running.code() {
-            Some(1) => Ok(()),
-            _ => Err(Error::Config(format!(
-                "failed to inspect the {name} process"
-            ))),
-        };
+pub async fn cursor_running() -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    let names = ["Cursor"];
+    #[cfg(target_os = "linux")]
+    let names = ["cursor", "Cursor"];
+    for name in names {
+        let output = Command::new("pgrep").args(["-x", name]).output().await?;
+        match output.status.code() {
+            Some(0) => return Ok(true),
+            Some(1) => (),
+            _ => {
+                return Err(Error::Config(format!(
+                    "failed to inspect the {name} process"
+                )))
+            }
+        }
     }
-    let terminated = Command::new("pkill").args(["-x", name]).status().await?;
-    if terminated.success() || terminated.code() == Some(1) {
-        Ok(())
-    } else {
-        Err(Error::Config(format!(
-            "failed to terminate the {name} process"
-        )))
-    }
+    Ok(false)
 }
 
 #[cfg(target_os = "windows")]
-async fn terminate_platform_cursor() -> Result<()> {
-    let mut list = Command::new("tasklist");
-    hide_console(&mut list);
-    let processes = list
+pub async fn cursor_running() -> Result<bool> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let processes = Command::new("tasklist")
+        .creation_flags(CREATE_NO_WINDOW)
         .args(["/FI", "IMAGENAME eq Cursor.exe", "/NH", "/FO", "CSV"])
         .output()
         .await?;
@@ -61,31 +36,15 @@ async fn terminate_platform_cursor() -> Result<()> {
             "failed to inspect the Cursor.exe process".into(),
         ));
     }
-    if !String::from_utf8_lossy(&processes.stdout)
+    Ok(String::from_utf8_lossy(&processes.stdout)
         .to_ascii_lowercase()
-        .contains("cursor.exe")
-    {
-        return Ok(());
-    }
-    let mut kill = Command::new("taskkill");
-    hide_console(&mut kill);
-    let terminated = kill
-        .args(["/F", "/T", "/IM", "Cursor.exe"])
-        .status()
-        .await?;
-    if terminated.success() {
-        Ok(())
-    } else {
-        Err(Error::Config(
-            "failed to terminate the Cursor.exe process".into(),
-        ))
-    }
+        .contains("cursor.exe"))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-async fn terminate_platform_cursor() -> Result<()> {
+pub async fn cursor_running() -> Result<bool> {
     Err(Error::Config(format!(
-        "terminating Cursor is unsupported on {}",
+        "unsupported platform: {}",
         std::env::consts::OS
     )))
 }

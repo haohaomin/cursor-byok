@@ -180,7 +180,7 @@ impl App {
             result = &mut server => Some(result),
             () = shutdown.cancelled() => None,
         };
-        if let Err(error) = harness.disable().await {
+        if let Err(error) = harness.shutdown().await {
             tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
         }
         // The HTTP listener can stop first when only split uploads remain.

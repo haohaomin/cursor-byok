@@ -255,7 +255,9 @@ fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Er
                 .permission("process:allow-exit"),
         )?;
     }
-    tauri::async_runtime::block_on(server.harness().cleanup_stale_settings())?;
+    if let Err(error) = tauri::async_runtime::block_on(server.harness().start_desktop(address)) {
+        tracing::warn!(%error, "could not restore Cursor takeover at startup");
+    }
     let desktop_settings =
         tauri::async_runtime::block_on(server.store().desktop_settings()).unwrap_or_default();
     #[cfg(target_os = "macos")]
