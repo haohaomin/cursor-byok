@@ -16,6 +16,7 @@ import {
   parseCodexUsage,
   parseCredentialFiles,
   presentAccount,
+  quotaExhaustedPatch,
   quotaState,
   RESOURCE_TYPE,
 } from "./resources.ts";
@@ -173,6 +174,100 @@ Deno.test("exhausted quota projects a cooling state until the latest reset", () 
     retryAtMs: 1_900_000_000_000,
     message: "ChatGPT quota is exhausted",
   });
+  assertEquals(quotaState(quota, 1_900_000_000_000), { status: "ready" });
+});
+
+Deno.test("quota windows use reported durations even when alone or reversed", () => {
+  const five = { used_percent: 75, limit_window_seconds: 18_000, reset_at: 1_800_000_000 };
+  const week = { usedPercent: 45, limitWindowSeconds: 604_800, resetAt: 1_900_000_000 };
+  for (
+    const rate_limit of [
+      { primary_window: five },
+      { secondary_window: five },
+      { primary_window: week, secondary_window: five },
+      { primaryWindow: five, secondaryWindow: week },
+    ]
+  ) {
+    const quota = parseCodexUsage({ rate_limit });
+    assertEquals(quota.fiveHour?.remainingPercent, 25);
+    assertEquals(quota.fiveHour?.resetAtMs, 1_800_000_000_000);
+    assertEquals(
+      quota.weekly?.remainingPercent,
+      Object.keys(rate_limit).length === 2 ? 55 : undefined,
+    );
+  }
+  const quota = parseCodexUsage({
+    primary_window: { used_percent: 40, limit_window_seconds: 300 },
+    secondary_window: { used_percent: 60, limit_window_seconds: 3600 },
+  });
+  const view = presentAccount(snapshot({ accessToken: "test", quota }));
+  assertEquals(view.metrics?.map(({ value }) => value), [60, 40]);
+  assert(view.metrics?.every((metric) => !["weekly", "five-hour"].includes(metric.id)));
+  assert(!JSON.stringify(view.metrics).includes("Weekly"));
+});
+
+Deno.test("quota uses the reported permission even when the percentage suggests otherwise", () => {
+  const now = 1_700_000_000_000;
+  const rate = (allowed: boolean, used_percent: number) =>
+    parseCodexUsage({
+      rate_limit: {
+        allowed,
+        primary_window: { used_percent, limit_window_seconds: 300, reset_after_seconds: 60 },
+      },
+    }, now);
+  assertEquals(quotaState(rate(true, 100), now), { status: "ready" });
+  const denied = rate(false, 0);
+  const state = quotaState(denied, now);
+  assert(state.status === "cooling");
+  assertEquals(state.retryAtMs, now + 60_000);
+  assertEquals(quotaState(denied, now + 60_000), { status: "ready" });
+  assertEquals(
+    quotaState(
+      parseCodexUsage({
+        rate_limit: { limit_reached: false, primary_window: { used_percent: 100 } },
+      }, now),
+      now,
+    ),
+    { status: "ready" },
+  );
+});
+
+Deno.test("quota cooldown with no deadline is anchored to the observation", () => {
+  const now = 1_700_000_000_000;
+  const quota = parseCodexUsage({ primary_window: { used_percent: 100 } }, now);
+  const state = quotaState(quota, now + 1000);
+  assert(state.status === "cooling");
+  assertEquals(state.retryAtMs, now + 18_000_000);
+  assertEquals(quotaState(quota, now + 18_000_000), { status: "ready" });
+});
+
+Deno.test("a fresh quota rejection ignores stale absolute retry dates and keeps other metrics", () => {
+  const now = 1_700_000_000_000;
+  const quota = parseCodexUsage({
+    primary_window: { used_percent: 40, limit_window_seconds: 300 },
+    rate_limit_reset_credits: { available_count: 2 },
+  }, now);
+  quota.resetCreditsNextExpiryAtMs = now + 9_000;
+  const data = {
+    accessToken: "test",
+    refreshToken: null,
+    accountId: null,
+    displayName: "test",
+    quota,
+  };
+  for (
+    const [error, delay] of [
+      ['{"reset_at":1699999999,"reset_after_seconds":30}', 30_000],
+      ['{"reset_at":1699999999}', 18_000_000],
+    ] as const
+  ) {
+    const patch = quotaExhaustedPatch(data, error, now);
+    assert(patch.state?.status === "cooling");
+    assertEquals(patch.state.retryAtMs, now + delay);
+    const view = presentAccount(snapshot(patch.privateData!));
+    assertEquals(view.metrics?.find((m) => m.id === "reset-credits")?.nextExpiryAtMs, now + 9_000);
+    assertEquals(view.metrics?.find((m) => m.id === "window-300-0")?.value, 60);
+  }
 });
 
 Deno.test("official model discovery excludes hidden models and puts the default first", () => {

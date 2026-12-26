@@ -20,7 +20,9 @@ export const RESOURCE_TYPE = "chatgpt-account";
 const USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 const RESET_CREDITS_CONSUME_URL = `${RESET_CREDITS_URL}/consume`;
-const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
+const FIVE_HOURS_SECONDS = 5 * 60 * 60;
+const WEEK_SECONDS = 7 * 24 * 60 * 60;
+const FIVE_HOURS_MS = FIVE_HOURS_SECONDS * 1000;
 
 export const LIST_RESET_CARDS_ACTION_ID = "list-reset-cards";
 export const CONSUME_RESET_CARD_ACTION_ID = "consume-reset-card";
@@ -35,6 +37,7 @@ export type AccountQuota = {
   planLabel: string | null;
   weekly: QuotaWindow | null;
   fiveHour: QuotaWindow | null;
+  otherWindows?: (QuotaWindow & { seconds: number })[];
   resetCreditsAvailable: number | null;
   resetCreditsNextExpiryAtMs?: number;
   limitReached: boolean;
@@ -194,9 +197,7 @@ function resetAtMs(window: Record<string, unknown>, nowMs: number): number | nul
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
-function quotaWindow(value: unknown, nowMs: number): QuotaWindow | null {
-  const window = object(value);
-  if (!window) return null;
+function quotaWindow(window: Record<string, unknown>, nowMs: number): QuotaWindow {
   const used = number(window.used_percent ?? window.usedPercent);
   const remaining = used === null
     ? number(window.remaining_percent ?? window.remainingPercent)
@@ -228,13 +229,27 @@ function planLabel(value: unknown): string | null {
 export function parseCodexUsage(body: unknown, nowMs = Date.now()): AccountQuota {
   const root = object(body) ?? {};
   const rateLimit = object(root.rate_limit ?? root.rateLimit) ?? root;
-  const primary = rateLimit.primary_window ?? rateLimit.primaryWindow;
-  const secondary = rateLimit.secondary_window ?? rateLimit.secondaryWindow;
-  const weekly = quotaWindow(secondary ?? primary, nowMs);
-  const fiveHour = secondary === undefined || secondary === null
-    ? null
-    : quotaWindow(primary, nowMs);
-  const explicitLimit = rateLimit.limit_reached ?? rateLimit.limitReached;
+  const primary = object(rateLimit.primary_window ?? rateLimit.primaryWindow);
+  const secondary = object(rateLimit.secondary_window ?? rateLimit.secondaryWindow);
+  let weekly: QuotaWindow | null = null;
+  let fiveHour: QuotaWindow | null = null;
+  const otherWindows: (QuotaWindow & { seconds: number })[] = [];
+  for (const raw of [primary, secondary]) {
+    if (!raw) continue;
+    const window = quotaWindow(raw, nowMs);
+    const duration = number(raw.limit_window_seconds ?? raw.limitWindowSeconds);
+    // Only infer the window from its position when the response omits the duration.
+    const inferred = raw === primary && secondary ? FIVE_HOURS_SECONDS : WEEK_SECONDS;
+    const seconds = duration !== null && Number.isSafeInteger(duration) && duration > 0
+      ? duration
+      : inferred;
+    if (seconds === WEEK_SECONDS && !weekly) weekly = window;
+    else if (seconds === FIVE_HOURS_SECONDS && !fiveHour) fiveHour = window;
+    else otherWindows.push({ ...window, seconds });
+  }
+  const explicitLimit = typeof rateLimit.allowed === "boolean"
+    ? !rateLimit.allowed
+    : rateLimit.limit_reached ?? rateLimit.limitReached;
   const resetCredits = object(root.rate_limit_reset_credits ?? root.rateLimitResetCredits);
   const resetCreditsAvailable = number(
     resetCredits?.available_count ?? resetCredits?.availableCount,
@@ -243,29 +258,29 @@ export function parseCodexUsage(body: unknown, nowMs = Date.now()): AccountQuota
     planLabel: planLabel(root.plan_type ?? root.planType),
     weekly,
     fiveHour,
+    ...(otherWindows.length ? { otherWindows } : {}),
     resetCreditsAvailable: resetCreditsAvailable === null
       ? null
       : Math.max(0, Math.floor(resetCreditsAvailable)),
-    limitReached: typeof explicitLimit === "boolean" ? explicitLimit : [weekly, fiveHour].some(
-      (window) => window?.remainingPercent !== null && window?.remainingPercent === 0,
-    ),
+    limitReached: typeof explicitLimit === "boolean"
+      ? explicitLimit
+      : [weekly, fiveHour, ...otherWindows].some((window) => window?.remainingPercent === 0),
     updatedAtMs: nowMs,
   };
 }
 
-function windowCoolingUntil(window: QuotaWindow | null, nowMs: number): number | null {
-  if (!window || window.remainingPercent === null || window.remainingPercent > 0) return null;
-  if (window.resetAtMs !== null && window.resetAtMs <= nowMs) return null;
-  return window.resetAtMs ?? nowMs + FIVE_HOURS_MS;
-}
-
 export function quotaCoolingUntil(quota: AccountQuota, nowMs = Date.now()): number | null {
-  const resets = [
-    windowCoolingUntil(quota.weekly, nowMs),
-    windowCoolingUntil(quota.fiveHour, nowMs),
-  ].filter((value): value is number => value !== null);
-  if (resets.length > 0) return Math.max(...resets);
-  return quota.limitReached ? nowMs + FIVE_HOURS_MS : null;
+  if (!quota.limitReached) return null;
+  // An expired window must not restart a new cooldown every time it is read.
+  const unknownReset = quota.updatedAtMs + FIVE_HOURS_MS;
+  const windows = [quota.weekly, quota.fiveHour, ...(quota.otherWindows ?? [])]
+    .filter((window): window is QuotaWindow => window !== null);
+  // A single window can explicitly deny access before its percentage reaches zero.
+  const resets = windows
+    .filter((window) => windows.length === 1 || window.remainingPercent === 0)
+    .map((window) => window.resetAtMs ?? unknownReset);
+  const until = resets.length ? Math.max(...resets) : unknownReset;
+  return until > nowMs ? until : null;
 }
 
 export function quotaState(quota: AccountQuota | null, nowMs = Date.now()): ResourceState {
@@ -281,7 +296,10 @@ function resetFromError(error: string, nowMs: number): number {
   const resetAt = error.match(/["']?reset_at["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i)?.[1];
   const resetAfter = error.match(/["']?reset_after_seconds["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i)
     ?.[1];
-  return resetAtMs({ resetAt, resetAfterSeconds: resetAfter }, nowMs) ?? nowMs + FIVE_HOURS_MS;
+  const absolute = timestampMs(resetAt);
+  if (absolute !== null && absolute > nowMs) return absolute;
+  const relative = resetAtMs({ resetAfterSeconds: resetAfter }, nowMs);
+  return relative !== null && relative > nowMs ? relative : nowMs + FIVE_HOURS_MS;
 }
 
 /** 额度耗尽时的资源补丁:标记 5 小时窗口耗尽并按重置时间进入冷却。 */
@@ -291,6 +309,7 @@ export function quotaExhaustedPatch(
   nowMs = Date.now(),
 ): ResourcePatch {
   const quota: AccountQuota = {
+    ...data.quota,
     planLabel: data.quota?.planLabel ?? null,
     weekly: data.quota?.weekly ?? null,
     fiveHour: {
@@ -505,6 +524,12 @@ export const consumeResetCardAction: ResourceAction = {
   run: consumeResetCard,
 };
 
+function windowDuration(seconds: number): string {
+  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+  if (seconds % 60 === 0) return `${seconds / 60} min`;
+  return `${seconds} s`;
+}
+
 export function presentAccount(resource: ResourceSnapshot): ResourceView {
   const data = accountData(resource);
   const metrics: ResourceMetric[] = [];
@@ -526,6 +551,18 @@ export function presentAccount(resource: ResourceSnapshot): ResourceView {
       unit: "percent",
       value: fiveHour.remainingPercent,
       ...(fiveHour.resetAtMs !== null ? { resetAtMs: fiveHour.resetAtMs } : {}),
+    });
+  }
+  for (const [index, window] of (data.quota?.otherWindows ?? []).entries()) {
+    if (window.remainingPercent === null) continue;
+    const { seconds } = window;
+    const duration = windowDuration(seconds);
+    metrics.push({
+      id: `window-${seconds}-${index}`,
+      label: { "en-US": `${duration} window`, "zh-CN": `${duration} 窗口` },
+      unit: "percent",
+      value: window.remainingPercent,
+      ...(window.resetAtMs !== null ? { resetAtMs: window.resetAtMs } : {}),
     });
   }
   const resetCreditsAvailable = data.quota?.resetCreditsAvailable;

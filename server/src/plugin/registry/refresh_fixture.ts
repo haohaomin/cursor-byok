@@ -46,7 +46,11 @@ const codexContext: PluginContext = {
     fetch: async url => {
       codexCalls.push(url.split("/").at(-1)!);
       if (url.endsWith("/usage")) return { status: 200, headers: {}, body: JSON.stringify({
-        rate_limit: { primary_window: { used_percent: 25, reset_at: Date.parse("2099-03-01T00:00:00Z") + 0.5 } },
+        rate_limit: {
+          allowed: true,
+          primary_window: { limit_window_seconds: 604800, used_percent: 25, reset_at: Date.parse("2099-03-01T00:00:00Z") + 0.5 },
+          secondary_window: { limit_window_seconds: 18000, used_percent: 100, reset_at: Date.parse("2099-02-01T00:00:00Z") },
+        },
         rate_limit_reset_credits: { available_count: 7 },
       }) };
       if (!url.endsWith("/rate-limit-reset-credits")) throw new Error("unexpected Codex endpoint");

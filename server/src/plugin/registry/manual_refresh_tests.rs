@@ -42,6 +42,7 @@ async fn codex_card_expiry_survives_worker_storage_and_public_projection() {
         deadline
     );
     assert_eq!(saved.private_data["quota"]["resetCreditsAvailable"], 7);
+    assert_eq!(saved.private_data["quota"]["limitReached"], false);
     let plugins = registry.plugins().await;
     let observations = worker_observations(&registry, &entry, &executable).await;
     stop_workers(&registry).await;
@@ -63,6 +64,17 @@ async fn codex_card_expiry_survives_worker_storage_and_public_projection() {
         .find(|metric| metric.id == "weekly")
         .unwrap();
     assert_eq!(weekly.reset_at_ms, Some(deadline));
+    assert_eq!(weekly.value, 75.0);
+    let short = view
+        .metrics
+        .iter()
+        .find(|metric| metric.id == "five-hour")
+        .unwrap();
+    assert_eq!(short.value, 0.0);
+    let short_deadline = chrono::DateTime::parse_from_rfc3339("2099-02-01T00:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    assert_eq!(short.reset_at_ms, Some(short_deadline));
     let cards = view
         .metrics
         .iter()
