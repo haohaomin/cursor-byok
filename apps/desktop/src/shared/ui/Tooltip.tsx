@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size, type VirtualElement } from "@floating-ui/dom";
-import { createContext, useContext, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import styles from "./Tooltip.module.scss";
 
@@ -24,6 +24,16 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   const dismissAnchor = useCallback((anchor: TooltipAnchor) => {
     setActive((current) => current?.anchor === anchor ? null : current);
   }, []);
+  const open = active !== null;
+  useEffect(() => {
+    if (!open) return;
+    // The portal can outlive a trigger's hover, and canvas anchors have no trigger key handler.
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActive(null);
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [open]);
   const hideTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null);
   const clearHide = () => {
     if (hideTimer.current !== null) {
