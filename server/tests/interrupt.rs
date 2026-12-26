@@ -629,6 +629,90 @@ async fn assert_delivered_turn_saved(
 }
 
 #[tokio::test]
+async fn replacement_during_the_initial_blob_write_keeps_the_user_turn() {
+    replace_during_checkpoint(false).await;
+}
+
+#[tokio::test]
+async fn replacement_during_the_final_blob_write_keeps_the_answer() {
+    replace_during_checkpoint(true).await;
+}
+
+async fn replace_during_checkpoint(final_answer: bool) {
+    use cursor_server::store::BlobId;
+    use pb::agent_server_message::Message as Server;
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    if final_answer {
+        provider.push(text_response("first answer"));
+    }
+    provider.push(text_response("second answer"));
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let old = registry.get_or_create("old").await.unwrap();
+    let mut output = old.subscribe();
+    queued::append(&old, 0, client_run_for("old", "blocked")).await;
+    if final_answer {
+        wait_for_text(&old, &mut output, &mut 1, "first answer").await;
+    }
+    // Do not acknowledge this SET. The new connection must be able to recover
+    // the whole committed turn while the old connection is still open.
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        assert_eq!(flags & connect::END_STREAM_FLAG, 0);
+        if let Some(Server::KvServerMessage(kv)) =
+            pb::AgentServerMessage::decode(payload).unwrap().message
+        {
+            assert!(matches!(
+                kv.message,
+                Some(pb::kv_server_message::Message::SetBlobArgs(_))
+            ));
+            break;
+        }
+    }
+    let mut next = client_run_for("next", "blocked");
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut next.message else {
+        unreachable!()
+    };
+    let Some(pb::agent_client_message::Message::ConversationAction(action)) =
+        queued::follow_up("next").message
+    else {
+        unreachable!()
+    };
+    run.action = Some(action);
+    let state = run_to_end(&registry, "next", next).await;
+    assert_eq!(state.recent_user_message_ids, ["cancel-user", "next"]);
+    assert_eq!(state.turns.len(), 2);
+    let first = store
+        .get_blob(&BlobId::from_bytes(&state.turns[0]).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) =
+        pb::ConversationTurnStructure::decode(first.as_slice())
+            .unwrap()
+            .turn
+    else {
+        unreachable!()
+    };
+    assert_eq!(turn.steps.len(), usize::from(final_answer));
+    assert_eq!(provider.requests().len(), 1 + usize::from(final_answer));
+    let status: String = sqlx::query_scalar("SELECT status FROM runs ORDER BY rowid LIMIT 1")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "cancelled");
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn replacing_a_goal_run_keeps_the_last_tool_settlement() {
     use cursor_server::model::ProjectedContent;
     use queued::{append, follow_up};

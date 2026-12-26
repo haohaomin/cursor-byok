@@ -1120,6 +1120,9 @@ pub(super) async fn wait_for_state_ready(
     match result {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(RunOutcome::Failed(RunFailure::Client(error))),
+        // A replacement can drop the checkpoint waiter before the event
+        // receiver closes. The core was already asked to stop.
+        Err(_) if cancellation.is_cancelled() => Err(RunOutcome::Cancelled),
         Err(_) => Err(client_failure()),
     }
 }

@@ -47,7 +47,12 @@ impl TextBlobIds {
 pub struct BlobSynchronizer {
     inner: Arc<Inner>,
     // Scoped to the checkpoint worker's clone, never to the whole transport.
-    deferred: Option<Arc<Mutex<Vec<DeferredSet>>>>,
+    deferred: Option<Arc<CheckpointWrites>>,
+}
+
+struct CheckpointWrites {
+    superseded: CancellationToken,
+    entries: Mutex<Vec<DeferredSet>>,
 }
 
 struct DeferredSet {
@@ -137,22 +142,40 @@ impl BlobSynchronizer {
 
     // Keep only references until the local checkpoint owning the new turns
     // is durable. Replay SETs in their original child-before-parent order.
-    pub(in crate::cursor) fn defer_sets(&mut self) {
-        self.deferred = Some(Default::default());
+    pub(in crate::cursor) fn defer_sets(&mut self, superseded: CancellationToken) {
+        self.deferred = Some(Arc::new(CheckpointWrites {
+            superseded,
+            entries: Mutex::default(),
+        }));
     }
 
-    pub(in crate::cursor) async fn publish_deferred(&mut self) -> Result<()> {
-        let Some(queue) = self.deferred.take() else {
+    pub(in crate::cursor) fn superseded(&self) -> bool {
+        self.deferred
+            .as_ref()
+            .is_some_and(|writes| writes.superseded.is_cancelled())
+    }
+
+    pub(in crate::cursor) async fn publish_deferred(&self) -> Result<()> {
+        let Some(queue) = &self.deferred else {
             return Ok(());
         };
-        let entries = std::mem::take(&mut *queue.lock());
-        for DeferredSet { id, edges } in entries {
-            let data = self.inner.store.get_blob(&id).await?.ok_or_else(|| {
-                Error::Store(format!("missing checkpoint blob {}", id.to_base64()))
-            })?;
-            self.send_persisted(&id, &data, &edges, None).await?;
+        let entries = std::mem::take(&mut *queue.entries.lock());
+        tokio::select! {
+            biased;
+            _ = queue.superseded.cancelled() => Ok(()),
+            result = async {
+                for DeferredSet { id, edges } in entries {
+                    if self.client_has(&id) {
+                        continue;
+                    }
+                    let data = self.inner.store.get_blob(&id).await?.ok_or_else(|| {
+                        Error::Store(format!("missing checkpoint blob {}", id.to_base64()))
+                    })?;
+                    self.send_persisted(&id, &data, &edges, None).await?;
+                }
+                Ok(())
+            } => result,
         }
-        Ok(())
     }
 
     pub(crate) async fn persist_until(
@@ -166,7 +189,7 @@ impl BlobSynchronizer {
         }
         let id = self.inner.store.put_blob(data, edges).await?;
         if let Some(queue) = &self.deferred {
-            queue.lock().push(DeferredSet {
+            queue.entries.lock().push(DeferredSet {
                 id: id.clone(),
                 edges: edges.to_vec(),
             });
@@ -208,6 +231,14 @@ impl BlobSynchronizer {
     }
 
     pub(crate) async fn publish_stored(&self, blob_id: &BlobId) -> Result<()> {
+        if let Some(queue) = &self.deferred {
+            // Compaction publishes archived roots before their referring archive.
+            queue.entries.lock().push(DeferredSet {
+                id: blob_id.clone(),
+                edges: Vec::new(),
+            });
+            return Ok(());
+        }
         if !self.publish_if_stored(blob_id).await? {
             return Err(Error::Store(format!(
                 "missing stored blob {}",
@@ -368,6 +399,11 @@ impl BlobSynchronizer {
             }
             return Ok(Some(data));
         }
+        // A draining checkpoint can still read local data. Never wait on the
+        // previous client for bytes it has not supplied.
+        if self.superseded() {
+            return Err(Error::Cancelled);
+        }
         let id = self.inner.ids.next()?;
         let (sender, receiver) = oneshot::channel();
         let _pending = PendingBlobRequest::register(
@@ -395,6 +431,7 @@ impl BlobSynchronizer {
         let cancellation = self.inner.handle.disconnect_token();
         let result = tokio::select! {
             result = receiver => result.map_err(|_| Error::Protocol("KV GET response channel closed".into()))?,
+            _ = async { if let Some(queue) = &self.deferred { queue.superseded.cancelled().await } }, if self.deferred.is_some() => Err(Error::Cancelled),
             _ = cancellation.cancelled() => Err(Error::Cancelled),
             _ = tokio::time::sleep(GET_TIMEOUT) => Err(Error::Protocol(format!("KV GET timed out: {}", blob_id.to_base64()))),
         };
@@ -697,6 +734,39 @@ mod tests {
         sent.unwrap();
         assert!(next.client_has(&id));
         assert!(!next.received(&id));
+    }
+
+    #[tokio::test]
+    async fn checkpoint_handoff_stops_a_remote_get_but_keeps_local_reads() {
+        let (transport, mut output) = blob_fixture().await;
+        let mut worker = transport.clone();
+        let stop = CancellationToken::new();
+        worker.defer_sets(stop.clone());
+        let id = BlobId::digest(FIXTURE_BLOB);
+        let cancel = async {
+            let request = next_blob_request(&mut output).await;
+            assert!(matches!(
+                request.message,
+                Some(pb::kv_server_message::Message::GetBlobArgs(_))
+            ));
+            stop.cancel();
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(worker.get(&id), cancel)
+        })
+        .await
+        .unwrap();
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert!(transport.inner.get_requests.lock().is_empty());
+        assert!(!transport.superseded());
+        assert!(matches!(worker.get(&id).await, Err(Error::Cancelled)));
+        worker.persist(FIXTURE_BLOB, &[]).await.unwrap();
+        worker.publish_deferred().await.unwrap();
+        assert_eq!(
+            worker.get(&id).await.unwrap().as_deref(),
+            Some(FIXTURE_BLOB)
+        );
+        assert!(output.try_recv().is_err());
     }
 
     #[tokio::test]

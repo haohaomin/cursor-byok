@@ -133,6 +133,13 @@ impl ConversationOutput {
         follow_up_id: Option<String>,
     ) -> Result<(RunFinish, CursorRunContext)> {
         let superseded = self.superseded.clone();
+        let mut worker = CheckpointWorker::spawn(
+            self.store.clone(),
+            self.checkpoint.clone(),
+            self.handle.clone(),
+            self.context.mode,
+            superseded.clone(),
+        );
         let result = tokio::select! {
             biased;
             _ = superseded.cancelled() => {
@@ -142,12 +149,17 @@ impl ConversationOutput {
                 Ok(RunFinish::Transport(TransportFinish::Cancelled))
             }
             // The output loop owns the protocol messages for an entire tool round.
-            result = Box::pin(self.run_inner(follow_up_id)) => result,
+            result = Box::pin(self.run_inner(follow_up_id, &mut worker)) => result,
         };
         // Close admission before draining so an input racing finalization cannot
         // be accepted into a receiver that will never process it.
         self.runtime_actions.close();
         self.reject_pending_inputs();
+        if superseded.is_cancelled()
+            || matches!(result, Ok(RunFinish::Transport(TransportFinish::Cancelled)))
+        {
+            worker.drain().await?;
+        }
         for id in self.initial_claims.drain(..) {
             let _ = self.handle.emit(&events::context_injection_rejected(
                 id,
@@ -192,18 +204,16 @@ impl ConversationOutput {
         }
     }
 
-    async fn run_inner(&mut self, follow_up_id: Option<String>) -> Result<RunFinish> {
+    async fn run_inner(
+        &mut self,
+        follow_up_id: Option<String>,
+        worker: &mut CheckpointWorker,
+    ) -> Result<RunFinish> {
         // Read checkpoint todos only for a TodoWrite or a successful summary.
         let mut todo_state = None;
         if self.context.compacting {
             self.handle.emit(&events::summary_started())?;
         }
-        let mut worker = CheckpointWorker::spawn(
-            self.store.clone(),
-            self.checkpoint.clone(),
-            self.handle.clone(),
-            self.context.mode,
-        );
         let mut checkpoint_worker_open = true;
         let mut calls = BTreeMap::<usize, ToolCall>::new();
         let mut streams = BTreeMap::<usize, ToolCallStream>::new();
@@ -228,7 +238,6 @@ impl ConversationOutput {
 
         loop {
             if self.superseded.is_cancelled() {
-                worker.abort();
                 self.abort_execs().await;
                 return Ok(RunFinish::Transport(TransportFinish::Cancelled));
             }
@@ -242,7 +251,6 @@ impl ConversationOutput {
                 tokio::select! {
                     biased;
                     _ = self.superseded.cancelled() => {
-                        worker.abort();
                         self.abort_execs().await;
                         return Ok(RunFinish::Transport(TransportFinish::Cancelled));
                     }
@@ -351,7 +359,6 @@ impl ConversationOutput {
                     return Err(Error::Protocol("runtime action channel closed".into()));
                 }
                 Input::Event(None) => {
-                    worker.abort();
                     return Err(Error::Protocol("core event channel closed".into()));
                 }
                 Input::Event(Some(event)) => match event {
@@ -1032,7 +1039,6 @@ impl ConversationOutput {
                     }
                     RunEvent::Ended(outcome) => {
                         if self.superseded.is_cancelled() {
-                            worker.abort();
                             self.abort_execs().await;
                             return Ok(RunFinish::Transport(TransportFinish::Cancelled));
                         }
@@ -1086,12 +1092,10 @@ impl ConversationOutput {
                                 ))
                             }
                             RunOutcome::Cancelled => {
-                                worker.abort();
                                 self.abort_execs().await;
                                 Ok(RunFinish::Transport(TransportFinish::Cancelled))
                             }
                             RunOutcome::Failed(failure) => {
-                                worker.abort();
                                 self.abort_execs().await;
                                 Ok(RunFinish::Transport(TransportFinish::Failed(cursor_error(
                                     failure,

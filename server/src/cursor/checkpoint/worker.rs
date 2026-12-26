@@ -1,5 +1,6 @@
 //! Serializes checkpoint jobs and completes commit barriers.
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::{
     cursor::{
@@ -46,7 +47,8 @@ pub(crate) struct FinalCheckpoints {
 pub(crate) struct CheckpointWorker {
     pub jobs: mpsc::Sender<CheckpointJob>,
     pub failures: mpsc::Receiver<Error>,
-    task: tokio::task::JoinHandle<()>,
+    task: AbortOnDropHandle<()>,
+    superseded: CancellationToken,
 }
 
 impl CheckpointWorker {
@@ -55,9 +57,12 @@ impl CheckpointWorker {
         mut builder: CheckpointBuilder,
         handle: TransportHandle,
         mut mode: i32,
+        superseded: CancellationToken,
     ) -> Self {
         let (jobs, mut receiver) = mpsc::channel::<CheckpointJob>(32);
         let (failures, failure_receiver) = mpsc::channel(1);
+        let superseded = superseded.child_token();
+        builder.sync.defer_sets(superseded.clone());
         let task = tokio::spawn(async move {
             while let Some(job) = receiver.recv().await {
                 builder.record_context_tokens(job.context_tokens);
@@ -66,9 +71,6 @@ impl CheckpointWorker {
                 // not change an earlier checkpoint still waiting on blob writes.
                 if let Some(user) = presentation.next_users.last() {
                     mode = user.mode;
-                }
-                if !presentation.announcements.is_empty() {
-                    builder.sync.defer_sets();
                 }
                 let ready = job.ready;
                 let result = match job.kind {
@@ -124,6 +126,7 @@ impl CheckpointWorker {
                                 .compacted(&messages, mode, &summary, &presentation)
                                 .await?;
                             super::subagents::save(&store, checkpoint_id, &mut state).await?;
+                            builder.sync.publish_deferred().await?;
                             Ok(state)
                         }
                         .await;
@@ -148,18 +151,19 @@ impl CheckpointWorker {
         Self {
             jobs,
             failures: failure_receiver,
-            task,
+            task: AbortOnDropHandle::new(task),
+            superseded,
         }
     }
 
-    pub fn abort(&self) {
-        self.task.abort();
-    }
-}
-
-impl Drop for CheckpointWorker {
-    fn drop(&mut self) {
-        self.task.abort();
+    /// Finish local projections already accepted from the core, including
+    /// queued jobs. No further client acknowledgements can be required.
+    pub async fn drain(self) -> Result<()> {
+        self.superseded.cancel();
+        drop(self.jobs);
+        self.task
+            .await
+            .map_err(|error| Error::Store(format!("checkpoint worker stopped: {error}")))
     }
 }
 
@@ -223,9 +227,15 @@ async fn publish_turns(
     // The client may disconnect on the very first notification. The local
     // state must already own every turn, including the preceding answer.
     for event in &presentation.announcements {
+        if builder.sync.superseded() {
+            break;
+        }
         handle.emit(event)?;
     }
     builder.sync.publish_deferred().await?;
+    if builder.sync.superseded() {
+        return Ok(());
+    }
     builder.publish(handle, checkpoint).await
 }
 
@@ -249,5 +259,86 @@ async fn build_final(
         .await?;
     super::subagents::save(store, checkpoint_id, &mut settled).await?;
     super::subagents::preserve_recorded(&mut staged, &settled);
+    builder.sync.publish_deferred().await?;
     Ok(FinalCheckpoints { staged, settled })
+}
+
+#[tokio::test]
+async fn handoff_drains_queued_local_writes_without_publishing_to_the_old_connection() {
+    use crate::{
+        cursor::{
+            services::{blob_sync::BlobSynchronizer, observability::CursorTraceService},
+            transport::OutputHub,
+        },
+        model::{CanonicalMessage, ConversationId, Origin, Role},
+    };
+    use prost::Message;
+    use std::time::Duration;
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let conversation = ConversationId::new("handoff");
+    let first = store.ensure_conversation(&conversation).await.unwrap();
+    let second = store
+        .import_checkpoint(
+            &conversation,
+            &[CanonicalMessage::text(
+                "user",
+                Role::User,
+                Origin::User,
+                "hello",
+            )],
+        )
+        .await
+        .unwrap();
+    let (commands, _receiver) = mpsc::channel(1);
+    let handle = TransportHandle::new(
+        "old".into(),
+        commands,
+        std::sync::Arc::new(OutputHub::default()),
+        CursorTraceService::new(store.clone()).recorder("old"),
+    );
+    let mut output = handle.subscribe();
+    let sync = BlobSynchronizer::new("old".into(), store.clone(), handle.clone());
+    let builder = CheckpointBuilder::new(store.clone(), sync, None, None);
+    let blocked = store.writes.lock().await;
+    let worker = CheckpointWorker::spawn(
+        store.clone(),
+        builder,
+        handle,
+        pb::AgentMode::Agent as i32,
+        CancellationToken::new(),
+    );
+    for id in [first, second] {
+        worker
+            .jobs
+            .send(CheckpointJob {
+                kind: CheckpointKind::Settled(id),
+                presentation: PendingSteps::default(),
+                context_tokens: None,
+                ready: None,
+            })
+            .await
+            .unwrap();
+    }
+    let mut draining = std::pin::pin!(worker.drain());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut draining)
+            .await
+            .is_err()
+    );
+    drop(blocked);
+    tokio::time::timeout(Duration::from_secs(5), draining)
+        .await
+        .unwrap()
+        .unwrap();
+    for id in [first, second] {
+        let bytes = store
+            .cursor_checkpoint(id)
+            .await
+            .unwrap()
+            .expect("lost queued checkpoint");
+        let state = pb::ConversationStateStructure::decode(bytes.as_slice()).unwrap();
+        assert_eq!(state.mode, Some(pb::AgentMode::Agent as i32));
+    }
+    assert!(output.try_recv().is_err());
 }
