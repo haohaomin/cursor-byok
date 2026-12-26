@@ -50,9 +50,13 @@ impl CheckpointBuilder {
                 )));
             }
         }
-        for message in wire_messages.iter().skip(roots.ids.len()) {
-            roots.ids.push(self.sync.persist(message, &[]).await?);
-            roots.generated.push(message.clone());
+        // A client may reconnect without any roots. Each JSON message is
+        // self-contained, but the checkpoint must name them in history order.
+        for message in wire_messages.into_iter().skip(roots.ids.len()) {
+            roots
+                .ids
+                .push(self.sync.persist_independent(&message).await?);
+            roots.generated.push(message);
         }
         Ok(roots.ids.clone())
     }

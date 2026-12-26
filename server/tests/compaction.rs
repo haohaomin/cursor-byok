@@ -63,6 +63,45 @@ async fn summarize_from_prefetched_text_still_archives_history() {
     check_summary_history(true, true).await;
 }
 
+#[tokio::test]
+async fn continuation_without_a_checkpoint_can_acknowledge_restored_roots_in_reverse() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("restore", None))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("first answer", 100, 8));
+    provider.push(text_response("second answer", 200, 8));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let request = |id| user_request("restore", id, id, &model.model_hash, None);
+    let first = run(&registry, "first", request("one")).await;
+    let roots = &first.checkpoints.last().unwrap().root_prompt_messages_json;
+    assert!((3..=9).contains(&roots.len()));
+    let next = run_with_held_roots(
+        &registry,
+        "next",
+        request("two"),
+        Duration::from_secs(5),
+        &roots[1..],
+    )
+    .await;
+    assert_eq!(next.summary_started, 0);
+    for checkpoint in &next.checkpoints {
+        assert!(checkpoint.root_prompt_messages_json.starts_with(roots));
+    }
+    for id in &roots[1..] {
+        assert_eq!(next.blobs[id], first.blobs[id]);
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1].history.starts_with(&requests[0].history));
+}
+
 async fn check_summary_history(client_state: bool, referenced: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
