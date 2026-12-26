@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useI18n } from "../../../i18n/store";
 import type { TokenUsageGranularity } from "../../../shared/api";
 import { formatCompactInteger } from "../../../shared/utils/numberFormat";
-import { EChart } from "./EChart";
+import { DailyUsageEChart as EChart } from "./DailyUsageEChart";
 import styles from "./DailyTokenUsageChart.module.scss";
 
 export type DailyTokenUsage = {
