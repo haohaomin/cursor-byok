@@ -135,6 +135,8 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "mode",
         "model",
         "blob",
+        "text-kv",
+        "prepend-kv",
         "prefetch",
         "history",
         "root-prefetch",
@@ -201,6 +203,20 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "blob" => {
                 user.text.clear();
                 user.text_blob_id = Some(vec![1]);
+            }
+            "text-kv" | "prepend-kv" => {
+                let id = cursor_server::store::BlobId::digest(b"pending user text");
+                let pending = if case == "text-kv" {
+                    user
+                } else {
+                    action.prepend_user_messages.push(pb::UserMessage {
+                        message_id: "intro".into(),
+                        ..Default::default()
+                    });
+                    action.prepend_user_messages.last_mut().unwrap()
+                };
+                pending.text.clear();
+                pending.text_blob_id = Some(id.as_bytes().to_vec());
             }
             "prefetch" => request.pre_fetched_blobs.push(pb::PreFetchedBlob {
                 id: vec![1; 32],
@@ -357,9 +373,11 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 )
                 .await;
             } else if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server {
-                let reply: &[u8] = match case {
-                    "hidden-kv" => b"client",
-                    "root-kv" => br#"{"role":"user","content":"from client"}"#,
+                let reply: Option<&[u8]> = match case {
+                    "hidden-kv" => Some(b"client"),
+                    "root-kv" => Some(br#"{"role":"user","content":"from client"}"#),
+                    "text-kv" => None,
+                    "prepend-kv" => Some(b"mismatched"),
                     _ => panic!("unexpected KV GET for {case}"),
                 };
                 assert!(matches!(
@@ -375,7 +393,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
                                 id: kv.id,
                                 message: Some(pb::kv_client_message::Message::GetBlobResult(
                                     pb::GetBlobResult {
-                                        blob_data: Some(reply.to_vec()),
+                                        blob_data: reply.map(<[u8]>::to_vec),
                                         ..Default::default()
                                     },
                                 )),

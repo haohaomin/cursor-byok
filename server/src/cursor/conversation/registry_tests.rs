@@ -396,6 +396,7 @@ async fn only_an_accepted_foreground_request_retires_earlier_candidates() {
     assert!(!oldest.cancellation().is_cancelled());
     assert!(activate(&oldest, Activation::Prepare { compacting: false }).await);
     assert!(!activate(&accepted, Activation::Prepare { compacting: false }).await);
+    assert!(!activate(&accepted, Activation::AwaitText).await);
     assert!(!oldest.cancellation().is_cancelled());
     assert!(activate(&accepted, Activation::Compact).await);
     assert!(oldest.cancellation().is_cancelled());
@@ -409,6 +410,17 @@ async fn only_an_accepted_foreground_request_retires_earlier_candidates() {
     registry.forget(&conversation, latest.run_id()).await;
     registry.forget(&conversation, accepted.run_id()).await;
     assert!(!registry.inner.preparing.lock().contains_key(&conversation));
+    // On an idle conversation an earlier, slow preflight must not take
+    // ownership after the next request has already asked for its text.
+    let slow = candidate(&conversation, "slow");
+    let waiting = candidate(&conversation, "waiting");
+    assert!(activate(&waiting, Activation::AwaitText).await);
+    assert!(slow.cancellation().is_cancelled());
+    assert!(!activate(&slow, Activation::Replace).await);
+    assert!(registry.inner.current.lock().await[&conversation].compacting);
+    assert!(activate(&waiting, Activation::Replace).await);
+    assert!(!registry.inner.current.lock().await[&conversation].compacting);
+    registry.forget(&conversation, waiting.run_id()).await;
     registry.shutdown().await;
     assert!(unrelated.cancellation().is_cancelled());
     assert!(registry.inner.preparing.lock().is_empty());

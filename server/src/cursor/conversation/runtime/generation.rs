@@ -230,21 +230,24 @@ pub(super) fn spawn_run_request(
                     if let Some(goal) = wakeup {
                         return Ok(goal);
                     }
-                    if !background_request {
-                        let activation = if compacting { Activation::Compact } else { Activation::Replace };
-                        if !activate(activation).await {
-                            return Err(crate::Error::Cancelled);
-                        }
-                    }
                     if let Some(user) = pending_user(&mut request) {
+                        // Receive queued input on an idle conversation, but never
+                        // interrupt a running owner for missing or invalid text.
+                        if !background_request {
+                            activate(Activation::AwaitText).await;
+                        }
                         tokio::select! {
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                             _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
                             result = blob_sync.hydrate_user_action(user) => result?,
                         }
-                        if !request.action.as_ref().and_then(|a| a.action.as_ref()).is_some_and(compile::is_compaction) {
-                            registry.allow_background_followups(&reserved_conversation_id, &reserved_run_id).await;
+                    }
+                    if !background_request {
+                        let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
+                            .is_some_and(compile::is_compaction);
+                        if !activate(if compacting { Activation::Compact } else { Activation::Replace }).await {
+                            return Err(crate::Error::Cancelled);
                         }
                     }
                     // Cancellation can settle the previous owner's tool round.

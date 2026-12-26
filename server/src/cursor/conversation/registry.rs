@@ -58,6 +58,8 @@ pub(crate) enum Activation {
     Prepare {
         compacting: bool,
     },
+    /// Reserve an idle slot after preflight, pending the opening text.
+    AwaitText,
     Replace,
     Compact,
     IfIdle,
@@ -242,7 +244,7 @@ impl ConversationRegistry {
         // Check cancellation and retire earlier candidates under the same lock
         // as owner publication. A late preflight cannot replace its successor.
         let compacting = match activation {
-            Activation::Prepare { .. } | Activation::IfIdle
+            Activation::Prepare { .. } | Activation::AwaitText | Activation::IfIdle
                 if current.contains_key(&conversation_id) =>
             {
                 return false
@@ -261,9 +263,10 @@ impl ConversationRegistry {
                 compacting
             }
             Activation::IfIdle => false,
-            Activation::Compact | Activation::Replace => {
+            Activation::AwaitText | Activation::Compact | Activation::Replace => {
                 self.finish_preparation(&conversation_id, &run_id, true);
-                let compacting = activation == Activation::Compact;
+                // Until the text arrives it might be a summary command.
+                let compacting = activation != Activation::Replace;
                 // Promote an idle reservation in place. Its queue and outstanding
                 // delivery receipts already belong to this Run.
                 if let Some(active) = current
@@ -300,21 +303,6 @@ impl ConversationRegistry {
             self.retain_pending(&conversation_id, &previous).await;
         }
         true
-    }
-
-    /// Until the client supplies the opening text it could be a summary command.
-    pub(super) async fn allow_background_followups(
-        &self,
-        conversation_id: &ConversationId,
-        run_id: &RunId,
-    ) {
-        let mut current = self.inner.current.lock().await;
-        if let Some(active) = current
-            .get_mut(conversation_id)
-            .filter(|run| &run.run_id == run_id)
-        {
-            active.compacting = false;
-        }
     }
 
     pub(crate) async fn forget(&self, conversation_id: &ConversationId, run_id: &RunId) {
