@@ -65,6 +65,7 @@ function stage(locale) {
     ...Object.fromEntries(leafNames.map(name => [name, leaf])),
     ...mockPageHooks, ...i18n, t, Select, TitledCard, styles: {}, window,
     api: new Proxy({}, { get: forbidden }), appStore: new Proxy({}, { get: forbidden }),
+    UNCONFIRMED_PORT_SETTINGS: { proxy_port: 0, service_port: 0 },
     useAppStore: () => ({ busy: false, detailed: null, ports: { proxy_port: 0, service_port: 0 }, theme: "system", themeSaving: false }),
     useAppApiSettings: () => ({}), useImageGenerationSettings: () => ({}), useMessage: () => forbidden,
     parseCompactionInteger: forbidden, themeOptions: [{ id: "system" }],

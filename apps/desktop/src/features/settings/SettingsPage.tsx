@@ -25,7 +25,7 @@ import { Select } from "../../shared/ui/Select";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { setLocalePreference, useI18n, type LocalePreference } from "../../i18n/store";
 import { useMessage } from "../../shared/ui/message";
-import { appStore, useAppStore } from "../../shared/store/appStore";
+import { appStore, UNCONFIRMED_PORT_SETTINGS, useAppStore } from "../../shared/store/appStore";
 import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
@@ -40,6 +40,7 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 
 export function SettingsPage() {
   const { busy, detailed, ports, theme, themeSaving } = useAppStore();
+  const portsReady = ports !== UNCONFIRMED_PORT_SETTINGS;
   const appApi = useAppApiSettings();
   const imageGeneration = useImageGenerationSettings();
   const { preference, locale } = useI18n();
@@ -128,7 +129,7 @@ export function SettingsPage() {
     return port;
   };
   const savePorts = async () => {
-    if (!portEditBase) return;
+    if (!portEditBase || !portsReady || savingPorts) return;
     try {
       const proxy = parsePort(proxyPort, t("代理端口"));
       const service = parsePort(servicePort, t("服务端口"));
@@ -155,6 +156,7 @@ export function SettingsPage() {
     }
   };
   const editPorts = () => {
+    if (!portsReady) return;
     setProxyPort(String(ports.proxy_port));
     setServicePort(String(ports.service_port));
     setPortEditBase(ports);
@@ -310,11 +312,11 @@ export function SettingsPage() {
           <Button variant="primary" size="small" disabled={savingPorts} onClick={() => void savePorts()}>{savingPorts ? t("保存中…") : t("保存")}</Button>
         </div>
       ) : (
-        <button type="button" className={styles.textButton} onClick={editPorts}>{t("编辑")}</button>
+        <button type="button" className={styles.textButton} disabled={!portsReady} onClick={editPorts}>{t("编辑")}</button>
       )}>
         <div className={styles.portSettings}>
           <div className={styles.portFields}>
-            {portEditBase ? <><FormField
+            {!portsReady ? <small role="status">{busy ? t("加载中…") : t("来源不可用")}</small> : portEditBase ? <><FormField
               label={t("代理端口")}
               hint={t("Cursor 使用的本地代理端口；填写 0 时启动时随机选择。")}
             >

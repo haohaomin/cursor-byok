@@ -9,6 +9,9 @@ export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   cache_write_per_million: 6.25,
 };
 
+// The placeholder must not be mistaken for management-confirmed automatic ports.
+export const UNCONFIRMED_PORT_SETTINGS: PortSettings = { proxy_port: 0, service_port: 0 };
+
 type AliasReadStatus = "unknown" | "ready" | "unavailable";
 type PluginListSettled = "ready" | "unavailable";
 export type PluginListRead =
@@ -73,7 +76,7 @@ let snapshot: AppSnapshot = {
     token_usage_series: [],
   },
   detailed: null,
-  ports: { proxy_port: 0, service_port: 0 },
+  ports: UNCONFIRMED_PORT_SETTINGS,
   pricing: DEFAULT_TOKEN_PRICING,
   modelPricing: [],
   busy: false,
