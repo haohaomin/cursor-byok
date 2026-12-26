@@ -325,7 +325,6 @@ pub(super) fn spawn_run_request(
             let mut checkpoint = CheckpointBuilder::new(
                 dependencies.store.clone(),
                 blob_sync.clone(),
-                handle.parent().and_then(|parent| parent.tool_call_id),
                 request.conversation_state.clone(),
             );
             if local_goal.is_some() {
@@ -563,7 +562,6 @@ pub(super) fn spawn_run_request(
                     checkpoint = CheckpointBuilder::new(
                         dependencies.store.clone(),
                         blob_sync.clone(),
-                        handle.parent().and_then(|parent| parent.tool_call_id),
                         Some(state),
                     );
                 }

@@ -300,7 +300,7 @@ async fn cli_foreground_task_remembers_model_without_creating_a_background_run()
             )
             .unwrap();
         let sync = BlobSynchronizer::new("task".into(), store.clone(), handle);
-        let mut checkpoint = CheckpointBuilder::new(store.clone(), sync, None, None);
+        let mut checkpoint = CheckpointBuilder::new(store.clone(), sync, None);
         for model in ["search", "writer"] {
             let receipt = pb::ToolCall {
                 tool_call_id: Some("call".into()),

@@ -226,7 +226,7 @@ async fn recovery_stops_at_the_latest_matching_user_but_requires_the_searched_tu
     let closed = CancellationToken::new();
     closed.cancel();
     sync.defer_sets(closed);
-    let mut builder = CheckpointBuilder::new(store.clone(), sync, None, None);
+    let mut builder = CheckpointBuilder::new(store.clone(), sync, None);
     let completion = |id: &str| CursorToolCard {
         request_id: "restore".into(),
         tool_call: pb::ToolCall {

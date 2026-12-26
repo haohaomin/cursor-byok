@@ -23,7 +23,6 @@ const DEFAULT_CONTEXT_WINDOW_TOKENS: u64 = 200_000;
 pub struct CheckpointBuilder {
     pub(super) store: Store,
     pub(super) sync: BlobSynchronizer,
-    pub(super) parent_tool_call_id: Option<String>,
     pub(super) base: pb::ConversationStateStructure,
     pub(super) model: String,
     pub(super) max_context_tokens: Option<u64>,
@@ -52,13 +51,11 @@ impl CheckpointBuilder {
     pub fn new(
         store: Store,
         sync: BlobSynchronizer,
-        parent_tool_call_id: Option<String>,
         base: Option<pb::ConversationStateStructure>,
     ) -> Self {
         Self {
             store,
             sync,
-            parent_tool_call_id,
             base: base.unwrap_or_default(),
             model: String::new(),
             max_context_tokens: None,
@@ -206,11 +203,12 @@ impl CheckpointBuilder {
         let root_ids = self.project_roots(messages).await?;
         let turn_ids = self.project_turns(mode, presentation).await?;
         self.record_derived_state(messages).await?;
+        // A later BidiAppend may have supplied the call ID after compilation.
         let communicate_update_states_by_parent_tool_call_id = self
-            .parent_tool_call_id
-            .as_ref()
+            .sync
+            .parent_tool_call_id()
             .and_then(|parent| {
-                derived::update_current_step_state(messages).map(|state| (parent.clone(), state))
+                derived::update_current_step_state(messages).map(|state| (parent, state))
             })
             .into_iter()
             .collect();

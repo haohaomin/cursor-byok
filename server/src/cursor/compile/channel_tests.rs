@@ -53,7 +53,6 @@ async fn prepare_for_client(
     let mut checkpoint = CheckpointBuilder::new(
         store.clone(),
         sync.clone(),
-        None,
         request.conversation_state.clone(),
     );
     let mut request = request.clone();

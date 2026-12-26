@@ -346,7 +346,7 @@ async fn handoff_drains_queued_local_writes_without_publishing_to_the_old_connec
     );
     let mut output = handle.subscribe();
     let sync = BlobSynchronizer::new("old".into(), store.clone(), handle.clone());
-    let builder = CheckpointBuilder::new(store.clone(), sync, None, None);
+    let builder = CheckpointBuilder::new(store.clone(), sync, None);
     let blocked = store.writes.lock().await;
     let worker = CheckpointWorker::spawn(
         store.clone(),

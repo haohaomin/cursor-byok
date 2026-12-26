@@ -130,6 +130,10 @@ impl BlobSynchronizer {
         self.inner.handle.is_cli()
     }
 
+    pub(crate) fn parent_tool_call_id(&self) -> Option<String> {
+        self.inner.handle.parent()?.tool_call_id
+    }
+
     pub fn request_id(&self) -> &str {
         &self.inner.request_id
     }

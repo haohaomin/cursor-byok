@@ -835,8 +835,18 @@ async fn missing_message_id_on_a_root_run_is_still_rejected() {
 
 #[tokio::test]
 async fn idless_subagent_with_only_tool_header_keeps_parent_progress() {
+    check_parent_progress(false).await;
+}
+
+#[tokio::test]
+async fn late_parent_call_id_links_progress_after_compilation() {
+    check_parent_progress(true).await;
+}
+
+async fn check_parent_progress(late: bool) {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
+    let mut first = None;
     // A provider can reuse a tool call ID in the next model response.
     for (index, step) in [
         serde_json::json!({"current_step":"reading","completed_subtitle":"file read"}),
@@ -845,7 +855,7 @@ async fn idless_subagent_with_only_tool_header_keeps_parent_progress() {
     .into_iter()
     .enumerate()
     {
-        provider.push(vec![
+        let events = vec![
             ModelEvent::Start {
                 model_call_id: format!("progress-{index}"),
             },
@@ -860,17 +870,45 @@ async fn idless_subagent_with_only_tool_header_keeps_parent_progress() {
             },
             ModelEvent::ToolCallEnd { index: 0 },
             ModelEvent::Done(FinishReason::ToolUse),
-        ]);
+        ];
+        if index == 0 && late {
+            first = Some(provider.push_gated(events));
+        } else {
+            provider.push(events);
+        }
     }
     let registry = registry(&store, &provider);
-    let state = complete(
-        &registry,
-        &provider,
-        "idless-progress",
-        &[("x-parent-agent-tool-call-id", "parent-task")],
-        run("", None),
-    )
-    .await;
+    let headers = if late {
+        [("x-parent-request-id", "parent")]
+    } else {
+        [("x-parent-agent-tool-call-id", "parent-task")]
+    };
+    let request = "idless-progress";
+    let bind_parent = async {
+        if let Some(first) = first {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while provider.requests().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            registry
+                .get_or_create(request)
+                .await
+                .unwrap()
+                .set_parent(cursor_server::cursor::TransportParent {
+                    request_id: None,
+                    tool_call_id: Some("parent-task".into()),
+                })
+                .unwrap();
+            first.notify_one();
+        }
+    };
+    let (state, ()) = tokio::join!(
+        complete(&registry, &provider, request, &headers, run("", None)),
+        bind_parent
+    );
     let progress = state
         .communicate_update_states_by_parent_tool_call_id
         .get("parent-task")
