@@ -65,6 +65,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+// Keep the small chart labels readable on the light page background without changing the dark palette.
+:where(:root[data-theme="default-light"]) .axis,
+:where(:root[data-theme="default-light"]) .dateReadout {
+  color: #626262;
+}
+
 .dateRange {
   grid-column: 1 / -1;
   width: 100%;
