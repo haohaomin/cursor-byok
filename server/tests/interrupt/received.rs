@@ -147,7 +147,9 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "context",
         "context-rejected",
         "context-invalid",
+        "context-invalid-with-miss",
         "context-mcp",
+        "context-length-with-miss",
         "mcp",
         "image",
         "resume",
@@ -268,19 +270,28 @@ async fn malformed_replacements_leave_the_active_read_running() {
                         ..Default::default()
                     })
             }
-            "context-rejected" | "context-invalid" | "context-mcp" => {
+            "context-rejected"
+            | "context-invalid"
+            | "context-mcp"
+            | "context-invalid-with-miss"
+            | "context-length-with-miss" => {
                 let part: &[u8] = match case {
                     "context-rejected" => b"uncached",
-                    "context-invalid" => &[0xff],
+                    "context-invalid" | "context-invalid-with-miss" => &[0xff],
                     _ => &[10, 0], // A single MCP definition with no name.
                 };
                 let id = cursor_server::store::BlobId::digest(part)
                     .as_bytes()
                     .to_vec();
                 let mut parts = pb::RequestContextPartReferences::default();
-                if case == "context-mcp" {
+                if case.ends_with("-with-miss") {
+                    parts.rules_blob_id = vec![7; 32];
+                    parts.rules_byte_length = 10;
+                }
+                if matches!(case, "context-mcp" | "context-length-with-miss") {
                     parts.mcps_blob_id = id.clone();
-                    parts.mcps_byte_length = part.len() as u32;
+                    parts.mcps_byte_length =
+                        part.len() as u32 + u32::from(case == "context-length-with-miss");
                 } else {
                     parts.skills_blob_id = id.clone();
                     parts.skills_byte_length = part.len() as u32;

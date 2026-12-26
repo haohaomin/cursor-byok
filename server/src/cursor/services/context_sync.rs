@@ -2,7 +2,6 @@
 use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
-use prost::Message;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -55,19 +54,6 @@ impl RequestContextSynchronizer {
 
     pub(crate) fn is_cli(&self) -> bool {
         self.handle.is_cli()
-    }
-
-    pub(crate) async fn refresh_if_missing(
-        &self,
-        references: &pb::RequestContextPartReferences,
-        conversation_id: &str,
-    ) -> Result<Option<pb::RequestContext>> {
-        if !self.has_missing_part(references).await? {
-            return Ok(None);
-        }
-        let context = self.load(conversation_id).await?;
-        self.cache_parts(&context).await?;
-        Ok(Some(context))
     }
 
     pub(crate) async fn get(&self, id: &BlobId) -> Result<Option<Vec<u8>>> {
@@ -194,52 +180,8 @@ impl RequestContextSynchronizer {
         }
     }
 
-    async fn has_missing_part(&self, parts: &pb::RequestContextPartReferences) -> Result<bool> {
-        for raw_id in [
-            parts.rules_blob_id.as_slice(),
-            parts.skills_blob_id.as_slice(),
-            parts.subagents_blob_id.as_slice(),
-            parts.mcps_blob_id.as_slice(),
-        ] {
-            if raw_id.is_empty() {
-                continue;
-            }
-            let id = BlobId::from_bytes(raw_id)?;
-            if self.get(&id).await?.is_none() {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    async fn cache_parts(&self, context: &pb::RequestContext) -> Result<()> {
-        self.cache_part(&pb::RequestContextRulesPart {
-            rules: context.rules.clone(),
-            non_file_rules: context.non_file_rules.clone(),
-            cloud_rule: context.cloud_rule.clone(),
-        })
-        .await?;
-        self.cache_part(&pb::RequestContextSkillsPart {
-            agent_skills: context.agent_skills.clone(),
-            skill_options: context.skill_options.clone(),
-        })
-        .await?;
-        self.cache_part(&pb::RequestContextSubagentsPart {
-            custom_subagents: context.custom_subagents.clone(),
-        })
-        .await?;
-        self.cache_part(&pb::RequestContextMcpsPart {
-            tools: context.tools.clone(),
-            mcp_instructions: context.mcp_instructions.clone(),
-            mcp_file_system_options: context.mcp_file_system_options.clone(),
-            mcp_meta_tool_options: context.mcp_meta_tool_options.clone(),
-        })
-        .await
-    }
-
-    async fn cache_part<T: Message>(&self, part: &T) -> Result<()> {
-        let data = part.encode_to_vec();
-        self.store.put_blob(&data, &[]).await?;
+    pub(crate) async fn cache(&self, data: &[u8]) -> Result<()> {
+        self.store.put_blob(data, &[]).await?;
         Ok(())
     }
 }
@@ -251,6 +193,7 @@ mod close_tests {
         protocol::connect, services::observability::CursorTraceService, transport::OutputHub,
     };
     use bytes::Bytes;
+    use prost::Message;
     use tokio::{sync::mpsc, task::JoinHandle};
 
     type ContextTask = JoinHandle<Result<pb::RequestContext>>;

@@ -6,10 +6,11 @@ use std::{
     sync::OnceLock,
 };
 
-use prost::Message;
 use regex::Regex;
 use serde_json::Value;
 
+#[path = "context_parts.rs"]
+mod context_parts;
 #[path = "folder.rs"]
 mod folder;
 #[path = "git_selection.rs"]
@@ -18,6 +19,8 @@ mod git_selection;
 mod rules;
 #[path = "runtime_selection.rs"]
 mod runtime_selection;
+
+pub(super) use context_parts::validate_parts;
 
 use crate::{
     cursor::{
@@ -44,7 +47,7 @@ pub async fn hydrate(
     {
         return context_sync.load(conversation_id).await;
     }
-    hydrate_parts(
+    context_parts::hydrate(
         context.cloned().unwrap_or_default(),
         parts,
         conversation_id,
@@ -68,90 +71,11 @@ pub(crate) async fn hydrate_runtime(
         .or(inline)
         .cloned()
         .unwrap_or_default();
-    let mut context = hydrate_parts(context, parts, conversation_id, context_sync).await?;
+    let mut context = context_parts::hydrate(context, parts, conversation_id, context_sync).await?;
     if let Some(path) = local_rules_dir {
         merge_local_rules(&mut context, path);
     }
     Ok(Some(context))
-}
-
-async fn hydrate_parts(
-    mut context: pb::RequestContext,
-    parts: Option<&pb::RequestContextPartReferences>,
-    conversation_id: &str,
-    context_sync: &RequestContextSynchronizer,
-) -> Result<pb::RequestContext> {
-    let Some(parts) = parts else {
-        return Ok(context);
-    };
-
-    if let Some(current) = context_sync
-        .refresh_if_missing(parts, conversation_id)
-        .await?
-    {
-        context.rules = current.rules;
-        context.non_file_rules = current.non_file_rules;
-        context.cloud_rule = current.cloud_rule;
-        context.agent_skills = current.agent_skills;
-        context.skill_options = current.skill_options;
-        context.custom_subagents = current.custom_subagents;
-        if current.custom_subagents_info_complete == Some(false) {
-            context.custom_subagents_info_complete = Some(false);
-        }
-        context.tools = current.tools;
-        context.mcp_instructions = current.mcp_instructions;
-        context.mcp_file_system_options = current.mcp_file_system_options;
-        context.mcp_meta_tool_options = current.mcp_meta_tool_options;
-        return Ok(context);
-    }
-
-    if let Some(part) = decode_part::<pb::RequestContextRulesPart>(
-        "rules",
-        &parts.rules_blob_id,
-        parts.rules_byte_length,
-        context_sync,
-    )
-    .await?
-    {
-        context.rules = part.rules;
-        context.non_file_rules = part.non_file_rules;
-        context.cloud_rule = part.cloud_rule;
-    }
-    if let Some(part) = decode_part::<pb::RequestContextSkillsPart>(
-        "skills",
-        &parts.skills_blob_id,
-        parts.skills_byte_length,
-        context_sync,
-    )
-    .await?
-    {
-        context.agent_skills = part.agent_skills;
-        context.skill_options = part.skill_options;
-    }
-    if let Some(part) = decode_part::<pb::RequestContextSubagentsPart>(
-        "subagents",
-        &parts.subagents_blob_id,
-        parts.subagents_byte_length,
-        context_sync,
-    )
-    .await?
-    {
-        context.custom_subagents = part.custom_subagents;
-    }
-    if let Some(part) = decode_part::<pb::RequestContextMcpsPart>(
-        "MCP",
-        &parts.mcps_blob_id,
-        parts.mcps_byte_length,
-        context_sync,
-    )
-    .await?
-    {
-        context.tools = part.tools;
-        context.mcp_instructions = part.mcp_instructions;
-        context.mcp_file_system_options = part.mcp_file_system_options;
-        context.mcp_meta_tool_options = part.mcp_meta_tool_options;
-    }
-    Ok(context)
 }
 
 fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
@@ -168,56 +92,6 @@ fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
         }
         _ => false,
     }
-}
-
-fn part_id(name: &str, raw_id: &[u8], expected_length: u32) -> Result<Option<BlobId>> {
-    if !raw_id.is_empty() {
-        return BlobId::from_bytes(raw_id).map(Some);
-    }
-    if expected_length != 0 {
-        return Err(Error::Protocol(format!(
-            "{name} context has a byte length but no BlobID"
-        )));
-    }
-    Ok(None)
-}
-
-pub(super) fn validate_parts(parts: &pb::RequestContextPartReferences) -> Result<()> {
-    part_id("rules", &parts.rules_blob_id, parts.rules_byte_length)?;
-    part_id("skills", &parts.skills_blob_id, parts.skills_byte_length)?;
-    part_id(
-        "subagents",
-        &parts.subagents_blob_id,
-        parts.subagents_byte_length,
-    )?;
-    part_id("MCP", &parts.mcps_blob_id, parts.mcps_byte_length)?;
-    Ok(())
-}
-
-async fn decode_part<T: Message + Default>(
-    name: &str,
-    raw_id: &[u8],
-    expected_length: u32,
-    context_sync: &RequestContextSynchronizer,
-) -> Result<Option<T>> {
-    let Some(id) = part_id(name, raw_id, expected_length)? else {
-        return Ok(None);
-    };
-    let data = context_sync.get(&id).await?.ok_or_else(|| {
-        Error::Protocol(format!(
-            "{name} context Blob is missing: {}",
-            id.to_base64()
-        ))
-    })?;
-    if data.len() != expected_length as usize {
-        return Err(Error::Protocol(format!(
-            "{name} context Blob length mismatch: expected {expected_length}, got {}",
-            data.len()
-        )));
-    }
-    T::decode(data.as_slice())
-        .map(Some)
-        .map_err(|error| Error::Protocol(format!("invalid {name} context Blob: {error}")))
 }
 
 /// 把本地 md 规则目录(rules 服务的存储)合并进请求上下文,

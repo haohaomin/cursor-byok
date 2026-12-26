@@ -38,6 +38,30 @@ async fn missing_live_parts_request_current_static_context_without_losing_dynami
 }
 
 #[tokio::test]
+async fn matching_inline_parts_need_no_context_refresh_on_a_cold_start() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let provider = FakeProvider::default();
+    let mut run = initial("INLINE_SNAPSHOT");
+    let rules = pb::RequestContextRulesPart {
+        non_file_rules: snapshot("").non_file_rules,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let id = BlobId::digest(&rules);
+    run.action.as_mut().unwrap().request_context_parts = Some(pb::RequestContextPartReferences {
+        rules_blob_id: id.as_bytes().to_vec(),
+        rules_byte_length: rules.len() as u32,
+        skills_blob_id: BlobId::digest(&[]).as_bytes().to_vec(),
+        ..Default::default()
+    });
+    exchange(store.clone(), &provider, run, "inline", None).await;
+    let requests = provider.requests();
+    let body = text(contexts(&requests[0]).last().unwrap());
+    assert!(body.contains("INLINE_SNAPSHOT") && body.contains("Keep the live workspace rule"));
+    assert_eq!(store.get_blob(&id).await.unwrap(), Some(rules));
+}
+
+#[tokio::test]
 async fn cancelling_while_live_context_loads_does_not_wait_for_the_context_timeout() {
     exercise(Reply::Cancel).await;
 }
@@ -200,6 +224,20 @@ async fn exercise(reply: Reply) {
     let parts = followup.request_context_parts.as_mut().unwrap();
     parts.rules_blob_id = id.as_bytes().to_vec();
     parts.rules_byte_length = rules.len() as u32 + u32::from(matches!(reply, Reply::InvalidLength));
+    if matches!(reply, Reply::Context) {
+        let skills = pb::RequestContextSkillsPart {
+            agent_skills: vec![pb::AgentSkill {
+                full_path: "/frontend/example/SKILL.md".into(),
+                description: "REFRESHED_SKILL".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        parts.skills_blob_id = BlobId::digest(&skills).as_bytes().to_vec();
+        parts.skills_byte_length = skills.len() as u32;
+        store.put_blob(&rules, &[]).await.unwrap();
+    }
     if matches!(reply, Reply::FinishWithShell) {
         let context = parts.dynamic_context.as_mut().unwrap();
         context.admin_command_denylist = vec!["DENY_AFTER_HANDOFF".into()];
@@ -378,6 +416,13 @@ async fn exercise(reply: Reply) {
                             ..Default::default()
                         }];
                         if matches!(reply, Reply::Context) {
+                            // Only skills are missing. The client has since changed directories.
+                            fetched.non_file_rules[0].content = "UNRELATED_BACKEND_RULE".into();
+                            fetched.agent_skills.push(pb::AgentSkill {
+                                full_path: "/frontend/example/SKILL.md".into(),
+                                description: "REFRESHED_SKILL".into(),
+                                ..Default::default()
+                            });
                             // Enqueue the logically later close before its result.
                             // The real transport inbox must resolve the data first.
                             let mut after_close = seqno + 1;
@@ -500,6 +545,11 @@ async fn exercise(reply: Reply) {
             let body = text(contexts(&requests[1]).last().unwrap());
             assert!(body.contains("SESSION_B") && body.contains("HYDRATED_STATIC_RULE"));
             assert!(!body.contains("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT"));
+            if matches!(reply, Reply::Context) {
+                assert!(
+                    body.contains("REFRESHED_SKILL") && !body.contains("UNRELATED_BACKEND_RULE")
+                );
+            }
         }
         Reply::FinishWithShell => {
             assert!(terminal.get("error").is_none(), "{terminal}");
