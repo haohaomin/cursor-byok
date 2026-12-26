@@ -21,7 +21,7 @@ async (_unused, { origin, createPage } = {}) => {
       await page.locator('nav a[href="#' + route + '"]').click();
       await page.waitForURL(url => url.hash === "#" + route);
       const anchor = route === "/calls"
-        ? page.getByRole("button", { name: locale === "zh-CN" ? "查看详情" : "View details", exact: true }).first()
+        ? page.getByRole("button", { name: locale === "zh-CN" ? /^查看详情(?:: .+)?$/ : /^View details(?:: .+)?$/ }).first()
         : page.locator('label[class*="_field_"] > div[class*="_label_"] > div[class*="_hint_"]').first();
       await anchor.waitFor();
       await anchor.scrollIntoViewIfNeeded();
