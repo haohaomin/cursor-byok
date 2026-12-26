@@ -670,138 +670,17 @@ pub(super) fn add_mcp_tools<'a>(
     Ok(())
 }
 
-fn normalize_mcp_parameters(tool_name: &str, mut parameters: Value) -> Result<Value> {
-    let schema = parameters
-        .as_object_mut()
-        .ok_or_else(|| invalid_mcp_parameters(tool_name))?;
-    let object_only_union = ["anyOf", "oneOf"].into_iter().any(|keyword| {
-        schema
-            .get(keyword)
-            .and_then(Value::as_array)
-            .is_some_and(|branches| {
-                !branches.is_empty()
-                    && branches.iter().all(|branch| {
-                        branch
-                            .as_object()
-                            .and_then(|branch| branch.get("type"))
-                            .and_then(Value::as_str)
-                            == Some("object")
-                    })
-            })
-    });
-    match schema.get("type") {
-        Some(Value::String(schema_type)) if schema_type == "object" => {}
-        None if schema.is_empty() || object_only_union => {
-            // Tool arguments are objects. Make that explicit for empty schemas
-            // and Cursor's object-only unions without changing their branches.
-            schema.insert("type".into(), Value::String("object".into()));
-        }
-        _ => return Err(invalid_mcp_parameters(tool_name)),
+fn normalize_mcp_parameters(tool_name: &str, parameters: Value) -> Result<Value> {
+    let parameters = crate::model::normalize_tool_parameters(parameters);
+    if parameters.get("type").and_then(Value::as_str) != Some("object") {
+        return Err(invalid_mcp_parameters(tool_name));
     }
-    // Some function-tool validators (including LM Studio) require an explicit
-    // properties record. An empty record adds no constraints to an object;
-    // preserve additionalProperties, references and unions as given.
-    let properties = schema
-        .entry("properties")
-        .or_insert_with(|| Value::Object(Default::default()));
-    if !properties.is_object() {
+    if !parameters["properties"].is_object() {
         return Err(Error::Protocol(format!(
             "MCP tool {tool_name} input schema properties must be an object"
         )));
     }
-    normalize_schema_constraints(&mut parameters);
     Ok(parameters)
-}
-
-fn normalize_schema_constraints(schema: &mut Value) {
-    const INTEGER_KEYWORDS: [&str; 8] = [
-        "maxContains",
-        "maxItems",
-        "maxLength",
-        "maxProperties",
-        "minContains",
-        "minItems",
-        "minLength",
-        "minProperties",
-    ];
-    const SCHEMA_KEYWORDS: [&str; 12] = [
-        "additionalItems",
-        "additionalProperties",
-        "contains",
-        "contentSchema",
-        "else",
-        "if",
-        "items",
-        "not",
-        "propertyNames",
-        "then",
-        "unevaluatedItems",
-        "unevaluatedProperties",
-    ];
-    const SCHEMA_ARRAY_KEYWORDS: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
-    const SCHEMA_MAP_KEYWORDS: [&str; 6] = [
-        "$defs",
-        "definitions",
-        "dependencies",
-        "dependentSchemas",
-        "patternProperties",
-        "properties",
-    ];
-
-    let Some(object) = schema.as_object_mut() else {
-        return;
-    };
-    // Some MCP producers serialize an empty required list as null. Visit only
-    // schemas, never example/default values or a property map named "required".
-    if let Some(required @ Value::Null) = object.get_mut("required") {
-        *required = Value::Array(Vec::new());
-    }
-    for keyword in INTEGER_KEYWORDS {
-        let Some(value) = object.get_mut(keyword) else {
-            continue;
-        };
-        let Some(number) = value.as_number() else {
-            continue;
-        };
-        // Already-integer JSON numbers must not lose precision through f64.
-        if !number.is_f64() {
-            continue;
-        }
-        let Some(number) = number.as_f64() else {
-            continue;
-        };
-        // u64::MAX rounds up to 2^64 as f64, so the upper bound is exclusive.
-        // Cast the exact integral value, not its rounded decimal display string.
-        if (0.0..(u64::MAX as f64)).contains(&number) && number.fract() == 0.0 {
-            *value = Value::Number((number as u64).into());
-        }
-    }
-    for keyword in SCHEMA_KEYWORDS {
-        if let Some(child) = object.get_mut(keyword) {
-            match child {
-                Value::Array(children) => {
-                    for child in children {
-                        normalize_schema_constraints(child);
-                    }
-                }
-                _ => normalize_schema_constraints(child),
-            }
-        }
-    }
-    for keyword in SCHEMA_ARRAY_KEYWORDS {
-        if let Some(children) = object.get_mut(keyword).and_then(Value::as_array_mut) {
-            for child in children {
-                normalize_schema_constraints(child);
-            }
-        }
-    }
-    for keyword in SCHEMA_MAP_KEYWORDS {
-        if let Some(children) = object.get_mut(keyword).and_then(Value::as_object_mut) {
-            for child in children.values_mut() {
-                normalize_schema_constraints(child);
-            }
-        }
-    }
 }
 
 fn invalid_mcp_parameters(tool_name: &str) -> Error {

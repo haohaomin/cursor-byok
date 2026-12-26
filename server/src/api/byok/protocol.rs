@@ -518,11 +518,13 @@ fn parse_tools(value: Option<&Value>, protocol: Protocol, prompt: &mut PromptSpe
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .into(),
-            parameters: function
-                .get("parameters")
-                .or_else(|| function.get("input_schema"))
-                .cloned()
-                .unwrap_or(serde_json::json!({"type":"object","properties":{}})),
+            parameters: crate::model::normalize_tool_parameters(
+                function
+                    .get("parameters")
+                    .or_else(|| function.get("input_schema"))
+                    .cloned()
+                    .unwrap_or_else(|| serde_json::json!({})),
+            ),
         });
     }
     Ok(())
@@ -539,4 +541,50 @@ fn tool_name(history: &[ProjectedMessage], call_id: &str) -> Option<String> {
                 .map(|call| call.name.clone()),
             _ => None,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn converted_tools_normalize_schema_constraints_without_rewriting_user_values() {
+        let schema = json!({
+            "type":"object", "required":null,
+            "properties":{"required":{"type":"string","default":null}},
+            "anyOf":[{"type":"object","required":null,"minProperties":1.0},
+                     {"type":"object","required":["q"]}],
+            "examples":[{"required":null}], "default":{"required":null}
+        });
+        let mut expected = schema.clone();
+        expected["required"] = json!([]);
+        expected["anyOf"][0]["required"] = json!([]);
+        expected["anyOf"][0]["minProperties"] = json!(1);
+        for protocol in [Protocol::Chat, Protocol::Responses, Protocol::Messages] {
+            let tools: Vec<_> = [schema.clone(), json!({"type":"object"}), json!({})]
+                .into_iter()
+                .enumerate()
+                .map(|(i, value)| {
+                    let name = format!("lookup_{i}");
+                    match protocol {
+                        Protocol::Chat => {
+                            json!({"type":"function","function":{"name":name,"parameters":value}})
+                        }
+                        Protocol::Responses => {
+                            json!({"type":"function","name":name,"parameters":value})
+                        }
+                        Protocol::Messages => json!({"name":name,"input_schema":value}),
+                    }
+                })
+                .collect();
+            let body = json!({"model":"test", "input":"hi",
+                "messages":[{"role":"user","content":"hi"}], "tools":tools});
+            let converted = parse(protocol, &body).unwrap().request.prompt.tools;
+            assert_eq!(converted[0].parameters, expected, "{protocol:?}");
+            for tool in &converted[1..] {
+                assert_eq!(tool.parameters, json!({"type":"object","properties":{}}));
+            }
+        }
+    }
 }
