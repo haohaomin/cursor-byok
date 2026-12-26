@@ -26,7 +26,9 @@ const plugin = {
   resources: [{
     type: "account",
     displayName: { "zh-CN": "测试账号", "en-US": "Test accounts" },
-    add: [],
+    // The ordinary account-manager fixture represents a plugin that supports
+    // interactive addition. Capability-specific tests replace this array.
+    add: [{ id: "synthetic-add", type: "oauth2.0", displayName: "Synthetic sign-in", description: null }],
     import: null,
     actions: [],
     canRefresh: true,

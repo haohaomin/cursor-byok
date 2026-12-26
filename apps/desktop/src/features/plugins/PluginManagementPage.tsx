@@ -206,6 +206,7 @@ function PluginCard({ plugin, onOpen }: {
   const [importing, setImporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
   const hasResources = plugin.resources.length > 0;
+  const hasInteractiveAdd = plugin.resources.some((resource) => resource.add.length > 0);
   const accountCount = plugin.resources.reduce((count, resource) => count + resource.resources.length, 0);
   const modelCount = plugin.providers.reduce((count, provider) => count + provider.models.length, 0);
   const canManage = configured || accountCount > 0 || modelCount > 0
@@ -305,16 +306,22 @@ function PluginCard({ plugin, onOpen }: {
         )}
       </div>
       <div className={styles.cardActions}>
-        {hasResources && <TruncatedButton
+        {hasInteractiveAdd ? <TruncatedButton
           size="small"
           variant="primary"
           label={t("添加账号")}
           onClick={() => onOpen(plugin.id, "add")}
+        /> : importResource && <TruncatedButton
+          size="small"
+          variant="primary"
+          label={importing ? t("正在导入…") : t("批量导入")}
+          disabled={importing}
+          onClick={() => importInput.current?.click()}
         />}
         {canManage && (
           <TruncatedButton
             size="small"
-            variant={hasResources ? "secondary" : "primary"}
+            variant={hasInteractiveAdd || importResource ? "secondary" : "primary"}
             label={hasResources ? t("账号管理") : t("模型管理")}
             onClick={() => onOpen(plugin.id, "settings")}
           />
