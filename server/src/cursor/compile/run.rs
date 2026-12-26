@@ -159,10 +159,11 @@ pub(crate) struct RunInputs {
 }
 
 /// Reject malformed input before a replacement can cancel another transport.
-/// Reads that need Cursor or the previous owner's final checkpoint must wait.
+/// Only a possible summary on a hidden channel needs client text for admission.
 pub(crate) async fn preflight(
-    request: &pb::AgentRunRequest,
+    request: &mut pb::AgentRunRequest,
     blobs: &BlobSynchronizer,
+    store: &Store,
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
@@ -218,6 +219,36 @@ pub(crate) async fn preflight(
         pending,
     };
     blobs.import_prefetched(&request.pre_fetched_blobs).await?;
+    if role.is_none()
+        && matches!(
+            incoming,
+            Some(Action::UserMessageAction(_) | Action::ExecutePlanAction(_))
+        )
+        && !incoming.is_some_and(super::is_compaction)
+        && model::has_hidden_selection(
+            request,
+            store,
+            &inputs.model,
+            &inputs.subagent_model_overrides,
+        )
+        .await?
+    {
+        // The channel restricts new selections, not /summarize on an existing
+        // conversation. Resolve only this ambiguous case before replacing it.
+        let mut action = request.action.as_mut().and_then(|a| a.action.as_mut());
+        if let Some(Action::UserMessageAction(user)) = action.as_deref_mut() {
+            if let Some(user) = user
+                .user_message
+                .as_mut()
+                .filter(|user| user.is_direct_user_input())
+            {
+                blobs.hydrate_user_text(user).await?;
+            }
+        }
+        if !action.as_deref().is_some_and(super::is_compaction) {
+            return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
+        }
+    }
     Ok(inputs)
 }
 
@@ -320,44 +351,14 @@ pub(crate) async fn prepare(
         mut dynamic,
         pending,
     } = inputs;
-    if starts_turn && !background_completion && request.subagent_type_name.is_none() {
-        let catalog = store.cursor_model_catalog().await?;
-        let mut selected = Vec::new();
-        selected.extend(
-            request
-                .selected_subagent_models
-                .iter()
-                .map(|model| model.model_id.as_str()),
-        );
-        selected.extend(
-            request
-                .selected_subagent_model_details
-                .iter()
-                .map(|model| model.model_id.as_str()),
-        );
-        if !subagent_model_overrides.contains_key("explore") {
-            if let Some(id) = super::explore::select(store, &model.model_id, &selected).await? {
-                subagent_model_overrides.insert("explore".into(), SubagentModel::Automatic(id));
-            }
-        }
-        selected.push(&model.model_id);
-        for selection in subagent_model_overrides.values() {
-            if let SubagentModel::Model { id, .. } = selection {
-                selected.push(id);
-            }
-        }
-        for id in selected {
-            if catalog
-                .all
-                .iter()
-                .any(|configured| configured.model_hash == id)
-                && !catalog
-                    .published
-                    .iter()
-                    .any(|configured| configured.model_hash == id)
-            {
-                return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
-            }
+    if starts_turn
+        && !background_completion
+        && request.subagent_type_name.is_none()
+        && !subagent_model_overrides.contains_key("explore")
+    {
+        let selected = model::selected_subagents(request);
+        if let Some(id) = super::explore::select(store, &model.model_id, &selected).await? {
+            subagent_model_overrides.insert("explore".into(), SubagentModel::Automatic(id));
         }
     }
     if let Some(configured_model) = store.model(&model.model_id).await? {

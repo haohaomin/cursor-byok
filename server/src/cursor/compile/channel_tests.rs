@@ -54,10 +54,12 @@ async fn prepare_for_client(
         None,
         request.conversation_state.clone(),
     );
+    let mut request = request.clone();
+    let inputs = preflight(&mut request, &sync, store).await?;
     let result = prepare(
         "channel-compile",
-        request,
-        preflight(request, &sync).await?,
+        &request,
+        inputs,
         PrepareDependencies {
             can_report,
             parent: None,
@@ -183,6 +185,20 @@ async fn channel_selection_preserves_automatic_and_subagent_continuations() {
         let result = prepare_request(&store, &request).await;
         assert!(result.is_ok(), "{:?}", result.err());
     }
+    let mut request = user(&hidden);
+    let Some(Action::UserMessageAction(action)) = &mut request.action.as_mut().unwrap().action
+    else {
+        unreachable!()
+    };
+    let value = b"\xef\xbb\xbf  /summarize\n".to_vec();
+    let id = crate::store::BlobId::digest(&value).as_bytes().to_vec();
+    let message = action.user_message.as_mut().unwrap();
+    message.text.clear();
+    message.text_blob_id = Some(id.clone());
+    request
+        .pre_fetched_blobs
+        .push(pb::PreFetchedBlob { id, value });
+    assert!(prepare_request(&store, &request).await.unwrap().compacting);
     let mut request = user(&hidden);
     request.subagent_type_name = Some("generalPurpose".into());
     let result = prepare_request(&store, &request).await;

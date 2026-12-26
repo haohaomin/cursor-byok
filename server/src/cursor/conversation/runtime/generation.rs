@@ -155,11 +155,16 @@ pub(super) fn spawn_run_request(
                         // A wakeup can simply return the stored state without a model.
                         let goal = crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await?;
                         if matches!(goal, GoalAction::Run { .. }) {
-                            inputs = Some(compile::preflight(&request, &blob_sync).await?);
+                            inputs = Some(compile::preflight(&mut request, &blob_sync, &dependencies.store).await?);
                         }
                         return Ok(goal);
                     }
-                    inputs = Some(compile::preflight(&request, &blob_sync).await?);
+                    inputs = Some(tokio::select! {
+                        biased;
+                        _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
+                        _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
+                        result = compile::preflight(&mut request, &blob_sync, &dependencies.store) => result?,
+                    });
                     let pending = request.action.as_mut().and_then(|a| a.action.as_mut())
                         .and_then(|action| match action {
                             pb::conversation_action::Action::UserMessageAction(user) => Some(user),

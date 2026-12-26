@@ -4,7 +4,7 @@ use super::*;
 
 #[tokio::test]
 async fn malformed_replacements_leave_the_active_read_running() {
-    use cursor_server::model::ProjectedContent;
+    use cursor_server::model::{ModelChannelInput, ModelChannelSelection, ProjectedContent};
 
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -20,6 +20,18 @@ async fn malformed_replacements_leave_the_active_read_running() {
     append(&handle, 0, client_run_for("active", "parent")).await;
     let mut seq = 1;
     let id = wait_for_exec(&handle, &mut output, &mut seq, "Read").await;
+    let channel: ModelChannelInput = serde_json::from_value(serde_json::json!({
+        "name":"other", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"
+    }))
+    .unwrap();
+    let hidden = store
+        .create_model(&channel.model_input("hidden"))
+        .await
+        .unwrap();
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
     let conversation = ConversationId::new("parent");
     let owner = store
         .conversation(&conversation)
@@ -41,6 +53,10 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "mcp",
         "image",
         "resume",
+        "hidden",
+        "hidden-upload",
+        "hidden-cache",
+        "hidden-kv",
     ] {
         let mut message = client_run_for(case, "parent");
         let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message
@@ -58,6 +74,28 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "missing-user" => action.user_message = None,
             "missing-id" => user.message_id.clear(),
             "mode" => user.mode = 999,
+            "hidden" | "hidden-upload" | "hidden-cache" | "hidden-kv" => {
+                request.requested_model.as_mut().unwrap().model_id = hidden.model_hash.clone();
+                if case != "hidden" {
+                    let value = if case == "hidden-kv" {
+                        "client"
+                    } else {
+                        "cached"
+                    }
+                    .as_bytes();
+                    let id = cursor_server::store::BlobId::digest(value)
+                        .as_bytes()
+                        .to_vec();
+                    user.text.clear();
+                    user.text_blob_id = Some(id.clone());
+                    if case == "hidden-upload" {
+                        request.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                            id,
+                            value: value.to_vec(),
+                        });
+                    }
+                }
+            }
             "model" => request.requested_model.as_mut().unwrap().parameters.push(
                 pb::requested_model::ModelParameterValue {
                     id: "context".into(),
@@ -123,8 +161,42 @@ async fn malformed_replacements_leave_the_active_read_running() {
             if flags & connect::END_STREAM_FLAG != 0 {
                 break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
             }
+            if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+                pb::AgentServerMessage::decode(payload).unwrap().message
+            {
+                assert_eq!(case, "hidden-kv");
+                assert!(matches!(
+                    kv.message,
+                    Some(pb::kv_server_message::Message::GetBlobArgs(_))
+                ));
+                append(
+                    &replacement,
+                    1,
+                    pb::AgentClientMessage {
+                        message: Some(pb::agent_client_message::Message::KvClientMessage(
+                            pb::KvClientMessage {
+                                id: kv.id,
+                                message: Some(pb::kv_client_message::Message::GetBlobResult(
+                                    pb::GetBlobResult {
+                                        blob_data: Some(b"client".to_vec()),
+                                        ..Default::default()
+                                    },
+                                )),
+                            },
+                        )),
+                    },
+                )
+                .await;
+            }
         };
-        assert_eq!(terminal["error"]["code"], "invalid_argument", "{case}");
+        if case.starts_with("hidden") {
+            assert!(terminal["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("not published"));
+        } else {
+            assert_eq!(terminal["error"]["code"], "invalid_argument", "{case}");
+        }
         assert_eq!(
             store
                 .conversation(&conversation)

@@ -54,6 +54,51 @@ pub fn overrides(request: &pb::AgentRunRequest) -> Result<BTreeMap<String, Subag
     Ok(overrides)
 }
 
+pub(super) fn selected_subagents(request: &pb::AgentRunRequest) -> Vec<&str> {
+    request
+        .selected_subagent_models
+        .iter()
+        .map(|model| model.model_id.as_str())
+        .chain(
+            request
+                .selected_subagent_model_details
+                .iter()
+                .map(|model| model.model_id.as_str()),
+        )
+        .collect()
+}
+
+/// Independent aliases do not belong to the local model catalog.
+pub(super) async fn has_hidden_selection(
+    request: &pb::AgentRunRequest,
+    store: &crate::store::Store,
+    model: &ModelSpec,
+    subagent_model_overrides: &BTreeMap<String, SubagentModel>,
+) -> Result<bool> {
+    let catalog = store.cursor_model_catalog().await?;
+    let mut selected = selected_subagents(request);
+    selected.push(&model.model_id);
+    for selection in subagent_model_overrides.values() {
+        if let SubagentModel::Model { id, .. } = selection {
+            selected.push(id);
+        }
+    }
+    for id in selected {
+        if catalog
+            .all
+            .iter()
+            .any(|configured| configured.model_hash == id)
+            && !catalog
+                .published
+                .iter()
+                .any(|configured| configured.model_hash == id)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn apply_parameters(spec: &mut ModelSpec, model: &pb::RequestedModel) -> Result<()> {
     spec.reasoning.enabled |= model.max_mode;
     if let Some(fast) = model.fast_parameter() {
