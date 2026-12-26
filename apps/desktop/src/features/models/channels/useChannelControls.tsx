@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
@@ -116,7 +117,7 @@ export function useChannelControls() {
     <DestructiveConfirm open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </DestructiveConfirm>
-    <Modal open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
+    <ChannelBulkDialog open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
       onClose={() => { if (!submittedMove.current) setMoving(null); }} onSubmit={() => void submitMove()}>
       {moving && <div className={styles.editor}>
         {/* Remount both pickers so an already-open portal cannot remain interactive while submitting. */}
@@ -134,14 +135,14 @@ export function useChannelControls() {
             onChange={(target) => editMove((draft) => ({ ...draft, target }))} />
         </FormField>
       </div>}
-    </Modal>
-    <Modal open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
+    </ChannelBulkDialog>
+    <ChannelBulkDialog open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
       {reasoning && <FormField label={reasoning.channel.name}><Select ariaLabel={t("推理强度")} value={reasoning.effort} options={[
         { value: "", label: t("不设置") },
         ...(reasoning.channel.type === "openai" ? [{ value: "none", label: t("不传入") }] : []),
         ...["low", "medium", "high", "xhigh", "max"].map((value) => ({ value, label: value })),
       ]} onChange={(effort) => setReasoning({ ...reasoning, effort })} /></FormField>}
-    </Modal>
+    </ChannelBulkDialog>
   </>;
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
     create: () => setEditor({ draft: emptyChannelDraft() }),
@@ -154,4 +155,17 @@ export function useChannelControls() {
     reasoning: (channel: ModelChannel) => setReasoning({ channel, effort: "" }),
     reorder: (ids: string[]) => void change(() => api.reorderChannels(ids)),
   };
+}
+
+// Bulk-operation drafts and any submitted request belong to the hook above the
+// modal. A cached route must not expose its controls or regain hidden focus.
+export function ChannelBulkDialog(props: ComponentProps<typeof Modal>) {
+  const { active } = useKeepAliveContext();
+  return <Modal {...props}
+    open={active && props.open}
+    returnFocus={active ? props.returnFocus : () => null}
+    onSubmit={props.onSubmit ? () => {
+      if (active && props.open && !props.busy && !props.submitDisabled) props.onSubmit?.();
+    } : undefined}
+  />;
 }
