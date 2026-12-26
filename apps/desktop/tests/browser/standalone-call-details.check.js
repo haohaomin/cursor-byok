@@ -86,7 +86,7 @@ async (page, { origin, label, server = "web", bridgeStatus = 404, detailStatuses
 
   await page.goto(initial, { waitUntil: "domcontentloaded" });
   const listing = page.getByRole("row").filter({ hasText: rowName });
-  const eye = listing.getByRole("button", { name: "查看详情", exact: true });
+  const eye = listing.getByRole("button", { name: "查看详情: " + rowName + " (" + id + ")", exact: true });
   await eye.waitFor();
   const snapshot = () => page.evaluate(() => ({
     ...window.syntheticCallDetailsBoundary, fakePackaged: "__TAURI_INTERNALS__" in window, documents: history.length,
