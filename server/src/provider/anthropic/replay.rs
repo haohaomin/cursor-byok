@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::model::{ProviderReplayState, ToolCallContent};
+use crate::model::{normalize_tool_call_id, ProviderReplayState, ToolCallContent};
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -69,7 +69,12 @@ pub(super) fn content(
                         text = rest;
                     }
                 }
-                Block::Call { id } => {
+                Block::Call { mut id } => {
+                    // The checkpoint refers to the original ID. Only the
+                    // outgoing call may already carry its bounded provider ID.
+                    if calls.peek().is_some_and(|call| call.call_id != id) {
+                        normalize_tool_call_id(&mut id);
+                    }
                     if let Some(call) = calls.next_if(|call| call.call_id == id) {
                         output.push(tool_use(call));
                     }
@@ -86,4 +91,64 @@ pub(super) fn content(
 
 fn tool_use(call: &ToolCallContent) -> Value {
     json!({"type":"tool_use","id":call.call_id,"name":call.name,"input":call.arguments})
+}
+
+#[test]
+fn interleaved_call_references_follow_provider_id_normalization() {
+    use crate::model::{
+        normalize_provider_tool_call_ids, ProjectedContent, ProjectedMessage, Role,
+    };
+
+    let prefix = "字".repeat(22);
+    let id = format!("{prefix}a");
+    let replay = state(BTreeMap::from([
+        (
+            0,
+            Block::Call {
+                id: format!("{prefix}b"),
+            },
+        ),
+        (1, Block::TextSpan { bytes: 1 }),
+        (2, Block::Call { id: id.clone() }),
+        (3, Block::RedactedThinking { data: id.clone() }),
+    ]));
+    let mut history = [ProjectedMessage {
+        message_id: "assistant".into(),
+        role: Role::Assistant,
+        content: ProjectedContent::Assistant {
+            text: "a".into(),
+            thinking: String::new(),
+            replay_state: replay.clone(),
+            calls: vec![ToolCallContent {
+                index: 0,
+                call_id: id.clone(),
+                name: "Read".into(),
+                arguments: json!({"path":id}),
+            }],
+        },
+    }];
+    for projected in [false, true] {
+        if projected {
+            normalize_provider_tool_call_ids(&mut history);
+        }
+        let ProjectedContent::Assistant {
+            text,
+            replay_state,
+            calls,
+            ..
+        } = &history[0].content
+        else {
+            unreachable!()
+        };
+        assert_eq!(calls[0].call_id != id, projected);
+        assert_eq!(
+            content(replay_state.as_ref(), text, calls),
+            [
+                json!({"type":"text","text":"a"}),
+                json!({"type":"tool_use","id":calls[0].call_id,"name":"Read","input":{"path":id}}),
+                json!({"type":"redacted_thinking","data":id}),
+            ]
+        );
+        assert_eq!(replay_state, &replay);
+    }
 }

@@ -63,7 +63,7 @@ pub(crate) fn normalize_provider_tool_call_ids(history: &mut [ProjectedMessage])
     }
 }
 
-fn normalize_tool_call_id(call_id: &mut String) {
+pub(crate) fn normalize_tool_call_id(call_id: &mut String) {
     if call_id.len() <= PROVIDER_TOOL_CALL_ID_MAX_BYTES {
         return;
     }
