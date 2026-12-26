@@ -99,15 +99,15 @@ export function SettingsPage() {
     return () => { proxyRead.current = null; };
   }, [message, readProxySettings]);
   const readTabSettings = useCallback(async () => {
-    if (tabRead.current !== null) return;
+    if (tabRead.current !== null || tabSavePending.current) return;
     const request = Symbol();
     tabRead.current = request;
     setTabReadFailed(false);
     try {
       const next = await api.tabSettings();
       if (tabRead.current !== request) return;
+      // Refresh only the confirmed settings. The open editor owns its draft.
       setTabSettings(next);
-      setTabDraft(next);
     } catch (cause: unknown) {
       if (tabRead.current !== request) return;
       setTabReadFailed(true);
@@ -221,6 +221,7 @@ export function SettingsPage() {
     tabSavePending.current = true;
     try {
       if (tabDraft.mode === "custom" && !tabDraft.address.trim()) throw new Error(t("TAB 服务地址不能为空"));
+      tabRead.current = null; // A pre-save read cannot overwrite the receipt.
       setSavingTab(true);
       const saved = await api.setTabSettings({ ...tabDraft, address: tabDraft.address.trim() });
       setTabSettings(saved);
