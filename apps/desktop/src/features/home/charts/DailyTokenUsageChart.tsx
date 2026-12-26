@@ -1,5 +1,5 @@
-import type { EChartsCoreOption } from "echarts/core";
-import { useMemo, useState } from "react";
+import { getInstanceByDom, type EChartsCoreOption } from "echarts/core";
+import { useMemo, useRef, type MouseEvent } from "react";
 import { useI18n } from "../../../i18n/store";
 import type { TokenUsageGranularity } from "../../../shared/api";
 import { formatCompactInteger } from "../../../shared/utils/numberFormat";
@@ -80,7 +80,17 @@ export function DailyTokenUsageChart({
 }) {
   const { locale } = useI18n();
   const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
-  const [hovered, setHovered] = useState(false);
+  const hovered = useRef(false);
+  const updateHover = (event: MouseEvent<HTMLDivElement>, active: boolean) => {
+    hovered.current = active;
+    // Merge only the hover decoration; replacing the chart options clears the first axis tooltip.
+    getInstanceByDom(event.currentTarget)?.setOption({
+      series: [{ id: "usage-output", markLine: {
+        lineStyle: { opacity: active ? 1 : 0 },
+        label: { show: active },
+      } }],
+    });
+  };
   const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
   const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
   const emptyBarHeight = axisMaximum * EMPTY_BAR_RATIO;
@@ -177,6 +187,7 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
       {
+        id: "usage-output",
         name: t("模型输出"),
         type: "bar",
         stack: "tokens",
@@ -187,9 +198,9 @@ export function DailyTokenUsageChart({
         markLine: {
           silent: true,
           symbol: "none",
-          lineStyle: { color: levelLineColor, opacity: hovered ? 1 : 0, type: "dashed", width: 2 },
+          lineStyle: { color: levelLineColor, opacity: hovered.current ? 1 : 0, type: "dashed", width: 2 },
           label: {
-            show: hovered,
+            show: hovered.current,
             position: "insideStartTop",
             formatter: t("平均"),
             color: levelLineColor,
@@ -200,12 +211,12 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
     ],
-  }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity, hovered]);
+  }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity]);
 
   return <EChart
     option={option}
     className={styles.root}
-    onMouseEnter={() => setHovered(true)}
-    onMouseLeave={() => setHovered(false)}
+    onMouseEnter={event => updateHover(event, true)}
+    onMouseLeave={event => updateHover(event, false)}
   />;
 }
