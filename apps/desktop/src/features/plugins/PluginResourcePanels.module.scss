@@ -101,6 +101,13 @@
   }
 }
 
+.modelSaveError {
+  min-width: 0;
+  max-height: min(100px, 20vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .modelToolbar {
   display: flex;
   gap: 8px;

@@ -216,7 +216,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       provider={provider}
       busy={busy !== null}
       syncing={busy === `sync:${provider.id}`}
-      onManageModels={() => setModelProviderId(provider.id)}
+      onManageModels={() => { setError(null); setModelProviderId(provider.id); }}
       onSync={() => void run(`sync:${provider.id}`, async () => {
         await api.syncPluginModels(plugin.id, provider.id);
       })}
@@ -243,7 +243,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       onDelete={(item) => setPendingDelete({ type: resource.type, item })}
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
-    {error && <span className={styles.error} role="alert">{error}</span>}
+    {error && !modelProvider && <span className={styles.error} role="alert">{error}</span>}
     {pendingDelete && <ConfirmDialog open title={t("删除账号")} busy={busy !== null}
       confirmLabel={t("删除")} onCancel={() => setPendingDelete(null)}
       onConfirm={() => void run(`delete:${pendingDelete.item.id}`, async () => {
@@ -257,11 +257,20 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       key={modelProvider.id}
       provider={modelProvider}
       busy={busy !== null}
+      error={error}
       onClose={() => setModelProviderId(null)}
       onSubmit={(enabledByModel) => void run("models", async () => {
-        for (const model of modelProvider.models) {
-          const enabled = enabledByModel.get(model.id) ?? model.enabled;
-          if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
+        try {
+          for (const model of modelProvider.models) {
+            const enabled = enabledByModel.get(model.id) ?? model.enabled;
+            if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
+          }
+        } catch (cause) {
+          // Model writes are individual operations. Even if a later one
+          // fails, re-read the authority so already confirmed choices stop
+          // being pending and retry sends only remaining differences.
+          try { await appStore.refreshPlugins(); }
+          finally { throw cause; }
         }
       })}
     />}
@@ -305,9 +314,10 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
   </Card>;
 }
 
-function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
+function ModelManagementModal({ provider, busy, error, onClose, onSubmit }: {
   provider: PluginProviderDescriptor;
   busy: boolean;
+  error: string | null;
   onClose: () => void;
   onSubmit: (enabledByModel: ReadonlyMap<string, boolean>) => void;
 }) {
@@ -337,6 +347,7 @@ function ModelManagementModal({ provider, busy, onClose, onSubmit }: {
     open
     title={t("{name} 模型管理", { name: pluginText(provider.displayName, locale) })}
     busy={busy}
+    banner={error ? <div className={`${styles.error} ${styles.modelSaveError}`} role="alert" tabIndex={0}>{error}</div> : undefined}
     onClose={onClose}
     onSubmit={() => onSubmit(enabledByModel)}
     submitLabel={t("确定")}
