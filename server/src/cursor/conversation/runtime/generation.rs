@@ -302,6 +302,18 @@ pub(super) fn spawn_run_request(
                     .await;
                 return;
             }
+            // Resolve inherited user identities before compiling any prepended
+            // notes. A background notification only claims a Run below if idle.
+            let mut pending = if background_request {
+                Vec::new()
+            } else {
+                registry.inherit_pending(&reserved_conversation_id, &reserved_run_id).await
+            };
+            let replaced_inputs = if !pending.is_empty() && continuation.is_none() {
+                super::super::reconcile_user_input(&mut pending, &mut request)
+            } else {
+                Vec::new()
+            };
             // A local goal can live on a presentation older than the final
             // tool settlement. Only an automatic wakeup selects its history.
             // An ordinary request without client state still uses the local head.
@@ -499,14 +511,11 @@ pub(super) fn spawn_run_request(
                         .await;
                     return;
                 }
+                pending = registry.inherit_pending(&prepared.conversation_id, &prepared.run_id).await;
             }
-            // Select the base only for input this Run actually inherits. A
-            // replacement summary leaves background completions deferred.
-            // The registry keeps a retry copy through preparation and startup.
-            let mut pending = registry
-                .inherit_pending(&prepared.conversation_id, &prepared.run_id)
-                .await;
-            if !pending.is_empty() {
+            // A resent question still inherits the previous owner's checkpoint,
+            // even when it replaces the entire pending batch.
+            if !pending.is_empty() || !replaced_inputs.is_empty() {
                 let inherited = async {
                     let (base, state) = background::pending_base_checkpoint(
                         &dependencies.store,
@@ -688,6 +697,7 @@ pub(super) fn spawn_run_request(
                     tool_runtime: generation.tool_runtime.clone(),
                     tasks: generation.tasks.clone(),
                     inputs: generation.inputs.clone(),
+                    replaced_inputs,
                 },
             );
             let mut finish = match output.run(follow_up_id).await {

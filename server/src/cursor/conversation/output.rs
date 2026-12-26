@@ -59,6 +59,7 @@ pub struct ConversationOutput {
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
     inputs: super::inputs::Inputs,
+    replaced_inputs: Vec<String>,
     initial_claims: Vec<String>,
     pending_steers: HashMap<String, MessageDelivery>,
     superseded: CancellationToken,
@@ -88,6 +89,7 @@ pub(crate) struct ConversationOutputDependencies {
     pub blob_sync: BlobSynchronizer,
     pub context_sync: RequestContextSynchronizer,
     pub inputs: super::inputs::Inputs,
+    pub replaced_inputs: Vec<String>,
 }
 
 impl ConversationOutput {
@@ -118,6 +120,7 @@ impl ConversationOutput {
             blob_sync: runtime.blob_sync,
             context_sync: runtime.context_sync,
             inputs: runtime.inputs,
+            replaced_inputs: runtime.replaced_inputs,
             initial_claims: Vec::new(),
             pending_steers: HashMap::new(),
             superseded: runtime.superseded,
@@ -661,6 +664,7 @@ impl ConversationOutput {
                                 .await?
                                 .into_iter()
                                 .filter_map(|message| message.runtime_event_id)
+                                .chain(self.replaced_inputs.drain(..))
                                 .collect()
                         } else {
                             Vec::new()

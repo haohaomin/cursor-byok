@@ -27,6 +27,47 @@ impl From<CompiledMessages> for PendingBatch {
     }
 }
 
+/// A replacement may send an unconfirmed bubble as its current question or
+/// as a note on a later question. Keep the explicit question, and keep other
+/// inherited inputs as separate turns in delivery order. The previous owner's
+/// retry copies stay in the registry until the new initial checkpoint is saved.
+pub(super) fn reconcile_user_input(
+    pending: &mut Vec<CompiledMessages>,
+    request: &mut pb::AgentRunRequest,
+) -> Vec<String> {
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        request.action.as_mut().and_then(|a| a.action.as_mut())
+    else {
+        return Vec::new();
+    };
+    let mut replaced = Vec::new();
+    let mut inherited = HashSet::new();
+    let current = action.user_message.as_ref().map(|u| u.message_id.as_str());
+    pending.retain(|batch| {
+        if batch.delivery != super::MessageDelivery::BreakMessages {
+            return true;
+        }
+        for user in &batch.turn_users {
+            if user.message_id.is_empty() {
+                continue;
+            }
+            if Some(user.message_id.as_str()) == current {
+                replaced.push(batch.event_id.clone());
+                return false;
+            }
+            inherited.insert(user.message_id.clone());
+        }
+        for message in &batch.messages {
+            inherited.extend(crate::cursor::protocol::input_ids::prepended_ids(
+                &message.message_id,
+            ));
+        }
+        true
+    });
+    action.retain_unconfirmed(|id| inherited.contains(id));
+    replaced
+}
+
 // A previous owner may have saved its turns but still be waiting for a KV
 // receipt. Only the selected local presentation proves which inputs it owns.
 // Keep the messages for commit-time identity checks. Return the Task receipts

@@ -1,4 +1,6 @@
 //! A message submitted during manual compaction still needs an ordinary model answer.
+#[path = "manual_input/handoff.rs"]
+mod handoff;
 use super::*;
 use pb::{
     agent_client_message::Message as Client, agent_server_message::Message as Server,
