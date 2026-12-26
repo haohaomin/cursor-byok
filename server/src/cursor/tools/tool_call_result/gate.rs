@@ -15,7 +15,6 @@ const GREP_MATCH_LIMIT: usize = 2 * KIB;
 const GREP_MATCHES_PER_FILE: usize = 100;
 const GREP_TOTAL_MATCHES: usize = 300;
 const GREP_LIST_LIMIT: usize = 300;
-const GLOB_FILE_LIMIT: usize = 200;
 const EDIT_RESULT_LIMIT: usize = 32 * KIB;
 const PATCH_EDIT_RESULT_LIMIT: usize = 4 * KIB;
 const MCP_TEXT_LIMIT: usize = 32 * KIB;
@@ -39,7 +38,6 @@ pub(super) fn tool_completion(
     match tool {
         Tool::ShellToolCall(tool) => gate_shell(tool),
         Tool::GrepToolCall(tool) => gate_grep(tool),
-        Tool::GlobToolCall(tool) => gate_glob(tool),
         Tool::ReadToolCall(tool) => gate_read(tool),
         Tool::EditToolCall(tool) => gate_edit(tool_name, tool),
         Tool::McpToolCall(tool) => gate_mcp(tool),
@@ -169,26 +167,6 @@ fn gate_read(tool: &mut pb::ReadToolCall) {
         }
         _ => {}
     }
-}
-
-fn gate_glob(tool: &mut pb::GlobToolCall) {
-    let Some(pb::glob_tool_result::Result::Success(success)) = tool
-        .result
-        .as_mut()
-        .and_then(|result| result.result.as_mut())
-    else {
-        return;
-    };
-    let original = success.files.len();
-    if original <= GLOB_FILE_LIMIT {
-        if success.total_files <= 0 {
-            success.total_files = original as i32;
-        }
-        return;
-    }
-    success.files.truncate(GLOB_FILE_LIMIT);
-    success.total_files = success.total_files.max(original as i32);
-    success.client_truncated = true;
 }
 
 fn gate_grep(tool: &mut pb::GrepToolCall) {

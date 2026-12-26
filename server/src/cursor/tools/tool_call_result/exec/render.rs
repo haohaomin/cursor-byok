@@ -153,60 +153,6 @@ pub(super) fn task(
     })
 }
 
-pub(super) fn glob(result: &pb::GrepResult, args: &pb::GlobToolArgs) -> Result<pb::GlobToolResult> {
-    use pb::{glob_tool_result::Result as Output, grep_result::Result as Input};
-    let result = match result.result.as_ref() {
-        Some(Input::Success(success)) => {
-            let mut page = pb::GlobToolSuccess {
-                pattern: args.glob_pattern.clone(),
-                path: success.path.clone(),
-                ..Default::default()
-            };
-            for (root, scope) in super::grep::scopes(success) {
-                let Some(pb::grep_union_result::Result::Files(files)) = &scope.result else {
-                    continue;
-                };
-                let shown = i32::try_from(files.files.len()).unwrap_or(i32::MAX);
-                page.total_files = page
-                    .total_files
-                    .saturating_add(files.total_files.max(shown));
-                page.client_truncated |= files.client_truncated;
-                page.ripgrep_truncated |= files.ripgrep_truncated;
-                page.files.extend(
-                    files
-                        .files
-                        .iter()
-                        .map(|file| glob_path(root, &success.path, file)),
-                );
-            }
-            Output::Success(page)
-        }
-        Some(Input::Error(value)) => Output::Error(pb::GlobToolError {
-            error: value.error.clone(),
-        }),
-        None => return Err(missing("glob")),
-    };
-    Ok(pb::GlobToolResult {
-        result: Some(result),
-    })
-}
-
-// Paths belong to the client, which may use a different OS. A Glob card
-// already displays the search directory, so omit it from matching children.
-fn glob_path(root: Option<&str>, search: &str, file: &str) -> String {
-    let Some(root) = root.filter(|_| !search.is_empty()) else {
-        return file.to_owned();
-    };
-    let root = typed_path::Utf8TypedPath::derive(root);
-    let directory = root.join(search).normalize();
-    let full = root.join(file).normalize();
-    match full.strip_prefix(directory.as_str()) {
-        Ok(relative) if relative.as_str().is_empty() => full.file_name().unwrap_or(file).to_owned(),
-        Ok(relative) => relative.as_str().to_owned(),
-        Err(_) => file.to_owned(),
-    }
-}
-
 fn missing(name: &str) -> Error {
     Error::Protocol(format!("{name} returned no result"))
 }

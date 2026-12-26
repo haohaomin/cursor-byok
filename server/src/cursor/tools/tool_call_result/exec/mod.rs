@@ -1,4 +1,5 @@
 //! Coordinates command execution Tool results.
+mod glob;
 mod grep;
 mod output;
 mod read;
@@ -53,7 +54,7 @@ pub(crate) fn from_exec(
                 .args
                 .as_ref()
                 .ok_or_else(|| Error::Protocol("Glob requires arguments".into()))?;
-            tool.result = Some(render::glob(result, args)?);
+            tool.result = Some(glob::render(result, args)?);
         }
         (Some(Tool::ReadToolCall(tool)), Message::ReadResult(result))
         | (Some(Tool::ReadToolCall(tool)), Message::RedactedReadResult(result)) => {

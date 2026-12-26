@@ -78,22 +78,28 @@ fn editor(value: pb::grep_union_result::Result) -> pb::GrepSuccess {
     }
 }
 
+fn glob_page(card: pb::ToolCall) -> pb::GlobToolSuccess {
+    let Some(pb::tool_call::Tool::GlobToolCall(call)) = card.tool else {
+        panic!("Glob card")
+    };
+    let Some(pb::glob_tool_result::Result::Success(page)) = call.result.unwrap().result else {
+        panic!("Glob page")
+    };
+    page
+}
+
 #[tokio::test]
-async fn glob_cards_combine_workspaces_and_show_paths_relative_to_the_search() {
-    for (a, z, search, first, expected) in [
-        ("/root/a", "/root/z", "src", "src/common.rs", "common.rs"),
-        (
-            r"C:\root\a",
-            r"C:\root\z",
-            "src",
-            r"src\common.rs",
-            "common.rs",
-        ),
-        ("/root/a", "/root/z", "", "src/common.rs", "src/common.rs"),
+async fn glob_cards_keep_same_named_hits_in_distinct_workspaces_clickable() {
+    for (a, z, search, sep) in [
+        ("/root/a", "/root/z", "src", "/"),
+        (r"C:\root\a", r"D:\root\z", "src", "\\"),
+        (r"\\host\share\a", r"\\host\share\z", ".", "\\"),
+        ("/root/a", "/root/z", "", "/"),
     ] {
+        let first = format!("src{sep}common.rs");
         let files = |name: &str, total_files, client_truncated| {
             result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
-                files: vec![first.into(), name.into()],
+                files: vec![first.clone(), name.into()],
                 total_files,
                 client_truncated,
                 ripgrep_truncated: !client_truncated,
@@ -115,23 +121,67 @@ async fn glob_cards_combine_workspaces_and_show_paths_relative_to_the_search() {
             success,
         )
         .await;
-        assert_eq!(text.matches(first).count(), 2);
+        assert_eq!(text.matches(&first).count(), 2);
         assert!(text.find("src/a.rs").unwrap() < text.find("src/z.rs").unwrap());
-        let Some(pb::tool_call::Tool::GlobToolCall(call)) = card.tool else {
-            panic!("Glob card")
-        };
-        let Some(pb::glob_tool_result::Result::Success(page)) = call.result.unwrap().result else {
-            panic!("Glob page")
-        };
-        let (left, right) = if search.is_empty() {
-            ("src/a.rs", "src/z.rs")
-        } else {
-            ("a.rs", "z.rs")
-        };
-        assert_eq!(page.files, [expected, left, expected, right]);
+        let page = glob_page(card);
+        // Cursor appends every row to this one base path, including absolute rows.
+        assert_eq!(page.path, "");
+        assert_eq!(
+            page.files,
+            [
+                format!("{a}{sep}{first}"),
+                format!("{a}{sep}src{sep}a.rs"),
+                format!("{z}{sep}{first}"),
+                format!("{z}{sep}src{sep}z.rs"),
+            ]
+        );
         assert_eq!(page.pattern, "**/*.rs");
         assert_eq!(page.total_files, 9);
         assert!(page.client_truncated && page.ripgrep_truncated);
+    }
+}
+
+#[tokio::test]
+async fn glob_card_targets_the_only_matching_root_even_if_it_is_not_the_first() {
+    for (search, files, base, expected) in [
+        ("src", vec!["src/file.rs"], "/work/b/src", vec!["file.rs"]),
+        (".", vec!["./src/file.rs"], "/work/b", vec!["src/file.rs"]),
+        (
+            "src",
+            vec!["/work/b/src/file.rs"],
+            "/work/b/src",
+            vec!["file.rs"],
+        ),
+        (
+            "src",
+            vec!["src/file.rs", "/work/a/file.rs"],
+            "",
+            vec!["/work/b/src/file.rs", "/work/a/file.rs"],
+        ),
+        (
+            "src/file.rs",
+            vec!["src/file.rs"],
+            "",
+            vec!["/work/b/src/file.rs"],
+        ),
+    ] {
+        let scope = result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+            files: files.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }));
+        let (_, card) = finish(
+            "Glob",
+            json!({"glob_pattern":"**/*.rs","target_directory":search}),
+            pb::GrepSuccess {
+                path: search.into(),
+                workspace_results: [("/work/b".to_owned(), scope)].into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        let page = glob_page(card);
+        assert_eq!(page.path, base, "{files:?}");
+        assert_eq!(page.files, expected, "{files:?}");
     }
 }
 
@@ -155,17 +205,82 @@ async fn glob_card_limit_preserves_full_totals_and_model_results() {
         )
         .await;
         assert!(text.contains("item_204.rs"));
-        let Some(pb::tool_call::Tool::GlobToolCall(call)) = card.tool else {
-            panic!("Glob card")
-        };
-        let Some(pb::glob_tool_result::Result::Success(page)) = call.result.unwrap().result else {
-            panic!("Glob page")
-        };
+        let page = glob_page(card);
         assert_eq!(page.total_files, 205);
         assert_eq!(page.files.len(), 200);
         assert_eq!(page.files[0], "item_0.rs");
         assert_eq!(page.files[199], "item_199.rs");
         assert!(page.client_truncated && !page.ripgrep_truncated);
+    }
+}
+
+#[tokio::test]
+async fn glob_editor_and_workspace_hits_share_the_card_limit_but_not_a_base_directory() {
+    let files = |files: Vec<String>| {
+        pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+            files,
+            ..Default::default()
+        })
+    };
+    let mut hits = editor(files(vec!["editor.rs".into()]));
+    for root in ["/other", "/third"] {
+        hits.workspace_results.insert(
+            root.into(),
+            result(files((0..120).map(|n| format!("file{n}.rs")).collect())),
+        );
+    }
+    let (text, card) = finish("Glob", json!({"glob_pattern":"**/*.rs"}), hits).await;
+    let page = glob_page(card);
+    assert!(page.path.is_empty());
+    assert_eq!(page.files.len(), 200);
+    assert_eq!(page.files[0], "/workspace/editor.rs");
+    assert_eq!(page.files[1], "/other/file0.rs");
+    assert_eq!(page.files[199], "/third/file78.rs");
+    assert_eq!(page.total_files, 241);
+    assert!(page.client_truncated);
+    assert_eq!(text.matches("file119.rs").count(), 2);
+}
+
+#[tokio::test]
+async fn glob_preserves_uri_targets_and_never_duplicates_the_search_directory() {
+    let remote = "vscode-remote://ssh-remote+host/repo%20name";
+    for (root, file, expected) in [
+        (".", "src/file.rs", "src/file.rs"),
+        ("", "src/file.rs", "src/file.rs"),
+        ("", "/work/src/file.rs", "/work/src/file.rs"),
+        (
+            remote,
+            "./src/a#?.rs",
+            "vscode-remote://ssh-remote+host/repo%20name/src/a%23%3F.rs",
+        ),
+        (
+            "file:///work/b/",
+            "src/a b.rs",
+            "file:///work/b/src/a%20b.rs",
+        ),
+        (
+            "/work/b",
+            "vscode-remote://ssh-remote+host/src/a.rs",
+            "vscode-remote://ssh-remote+host/src/a.rs",
+        ),
+    ] {
+        let scope = result(pb::grep_union_result::Result::Files(pb::GrepFilesResult {
+            files: vec![file.into()],
+            ..Default::default()
+        }));
+        let (_, card) = finish(
+            "Glob",
+            json!({"glob_pattern":"**/*.rs","target_directory":"src"}),
+            pb::GrepSuccess {
+                path: "src".into(),
+                workspace_results: [(root.to_owned(), scope)].into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        let page = glob_page(card);
+        assert_eq!(page.path, "", "{root}");
+        assert_eq!(page.files, [expected], "{root}");
     }
 }
 
