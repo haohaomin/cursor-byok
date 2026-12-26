@@ -201,7 +201,7 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n");
         let references = if env.workspace_paths.len() > 1 {
-            "\nIn this multi-root workspace, unqualified code references can open a file in the first workspace folder regardless of the working directory. When known, prefix the relative path with the exact workspace folder display name and a slash. Do not guess the display name from the directory. If ambiguous, give the full path and line range in plain text."
+            "\nIn this multi-root workspace, unqualified code references can open a file in the first workspace folder regardless of the working directory. When known, prefix the relative path with the exact workspace folder display name and a slash. If the display name is unknown, a verified local absolute POSIX path can identify the file. Never guess a folder name. If the target remains ambiguous, give the full path and line range in plain text."
         } else {
             ""
         };

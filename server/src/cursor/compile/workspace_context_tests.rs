@@ -63,6 +63,7 @@ fn only_multi_root_context_warns_about_ambiguous_file_references() {
         let multi = paths.len() > 1;
         assert_eq!(text.contains("first workspace folder"), multi);
         assert_eq!(text.contains("exact workspace folder display name"), multi);
+        assert_eq!(text.contains("absolute POSIX path"), multi);
         assert_eq!(
             text.contains("full path and line range in plain text"),
             multi

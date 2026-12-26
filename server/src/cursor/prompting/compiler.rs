@@ -179,6 +179,8 @@ mod tests {
             );
             let (rule, _) = citing.split_once("</citing_code>").unwrap();
             assert!(rule.contains("workspace-relative path"), "{mode:?}");
+            assert!(rule.contains("directory components"), "{mode:?}");
+            assert!(rule.contains("absolute POSIX path"), "{mode:?}");
             assert!(rule.contains("startLine:endLine:filepath"), "{mode:?}");
             assert!(
                 rule.contains("```12:15:app/components/Todo.tsx"),
