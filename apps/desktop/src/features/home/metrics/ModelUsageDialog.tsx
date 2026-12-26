@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelTokenPricing, ModelUsage, TokenPricingSettings } from "../../../shared/api";
 import { formatInteger } from "../../../shared/utils/numberFormat";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
@@ -15,6 +17,14 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
   modelPricing: ModelTokenPricing[];
   onClose: () => void;
 }) {
+  const { active } = useKeepAliveContext();
+  const close = useRef(onClose);
+  close.current = onClose;
+  // The detail is a transient view, not a draft. A cached overview must
+  // release its portal and selection when navigation leaves the page.
+  useLayoutEffect(() => {
+    if (!active && metric !== null) close.current();
+  }, [active, metric]);
   const labels = { calls: t("LLM 调用"), tokens: t("Token 消耗"), cache: t("缓存命中率"), cost: t("价值估算") };
   const title = metric ? t("{metric} · 按模型统计", { metric: labels[metric] }) : "";
   const money = (tokens: number, price: number) => `$${(tokens * price / 1_000_000).toFixed(4)}`;
@@ -38,7 +48,7 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
       label, metric === "cost" ? money(tokens[index], rates[index]) : formatInteger(tokens[index]),
     ]);
   };
-  return <Modal open={metric !== null} title={title} fullHeight scrollBody={false} closeLabel={t("关闭")} onClose={onClose}
+  return <Modal open={active && metric !== null} title={title} fullHeight scrollBody={false} closeLabel={t("关闭")} onClose={onClose} returnFocus={active ? undefined : () => null}
     banner={<div className={styles.note}>{metric === "cost" ? t("按当前全局及模型级单价估算，与首页筛选条件一致。") : t("与首页当前时间和模型筛选一致。")}</div>}>
     <VirtualList items={rows} itemKey={(row) => JSON.stringify([row.model_hash, row.model_id, row.provider_type, row.provider_url])}
       className={styles.list} keyboardScrollLabel={title} itemGap={12} estimatedItemHeight={130} empty={<div className={styles.empty}>{t("暂无数据")}</div>}>
