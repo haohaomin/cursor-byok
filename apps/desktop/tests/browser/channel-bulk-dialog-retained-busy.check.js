@@ -25,6 +25,9 @@ async page => {
     await route('editor');await pending.waitFor();await frames();
     const resumed={value:await field.inputValue(),locked:await locked(),...await audit()};
     await route('other');await page.getByRole('heading',{name:'Inert destination',exact:true}).waitFor();await frames();
+    // Also settle after Activity disconnects the cached page's effects.
+    await page.waitForTimeout(450);
+    check(await page.locator('[role="dialog"]').count()===0,'Hidden bulk controls remained in the document');
     if(outcome==='success')await page.evaluate(()=>window.syntheticBulkDialog.settleSuccess());
     else await busy(false);
     await frames();await route('editor');
