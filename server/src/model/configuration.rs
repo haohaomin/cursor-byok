@@ -466,110 +466,6 @@ fn normalize_effort(value: Option<&str>, allow_empty: bool) -> Result<Option<Str
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn explicit_none_reasoning_effort_clears_cursor_selection() {
-        let mut config = ModelConfig {
-            model_hash: "test".into(),
-            sort_order: 0,
-            display_name: "DeepSeek R1".into(),
-            group_name: None,
-            model_type: ModelType::OpenAi,
-            base_url: "https://api.deepseek.com".into(),
-            use_full_url: false,
-            api_key: "test".into(),
-            tooltip_data: "test".into(),
-            model_id: "deepseek-r1".into(),
-            reasoning_effort: Some("none".into()),
-            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
-            openai_extra_params_enabled: false,
-            openai_extra_params: empty_object(),
-            custom_headers_enabled: false,
-            strip_images: false,
-            custom_headers: empty_object(),
-            anthropic_extra_params_enabled: false,
-            anthropic_extra_params: empty_object(),
-            context_window_tokens: None,
-            max_completion_tokens: None,
-            anthropic_max_tokens: None,
-            anthropic_thinking_effort: None,
-            thinking_budget_tokens: None,
-            system_prompt: Default::default(),
-            created_at_ms: 0,
-            updated_at_ms: 0,
-        };
-        let mut model = ModelSpec::new("deepseek-r1");
-        model.reasoning = ReasoningSpec {
-            enabled: true,
-            effort: Some("medium".into()),
-        };
-
-        config.configure(&mut model);
-
-        assert_eq!(model.reasoning, ReasoningSpec::default());
-
-        config.reasoning_effort = Some("high".into());
-        model.reasoning = ReasoningSpec {
-            enabled: false,
-            effort: Some("none".into()),
-        };
-
-        config.configure(&mut model);
-
-        assert_eq!(model.reasoning.effort.as_deref(), Some("none"));
-        assert!(!model.reasoning.enabled);
-    }
-
-    #[test]
-    fn configured_context_overrides_cursor_context_selection() {
-        let config = ModelConfig {
-            model_hash: "test".into(),
-            sort_order: 0,
-            display_name: "Test model".into(),
-            group_name: None,
-            model_type: ModelType::OpenAi,
-            base_url: "https://api.example.com".into(),
-            use_full_url: false,
-            api_key: "test".into(),
-            tooltip_data: String::new(),
-            model_id: "test".into(),
-            reasoning_effort: None,
-            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
-            openai_extra_params_enabled: false,
-            openai_extra_params: empty_object(),
-            custom_headers_enabled: false,
-            strip_images: false,
-            custom_headers: empty_object(),
-            anthropic_extra_params_enabled: false,
-            anthropic_extra_params: empty_object(),
-            context_window_tokens: Some(272_000),
-            max_completion_tokens: None,
-            anthropic_max_tokens: None,
-            anthropic_thinking_effort: None,
-            thinking_budget_tokens: None,
-            system_prompt: Default::default(),
-            created_at_ms: 0,
-            updated_at_ms: 0,
-        };
-        let mut selected = ModelSpec::new("test");
-        selected.context_window_tokens = Some(800_000);
-
-        config.configure(&mut selected);
-
-        assert_eq!(selected.context_window_tokens, Some(272_000));
-
-        let mut default_config = config;
-        default_config.context_window_tokens = None;
-        let mut selected_without_custom = ModelSpec::new("test");
-        selected_without_custom.context_window_tokens = Some(800_000);
-        default_config.configure(&mut selected_without_custom);
-        assert_eq!(selected_without_custom.context_window_tokens, Some(800_000));
-    }
-}
-
 fn positive(value: Option<u64>, label: &str) -> Result<Option<u64>> {
     match value {
         Some(0) => Err(Error::Config(format!("{label} must be greater than zero"))),
@@ -673,4 +569,108 @@ impl ModelSpec {
 
 fn inherit_model_options() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_none_reasoning_effort_clears_cursor_selection() {
+        let mut config = ModelConfig {
+            model_hash: "test".into(),
+            sort_order: 0,
+            display_name: "DeepSeek R1".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://api.deepseek.com".into(),
+            use_full_url: false,
+            api_key: "test".into(),
+            tooltip_data: "test".into(),
+            model_id: "deepseek-r1".into(),
+            reasoning_effort: Some("none".into()),
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: empty_object(),
+            custom_headers_enabled: false,
+            strip_images: false,
+            custom_headers: empty_object(),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: empty_object(),
+            context_window_tokens: None,
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+            system_prompt: Default::default(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let mut model = ModelSpec::new("deepseek-r1");
+        model.reasoning = ReasoningSpec {
+            enabled: true,
+            effort: Some("medium".into()),
+        };
+
+        config.configure(&mut model);
+
+        assert_eq!(model.reasoning, ReasoningSpec::default());
+
+        config.reasoning_effort = Some("high".into());
+        model.reasoning = ReasoningSpec {
+            enabled: false,
+            effort: Some("none".into()),
+        };
+
+        config.configure(&mut model);
+
+        assert_eq!(model.reasoning.effort.as_deref(), Some("none"));
+        assert!(!model.reasoning.enabled);
+    }
+
+    #[test]
+    fn configured_context_overrides_cursor_context_selection() {
+        let config = ModelConfig {
+            model_hash: "test".into(),
+            sort_order: 0,
+            display_name: "Test model".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://api.example.com".into(),
+            use_full_url: false,
+            api_key: "test".into(),
+            tooltip_data: String::new(),
+            model_id: "test".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: empty_object(),
+            custom_headers_enabled: false,
+            strip_images: false,
+            custom_headers: empty_object(),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: empty_object(),
+            context_window_tokens: Some(272_000),
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+            system_prompt: Default::default(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let mut selected = ModelSpec::new("test");
+        selected.context_window_tokens = Some(800_000);
+
+        config.configure(&mut selected);
+
+        assert_eq!(selected.context_window_tokens, Some(272_000));
+
+        let mut default_config = config;
+        default_config.context_window_tokens = None;
+        let mut selected_without_custom = ModelSpec::new("test");
+        selected_without_custom.context_window_tokens = Some(800_000);
+        default_config.configure(&mut selected_without_custom);
+        assert_eq!(selected_without_custom.context_window_tokens, Some(800_000));
+    }
 }
