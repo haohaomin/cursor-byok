@@ -23,8 +23,10 @@ async (page, { origin, firstStatus, scenario } = {}) => {
   const handle = async (route) => {
     const request = route.request();
     if (request.method() === "GET") {
-      f.reads.push(f.saved.auth_method);
-      return route.fulfill({ json: f.saved });
+      const snapshot = f.saved;
+      f.reads.push(snapshot.auth_method);
+      if (f.readGate) await f.readGate;
+      return route.fulfill({ json: snapshot });
     }
     check(request.method() === "PUT", "Unexpected operation on a proof-only settings route");
     const next = request.postDataJSON();
@@ -129,23 +131,39 @@ async (page, { origin, firstStatus, scenario } = {}) => {
       results.push({ status, rereadConfirmed: true, unlocked: true, laterSaveUsable: true });
     }
 
-    let pendingReadbackDisplay = null;
+    const pendingReadbacks = [];
     if (scenario !== "away") {
-      await start("return-before-reply", 200);
-      await away();
-      await back();
-      await spinner.waitFor();
-      check(await method.isDisabled() && f.writes.length === 1, "An outstanding request must keep the form locked");
-      await finish();
-      await unlocked("A reply received after return must release the lock");
-      // The read-before-write display race is separate; this test does not change it.
-      check(f.saved.auth_method === "x_api_key", "Only the confirmed synthetic save applies");
-      pendingReadbackDisplay = await indicated();
+      for (const order of ["read-first", "write-first"]) {
+        await start("return-before-reply-" + order, 200);
+        await away();
+        if (order === "write-first") f.readGate = new Promise(resolve => { f.releaseRead = resolve; });
+        const readComplete = page.waitForResponse(response => matches(new URL(response.url())) &&
+          response.request().method() === "GET").then(response => response.finished());
+        await back();
+        await spinner.waitFor();
+        check(await method.isDisabled() && f.writes.length === 1, "An outstanding request must keep the form locked");
+        if (order === "read-first") await readComplete;
+        else {
+          // The pre-write snapshot is captured, but its delivery is held until after the PUT.
+          for (let i = 0; i < 100 && f.reads.length < 2; i++) await page.waitForTimeout(20);
+          check(f.reads.length >= 2 && f.reads.at(-1) === "bearer", "Expected the return visit to capture the old value");
+        }
+        await finish();
+        f.releaseRead?.();
+        await readComplete;
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await unlocked("A reply received after return must release the lock");
+        pendingReadbacks.push({ order, displayed: await indicated(), saved: f.saved.auth_method,
+          clean: await save.isDisabled(), writes: f.writes.length });
+      }
+      check(pendingReadbacks.every(x => x.displayed === alternative && x.saved === "x_api_key" && x.clean && x.writes === 1),
+        "The return read must not revert a confirmed save: " + JSON.stringify(pendingReadbacks));
     }
     return { passed: true, results, pendingStayedLocked: scenario !== "away",
-      duplicateSubmitBlocked: true, fixtureClosedNoKeys: true, pendingReadbackDisplay };
+      duplicateSubmitBlocked: true, fixtureClosedNoKeys: true, pendingReadbacks };
   } finally {
     f?.finish?.();
+    f?.releaseRead?.();
     await page.unroute(matches, handle);
   }
 }

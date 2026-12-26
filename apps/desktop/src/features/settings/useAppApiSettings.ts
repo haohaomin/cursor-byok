@@ -14,19 +14,24 @@ export function useAppApiSettings() {
   const [readAttempt, setReadAttempt] = useState(0);
   const mounted = useRef(false);
   const pendingSave = useRef(false);
+  const saveRevision = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
     // A save may have settled while this cached page was hidden.
     setSaving(pendingSave.current);
     let active = true;
+    // A return visit can read a pre-save snapshot. It must not replace the
+    // submitted draft while saving, or undo the receipt if it arrives later.
+    const revision = saveRevision.current;
+    const current = () => active && !pendingSave.current && revision === saveRevision.current;
     void api.appApiSettings().then((settings) => {
-      if (!active) return;
+      if (!current()) return;
       setReadFailed(false);
       setSaved(settings);
       setDraft({ enabled: settings.enabled, auth_required: settings.auth_required, auth_method: settings.auth_method });
     }).catch((cause: unknown) => {
-      if (!active) return;
+      if (!current()) return;
       setReadFailed(true);
       message(cause instanceof Error ? cause.message : String(cause));
     });
@@ -61,6 +66,7 @@ export function useAppApiSettings() {
     } catch (cause) {
       if (mounted.current) message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      saveRevision.current++;
       pendingSave.current = false;
       if (mounted.current) setSaving(false);
     }
