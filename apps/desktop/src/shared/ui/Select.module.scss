@@ -123,3 +123,29 @@
     }
   }
 }
+
+// A keyboard highlight is a pending choice, not a second selected row. The
+// inset focus indicator distinguishes it even when both rows share a fill.
+.selectMenu button[data-active] {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+  .selectMenu button[data-active] {
+    outline-color: Highlight;
+  }
+}
+
+// Keep the live region mounted before a key is pressed; it must be available
+// to assistive technology without adding visible layout or another tab stop.
+.selectFeedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
