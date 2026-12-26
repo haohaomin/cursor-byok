@@ -350,6 +350,7 @@
   "7e0891860c9e6374": "TAB service address is required",
   "7e7df68f2a82e09e": "Importing the same configuration again will not create duplicate models. Existing models are skipped automatically.",
   "7ed9f96f513813a4": "External API settings saved",
+  "7ee36bf4442bc9d4": "This card action may be irreversible.",
   "7f3c8312816fe26a": "Refreshing…",
   "7f68ebad19ba6bcd": "Check for updates",
   "802b0faf0ceb513e": "{label}: {percent}% left",

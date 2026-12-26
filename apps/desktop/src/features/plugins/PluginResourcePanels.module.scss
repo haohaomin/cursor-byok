@@ -235,6 +235,26 @@
   padding: 12px;
 }
 
+.multipleActionCard {
+  flex-direction: column;
+  align-items: stretch;
+
+  .actionCardMain {
+    overflow-wrap: anywhere;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+
+    > button {
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
 .actionCardMain {
   min-width: 0;
   display: flex;

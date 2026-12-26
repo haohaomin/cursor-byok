@@ -267,12 +267,24 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     />}
     {resourceAction && <ResourceActionModal
       action={resourceAction.action}
-      cardAction={resourceAction.resource.actions.find((item) => item.target === "card") ?? null}
+      cardAction={plugin.resources.find((resource) => resource.type === resourceAction.resource.type &&
+        resource.resources.some((item) => item.id === resourceAction.item.id))?.actions.filter((action) => action.target === "card") ?? []}
       result={resourceActionResult}
       busy={busy !== null}
       error={resourceActionError}
       onClose={() => setResourceAction(null)}
-      onCardAction={(action, card) => void executeResourceAction(resourceAction, action, { cardId: card.id })}
+      onCardAction={(action, card) => {
+        const resource = plugin.resources.find((item) => item.type === resourceAction.resource.type);
+        const item = resource?.resources.find((item) => item.id === resourceAction.item.id);
+        const latestAction = resource?.actions.find((candidate) => candidate.id === action.id &&
+          candidate.target === "card" && candidate.destructive === action.destructive);
+        const latestCard = resourceActionResult?.cards.find((candidate) => candidate.id === card.id && candidate.status === "available");
+        if (!resource || !item || !latestAction || !latestCard) {
+          setResourceActionError(t("来源不可用"));
+          return;
+        }
+        void executeResourceAction({ resource, item }, latestAction, { cardId: latestCard.id });
+      }}
     />}
   </div>;
 }
@@ -505,7 +517,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
 
 function ResourceActionModal({ action, cardAction, result, busy, error, onClose, onCardAction }: {
   action: PluginResourceAction | null;
-  cardAction: PluginResourceAction | null;
+  cardAction: PluginResourceAction | readonly PluginResourceAction[] | null;
   result: PluginResourceActionResult | null;
   busy: boolean;
   error: string | null;
@@ -513,9 +525,19 @@ function ResourceActionModal({ action, cardAction, result, busy, error, onClose,
   onCardAction: (action: PluginResourceAction, card: PluginResourceActionCard) => void;
 }) {
   const { locale } = useI18n();
-  const [pendingCard, setPendingCard] = useState<PluginResourceActionCard | null>(null);
+  const [pendingCard, setPendingCard] = useState<{ actionId: string; cardId: string; legacy: boolean } | null>(null);
+  const [cardError, setCardError] = useState<string | null>(null);
   const title = result ? pluginText(result.title, locale) : action ? pluginText(action.displayName, locale) : t("资源详情");
-  const cardActions = cardAction ? [cardAction] : [];
+  const cardActions: readonly PluginResourceAction[] = !cardAction ? [] : "id" in cardAction ? [cardAction] : cardAction;
+  const pendingAction = pendingCard && cardActions.find((item) => item.id === pendingCard.actionId && item.destructive);
+  const pendingTarget = pendingCard && result?.cards.find((item) => item.id === pendingCard.cardId && item.status === "available");
+  const pendingAvailable = Boolean(pendingAction && pendingTarget);
+  useEffect(() => {
+    if (pendingCard && !pendingAvailable) {
+      setPendingCard(null);
+      setCardError(t("来源不可用"));
+    }
+  }, [pendingCard, pendingAvailable]);
   const description = result?.description ? pluginText(result.description, locale) : "";
 
   return <>
@@ -524,10 +546,11 @@ function ResourceActionModal({ action, cardAction, result, busy, error, onClose,
         {description.trim() && <span className={styles.actionDescription}>{description}</span>}
         {busy && <span className={styles.empty}>{t("正在加载…")}</span>}
         {error && <span className={styles.error} role="alert">{error}</span>}
-        {!busy && !error && result && result.cards.length === 0 && (cardAction || !description.trim()) &&
-          <span className={styles.empty} role="status">{cardAction ? t("没有可用的重置卡。") : t("暂无数据")}</span>}
+        {cardError && <span className={styles.error} role="alert">{cardError}</span>}
+        {!busy && !error && result && result.cards.length === 0 && (cardActions.length > 0 || !description.trim()) &&
+          <span className={styles.empty} role="status">{cardActions.length === 1 ? t("没有可用的重置卡。") : t("暂无数据")}</span>}
         {!busy && !error && result && result.cards.length > 0 && <div className={styles.actionCardList}>
-        {result.cards.map((card) => <Card key={card.id} className={styles.actionCard}>
+        {result.cards.map((card) => <Card key={card.id} className={cardActions.length > 1 ? `${styles.actionCard} ${styles.multipleActionCard}` : styles.actionCard}>
           <div className={styles.actionCardMain}>
             <strong>{pluginText(card.title, locale)}</strong>
             {card.status && <span>{formatActionStatus(card.status, locale)}</span>}
@@ -540,27 +563,32 @@ function ResourceActionModal({ action, cardAction, result, busy, error, onClose,
               key={cardActionItem.id}
               size="small"
               disabled={busy || card.status !== "available"}
-              onClick={() => cardActionItem.destructive ? setPendingCard(card) : onCardAction(cardActionItem, card)}
+              onClick={() => {
+                setCardError(null);
+                if (cardActionItem.destructive) setPendingCard({ actionId: cardActionItem.id, cardId: card.id, legacy: cardActions.length === 1 });
+                else onCardAction(cardActionItem, card);
+              }}
             >{pluginText(cardActionItem.displayName, locale)}</Button>)}
           </div>}
         </Card>)}
       </div>}
       </div>
     </Modal>
-    {pendingCard && cardAction && <ConfirmDialog
+    {pendingCard && pendingAction && pendingTarget && <ConfirmDialog
       open
-      title={t("使用重置卡")}
+      title={pendingCard.legacy ? t("使用重置卡") : pluginText(pendingAction.displayName, locale)}
       busy={busy}
-      confirmLabel={t("确认使用")}
+      confirmLabel={pendingCard.legacy ? t("确认使用") : t("确认")}
       onCancel={() => setPendingCard(null)}
       onConfirm={() => {
-        const card = pendingCard;
         setPendingCard(null);
-        onCardAction(cardAction, card);
+        if (busy) return;
+        onCardAction(pendingAction, pendingTarget);
       }}
     >
-      <p>{t("使用后会立即消耗这张重置卡，且无法恢复。确定继续吗？")}</p>
-      <strong>{pluginText(pendingCard.title, locale)}</strong>
+      <p>{pendingCard.legacy ? t("使用后会立即消耗这张重置卡，且无法恢复。确定继续吗？") : t("此卡片操作可能无法撤销。")}</p>
+      <strong>{pluginText(pendingTarget.title, locale)}</strong>
+      {!pendingCard.legacy && pendingAction.description && <p>{pluginText(pendingAction.description, locale)}</p>}
     </ConfirmDialog>}
   </>;
 }

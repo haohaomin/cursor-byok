@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { createElement, Fragment, useState } from "react";
+import { createElement, Fragment, useEffect, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
 
@@ -13,7 +13,7 @@ const { code } = await transformWithOxc(source, name, { jsx: { runtime: "classic
 const body = code.replace(/^import [^;]+;\s*$/gm, "").replace(/^export function /gm, "function ");
 const t = (text, params = {}) => text.replace(/\{(\w+)\}/g, (_, key) => String(params[key]));
 const deps = {
-  useState, useI18n: () => ({ locale:"zh-CN" }), styles: new Proxy({}, { get:(_, x) => String(x) }),
+  useState, useEffect, useI18n: () => ({ locale:"zh-CN" }), styles: new Proxy({}, { get:(_, x) => String(x) }),
   pluginText: text => { assert.equal(typeof text, "string"); return text; },
   Modal: ({ title, children }) => createElement("section", { role:"dialog", "aria-label":title }, children),
   Card: ({ children, className }) => createElement("article", { className }, children),
@@ -72,4 +72,20 @@ test("pending or failed reads never show successful empty-result copy", () => {
   assert.match(loading, /正在加载…/);
   assert.match(error, /role="alert">Synthetic result read failed/);
   for (const html of [loading,error]) assert.ok(!html.includes(resetText) && !html.includes(emptyText));
+});
+test("all declared card actions appear per card without reset-only empty copy", () => {
+  const read = { ...cardAction, id:"inspect", displayName:"Synthetic inspect", destructive:false };
+  const result = { ...emptyResult, cards:[
+    { id:"ready", title:"Synthetic ready", status:"available", grantedAtMs:null, expiresAtMs:null, fields:[] },
+    { id:"expired", title:"Synthetic expired", status:"expired", grantedAtMs:null, expiresAtMs:null, fields:[] },
+  ]};
+  for (const actions of [[read,cardAction],[cardAction,read]]) {
+    const html=render({cardAction:actions,result});
+    for (const label of [read.displayName,cardAction.displayName]) {
+      assert.ok(html.includes(`<button>${label}</button>`));
+      assert.ok(html.includes(`<button disabled="">${label}</button>`));
+    }
+    const empty=render({cardAction:actions});
+    assert.ok(empty.includes(emptyText) && !empty.includes(resetText));
+  }
 });
