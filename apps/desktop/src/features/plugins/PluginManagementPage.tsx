@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { PluginDestructiveConfirm as ConfirmDialog } from "./PluginDestructiveConfirm";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";
@@ -26,6 +26,15 @@ export function PluginManagementPage() {
   const [progressOpen, setProgressOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
+  // A cached route can disappear temporarily without canceling the selected
+  // dialog. An explicit close or replacement retires that exact visit.
+  const selectedVisit = useRef<typeof selected>(null);
+  const selectPlugin = (next: typeof selected) => {
+    selectedVisit.current = next;
+    setSelected(next);
+  };
+  const isCurrentVisit = () => selected !== null && selectedVisit.current === selected &&
+    appStore.getSnapshot().plugins.some((plugin) => plugin.id === selected.pluginId);
   const cancelRequested = useRef(false);
   const runtimePollPending = useRef(false);
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
@@ -76,7 +85,7 @@ export function PluginManagementPage() {
     const succeeded = await appStore.resetPlugins();
     setResetting(false);
     if (succeeded) {
-      setSelected(null);
+      selectPlugin(null);
       setResetOpen(false);
       message(t("插件已恢复到未初始化状态"));
     }
@@ -84,7 +93,7 @@ export function PluginManagementPage() {
 
   const content = pluginRuntime?.state === "ready"
     ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
-      onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
+      onOpen={(pluginId, mode) => selectPlugin({ pluginId, mode })} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
@@ -131,11 +140,12 @@ export function PluginManagementPage() {
           ? t("{name} 模型管理", { name: selectedPlugin.name })
           : t("{name} 账号管理", { name: selectedPlugin?.name ?? "" })
         : t("添加 {name} 账号", { name: selectedPlugin?.name ?? "" })}
-      onClose={() => setSelected(null)}
-      onSubmit={() => setSelected(null)}
+      onClose={() => selectPlugin(null)}
+      onSubmit={() => selectPlugin(null)}
       submitLabel={t("确定")}
     >
-      {selected?.mode === "add" && selectedPlugin && <PluginAddPanel plugin={selectedPlugin} onConfigured={() => setSelected(null)} />}
+      {selected?.mode === "add" && selectedPlugin && <PluginAddPanel plugin={selectedPlugin} isCurrentVisit={isCurrentVisit}
+        onConfigured={() => { if (isCurrentVisit()) selectPlugin(null); }} />}
       {selected?.mode === "settings" && selectedPlugin && <PluginSettingsPanel key={selectedPlugin.id} plugin={selectedPlugin} />}
     </Modal>
   </>;
@@ -204,8 +214,10 @@ function PluginCard({ plugin, onOpen }: {
   const message = useMessage();
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
   const hasResources = plugin.resources.length > 0;
+  const hasInteractiveAdd = plugin.resources.some((resource) => resource.add.length > 0);
   const accountCount = plugin.resources.reduce((count, resource) => count + resource.resources.length, 0);
   const modelCount = plugin.providers.reduce((count, provider) => count + provider.models.length, 0);
   const canManage = configured || accountCount > 0 || modelCount > 0
@@ -242,6 +254,35 @@ function PluginCard({ plugin, onOpen }: {
     }
   };
 
+  const exportResources = async () => {
+    if (!exportResource || exporting) return;
+    setExporting(true);
+    try {
+      if (packagedDesktop) {
+        await api.openExternalUrl(api.pluginResourceExportUrl(ports.service_port, plugin.id, exportResource.type));
+      } else {
+        // A standalone browser has no desktop bridge. Use its own management
+        // origin, which may not be the same host or port as the service.
+        const file = await api.downloadPluginResources(plugin.id, exportResource.type);
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${plugin.id}-${exportResource.type}.json`;
+        document.body.append(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+      }
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5000 });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const moreItems: ActionMenuItem[] = [
     ...plugin.resources.flatMap((resource) => resource.resources.length ? resource.actions
       .filter((action) => action.target === "resource" && !action.destructive)
@@ -262,14 +303,8 @@ function PluginCard({ plugin, onOpen }: {
           {
             id: "export",
             label: t("批量导出"),
-            onSelect: () =>
-              void api.openExternalUrl(
-                api.pluginResourceExportUrl(
-                  ports.service_port,
-                  plugin.id,
-                  exportResource.type,
-                ),
-              ),
+            disabled: exporting,
+            onSelect: () => void exportResources(),
           },
         ]
       : []),
@@ -305,16 +340,22 @@ function PluginCard({ plugin, onOpen }: {
         )}
       </div>
       <div className={styles.cardActions}>
-        {hasResources && <TruncatedButton
+        {hasInteractiveAdd ? <TruncatedButton
           size="small"
           variant="primary"
           label={t("添加账号")}
           onClick={() => onOpen(plugin.id, "add")}
+        /> : importResource && <TruncatedButton
+          size="small"
+          variant="primary"
+          label={importing ? t("正在导入…") : t("批量导入")}
+          disabled={importing}
+          onClick={() => importInput.current?.click()}
         />}
         {canManage && (
           <TruncatedButton
             size="small"
-            variant={hasResources ? "secondary" : "primary"}
+            variant={hasInteractiveAdd || importResource ? "secondary" : "primary"}
             label={hasResources ? t("账号管理") : t("模型管理")}
             onClick={() => onOpen(plugin.id, "settings")}
           />

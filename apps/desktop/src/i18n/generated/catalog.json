@@ -5395,6 +5395,18 @@
         }
       ]
     },
+    "7ee36bf4442bc9d4": {
+      "source": "此卡片操作可能无法撤销。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 589,
+          "column": 65
+        }
+      ]
+    },
     "7f3c8312816fe26a": {
       "source": "刷新中…",
       "kind": "text",
@@ -8822,6 +8834,20 @@
           "file": "features/models/CursorRemoteGuide.tsx",
           "line": 50,
           "column": 11
+        }
+      ]
+    },
+    "d1d92fc43be173e8": {
+      "source": "确认对 {name} 执行此操作？此操作可能无法撤销。",
+      "kind": "template",
+      "placeholders": [
+        "name"
+      ],
+      "refs": [
+        {
+          "file": "features/plugins/PluginResourcePanels.tsx",
+          "line": 323,
+          "column": 10
         }
       ]
     },
