@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, ApiRequestError, pluginText, type CommitSettingsPatch, type CommitSettingsView } from "../../shared/api";
 import { commitPromptLocale } from "../../i18n/runtime";
 import { useI18n } from "../../i18n/store";
@@ -18,6 +19,7 @@ function errorText(cause: unknown) {
 }
 
 export function CommitSettingsCard() {
+  const { active: pageActive } = useKeepAliveContext();
   const { models, plugins, aliases } = useAppStore();
   const { locale } = useI18n();
   const message = useMessage();
@@ -172,13 +174,13 @@ export function CommitSettingsCard() {
   }, [draftUnavailable, modelDraft, view, persist, message]);
 
   const openPrompt = useCallback(() => {
-    if (!view) return;
+    if (!pageActive || !view) return;
     setPromptDraft(view.prompt || null);
     setPromptOpen(true);
-  }, [view]);
+  }, [pageActive, view]);
 
   const savePrompt = useCallback(async () => {
-    if (!view) return;
+    if (!pageActive || !view) return;
     setSavingPrompt(true);
     try {
       const saved = await persist({
@@ -194,7 +196,7 @@ export function CommitSettingsCard() {
     } finally {
       setSavingPrompt(false);
     }
-  }, [view, promptDraft, persist, locale, message]);
+  }, [pageActive, view, promptDraft, persist, locale, message]);
 
   const resetPrompt = useCallback(() => setPromptDraft(null), []);
 
@@ -243,7 +245,7 @@ export function CommitSettingsCard() {
       </TitledCard>
 
       <Modal
-        open={promptOpen}
+        open={pageActive && promptOpen}
         title={t("提示词设置")}
         wide
         fullHeight
