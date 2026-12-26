@@ -37,7 +37,8 @@ const mockPageHooks = {
   useState: value => [value, forbidden], useRef: value => ({ current: value }),
   useEffect: () => {}, useCallback: fn => fn,
 };
-const selectDeps = { Icon: leaf, VirtualList: forbidden, createPortal: forbidden, chevronDownIcon: undefined, styles: {} };
+const selectDeps = { Icon: leaf, VirtualList: forbidden, createPortal: forbidden, chevronDownIcon: undefined, styles: {},
+  useKeepAliveContext: () => ({ active: false, _cacheKey: "" }) };
 const Select = loadSelect({
   ...selectDeps, useEffect, useId, useLayoutEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef,
 });

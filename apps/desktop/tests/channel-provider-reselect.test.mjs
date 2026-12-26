@@ -49,6 +49,7 @@ function caseFor() {
   const {Select}=realSelect({
     ...common, VirtualList, createPortal:(child,container)=>{assert.strictEqual(container,onlyBody);return el(Portal,{},child);},
     useId:()=>"model-type-fixture",useEffect:()=>{},useLayoutEffect:()=>{},useImperativeHandle:()=>{},
+    useKeepAliveContext:()=>({active:false,_cacheKey:""}),
     useMemo:(compute)=>compute(),forwardRef:(component)=>component,Icon:Stub,chevronDownIcon:"fixture",
     useState:(start)=>{
       const index=k++;

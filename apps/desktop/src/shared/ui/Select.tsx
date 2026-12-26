@@ -6,6 +6,7 @@ import type { VirtualListApi } from "../virtual/virtualTypes";
 import { Icon, type IconProps } from "./Icon";
 import { chevronDownIcon } from "./icons";
 import styles from "./Select.module.scss";
+import { useKeepAliveContext } from "keepalive-for-react";
 
 export type SelectOption = { value: string; label: string; icon?: IconProps["icon"]; iconSrc?: string };
 
@@ -21,8 +22,18 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
   const [position, setPosition] = useState({ left: 0, top: 0, width: 0, maxHeight: 280 });
   const selected = options.find((option) => option.value === value);
   const activeIndex = options.findIndex((option) => option.value === activeValue);
-  const expanded = open && !disabled;
+  const cache = useKeepAliveContext();
+  // Controls without a KeepAlive owner have an empty default cache key;
+  // they must still work independently of the Settings/router context.
+  const routeAvailable = !cache._cacheKey || cache.active;
+  const expanded = open && !disabled && routeAvailable;
   const selectedValueId = describeSelectedValue && !open ? `${menuId}-selected-value` : undefined;
+
+  useLayoutEffect(() => {
+    // Browser history does not necessarily fire outside-pointer/focus events.
+    // Retire the popup without selecting anything or refocusing a hidden page.
+    if (!routeAvailable && open) setOpen(false);
+  }, [routeAvailable, open]);
 
   useLayoutEffect(() => {
     if (!expanded || !button.current || !menu.current) return;
