@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { PluginDestructiveConfirm as ConfirmDialog } from "./PluginDestructiveConfirm";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";

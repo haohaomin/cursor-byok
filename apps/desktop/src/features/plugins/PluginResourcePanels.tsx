@@ -17,7 +17,7 @@ import { appStore } from "../../shared/store/appStore";
 import { formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { PluginDestructiveConfirm as ConfirmDialog } from "./PluginDestructiveConfirm";
 import { TextInput } from "../../shared/ui/FormControls";
 import fieldStyles from "../../shared/ui/FormControls.module.scss";
 import { Modal } from "../../shared/ui/Modal";
