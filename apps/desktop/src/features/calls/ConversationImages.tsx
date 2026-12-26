@@ -7,6 +7,9 @@ export function ConversationImages({ callId }: { callId: string }) {
   const [images, setImages] = useState<number[] | null>(null);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
+  const [readAttempt, setReadAttempt] = useState(0);
+  const retryPending = useRef(false);
+  const region = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState(false);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const statusId = useId();
@@ -14,16 +17,34 @@ export function ConversationImages({ callId }: { callId: string }) {
   useEffect(() => {
     let active = true;
     void api.generatedImages(callId).then((ids) => {
-      if (active) setImages(ids);
+      if (active) {
+        retryPending.current = false;
+        setImages(ids);
+      }
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof Error ? cause.message : String(cause));
+      if (active) {
+        retryPending.current = false;
+        setError(cause instanceof Error ? cause.message : String(cause));
+      }
     });
     return () => { active = false; };
-  }, [callId]);
+  }, [callId, readAttempt]);
 
   // Use the same host type after loading; only the static state needs a Tab stop.
-  if (error || !images?.length) return <section aria-label={label} aria-describedby={statusId} tabIndex={0}>
-    {error ? <div id={statusId} role="alert">{error}</div> : <div id={statusId} className={styles.empty}>
+  const retry = () => {
+    if (retryPending.current) return;
+    retryPending.current = true;
+    // Keep focus in the stable section while the retry button is absent.
+    region.current?.focus({ preventScroll: true });
+    setError("");
+    setReadAttempt((attempt) => attempt + 1);
+  };
+
+  if (error || !images?.length) return <section ref={region} aria-label={label} aria-describedby={statusId} tabIndex={0}>
+    {error ? <>
+      <div id={statusId} className={styles.imageListError} role="alert">{error}</div>
+      <Button size="small" onClick={retry}>{t("重试")}</Button>
+    </> : <div id={statusId} className={styles.empty}>
       {images ? t("此对话暂无可下载的原图。请在官方生图设置中开启保留原图，再发起新的生图请求。") : t("加载中…")}
     </div>}
   </section>;
@@ -34,7 +55,7 @@ export function ConversationImages({ callId }: { callId: string }) {
     setIndex((current) => (current + delta + images.length) % images.length);
   };
 
-  return <section className={styles.gallery} aria-label={label} tabIndex={-1}
+  return <section ref={region} className={styles.gallery} aria-label={label} tabIndex={-1}
     onKeyDown={(event) => {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
