@@ -33,14 +33,20 @@ export function CommitSettingsCard() {
   const [promptDraft, setPromptDraft] = useState<string | null>(null);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const saveRequest = useRef<Promise<CommitSettingsView> | null>(null);
+  const localeSyncRequest = useRef<Promise<CommitSettingsView> | null>(null);
   const saveRevision = useRef(0);
 
   useEffect(() => {
     let active = true;
     setLoadPhase("loading");
     void (async () => {
-      // If this page was reactivated mid-save, read again after the write settles.
-      await saveRequest.current?.catch(() => undefined);
+      // A previous automatic language sync can still be writing after the
+      // display language changes. Read only once all earlier writes settle.
+      while (active) {
+        const pending = saveRequest.current ?? localeSyncRequest.current;
+        if (!pending) break;
+        await pending.catch(() => undefined);
+      }
       if (!active) return;
       const revision = saveRevision.current;
       const current = () => active && revision === saveRevision.current;
@@ -53,8 +59,14 @@ export function CommitSettingsCard() {
         setLoadPhase("ready");
         const promptLocale = commitPromptLocale(locale);
         if (!loaded.prompt.trim() && loaded.prompt_locale !== promptLocale) {
-          const saved = await api.patchCommitSettings({ prompt_locale: promptLocale }, locale);
-          if (current()) setView(saved);
+          const request = api.patchCommitSettings({ prompt_locale: promptLocale }, locale);
+          localeSyncRequest.current = request;
+          try {
+            const saved = await request;
+            if (current()) setView(saved);
+          } finally {
+            if (localeSyncRequest.current === request) localeSyncRequest.current = null;
+          }
         }
       } catch (cause) {
         if (current()) {
@@ -126,7 +138,12 @@ export function CommitSettingsCard() {
   const persist = useCallback(async (patch: CommitSettingsPatch) => {
     if (saveRequest.current) return null;
     saveRevision.current += 1;
-    const request = api.patchCommitSettings(patch, locale);
+    // An explicit save (notably restoring the default prompt) must not be
+    // followed by an older automatic language write.
+    const request = (async () => {
+      await localeSyncRequest.current?.catch(() => undefined);
+      return api.patchCommitSettings(patch, locale);
+    })();
     saveRequest.current = request;
     try {
       const saved = await request;
