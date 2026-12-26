@@ -2,6 +2,8 @@
 
 ## 2026-12-26 上游 PR 复测
 
+[#375](https://github.com/leookun/cursor-byok/pull/375) 的 `50620d9a` 处理继续请求，[#513](https://github.com/leookun/cursor-byok/pull/513) 的 `87ee81dc` 处理写入失败后的连接复用。两者均未处理分两次提交的中断回答和继续提示。沿用本仓库的恢复逻辑和连接检查，单独修复[重试写入失败后旧检查点丢失进度](issues.md#2026-12-26-本地复测)。未移植上游补丁。
+
 [#364](https://github.com/leookun/cursor-byok/pull/364) 的 `38654764` 与上游 main 冲突，未见 head 检查。原补丁全局放宽到 256 字符，会影响限制为 64 字节的接口。保留本仓库 [#19](https://github.com/haohaomin/cursor-byok/pull/19) 的 ID 映射，单独修复 [Anthropic 长 ID 调用在签名块之间错位](issues.md#2026-12-26-本地复测)。服务端相关测试 143 项、协议回放 10 组和官方 CLI 回放 5 组通过。未合入原补丁，未验证原代理的 500 报错。
 
 [#354](https://github.com/leookun/cursor-byok/pull/354) 的 `b8c7696c` 和 [#378](https://github.com/leookun/cursor-byok/pull/378) 的 `1b29c79f` 均与上游 main 冲突，未见 head 检查。保留本仓库的重复压缩和检查点发布实现。[复测 #297](issues.md#2026-12-26-本地复测) 时，官方 CLI 分别用模拟 Chat、Responses 连续编辑 20 轮。每种协议均正确记录 12 份摘要归档，后续请求携带上一轮摘要，第 17 轮重启服务后仍可继续。仅验证本地实现，未合并上游补丁，未评估真实模型摘要质量。

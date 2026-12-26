@@ -9,14 +9,25 @@ use cursor_server::{
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
+enum Resume {
+    Latest,
+    Local,
+    StaleAfterWriteFailure,
+}
+
 #[tokio::test]
 async fn truncated_http_retries_then_checkpoint_resume_preserve_completed_work() {
-    exercise(true).await;
+    exercise(Resume::Latest).await;
 }
 
 #[tokio::test]
 async fn truncated_http_retries_then_durable_resume_preserve_completed_work() {
-    exercise(false).await;
+    exercise(Resume::Local).await;
+}
+
+#[tokio::test]
+async fn failed_retry_cue_does_not_hide_the_previous_interruption_from_stale_resume() {
+    exercise(Resume::StaleAfterWriteFailure).await;
 }
 
 fn sse(delta: Value, finish: Option<&str>) -> String {
@@ -26,7 +37,9 @@ fn sse(delta: Value, finish: Option<&str>) -> String {
     )
 }
 
-async fn exercise(client_checkpoint: bool) {
+async fn exercise(resume_from: Resume) {
+    let reject_retry = matches!(resume_from, Resume::StaleAfterWriteFailure);
+    let last_attempt = if reject_retry { 3 } else { 10 };
     let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
     let capture = captured.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -49,7 +62,9 @@ async fn exercise(client_checkpoint: bool) {
                         Some("tool_calls"),
                     ),
                     // Send visible text, then EOF without finish_reason or DONE.
-                    2..=10 => sse(json!({"content":format!("PARTIAL_174_{count:02}")}), None),
+                    _ if count <= last_attempt => {
+                        sse(json!({"content":format!("PARTIAL_174_{count:02}")}), None)
+                    }
                     _ => sse(json!({"content":"RESUMED_174"}), Some("stop")),
                 };
                 ([("content-type", "text/event-stream")], response)
@@ -74,6 +89,16 @@ async fn exercise(client_checkpoint: bool) {
         },
     ));
     let (directory, store) = fixtures::temp_store().await;
+    if reject_retry {
+        sqlx::query(
+            "CREATE TRIGGER reject_retry_cue BEFORE INSERT ON messages
+             WHEN NEW.message_id LIKE '%:interrupted:%:1:continue'
+             BEGIN SELECT RAISE(ABORT, 'retry cue write failed'); END",
+        )
+        .execute(store.pool())
+        .await
+        .unwrap();
+    }
     let registry = TransportRegistry::new(
         store.clone(),
         provider.clone(),
@@ -94,10 +119,10 @@ async fn exercise(client_checkpoint: bool) {
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
             let end: Value = serde_json::from_slice(&payload).unwrap();
-            assert!(
-                end.get("error").is_some(),
-                "retry exhaustion must fail: {end}"
-            );
+            assert!(end.get("error").is_some(), "expected failure: {end}");
+            if reject_retry {
+                assert!(end.to_string().contains("retry cue write failed"), "{end}");
+            }
             break;
         }
         match pb::AgentServerMessage::decode(payload).unwrap().message {
@@ -105,7 +130,10 @@ async fn exercise(client_checkpoint: bool) {
                 acknowledge(&handle, &mut seq, kv.id).await;
             }
             Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) => {
-                checkpoint = Some(state);
+                // A reconnect can have only the checkpoint from before the first partial.
+                if !reject_retry || !visible.contains("PARTIAL_174_") {
+                    checkpoint = Some(state);
+                }
             }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
                 executions += 1;
@@ -124,9 +152,9 @@ async fn exercise(client_checkpoint: bool) {
         }
     }
     assert_eq!(executions, 1);
-    assert_eq!(captured.lock().unwrap().len(), 10);
+    assert_eq!(captured.lock().unwrap().len(), last_attempt);
     assert!(visible.contains("COMPLETED_TEXT_174"));
-    for count in 2..=10 {
+    for count in 2..=last_attempt {
         assert!(visible.contains(&format!("PARTIAL_174_{count:02}")));
     }
     let status: String = sqlx::query_scalar("SELECT status FROM runs WHERE cursor_request_id = ?")
@@ -156,7 +184,7 @@ async fn exercise(client_checkpoint: bool) {
     let handle = registry.get_or_create("resumed-run").await.unwrap();
     let mut output = handle.subscribe();
     let mut resume = resume_request(checkpoint.expect("failed run published a checkpoint"));
-    if !client_checkpoint {
+    if matches!(resume_from, Resume::Local) {
         let Some(pb::agent_client_message::Message::RunRequest(request)) = resume.message.as_mut()
         else {
             unreachable!()
@@ -196,7 +224,7 @@ async fn exercise(client_checkpoint: bool) {
     }
     assert_eq!(resumed_text, "RESUMED_174");
     let requests = captured.lock().unwrap().clone();
-    assert_eq!(requests.len(), 11);
+    assert_eq!(requests.len(), last_attempt + 1);
     for pair in requests.windows(2) {
         assert!(
             pair[1]["messages"]
@@ -226,12 +254,12 @@ async fn exercise(client_checkpoint: bool) {
     for marker in ["COMPLETED_TEXT_174", "READ_RESULT_172"] {
         assert_eq!(recovered.matches(marker).count(), 1);
     }
-    for count in 2..=10 {
+    for count in 2..=last_attempt {
         assert_eq!(
             recovered
                 .matches(&format!("PARTIAL_174_{count:02}"))
                 .count(),
-            1
+            usize::from(!reject_retry || count != last_attempt)
         );
     }
     let status: String = sqlx::query_scalar("SELECT status FROM runs WHERE cursor_request_id = ?")

@@ -135,6 +135,75 @@ fn imported_history_needs_its_own_runtime_event() {
     assert!(!has_event_identity("second", &messages));
 }
 
+#[tokio::test]
+async fn interrupted_text_and_its_cue_commit_together_or_not_at_all() {
+    use crate::run::{
+        channel,
+        interruption::{preserve_text, saved_text_pair},
+    };
+
+    let (store, run) = setup().await;
+    let (port, mut session, _handle) = channel(run.run_id.clone(), 1);
+    let base = run.base_checkpoint_id;
+    sqlx::query(
+        "CREATE TRIGGER reject_cue BEFORE INSERT ON messages
+         WHEN NEW.message_id LIKE '%:interrupted:%:continue'
+         BEGIN SELECT RAISE(ABORT, 'cue write failed'); END",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let save = |head| preserve_text(&store, &run, &port, head, "1:0", "partial answer");
+    let error = tokio::select! {
+        result = save(base) => result.unwrap_err(),
+        event = session.events.recv() => panic!("published a failed interruption: {event:?}"),
+    };
+    assert!(
+        matches!(error, RunOutcome::Failed(RunFailure::Store(message)) if message.contains("cue write failed"))
+    );
+    assert_eq!(
+        store
+            .ensure_conversation(&run.conversation_id)
+            .await
+            .unwrap(),
+        base
+    );
+    assert!(store
+        .message(&run.conversation_id, "active:interrupted:1:0")
+        .await
+        .unwrap()
+        .is_none());
+
+    sqlx::query("DROP TRIGGER reject_cue")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let retry = save(base);
+    tokio::pin!(retry);
+    let event = tokio::select! {
+        result = &mut retry => panic!("finished without publishing: {result:?}"),
+        event = session.events.recv() => event,
+    };
+    let Some(RunEvent::MessagesCommitted(state)) = event else {
+        panic!("missing interruption checkpoint");
+    };
+    assert_eq!(state.cause, CommitCause::Interrupted);
+    state.barrier.complete(Ok(()));
+    let published = retry.await.unwrap();
+    assert_eq!(state.checkpoint_id, published);
+    assert_eq!(
+        store.checkpoint_parent(published).await.unwrap(),
+        Some(base)
+    );
+    let saved = store.load_checkpoint_messages(published).await.unwrap();
+    assert_eq!(saved.len(), 2);
+    assert!(saved_text_pair(&run.run_id, &saved[0], &saved[1]));
+    tokio::select! {
+        result = save(published) => assert_eq!(result.unwrap(), published),
+        event = session.events.recv() => panic!("republished an interruption: {event:?}"),
+    }
+}
+
 #[test]
 fn conflicting_runtime_identity_does_not_accept_a_new_context() {
     let history = batch("same", "A");

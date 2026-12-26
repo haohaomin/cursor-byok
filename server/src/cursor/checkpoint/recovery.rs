@@ -183,14 +183,12 @@ impl CheckpointBuilder {
             if !crate::run::interruption::saved_text_pair(&run, answer, cue) {
                 break;
             }
-            // Each record has its own immutable checkpoint. The client must
-            // have received exactly this ancestor, including its native turns.
-            for _ in 0..2 {
-                let Some(parent) = self.store.checkpoint_parent(previous).await? else {
-                    return Ok(None);
-                };
-                previous = parent;
-            }
+            // Each answer and cue share one checkpoint. Require the exact
+            // ancestor the client received, including its native turns.
+            let Some(parent) = self.store.checkpoint_parent(previous).await? else {
+                return Ok(None);
+            };
+            previous = parent;
             prefix = earlier;
             if matches_history(prefix, incoming)? {
                 let Some(bytes) = self.store.cursor_checkpoint(previous).await? else {

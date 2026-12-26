@@ -62,22 +62,13 @@ pub(super) async fn preserve_text(
         Origin::Prompt,
         "The previous response was interrupted. Its saved text may be incomplete. Continue from the last completed work; do not repeat completed operations.",
     );
-    let mut checkpoint = checkpoint;
-    let mut changed = false;
-    for message in [message, continuation] {
-        let (next, inserted) = store
-            .append_message_once(
-                &prepared.conversation_id,
-                &prepared.run_id,
-                checkpoint,
-                &message,
-            )
+    // A partial answer is meaningful only with its cue. Commit both before
+    // publishing, so a failed retry cannot hide an earlier saved pair.
+    let (checkpoint, inserted) =
+        super::messages::append(store, prepared, checkpoint, &[message, continuation])
             .await
             .map_err(failed)?;
-        checkpoint = next;
-        changed |= inserted;
-    }
-    if changed {
+    if !inserted.is_empty() {
         publish(client, checkpoint, 0, CommitCause::Interrupted).await?;
     }
     Ok(checkpoint)

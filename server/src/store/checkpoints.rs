@@ -238,40 +238,6 @@ impl Store {
         Ok(checkpoint)
     }
 
-    pub async fn append_message_once(
-        &self,
-        conversation_id: &ConversationId,
-        run_id: &RunId,
-        expected: CheckpointId,
-        message: &CanonicalMessage,
-    ) -> Result<(CheckpointId, bool)> {
-        let existing = self.load_checkpoint_messages(expected).await?;
-        if let Some(existing) = existing.iter().find(|existing| {
-            existing.message_id == message.message_id
-                || message.runtime_event_id.is_some()
-                    && existing.runtime_event_id == message.runtime_event_id
-        }) {
-            return if existing == message {
-                Ok((expected, false))
-            } else {
-                Err(Error::Store(format!(
-                    "message id or runtime event reused with different content: {}",
-                    message.message_id
-                )))
-            };
-        }
-        Ok((
-            self.append_checkpoint(
-                conversation_id,
-                run_id,
-                expected,
-                std::slice::from_ref(message),
-            )
-            .await?,
-            true,
-        ))
-    }
-
     pub(crate) async fn append_checkpoint_tx(
         tx: &mut Transaction<'_, Sqlite>,
         conversation_id: &ConversationId,
