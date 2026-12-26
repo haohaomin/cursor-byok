@@ -42,12 +42,6 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
-// Modal masks are sibling portals with the same stacking level. Only the
-// last rendered (topmost) dialog may trap focus or handle dismissal.
-function topDialog() {
-  return [...document.body.querySelectorAll<HTMLElement>("[data-byok-modal]")].at(-1);
-}
-
 export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitDisabled = false }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -124,4 +118,10 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       </footer>
     </div>
   </div>, document.body);
+}
+
+// Modal masks are sibling portals with the same stacking level. Only the
+// last rendered (topmost) dialog may trap focus or handle dismissal.
+function topDialog() {
+  return [...document.body.querySelectorAll<HTMLElement>("[data-byok-modal]")].at(-1);
 }
