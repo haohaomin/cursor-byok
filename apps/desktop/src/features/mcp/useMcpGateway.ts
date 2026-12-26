@@ -16,6 +16,9 @@ export function useMcpGateway() {
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const pending = useRef(false);
+  // Bind a clicked backend's revision to that exact draft object. This
+  // metadata never becomes part of a serialized management request.
+  const inputRevisions = useRef(new WeakMap<McpBackendInput, string>());
   const refresh = useCallback(async () => {
     if (pending.current) return;
     const current = ++revision.current;
@@ -42,7 +45,15 @@ export function useMcpGateway() {
     message(t("MCP 连接成功，共 {count} 个工具", { count: result.tools?.length ?? 0 }));
   };
   return { settings, error, reading, busy, refresh, test,
-    saveBackend: (input: McpBackendInput, confirmedRevision?: string) => {
+    captureBackendInput: (backend: McpBackend) => {
+      const input = backendInput(backend);
+      if (settings) inputRevisions.current.set(input, settings.revision);
+      return input;
+    },
+    // An existing editor without its captured revision must fail closed.
+    confirmedRevisionFor: (input: McpBackendInput) => input.id
+      ? inputRevisions.current.get(input) ?? null : undefined,
+    saveBackend: (input: McpBackendInput, confirmedRevision?: string | null) => {
       const next = snapshot();
       if (input.id && !next.backends.some((backend) => backend.id === input.id)) {
         setError(t("该 MCP 后端已不存在，未保存修改。"));
