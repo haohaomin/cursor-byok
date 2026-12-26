@@ -1159,17 +1159,15 @@ impl ConversationOutput {
                 .await?
                 .encode_to_vec()
         };
-        let card = crate::store::CursorToolCompletion {
+        let card = crate::store::CursorToolCard {
+            round_id: task.round.clone(),
+            call_id: task.call.call_id.clone(),
             request_id: self.context.request_id.clone(),
             tool_call: task.completion.tool_call().encode_to_vec(),
             user_message,
-            leading_steps: Vec::new(),
-            file_change: None,
-            cli_agent_id: None,
+            has_details: false,
         };
-        self.store
-            .save_detached_task(&task.round, &task.call.call_id, &card)
-            .await?;
+        self.store.save_detached_task(&card).await?;
         if inherited {
             presentation.inherit_task(card);
         } else {

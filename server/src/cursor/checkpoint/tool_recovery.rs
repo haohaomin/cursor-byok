@@ -3,7 +3,7 @@ use super::CheckpointBuilder;
 use crate::{
     cursor::{protocol::proto::agent::v1 as pb, tools::tool_call_result::FileChange},
     model::CheckpointId,
-    store::{BlobId, CursorToolCompletion},
+    store::{BlobId, CursorToolCard},
     Error, Result,
 };
 use prost::Message;
@@ -48,7 +48,7 @@ impl CheckpointBuilder {
 
     pub(super) async fn apply_tool_completions(
         &mut self,
-        completions: &[CursorToolCompletion],
+        completions: &[CursorToolCard],
     ) -> Result<()> {
         if completions.is_empty() {
             return Ok(());
@@ -123,7 +123,8 @@ impl CheckpointBuilder {
             if present {
                 continue;
             }
-            let mut leading = completion.leading_steps.as_slice();
+            let (leading_steps, file_change) = self.store.cursor_tool_details(completion).await?;
+            let mut leading = leading_steps.as_slice();
             let mut steps = Vec::new();
             while !leading.is_empty() {
                 let step = pb::ConversationStep::decode_length_delimited(&mut leading)?;
@@ -141,7 +142,7 @@ impl CheckpointBuilder {
                     turn.steps.push(id.as_bytes().to_vec());
                 }
             }
-            let mut edges = if let Some(change) = &completion.file_change {
+            let mut edges = if let Some(change) = file_change.as_deref() {
                 let change: FileChange = serde_json::from_str(change)?;
                 super::files::record(
                     &self.sync,
@@ -227,7 +228,7 @@ async fn recovery_stops_at_the_latest_matching_user_but_requires_the_searched_tu
     closed.cancel();
     sync.defer_sets(closed);
     let mut builder = CheckpointBuilder::new(store.clone(), sync, None, None);
-    let completion = |id: &str| CursorToolCompletion {
+    let completion = |id: &str| CursorToolCard {
         request_id: "restore".into(),
         tool_call: pb::ToolCall {
             tool_call_id: Some(id.into()),
@@ -240,11 +241,11 @@ async fn recovery_stops_at_the_latest_matching_user_but_requires_the_searched_tu
             ..Default::default()
         }
         .encode_to_vec(),
-        leading_steps: vec![],
-        file_change: None,
-        cli_agent_id: None,
+        round_id: "round".into(),
+        call_id: id.into(),
+        has_details: false,
     };
-    let cards = [completion("a"), completion("b")];
+    let mut cards = [completion("a"), completion("b")];
     builder.apply_tool_completions(&cards).await.unwrap();
     let [a, b] = builder.base.turns.as_slice() else {
         panic!("missing turns")
@@ -255,6 +256,8 @@ async fn recovery_stops_at_the_latest_matching_user_but_requires_the_searched_tu
         b.clone(),
     ];
     builder.base.turns = before.clone();
+    // No details exist in this store. A redundant fetch would fail.
+    cards[0].has_details = true;
     builder.apply_tool_completions(&cards).await.unwrap();
     assert_eq!(builder.base.turns, before, "do not re-add existing cards");
     assert!(matches!(

@@ -217,7 +217,11 @@ mod tests {
             if id == "old" {
                 let cards = store.cursor_tool_completions(head).await.unwrap();
                 assert_eq!(cards[0].tool_call, [1]);
-                assert!(cards[0].cli_agent_id.is_none());
+                let agent: Option<String> = sqlx::query_scalar(
+                    "SELECT cli_agent_id FROM cursor_tool_completions WHERE round_id = 'old' AND call_id = 'call'",
+                ).fetch_one(store.pool()).await.unwrap();
+                assert!(agent.is_none());
+                assert!(!cards[0].has_details);
                 assert!(store.cli_task("parent", "agent").await.unwrap().is_none());
             } else if id == "first" {
                 assert_eq!(

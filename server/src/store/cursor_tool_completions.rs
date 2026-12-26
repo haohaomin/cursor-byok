@@ -5,7 +5,6 @@ use crate::{
     Error, Result,
 };
 
-#[derive(sqlx::FromRow)]
 pub(crate) struct CursorToolCompletion {
     pub request_id: String,
     pub tool_call: Vec<u8>,
@@ -13,6 +12,19 @@ pub(crate) struct CursorToolCompletion {
     pub leading_steps: Vec<u8>,
     pub file_change: Option<String>,
     pub cli_agent_id: Option<String>,
+}
+
+/// The saved step and owner suffice to recognize a card already in a turn.
+/// Full file snapshots and narration are needed only when recreating it.
+#[derive(sqlx::FromRow)]
+pub(crate) struct CursorToolCard {
+    #[sqlx(try_from = "String")]
+    pub round_id: ToolRoundId,
+    pub call_id: String,
+    pub request_id: String,
+    pub tool_call: Vec<u8>,
+    pub user_message: Vec<u8>,
+    pub has_details: bool,
 }
 
 impl Store {
@@ -49,12 +61,7 @@ impl Store {
 
     /// A detached Task has already settled its tool round with the running
     /// notice. Only a committed completion message owns its eventual card.
-    pub(crate) async fn save_detached_task(
-        &self,
-        round: &ToolRoundId,
-        call_id: &str,
-        value: &CursorToolCompletion,
-    ) -> Result<()> {
+    pub(crate) async fn save_detached_task(&self, value: &CursorToolCard) -> Result<()> {
         let _write = self.writes.lock().await;
         sqlx::query(
             "INSERT INTO cursor_tool_completions
@@ -71,8 +78,8 @@ impl Store {
         .bind(&value.request_id)
         .bind(&value.tool_call)
         .bind(&value.user_message)
-        .bind(round.as_str())
-        .bind(call_id)
+        .bind(value.round_id.as_str())
+        .bind(&value.call_id)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -81,7 +88,7 @@ impl Store {
     pub(crate) async fn cursor_tool_completions(
         &self,
         checkpoint: CheckpointId,
-    ) -> Result<Vec<CursorToolCompletion>> {
+    ) -> Result<Vec<CursorToolCard>> {
         let rows = sqlx::query_as(
             "WITH RECURSIVE lineage(checkpoint_id, parent_checkpoint_id, conversation_id, depth) AS (
                 SELECT checkpoint_id, parent_checkpoint_id, conversation_id, 0 FROM conversation_checkpoints WHERE checkpoint_id = ?
@@ -89,7 +96,8 @@ impl Store {
                 SELECT c.checkpoint_id, c.parent_checkpoint_id, c.conversation_id, l.depth + 1
                 FROM conversation_checkpoints c JOIN lineage l ON c.checkpoint_id = l.parent_checkpoint_id
              )
-             SELECT p.request_id, p.tool_call, p.user_message, p.leading_steps, p.file_change, p.cli_agent_id
+             SELECT p.round_id, p.call_id, p.request_id, p.tool_call, p.user_message,
+                    p.file_change IS NOT NULL OR length(p.leading_steps) > 0 AS has_details
              -- Keep lineage outermost so SQLite looks up this branch by
              -- checkpoint instead of scanning calls across all conversations.
              FROM lineage l CROSS JOIN tool_round_calls t ON t.committed_checkpoint_id = l.checkpoint_id
@@ -104,6 +112,23 @@ impl Store {
              )) ORDER BY l.depth DESC, t.completion_seq"
         ).bind(checkpoint.0).fetch_all(&self.pool).await?;
         Ok(rows)
+    }
+
+    pub(crate) async fn cursor_tool_details(
+        &self,
+        card: &CursorToolCard,
+    ) -> Result<(Vec<u8>, Option<String>)> {
+        if !card.has_details {
+            return Ok((Vec::new(), None));
+        }
+        Ok(sqlx::query_as(
+            "SELECT leading_steps, file_change FROM cursor_tool_completions
+             WHERE round_id = ? AND call_id = ?",
+        )
+        .bind(card.round_id.as_str())
+        .bind(&card.call_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 }
 

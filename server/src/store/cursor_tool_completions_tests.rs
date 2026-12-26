@@ -157,10 +157,21 @@ async fn upgrade_preserves_edits_and_only_recovers_committed_tools_on_the_select
         .is_empty());
     let result = store.cursor_tool_completions(committed).await.unwrap();
     assert_eq!(result.len(), 1);
-    assert!(result[0].leading_steps.is_empty());
-    assert_eq!(result[0].file_change, value.file_change);
+    let (leading, change) = store.cursor_tool_details(&result[0]).await.unwrap();
+    assert!(leading.is_empty());
+    assert_eq!(change, value.file_change);
     assert_eq!(result[0].tool_call, value.tool_call);
     assert_eq!(result[0].user_message, value.user_message);
+
+    // Inspecting an already visible card must not materialize its snapshots.
+    // Bad snapshot bytes still have to fail when the edit itself needs recovery.
+    sqlx::query("UPDATE cursor_tool_completions SET file_change = CAST(X'FF' AS TEXT) WHERE call_id = 'committed'")
+        .execute(store.pool()).await.unwrap();
+    let cards = store.cursor_tool_completions(committed).await.unwrap();
+    assert_eq!(cards[0].tool_call, value.tool_call);
+    assert!(store.cursor_tool_details(&cards[0]).await.is_err());
+    sqlx::query("UPDATE cursor_tool_completions SET file_change = ?, leading_steps = ? WHERE call_id = 'committed'")
+        .bind(&value.file_change).bind(&value.leading_steps).execute(store.pool()).await.unwrap();
     assert!(sqlx::query("INSERT INTO cursor_tool_completions (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change) VALUES ('missing', 'missing', 'request', x'01', x'02', x'', '{}')").execute(store.pool()).await.is_err());
     assert!(
         sqlx::query("UPDATE cursor_tool_completions SET request_id = ''")
@@ -180,13 +191,11 @@ async fn upgrade_preserves_edits_and_only_recovers_committed_tools_on_the_select
         reopened.load_checkpoint_messages(committed).await.unwrap(),
         messages
     );
+    let cards = reopened.cursor_tool_completions(committed).await.unwrap();
+    assert_eq!(cards.len(), 1);
     assert_eq!(
-        reopened
-            .cursor_tool_completions(committed)
-            .await
-            .unwrap()
-            .len(),
-        1
+        reopened.cursor_tool_details(&cards[0]).await.unwrap(),
+        (value.leading_steps, value.file_change)
     );
     sqlx::query("DELETE FROM tool_round_calls WHERE round_id = ? AND call_id = 'uncommitted'")
         .bind(round.as_str())

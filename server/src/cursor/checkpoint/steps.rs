@@ -8,7 +8,7 @@ use crate::cursor::{
 
 #[derive(Default)]
 pub struct PendingSteps {
-    pub(super) inherited_tasks: Vec<crate::store::CursorToolCompletion>,
+    pub(super) inherited_tasks: Vec<crate::store::CursorToolCard>,
     pub(super) announcements: Vec<pb::AgentServerMessage>,
     pub(super) next_users: Vec<pb::UserMessage>,
     pub steps: Vec<pb::ConversationStep>,
@@ -18,7 +18,7 @@ pub struct PendingSteps {
 
 #[derive(Default)]
 pub struct StepBuffer {
-    inherited_tasks: Vec<crate::store::CursorToolCompletion>,
+    inherited_tasks: Vec<crate::store::CursorToolCard>,
     announcements: Vec<pb::AgentServerMessage>,
     next_users: Vec<pb::UserMessage>,
     steps: Vec<pb::ConversationStep>,
@@ -83,7 +83,7 @@ impl StepBuffer {
         });
     }
 
-    pub(crate) fn inherit_task(&mut self, task: crate::store::CursorToolCompletion) {
+    pub(crate) fn inherit_task(&mut self, task: crate::store::CursorToolCard) {
         self.inherited_tasks.push(task);
     }
 
