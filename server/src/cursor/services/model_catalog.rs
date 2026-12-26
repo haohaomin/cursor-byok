@@ -640,7 +640,9 @@ fn available_alias(alias: &crate::alias::catalog::AliasCatalogEntry) -> Availabl
 fn usable_alias(alias: &crate::alias::catalog::AliasCatalogEntry) -> agent::ModelDetails {
     agent::ModelDetails {
         model_id: alias.id.clone(),
+        display_model_id: alias.id.clone(),
         display_name: alias.display_name.clone(),
+        display_name_short: alias.display_name.clone(),
         ..Default::default()
     }
 }

@@ -117,6 +117,10 @@ async fn channel_selection_filters_all_cursor_catalogs_and_defaults_but_keeps_al
                 .collect::<Vec<_>>(),
             ids
         );
+        // CLI selection errors list display_model_id, not model_id.
+        let group = usable.models.last().unwrap();
+        assert_eq!(group.display_model_id, alias.id);
+        assert_eq!(group.display_name_short, "Alias");
         let cli: agent::GetDefaultModelForCliResponse = decode(
             default_model_for_cli(State(registry.clone()))
                 .await
