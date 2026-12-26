@@ -26,6 +26,15 @@ export function PluginManagementPage() {
   const [progressOpen, setProgressOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
+  // A cached route can disappear temporarily without canceling the selected
+  // dialog. An explicit close or replacement retires that exact visit.
+  const selectedVisit = useRef<typeof selected>(null);
+  const selectPlugin = (next: typeof selected) => {
+    selectedVisit.current = next;
+    setSelected(next);
+  };
+  const isCurrentVisit = () => selected !== null && selectedVisit.current === selected &&
+    appStore.getSnapshot().plugins.some((plugin) => plugin.id === selected.pluginId);
   const cancelRequested = useRef(false);
   const runtimePollPending = useRef(false);
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
@@ -76,7 +85,7 @@ export function PluginManagementPage() {
     const succeeded = await appStore.resetPlugins();
     setResetting(false);
     if (succeeded) {
-      setSelected(null);
+      selectPlugin(null);
       setResetOpen(false);
       message(t("插件已恢复到未初始化状态"));
     }
@@ -84,7 +93,7 @@ export function PluginManagementPage() {
 
   const content = pluginRuntime?.state === "ready"
     ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
-      onOpen={(pluginId, mode) => setSelected({ pluginId, mode })} />
+      onOpen={(pluginId, mode) => selectPlugin({ pluginId, mode })} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
@@ -131,11 +140,12 @@ export function PluginManagementPage() {
           ? t("{name} 模型管理", { name: selectedPlugin.name })
           : t("{name} 账号管理", { name: selectedPlugin?.name ?? "" })
         : t("添加 {name} 账号", { name: selectedPlugin?.name ?? "" })}
-      onClose={() => setSelected(null)}
-      onSubmit={() => setSelected(null)}
+      onClose={() => selectPlugin(null)}
+      onSubmit={() => selectPlugin(null)}
       submitLabel={t("确定")}
     >
-      {selected?.mode === "add" && selectedPlugin && <PluginAddPanel plugin={selectedPlugin} onConfigured={() => setSelected(null)} />}
+      {selected?.mode === "add" && selectedPlugin && <PluginAddPanel plugin={selectedPlugin} isCurrentVisit={isCurrentVisit}
+        onConfigured={() => { if (isCurrentVisit()) selectPlugin(null); }} />}
       {selected?.mode === "settings" && selectedPlugin && <PluginSettingsPanel key={selectedPlugin.id} plugin={selectedPlugin} />}
     </Modal>
   </>;

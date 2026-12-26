@@ -29,21 +29,23 @@ import styles from "./PluginResourcePanels.module.scss";
 
 const PAGE_SIZE = 10;
 
-export function PluginAddPanel({ plugin, onConfigured }: { plugin: PluginDescriptor; onConfigured: () => void }) {
+export function PluginAddPanel({ plugin, isCurrentVisit, onConfigured }: { plugin: PluginDescriptor; isCurrentVisit: () => boolean; onConfigured: () => void }) {
   return <div className={styles.panel}>
     {plugin.resources.map((resource) => <ResourceAddSection
       key={resource.type}
       plugin={plugin}
       resource={resource}
+      isCurrentVisit={isCurrentVisit}
       onConfigured={onConfigured}
     />)}
     {plugin.resources.length === 0 && <span className={styles.empty}>{t("该插件不需要添加资源")}</span>}
   </div>;
 }
 
-function ResourceAddSection({ plugin, resource, onConfigured }: {
+function ResourceAddSection({ plugin, resource, isCurrentVisit, onConfigured }: {
   plugin: PluginDescriptor;
   resource: PluginResourceDescriptor;
+  isCurrentVisit: () => boolean;
   onConfigured: () => void;
 }) {
   return <>
@@ -52,17 +54,45 @@ function ResourceAddSection({ plugin, resource, onConfigured }: {
       pluginId={plugin.id}
       resourceType={resource.type}
       method={method}
+      isCurrentVisit={isCurrentVisit}
       onConfigured={onConfigured}
     />)}
   </>;
 }
 
-function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
+// Keep authorization side effects owned by the dialog visit that initiated
+// them. A temporary route suspension does not invalidate the visit.
+function authorizationApiForVisit(isCurrentVisit: () => boolean) {
+  const requireVisit = () => {
+    if (!isCurrentVisit()) throw new Error("authorization visit ended");
+  };
+  return {
+    pluginOAuthBegin: async (...args: Parameters<typeof api.pluginOAuthBegin>) => {
+      requireVisit();
+      const result = await api.pluginOAuthBegin(...args);
+      requireVisit();
+      return result;
+    },
+    pluginOAuthPoll: api.pluginOAuthPoll,
+    copyCursorText: async (text: string) => {
+      requireVisit();
+      await api.copyCursorText(text);
+    },
+    openExternalUrl: async (url: string) => {
+      requireVisit();
+      await api.openExternalUrl(url);
+    },
+  };
+}
+
+function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onConfigured }: {
   pluginId: string;
   resourceType: string;
   method: PluginAddMethod;
+  isCurrentVisit: () => boolean;
   onConfigured: () => void;
 }) {
+  const api = authorizationApiForVisit(isCurrentVisit);
   const { locale } = useI18n();
   const [status, setStatus] = useState<"idle" | "starting" | "polling" | "success" | "error">("idle");
   const [begun, setBegun] = useState<PluginOAuthBegin | null>(null);
@@ -123,6 +153,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, onConfigured }: {
       if (next.userCode) await api.copyCursorText(next.userCode).catch(() => undefined);
       await api.openExternalUrl(next.verificationUrlComplete || next.verificationUrl);
     } catch (cause) {
+      if (!isCurrentVisit()) return;
       setStatus("error");
       setError(errorText(cause));
     }
