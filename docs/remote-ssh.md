@@ -47,7 +47,9 @@ Cursor 3.34.8 的八组代理回放验证了选择顺序，完整 SSH 与 HTTP M
 
 **源码中的 WebFetch 分页已通过真实 SSH 验收。** 长网页通过同一 WebFetch 工具逐页返回，同会话续读及跨会话隔离也通过。[修复与验收证据](history/issues/2026-10-27-issue469-webfetch-fix.md)。**v1.1.0 已包含此修复；v1.0.17 仍使用旧缓存引用。**
 
-**远程 Semble 的采集实现已通过 PR #8 合入 main，并随 v1.1.0 发布。** `codex/remote-semble` 的远程采集、忽略规则、分页、大目录、相关查询及取消已通过既有 SSH 实测，见 [分页验收](history/issues/2026-10-27-issue469-paging-live.md)。后续真实审批测试在 Cursor 3.27.22 中出现 `Review cancelled or failed`；本地已实现独立终端审批卡片候选并通过自动化，**修复后真实批准/拒绝仍未验收，候选尚未提交**。完整状态见 [工作状态](work-status.md)。v1.0.17 的 Semble 仍不应视作支持远端独有路径。
+**远程 Semble 采集随 v1.1.0 发布，独立终端审批卡片已随 v1.2.1 发布。** 采集、忽略规则、分页、大目录、相关查询及取消已通过 [SSH 实测](history/issues/2026-10-27-issue469-paging-live.md)。Cursor 3.27.22 的 SSH 窗口曾在用户操作前返回 `Review cancelled or failed`。[PR #13](https://github.com/haohaomin/cursor-byok/pull/13) 将采集审批放在单独的终端卡片上。更新后仍需在同一 SSH 环境验证窗口交互。
+
+当终端策略要求逐次审批时，一次搜索可能需要多次确认。首次列出目录，随后按需读取允许搜索的文件。若拒绝任一步，本次搜索停止。官方 CLI 已在本机验证逐步批准、拒绝和等待审批，[终端卡片区分用户拒绝与启动失败](issues.md#剩余问题复测)的修正仍在本地分支。
 
 MCP、Skills、Tab、提交信息和其他模型协议尚未完成本轮远程验收，不能据此宣称所有远程能力均已支持。
 
