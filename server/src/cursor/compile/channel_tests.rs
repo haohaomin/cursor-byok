@@ -714,6 +714,52 @@ async fn mixed_review_tasks_keep_their_distinct_model_ids_and_parameters() {
 }
 
 #[tokio::test]
+async fn incomplete_live_environment_keeps_only_same_project_metadata() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let mut ctx = prepare_request(&store, &user("parent")).await.unwrap();
+    let old = pb::RequestContextEnv {
+        workspace_paths: vec!["/repo".into()],
+        project_folder: "/project".into(),
+        terminals_folder: "/project/terminals".into(),
+        shell: "zsh".into(),
+        smart_mode_classifier_auto_mode_enabled: Some(true),
+        mounted_agent_stores: vec![Default::default()],
+        ..Default::default()
+    };
+    ctx.refresh_workspace(
+        Some(&pb::RequestContext {
+            env: Some(old.clone()),
+            ..Default::default()
+        }),
+        pb::AgentMode::Agent as i32,
+        true,
+    );
+    for (project, complete, expected) in [
+        ("", false, "/project/terminals"),
+        ("/project", false, "/project/terminals"),
+        ("/other", false, ""),
+        ("", true, ""),
+    ] {
+        let mut update = pb::RequestContext {
+            env: Some(pb::RequestContextEnv {
+                workspace_paths: old.workspace_paths.clone(),
+                project_folder: project.into(),
+                shell: "fish".into(),
+                ..Default::default()
+            }),
+            env_info_complete: Some(complete),
+            ..Default::default()
+        };
+        ctx.complete_live_environment(&mut update);
+        let env = update.env.unwrap();
+        assert_eq!(env.terminals_folder, expected);
+        assert_eq!(env.shell, "fish");
+        assert!(env.mounted_agent_stores.is_empty());
+        assert_eq!(env.smart_mode_classifier_auto_mode_enabled, None);
+    }
+}
+
+#[tokio::test]
 async fn live_image_workspace_follows_snapshots_and_mode() {
     use pb::AgentMode::{Agent, Ask, Debug, Plan};
     let store = Store::connect("sqlite::memory:").await.unwrap();

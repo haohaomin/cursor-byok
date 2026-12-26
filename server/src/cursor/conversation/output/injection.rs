@@ -269,6 +269,7 @@ impl ConversationOutput {
         )
         .await?;
         if let Some(snapshot) = context.as_mut() {
+            self.context.complete_live_environment(snapshot);
             self.context.update_roles(snapshot);
         }
         Ok(context)

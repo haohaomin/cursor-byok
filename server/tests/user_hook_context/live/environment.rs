@@ -17,10 +17,39 @@ fn environment(root: &str) -> pb::RequestContext {
     }
 }
 
+fn incomplete_environment() -> pb::RequestContext {
+    pb::RequestContext {
+        env_info_complete: Some(false),
+        hooks_additional_context: Some("REFRESHED_HOOK".into()),
+        ..Default::default()
+    }
+}
+
 #[tokio::test]
 async fn live_shell_results_use_updated_or_cleared_terminal_directories() {
     for (context, expected) in [
         (Some(environment("/new")), Some("/new/terminals")),
+        (
+            Some(pb::RequestContext {
+                env: Some(pb::RequestContextEnv {
+                    workspace_paths: vec!["/old".into(), "/old-second".into()],
+                    ..Default::default()
+                }),
+                ..incomplete_environment()
+            }),
+            Some("/old/terminals"),
+        ),
+        (
+            Some(pb::RequestContext {
+                env: Some(pb::RequestContextEnv {
+                    workspace_paths: vec!["/new".into()],
+                    ..Default::default()
+                }),
+                ..incomplete_environment()
+            }),
+            None,
+        ),
+        (Some(incomplete_environment()), Some("/old/terminals")),
         (Some(Default::default()), None),
         (None, Some("/old/terminals")),
     ] {
@@ -41,6 +70,15 @@ async fn live_shell_results_use_updated_or_cleared_terminal_directories() {
             .await;
             assert_eq!(execs, 1);
             assert_eq!(requests.len(), 3);
+            if context
+                .as_ref()
+                .is_some_and(|c| c.env_info_complete == Some(false))
+            {
+                let current =
+                    serde_json::to_string(contexts(&requests[1]).last().unwrap()).unwrap();
+                assert!(current.contains("REFRESHED_HOOK"));
+                assert_eq!(current.contains("/old-second"), expected.is_some());
+            }
             let tail =
                 serde_json::to_string(&requests[2].history[requests[1].history.len()..]).unwrap();
             if let Some(expected) = expected {
@@ -63,6 +101,8 @@ async fn live_semble_accepts_new_workspace_and_rejects_removed_workspace() {
     for (context, repo, expected) in [
         (Some(environment("/new")), "/new-second", 1),
         (Some(environment("/new")), "/old", 0),
+        (Some(incomplete_environment()), "/old-second", 1),
+        (Some(incomplete_environment()), "/outside", 0),
         (Some(Default::default()), "/old", 0),
         (None, "/old", 1),
     ] {
@@ -100,6 +140,7 @@ async fn live_plan_edits_resolve_relative_paths_against_current_client_directory
     for (old, context, expected) in [
         ("/old", Some(environment(canvas)), 1),
         (canvas, Some(environment("/new")), 0),
+        (canvas, Some(incomplete_environment()), 1),
         (canvas, Some(Default::default()), 0),
         (canvas, None, 1),
     ] {

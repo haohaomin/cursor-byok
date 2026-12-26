@@ -93,6 +93,45 @@ impl CursorRunContext {
         Ok(())
     }
 
+    // Cursor can send pinned roots before the static workspace data is ready.
+    // Complete the live snapshot before projecting it to both prompts and tools.
+    pub(crate) fn complete_live_environment(&self, context: &mut pb::RequestContext) {
+        let Some(previous) = self.workspace_env.as_deref() else {
+            return;
+        };
+        if context.env_info_complete != Some(false) {
+            return;
+        }
+        let env = context.env.get_or_insert_with(|| pb::RequestContextEnv {
+            workspace_paths: previous.workspace_paths.clone(),
+            ..Default::default()
+        });
+        if env.workspace_paths != previous.workspace_paths
+            || (!env.project_folder.is_empty() && env.project_folder != previous.project_folder)
+        {
+            return;
+        }
+        // Approval, sandbox and mount information belongs to the current request.
+        for (value, saved) in [
+            (&mut env.os_version, &previous.os_version),
+            (&mut env.shell, &previous.shell),
+            (&mut env.project_folder, &previous.project_folder),
+            (&mut env.terminals_folder, &previous.terminals_folder),
+            (
+                &mut env.agent_transcripts_folder,
+                &previous.agent_transcripts_folder,
+            ),
+        ] {
+            if value.is_empty() {
+                value.clone_from(saved);
+            }
+        }
+        if env.process_working_directory.is_none() {
+            env.process_working_directory
+                .clone_from(&previous.process_working_directory);
+        }
+    }
+
     pub(crate) fn refresh_workspace(
         &mut self,
         context: Option<&pb::RequestContext>,
