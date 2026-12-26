@@ -259,7 +259,13 @@ export function HomePage() {
       onCustomApply={applyCustom}
       onRefresh={() => void refresh()}
     /></PageActions>
-    <PageContent title={t("概览")} sections={sections} />
+    <PageContent title={t("概览")} sections={appliedModels.length === 0 ? sections : [{
+      key: "applied-model-filter",
+      estimatedHeight: 36,
+      content: <Card className={styles.appliedFilter} role="status">
+        {t("筛选项：{label}，{summary}", { label: t("模型"), summary: t("已选 {count} 项", { count: appliedModels.length }) })}
+      </Card>,
+    }, ...sections]} />
     <ModelUsageDialog
       metric={filteredOverview ? usageMetric : null}
       rows={modelUsage}

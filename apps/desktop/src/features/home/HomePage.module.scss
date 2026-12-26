@@ -1,8 +1,17 @@
+@use "../../styles/typography" as type;
+
 .status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 12px;
+  overflow-wrap: anywhere;
+}
+
+.appliedFilter {
+  padding: 8px 12px;
+  color: var(--vscode-foreground);
+  font-size: type.$font-size-xs;
   overflow-wrap: anywhere;
 }
