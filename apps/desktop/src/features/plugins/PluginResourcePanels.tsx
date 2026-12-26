@@ -20,7 +20,7 @@ import { Card } from "../../shared/ui/Card";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { TextInput } from "../../shared/ui/FormControls";
 import fieldStyles from "../../shared/ui/FormControls.module.scss";
-import { Modal } from "../../shared/ui/Modal";
+import { PluginNestedModal as Modal } from "./PluginNestedModal";
 import { Switch } from "../../shared/ui/Switch";
 import { PluginAutomationControl } from "./PluginAutomationControl";
 import { ResourceTime } from "./ResourceTime";
