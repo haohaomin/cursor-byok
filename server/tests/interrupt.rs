@@ -629,6 +629,72 @@ async fn assert_delivered_turn_saved(
 }
 
 #[tokio::test]
+async fn replacing_a_goal_run_keeps_the_last_tool_settlement() {
+    use cursor_server::model::ProjectedContent;
+    use queued::{append, follow_up};
+    const CONVERSATION: &str = "d65dfbb4-8f98-404a-8aaa-80152b785a57";
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(tool_response(
+        "goal",
+        "CreateGoal",
+        r#"{"objective":"Finish the pending work"}"#,
+    ));
+    provider.push(tool_response("read-before", "Read", r#"{"path":"/tmp/a"}"#));
+    provider.push(text_response("done"));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let request = |id: &str| {
+        let mut message = client_run_for(id, CONVERSATION);
+        let Some(pb::agent_client_message::Message::RunRequest(run)) = &mut message.message else {
+            unreachable!()
+        };
+        run.agent_session_id = Some("goal-session".into());
+        let Some(pb::agent_client_message::Message::ConversationAction(action)) =
+            follow_up(id).message
+        else {
+            unreachable!()
+        };
+        run.action = Some(action);
+        message
+    };
+    let old = registry.get_or_create("before").await.unwrap();
+    let mut output = old.subscribe();
+    append(&old, 0, request("before")).await;
+    let mut seq = 1;
+    wait_for_exec(&old, &mut output, &mut seq, "Read").await;
+
+    // The previous owner only settles the Read after receiving cancellation.
+    // No client checkpoint was supplied to override that final local head.
+    let state = run_to_end(&registry, "after", request("after")).await;
+    assert_eq!(
+        state.goal_state.unwrap().objective,
+        "Finish the pending work"
+    );
+    assert_eq!(state.turns.len(), 2);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let cancelled = requests[2]
+        .history
+        .iter()
+        .filter_map(|message| match &message.content {
+            ProjectedContent::ToolResult(result) if result.call_id == "read-before" => {
+                Some(result.content.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        cancelled,
+        ["Tool execution was cancelled before completion."]
+    );
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn runtime_user_message_reports_delivered_and_appended() {
     // A runtime user message is queued into `pending_injections` under a
     // `user-message:{id}` key, but the commit correlation only handled the

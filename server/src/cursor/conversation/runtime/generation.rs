@@ -149,7 +149,6 @@ pub(super) fn spawn_run_request(
             };
             // A client KV read may block. Claim this Run before asking for text,
             // and defer background follow-ups until we can rule out /summarize.
-            let mut reserved = false;
             let mut inputs = None;
             let restore_goal = if continuation.is_none() {
                 let prepare = async {
@@ -170,7 +169,7 @@ pub(super) fn spawn_run_request(
                         .filter(|user| user.user_message.iter().chain(&user.prepend_user_messages)
                             .any(|message| message.pending_text_blob().is_some()));
                     if let Some(user) = pending {
-                        reserved = activate(Activation::Compact).await;
+                        activate(Activation::Compact).await;
                         tokio::select! {
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
@@ -180,8 +179,19 @@ pub(super) fn spawn_run_request(
                         if !request.action.as_ref().and_then(|a| a.action.as_ref()).is_some_and(compile::is_compaction) {
                             registry.allow_background_followups(&reserved_conversation_id, &reserved_run_id).await;
                         }
+                    } else if !background_request {
+                        let compacting = request.action.as_ref().and_then(|action| action.action.as_ref())
+                            .is_some_and(compile::is_compaction);
+                        activate(if compacting { Activation::Compact } else { Activation::Replace }).await;
                     }
-                    crate::cursor::goals::prepare_action(&mut request, &dependencies.store).await
+                    // Cancellation can settle the previous owner's tool round.
+                    // Select any stored goal only after those writes have finished.
+                    tokio::select! {
+                        biased;
+                        _ = generation.superseded.cancelled() => Err(crate::Error::Cancelled),
+                        _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
+                        result = crate::cursor::goals::prepare_action(&mut request, &dependencies.store) => result,
+                    }
                 };
                 match prepare.await {
                     Err(_) if generation.superseded.is_cancelled() => return,
@@ -217,31 +227,32 @@ pub(super) fn spawn_run_request(
             } else {
                 false
             };
-            if !background_request && !reserved {
-                let activation = if automatic_goal || continuation.is_some() {
-                    Activation::IfIdle
-                } else if request.action.as_ref().and_then(|action| action.action.as_ref())
-                    .is_some_and(compile::is_compaction) {
-                    Activation::Compact
-                } else {
-                    Activation::Replace
-                };
-                if !activate(activation).await {
-                    let _ = handle
-                        .command(TransportCommand::RunFinished {
-                            generation: generation.id,
-                            finish: RunFinish::Transport(TransportFinish::Acknowledged),
-                        })
-                        .await;
-                    return;
-                }
+            if (automatic_goal || continuation.is_some()) && !activate(Activation::IfIdle).await {
+                let _ = handle
+                    .command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish: RunFinish::Transport(TransportFinish::Acknowledged),
+                    })
+                    .await;
+                return;
             }
+            // A local goal can live on a presentation older than the final
+            // tool settlement. Only an automatic wakeup selects its history.
+            // An ordinary request without client state still uses the local head.
+            let local_goal = if restore_goal && !automatic_goal && supplied.is_none() {
+                request.conversation_state.take().and_then(|state| state.goal_state)
+            } else {
+                None
+            };
             let mut checkpoint = CheckpointBuilder::new(
                 dependencies.store.clone(),
                 blob_sync.clone(),
                 handle.parent().and_then(|parent| parent.tool_call_id),
                 request.conversation_state.clone(),
             );
+            if local_goal.is_some() {
+                checkpoint.restore_goal(local_goal);
+            }
             let prepared = if let Some((mut prepared, mut context)) = continuation {
                 // An internal continuation has no new client mode/permission
                 // snapshot. Keep native approval instead of reusing an old allow
@@ -291,7 +302,7 @@ pub(super) fn spawn_run_request(
             // Recover before spawning the checkpoint worker so omitted client state
             // cannot erase compacted todos or the project's sent-message turns.
             let prepared = match prepared {
-                Ok(prepared) if restore_goal => tokio::select! {
+                Ok(prepared) if restore_goal && automatic_goal => tokio::select! {
                     biased;
                     _ = generation.superseded.cancelled() => return,
                     _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
