@@ -204,6 +204,7 @@ function PluginCard({ plugin, onOpen }: {
   const message = useMessage();
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
   const hasResources = plugin.resources.length > 0;
   const accountCount = plugin.resources.reduce((count, resource) => count + resource.resources.length, 0);
@@ -242,6 +243,35 @@ function PluginCard({ plugin, onOpen }: {
     }
   };
 
+  const exportResources = async () => {
+    if (!exportResource || exporting) return;
+    setExporting(true);
+    try {
+      if (packagedDesktop) {
+        await api.openExternalUrl(api.pluginResourceExportUrl(ports.service_port, plugin.id, exportResource.type));
+      } else {
+        // A standalone browser has no desktop bridge. Use its own management
+        // origin, which may not be the same host or port as the service.
+        const file = await api.downloadPluginResources(plugin.id, exportResource.type);
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${plugin.id}-${exportResource.type}.json`;
+        document.body.append(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        }
+      }
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5000 });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const moreItems: ActionMenuItem[] = [
     ...plugin.resources.flatMap((resource) => resource.resources.length ? resource.actions
       .filter((action) => action.target === "resource" && !action.destructive)
@@ -262,14 +292,8 @@ function PluginCard({ plugin, onOpen }: {
           {
             id: "export",
             label: t("批量导出"),
-            onSelect: () =>
-              void api.openExternalUrl(
-                api.pluginResourceExportUrl(
-                  ports.service_port,
-                  plugin.id,
-                  exportResource.type,
-                ),
-              ),
+            disabled: exporting,
+            onSelect: () => void exportResources(),
           },
         ]
       : []),
