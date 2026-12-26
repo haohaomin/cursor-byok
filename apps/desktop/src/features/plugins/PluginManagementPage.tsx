@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/store";
 import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
-import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";
+import { appStore, pluginListStatus, useAppStore, type BatchActionTarget, type PluginListRead } from "../../shared/store/appStore";
 import { ActionMenu, type ActionMenuItem } from "../../shared/ui/ActionMenu";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -13,7 +13,7 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import styles from "./PluginManagementPage.module.scss";
-import { PluginBatchAction, type BatchActionTarget } from "./PluginBatchAction";
+import { PluginBatchAction } from "./PluginBatchAction";
 import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
@@ -210,7 +210,7 @@ function PluginCard({ plugin, onOpen }: {
   onOpen: (pluginId: string, mode: "add" | "settings") => void;
 }) {
   const { locale } = useI18n();
-  const { ports } = useAppStore();
+  const { ports, pluginBatches } = useAppStore();
   const message = useMessage();
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
@@ -284,10 +284,12 @@ function PluginCard({ plugin, onOpen }: {
   };
 
   const moreItems: ActionMenuItem[] = [
-    ...plugin.resources.flatMap((resource) => resource.resources.length ? resource.actions
-      .filter((action) => action.target === "resource" && !action.destructive)
-      .map((action) => ({ id: `batch:${resource.type}:${action.id}`, label: t("批量 {action}", { action: pluginText(action.displayName, locale) }),
-        disabled: importing || batchAction !== null, onSelect: () => setBatchAction({ resource, action }) })) : []),
+    ...(pluginBatches.get(plugin.id) ?? []).filter(({ resource }) => resource.resources.length)
+      .map((target) => ({
+        id: `batch:${target.resource.type}:${target.action.id}`,
+        label: t("批量 {action}", { action: pluginText(target.action.displayName, locale) }),
+        disabled: importing || batchAction !== null, onSelect: () => setBatchAction(target),
+      })),
     ...(importResource
       ? [
           {

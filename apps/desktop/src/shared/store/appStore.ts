@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
+import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -17,6 +17,12 @@ type PluginListSettled = "ready" | "unavailable";
 export type PluginListRead =
   | { status: PluginListSettled }
   | { status: "pending"; generation: number; previous: PluginListSettled | null };
+
+export type BatchActionTarget = {
+  resource: PluginResourceDescriptor;
+  action: PluginResourceAction;
+  identity: symbol;
+};
 
 export type AppSnapshot = {
   models: Model[];
@@ -42,6 +48,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
   pluginListRead: PluginListRead;
 };
 
@@ -89,6 +96,7 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  pluginBatches: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
 };
 
@@ -120,6 +128,25 @@ const listeners = new Set<() => void>();
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
+}
+
+// Hidden routes can miss intermediate directory updates. Keep an identity
+// only while the same batch action is continuously available across reads.
+function pluginBatches(plugins: PluginDescriptor[]) {
+  const batches = new Map<string, BatchActionTarget[]>();
+  for (const plugin of plugins) {
+    const previous = snapshot.pluginBatches.get(plugin.id);
+    const targets: BatchActionTarget[] = [];
+    for (const resource of plugin.resources) {
+      for (const action of resource.actions) {
+        if (action.target !== "resource" || action.destructive) continue;
+        const same = previous?.find((item) => item.resource.type === resource.type && item.action.id === action.id);
+        targets.push({ resource, action, identity: same?.identity ?? Symbol() });
+      }
+    }
+    batches.set(plugin.id, targets);
+  }
+  return batches;
 }
 
 function acceptCallsRead(revision: number) {
@@ -328,7 +355,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
-      update({ pluginRuntime, plugins: [] });
+      update({ pluginRuntime, plugins: [], pluginBatches: new Map() });
       return true;
     } catch (cause) {
       pluginRevision += 1;
@@ -401,11 +428,11 @@ export const appStore = {
     try {
       const plugins = await api.plugins();
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ plugins, pluginListRead: { status: "ready" } });
+        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" } });
       }
     } catch {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ pluginListRead: { status: "unavailable" } });
+        update({ pluginBatches: new Map(), pluginListRead: { status: "unavailable" } });
       }
     }
   },

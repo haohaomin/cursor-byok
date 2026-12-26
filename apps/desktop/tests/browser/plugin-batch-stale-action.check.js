@@ -2,7 +2,7 @@ async page => {
   const frames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const check=(value,message)=>{if(!value)throw new Error(message)};
   const results=[];
-  for(const mode of ['ordinary','flag-before-start','removed-before-start','card-before-start','resource-before-start','membership-before-start','flag-during-run','removed-during-run','flag-after-final-sent']){
+  for(const mode of ['ordinary','flag-before-start','removed-before-start','card-before-start','resource-before-start','membership-before-start','flag-during-run','removed-during-run','flag-after-final-sent','transient-before-start','transient-during-run','refresh-before-start','refresh-during-run','failed-before-start','failed-during-run']){
     await page.goto(new URL('/__byok-api__/tests/browser/plugin-manager.html?locale=zh-CN&batchStale='+mode+'#/plugins',page.url()).href,{waitUntil:'domcontentloaded'});
     await page.getByRole('button',{name:'更多',exact:true}).waitFor();
     await page.evaluate(async mode=>{
@@ -14,11 +14,15 @@ async page => {
       window.fetch=(input,init)=>{
         const path=new URL(input instanceof Request?input.url:input,location.href).pathname;
         const method=init?.method||(input instanceof Request?input.method:'GET');
+        if(method==='GET'&&path.endsWith('/api/plugins')&&audit.failRead){
+          audit.failRead=false;
+          return Promise.resolve(Response.json({message:'Synthetic directory failure'},{status:503}));
+        }
         const action=method==='POST'&&path.match(/\/api\/plugins\/fixture.manager\/resources\/account\/([^/]+)\/actions\/synthetic-report$/);
         if(action){
           audit.calls.push({id:action[1],body:JSON.parse(init.body||'{}'),destructive:resource.actions[0]?.destructive??null});
           const response=()=>Response.json({title:'Synthetic intercepted result',description:null,cards:[]});
-          if(((mode==='flag-during-run'||mode==='removed-during-run')&&audit.calls.length===1)||(mode==='flag-after-final-sent'&&audit.calls.length===3)) return new Promise(resolve=>{audit.release=()=>resolve(response())});
+          if((mode.endsWith('during-run')&&audit.calls.length===1)||(mode==='flag-after-final-sent'&&audit.calls.length===3)) return new Promise(resolve=>{audit.release=()=>resolve(response())});
           // No operation ever runs: even stale "destructive" requests only
           // receive an invented JSON result and are logged here.
           return Promise.resolve(response());
@@ -53,13 +57,36 @@ async page => {
       },kind);
       await frames();
     };
-    if(mode.endsWith('before-start'))await retire(mode.split('-')[0]);
+    const refreshWhileAway=async()=>{
+      await page.evaluate(()=>{location.hash='/calls';});
+      await page.getByRole('heading',{name:'调用',exact:true}).waitFor();
+      await batch.waitFor({state:'hidden'});
+      await page.waitForTimeout(400);
+      if(mode.startsWith('transient'))await retire('flag');
+      else await page.evaluate(async fail=>{
+        window.batchStaleAudit.failRead=fail;
+        const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');
+        await appStore.refreshPlugins();
+        if(appStore.getSnapshot().pluginListRead.status!==(fail?'unavailable':'ready'))throw new Error('Directory control did not publish');
+      },mode.startsWith('failed'));
+      await page.evaluate(async()=>{
+        window.managerFixture.plugin.resources[0].actions[0].destructive=false;
+        const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');
+        await appStore.refreshPlugins();
+      });
+      await page.evaluate(()=>{location.hash='/plugins';});
+      await batch.waitFor();await frames();
+    };
+    const refreshAway=/^(transient|refresh|failed)-/.test(mode);
+    if(refreshAway&&mode.endsWith('before-start'))await refreshWhileAway();
+    else if(mode.endsWith('before-start'))await retire(mode.split('-')[0]);
     const start=batch.getByRole('button',{name:'开始执行',exact:true});
     const wasEnabled=await start.count()&&await start.isEnabled();
     if(wasEnabled)await start.click();
     if(mode.endsWith('during-run')||mode==='flag-after-final-sent'){
       await page.waitForFunction(()=>typeof window.batchStaleAudit.release==='function');
-      await retire(mode.split('-')[0]);
+      if(refreshAway)await refreshWhileAway();
+      else await retire(mode.split('-')[0]);
       await page.evaluate(()=>window.batchStaleAudit.release());
     }
     if(wasEnabled)await batch.getByRole('button',{name:'完成',exact:true}).waitFor();
@@ -84,7 +111,7 @@ async page => {
     await batch.waitFor({state:'hidden'});
   }
   const wrong=results.filter(r=>r.audit.blocked.length||
-    (r.mode==='ordinary'||r.mode==='flag-after-final-sent'?r.audit.calls.map(x=>x.id).join(',')!=='a,b,c'||r.unavailable:
+    (r.mode==='ordinary'||r.mode.startsWith('refresh-')||r.mode==='flag-after-final-sent'?r.audit.calls.map(x=>x.id).join(',')!=='a,b,c'||r.unavailable:
       r.mode==='membership-before-start'?r.audit.calls.map(x=>x.id).join(',')!=='a,c'||r.unavailable||!r.text.includes('失败 1'):
       !r.unavailable||r.audit.calls.length!==(r.mode.endsWith('during-run')?1:0)||
       (r.mode.endsWith('before-start')&&Boolean(r.wasEnabled))||(r.mode==='flag-before-start'&&!r.remainsDisabled)||

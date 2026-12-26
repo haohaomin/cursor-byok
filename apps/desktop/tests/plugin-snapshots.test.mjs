@@ -101,6 +101,34 @@ test("an older failed snapshot cannot replace the result of a newer refresh", as
   assert.equal(appStore.getSnapshot().error, null);
 });
 
+test("only published directory changes can retire an open plugin batch", async () => {
+  const requests = deferSnapshots();
+  const directory = (destructive = false) => [{
+    id: "fixture.plugin", resources: [{ type: "account", actions: [{ id: "report", target: "resource", destructive }] }],
+  }];
+  const current = () => appStore.getSnapshot().pluginBatches.get("fixture.plugin")?.[0]?.identity;
+  const publish = async (plugins) => {
+    const request = appStore.refreshPlugins();
+    requests.at(-1).resolve(plugins);
+    await request;
+  };
+  await publish(directory());
+  const original = current();
+  assert.ok(original);
+  const stale = appStore.refreshPlugins();
+  await publish(directory());
+  requests[1].resolve(directory(true));
+  await stale;
+  assert.equal(current(), original);
+  await publish(directory(true));
+  assert.equal(current(), undefined);
+  await publish(directory());
+  assert.ok(current());
+  assert.notEqual(current(), original);
+  await appStore.resetPlugins();
+  assert.equal(current(), undefined);
+});
+
 test("a global refresh cannot replace a later plugin refresh", async () => {
   const requests = deferSnapshots();
   const older = appStore.refresh();

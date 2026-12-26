@@ -1,20 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { api, pluginText, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor } from "../../shared/api";
+import { useRef, useState } from "react";
+import { api, pluginText } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { appStore, useAppStore } from "../../shared/store/appStore";
+import { appStore, useAppStore, type AppSnapshot, type BatchActionTarget } from "../../shared/store/appStore";
 import { Modal } from "../../shared/ui/Modal";
 import { VirtualList } from "../../shared/virtual/VirtualList";
 import styles from "./PluginResourcePanels.module.scss";
 
-export type BatchActionTarget = { resource: PluginResourceDescriptor; action: PluginResourceAction };
 type Result = { id: string; name: string; message: string; failed: boolean };
 
-function currentBatchResource(plugins: readonly PluginDescriptor[], pluginId: string, target: BatchActionTarget): PluginResourceDescriptor | null {
-  if (target.action.target !== "resource" || target.action.destructive) return null;
-  const resource = plugins.find((plugin) => plugin.id === pluginId)?.resources
-    .find((resource) => resource.type === target.resource.type);
-  return resource?.actions.some((action) =>
-    action.id === target.action.id && action.target === "resource" && !action.destructive) ? resource : null;
+function currentBatchResource(snapshot: AppSnapshot, pluginId: string, target: BatchActionTarget) {
+  return snapshot.pluginBatches.get(pluginId)?.find((item) => item.identity === target.identity)?.resource;
 }
 
 export function PluginBatchAction({ pluginId, target, onClose }: {
@@ -22,33 +17,15 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
 }) {
   const { locale } = useI18n();
   // Snapshot the entire resource list, independently of any account search or pagination.
-  const accounts = useRef(target.resource.resources).current;
+  const accounts = target.resource.resources;
   const started = useRef(false);
-  const retired = useRef(false);
-  const processed = useRef(0);
   const [stopped, setStopped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Result[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const available = currentBatchResource(useAppStore().plugins, pluginId, target) !== null;
-  const retire = () => {
-    retired.current = true;
-    setStopped(true);
-  };
-  useEffect(() => {
-    // A prompt for a retired capability must not become actionable again
-    // without reopening it from the current plugin descriptor.
-    // Do not mislabel a completed batch when its definition changes after
-    // the final request has already been sent.
-    if (!available && !retired.current && (!started.current || processed.current < accounts.length)) retire();
-  }, [available, accounts.length]);
-  const authorizedResource = () => retired.current ? null : currentBatchResource(appStore.getSnapshot().plugins, pluginId, target);
+  const available = Boolean(currentBatchResource(useAppStore(), pluginId, target));
   const run = async () => {
-    if (started.current) return;
-    if (!authorizedResource()) {
-      retire();
-      return;
-    }
+    if (started.current || !currentBatchResource(appStore.getSnapshot(), pluginId, target)) return;
     started.current = true;
     setBusy(true);
     try {
@@ -57,12 +34,11 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
         // including while an already authorized batch is suspended off-route.
         // Let a sent request settle, but never send any remaining call when
         // its action becomes destructive, card-targeted, or unavailable.
-        const resource = authorizedResource();
+        const resource = currentBatchResource(appStore.getSnapshot(), pluginId, target);
         if (!resource) {
-          retire();
+          setStopped(true);
           break;
         }
-        processed.current += 1;
         // Keep the original account snapshot, but never send an old account
         // ID that no longer belongs to the currently published resource.
         if (!resource.resources.some((account) => account.id === item.id)) {
@@ -87,7 +63,7 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
   return <Modal open fullHeight scrollBody={false} busy={busy} onClose={onClose}
     title={t("批量 {action}", { action: pluginText(target.action.displayName, locale) })}
     onSubmit={started.current ? onClose : () => void run()} submitLabel={started.current ? t("完成") : t("开始执行")}
-    submitDisabled={!started.current && (!available || retired.current)}
+    submitDisabled={!started.current && !available}
     banner={<div>
       {t("执行全部 {count} 个账号，已完成 {done}，失败 {failed}", { count: accounts.length, done: results.length, failed: results.filter((item) => item.failed).length })}
       {(stopped || (!started.current && !available)) && <span className={styles.error} role="alert">{t("来源不可用")}</span>}

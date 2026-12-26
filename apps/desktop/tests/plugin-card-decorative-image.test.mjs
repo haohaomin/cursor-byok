@@ -20,7 +20,7 @@ async function load(path, name) {
   return (lang, extra = {}) => {
     const realm = vm.createContext({
       React: { createElement, Fragment }, styles, useId, useRef, useState, useEffect: denied,
-      useI18n: () => ({ locale: lang }), useAppStore: () => ({ ports: { service_port: 0 } }), useMessage: () => denied,
+      useI18n: () => ({ locale: lang }), useAppStore: () => ({ ports: { service_port: 0 }, pluginBatches: new Map() }), useMessage: () => denied,
       t: (key, params = {}) => (lang === "en-US" && key === "对话图片" ? "Conversation image" : key)
         .replace(/\{(\w+)\}/g, (_whole, token) => String(params[token])),
       pluginText: value => value,
