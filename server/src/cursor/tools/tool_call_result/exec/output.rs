@@ -88,13 +88,14 @@ fn restore_shell_result(
 pub(super) fn shell(
     tool: &mut pb::ShellToolCall,
     pending: &mut super::PendingExec,
+    mini_swe: bool,
 ) -> Result<(String, bool)> {
     let value = tool.result.as_mut().ok_or_else(|| missing("shell"))?;
     let (has_excerpt_fields, complete_excerpt) = shell_excerpt(value);
     restore_shell_result(pending, value, has_excerpt_fields);
     gate::gate_shell_result(value);
     use pb::shell_result::Result as R;
-    let output = match value.result.as_ref().ok_or_else(|| missing("shell"))? {
+    let output = match value.result.as_mut().ok_or_else(|| missing("shell"))? {
         R::Success(success) => {
             let mut status = String::new();
             let mut path = success
@@ -133,6 +134,10 @@ pub(super) fn shell(
             ));
         }
         R::Failure(failure) => {
+            let mini_swe_abort = mini_swe && failure.aborted;
+            if mini_swe_abort {
+                append_abort_diagnostic(failure);
+            }
             // Chat and Responses replay the text, without a separate tool error flag.
             let status = if failure.aborted {
                 match failure.abort_reason() {
@@ -153,7 +158,7 @@ pub(super) fn shell(
                 &failure.stdout,
                 &failure.stderr,
                 failure.interleaved_output.as_deref(),
-                complete_excerpt,
+                complete_excerpt || mini_swe_abort,
             )
         }
         R::Timeout(timeout) => {
@@ -172,13 +177,41 @@ pub(super) fn shell(
     Ok((output, true))
 }
 
+// Mini SWE replaces stderr with the exception on abort. Only the combined
+// preview still contains the command's own stderr. Both fields are gated.
+fn append_abort_diagnostic(failure: &mut pb::ShellFailure) {
+    use crate::cursor::tools::shell_output::{truncate_edges, SHELL_INTERLEAVED_LIMIT};
+
+    let Some(output) = failure
+        .interleaved_output
+        .as_mut()
+        .filter(|s| !s.is_empty())
+    else {
+        return;
+    };
+    let Some(diagnostic) = nonblank(&failure.stderr) else {
+        return;
+    };
+    if output.contains(diagnostic) {
+        return;
+    }
+    let limit = SHELL_INTERLEAVED_LIMIT - diagnostic.len() - 1;
+    if output.len() > limit {
+        *output = truncate_edges("Shell interleaved output", output, limit);
+    }
+    if !output.ends_with('\n') {
+        output.push('\n');
+    }
+    output.push_str(diagnostic);
+}
+
 fn shell_text(
     status: String,
     path: Option<&str>,
     stdout: &str,
     stderr: &str,
     combined: Option<&str>,
-    excerpt: bool,
+    prefer_combined: bool,
 ) -> String {
     let mut parts = Vec::new();
     if !status.is_empty() {
@@ -187,7 +220,7 @@ fn shell_text(
     if let Some(path) = path.and_then(nonblank) {
         parts.push(format!("output_file_path={path}"));
     }
-    if let Some(text) = combined.filter(|text| excerpt && !text.is_empty()) {
+    if let Some(text) = combined.filter(|text| prefer_combined && !text.is_empty()) {
         parts.push(text.to_owned());
         return parts.join("\n");
     }

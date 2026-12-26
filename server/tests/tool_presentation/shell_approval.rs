@@ -98,31 +98,28 @@ impl Session {
     }
 
     async fn event(&mut self, event: Event) {
-        self.send(pb::AgentClientMessage {
-            message: Some(pb::agent_client_message::Message::ExecClientMessage(
-                pb::ExecClientMessage {
-                    id: self.exec_id,
-                    message: Some(pb::exec_client_message::Message::ShellStream(
-                        pb::ShellStream { event: Some(event) },
-                    )),
-                    ..Default::default()
-                },
-            )),
-        })
+        self.reply(pb::exec_client_message::Message::ShellStream(
+            pb::ShellStream { event: Some(event) },
+        ))
         .await;
     }
 
     async fn direct(&mut self, result: pb::shell_result::Result) {
+        self.reply(pb::exec_client_message::Message::ShellResult(
+            pb::ShellResult {
+                result: Some(result),
+                ..Default::default()
+            },
+        ))
+        .await;
+    }
+
+    async fn reply(&mut self, message: pb::exec_client_message::Message) {
         self.send(pb::AgentClientMessage {
             message: Some(pb::agent_client_message::Message::ExecClientMessage(
                 pb::ExecClientMessage {
                     id: self.exec_id,
-                    message: Some(pb::exec_client_message::Message::ShellResult(
-                        pb::ShellResult {
-                            result: Some(result),
-                            ..Default::default()
-                        },
-                    )),
+                    message: Some(message),
                     ..Default::default()
                 },
             )),
@@ -691,6 +688,118 @@ async fn shell_excerpt_reaches_card_history_and_model_without_repeating_the_pref
         assert_eq!(history[0].content.matches(&head).count(), 1);
         assert!(history[0].content.ends_with(&preview));
     }
+}
+
+#[tokio::test]
+async fn mini_swe_bash_abort_keeps_the_process_output_and_executor_error_together() {
+    let diagnostic = "Command timed out after 1900ms";
+    let head = "开头\nprocess warning\n";
+    let tail = "末尾";
+    for excerpt in [false, true] {
+        let mut session = Session::new().await;
+        let failure = pb::ShellFailure {
+            aborted: true,
+            abort_reason: Some(pb::ShellAbortReason::Timeout as i32),
+            exit_code: -1,
+            stdout: "开头".into(),
+            // This executor replaces stderr with the abort diagnostic.
+            stderr: diagnostic.into(),
+            interleaved_output: (!excerpt).then(|| format!("{head}{tail}")),
+            output_head: excerpt.then(|| head.into()),
+            output_tail: excerpt.then(|| tail.into()),
+            elided_chars: excerpt.then_some(18000),
+            ..Default::default()
+        };
+        session
+            .reply(pb::exec_client_message::Message::MiniSweAgentBashResult(
+                pb::ShellResult {
+                    result: Some(pb::shell_result::Result::Failure(failure)),
+                    ..Default::default()
+                },
+            ))
+            .await;
+        let history = session.finish(false).await;
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("missing shell card")
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let Some(pb::shell_result::Result::Failure(result)) = session.shell_result.unwrap().result
+        else {
+            panic!("missing failure")
+        };
+        let output = result.interleaved_output.unwrap();
+        for expected in [head, tail, diagnostic] {
+            assert_eq!(output.matches(expected).count(), 1, "{output}");
+            assert_eq!(history[0].content.matches(expected).count(), 1);
+        }
+        assert_eq!(output.contains("18000 characters omitted"), excerpt);
+        assert!(history[0].content.ends_with(&output));
+        assert!(history[0].is_error);
+    }
+}
+
+#[tokio::test]
+async fn only_mini_swe_aborts_append_a_missing_diagnostic_to_the_card() {
+    use pb::exec_client_message::Message;
+    for (mini, aborted, combined) in [
+        (false, true, "filtered"),
+        (true, false, "filtered"),
+        (true, true, "process\nalready included\n"),
+        (true, true, ""),
+    ] {
+        let mut session = Session::new().await;
+        let result = pb::ShellResult {
+            result: Some(pb::shell_result::Result::Failure(pb::ShellFailure {
+                aborted,
+                stdout: "process".into(),
+                stderr: "already included".into(),
+                interleaved_output: Some(combined.into()),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        session
+            .reply(if mini {
+                Message::MiniSweAgentBashResult(result.clone())
+            } else {
+                Message::ShellResult(result.clone())
+            })
+            .await;
+        let history = session.finish(false).await;
+        assert_eq!(session.shell_result, Some(result));
+        assert_eq!(history[0].content.matches("already included").count(), 1);
+        assert!(history[0].content.contains("process"));
+    }
+}
+
+#[tokio::test]
+async fn mini_swe_abort_bounds_both_the_process_output_and_diagnostic() {
+    let mut session = Session::new().await;
+    let failure = pb::ShellFailure {
+        aborted: true,
+        stderr: format!("原因{}详情", "🛑".repeat(8000)),
+        interleaved_output: Some(format!("开头{}末尾", "中".repeat(12000))),
+        ..Default::default()
+    };
+    session
+        .reply(pb::exec_client_message::Message::MiniSweAgentBashResult(
+            pb::ShellResult {
+                result: Some(pb::shell_result::Result::Failure(failure)),
+                ..Default::default()
+            },
+        ))
+        .await;
+    let history = session.finish(false).await;
+    let Some(pb::shell_result::Result::Failure(result)) = session.shell_result.unwrap().result
+    else {
+        panic!("missing failure")
+    };
+    let output = result.interleaved_output.unwrap();
+    assert!(output.len() <= 32 * 1024);
+    assert!(output.starts_with("开头") && output.ends_with("详情"));
+    assert!(output.contains("末尾\n原因"));
+    assert!(history[0].content.ends_with(&output));
 }
 
 #[tokio::test]

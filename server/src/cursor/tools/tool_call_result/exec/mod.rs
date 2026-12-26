@@ -126,7 +126,10 @@ pub(crate) fn from_exec(
     })?;
     let ((mut content, is_error), read_image) = match &mut tool {
         Tool::ReadToolCall(read) => (output::read(read)?, read_image(read)),
-        Tool::ShellToolCall(shell) => (output::shell(shell, &mut pending)?, None),
+        Tool::ShellToolCall(shell) => {
+            let mini_swe = matches!(wire_result, Message::MiniSweAgentBashResult(_));
+            (output::shell(shell, &mut pending, mini_swe)?, None)
+        }
         _ => (output::output(wire_result, call)?, None),
     };
     if let Some(image) = &read_image {
