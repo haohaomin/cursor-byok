@@ -101,6 +101,15 @@
   }
 }
 
+// The light theme needs a darker status foreground over the tinted badge.
+:global(:root[data-theme="default-light"]) .menuStatusTag {
+  color: color-mix(in srgb, var(--vscode-foreground) 80%, transparent);
+
+  &[data-taken] {
+    color: color-mix(in srgb, var(--vscode-foreground) 60%, var(--vscode-testing-iconPassed, #73c991));
+  }
+}
+
 .menuIndicatorDot {
   width: 7px;
   height: 7px;
