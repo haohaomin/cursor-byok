@@ -101,20 +101,26 @@ async fn accepted_batches_survive_replacement_before_receipts_are_polled() {
     let conversation = ConversationId::new("handoff");
     let run_id = RunId::new("old");
     let (mut port, _core, handle) = crate::run::channel(run_id.clone(), 4);
-    assert!(
-        registry
-            .activate(
-                conversation.clone(),
-                run_id.clone(),
-                handle,
-                CancellationToken::new(),
-                CancellationToken::new(),
-                super::Activation::Replace,
-            )
-            .await
-    );
+    registry.begin_preparation(&conversation, handle.clone());
     let mut receipts = Vec::new();
-    for id in ["first", "second"] {
+    // The first input arrives while the client is preparing context. Promoting
+    // that reservation must keep the same delivery queue for the second input.
+    for (id, activation) in [
+        ("first", Activation::Prepare { compacting: false }),
+        ("second", Activation::Replace),
+    ] {
+        assert!(
+            registry
+                .activate(
+                    conversation.clone(),
+                    run_id.clone(),
+                    handle.clone(),
+                    CancellationToken::new(),
+                    CancellationToken::new(),
+                    activation,
+                )
+                .await
+        );
         receipts.push(
             registry
                 .queue_delivery(
@@ -380,10 +386,16 @@ async fn only_an_accepted_foreground_request_retires_earlier_candidates() {
     let accepted = candidate(&conversation, "accepted");
     let latest = candidate(&conversation, "latest");
     let unrelated = candidate(&other, "unrelated");
+    // A late, still unvalidated reservation must not become the owner that
+    // an older request cancels when the older request passes its checks.
+    assert!(!activate(&invalid, Activation::Prepare { compacting: false }).await);
     registry.forget(&conversation, invalid.run_id()).await;
     let (_, _, background) = crate::run::channel(RunId::new("background"), 4);
     assert!(activate(&background, Activation::IfIdle).await);
     registry.forget(&conversation, background.run_id()).await;
+    assert!(!oldest.cancellation().is_cancelled());
+    assert!(activate(&oldest, Activation::Prepare { compacting: false }).await);
+    assert!(!activate(&accepted, Activation::Prepare { compacting: false }).await);
     assert!(!oldest.cancellation().is_cancelled());
     assert!(activate(&accepted, Activation::Compact).await);
     assert!(oldest.cancellation().is_cancelled());

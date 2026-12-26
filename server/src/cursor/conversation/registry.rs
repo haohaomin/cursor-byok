@@ -54,6 +54,10 @@ struct RegistryInner {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Activation {
+    /// Receive queued input during a client context read only if the slot is free.
+    Prepare {
+        compacting: bool,
+    },
     Replace,
     Compact,
     IfIdle,
@@ -232,17 +236,46 @@ impl ConversationRegistry {
         activation: Activation,
     ) -> bool {
         let mut current = self.inner.current.lock().await;
-        if superseded.is_cancelled()
-            || handle.cancellation().is_cancelled()
-            || (activation == Activation::IfIdle && current.contains_key(&conversation_id))
-        {
+        if superseded.is_cancelled() || handle.cancellation().is_cancelled() {
             return false;
         }
         // Check cancellation and retire earlier candidates under the same lock
         // as owner publication. A late preflight cannot replace its successor.
-        if activation != Activation::IfIdle {
-            self.finish_preparation(&conversation_id, &run_id, true);
-        }
+        let compacting = match activation {
+            Activation::Prepare { .. } | Activation::IfIdle
+                if current.contains_key(&conversation_id) =>
+            {
+                return false
+            }
+            Activation::Prepare { compacting } => {
+                // A younger candidate cannot be the current owner when an older
+                // candidate completes admission. Keep both eligible until one wins.
+                let preparing = self.inner.preparing.lock();
+                if preparing
+                    .get(&conversation_id)
+                    .and_then(|requests| requests.first())
+                    .is_none_or(|first| first.run_id() != &run_id)
+                {
+                    return false;
+                }
+                compacting
+            }
+            Activation::IfIdle => false,
+            Activation::Compact | Activation::Replace => {
+                self.finish_preparation(&conversation_id, &run_id, true);
+                let compacting = activation == Activation::Compact;
+                // Promote an idle reservation in place. Its queue and outstanding
+                // delivery receipts already belong to this Run.
+                if let Some(active) = current
+                    .get_mut(&conversation_id)
+                    .filter(|old| old.run_id == run_id)
+                {
+                    active.compacting = compacting;
+                    return true;
+                }
+                compacting
+            }
+        };
         let previous = current.insert(
             conversation_id.clone(),
             ActiveRun {
@@ -252,11 +285,11 @@ impl ConversationRegistry {
                 superseded,
                 pending: Arc::default(),
                 deliveries: TaskTracker::new(),
-                compacting: activation == Activation::Compact,
+                compacting,
             },
         );
         drop(current);
-        if let Some(previous) = previous.filter(|previous| previous.run_id != run_id) {
+        if let Some(previous) = previous {
             previous.handle.cancel();
             previous.superseded.cancel();
             // A replacement must compile from the final durable head. Keep

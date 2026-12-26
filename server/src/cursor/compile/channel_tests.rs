@@ -55,7 +55,7 @@ async fn prepare_for_client(
         request.conversation_state.clone(),
     );
     let mut request = request.clone();
-    let inputs = preflight(&mut request, &sync, store).await?;
+    let inputs = preflight(&mut request, &sync, &context, store).await?;
     let result = prepare(
         "channel-compile",
         &request,
@@ -68,7 +68,6 @@ async fn prepare_for_client(
             store,
             checkpoint: &mut checkpoint,
             blob_sync: &sync,
-            context_sync: &context,
             local_rules_dir: None,
         },
     )

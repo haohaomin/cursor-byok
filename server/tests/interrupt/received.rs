@@ -143,6 +143,9 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "root-pair",
         "root-order",
         "context",
+        "context-rejected",
+        "context-invalid",
+        "context-mcp",
         "mcp",
         "image",
         "resume",
@@ -249,6 +252,31 @@ async fn malformed_replacements_leave_the_active_read_running() {
                         ..Default::default()
                     })
             }
+            "context-rejected" | "context-invalid" | "context-mcp" => {
+                let part: &[u8] = match case {
+                    "context-rejected" => b"uncached",
+                    "context-invalid" => &[0xff],
+                    _ => &[10, 0], // A single MCP definition with no name.
+                };
+                let id = cursor_server::store::BlobId::digest(part)
+                    .as_bytes()
+                    .to_vec();
+                let mut parts = pb::RequestContextPartReferences::default();
+                if case == "context-mcp" {
+                    parts.mcps_blob_id = id.clone();
+                    parts.mcps_byte_length = part.len() as u32;
+                } else {
+                    parts.skills_blob_id = id.clone();
+                    parts.skills_byte_length = part.len() as u32;
+                }
+                if case != "context-rejected" {
+                    request.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                        id,
+                        value: part.to_vec(),
+                    });
+                }
+                request.action.as_mut().unwrap().request_context_parts = Some(parts);
+            }
             "mcp" => {
                 action.request_context = Some(pb::RequestContext {
                     tools: vec![pb::McpToolDefinition::default()],
@@ -287,9 +315,48 @@ async fn malformed_replacements_leave_the_active_read_running() {
             if flags & connect::END_STREAM_FLAG != 0 {
                 break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
             }
-            if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
-                pb::AgentServerMessage::decode(payload).unwrap().message
-            {
+            let server = pb::AgentServerMessage::decode(payload).unwrap().message;
+            if let Some(pb::agent_server_message::Message::ExecServerMessage(exec)) = server {
+                assert_eq!(case, "context-rejected");
+                assert!(matches!(
+                    exec.message,
+                    Some(pb::exec_server_message::Message::RequestContextArgs(_))
+                ));
+                assert_eq!(
+                    store
+                        .conversation(&conversation)
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .active_run_id,
+                    owner,
+                    "old task stopped while waiting for context"
+                );
+                let rejected =
+                    pb::request_context_result::Result::Rejected(pb::RequestContextRejected {
+                        reason: "missing".into(),
+                    });
+                append(
+                    &replacement,
+                    1,
+                    pb::AgentClientMessage {
+                        message: Some(pb::agent_client_message::Message::ExecClientMessage(
+                            pb::ExecClientMessage {
+                                id: exec.id,
+                                message: Some(
+                                    pb::exec_client_message::Message::RequestContextResult(
+                                        pb::RequestContextResult {
+                                            result: Some(rejected),
+                                        },
+                                    ),
+                                ),
+                                ..Default::default()
+                            },
+                        )),
+                    },
+                )
+                .await;
+            } else if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server {
                 let reply: &[u8] = match case {
                     "hidden-kv" => b"client",
                     "root-kv" => br#"{"role":"user","content":"from client"}"#,

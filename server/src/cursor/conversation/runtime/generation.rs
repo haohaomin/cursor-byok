@@ -27,6 +27,19 @@ pub(super) struct ReservedRun {
     handle: RunHandle,
 }
 
+fn pending_user(request: &mut pb::AgentRunRequest) -> Option<&mut pb::UserMessageAction> {
+    let pb::conversation_action::Action::UserMessageAction(user) =
+        request.action.as_mut()?.action.as_mut()?
+    else {
+        return None;
+    };
+    user.user_message
+        .iter()
+        .chain(&user.prepend_user_messages)
+        .any(|message| message.pending_text_blob().is_some())
+        .then_some(user)
+}
+
 pub(super) fn reserve(
     registry: &ConversationRegistry,
     handle: &TransportHandle,
@@ -199,31 +212,31 @@ pub(super) fn spawn_run_request(
                     } else {
                         None
                     };
+                    let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
+                        .is_some_and(compile::is_compaction) || pending_user(&mut request).is_some();
+                    // An idle conversation can queue deliveries while the client
+                    // answers RequestContext. An existing owner must keep running.
+                    if !automatic_goal && !background_request && (handle.is_cli()
+                        || request.action.as_ref().is_some_and(|a| a.request_context_parts.is_some()))
+                    {
+                        activate(Activation::Prepare { compacting }).await;
+                    }
                     inputs = Some(tokio::select! {
                         biased;
                         _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                         _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
-                        result = compile::preflight(&mut request, &blob_sync, &dependencies.store) => result?,
+                        result = compile::preflight(&mut request, &blob_sync, &context_sync, &dependencies.store) => result?,
                     });
                     if let Some(goal) = wakeup {
                         return Ok(goal);
                     }
-                    let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
-                        .is_some_and(compile::is_compaction);
-                    let pending = request.action.as_mut().and_then(|a| a.action.as_mut())
-                        .and_then(|action| match action {
-                            pb::conversation_action::Action::UserMessageAction(user) => Some(user),
-                            _ => None,
-                        })
-                        .filter(|user| user.user_message.iter().chain(&user.prepend_user_messages)
-                            .any(|message| message.pending_text_blob().is_some()));
                     if !background_request {
-                        let activation = if compacting || pending.is_some() { Activation::Compact } else { Activation::Replace };
+                        let activation = if compacting { Activation::Compact } else { Activation::Replace };
                         if !activate(activation).await {
                             return Err(crate::Error::Cancelled);
                         }
                     }
-                    if let Some(user) = pending {
+                    if let Some(user) = pending_user(&mut request) {
                         tokio::select! {
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
@@ -346,7 +359,6 @@ pub(super) fn spawn_run_request(
                             store: &dependencies.store,
                             checkpoint: &mut checkpoint,
                             blob_sync: &blob_sync,
-                            context_sync: &context_sync,
                             local_rules_dir: dependencies.local_rules_dir.as_deref(),
                         },
                     ) => prepared,

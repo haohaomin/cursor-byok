@@ -46,6 +46,8 @@
 
 复测 [#130](https://github.com/haohaomin/cursor-byok/pull/130) 的检查点交接。新连接带有历史时，[接管前只解码一次](../server/src/cursor/compile/run.rs)，等待客户端补发时仍能被后续合法请求取消。未指定历史时保持原交接顺序。另核对了[错误历史、补发和多连接竞争](issues.md#2026-12-26-本地复测)。
 
+复测 [#130](https://github.com/haohaomin/cursor-byok/pull/130) 的上下文读取时序。模型和历史通过校验后，客户端仍可能拒绝补发规则或技能。现在仅在会话空闲时[提前接收通知](../server/src/cursor/conversation/registry_tests.rs)，完整上下文和 MCP 工具通过校验后才能打断原任务。[双协议回放](issues.md#2026-12-26-本地复测)中损坏数据和拒绝补发均保留原 Read。
+
 ## 2026-12-24 本仓库复查
 
 [#121](https://github.com/haohaomin/cursor-byok/pull/121) 的 `2837cf50` 已合入 `2a709006`。保留模型读取时的版本记录和整写时的冲突检查。精简成功回执、补齐失败诊断后，官方 CLI 配合两种本地模型协议均拒绝过期写入，重读后成功。[测试范围与限制](issues.md#2026-12-24-本地复测)。

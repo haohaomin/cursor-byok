@@ -129,7 +129,6 @@ pub(crate) struct PrepareDependencies<'a> {
     pub store: &'a Store,
     pub checkpoint: &'a mut CheckpointBuilder,
     pub blob_sync: &'a BlobSynchronizer,
-    pub context_sync: &'a RequestContextSynchronizer,
     pub local_rules_dir: Option<&'a std::path::Path>,
 }
 
@@ -157,6 +156,7 @@ pub(crate) struct RunInputs {
     dynamic: context::DynamicTools,
     pending: Option<crate::model::RecoveredToolRound>,
     base_messages: Option<Vec<CanonicalMessage>>,
+    request_context: pb::RequestContext,
 }
 
 /// Reject malformed input before a replacement can cancel another transport.
@@ -165,6 +165,7 @@ pub(crate) struct RunInputs {
 pub(crate) async fn preflight(
     request: &mut pb::AgentRunRequest,
     blobs: &BlobSynchronizer,
+    context_sync: &RequestContextSynchronizer,
     store: &Store,
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
@@ -211,16 +212,12 @@ pub(crate) async fn preflight(
             BlobId::from_bytes(id)?;
         }
     }
-    let mut inputs = RunInputs {
-        model: model::requested_model(request)?,
-        subagent_model_overrides: model::overrides(request)?,
-        dynamic: context::dynamic_mcp(
-            request,
-            context::inline_tools(request).unwrap_or(&Default::default()),
-        )?,
-        pending,
-        base_messages: None,
-    };
+    let model = model::requested_model(request)?;
+    let subagent_model_overrides = model::overrides(request)?;
+    let mut dynamic = context::dynamic_mcp(
+        request,
+        context::inline_tools(request).unwrap_or(&Default::default()),
+    )?;
     blobs.import_prefetched(&request.pre_fetched_blobs).await?;
     if role.is_none()
         && matches!(
@@ -228,13 +225,7 @@ pub(crate) async fn preflight(
             Some(Action::UserMessageAction(_) | Action::ExecutePlanAction(_))
         )
         && !incoming.is_some_and(super::is_compaction)
-        && model::has_hidden_selection(
-            request,
-            store,
-            &inputs.model,
-            &inputs.subagent_model_overrides,
-        )
-        .await?
+        && model::has_hidden_selection(request, store, &model, &subagent_model_overrides).await?
     {
         // The channel restricts new selections, not /summarize on an existing
         // conversation. Resolve only this ambiguous case before replacing it.
@@ -252,16 +243,29 @@ pub(crate) async fn preflight(
             return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
         }
     }
-    if let Some(state) = &request.conversation_state {
+    let base_messages = if let Some(state) = &request.conversation_state {
         let conversation = ConversationId::new(
             request
                 .conversation_id
                 .as_deref()
                 .unwrap_or(blobs.request_id()),
         );
-        inputs.base_messages = Some(messages::hydrate(store, blobs, &conversation, state).await?);
+        Some(messages::hydrate(store, blobs, &conversation, state).await?)
+    } else {
+        None
+    };
+    let request_context = context::hydrate(request, context_sync).await?;
+    if context::inline_tools(request).is_none() {
+        context::add_mcp_tools(&mut dynamic, &request_context.tools)?;
     }
-    Ok(inputs)
+    Ok(RunInputs {
+        model,
+        subagent_model_overrides,
+        dynamic,
+        pending,
+        base_messages,
+        request_context,
+    })
 }
 
 pub(crate) async fn prepare(
@@ -278,7 +282,6 @@ pub(crate) async fn prepare(
         store,
         checkpoint,
         blob_sync,
-        context_sync,
         local_rules_dir,
     } = dependencies;
     let prompt_settings = store.cursor_prompt_settings().await?;
@@ -301,7 +304,7 @@ pub(crate) async fn prepare(
         }
         (messages, _) => messages,
     };
-    let mut request_context = context::hydrate(request, context_sync).await?;
+    let mut request_context = inputs.request_context;
     if let Some(rules_dir) = local_rules_dir {
         context::merge_local_rules(&mut request_context, rules_dir);
     }
@@ -358,7 +361,7 @@ pub(crate) async fn prepare(
     let RunInputs {
         mut model,
         mut subagent_model_overrides,
-        mut dynamic,
+        dynamic,
         pending,
         ..
     } = inputs;
@@ -376,9 +379,6 @@ pub(crate) async fn prepare(
         configured_model.configure(&mut model);
     }
     model.supports_image_generation = supports_image_generation;
-    if context::inline_tools(request).is_none() {
-        context::add_mcp_tools(&mut dynamic, &request_context.tools)?;
-    }
     let mut pending_tool_round = if starts_turn || compacting {
         None
     } else {
@@ -628,12 +628,12 @@ pub(crate) async fn prepare(
     if project_root {
         compiler.enable_project_messages(&mut checkpoint_prompt)?;
     }
-    if context_sync.is_cli()
+    if blob_sync.is_cli()
         && exec.allow_subagents
         && matches!(checkpoint_mode, Mode::Agent | Mode::Debug | Mode::Multitask)
     {
         compiler.enable_agent_messages(&mut checkpoint_prompt, false)?;
-    } else if context_sync.is_cli() && can_report && checkpoint_mode == Mode::Subagent {
+    } else if blob_sync.is_cli() && can_report && checkpoint_mode == Mode::Subagent {
         compiler.enable_agent_messages(&mut checkpoint_prompt, true)?;
     }
     let prompt = if compacting {
