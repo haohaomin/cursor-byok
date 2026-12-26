@@ -61,7 +61,7 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
   anthropicExtraParamsText: "{}",
 });
 
-export function CursorModelEditor({ draft, modelOptions, discovering, onChange: commit, onDiscover, onBatchAdd, batchAdding = false, channelName }: {
+export function CursorModelEditor({ draft, modelOptions, discovering, onChange: commit, onDiscover, onBatchAdd, batchAdding = false, channelName, discoverySourceRevision }: {
   draft: CursorModelDraft;
   modelOptions: string[];
   discovering: boolean;
@@ -70,6 +70,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   onBatchAdd?: (modelIds: string[]) => Promise<boolean>;
   batchAdding?: boolean;
   channelName?: string;
+  discoverySourceRevision?: number;
 }) {
   const manualBatchChoice = useRef(false);
   // Changing the discovery source starts a new selection. An empty response
@@ -87,9 +88,15 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   const canOpenDiscovery = deferredOptions === modelOptions && modelOptions.length > 0;
   const protocolPreferences = useRef<Partial<Record<ModelType, { baseUrl: string; modelId: string; setting: string | null }>>>({});
   const [selectedDiscoveredModels, setSelectedDiscoveredModels] = useState<string[]>([]);
+  const manualBatchRevision = useRef<number | null>(null);
   useEffect(() => {
-    if (!manualBatchChoice.current) setSelectedDiscoveredModels(modelOptions);
-  }, [modelOptions]);
+    // Revealing a cached React Activity re-runs its effects. The actual page
+    // advances this source revision only when its discovery connection changes;
+    // an unchanged revision must retain the user's manually selected IDs.
+    const manuallyChosen = discoverySourceRevision === undefined
+      ? manualBatchChoice.current : manualBatchRevision.current === discoverySourceRevision;
+    if (!manuallyChosen) setSelectedDiscoveredModels(modelOptions);
+  }, [modelOptions, discoverySourceRevision]);
   useEffect(() => {
     if (deferredOptions && deferredOptions !== modelOptions) setDeferredOptions(null);
   }, [deferredOptions, modelOptions]);
@@ -288,7 +295,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
           options={batchOptions}
           mode="multiple"
           value={eligibleBatch}
-          onChange={(ids) => { manualBatchChoice.current = true; setSelectedDiscoveredModels(ids); }}
+          onChange={(ids) => { manualBatchChoice.current = true; manualBatchRevision.current = discoverySourceRevision ?? null; setSelectedDiscoveredModels(ids); }}
           disabled={batchAdding}
         />
         <Button
