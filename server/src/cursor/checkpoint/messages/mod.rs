@@ -17,7 +17,7 @@ mod history;
 pub(crate) use history::{import, import_trailing, replaces_user_info};
 
 pub use decode::{decode, decode_pending};
-pub(super) use encode::stable_message;
+pub(super) use encode::{stable_message, stable_projection};
 pub use encode::{stable_messages, staged_final, staged_tool_round};
 
 const REPLAY_ENVELOPE_PREFIX: &str = "cursor-byok:v1:";

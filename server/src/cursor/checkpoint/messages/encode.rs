@@ -19,6 +19,16 @@ pub fn stable_messages(
     messages: &[CanonicalMessage],
     model: &str,
 ) -> Result<Vec<Vec<u8>>> {
+    stable_projection(instructions, messages)?
+        .iter()
+        .map(|message| stable_message(message, model))
+        .collect()
+}
+
+pub(crate) fn stable_projection(
+    instructions: &str,
+    messages: &[CanonicalMessage],
+) -> Result<Vec<ProjectedMessage>> {
     let mut projected = project_messages(messages)?;
     if !instructions.is_empty() {
         projected.insert(
@@ -32,10 +42,7 @@ pub fn stable_messages(
             },
         );
     }
-    projected
-        .iter()
-        .map(|message| stable_message(message, model))
-        .collect()
+    Ok(projected)
 }
 
 pub(crate) fn stable_message(message: &ProjectedMessage, model: &str) -> Result<Vec<u8>> {

@@ -3,6 +3,10 @@ use crate::{cursor::checkpoint::messages, model::CanonicalMessage, store::BlobId
 
 use super::CheckpointBuilder;
 
+#[cfg(test)]
+#[path = "roots_tests.rs"]
+mod tests;
+
 #[derive(Clone)]
 pub(super) struct RootFrontier {
     pub(super) ids: Vec<BlobId>,
@@ -16,7 +20,7 @@ impl CheckpointBuilder {
         messages: &[CanonicalMessage],
     ) -> Result<Vec<BlobId>> {
         let instructions = self.effective_instructions();
-        let wire_messages = messages::stable_messages(&instructions, messages, &self.model)?;
+        let projected = messages::stable_projection(&instructions, messages)?;
         let has_system = !instructions.is_empty();
         self.ensure_roots()?;
         let roots = self
@@ -27,32 +31,37 @@ impl CheckpointBuilder {
         // Keep the system slot separate from append-only conversation messages
         // even when this Run created the very first checkpoint.
         if has_system {
-            let system = &wire_messages[0];
+            let system = messages::stable_message(&projected[0], &self.model)?;
             if roots.ids.is_empty() {
-                roots.ids.push(self.sync.persist(system, &[]).await?);
+                roots.ids.push(self.sync.persist(&system, &[]).await?);
                 roots.base_count = 1;
-            } else if roots.ids[0] != BlobId::digest(system) {
-                roots.ids[0] = self.sync.persist(system, &[]).await?;
+            } else if roots.ids[0] != BlobId::digest(&system) {
+                roots.ids[0] = self.sync.persist(&system, &[]).await?;
             }
         }
-        if wire_messages.len() < roots.ids.len() {
+        if projected.len() < roots.ids.len() {
             return Err(Error::Protocol(format!(
                 "Cursor stable history shrank from {} to {} roots",
                 roots.ids.len(),
-                wire_messages.len()
+                projected.len()
             )));
         }
-        for (index, expected) in roots.generated.iter().enumerate() {
-            let wire_index = roots.base_count + index;
-            if wire_messages.get(wire_index) != Some(expected) {
-                return Err(Error::Protocol(format!(
-                    "Cursor stable root changed at index {wire_index}"
-                )));
+        // Parallel tool calls may coalesce into one assistant root. Skip
+        // already published roots only after projection, before JSON encoding.
+        let mut additions = Vec::with_capacity(projected.len() - roots.ids.len());
+        for (index, root) in projected.into_iter().enumerate().skip(roots.base_count) {
+            let message = messages::stable_message(&root, &self.model)?;
+            if let Some(expected) = roots.generated.get(index - roots.base_count) {
+                if &message != expected {
+                    return Err(Error::Protocol(format!(
+                        "Cursor stable root changed at index {index}"
+                    )));
+                }
+            } else {
+                additions.push(message);
             }
         }
-        // A client may reconnect without any roots. Each JSON message is
-        // self-contained, but the checkpoint must name them in history order.
-        for message in wire_messages.into_iter().skip(roots.ids.len()) {
+        for message in additions {
             roots
                 .ids
                 .push(self.sync.persist_independent(&message).await?);
