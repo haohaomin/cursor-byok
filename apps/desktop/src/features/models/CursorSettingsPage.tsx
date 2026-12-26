@@ -215,16 +215,15 @@ export function CursorSettingsPage() {
     if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
     return saved;
   };
-  const batchAddModels = async (modelIds: string[]): Promise<boolean> => {
-    if (!draft || modelIds.length === 0) return false;
+  const batchAddModels = async (drafts: CursorModelDraft[]): Promise<boolean> => {
+    if (!draft || drafts.length === 0) return false;
     setBatchAdding(true);
     try {
-      const inputs = modelIds.map((model_id, index) => draftInput({
-        ...draft,
+      const inputs = drafts.map((item, index) => draftInput({
+        ...item,
         model: {
-          ...draft.model,
+          ...item.model,
           sort_order: models.length + index + 1,
-          model_id,
         },
       }));
       const created = await appStore.createModels(inputs, draftChannel?.id);

@@ -67,7 +67,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   discovering: boolean;
   onChange: (draft: CursorModelDraft) => void;
   onDiscover: () => Promise<boolean>;
-  onBatchAdd?: (modelIds: string[]) => Promise<boolean>;
+  onBatchAdd?: (drafts: CursorModelDraft[]) => Promise<boolean>;
   batchAdding?: boolean;
   channelName?: string;
 }) {
@@ -169,7 +169,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     </FormField>;
   };
   const canDiscover = Boolean(draft.model.base_url.trim() && draft.model.api_key.trim());
-  const { onChange, rememberPreset } = usePresetModelMetadata(draft, commit);
+  const { onChange, rememberPreset, batchDrafts } = usePresetModelMetadata(draft, commit);
   // 选中预设后，把该服务商已知的模型 id 并入下拉，方便直接选（仍可用「获取模型」发现）
   const presetModelOptions = modelPresets
     .filter((preset) => {
@@ -294,7 +294,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
         <Button
           size="small"
           disabled={batchAdding || eligibleBatch.length === 0}
-          onClick={() => void onBatchAdd(eligibleBatch)}
+          onClick={() => void onBatchAdd(batchDrafts(eligibleBatch))}
         >
           {batchAdding ? t("正在添加…") : t("批量添加 {count} 个模型", { count: eligibleBatch.length })}
         </Button>
