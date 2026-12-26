@@ -1,7 +1,7 @@
 //! Compiles live context/user batches and queues them before awaiting delivery.
 use super::{
     events, pb, CompiledMessages, ConversationId, ConversationOutput, InjectionState,
-    MessageDelivery,
+    MessageDelivery, StepBuffer,
 };
 use crate::{
     cursor::compile::{
@@ -274,17 +274,17 @@ impl ConversationOutput {
         Ok(context)
     }
 
-    pub(super) fn deliver_claim(&self, id: String) -> Result<()> {
-        self.handle.emit(&events::context_injection_delivered(
+    pub(super) fn delivered_claim(id: String) -> pb::AgentServerMessage {
+        events::context_injection_delivered(
             id.clone(),
             id,
             crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64,
-        ))
+        )
     }
 
     fn confirm_persisted_input(&self, id: String, user: Option<pb::UserMessage>) -> Result<()> {
         if self.inputs.mark_seen(id.clone()) {
-            self.deliver_claim(id)?;
+            self.handle.emit(&Self::delivered_claim(id))?;
             if let Some(user) = user {
                 self.handle.emit(&events::user_message_appended(user))?;
             }
@@ -292,24 +292,25 @@ impl ConversationOutput {
         Ok(())
     }
 
-    pub(super) fn confirm_input(&self, id: &str) -> Result<Option<pb::UserMessage>> {
-        if let Some(pending) = self.inputs.take(id) {
-            let delivered_at_ms =
-                crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64;
-            for acknowledgement in pending.acknowledgements {
-                self.handle.emit(&events::context_injection_delivered(
-                    acknowledgement,
-                    id.to_owned(),
-                    delivered_at_ms,
-                ))?;
-            }
-            if let Some(user_message) = pending.user_message {
-                self.handle
-                    .emit(&events::user_message_appended(user_message.clone()))?;
-                return Ok(Some(user_message));
-            }
+    pub(super) fn confirm_input(
+        &self,
+        id: &str,
+        presentation: &mut StepBuffer,
+    ) -> Option<pb::UserMessage> {
+        let pending = self.inputs.take(id)?;
+        let delivered_at_ms = crate::cursor::tools::runtime::now_ms().min(i64::MAX as u64) as i64;
+        // The client may drop a queued input as soon as it receives Delivered.
+        // Both receipts belong to the checkpoint that actually displays it.
+        for acknowledgement in pending.acknowledgements {
+            presentation.announce_after_save(events::context_injection_delivered(
+                acknowledgement,
+                id.to_owned(),
+                delivered_at_ms,
+            ));
         }
-        Ok(None)
+        let user = pending.user_message?;
+        presentation.announce_after_save(events::user_message_appended(user.clone()));
+        Some(user)
     }
 
     fn live_mode(&self, requested: i32) -> i32 {

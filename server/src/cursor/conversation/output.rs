@@ -671,11 +671,13 @@ impl ConversationOutput {
                                             pb::SimulatedMsgReason::BackgroundTaskCompletion as i32,
                                         )
                                 {
-                                    presentation.announce_after_save(user.clone());
+                                    presentation.announce_after_save(
+                                        events::user_message_appended(user.clone()),
+                                    );
                                 }
                             }
                             for id in std::mem::take(&mut self.initial_claims) {
-                                self.deliver_claim(id)?;
+                                presentation.announce_after_save(Self::delivered_claim(id));
                             }
                             self.registry
                                 .confirm_initial_messages(
@@ -711,7 +713,9 @@ impl ConversationOutput {
                                     .await;
                                 for mut user in users {
                                     user.mode = self.context.mode;
-                                    presentation.announce_after_save(user.clone());
+                                    presentation.announce_after_save(
+                                        events::user_message_appended(user.clone()),
+                                    );
                                     self.checkpoint.set_presentation_user(user.clone());
                                     presentation.start_next_turn(user);
                                 }
@@ -735,7 +739,8 @@ impl ConversationOutput {
                                 .unwrap_or(event_id.as_str());
                             // Initial batches were already projected by generation startup.
                             // A live commit opens a turn only after the preceding steps.
-                            if let Some(user) = self.confirm_input(injection_id)? {
+                            if let Some(user) = self.confirm_input(injection_id, &mut presentation)
+                            {
                                 if matches!(&state.cause, CommitCause::RuntimeEvents(_)) {
                                     self.context.mode = user.mode;
                                     self.checkpoint.set_presentation_user(user.clone());

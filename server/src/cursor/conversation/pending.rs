@@ -2,7 +2,56 @@
 
 use std::collections::{HashSet, VecDeque};
 
+use crate::{
+    cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
+    store::BlobId,
+    Result,
+};
+
 use super::CompiledMessages;
+
+// A previous owner may have saved its turns but still be waiting for a KV
+// receipt. Only the selected local presentation proves which inputs it owns.
+// Keep the messages themselves for normal commit-time identity checks.
+pub(super) fn reconcile_pending_turns(
+    batches: &mut [CompiledMessages],
+    state: &pb::ConversationStateStructure,
+    model: &str,
+) -> Result<()> {
+    if state.turns.is_empty() {
+        return Ok(());
+    }
+    let roots: HashSet<_> = state
+        .root_prompt_messages_json
+        .iter()
+        .map(Vec::as_slice)
+        .collect();
+    for batch in batches
+        .iter_mut()
+        .filter(|batch| !batch.turn_users.is_empty())
+    {
+        let mut saved = HashSet::new();
+        for message in &batch.messages {
+            let Some(event) = message.runtime_event_id.as_deref() else {
+                continue;
+            };
+            let wire = messages::stable_messages("", std::slice::from_ref(message), model)?;
+            if let [root] = wire.as_slice() {
+                if roots.contains(BlobId::digest(root).as_bytes().as_slice()) {
+                    saved.insert(event);
+                }
+            }
+        }
+        if batch.delivery == super::MessageDelivery::BackgroundCompletion {
+            batch
+                .turn_users
+                .retain(|user| !saved.contains(user.message_id.as_str()));
+        } else if saved.contains(batch.event_id.as_str()) {
+            batch.turn_users.clear();
+        }
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 pub struct PendingMessages {

@@ -8,7 +8,7 @@ use crate::cursor::{
 
 #[derive(Default)]
 pub struct PendingSteps {
-    pub(super) announcements: Vec<pb::UserMessage>,
+    pub(super) announcements: Vec<pb::AgentServerMessage>,
     pub(super) next_users: Vec<pb::UserMessage>,
     pub steps: Vec<pb::ConversationStep>,
     pub read_paths: Vec<String>,
@@ -17,7 +17,7 @@ pub struct PendingSteps {
 
 #[derive(Default)]
 pub struct StepBuffer {
-    announcements: Vec<pb::UserMessage>,
+    announcements: Vec<pb::AgentServerMessage>,
     next_users: Vec<pb::UserMessage>,
     steps: Vec<pb::ConversationStep>,
     read_paths: Vec<String>,
@@ -123,8 +123,8 @@ impl StepBuffer {
         });
     }
 
-    pub(crate) fn announce_after_save(&mut self, user: pb::UserMessage) {
-        self.announcements.push(user);
+    pub(crate) fn announce_after_save(&mut self, event: pb::AgentServerMessage) {
+        self.announcements.push(event);
     }
 
     pub(crate) fn start_next_turn(&mut self, user: pb::UserMessage) {

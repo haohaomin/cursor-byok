@@ -409,7 +409,7 @@ pub(super) fn spawn_run_request(
             // Select the base only for input this Run actually inherits. A
             // replacement summary leaves background completions deferred.
             // The registry keeps a retry copy through preparation and startup.
-            let pending = registry
+            let mut pending = registry
                 .inherit_pending(&prepared.conversation_id, &prepared.run_id)
                 .await;
             if !pending.is_empty() {
@@ -421,6 +421,7 @@ pub(super) fn spawn_run_request(
                         request.conversation_state.as_ref(),
                     ).await?;
                     if let Some(local) = &state {
+                        super::super::reconcile_pending_turns(&mut pending, local, &prepared.model.model_id)?;
                         crate::cursor::checkpoint::publish_missing(
                             &dependencies.store, &blob_sync, supplied, local,
                         ).await?;

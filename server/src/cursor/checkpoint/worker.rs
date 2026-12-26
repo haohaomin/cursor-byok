@@ -3,9 +3,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     cursor::{
-        checkpoint::PendingSteps,
-        protocol::{events, proto::agent::v1 as pb},
-        transport::TransportHandle,
+        checkpoint::PendingSteps, protocol::proto::agent::v1 as pb, transport::TransportHandle,
     },
     model::{CheckpointId, ToolRoundId},
     store::Store,
@@ -224,8 +222,8 @@ async fn publish_turns(
 ) -> Result<()> {
     // The client may disconnect on the very first notification. The local
     // state must already own every turn, including the preceding answer.
-    for user in &presentation.announcements {
-        handle.emit(&events::user_message_appended(user.clone()))?;
+    for event in &presentation.announcements {
+        handle.emit(event)?;
     }
     builder.sync.publish_deferred().await?;
     builder.publish(handle, checkpoint).await

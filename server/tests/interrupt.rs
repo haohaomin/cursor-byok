@@ -607,6 +607,27 @@ async fn runtime_user_message_action_interrupts_and_continues_with_new_message()
     assert!(history.contains("queued follow-up"));
 }
 
+async fn assert_delivered_turn_saved(
+    store: &cursor_server::store::Store,
+    conversation: &str,
+    user: &str,
+) {
+    // No KV receipt for the new turn has been sent yet. A disconnect at
+    // Delivered must leave a complete presentation for a stateless Resume.
+    let data: Vec<u8> = sqlx::query_scalar(
+        "SELECT s.state FROM conversations c JOIN cursor_checkpoints s
+         ON s.checkpoint_id = c.current_checkpoint_id WHERE c.conversation_id = ?",
+    )
+    .bind(conversation)
+    .fetch_optional(store.pool())
+    .await
+    .unwrap()
+    .expect("delivery acknowledged before saving the turn");
+    let snapshot = pb::ConversationStateStructure::decode(data.as_slice()).unwrap();
+    assert_eq!(snapshot.turns.len(), 2);
+    assert_eq!(snapshot.recent_user_message_ids.last().unwrap(), user);
+}
+
 #[tokio::test]
 async fn runtime_user_message_reports_delivered_and_appended() {
     // A runtime user message is queued into `pending_injections` under a
@@ -625,7 +646,7 @@ async fn runtime_user_message_reports_delivered_and_appended() {
     )
     .unwrap();
     let registry = TransportRegistry::new(
-        store,
+        store.clone(),
         Arc::new(provider.clone()),
         PromptCompiler::new(assets),
     );
@@ -688,6 +709,12 @@ async fn runtime_user_message_reports_delivered_and_appended() {
                             protocol_events.push("queued")
                         }
                         Some(pb::context_injection_state::State::Delivered(delivered)) => {
+                            assert_delivered_turn_saved(
+                                &store,
+                                "user-message-events-conversation",
+                                "queued-user",
+                            )
+                            .await;
                             assert!(!delivered.delivery_batch_id.is_empty());
                             assert!(delivered.delivered_at_ms > 0);
                             protocol_events.push("delivered");
@@ -806,7 +833,7 @@ async fn injected_user_context_restarts_only_the_active_model_cycle() {
     )
     .unwrap();
     let registry = TransportRegistry::new(
-        store,
+        store.clone(),
         Arc::new(provider.clone()),
         PromptCompiler::new(assets),
     );
@@ -863,6 +890,12 @@ async fn injected_user_context_restarts_only_the_active_model_cycle() {
                             protocol_events.push("queued")
                         }
                         Some(pb::context_injection_state::State::Delivered(delivered)) => {
+                            assert_delivered_turn_saved(
+                                &store,
+                                "inject-conversation",
+                                "injected-user",
+                            )
+                            .await;
                             assert!(!delivered.delivery_batch_id.is_empty());
                             assert!(delivered.delivered_at_ms > 0);
                             protocol_events.push("delivered");

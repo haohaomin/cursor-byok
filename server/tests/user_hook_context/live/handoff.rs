@@ -12,6 +12,11 @@ async fn a_new_transport_retains_an_input_already_queued_by_the_old_transport() 
 }
 
 #[tokio::test]
+async fn handoff_after_delivery_before_kv_confirmation_displays_the_input_once() {
+    exercise(Handoff::DeliveredInput).await;
+}
+
+#[tokio::test]
 async fn replacement_cancels_initial_context_preparation() {
     exercise(Handoff::PreparingRun).await;
 }
@@ -40,6 +45,7 @@ async fn queued_input_survives_a_failed_replacement_before_the_next_transport() 
 enum Handoff {
     HydratingInput,
     QueuedInput,
+    DeliveredInput,
     PreparingRun,
     PreparingText,
     FailedPreparation,
@@ -52,7 +58,9 @@ async fn exercise(case: Handoff) {
         case,
         Handoff::CancelledReplacement | Handoff::FailedReplacement
     );
-    let queue_before_replace = matches!(case, Handoff::QueuedInput) || interrupted_replacement;
+    let after_delivery = matches!(case, Handoff::DeliveredInput);
+    let queue_before_replace =
+        after_delivery || matches!(case, Handoff::QueuedInput) || interrupted_replacement;
     let reading_text = matches!(case, Handoff::PreparingText);
     let preparing =
         reading_text || matches!(case, Handoff::PreparingRun | Handoff::FailedPreparation);
@@ -126,6 +134,7 @@ async fn exercise(case: Handoff) {
     let mut held_old_replies = Vec::new();
     let mut queued = 0;
     let mut delivered = 0;
+    let mut replacement_turns = Vec::new();
     let mut rejected = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     while !ended.iter().all(|done| *done) {
@@ -198,6 +207,11 @@ async fn exercise(case: Handoff) {
             _ => &middle,
         };
         match pb::AgentServerMessage::decode(payload).unwrap().message {
+            Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state))
+                if index == 1 =>
+            {
+                replacement_turns = state.recent_user_message_ids;
+            }
             Some(pb::agent_server_message::Message::ExecServerMessage(exec)) => {
                 if index == 2 {
                     assert!(matches!(
@@ -324,7 +338,7 @@ async fn exercise(case: Handoff) {
                     match update.state.and_then(|state| state.state) {
                         Some(pb::context_injection_state::State::Queued(_)) => {
                             queued += 1;
-                            if queue_before_replace {
+                            if queue_before_replace && !after_delivery {
                                 assert_eq!(queued, 1);
                                 if interrupted_replacement {
                                     let mut request = initial("ABANDONED_CONTEXT");
@@ -358,7 +372,13 @@ async fn exercise(case: Handoff) {
                                 }
                             }
                         }
-                        Some(pb::context_injection_state::State::Delivered(_)) => delivered += 1,
+                        Some(pb::context_injection_state::State::Delivered(_)) => {
+                            delivered += 1;
+                            if after_delivery {
+                                assert_eq!(index, 0);
+                                replace(&new, &mut seq[1]).await;
+                            }
+                        }
                         Some(pb::context_injection_state::State::Rejected(_)) => rejected += 1,
                         _ => {}
                     }
@@ -431,6 +451,13 @@ async fn exercise(case: Handoff) {
         assert!(!next_history.contains("steer-abandoned-user"));
     }
     assert!(delivered <= 1, "input must never be confirmed twice");
+    if after_delivery {
+        assert_eq!(delivered, 1);
+        assert_eq!(
+            replacement_turns,
+            ["initial", "delayed-old-input", "replacement-user"]
+        );
+    }
     assert_eq!(rejected, 0);
 }
 
