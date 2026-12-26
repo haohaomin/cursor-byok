@@ -117,7 +117,11 @@ export function useChannelControls() {
     <ConfirmDialog open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </ConfirmDialog>
-    <ChannelBulkDialog open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
+  </>;
+  // Ordinary editors and destructive confirmations have their own lifecycles.
+  // Render only the two bulk drafts through the cached-route Modal boundary.
+  const renderBulkDialogs = (Modal: typeof ChannelBulkDialog) => <>
+    <Modal open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
       onClose={() => { if (!submittedMove.current) setMoving(null); }} onSubmit={() => void submitMove()}>
       {moving && <div className={styles.editor}>
         {/* Remount both pickers so an already-open portal cannot remain interactive while submitting. */}
@@ -135,12 +139,12 @@ export function useChannelControls() {
             onChange={(target) => editMove((draft) => ({ ...draft, target }))} />
         </FormField>
       </div>}
-    </ChannelBulkDialog>
-    <ChannelBulkDialog open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
+    </Modal>
+    <Modal open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
       {reasoning && <FormField label={reasoning.channel.name}><Select ariaLabel={t("推理强度")} value={reasoning.effort} options={[{ value: "", label: t("不设置") }, ...["low", "medium", "high", "xhigh"].map((value) => ({ value, label: value }))]} onChange={(effort) => setReasoning({ ...reasoning, effort })} /></FormField>}
-    </ChannelBulkDialog>
+    </Modal>
   </>;
-  return { publication, dialogs, measurements, measuringAll, measure, measureAll,
+  return { publication, dialogs: <>{dialogs}{renderBulkDialogs(ChannelBulkDialog)}</>, measurements, measuringAll, measure, measureAll,
     create: () => setEditor({ draft: emptyChannelDraft() }),
     edit: (channel: ModelChannel) => setEditor({ id: channel.id, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
     remove: setDeleting,
