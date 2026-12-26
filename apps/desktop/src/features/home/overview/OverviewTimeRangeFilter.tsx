@@ -47,11 +47,22 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   const compactSelect = useRef<HTMLSelectElement>(null);
   const rangeAnchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
   const popoverId = useId();
   const [position, setPosition] = useState({ left: 0, top: 0, width: 300, maxHeight: 480 });
 
   useLayoutEffect(() => {
-    if (!customOpen || !rangeAnchor.current || !popover.current) return;
+    if (!customOpen) {
+      if (restoreFocus.current) {
+        const trigger = compactSelect.current?.getClientRects().length ? compactSelect.current : customButton.current;
+        trigger?.focus({ preventScroll: true });
+        restoreFocus.current = false;
+      }
+      return;
+    }
+    if (!rangeAnchor.current || !popover.current) return;
+    // The portal is outside the trigger's tab order. Enter the dialog before its first Tab/Escape.
+    popover.current.focus({ preventScroll: true });
     return autoUpdate(rangeAnchor.current, popover.current, () => void computePosition(rangeAnchor.current!, popover.current!, {
       placement: "bottom-end",
       middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 }), size({
@@ -68,11 +79,20 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
     if (!customOpen) return;
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!rangeAnchor.current?.contains(target) && !popover.current?.contains(target)) onCustomOpenChange(false);
+      if (!rangeAnchor.current?.contains(target) && !popover.current?.contains(target)) {
+        restoreFocus.current = false;
+        onCustomOpenChange(false);
+      }
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [customOpen, onCustomOpenChange]);
+
+  const finish = (action: () => void) => {
+    restoreFocus.current = true;
+    action();
+  };
+  const cancel = () => finish(() => onCustomOpenChange(false));
 
   const { startMs: parsedStart, endMs: parsedEnd } = customRange;
   const customValid = isValidOverviewTimestamp(parsedStart) && isValidOverviewTimestamp(parsedEnd) && parsedStart < parsedEnd;
@@ -128,14 +148,14 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
       ref={popover}
       className={styles.popover}
       role="dialog"
+      tabIndex={-1}
       aria-label={t("自定义概览筛选")}
       style={position}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCustomOpenChange(false);
-          (compactSelect.current?.getClientRects().length ? compactSelect.current : customButton.current)?.focus();
+          cancel();
         }
       }}
     >
@@ -144,7 +164,7 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
           key={preset.value}
           type="button"
           aria-pressed={quick === preset.value}
-          onClick={() => onQuickSelect(preset.value === "four-hours" ? 4 * 60 * 60_000 : 24 * 60 * 60_000)}
+          onClick={() => finish(() => onQuickSelect(preset.value === "four-hours" ? 4 * 60 * 60_000 : 24 * 60 * 60_000))}
         >{preset.label}</button>)}
       </div>
       <div className={styles.timeField}>
@@ -163,8 +183,8 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
       </div>
       <div className={styles.filterRow}><ModelSelect mode="multiple" label={t("模型")} value={selectedModels} options={modelOptions} onChange={onSelectedModelsChange} /></div>
       <div className={styles.popoverActions}>
-        <button type="button" className={controls.secondary} onClick={() => onCustomOpenChange(false)}>{t("取消")}</button>
-        <button type="button" className={controls.primary} disabled={!customValid} onClick={onCustomApply}>{t("应用")}</button>
+        <button type="button" className={controls.secondary} onClick={cancel}>{t("取消")}</button>
+        <button type="button" className={controls.primary} disabled={!customValid} onClick={() => finish(onCustomApply)}>{t("应用")}</button>
       </div>
     </div>, document.body)}
   </div>;
