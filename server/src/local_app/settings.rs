@@ -1,4 +1,7 @@
 //! Integrates local application settings and restores values changed by takeover.
+mod document;
+
+use document::Document;
 use std::{
     collections::BTreeMap,
     fs,
@@ -51,23 +54,12 @@ pub(super) fn backup_path() -> Result<PathBuf> {
     Ok(crate::config::managed_data_path()?.join(BACKUP_FILE_NAME))
 }
 
+#[cfg(test)]
 fn read_at(settings_path: &Path) -> Result<BTreeMap<String, Value>> {
-    let data = match fs::read_to_string(settings_path) {
-        Ok(data) => data,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(error) => return Err(error.into()),
-    };
-    if data.trim().is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    json5::from_str(&data)
-        .map_err(|error| Error::Config(format!("parse Cursor settings JSONC: {error}")))
+    Ok(Document::read(settings_path)?.values)
 }
 
-fn read() -> Result<BTreeMap<String, Value>> {
-    read_at(&path()?)
-}
-
+#[cfg(test)]
 fn write_at(settings_path: &Path, settings: &BTreeMap<String, Value>) -> Result<()> {
     if let Some(parent) = settings_path.parent() {
         fs::create_dir_all(parent)?;
@@ -129,9 +121,10 @@ fn write_proxy_settings_at(
     backup_path: &Path,
     proxy_url: &str,
 ) -> Result<()> {
-    let mut settings = read_at(settings_path)?;
+    let document = Document::read(settings_path)?;
+    let mut settings = document.values.clone();
     let mut backup = read_backup(backup_path, settings_path)?.unwrap_or_else(|| SettingsBackup {
-        existed: settings_path.exists(),
+        existed: document.existed,
         path: settings_path.to_owned(),
         settings: BTreeMap::new(),
         proxy_urls: Vec::new(),
@@ -158,7 +151,7 @@ fn write_proxy_settings_at(
     settings.insert(KEYS[2].into(), Value::String("on".into()));
     settings.insert(KEYS[3].into(), Value::Bool(true));
     settings.insert(KEYS[4].into(), Value::Bool(true));
-    write_at(settings_path, &settings)
+    document.save(settings_path, &settings, false)
 }
 
 pub fn write_proxy_settings(proxy_url: &str) -> Result<()> {
@@ -173,7 +166,8 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
         fs::remove_file(backup_path)?;
         return Ok(());
     }
-    let mut settings = read_at(settings_path)?;
+    let document = Document::read(settings_path)?;
+    let mut settings = document.values.clone();
     for key in KEYS.into_iter().chain([NO_PROXY_KEY]) {
         if applied_value(key, settings.get(key), &backup.proxy_urls) {
             settings.remove(key);
@@ -182,11 +176,7 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
             }
         }
     }
-    if settings.is_empty() && !backup.existed {
-        fs::remove_file(settings_path)?;
-    } else {
-        write_at(settings_path, &settings)?;
-    }
+    document.save(settings_path, &settings, !backup.existed)?;
     fs::remove_file(backup_path)?;
     Ok(())
 }
@@ -196,7 +186,7 @@ pub fn clear_proxy_settings() -> Result<()> {
 }
 
 pub fn settings_match(proxy_url: &str) -> Result<bool> {
-    let settings = read()?;
+    let settings = Document::read(&path()?)?.values;
     Ok(
         settings.get(KEYS[0]) == Some(&Value::String(proxy_url.into()))
             && settings.get(KEYS[1]) == Some(&Value::String(proxy_url.into()))
@@ -368,5 +358,85 @@ mod tests {
 
         assert!(!settings_path.exists());
         assert!(!backup_path.exists());
+    }
+
+    #[test]
+    fn takeover_keeps_jsonc_comments_and_unrelated_values_verbatim() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        let custom = concat!(
+            "    // 中文注释，字符串里的逗号和括号不是语法\r\n",
+            "    \"z\": [ \"}, //\", 2.00, {\"http.proxy\":\"nested\"} ],\r\n",
+            "    \"a\": true, /* retain */\r\n"
+        );
+        let original =
+            format!("{{\r\n{custom}    \"http.proxy\": \"http://old.invalid\", // proxy\r\n}}\r\n");
+        fs::write(&path, &original).unwrap();
+        for port in [4321, 9876] {
+            write_proxy_settings_at(&path, &backup, &format!("http://127.0.0.1:{port}")).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.contains(custom) && text.contains("// proxy\r\n"));
+            assert!(!fs::read_to_string(&backup).unwrap().contains("nested"));
+        }
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn clearing_after_a_user_replaces_the_document_does_not_reformat_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        let edited = "{\n // mine\n \"http.proxy\": \"http://mine.invalid\", \"a\": 12.3450,\n}\n";
+        fs::write(&path, edited).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited);
+    }
+
+    #[test]
+    fn ambiguous_managed_keys_are_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        let original = r#"{"http.proxy":"first","http\u002eproxy":"second"}"#;
+        fs::write(&path, original).unwrap();
+        assert!(write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn no_proxy_restores_in_any_position_and_keeps_the_users_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        for index in 0..=3 {
+            for trailing in ["", ","] {
+                let mut fields = vec![
+                    r#""one": [2,3]"#,
+                    r#""http.proxy":"http://old.invalid""#,
+                    r#""two": {"nested":"a,b"}"#,
+                ];
+                fields.insert(index, r#""http.noProxy": ["foo","中文"]"#);
+                let original = format!(
+                    "{{\n  {}{} // end\n}}",
+                    fields.join(" /* , */,\n  "),
+                    trailing
+                );
+                fs::write(&path, &original).unwrap();
+                let expected = read_at(&path).unwrap();
+                write_proxy_settings_at(&path, &backup, "http://127.0.0.1:5100").unwrap();
+                let applied = read_at(&path).unwrap();
+                assert!(!applied.contains_key(NO_PROXY_KEY));
+                assert!(is_managed_settings(&applied));
+                clear_proxy_settings_at(&path, &backup).unwrap();
+                assert_eq!(read_at(&path).unwrap(), expected);
+                let actual = fs::read_to_string(&path).unwrap();
+                assert_eq!(actual.matches("/* , */").count(), 3, "{actual}");
+                assert!(actual.contains("// end"));
+            }
+        }
     }
 }

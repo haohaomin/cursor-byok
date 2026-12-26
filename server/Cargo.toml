@@ -34,7 +34,7 @@ httpdate = "1"
 hyper-tls = "0.6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 include_dir = "0.7"
-json5 = "0.4"
+jsonc-parser = { version = "0.34.2", features = ["serde_json"] }
 parking_lot = "0.12"
 pem = "3"
 percent-encoding = "2"
