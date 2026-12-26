@@ -162,7 +162,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
   const canvasRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<ReturnType<typeof buildCalendarLayout>>(null);
   const scheduleDrawRef = useRef<() => void>(() => undefined);
-  const { show: showTooltip, hide: hideTooltip } = useTooltip();
+  const { show: showTooltip, hide, release } = useTooltip();
+  const cellAnchor = useRef<TooltipAnchor | null>(null);
+  const hideTooltip = () => { if (cellAnchor.current) hide(cellAnchor.current); };
   const [axisLabels, setAxisLabels] = useState<AxisLabel[]>([]);
   const [cellSize, setCellSize] = useState<CellSize | null>(null);
   const [viewedDate, setViewedDate] = useState<string | null>(null);
@@ -200,6 +202,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
           return new DOMRect(bounds.left + extra.x, bounds.top + extra.y, extra.width, extra.height);
         },
       };
+      cellAnchor.current = anchor;
       showTooltip(anchor, undefined, <div className={styles.tooltipContent}>
         <strong>{extra.date} UTC</strong>
         <span>{t("Token 用量：{tokens}", { tokens: tokenFormatterRef.current.format(extra.tokens) })}</span>
@@ -326,6 +329,8 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       observer.disconnect();
       window.cancelAnimationFrame(drawFrame);
       scheduleDrawRef.current = () => undefined;
+      if (cellAnchor.current) release(cellAnchor.current);
+      cellAnchor.current = null;
       chart.dispose();
     };
   }, [layout !== null]);

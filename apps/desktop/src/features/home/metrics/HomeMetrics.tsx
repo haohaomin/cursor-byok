@@ -59,6 +59,7 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
     };
   }, [suspended, release]);
 
+  const hideHint = () => { if (anchor.current) hide(anchor.current); };
   const open = (element: HTMLElement) => {
     if (suspended) return;
     anchor.current = elementAnchor(element);
@@ -71,9 +72,9 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
     aria-label={t("查看说明")}
     aria-describedby={descriptionId}
     onMouseEnter={(event) => open(event.currentTarget)}
-    onMouseLeave={hide}
+    onMouseLeave={hideHint}
     onFocus={(event) => open(event.currentTarget)}
-    onBlur={hide}
+    onBlur={hideHint}
   ><Icon icon={informationOutlineIcon} size="1.1em" /><span id={descriptionId} hidden>{content}</span></button>;
 }
 

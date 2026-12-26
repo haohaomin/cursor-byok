@@ -21,7 +21,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 109,
+          "line": 110,
           "column": 5
         }
       ]
@@ -71,7 +71,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 341,
+          "line": 342,
           "column": 16
         },
         {
@@ -286,7 +286,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 438,
+          "line": 439,
           "column": 21
         }
       ]
@@ -312,7 +312,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 121,
+          "line": 122,
           "column": 5
         }
       ]
@@ -326,7 +326,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 118,
+          "line": 119,
           "column": 5
         }
       ]
@@ -370,7 +370,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 338,
+          "line": 339,
           "column": 27
         }
       ]
@@ -447,12 +447,12 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 164,
+          "line": 165,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 165,
+          "line": 166,
           "column": 100
         },
         {
@@ -874,12 +874,12 @@
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 157,
+          "line": 158,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 158,
+          "line": 159,
           "column": 100
         },
         {
@@ -981,12 +981,12 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 141,
+          "line": 142,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 142,
+          "line": 143,
           "column": 100
         },
         {
@@ -1117,7 +1117,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 108,
+          "line": 109,
           "column": 5
         }
       ]
@@ -1214,7 +1214,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 242,
+          "line": 243,
           "column": 23
         }
       ]
@@ -1327,7 +1327,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 116,
+          "line": 117,
           "column": 5
         }
       ]
@@ -1361,7 +1361,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 99,
+          "line": 100,
           "column": 5
         }
       ]
@@ -1458,22 +1458,22 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 142,
+          "line": 143,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 148,
+          "line": 149,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 158,
+          "line": 159,
           "column": 70
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 165,
+          "line": 166,
           "column": 70
         }
       ]
@@ -1697,7 +1697,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 422,
+          "line": 423,
           "column": 122
         }
       ]
@@ -1881,7 +1881,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 106,
+          "line": 107,
           "column": 5
         }
       ]
@@ -1983,7 +1983,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 402,
+          "line": 403,
           "column": 70
         },
         {
@@ -2064,7 +2064,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 98,
+          "line": 99,
           "column": 5
         }
       ]
@@ -2490,7 +2490,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 133,
+          "line": 134,
           "column": 5
         }
       ]
@@ -2602,7 +2602,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 150,
+          "line": 151,
           "column": 46
         }
       ]
@@ -2643,7 +2643,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 370,
+          "line": 371,
           "column": 32
         }
       ]
@@ -2838,12 +2838,12 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 205,
+          "line": 208,
           "column": 16
         },
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 349,
+          "line": 354,
           "column": 21
         },
         {
@@ -2974,7 +2974,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 402,
+          "line": 403,
           "column": 80
         },
         {
@@ -3183,7 +3183,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 111,
+          "line": 112,
           "column": 5
         }
       ]
@@ -3563,7 +3563,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 401,
+          "line": 402,
           "column": 12
         }
       ]
@@ -4132,7 +4132,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 127,
+          "line": 128,
           "column": 5
         }
       ]
@@ -4189,7 +4189,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 131,
+          "line": 132,
           "column": 5
         }
       ]
@@ -4201,7 +4201,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 394,
+          "line": 395,
           "column": 7
         }
       ]
@@ -4265,7 +4265,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 135,
+          "line": 136,
           "column": 5
         }
       ]
@@ -4277,7 +4277,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 47
         },
         {
@@ -4393,7 +4393,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 110,
+          "line": 111,
           "column": 5
         }
       ]
@@ -4434,7 +4434,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 120,
+          "line": 121,
           "column": 5
         }
       ]
@@ -4711,7 +4711,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 160,
+          "line": 161,
           "column": 46
         }
       ]
@@ -5167,7 +5167,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 167,
+          "line": 168,
           "column": 46
         }
       ]
@@ -5413,7 +5413,7 @@
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 139,
+          "line": 140,
           "column": 50
         }
       ]
@@ -5451,7 +5451,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 437,
+          "line": 438,
           "column": 31
         }
       ]
@@ -5608,7 +5608,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 333,
+          "line": 334,
           "column": 36
         },
         {
@@ -5733,7 +5733,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 422,
+          "line": 423,
           "column": 20
         }
       ]
@@ -5897,7 +5897,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 71,
+          "line": 72,
           "column": 17
         }
       ]
@@ -5921,7 +5921,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 434,
+          "line": 435,
           "column": 32
         }
       ]
@@ -6206,7 +6206,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 351,
+          "line": 352,
           "column": 18
         }
       ]
@@ -6333,7 +6333,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 436,
+          "line": 437,
           "column": 31
         }
       ]
@@ -6702,7 +6702,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 396,
+          "line": 397,
           "column": 9
         }
       ]
@@ -6769,7 +6769,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 435,
+          "line": 436,
           "column": 30
         }
       ]
@@ -6795,7 +6795,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 245,
+          "line": 246,
           "column": 22
         },
         {
@@ -7742,7 +7742,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 425,
+          "line": 426,
           "column": 70
         }
       ]
@@ -7804,7 +7804,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 117,
+          "line": 118,
           "column": 5
         }
       ]
@@ -7931,7 +7931,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 119,
+          "line": 120,
           "column": 5
         }
       ]
@@ -8309,7 +8309,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 130,
+          "line": 131,
           "column": 5
         }
       ]
@@ -8352,7 +8352,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 132,
+          "line": 133,
           "column": 5
         }
       ]
@@ -8424,7 +8424,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 402,
+          "line": 403,
           "column": 45
         }
       ]
@@ -8694,7 +8694,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 128,
+          "line": 129,
           "column": 5
         }
       ]
@@ -8783,7 +8783,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 293,
+          "line": 294,
           "column": 16
         }
       ]
@@ -9057,7 +9057,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 310,
+          "line": 311,
           "column": 20
         }
       ]
@@ -9250,7 +9250,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 426,
+          "line": 427,
           "column": 44
         }
       ]
@@ -9413,7 +9413,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 333,
+          "line": 334,
           "column": 25
         },
         {
@@ -9454,7 +9454,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 114,
+          "line": 115,
           "column": 5
         }
       ]
@@ -9654,7 +9654,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 353,
+          "line": 358,
           "column": 50
         },
         {
@@ -9842,12 +9842,12 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 147,
+          "line": 148,
           "column": 40
         },
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 148,
+          "line": 149,
           "column": 100
         },
         {
@@ -10197,7 +10197,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 126,
+          "line": 127,
           "column": 5
         }
       ]
@@ -10221,7 +10221,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 35
         }
       ]
@@ -10576,7 +10576,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 359,
+          "line": 364,
           "column": 23
         }
       ]
@@ -10629,12 +10629,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 300,
+          "line": 301,
           "column": 32
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 356,
+          "line": 357,
           "column": 30
         }
       ]
@@ -10867,7 +10867,7 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 411,
+          "line": 412,
           "column": 23
         }
       ]
@@ -10944,7 +10944,7 @@
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 433,
+          "line": 434,
           "column": 29
         }
       ]
@@ -10959,7 +10959,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 100,
+          "line": 101,
           "column": 5
         }
       ]
@@ -11058,7 +11058,7 @@
       "refs": [
         {
           "file": "features/home/metrics/HomeMetrics.tsx",
-          "line": 123,
+          "line": 124,
           "column": 5
         }
       ]
@@ -11070,12 +11070,12 @@
       "refs": [
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 300,
+          "line": 301,
           "column": 45
         },
         {
           "file": "features/plugins/PluginManagementPage.tsx",
-          "line": 356,
+          "line": 357,
           "column": 43
         }
       ]
@@ -11128,7 +11128,7 @@
       "refs": [
         {
           "file": "features/home/charts/ContributionCalendarChart.tsx",
-          "line": 370,
+          "line": 375,
           "column": 42
         }
       ]

@@ -228,6 +228,7 @@ function PluginCard({ plugin, onOpen }: {
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
   const importResource = plugin.resources.find((resource) => resource.import);
   const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
 
   const importFiles = async (files: FileList | null) => {
@@ -320,7 +321,7 @@ function PluginCard({ plugin, onOpen }: {
 
   return (
     <Card className={styles.pluginCard}>
-      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} onClose={() => setBatchAction(null)} />}
+      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} returnFocus={() => moreButton.current} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
         <img className={styles.pluginIcon} src={plugin.icon} alt="" />
         <div className={styles.pluginIdentity}>
@@ -367,7 +368,7 @@ function PluginCard({ plugin, onOpen }: {
         )}
         {moreItems.length > 0 && (
           <span className={styles.moreAction}>
-            <ActionMenu label={t("更多")} items={moreItems} />
+            <ActionMenu label={t("更多")} triggerRef={moreButton} items={moreItems} />
           </span>
         )}
         {importResource && (

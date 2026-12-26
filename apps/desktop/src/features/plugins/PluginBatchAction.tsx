@@ -12,8 +12,8 @@ function currentBatchResource(snapshot: AppSnapshot, pluginId: string, target: B
   return snapshot.pluginBatches.get(pluginId)?.find((item) => item.identity === target.identity)?.resource;
 }
 
-export function PluginBatchAction({ pluginId, target, onClose }: {
-  pluginId: string; target: BatchActionTarget; onClose: () => void;
+export function PluginBatchAction({ pluginId, target, onClose, returnFocus }: {
+  pluginId: string; target: BatchActionTarget; onClose: () => void; returnFocus: () => HTMLElement | null;
 }) {
   const { locale } = useI18n();
   // Snapshot the entire resource list, independently of any account search or pagination.
@@ -60,7 +60,7 @@ export function PluginBatchAction({ pluginId, target, onClose }: {
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
   };
-  return <Modal open fullHeight scrollBody={false} busy={busy} onClose={onClose}
+  return <Modal unmountOnHide open fullHeight scrollBody={false} busy={busy} onClose={onClose} returnFocus={returnFocus}
     title={t("批量 {action}", { action: pluginText(target.action.displayName, locale) })}
     onSubmit={started.current ? onClose : () => void run()} submitLabel={started.current ? t("完成") : t("开始执行")}
     submitDisabled={!started.current && !available}

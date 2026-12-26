@@ -2,7 +2,6 @@ import { cloneElement, useCallback, useEffect, useId, useRef, useState, type Foc
 import { useTooltip, type TooltipAnchor } from "./Tooltip";
 import { useLayoutEffectOnActive } from "keepalive-for-react";
 
-
 function anchorFor(element: HTMLElement): TooltipAnchor {
   return { contextElement: element, getBoundingClientRect: () => element.getBoundingClientRect() };
 }
@@ -22,55 +21,34 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
   const [anchor, setAnchor] = useState<TooltipAnchor | null>(null);
   const ownedAnchor = useRef<TooltipAnchor | null>(null);
   const tooltipId = useId();
-  const timerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
 
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-  // The provider can retire a tooltip when its cached route is hidden, even
-  // though this trigger (and its hover state) remains mounted. Reset precisely
-  // this trigger's ownership before paint when that route becomes active again.
-  useLayoutEffectOnActive(() => {
-    clearTimer();
-    const previous = ownedAnchor.current;
+  const retire = useCallback((previous: TooltipAnchor) => {
+    if (ownedAnchor.current !== previous) return;
     ownedAnchor.current = null;
-    if (previous) releaseTooltip(previous);
     setAnchor(null);
-  }, [clearTimer, releaseTooltip], true);
-
-  const hide = useCallback(() => {
-    clearTimer();
-    setAnchor(null);
-    hideTooltip();
-  }, [clearTimer, hideTooltip]);
-  const scheduleHide = useCallback(() => {
-    clearTimer();
-    setAnchor(null);
-    hideTooltip();
-  }, [clearTimer, hideTooltip]);
-
+  }, []);
+  useLayoutEffectOnActive(() => {
+    if (ownedAnchor.current) releaseTooltip(ownedAnchor.current);
+  }, [releaseTooltip], true);
   useEffect(() => () => {
-    clearTimer();
     const leaving = ownedAnchor.current;
-    // Check the actual DOM after unmount, not visibility inside a scroll area.
-    if (leaving && leaving.contextElement?.isConnected === false) releaseTooltip(leaving);
-  }, [clearTimer, releaseTooltip]);
-  useEffect(() => {
-    if (!anchor) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") hide(); };
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [anchor, hide]);
+    if (leaving?.contextElement?.isConnected === false) {
+      ownedAnchor.current = null;
+      releaseTooltip(leaving);
+    }
+  }, [releaseTooltip]);
+
+  const hide = () => {
+    setAnchor(null);
+    if (ownedAnchor.current) hideTooltip(ownedAnchor.current);
+  };
 
   const showFor = (element: HTMLElement) => {
     const nextAnchor = anchorFor(element);
     // A pointer can leave while its tooltip is still visible during the hide delay.
     ownedAnchor.current = nextAnchor;
     setAnchor(nextAnchor);
-    showTooltip(nextAnchor, tooltipId, label);
+    showTooltip(nextAnchor, tooltipId, label, retire);
   };
 
   const trigger = cloneElement(children, {
@@ -90,7 +68,7 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
     },
     onPointerLeave: (event) => {
       children.props.onPointerLeave?.(event);
-      scheduleHide();
+      hide();
     },
     onPointerDown: (event) => {
       children.props.onPointerDown?.(event);
@@ -98,7 +76,6 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
     },
     onFocus: (event) => {
       children.props.onFocus?.(event);
-      clearTimer();
       if (event.currentTarget.matches(":focus-visible") && shouldShow?.() !== false) {
         showFor(event.currentTarget);
       } else {
@@ -107,7 +84,7 @@ export function TooltipTrigger({ label, children, shouldShow }: { label: string;
     },
     onBlur: (event) => {
       children.props.onBlur?.(event);
-      scheduleHide();
+      hide();
     },
   });
 
