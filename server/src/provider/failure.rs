@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub enum FailureKind {
     Authorization,
     RateLimit,
+    Network,
     Transient,
     Request,
     ContextOverflow,
@@ -24,7 +25,10 @@ pub struct ProviderFailure {
 
 impl ProviderFailure {
     pub fn is_retryable(&self) -> bool {
-        matches!(self.kind, FailureKind::Transient | FailureKind::RateLimit)
+        matches!(
+            self.kind,
+            FailureKind::Network | FailureKind::Transient | FailureKind::RateLimit
+        )
     }
 
     pub fn account(message: impl Into<String>) -> Self {
@@ -48,6 +52,13 @@ impl ProviderFailure {
             message,
             retry_after_seconds,
             tool_hint: String::new(),
+        }
+    }
+
+    pub(crate) fn network(message: impl Into<String>) -> Self {
+        Self {
+            kind: FailureKind::Network,
+            ..Self::transient(message)
         }
     }
 
@@ -156,9 +167,8 @@ pub(crate) fn failover_kind(error: &crate::Error) -> Option<FailureKind> {
             Some(failure.kind)
         }
         crate::Error::ProviderAccount(failure) => Some(failure.kind),
-        crate::Error::Http(error)
-            if error.is_timeout() || error.is_connect() || error.is_body() =>
-        {
+        crate::Error::Http(error) if error.is_connect() => Some(FailureKind::Network),
+        crate::Error::Http(error) if error.is_timeout() || error.is_body() => {
             Some(FailureKind::Transient)
         }
         _ => None,

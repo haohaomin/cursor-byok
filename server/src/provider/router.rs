@@ -215,7 +215,7 @@ impl Provider for ProviderRouter {
                         yield event;
                     }
                     Err(error) => {
-                        let error = normalize_provider_stream_error(error, request_timeout);
+                        let error = normalize_provider_stream_error(error, request_timeout, invocation.call_state.connect_timeout);
                         tracing::debug!(
                             error = %error,
                             elapsed_ms,
@@ -394,8 +394,21 @@ fn request_timeout_error(request_timeout: Duration) -> Error {
     .into()
 }
 
-fn normalize_provider_stream_error(error: Error, request_timeout: Duration) -> Error {
+fn normalize_provider_stream_error(
+    error: Error,
+    request_timeout: Duration,
+    connect_timeout: Option<Duration>,
+) -> Error {
     match error {
+        Error::Http(source) if source.is_connect() && source.is_timeout() => {
+            let message = match connect_timeout {
+                Some(limit) if limit < request_timeout => {
+                    format!("provider connection timed out after {limit:?}")
+                }
+                _ => "provider connection timed out".into(),
+            };
+            super::failure::ProviderFailure::network(message).into()
+        }
         Error::Http(source) if source.is_timeout() => request_timeout_error(request_timeout),
         Error::Http(source) if source.is_body() => {
             super::failure::ProviderFailure::transient(format!(

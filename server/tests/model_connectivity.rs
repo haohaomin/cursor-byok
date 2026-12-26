@@ -621,6 +621,53 @@ fn model_group_rechecks_a_failed_connection_when_the_proxy_changes() {
 }
 
 #[test]
+fn group_connect_timeout_uses_its_own_deadline_and_route() {
+    use proxy::{isolated, set_proxy, REFRESH};
+    if !isolated("group_connect_timeout_uses_its_own_deadline_and_route") {
+        return;
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            // A TCP connection can open while the proxy never answers CONNECT.
+            let first = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let second = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            set_proxy(&format!("http://{}", first.local_addr().unwrap()), "");
+            let (_directory, store) = fixtures::temp_store().await;
+            let group = group_for_test(&store, "https://127.0.0.1:9", "connect").await;
+            store
+                .set_alias_settings(&cursor_server::alias::AliasSettings {
+                    connect_timeout_seconds: 1,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            let control = connectivity_control(store);
+            let error = control
+                .test_model(&group, "timeout")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("connection timed out after 1s"), "{error}");
+            set_proxy(&format!("http://{}", second.local_addr().unwrap()), "");
+            tokio::time::sleep(REFRESH).await;
+            let retry = control.test_model(&group, "retry");
+            let accept = async {
+                let (tcp, _) = second.accept().await.unwrap();
+                drop(tcp);
+            };
+            let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(retry, accept)
+            })
+            .await
+            .expect("new proxy did not receive the connection");
+            assert!(!result.unwrap_err().to_string().contains("cooling down"));
+        });
+}
+
+#[test]
 fn connectivity_recovers_after_system_proxy_switch_without_restart() {
     use proxy::{isolated, set_proxy, REFRESH};
 

@@ -62,22 +62,20 @@ impl AliasHealth {
         // Only a completed result supersedes earlier observations. Starting
         // an attempt that is later cancelled must not erase an observed 429.
         entry.completed_generation = generation;
-        // Only a failure to connect belongs to the old route. An upstream
+        // Only a network failure belongs to the old route. An upstream
         // response, including Retry-After, still applies after a proxy switch.
-        entry.failed_route = match error {
-            Some(Error::Http(error)) if error.is_connect() => route,
-            _ => None,
-        };
-        let seconds = error.and_then(|error| match failover_kind(error)? {
+        let kind = error.and_then(failover_kind);
+        entry.failed_route = route.filter(|_| kind == Some(FailureKind::Network));
+        let seconds = kind.and_then(|kind| match kind {
             FailureKind::Authorization => Some(settings.authorization_seconds),
             FailureKind::RateLimit => Some(match error {
-                Error::Upstream(failure) | Error::ProviderAccount(failure) => failure
+                Some(Error::Upstream(failure) | Error::ProviderAccount(failure)) => failure
                     .retry_after_seconds
                     .unwrap_or(settings.rate_limit_seconds)
                     .clamp(1, 2_592_000),
                 _ => settings.rate_limit_seconds,
             }),
-            FailureKind::Transient => Some(settings.transient_seconds),
+            FailureKind::Network | FailureKind::Transient => Some(settings.transient_seconds),
             FailureKind::Request | FailureKind::ContextOverflow | FailureKind::Exhausted => None,
         });
         entry.until = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
