@@ -70,30 +70,39 @@ impl Store {
         additions: &[CanonicalMessage],
     ) -> Result<(CheckpointId, usize)> {
         let mut checkpoint = base_checkpoint_id;
-        let mut messages = self.load_checkpoint_messages(checkpoint).await?;
         let mut matched = 0;
-        for (index, addition) in additions.iter().enumerate() {
-            messages.push(addition.clone());
-            let digest = message_digest(&messages)?;
-            let child = sqlx::query_scalar::<_, i64>(
-                "SELECT checkpoint_id FROM conversation_checkpoints
-                 WHERE conversation_id = ? AND parent_checkpoint_id = ? AND state_digest = ?",
+        // A checkpoint commits a whole batch. Check only real children of
+        // this branch, shortest first. A fresh input normally has none.
+        'prefix: while let Some(first) = additions.get(matched) {
+            let children = sqlx::query_as::<_, (i64, Vec<u8>, i64)>(
+                "SELECT c.checkpoint_id, c.state_digest,
+                        (SELECT count(*) FROM checkpoint_messages m
+                         WHERE m.checkpoint_id = c.checkpoint_id) AS batch_size
+                 FROM conversation_checkpoints c
+                 JOIN checkpoint_messages first
+                   ON first.checkpoint_id = c.checkpoint_id AND first.ordinal = 0
+                 WHERE c.conversation_id = ? AND c.parent_checkpoint_id = ?
+                   AND first.message_id = ?
+                 ORDER BY batch_size",
             )
             .bind(conversation_id.as_str())
             .bind(checkpoint.0)
-            .bind(digest.as_slice())
-            .fetch_optional(&self.pool)
-            .await?
-            .map(CheckpointId);
-            let Some(child) = child else {
-                // One checkpoint may atomically contain a context/user batch.
-                continue;
-            };
-            if self.load_checkpoint_messages(child).await? != messages {
-                return Ok((checkpoint, matched));
+            .bind(&first.message_id)
+            .fetch_all(&self.pool)
+            .await?;
+            for (id, digest, size) in children {
+                let Some(batch) = additions[matched..].get(..size as usize) else {
+                    break;
+                };
+                let child = CheckpointId(id);
+                let messages = self.load_checkpoint_messages(child).await?;
+                if messages.ends_with(batch) && message_digest(&messages)?.as_slice() == digest {
+                    checkpoint = child;
+                    matched += batch.len();
+                    continue 'prefix;
+                }
             }
-            checkpoint = child;
-            matched = index + 1;
+            break;
         }
         Ok((checkpoint, matched))
     }
