@@ -276,7 +276,7 @@ mod tests {
                 .contains("TASK_FAILURE_MARKER"));
             let pending = tasks.pending(message.clone()).unwrap();
             assert_eq!(pending.task.unwrap().call.call_id, "task");
-            assert_eq!(pending.input.messages, [message.clone()]);
+            assert_eq!(pending.input.messages, std::slice::from_ref(&message));
             assert!(tasks.delivered(event_id, crate::run::CommandResult::RunClosing));
             assert!(!tasks.delivered(event_id, crate::run::CommandResult::RunClosing));
             assert!(tasks.pending(message).is_none());
