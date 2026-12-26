@@ -23,7 +23,13 @@ export function EChart({ option, className = styles.root, onMouseEnter, onMouseL
     const chart = init(node, undefined, { renderer: "canvas" });
     const observer = new ResizeObserver(() => chart.resize());
     observer.observe(node);
+    const dismissTooltip = (event: KeyboardEvent) => {
+      // ECharts owns its HTML tooltip separately from the shared Tooltip provider.
+      if (event.key === "Escape" && node.matches(":hover")) chart.dispatchAction({ type: "hideTip" });
+    };
+    document.addEventListener("keydown", dismissTooltip);
     return () => {
+      document.removeEventListener("keydown", dismissTooltip);
       observer.disconnect();
       chart.dispose();
     };
