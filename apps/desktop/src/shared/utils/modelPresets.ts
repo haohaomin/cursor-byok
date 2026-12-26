@@ -84,7 +84,7 @@ export const modelPresets: ModelPreset[] = [
   },
   {
     key: "kimi",
-    name: "Kimi (Moonshot)",
+    name: "Kimi Code",
     icon: kimiIcon,
     keyHint: "Kimi Code 编程套餐页获取 API Key（api.kimi.com/coding 端点）",
     endpoints: {
@@ -92,7 +92,7 @@ export const modelPresets: ModelPreset[] = [
       openai: openaiChat("https://api.kimi.com/coding"),
     },
     models: [
-      entry("k3", "Kimi K3", 1048576, 65536),
+      entry("k3", "Kimi K3 (Code)", 1048576, 65536),
       entry("kimi-for-coding", "K2.7 Coding", 262144, 32768),
     ],
   },
@@ -105,7 +105,7 @@ export const modelPresets: ModelPreset[] = [
       anthropic: null,
       openai: openaiChat("https://api.moonshot.cn"),
     },
-    models: [entry("kimi-k3", "Kimi K3", 1048576, 65536)],
+    models: [entry("kimi-k3", "Kimi K3 (Moonshot API)", 1048576, 65536)],
   },
   {
     key: "deepseek",
@@ -151,3 +151,11 @@ export const modelPresets: ModelPreset[] = [
 export const trimTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 
 export const presetEndpoint = (preset: ModelPreset, type: ModelType): ModelPresetEndpoint | null => preset.endpoints[type];
+
+// Standard paths already include /v1. Only these exact base URLs resolve to the same endpoint.
+export function matchesPresetEndpoint(endpoint: ModelPresetEndpoint | null, value: string) {
+  if (!endpoint) return false;
+  const base = trimTrailingSlash(endpoint.baseUrl);
+  const input = trimTrailingSlash(value.trim());
+  return input === base || (!endpoint.useFullUrl && !/\/v\d+$/.test(base) && input === base + "/v1");
+}

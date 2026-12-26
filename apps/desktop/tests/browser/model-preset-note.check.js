@@ -25,7 +25,7 @@ async page => {
     ['explicit field label', [['type','备注'],['pick','智谱 GLM']], 'glm-5.3', '备注'],
     ['manual note', [['pick','智谱 GLM'],['type','A private description'],['pick','DeepSeek']], 'deepseek-v4-pro', 'A private description'],
     ['manual note equal to old preset', [['pick','智谱 GLM'],['type','x'],['type','智谱 GLM'],['pick','DeepSeek']], 'deepseek-v4-pro', '智谱 GLM'],
-    ['clear then use new default', [['type','x'],['type',''],['pick','Kimi (Moonshot)']], 'k3', 'Kimi (Moonshot)'],
+    ['clear then use new default', [['type','x'],['type',''],['pick','Kimi Code']], 'k3', 'Kimi Code'],
   ];
   const failures = [];
   for (const [name, actions, expectedModel, expectedNote] of cases) {

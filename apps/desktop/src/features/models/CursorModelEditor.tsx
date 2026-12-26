@@ -3,7 +3,7 @@ import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
 import { defaultCustomHeadersText } from "../../shared/utils/modelDefaults";
-import { modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
+import { matchesPresetEndpoint, modelPresets, presetEndpoint, trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
 import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
 import { FormField, SecretTextInput, TextInput } from "../../shared/ui/FormControls";
@@ -111,6 +111,8 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     }
   }, [completedDiscovery, discovering, modelOptions, routeAvailable]);
   const setModel = (patch: Partial<ModelInput>) => onChange({ ...draft, model: { ...draft.model, ...patch } });
+  const currentPreset = modelPresets.find((preset) =>
+    matchesPresetEndpoint(presetEndpoint(preset, draft.model.type), draft.model.base_url));
   const setType = (type: ModelType) => {
     const previousType = draft.model.type;
     if (type === previousType) return;
@@ -122,16 +124,11 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
       baseUrl, modelId,
       setting: previousType === "openai" ? draft.model.openai_endpoint : draft.model.anthropic_thinking_effort,
     };
-    // 切换协议类型时，若当前地址命中某预设的另一协议端点，自动换到该预设对应协议的端点，
-    // 避免出现「类型是 Anthropic、URL 却是 OpenAI chat/completions」的错配
-    const preset = modelPresets.find((candidate) => {
-      const endpoint = presetEndpoint(candidate, previousType);
-      return endpoint && trimTrailingSlash(endpoint.baseUrl) === baseUrl;
-    });
-    const endpoint = preset ? presetEndpoint(preset, type) : null;
+    const endpoint = currentPreset ? presetEndpoint(currentPreset, type) : null;
     const remembered = protocolPreferences.current[type];
     const nextBaseUrl = trimTrailingSlash(endpoint?.baseUrl ?? baseUrl);
-    const restored = remembered && remembered.baseUrl === nextBaseUrl && remembered.modelId === modelId
+    const restored = remembered && remembered.modelId === modelId
+      && (remembered.baseUrl === nextBaseUrl || matchesPresetEndpoint(endpoint, remembered.baseUrl))
       ? remembered.setting : undefined;
     onChange({
       ...draft,
@@ -175,12 +172,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   const canDiscover = Boolean(draft.model.base_url.trim() && draft.model.api_key.trim());
   const { onChange, rememberPreset, batchDrafts } = usePresetModelMetadata(draft, commit);
   // 选中预设后，把该服务商已知的模型 id 并入下拉，方便直接选（仍可用「获取模型」发现）
-  const presetModelOptions = modelPresets
-    .filter((preset) => {
-      const endpoint = presetEndpoint(preset, draft.model.type);
-      return endpoint && trimTrailingSlash(endpoint.baseUrl) === trimTrailingSlash(draft.model.base_url.trim());
-    })
-    .flatMap((preset) => preset.models.map((item) => item.model_id));
+  const presetModelOptions = currentPreset?.models.map((item) => item.model_id) ?? [];
   const combinedOptions = [...new Set([...modelOptions, ...presetModelOptions])];
   const eligibleBatch = useMemo(() => {
     if (!draft.manualBatchIds) return modelOptions;
@@ -211,10 +203,8 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     const usePresetNote = !draft.model.tooltip_data.trim() || draft.model.tooltip_data === automaticNote.current;
     automaticNote.current = usePresetNote ? preset.name : null;
     // 切到别家服务商时清空 API Key（不同家的 Key 不能串用）；同一家内切换协议则保留
-    const currentBase = trimTrailingSlash(draft.model.base_url.trim());
-    const sameProvider = [preset.endpoints.anthropic, preset.endpoints.openai]
-      .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
-      .some((candidate) => trimTrailingSlash(candidate.baseUrl) === currentBase);
+    const sameProvider = Object.values(preset.endpoints)
+      .some((candidate) => matchesPresetEndpoint(candidate, draft.model.base_url));
     const tokenLimitEdits = { ...draft.tokenLimitEdits };
     const presetLimits: Partial<Pick<ModelInput, CursorTokenLimitField>> = {};
     const outputField = draft.model.type === "openai" ? "max_completion_tokens" : "anthropic_max_tokens";

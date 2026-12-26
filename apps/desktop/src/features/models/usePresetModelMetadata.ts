@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import type { ModelInput, ModelType } from "../../shared/api";
-import { trimTrailingSlash, type ModelPreset } from "../../shared/utils/modelPresets";
+import { matchesPresetEndpoint, presetEndpoint, type ModelPreset } from "../../shared/utils/modelPresets";
 
 type Generated = { preset: ModelPreset; type: ModelType; name: boolean; context: boolean; output: boolean };
 
@@ -16,7 +16,7 @@ export function usePresetModelMetadata<T extends { model: ModelInput }>(draft: T
     const owner = generated.current;
     if (!owner) return commit(next);
     const before = draft.model, after = next.model;
-    if (after.type !== owner.type || trimTrailingSlash(after.base_url.trim()) !== trimTrailingSlash(before.base_url.trim())) {
+    if (after.type !== owner.type || !matchesPresetEndpoint(presetEndpoint(owner.preset, owner.type), after.base_url)) {
       generated.current = null;
       return commit(next);
     }
