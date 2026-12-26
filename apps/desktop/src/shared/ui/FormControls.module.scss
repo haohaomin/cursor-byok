@@ -96,3 +96,12 @@
     color: var(--vscode-foreground);
   }
 }
+
+// Field captions are normal-size text, not inactive controls. Keep their
+// contrast readable on the ordinary light surfaces without changing the hint
+// icon, input, dark theme, or the browser's forced-colors palette.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .label > div:first-child {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
+  }
+}
