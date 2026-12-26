@@ -2,9 +2,89 @@
 use super::queued::{append, follow_up};
 use super::*;
 
+async fn hide_model(store: &cursor_server::store::Store) -> String {
+    use cursor_server::model::{ModelChannelInput, ModelChannelSelection};
+    let channel: ModelChannelInput = serde_json::from_value(serde_json::json!({
+        "name":"other", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"
+    }))
+    .unwrap();
+    let hidden = store
+        .create_model(&channel.model_input("hidden"))
+        .await
+        .unwrap();
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    hidden.model_hash
+}
+
+#[tokio::test]
+async fn later_accepted_run_cancels_an_older_unresolved_selection() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let hidden = hide_model(&store).await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("accepted"));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    // A hidden selection is valid for /summarize only. Hold it in preflight
+    // deterministically, without relying on database or provider timing.
+    let older = registry.get_or_create("older").await.unwrap();
+    let mut waiting = older.subscribe();
+    let mut message = client_run_for_model("older", "parent", &hidden);
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut message.message else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        &mut request.action.as_mut().unwrap().action
+    else {
+        unreachable!()
+    };
+    let user = action.user_message.as_mut().unwrap();
+    user.text.clear();
+    user.text_blob_id = Some(
+        cursor_server::store::BlobId::digest(b"/summarize")
+            .as_bytes()
+            .to_vec(),
+    );
+    append(&older, 0, message).await;
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), waiting.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+    assert!(matches!(
+        pb::AgentServerMessage::decode(payload).unwrap().message,
+        Some(pb::agent_server_message::Message::KvServerMessage(
+            pb::KvServerMessage {
+                message: Some(pb::kv_server_message::Message::GetBlobArgs(_)),
+                ..
+            }
+        ))
+    ));
+
+    let newer = registry.get_or_create("newer").await.unwrap();
+    let mut output = newer.subscribe();
+    append(&newer, 0, client_run_for("newer", "parent")).await;
+    drain_successfully(&newer, &mut output, &mut 1).await;
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(2), waiting.recv())
+        .await
+        .expect("obsolete selection still waiting for user text")
+        .unwrap();
+    let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+    assert_ne!(flags & connect::END_STREAM_FLAG, 0);
+    let end: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(end["error"]["code"], "canceled");
+    assert_eq!(provider.requests().len(), 1);
+    registry.shutdown().await;
+}
+
 #[tokio::test]
 async fn malformed_replacements_leave_the_active_read_running() {
-    use cursor_server::model::{ModelChannelInput, ModelChannelSelection, ProjectedContent};
+    use cursor_server::model::ProjectedContent;
 
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -20,18 +100,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
     append(&handle, 0, client_run_for("active", "parent")).await;
     let mut seq = 1;
     let id = wait_for_exec(&handle, &mut output, &mut seq, "Read").await;
-    let channel: ModelChannelInput = serde_json::from_value(serde_json::json!({
-        "name":"other", "type":"openai", "base_url":"https://example.test", "api_key":"synthetic"
-    }))
-    .unwrap();
-    let hidden = store
-        .create_model(&channel.model_input("hidden"))
-        .await
-        .unwrap();
-    store
-        .select_model_channel(&ModelChannelSelection::None)
-        .await
-        .unwrap();
+    let hidden = hide_model(&store).await;
     let conversation = ConversationId::new("parent");
     let owner = store
         .conversation(&conversation)
@@ -75,7 +144,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "missing-id" => user.message_id.clear(),
             "mode" => user.mode = 999,
             "hidden" | "hidden-upload" | "hidden-cache" | "hidden-kv" => {
-                request.requested_model.as_mut().unwrap().model_id = hidden.model_hash.clone();
+                request.requested_model.as_mut().unwrap().model_id = hidden.clone();
                 if case != "hidden" {
                     let value = if case == "hidden-kv" {
                         "client"

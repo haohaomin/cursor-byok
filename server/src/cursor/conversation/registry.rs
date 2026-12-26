@@ -42,6 +42,8 @@ struct RegistryInner {
     cli: crate::cursor::tools::await_task::cli::Parents,
     background: super::background::BackgroundCompletions,
     goals: crate::cursor::goals::GoalAdmissions,
+    // In arrival order, only until each foreground request passes or fails admission.
+    preparing: parking_lot::Mutex<HashMap<ConversationId, Vec<RunHandle>>>,
     current: Mutex<HashMap<ConversationId, ActiveRun>>,
     pending: Mutex<HashMap<ConversationId, PendingMessages>>,
     changed: Notify,
@@ -79,6 +81,7 @@ impl ConversationRegistry {
                 background: super::background::BackgroundCompletions::default(),
                 goals: Default::default(),
                 cli: crate::cursor::tools::await_task::cli::Parents::new(store.clone()),
+                preparing: Default::default(),
                 current: Mutex::new(HashMap::new()),
                 pending: Mutex::new(HashMap::new()),
                 changed: Notify::new(),
@@ -188,6 +191,35 @@ impl ConversationRegistry {
         super::ConversationRuntime::spawn(self.clone(), handle, receiver);
     }
 
+    pub(super) fn begin_preparation(&self, id: &ConversationId, handle: RunHandle) {
+        self.inner
+            .preparing
+            .lock()
+            .entry(id.clone())
+            .or_default()
+            .push(handle);
+    }
+
+    fn finish_preparation(&self, id: &ConversationId, run: &RunId, accepted: bool) {
+        let mut preparing = self.inner.preparing.lock();
+        let Some(requests) = preparing.get_mut(id) else {
+            return;
+        };
+        let Some(index) = requests.iter().position(|request| request.run_id() == run) else {
+            return;
+        };
+        requests.remove(index);
+        if accepted {
+            // A later validation failure must never interrupt an older candidate.
+            for earlier in requests.drain(..index) {
+                earlier.cancel();
+            }
+        }
+        if requests.is_empty() {
+            preparing.remove(id);
+        }
+    }
+
     pub(crate) async fn activate(
         &self,
         conversation_id: ConversationId,
@@ -198,8 +230,16 @@ impl ConversationRegistry {
         activation: Activation,
     ) -> bool {
         let mut current = self.inner.current.lock().await;
-        if activation == Activation::IfIdle && current.contains_key(&conversation_id) {
+        if superseded.is_cancelled()
+            || handle.cancellation().is_cancelled()
+            || (activation == Activation::IfIdle && current.contains_key(&conversation_id))
+        {
             return false;
+        }
+        // Check cancellation and retire earlier candidates under the same lock
+        // as owner publication. A late preflight cannot replace its successor.
+        if activation != Activation::IfIdle {
+            self.finish_preparation(&conversation_id, &run_id, true);
         }
         let previous = current.insert(
             conversation_id.clone(),
@@ -243,6 +283,7 @@ impl ConversationRegistry {
     }
 
     pub(crate) async fn forget(&self, conversation_id: &ConversationId, run_id: &RunId) {
+        self.finish_preparation(conversation_id, run_id, false);
         let mut current = self.inner.current.lock().await;
         if current
             .get(conversation_id)
@@ -543,8 +584,17 @@ impl ConversationRegistry {
     }
 
     pub async fn shutdown(&self) {
-        let current = std::mem::take(&mut *self.inner.current.lock().await);
-        for active in current.into_values() {
+        let mut current = self.inner.current.lock().await;
+        for request in self
+            .inner
+            .preparing
+            .lock()
+            .drain()
+            .flat_map(|(_, requests)| requests)
+        {
+            request.cancel();
+        }
+        for (_, active) in current.drain() {
             active.handle.cancel();
         }
     }

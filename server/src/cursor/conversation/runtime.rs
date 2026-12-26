@@ -882,6 +882,8 @@ async fn start_generation(
     request: pb::AgentRunRequest,
     start: GenerationStart,
 ) {
+    // Register before waiting for the old tool runtime or the CLI parent.
+    let reserved = generation::reserve(registry, handle, &request, start);
     // A continuation on this child connection is part of the same Task.
     let child = current
         .as_ref()
@@ -989,6 +991,7 @@ async fn start_generation(
         registry.clone(),
         handle.clone(),
         request,
+        reserved,
         dependencies.clone(),
         blob_sync.clone(),
         context_sync.clone(),

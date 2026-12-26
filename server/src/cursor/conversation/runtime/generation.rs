@@ -9,7 +9,7 @@ use crate::{
         },
         goals::GoalAction,
     },
-    run::RunEngine,
+    run::{RunEngine, RunPort, RunSession},
 };
 
 struct FinishGeneration(CancellationToken);
@@ -20,11 +20,50 @@ impl Drop for FinishGeneration {
     }
 }
 
+pub(super) struct ReservedRun {
+    conversation_id: crate::model::ConversationId,
+    port: RunPort,
+    core: RunSession,
+    handle: RunHandle,
+}
+
+pub(super) fn reserve(
+    registry: &ConversationRegistry,
+    handle: &TransportHandle,
+    request: &pb::AgentRunRequest,
+    start: GenerationStart,
+) -> ReservedRun {
+    use pb::conversation_action::Action;
+    let conversation_id = crate::model::ConversationId::new(
+        request
+            .conversation_id
+            .as_deref()
+            .unwrap_or(handle.request_id()),
+    );
+    let (port, core, run) =
+        crate::run::channel(compile::execution_run_id(handle.request_id()), 256);
+    if start != GenerationStart::Continuation
+        && !matches!(
+            request.action.as_ref().and_then(|a| a.action.as_ref()),
+            Some(Action::GoalContinuationAction(_) | Action::BackgroundTaskCompletionAction(_))
+        )
+    {
+        registry.begin_preparation(&conversation_id, run.clone());
+    }
+    ReservedRun {
+        conversation_id,
+        port,
+        core,
+        handle: run,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_run_request(
     registry: ConversationRegistry,
     handle: TransportHandle,
     request: pb::AgentRunRequest,
+    reserved: ReservedRun,
     dependencies: ConversationDependencies,
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
@@ -34,14 +73,13 @@ pub(super) fn spawn_run_request(
 ) {
     tokio::spawn(async move {
         let _finished = FinishGeneration(generation.finished.clone());
-        let reserved_run_id = compile::execution_run_id(handle.request_id());
-        let reserved_conversation_id = crate::model::ConversationId::new(
-            request
-                .conversation_id
-                .clone()
-                .unwrap_or_else(|| handle.request_id().into()),
-        );
-        let (port, core, run_handle) = crate::run::channel(reserved_run_id.clone(), 256);
+        let ReservedRun {
+            conversation_id: reserved_conversation_id,
+            port,
+            core,
+            handle: run_handle,
+        } = reserved;
+        let reserved_run_id = run_handle.run_id().clone();
         let run_cancellation = run_handle.cancellation();
         let superseded = generation.superseded.child_token();
         async {
@@ -165,6 +203,8 @@ pub(super) fn spawn_run_request(
                         _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
                         result = compile::preflight(&mut request, &blob_sync, &dependencies.store) => result?,
                     });
+                    let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
+                        .is_some_and(compile::is_compaction);
                     let pending = request.action.as_mut().and_then(|a| a.action.as_mut())
                         .and_then(|action| match action {
                             pb::conversation_action::Action::UserMessageAction(user) => Some(user),
@@ -172,8 +212,13 @@ pub(super) fn spawn_run_request(
                         })
                         .filter(|user| user.user_message.iter().chain(&user.prepend_user_messages)
                             .any(|message| message.pending_text_blob().is_some()));
+                    if !background_request {
+                        let activation = if compacting || pending.is_some() { Activation::Compact } else { Activation::Replace };
+                        if !activate(activation).await {
+                            return Err(crate::Error::Cancelled);
+                        }
+                    }
                     if let Some(user) = pending {
-                        activate(Activation::Compact).await;
                         tokio::select! {
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
@@ -183,10 +228,6 @@ pub(super) fn spawn_run_request(
                         if !request.action.as_ref().and_then(|a| a.action.as_ref()).is_some_and(compile::is_compaction) {
                             registry.allow_background_followups(&reserved_conversation_id, &reserved_run_id).await;
                         }
-                    } else if !background_request {
-                        let compacting = request.action.as_ref().and_then(|action| action.action.as_ref())
-                            .is_some_and(compile::is_compaction);
-                        activate(if compacting { Activation::Compact } else { Activation::Replace }).await;
                     }
                     // Cancellation can settle the previous owner's tool round.
                     // Select any stored goal only after those writes have finished.

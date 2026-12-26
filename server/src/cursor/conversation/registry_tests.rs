@@ -348,6 +348,61 @@ async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit()
 }
 
 #[tokio::test]
+async fn only_an_accepted_foreground_request_retires_earlier_candidates() {
+    let registry = ConversationRegistry::new(
+        Store::connect("sqlite::memory:").await.unwrap(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        WebCache::default(),
+        None,
+    );
+    let conversation = ConversationId::new("selection");
+    let other = ConversationId::new("separate");
+    let candidate = |id: &ConversationId, name: &str| {
+        let (_, _, handle) = crate::run::channel(RunId::new(name), 4);
+        registry.begin_preparation(id, handle.clone());
+        handle
+    };
+    let activate = |handle: &RunHandle, activation| {
+        let finished = CancellationToken::new();
+        finished.cancel();
+        registry.activate(
+            conversation.clone(),
+            handle.run_id().clone(),
+            handle.clone(),
+            finished,
+            CancellationToken::new(),
+            activation,
+        )
+    };
+    let oldest = candidate(&conversation, "oldest");
+    let invalid = candidate(&conversation, "invalid");
+    let accepted = candidate(&conversation, "accepted");
+    let latest = candidate(&conversation, "latest");
+    let unrelated = candidate(&other, "unrelated");
+    registry.forget(&conversation, invalid.run_id()).await;
+    let (_, _, background) = crate::run::channel(RunId::new("background"), 4);
+    assert!(activate(&background, Activation::IfIdle).await);
+    registry.forget(&conversation, background.run_id()).await;
+    assert!(!oldest.cancellation().is_cancelled());
+    assert!(activate(&accepted, Activation::Compact).await);
+    assert!(oldest.cancellation().is_cancelled());
+    assert!(!latest.cancellation().is_cancelled());
+    assert!(!unrelated.cancellation().is_cancelled());
+    // An old preflight may already have returned when the newer request wins.
+    assert!(!activate(&oldest, Activation::Replace).await);
+    latest.cancel();
+    assert!(!activate(&latest, Activation::Replace).await);
+    assert!(!accepted.cancellation().is_cancelled());
+    registry.forget(&conversation, latest.run_id()).await;
+    registry.forget(&conversation, accepted.run_id()).await;
+    assert!(!registry.inner.preparing.lock().contains_key(&conversation));
+    registry.shutdown().await;
+    assert!(unrelated.cancellation().is_cancelled());
+    assert!(registry.inner.preparing.lock().is_empty());
+}
+
+#[tokio::test]
 async fn three_generations_wait_for_the_entire_predecessor_chain() {
     let registry = ConversationRegistry::new(
         Store::connect("sqlite::memory:").await.unwrap(),
