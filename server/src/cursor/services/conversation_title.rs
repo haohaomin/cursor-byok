@@ -93,7 +93,7 @@ async fn title_request(registry: &TransportRegistry, source: &str) -> Result<Mod
     let source: String = source.chars().take(2_000).collect();
     let settings = registry.store().commit_settings().await?;
     let model_id = if settings.is_direct() {
-        super::model_catalog::configured_default_model_id(registry).await?
+        super::model_catalog::title_model_id(registry).await?
     } else {
         super::commit_message::ensure_configured_model(registry, &settings.model_id).await?;
         settings.model_id

@@ -166,6 +166,68 @@ async fn local_name_tab_generates_an_isolated_short_title() {
 }
 
 #[tokio::test]
+async fn titles_can_use_a_published_group_without_exposing_its_hidden_source() {
+    use crate::model::ModelChannelSelection;
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let source = model(&store).await;
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    let provider = TitleProvider::default();
+    let router = router(store.clone(), provider.clone()).await;
+    let name = async || {
+        post_proto(
+            router.clone(),
+            NAME,
+            title_request("speed up startup"),
+            "http://127.0.0.1:1",
+            true,
+        )
+        .await
+    };
+    for enabled in [false, true] {
+        let group = store
+            .create_alias(
+                &serde_json::from_value(serde_json::json!({
+                    "display_name": format!("group-{enabled}"), "enabled": enabled,
+                    "targets": [{"source":{"type":"api","model_hash":source},"enabled":true}]
+                }))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(name().await.status().is_success(), enabled);
+        let calls = provider.invocations.lock().unwrap();
+        if enabled {
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].request.model.model_id, group.id);
+        } else {
+            assert!(calls.is_empty());
+        }
+    }
+    store
+        .select_model_channel(&ModelChannelSelection::All)
+        .await
+        .unwrap();
+    assert_eq!(name().await.status(), StatusCode::OK);
+    assert_eq!(
+        provider.invocations.lock().unwrap()[1]
+            .request
+            .model
+            .model_id,
+        source
+    );
+    store
+        .select_model_channel(&ModelChannelSelection::None)
+        .await
+        .unwrap();
+    store.delete_model(&source).await.unwrap();
+    assert!(!name().await.status().is_success());
+    assert_eq!(provider.invocations.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn local_agent_names_use_only_the_first_message_text() {
     let store = Store::connect("sqlite::memory:").await.unwrap();
     let model_id = model(&store).await;

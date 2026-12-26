@@ -376,21 +376,24 @@ async fn configured_plugin_models(registry: &TransportRegistry) -> Vec<PluginMod
     }
 }
 
-pub(super) async fn configured_default_model_id(registry: &TransportRegistry) -> Result<String> {
-    let models = registry.store().cursor_models().await?;
-    // Published API models take precedence. Discover plugins only when needed.
-    let plugins = if models.is_empty() {
-        configured_plugin_models(registry).await
-    } else {
-        Vec::new()
-    };
-    let id = default_model_id(&models, &plugins);
-    if id.is_empty() {
-        return Err(crate::Error::Config(
-            "configure a model before generating a conversation title".into(),
-        ));
+pub(super) async fn title_model_id(registry: &TransportRegistry) -> Result<String> {
+    let catalog = registry.store().cursor_model_catalog().await?;
+    if let Some(model) = catalog.published.first() {
+        return Ok(model.model_hash.clone());
     }
-    Ok(id.to_owned())
+    let plugins = configured_plugin_models(registry).await;
+    if let Some(model) = plugins.first() {
+        return Ok(model.id.clone());
+    }
+    // Groups are published independently of their API sources. Select the
+    // group in catalog order so its routing and visibility rules still apply.
+    crate::alias::catalog::catalog(&registry.store().aliases().await?, &catalog.all, &plugins)
+        .into_iter()
+        .next()
+        .map(|group| group.id)
+        .ok_or_else(|| {
+            Error::Config("configure a model before generating a conversation title".into())
+        })
 }
 
 fn default_model_details(
