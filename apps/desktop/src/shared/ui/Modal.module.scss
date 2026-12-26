@@ -8,6 +8,10 @@
   place-items: center;
   padding: var(--window-header-height) 24px 24px;
   background: rgb(0 0 0 / 52%);
+
+  &[hidden] {
+    display: none;
+  }
 }
 
 .dragLayer {

@@ -19,7 +19,7 @@ import { ProxySettingsCard } from "./ProxySettingsCard";
 import { TabSettingsCard } from "./TabSettingsCard";
 import { Button } from "../../shared/ui/Button";
 import { Checkbox } from "../../shared/ui/Checkbox";
-import { StorageClearConfirmDialog as ConfirmDialog } from "./StorageClearConfirmDialog";
+import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Select } from "../../shared/ui/Select";
 import { TitledCard } from "../../shared/ui/TitledCard";
@@ -495,7 +495,7 @@ export function SettingsPage() {
           </button>
         </div>
       </TitledCard>
-      <ConfirmDialog
+      <DestructiveConfirm
         open={confirmClear}
         title={clearTitle}
         busy={clearing}
@@ -519,7 +519,7 @@ export function SettingsPage() {
           />
           <small>{clearDescription}</small>
         </div>
-      </ConfirmDialog>
+      </DestructiveConfirm>
     </div>
   );
   return <PageContent title={t("设置")} sections={[{ key: "settings", estimatedHeight: 1200, content }]} />;

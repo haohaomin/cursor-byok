@@ -4,7 +4,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { KeepAlive } from "keepalive-for-react";
 import { initializeI18n } from "/src/i18n/store";
-import { CursorDestructiveConfirm } from "/src/features/models/CursorDestructiveConfirm";
+import { DestructiveConfirm } from "/src/shared/ui/DestructiveConfirm";
 import "/src/styles/globals.scss";
 
 const audit = { cancellations: 0, confirmations: 0 };
@@ -14,7 +14,7 @@ const controls = {
   open: (_busy: boolean) => {},
   settle: (_success: boolean) => {},
 };
-Object.assign(window, { syntheticCursorConfirmLifecycle: controls });
+Object.assign(window, { syntheticConfirmLifecycle: controls });
 
 function ConfirmFixture() {
   const [open, setOpen] = useState(false);
@@ -23,18 +23,18 @@ function ConfirmFixture() {
   controls.settle = (success) => { if (success) setOpen(false); setBusy(false); };
   return <>
     <button type="button" onClick={() => controls.open(false)}>Open inert confirmation</button>
-    <CursorDestructiveConfirm open={open} busy={busy} title="Inert destructive confirmation"
+    <DestructiveConfirm open={open} busy={busy} title="Inert destructive confirmation"
       onCancel={() => { audit.cancellations++; setOpen(false); }}
       onConfirm={() => { audit.confirmations++; }}>
       Inert contents, no operations.
-    </CursorDestructiveConfirm>
+    </DestructiveConfirm>
   </>;
 }
 function Fixture() {
-  const [page, setPage] = useState("cursor");
+  const [page, setPage] = useState("source");
   controls.navigate = setPage;
-  return <KeepAlive activeCacheKey={page} include={["cursor", "other"]} max={2} enableActivity>
-    {page === "cursor" ? <ConfirmFixture /> : <h1>Inert destination page</h1>}
+  return <KeepAlive activeCacheKey={page} include={["source", "other"]} max={2} enableActivity>
+    {page === "source" ? <ConfirmFixture /> : <h1>Inert destination page</h1>}
   </KeepAlive>;
 }
 localStorage.setItem("cursor-byok.locale", "zh-CN");

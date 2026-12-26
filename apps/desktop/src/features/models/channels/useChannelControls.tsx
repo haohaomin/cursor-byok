@@ -5,7 +5,7 @@ import { ModelSelect } from "../../../shared/ui/ModelSelect";
 import { Select } from "../../../shared/ui/Select";
 import { FormField } from "../../../shared/ui/FormControls";
 import { Modal } from "../../../shared/ui/Modal";
-import { CursorDestructiveConfirm as ConfirmDialog } from "../CursorDestructiveConfirm";
+import { DestructiveConfirm } from "../../../shared/ui/DestructiveConfirm";
 import { useMessage } from "../../../shared/ui/message";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
 import { channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
@@ -113,9 +113,9 @@ export function useChannelControls() {
   const dialogs = <>
     {editor && <ChannelEditorDialog id={editor.id} draft={editor.draft} busy={cursorBusy}
       onChange={(draft) => setEditor({ ...editor, draft })} onClose={() => setEditor(null)} onSubmit={() => void save()} />}
-    <ConfirmDialog open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
+    <DestructiveConfirm open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
-    </ConfirmDialog>
+    </DestructiveConfirm>
     <Modal open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
       onClose={() => { if (!submittedMove.current) setMoving(null); }} onSubmit={() => void submitMove()}>
       {moving && <div className={styles.editor}>

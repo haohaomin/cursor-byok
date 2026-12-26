@@ -3,8 +3,14 @@
 // one React commit. Keep every covered dialog out of keyboard and AX navigation.
 const layers = new Set<HTMLElement>();
 
+let top: HTMLElement | undefined;
+
+export function topDialog() {
+  return top;
+}
+
 function updateIsolation() {
-  let top: HTMLElement | undefined;
+  top = undefined;
   for (const layer of layers) {
     if (layer.isConnected && (!top || top.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING)) {
       top = layer;

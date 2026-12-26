@@ -11,13 +11,13 @@ import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
-import { CursorDestructiveConfirm as ConfirmDialog } from "./CursorDestructiveConfirm";
+import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { OpenCursorButton } from "./OpenCursorButton";
 import { ActionMenu } from "../../shared/ui/ActionMenu";
-import { ConfirmDialog as CaInstallConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
@@ -557,7 +557,7 @@ export function CursorSettingsPage() {
     <PageContent title="Cursor" sections={caReady && (models.length > 0 || pluginModels.length > 0 || modelChannels.channels.length > 0) ? channelSections : [{ key: "cursor-settings", estimatedHeight: 380, content }]} />
     {channelControls.dialogs}
     <CursorRemoteGuide open={remoteGuideOpen} onClose={() => setRemoteGuideOpen(false)} returnFocus={returnRemoteGuideFocus} />
-    <ConfirmDialog
+    <DestructiveConfirm
       open={confirmDisableTakeover}
       title={t("关闭接管Cursor？")}
       cancelLabel={t("取消")}
@@ -569,13 +569,13 @@ export function CursorSettingsPage() {
       }}
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
-    </ConfirmDialog>
+    </DestructiveConfirm>
     <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
-    <CaInstallConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
+    <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
       <div className={styles.editor}>
         <strong>{t("需要授权安装证书")}</strong>
         <span role="status">{caCopyStatus === "copied"
@@ -583,8 +583,8 @@ export function CursorSettingsPage() {
           : caCopyStatus === "manual" ? t("请手动复制下方文本。") : t("加载中…")}</span>
         <pre className={styles.command}>{caCommand}</pre>
       </div>
-    </CaInstallConfirmDialog>
-    <ConfirmDialog open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></ConfirmDialog>
+    </ConfirmDialog>
+    <DestructiveConfirm open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></DestructiveConfirm>
   </>;
 }
 

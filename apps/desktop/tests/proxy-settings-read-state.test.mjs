@@ -86,7 +86,7 @@ function fixture(locale = "zh-CN") {
   }, { get: (target, key) => target[key] ?? denied });
   const leaves = Object.fromEntries(["PageContent", "LegacyModelImport", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
     "CompactionSettingsCard", "AppApiSettingsCard", "ImageGenerationSettingsCard", "ExternalApiSettingsCard", "ExploreSettingsCard",
-    "PricingSettingsCard", "TabSettingsCard", "ConfirmDialog", "FormField", "Select", "Checkbox"].map(name => [name, leaf]));
+    "PricingSettingsCard", "TabSettingsCard", "DestructiveConfirm", "FormField", "Select", "Checkbox"].map(name => [name, leaf]));
   const cardBindings = { t, styles: {}, TitledCard, Button, TextInput, Select: leaf, Checkbox: leaf };
   const ProxySettingsCard = loadCard({ ...cardBindings, useId });
   const cardForActions = loadCard({ ...cardBindings, useId: () => "fixture-proxy" });

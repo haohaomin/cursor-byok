@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEventHandler, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { ScrollableContent } from "../virtual/ScrollableContent";
 import controls from "./Controls.module.scss";
 import styles from "./Modal.module.scss";
-import { registerModalLayer } from "./modalIsolation";
+import { registerModalLayer, topDialog } from "./modalIsolation";
 
 type ModalProps = {
   id?: string;
@@ -45,6 +46,11 @@ function focusableElements(root: HTMLElement) {
 }
 
 export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitHref, submitDisabled = false }: ModalProps) {
+  // Body portals outlive the route during Activity's hide transition. Hide
+  // the mask immediately, keeping the mounted form and any pending requests.
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
+  const visible = open && routeActive;
   const dialog = useRef<HTMLDivElement>(null);
   const submitControl = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const rememberSubmit = (node: HTMLButtonElement | HTMLAnchorElement | null) => { submitControl.current = node; };
@@ -55,15 +61,15 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
   const openingFocus = useRef<HTMLElement | null>(null);
   closeRef.current = onClose;
   busyRef.current = Boolean(busy);
-  returnFocusRef.current = returnFocus;
+  returnFocusRef.current = routeActive ? returnFocus : () => null;
   useLayoutEffect(() => {
-    if (!open || !dialog.current) return;
+    if (!visible || !dialog.current) return;
     // Capture the opener before the new layer makes its containing dialog inert.
     openingFocus.current = document.activeElement as HTMLElement | null;
     return registerModalLayer(dialog.current);
-  }, [open]);
+  }, [visible]);
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const previous = openingFocus.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || dialog.current !== topDialog()) return;
@@ -90,21 +96,16 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
         first.focus();
       }
     };
-    // Inert elements cannot receive focus, but a document key listener can
-    // still run for their covered dialog. Do not compete with the new layer.
-    const onActiveKey = (event: KeyboardEvent) => {
-      if (!dialog.current?.inert) onKey(event);
-    };
-    document.addEventListener("keydown", onActiveKey);
+    document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("keydown", onActiveKey);
+      document.removeEventListener("keydown", onKey);
       const target = returnFocusRef.current ? returnFocusRef.current() : previous;
       const top = topDialog();
       if (target && document.contains(target) && (!top || top.contains(target))) target.focus();
     };
-  }, [open]);
+  }, [visible]);
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const focusFrame = requestAnimationFrame(() => {
       const currentDialog = dialog.current;
       if (!currentDialog || currentDialog !== topDialog()) return;
@@ -116,11 +117,11 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       (target ?? currentDialog).focus();
     });
     return () => cancelAnimationFrame(focusFrame);
-  }, [busy, initialFocus, open]);
+  }, [busy, initialFocus, visible]);
   if (!open) return null;
-  return createPortal(<div className={styles.mask}>
+  return createPortal(<div className={styles.mask} hidden={!visible}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
-    <div id={id} ref={dialog} data-byok-modal className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
+    <div id={id} ref={dialog} className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
       <header id={titleId}>{title}</header>
       {banner && <div className={styles.banner}>{banner}</div>}
       {scrollBody
@@ -135,10 +136,4 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       </footer>
     </div>
   </div>, document.body);
-}
-
-// Modal masks are sibling portals with the same stacking level. Only the
-// last rendered (topmost) dialog may trap focus or handle dismissal.
-function topDialog() {
-  return [...document.body.querySelectorAll<HTMLElement>("[data-byok-modal]")].at(-1);
 }

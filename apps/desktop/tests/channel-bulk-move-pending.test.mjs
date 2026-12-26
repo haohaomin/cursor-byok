@@ -14,7 +14,7 @@ assert.doesNotMatch(body,/^(?:import|export)\s/m);
 const walk=node=>node?.props?[node,...Children.toArray(node.props.children).flatMap(walk)]:[];
 const demand=xs=>{assert.equal(xs.length,1);return xs[0];};
 const stub=()=>null;
-const [Modal,ModelSelect,Select,FormField,ConfirmDialog,ChannelEditor]=Array.from({length:6},()=>stub.bind(null));
+const [Modal,ModelSelect,Select,FormField,DestructiveConfirm,ChannelEditorDialog]=Array.from({length:6},()=>stub.bind(null));
 const forbid=()=>assert.fail("outside the fake move and its confirmation");
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const copy=xs=>[...xs];
@@ -60,7 +60,7 @@ function fixture(){
   },{get:(o,k)=>Object.hasOwn(o,k)?o[k]:forbid});
   const deps={
     el,fragment,useState,useMemo:compute=>compute(),useEffect:effect=>effect(),useRef:x=>useState(()=>({current:x}))[0],api,appStore,useAppStore:()=>status,
-    useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditor,ConfirmDialog,
+    useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditorDialog,DestructiveConfirm,
     emptyChannelDraft:forbid,channelInput:forbid,modelProviderName:()=>"fake",
     t:(s,d={})=>s.replace(/\{(\w+)\}/g,(_,k)=>d[k]),styles:{},
   };

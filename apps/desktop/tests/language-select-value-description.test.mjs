@@ -61,7 +61,7 @@ function stage(locale) {
   const TitledCard = ({ title, children }) => createElement("section", {}, createElement("h2", {}, title), children);
   const leafNames = ["PageContent", "LegacyModelImport", "AppLifecycleSettingsCard", "CursorPromptsCard", "CommitSettingsCard",
     "CompactionSettingsCard", "AppApiSettingsCard", "ImageGenerationSettingsCard", "ExternalApiSettingsCard", "ExploreSettingsCard",
-    "PricingSettingsCard", "ProxySettingsCard", "TabSettingsCard", "Button", "Checkbox", "ConfirmDialog", "FormField", "TextInput"];
+    "PricingSettingsCard", "ProxySettingsCard", "TabSettingsCard", "Button", "Checkbox", "DestructiveConfirm", "FormField", "TextInput"];
   const SettingsPage = loadPage({
     ...Object.fromEntries(leafNames.map(name => [name, leaf])),
     ...mockPageHooks, ...i18n, t, Select, TitledCard, styles: {}, window,
