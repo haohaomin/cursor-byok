@@ -1,7 +1,10 @@
 //! Correlates Tool completion events and gates final result delivery.
 use std::collections::BTreeMap;
 
-use super::super::shell_output::{truncate_edges, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT};
+use super::super::{
+    shell_output::{truncate_edges, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT},
+    text::nonblank,
+};
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::limit_tool_result_text};
 
 const KIB: usize = 1024;
@@ -62,10 +65,7 @@ pub(super) fn shell_error(text: &str) -> String {
 
 // Chat and Responses only receive the text, without the native error variant.
 fn shell_diagnostic(text: &mut String, description: &str) {
-    if text
-        .trim_matches(super::super::text::js_whitespace)
-        .is_empty()
-    {
+    if nonblank(text).is_none() {
         *text = description.into();
     } else if text.len() > SHELL_INTERLEAVED_LIMIT {
         *text = shell_error(text);
@@ -111,19 +111,29 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
     for part in [head.as_mut(), tail.as_mut()].into_iter().flatten() {
         *part = truncate_edges("Shell excerpt", part, (SHELL_INTERLEAVED_LIMIT - 128) / 2);
     }
-    if let Some(text) = combined.as_mut().filter(|text| !text.is_empty()) {
+    if let Some(text) = combined.as_mut().filter(|text| nonblank(text).is_some()) {
         *text = truncate_edges("Shell interleaved output", text, SHELL_INTERLEAVED_LIMIT);
-    } else if let Some(count) = omitted.filter(|n| *n > 0) {
-        // Cursor renders interleaved_output. A partial excerpt must not
-        // displace separate streams or bring back text the client filtered.
-        let marker = format!("[truncated: {count} characters omitted]");
-        let no_streams = stdout.is_empty() && stderr.is_empty();
-        match (head.as_deref(), tail.as_deref()) {
-            (Some(first), Some(last)) => *combined = Some(format!("{first}\n{marker}\n{last}")),
-            (Some(first), None) if no_streams => *combined = Some(format!("{first}\n{marker}")),
-            (None, Some(last)) if no_streams => *combined = Some(format!("{marker}\n{last}")),
-            _ => {}
-        }
+        return;
+    }
+    // Cursor prefers any nonempty interleaved string, even a blank one.
+    // Only a complete, explicitly elided preview can supersede real streams.
+    if combined.as_ref().is_some_and(|text| !text.is_empty()) {
+        *combined = None;
+    }
+    let first = head.as_deref().and_then(nonblank);
+    let last = tail.as_deref().and_then(nonblank);
+    let count = omitted.filter(|n| *n > 0);
+    let complete = first.is_some() && last.is_some() && count.is_some();
+    if !complete && (nonblank(stdout).is_some() || nonblank(stderr).is_some()) {
+        return;
+    }
+    let marker = count.map(|n| format!("[truncated: {n} characters omitted]"));
+    let preview = [first, marker.as_deref(), last]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    if !preview.is_empty() {
+        *combined = Some(preview.join("\n"));
     }
 }
 
@@ -639,6 +649,40 @@ fn utf8_prefix(value: &str, limit: usize) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_preview_keeps_the_only_available_excerpt_without_guessing_a_count() {
+        for (head, tail, omitted, expected) in [
+            (Some("中文"), None, None, "中文"),
+            (None, Some("结果"), Some(0), "结果"),
+            (None, None, Some(123), "[truncated: 123 characters omitted]"),
+            (
+                Some("前"),
+                Some("后"),
+                Some(16),
+                "前\n[truncated: 16 characters omitted]\n后",
+            ),
+        ] {
+            let mut result = pb::ShellResult {
+                result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                    output_head: head.map(str::to_owned),
+                    output_tail: tail.map(str::to_owned),
+                    elided_chars: omitted,
+                    interleaved_output: Some("\u{feff}\r\n".into()),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            gate_shell_result(&mut result);
+            let once = result.clone();
+            gate_shell_result(&mut result);
+            assert_eq!(result, once);
+            let Some(pb::shell_result::Result::Success(r)) = result.result else {
+                unreachable!()
+            };
+            assert_eq!(r.interleaved_output.as_deref(), Some(expected));
+        }
+    }
 
     #[test]
     fn shell_excerpt_is_bounded_once_and_never_replaces_combined_output() {

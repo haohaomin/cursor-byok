@@ -40,7 +40,9 @@ fn shell_excerpt(result: &pb::ShellResult) -> (bool, bool) {
     let omitted = count.is_some_and(|n| n > 0);
     (
         head.is_some() || tail.is_some() || omitted,
-        head.is_some() && tail.is_some() && omitted,
+        head.as_deref().and_then(nonblank).is_some()
+            && tail.as_deref().and_then(nonblank).is_some()
+            && omitted,
     )
 }
 
@@ -220,7 +222,11 @@ fn shell_text(
     if let Some(path) = path.and_then(nonblank) {
         parts.push(format!("output_file_path={path}"));
     }
-    if let Some(text) = combined.filter(|text| prefer_combined && !text.is_empty()) {
+    let no_streams = nonblank(stdout).is_none() && nonblank(stderr).is_none();
+    if let Some(text) = combined
+        .and_then(nonblank)
+        .filter(|_| prefer_combined || no_streams)
+    {
         parts.push(text.to_owned());
         return parts.join("\n");
     }
@@ -228,13 +234,8 @@ fn shell_text(
         (false, false) => parts.push(format!("{stdout}\n\n<stderr>\n{stderr}\n</stderr>")),
         (false, true) => parts.push(stdout.into()),
         (true, false) => parts.push(stderr.into()),
-        (true, true) => {
-            if let Some(text) = combined.filter(|text| !text.is_empty()) {
-                parts.push(text.to_owned());
-            } else if parts.is_empty() {
-                return "shell completed without output".into();
-            }
-        }
+        (true, true) if parts.is_empty() => return "shell completed without output".into(),
+        (true, true) => {}
     }
     parts.join("\n")
 }

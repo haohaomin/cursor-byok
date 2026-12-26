@@ -646,6 +646,68 @@ async fn combined_only_shell_reply_is_visible_once_without_inventing_stdout() {
 }
 
 #[tokio::test]
+async fn blank_shell_preview_does_not_hide_the_final_stream_or_restore_filtered_text() {
+    let visible = format!("[{{\"body\":\"{}\"}}]\n", "中文🙂".repeat(850));
+    for failed in [false, true] {
+        let mut session = Session::new().await;
+        session
+            .event(Event::Stdout(pb::ShellStreamStdout {
+                data: "filtered".into(),
+            }))
+            .await;
+        let blank = Some("\r\n\u{feff}\t ".to_owned());
+        let reply = if failed {
+            pb::shell_result::Result::Failure(pb::ShellFailure {
+                exit_code: 7,
+                stderr: visible.clone(),
+                interleaved_output: blank,
+                ..Default::default()
+            })
+        } else {
+            pb::shell_result::Result::Success(pb::ShellSuccess {
+                stdout: visible.clone(),
+                interleaved_output: blank,
+                ..Default::default()
+            })
+        };
+        session.direct(reply).await;
+        let history = session.finish(false).await;
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("missing Shell card")
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let (text, combined) = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => (r.stdout, r.interleaved_output),
+            pb::shell_result::Result::Failure(r) => (r.stderr, r.interleaved_output),
+            _ => panic!("missing command result"),
+        };
+        assert_eq!(text, visible);
+        assert!(
+            combined.is_none(),
+            "Cursor prefers any nonempty combined string"
+        );
+        assert_eq!(history[0].is_error, failed);
+        assert!(history[0].content.ends_with(&visible));
+        assert!(!history[0].content.contains("filtered"));
+    }
+}
+
+#[tokio::test]
+async fn blank_shell_stream_does_not_hide_combined_output_from_the_model() {
+    let mut session = Session::new().await;
+    let reply = pb::shell_result::Result::Success(pb::ShellSuccess {
+        stdout: " \n".into(),
+        interleaved_output: Some("  中文\n".into()),
+        ..Default::default()
+    });
+    session.direct(reply.clone()).await;
+    let history = session.finish(false).await;
+    assert_eq!(history[0].content, "  中文\n");
+    assert_eq!(session.shell_result.unwrap().result, Some(reply));
+}
+
+#[tokio::test]
 async fn shell_excerpt_reaches_card_history_and_model_without_repeating_the_prefix() {
     for failed in [false, true] {
         let mut session = Session::new().await;
