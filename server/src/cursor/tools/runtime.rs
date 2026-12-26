@@ -126,6 +126,15 @@ pub(super) fn terminal_file_path(folder: &str, id: &str) -> String {
     format!("{folder}{separator}{id}.txt")
 }
 
+pub(super) fn is_shell_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub(in crate::cursor) fn terminal_path_for_task(folder: &str, id: &str) -> Option<String> {
+    let folder = super::text::nonblank(folder)?;
+    is_shell_id(id).then(|| terminal_file_path(folder, id))
+}
+
 pub use super::edit::policy::EditPolicy;
 
 #[derive(Clone, Debug)]

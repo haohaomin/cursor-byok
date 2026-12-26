@@ -201,7 +201,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "5591ee5f01b10bb914ee77a463310c3c94ff2451025df97a8bb16da9e3e133d5",
+        "8758d8d13ed3e3cd7f4244236ec08a454986f1d1122665c305c9f681cded8ddc",
     );
     assert_mode(
         &assets,
@@ -229,7 +229,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Write",
             "StrReplace",
         ],
-        "12c2e75359e008ef5ca452c49196bb66aef10549ea60bc3b64c43b4e956c7444",
+        "4b5045c712df758fcaa38253ad1989047a77beb9e8fa877b91f6885b95715faf",
     );
     assert_mode(
         &assets,
@@ -257,7 +257,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "5591ee5f01b10bb914ee77a463310c3c94ff2451025df97a8bb16da9e3e133d5",
+        "8758d8d13ed3e3cd7f4244236ec08a454986f1d1122665c305c9f681cded8ddc",
     );
     assert_mode(
         &assets,
@@ -287,7 +287,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "UpdateGoal",
             "Await",
         ],
-        "3fe02d46578ec961188e2b522510054cb7a4ac200f4993cd24dc6455e21d1601",
+        "119d59e62a30442d1b656e754d1f5575240a8c77be1638ce873549587ab98bea",
     );
     assert_mode(
         &assets,
@@ -315,7 +315,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "SembleFindRelated",
             "Await",
         ],
-        "3fbb56d5af826fb84aaf8ccbdb00972cc4c9f1d1f6caa3380d1594aa4442e529",
+        "750250b0350ee4b9e9fe65767036bc51e38b94785f02121331354f65fc9f9c64",
     );
     assert_mode(
         &assets,
@@ -325,7 +325,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "ed2c6b8eb740b65b52466128077baa3892e4061228961faf5077544811bda465"
+        "f334fdf008dcc933415f75b7f8b1a1e97ed68187d4fec0d7810b0488536092af"
     );
     let task = assets
         .mode(Mode::Agent)

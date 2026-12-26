@@ -60,6 +60,7 @@ pub(crate) fn background_task_id(
 pub(super) fn project(
     action: &pb::BackgroundTaskCompletionAction,
     mode: i32,
+    terminals_folder: Option<&str>,
 ) -> Result<Vec<Projection>> {
     if action.completions.is_empty() {
         return Err(Error::Protocol(
@@ -146,7 +147,7 @@ pub(super) fn project(
                 "conflicting background task completion: {identity}"
             )));
         }
-        let context = completion_context(completion, kind, reason, agent_id)?;
+        let context = completion_context(completion, kind, reason, agent_id, terminals_folder)?;
         let projection = Projection {
             index,
             context,
@@ -215,6 +216,7 @@ fn completion_context(
     kind: pb::BackgroundTaskKind,
     reason: pb::BackgroundTaskCompletionReason,
     agent_id: Option<&str>,
+    terminals_folder: Option<&str>,
 ) -> Result<String> {
     let status = status(completion, reason)?;
     let mut fields = vec![
@@ -265,11 +267,18 @@ fn completion_context(
     );
     optional_field(&mut fields, "agent_id", agent_id);
     optional_field(&mut fields, "detail", completion.detail.as_deref());
-    optional_field(
-        &mut fields,
-        "output_path",
-        completion.output_path.as_deref(),
-    );
+    let output_path = completion.output_path.as_deref().filter(|p| !p.is_empty());
+    if output_path.is_none()
+        && kind == pb::BackgroundTaskKind::Shell
+        && reason == pb::BackgroundTaskCompletionReason::TaskFinished
+    {
+        let path = terminals_folder.and_then(|folder| {
+            crate::cursor::tools::runtime::terminal_path_for_task(folder, &completion.task_id)
+        });
+        optional_field(&mut fields, "output_path", path.as_deref());
+    } else {
+        optional_field(&mut fields, "output_path", output_path);
+    }
     optional_field(&mut fields, "thread_id", completion.thread_id.as_deref());
     Ok(format!(
         "<system_notification>\n{description}\n\n<task>\n{}\n</task>\n</system_notification>",

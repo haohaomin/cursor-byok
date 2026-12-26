@@ -182,7 +182,7 @@ pub(crate) fn background_completion_events(
         return Ok(Vec::new());
     };
     Ok(
-        insert_messages::project(completion, pb::AgentMode::Agent as i32)?
+        insert_messages::project(completion, pb::AgentMode::Agent as i32, None)?
             .into_iter()
             .map(|projection| (projection.index, projection.turn_user.message_id))
             .collect(),
@@ -859,7 +859,11 @@ pub(crate) async fn prepare(
         else {
             unreachable!()
         };
-        let projections = insert_messages::project(action, mode_number)?;
+        let folder = request_context
+            .env
+            .as_ref()
+            .map(|env| env.terminals_folder.as_str());
+        let projections = insert_messages::project(action, mode_number, folder)?;
         let ids: Vec<_> = projections
             .iter()
             .map(|p| p.turn_user.message_id.as_str())
@@ -1206,7 +1210,7 @@ async fn action(
                 action_context: String::new(),
                 event_id: None,
                 input_id: None,
-                starts_turn: !insert_messages::project(action, mode)?.is_empty(),
+                starts_turn: !insert_messages::project(action, mode, None)?.is_empty(),
                 turn_user: None,
                 compacting: false,
                 background_completion: true,

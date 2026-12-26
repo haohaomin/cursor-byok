@@ -633,6 +633,33 @@ async fn missing_numeric_terminal_read_suggests_the_full_filename_without_retryi
 async fn terminal_read_hint_compares_windows_separators_and_keeps_the_await_path() {
     for (folder, path, reported, expected) in [
         (
+            "/p/terminals",
+            "terminals/42",
+            "/workspace/terminals/42",
+            Some("/p/terminals/42.txt"),
+        ),
+        ("/p/t", "terminals/42", "", Some("/p/t/42.txt")),
+        (
+            r"C:\p\terminals",
+            "terminals/007",
+            r"D:\项目\terminals\007",
+            Some(r"C:\p\terminals\007.txt"),
+        ),
+        (
+            r"C:\t",
+            r"terminals\42",
+            "C:/terminals/42",
+            Some(r"C:\t\42.txt"),
+        ),
+        ("/p/t", "terminals/42", "/workspace/terminals/43", None),
+        ("/p/t", "terminals/42", "/workspace/other/42", None),
+        ("/p/t", "terminals/42", "other/terminals/42", None),
+        ("/p/t", r"terminals\42", "", None),
+        ("/p/t", "sub/terminals/42", "", None),
+        ("/p/t", "terminals//42", "", None),
+        ("/p/t", "terminals/４２", "", None),
+        ("", "terminals/42", "", None),
+        (
             r"C:\项目 目录\terminals",
             "C:/项目 目录/terminals/007",
             r"C:\项目 目录\terminals\007",

@@ -40,7 +40,7 @@ impl Arguments {
     }
 
     fn is_shell(&self) -> bool {
-        !self.task_id.is_empty() && self.task_id.bytes().all(|b| b.is_ascii_digit())
+        super::runtime::is_shell_id(&self.task_id)
     }
 }
 

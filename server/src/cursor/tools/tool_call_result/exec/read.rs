@@ -2,7 +2,7 @@
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        tools::text::{line_breaks, missing_lines, nonblank, nonblank_or},
+        tools::text::{line_breaks, missing_lines, nonblank_or},
     },
     Error, Result,
 };
@@ -46,12 +46,6 @@ pub(super) fn render(
 fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String> {
     use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
 
-    let (_, id) = requested.rsplit_once(['/', '\\'])?;
-    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let full = crate::cursor::tools::runtime::terminal_file_path(nonblank(folder)?, id);
-    let expected = full.strip_suffix(".txt")?;
     // Compare separators only. Path normalization could silently collapse
     // extra separators or dot components, or reinterpret a Unix filename.
     let root = Utf8WindowsPath::new(folder);
@@ -60,6 +54,22 @@ fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String
             root.components().prefix_kind(),
             Some(Utf8WindowsPrefix::Disk(_) | Utf8WindowsPrefix::UNC(..))
         );
+    let separator = |c| c == '/' || windows && c == '\\';
+    let (parent, id) = requested.rsplit_once(separator)?;
+    let full = crate::cursor::tools::runtime::terminal_path_for_task(folder, id)?;
+    // The CLI expands a relative terminals/<id> against its workspace, which
+    // is usually a different directory from the client's terminal files.
+    if parent == "terminals" {
+        let (dir, file) = reported.rsplit_once(separator)?;
+        let absolute = if windows {
+            Utf8WindowsPath::new(reported).is_absolute()
+        } else {
+            reported.starts_with('/')
+        };
+        let same_dir = dir == parent || absolute && dir.rsplit(separator).next() == Some(parent);
+        return (file == id && same_dir).then_some(full);
+    }
+    let expected = full.strip_suffix(".txt")?;
     let matches = |path: &str| {
         path == expected || windows && path.split(['/', '\\']).eq(expected.split(['/', '\\']))
     };

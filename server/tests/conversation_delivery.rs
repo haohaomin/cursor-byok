@@ -570,6 +570,7 @@ async fn issue300_successful_shell_notification_finishes_without_polling_delay()
         action.completions[0].status = pb::BackgroundTaskStatus::Success as i32;
         action.completions[0].title = "Issue 300 timed shell".into();
         action.completions[0].detail = Some("ISSUE300_SHELL_DONE exit_code=0".into());
+        action.completions[0].output_path = None;
         if !with_tool_id {
             action.completions[0].tool_call_id = None;
         }
@@ -597,7 +598,8 @@ async fn issue300_successful_shell_notification_finishes_without_polling_delay()
         assert!(parts
             .iter()
             .any(|part| matches!(part, ContentPart::Text { text }
-            if text.contains("status: success") && text.contains("ISSUE300_SHELL_DONE"))));
+            if text.contains("status: success") && text.contains("ISSUE300_SHELL_DONE")
+                && !text.contains("output_path:"))));
         assert!(!checkpoint.turns.is_empty());
         println!(
             "issue300 successful Shell completion with_tool_id={with_tool_id} model_resumed_ms={} transport_ended_ms={}",
@@ -605,6 +607,74 @@ async fn issue300_successful_shell_notification_finishes_without_polling_delay()
             elapsed.as_millis()
         );
     }
+}
+
+#[tokio::test]
+async fn completed_shell_supplies_the_await_path_only_for_numeric_ids_without_a_path() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("path-response", "done"));
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("shell-path").await.unwrap();
+    let mut message = shell_completion_run(Default::default());
+    let Some(pb::agent_client_message::Message::RunRequest(request)) = message.message.as_mut()
+    else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::BackgroundTaskCompletionAction(action)) =
+        request.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.request_context = Some(pb::RequestContext {
+        env: Some(pb::RequestContextEnv {
+            terminals_folder: r"C:\项目\terminals".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let shell = &action.completions[0];
+    action.completions.extend([
+        pb::BackgroundTaskCompletion {
+            task_id: "007".into(),
+            output_path: None,
+            ..shell.clone()
+        },
+        pb::BackgroundTaskCompletion {
+            task_id: "shell-42".into(),
+            output_path: None,
+            ..shell.clone()
+        },
+        pb::BackgroundTaskCompletion {
+            task_id: "42".into(),
+            kind: pb::BackgroundTaskKind::Subagent as i32,
+            subagent_id: Some("child".into()),
+            output_path: None,
+            ..shell.clone()
+        },
+    ]);
+    drive_completion(&handle, message).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let paths = requests[0]
+        .history
+        .iter()
+        .filter_map(|message| {
+            let ProjectedContent::Parts(parts) = &message.content else {
+                return None;
+            };
+            let [ContentPart::Text { text }] = parts.as_slice() else {
+                return None;
+            };
+            text.lines()
+                .find_map(|line| line.strip_prefix("output_path: "))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["/tmp/977679.txt", r"C:\项目\terminals\007.txt"]);
 }
 
 #[tokio::test]

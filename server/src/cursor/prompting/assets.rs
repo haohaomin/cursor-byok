@@ -195,6 +195,18 @@ mod tests {
     #[test]
     fn embedded_mode_prompts_identify_terminal_file_suffix() {
         let assets = PromptAssets::embedded().unwrap();
+        for name in ["Shell", "Await"] {
+            let tool = assets
+                .mode(Mode::Agent)
+                .tools
+                .iter()
+                .find(|t| t.name == name)
+                .unwrap();
+            assert!(
+                tool.description.contains("output_file_path") && tool.description.contains(".txt"),
+                "{name} should identify the complete terminal filename"
+            );
+        }
         for mode in [
             Mode::Agent,
             Mode::Ask,
