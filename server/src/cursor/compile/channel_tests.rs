@@ -850,6 +850,16 @@ async fn new_custom_tasks_use_the_selected_role_model_and_its_parameters() {
         assert!(args.readonly);
     }
     assert_eq!(dispatch(&ctx, "inspector", None, None).model_id, "parent");
+    for kind in [" Inspector ", "\u{feff}Inspector\t"] {
+        let args = dispatch(&ctx, kind, None, None);
+        assert_eq!(args.subagent_type, "Inspector");
+        assert_eq!(args.model_id, "writer");
+        assert_eq!(args.model_parameters, alternate.parameters);
+        assert!(args.readonly);
+    }
+    let distinct = dispatch(&ctx, " inspector ", None, None);
+    assert_eq!(distinct.subagent_type, "inspector");
+    assert!(!distinct.readonly);
     assert_eq!(
         dispatch(&ctx, "Inspector", Some("chosen"), None).model_id,
         "chosen"
@@ -890,6 +900,22 @@ async fn new_custom_tasks_use_the_selected_role_model_and_its_parameters() {
     req.subagent_model_overrides = vec![override_for("Inspector", "disabled")];
     let disabled = prepare_request(&store, &req).await.unwrap();
     assert!(disabled.exec.task_disabled(&task("Inspector")));
+    let padded = task(" Inspector ");
+    assert!(disabled.exec.task_disabled(&padded));
+    let prepared = disabled.exec.prepare_call(&padded).unwrap();
+    assert!(disabled.exec.task_disabled(&prepared));
+    assert_eq!(padded.arguments["subagent_type"], " Inspector ");
+    ctx.update_roles(&mut pb::RequestContext {
+        custom_subagents: vec![pb::CustomSubagent {
+            name: " Inspector ".into(),
+            permission_mode: pb::CustomSubagentPermissionMode::Readonly as i32,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let exact = dispatch(&ctx, " Inspector ", None, None);
+    assert_eq!(exact.subagent_type, " Inspector ");
+    assert!(exact.readonly);
     ctx.update_roles(&mut pb::RequestContext::default());
     assert_eq!(dispatch(&ctx, "Inspector", None, None).model_id, "parent");
 }
@@ -1055,6 +1081,9 @@ async fn cli_optional_task_type_defaults_on_create_and_restores_the_role_on_resu
         ("self", None, "generalPurpose", false),
         ("agent", None, "Inspector", true),
         ("agent", Some(""), "Inspector", true),
+        ("agent", Some("  \t"), "Inspector", true),
+        ("agent", Some("\u{feff}"), "Inspector", true),
+        ("", Some("  "), "generalPurpose", false),
         ("guide", None, "cursor-guide", true),
         ("search", None, "explore", false),
         ("search", Some("Inspector"), "Inspector", true),

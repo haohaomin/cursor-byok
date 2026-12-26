@@ -5,7 +5,7 @@ use crate::{
     cursor::{
         checkpoint::{messages, same_turn},
         protocol::proto::agent::v1 as pb,
-        tools::runtime::{subagent_key, TaskTarget},
+        tools::runtime::{subagent_key, ExecContext, TaskTarget},
         TransportParent,
     },
     model::{RunKind, SubagentKind},
@@ -19,6 +19,7 @@ pub(super) async fn parent(
     store: &Store,
     parent: Option<TransportParent>,
     request: &pb::AgentRunRequest,
+    exec: &ExecContext,
 ) -> Result<Option<RunKind>> {
     let Some(TransportParent {
         request_id: Some(request_id),
@@ -62,7 +63,7 @@ pub(super) async fn parent(
     let args = &call.arguments;
     if TaskTarget::from_call(call) != TaskTarget::Fork
         || args["prompt"].as_str() != Some(user.text.as_str())
-        || subagent_key(args["subagent_type"].as_str().unwrap_or_default()) != subagent_key(role)
+        || subagent_key(exec.task_role(call)) != subagent_key(role)
     {
         return Ok(None);
     }

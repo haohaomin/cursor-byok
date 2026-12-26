@@ -234,13 +234,24 @@ impl ExecContext {
                     .any(|r| r.name == kind && r.readonly))
     }
 
+    // Dispatch and fork recovery must agree on the role. Prefer exact names
+    // in the directory or settings before removing model-supplied padding.
+    pub(crate) fn task_role<'a>(&self, call: &'a ToolCall) -> &'a str {
+        let name = call.arguments["subagent_type"]
+            .as_str()
+            .unwrap_or("generalPurpose");
+        let trimmed = name.trim_matches(super::text::js_whitespace);
+        if name != trimmed
+            && (self.subagent_roles.iter().any(|role| role.name == name)
+                || self.subagent_models.contains_key(name))
+        {
+            return name;
+        }
+        trimmed
+    }
+
     fn task_model(&self, call: &ToolCall) -> Option<&SubagentModel> {
-        let kind = call
-            .arguments
-            .get("subagent_type")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        self.subagent_models.get(subagent_key(kind))
+        self.subagent_models.get(subagent_key(self.task_role(call)))
     }
 
     /// Resolve after Task.model has been finalized. A role override belongs
@@ -302,7 +313,8 @@ impl ExecContext {
             .arguments
             .get("subagent_type")
             .and_then(serde_json::Value::as_str)
-            .is_none_or(str::is_empty)
+            .and_then(super::text::nonblank)
+            .is_none()
         {
             let kind = state
                 .and_then(|s| s.subagent_type.as_ref())
@@ -326,16 +338,21 @@ impl ExecContext {
         if !call.name.eq_ignore_ascii_case("Task") {
             return Ok(call.clone());
         }
-        let arguments = call
-            .arguments
-            .as_object()
-            .ok_or_else(|| Error::Protocol("Task arguments must be a JSON object".into()))?;
-        let subagent_type = arguments
-            .get("subagent_type")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("generalPurpose");
+        if !call.arguments.is_object() {
+            return Err(Error::Protocol(
+                "Task arguments must be a JSON object".into(),
+            ));
+        }
+        let subagent_type = self.task_role(call);
+        let mut prepared = call.clone();
+        if call.arguments["subagent_type"]
+            .as_str()
+            .is_some_and(|name| name != subagent_type)
+        {
+            prepared.arguments["subagent_type"] = subagent_type.into();
+        }
         if self.task_disabled(call) {
-            return Ok(call.clone());
+            return Ok(prepared);
         }
         let target = TaskTarget::from_call(call);
         let role = self.subagent_roles.iter().find(|role| {
@@ -362,12 +379,7 @@ impl ExecContext {
                 "Task subagent type {subagent_type} has no model"
             )));
         }
-        let mut prepared = call.clone();
-        prepared
-            .arguments
-            .as_object_mut()
-            .expect("Task arguments were validated")
-            .insert("model".into(), serde_json::Value::String(model.to_owned()));
+        prepared.arguments["model"] = model.to_owned().into();
         Ok(prepared)
     }
 }

@@ -1022,7 +1022,7 @@ pub(crate) async fn prepare(
             run_id,
             cursor_request_id: Some(request_id.into()),
             conversation_id,
-            kind: super::fork::parent(store, parent, request)
+            kind: super::fork::parent(store, parent, request, &context.exec)
                 .await?
                 .unwrap_or(RunKind::Root),
             model,
