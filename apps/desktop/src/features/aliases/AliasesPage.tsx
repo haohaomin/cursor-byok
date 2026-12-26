@@ -1,5 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
-import { useKeepAliveContext } from "keepalive-for-react";
+import { useMemo, useState } from "react";
 import { pluginText, type Alias, type AliasInput } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -9,7 +8,7 @@ import { PageActions } from "../../shell/PageActions";
 import { Card } from "../../shared/ui/Card";
 import { Button } from "../../shared/ui/Button";
 import { Switch } from "../../shared/ui/Switch";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { AliasEditor, sourceId } from "./AliasEditor";
 import { useAliasTests } from "./useAliasTests";
 import { CursorModelTestResult } from "../models/CursorModelTestResult";
@@ -19,7 +18,6 @@ import styles from "./Aliases.module.scss";
 
 export function AliasesPage() {
   const { locale } = useI18n();
-  const { active } = useKeepAliveContext();
   const { models, plugins } = useAppStore();
   const state = useAliases();
   const tests = useAliasTests(state.aliases);
@@ -27,10 +25,6 @@ export function AliasesPage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
-  useLayoutEffect(() => {
-    // Leaving the page abandons the confirmation, not an in-flight request.
-    if (!active && !state.busy) setDeleting(null);
-  }, [active, state.busy]);
   const { options, sourceLabels } = useMemo(() => {
     const options = [
       ...models.map((model) => ({ value: model.model_hash, label: model.display_name, group: modelProviderName(model) })),
@@ -82,6 +76,6 @@ export function AliasesPage() {
     <PageContent title={t("模型组")} sections={sections} />
     {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={state.error} onClose={() => setSettingsOpen(false)} onSave={(settings) => { void state.saveSettings(settings).then((saved) => { if (saved) setSettingsOpen(false); }); }} />}
     {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onSave={(input) => { void state.save(editing.id, input).then((saved) => { if (saved) setEditing(null); }); }} />}
-    <ConfirmDialog open={active && !!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void state.remove(deleting.id).then((removed) => { if (removed) setDeleting(null); }); }}>{deleting?.display_name}</ConfirmDialog>
+    <DestructiveConfirm open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void state.remove(deleting.id).then((removed) => { if (removed) setDeleting(null); }); }}>{deleting?.display_name}</DestructiveConfirm>
   </>;
 }

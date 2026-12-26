@@ -1,74 +1,76 @@
-// Local React state only; deliberately never click the confirmation.
+// Pure local React props, no confirmation click, no API or simulated write.
 async page => {
-  const check=(value,message)=>{if(!value)throw new Error(message)};
-  await page.goto(new URL("/__byok-api__/tests/browser/destructive-confirm-busy.html",page.url()).href,{waitUntil:"domcontentloaded",timeout:90000});
-  const dialog=page.getByRole("alertdialog",{name:"Inert destructive confirmation",exact:true});
+  const entry=new URL("/__byok-api__/tests/browser/destructive-confirm-busy.html",page.url());
+  const cases={},records=[];const title="Inert destructive confirmation";
+  const dialog=page.getByRole("alertdialog",{name:title,exact:true});
   const target=page.getByRole("heading",{name:"Inert destination page",exact:true});
   const opener=page.getByRole("button",{name:"Open inert confirmation",exact:true});
   const confirm=dialog.getByRole("button",{name:"确认",exact:true});
   const cancel=dialog.getByRole("button",{name:"取消",exact:true});
   const pending=dialog.getByRole("button",{name:"处理中…",exact:true});
-  const audit=()=>page.evaluate(()=>({...window.syntheticConfirmLifecycle.audit}));
   const route=key=>page.evaluate(key=>window.syntheticConfirmLifecycle.navigate(key),key);
   const open=busy=>page.evaluate(busy=>window.syntheticConfirmLifecycle.open(busy),busy);
   const settle=success=>page.evaluate(success=>window.syntheticConfirmLifecycle.settle(success),success);
   const frames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  const situations={};
-  await opener.waitFor();
-  await open(false);await dialog.waitFor();
+  const snap=()=>page.evaluate(()=>{
+    const a=window.syntheticConfirmLifecycle.audit;
+    const d=[...document.querySelectorAll('[role="alertdialog"]')].filter(d=>d.querySelector("header")?.textContent.trim()==="Inert destructive confirmation");
+    return {raw:d.length,visible:d.filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden").length,
+      focus:d.some(el=>el.contains(document.activeElement)),controls:d.flatMap(el=>[...el.querySelectorAll("footer button")].map(b=>({text:b.textContent,disabled:b.disabled}))),
+      cancellations:a.cancellations,confirmations:a.confirmations};
+  });
+  const hidden=s=>s.raw===0&&s.visible===0&&!s.focus;
+  // Abandon an idle review during a quick return. A submitted request stays
+  // locked through that same transition, without a second confirmation.
+  await page.goto(entry.href);
+  await opener.waitFor();await open(false);await dialog.waitFor();
   await route("other");await target.waitFor();await frames();
-  situations.unconfirmedAway={count:await dialog.count(),...await audit()};
+  const idleAway=await snap();
   await route("source");await opener.waitFor();await frames();
-  situations.unconfirmedReturn={count:await dialog.count(),...await audit()};
-
-  await open(true);await dialog.waitFor();
-  check(await pending.isDisabled()&&await cancel.isDisabled(),"Expected local busy controls");
+  const idleReturn=await snap();
+  await open(true);await pending.waitFor();
   await route("other");await target.waitFor();await frames();
-  situations.busyAway={count:await dialog.count(),...await audit()};
-  await route("source");await opener.waitFor();await frames();
-  situations.busyReturn={count:await dialog.count(),locked:await pending.isDisabled()&&await cancel.isDisabled(),...await audit()};
-  await route("other");await target.waitFor();await page.waitForTimeout(500);
-  check(await opener.count()===0&&await dialog.count()===0,"KeepAlive route must be detached before settling");
-  // No API: after KeepAlive Activity's default 200ms hide delay, settle
-  // only the local fixture props and leave enough time for hidden commit.
-  await settle(false);await page.waitForTimeout(500);await frames();
-  await route("source");await opener.waitFor();await frames();
-  situations.settledAwayReturn={count:await dialog.count(),...await audit()};
-
-  await open(true);await dialog.waitFor();
-  await route("other");await target.waitFor();await page.waitForTimeout(500);
-  check(await opener.count()===0&&await dialog.count()===0,"KeepAlive route must be detached before successful settling");
-  await settle(true);await page.waitForTimeout(500);await frames();
-  await route("source");await opener.waitFor();await frames();
-  situations.successAwayReturn={count:await dialog.count(),...await audit()};
-  // Active failure keeps explicit retry when user never left this visit.
-  const start=await audit();
-  await open(true);await dialog.waitFor();await settle(false);await frames();
-  const activeFailure={count:await dialog.count(),retry:await confirm.isEnabled(),...await audit()};
-  check(activeFailure.count===1&&activeFailure.retry&&activeFailure.cancellations===start.cancellations,
-    "Never-left active failure must preserve retry: "+JSON.stringify(activeFailure));
-  await cancel.click();await dialog.waitFor({state:"hidden"});
-  // A previously pending confirmation may return while still locked, but a
-  // later failure must retire the abandoned visit rather than enable retry.
-  await open(true);await dialog.waitFor();
-  await route("other");await target.waitFor();await page.waitForTimeout(500);
-  check(await opener.count()===0&&await dialog.count()===0,"Source route detached while busy");
-  await route("source");await opener.waitFor();await dialog.waitFor();
-  const reopenedBusy={count:await dialog.count(),locked:await pending.isDisabled()&&await cancel.isDisabled(),...await audit()};
-  await settle(false);await frames();
-  const returnedFailure={count:await dialog.count(),...await audit()};
-  console.log("SYNTHETIC DESTRUCTIVE CONFIRM HIDDEN",JSON.stringify({situations,activeFailure,reopenedBusy,returnedFailure}));
-  check(situations.unconfirmedAway.count===0&&situations.unconfirmedReturn.count===0
-    && situations.unconfirmedReturn.cancellations===1&&situations.busyAway.count===0
-    && situations.busyAway.cancellations===1&&situations.busyReturn.count===1&&situations.busyReturn.locked
-    && situations.busyReturn.cancellations===1&&situations.settledAwayReturn.count===0
-    && situations.settledAwayReturn.cancellations===2&&situations.successAwayReturn.count===0
-    && situations.successAwayReturn.cancellations===2&&Object.values(situations).every(s=>s.confirmations===0),
-    "Inactive confirmation lifecycle mismatch: "+JSON.stringify(situations));
-  check(reopenedBusy.count===1&&reopenedBusy.locked&&returnedFailure.count===0&&
-    returnedFailure.cancellations===reopenedBusy.cancellations+1&&returnedFailure.confirmations===0,
-    "A departed visit must require fresh review after later failure: "+JSON.stringify({reopenedBusy,returnedFailure}));
-  await open(false);await dialog.waitFor();check(await confirm.isEnabled(),"User may open a fresh review after abandoned visit");
-  await cancel.click();await dialog.waitFor({state:"hidden"});
-  return {passed:true,situations,activeFailure,reopenedBusy,returnedFailure};
+  const busyAway=await snap();
+  await route("source");await opener.waitFor();await pending.waitFor();await frames();
+  const busyReturn=await snap();
+  cases.quickReturn=hidden(idleAway)&&hidden(idleReturn)&&idleReturn.cancellations===1&&hidden(busyAway)&&
+    busyReturn.cancellations===1&&busyReturn.confirmations===0&&busyReturn.controls.length===2&&
+    busyReturn.controls.every(b=>b.disabled);
+  for(const mode of ["failed-hidden","failed-after-return-pending","failed-never-left","succeeded-hidden"]){
+    entry.searchParams.set("settlement",mode);await page.goto(entry.href);
+    await opener.waitFor();await open(true);await dialog.waitFor();await frames();
+    const before=await snap();
+    let away=null,returnedPending=null;
+    if(mode!=="failed-never-left"){
+      await route("other");await target.waitFor();await frames();await page.waitForTimeout(450);
+      away=await snap();
+      if(await opener.count()!==0)throw Error("Source route must be detached before settlement");
+      if(mode==="failed-after-return-pending"){
+        await route("source");await opener.waitFor();await pending.waitFor();await frames();returnedPending=await snap();
+      }
+    }
+    // Synchronous fixture setter only; wait for the hidden Activity beyond
+    // its normal transition and give React time to accept the local result.
+    await settle(mode==="succeeded-hidden");await frames();await page.waitForTimeout(100);
+    if(mode==="failed-hidden"||mode==="succeeded-hidden"){
+      await route("source");await opener.waitFor();await frames();
+    }
+    const after=await snap();
+    let fresh=false,closed=false;
+    if(mode==="failed-never-left"){
+      if(after.raw===1&&await confirm.isEnabled()){await cancel.click();await dialog.waitFor({state:"hidden"});closed=true;}
+    }else{
+      // Capture stale controls as red evidence; never press confirm.
+      if(after.raw===1&&await dialog.isVisible()){await cancel.click();await dialog.waitFor({state:"hidden"});}
+      if(await dialog.count()===0){await open(false);await dialog.waitFor();fresh=await confirm.isEnabled();await cancel.click();await dialog.waitFor({state:"hidden"});closed=true;}
+    }
+    const final=await snap();const expectedRetire=mode.startsWith("failed-")&&mode!=="failed-never-left";
+    const beforeLocked=before.raw===1&&before.controls.length===2&&before.controls.every(b=>b.disabled);
+    const pendingLocked=!returnedPending||(returnedPending.raw===1&&returnedPending.controls.length===2&&returnedPending.controls.every(b=>b.disabled));
+    cases[mode]=beforeLocked&&(!away||hidden(away))&&pendingLocked&&
+      (mode==="failed-never-left"?(after.raw===1&&after.controls.length===2&&after.controls.every(b=>!b.disabled)&&after.cancellations===0):
+        (hidden(after)&&after.cancellations===(expectedRetire?1:0)&&fresh))&&closed&&hidden(final)&&final.confirmations===0;
+    records.push({mode,before,away,returnedPending,after,fresh,closed,final});
+  }
+  return {passed:Object.values(cases).every(Boolean),cases,records,boundary:"Local React props only; no confirm clicks or API"};
 }
