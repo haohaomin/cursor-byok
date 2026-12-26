@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { pluginText, type Alias, type AliasInput } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { useAppStore } from "../../shared/store/appStore";
+import { appStore, useAppStore } from "../../shared/store/appStore";
 import { modelProviderName } from "../../shared/utils/modelProvider";
 import { PageContent } from "../../shell/layout/PageContent";
 import { PageActions } from "../../shell/PageActions";
@@ -23,7 +23,7 @@ export function AliasesPage() {
   const tests = useAliasTests(state.aliases);
   const [editing, setEditing] = useState<{ id: string | null; input: AliasInput } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [dragging, setDragging] = useState<number | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
   const { options, sourceLabels } = useMemo(() => {
     const options = [
@@ -36,10 +36,18 @@ export function AliasesPage() {
     }
     return { options, sourceLabels };
   }, [models, plugins, locale]);
-  const move = (index: number, delta: number) => {
-    const ids = state.aliases.map((alias) => alias.id); const to = index + delta;
-    const [id] = ids.splice(index, 1); ids.splice(to, 0, id);
+  const reorder = (sourceId: string, destinationId: string) => {
+    // A test or refresh can change the catalog while a drag is in progress.
+    // Resolve both identities against the latest order, not a saved index.
+    const ids = appStore.getSnapshot().aliases.map((alias) => alias.id);
+    const from = ids.indexOf(sourceId), to = ids.indexOf(destinationId);
+    if (from < 0 || to < 0 || from === to) return;
+    const [id] = ids.splice(from, 1); ids.splice(to, 0, id);
     void state.reorder(ids);
+  };
+  const move = (index: number, delta: number) => {
+    const source = state.aliases[index], destination = state.aliases[index + delta];
+    if (source && destination) reorder(source.id, destination.id);
   };
   const sections = [{ key: "help", estimatedHeight: 60, content: <div className={styles.help}>
     <p>{t("按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。")}</p>
@@ -48,7 +56,7 @@ export function AliasesPage() {
     {!state.loading && !state.error && state.aliasConfigStatus === "unavailable" && <p role="alert">{t("模型组设置")} · {t("来源不可用")}</p>}
     {state.aliasMetricsStatus === "unknown" && <p role="status">{t("调用统计")} · {t("加载中…")}</p>}
     {state.aliasMetricsStatus === "unavailable" && <p role="status">{t("调用统计")} · {t("来源不可用")}{state.aliasMetricsError && ` · ${state.aliasMetricsError}`}</p>}
-  </div> }, ...state.aliases.map((alias, index) => ({ key: alias.id, estimatedHeight: 116, content: <Card className={styles.card}><div draggable={!state.busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", alias.id); setDragging(index); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !state.busy) move(dragging, index - dragging); setDragging(null); }}>
+  </div> }, ...state.aliases.map((alias, index) => ({ key: alias.id, estimatedHeight: 116, content: <Card className={styles.card}><div draggable={!state.busy} onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", alias.id); setDragging(alias.id); }} onDragEnd={() => setDragging(null)} onDragOver={(event) => { if (dragging !== null) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (dragging !== null && !state.busy) reorder(dragging, alias.id); setDragging(null); }}>
     <div className={styles.row}>
       <strong className={styles.name}>{alias.display_name}</strong>
       <Switch label={t("启用模型组")} checked={alias.enabled} disabled={state.busy} onChange={(enabled) => void state.save(alias.id, { ...aliasInput(alias), enabled })} />
