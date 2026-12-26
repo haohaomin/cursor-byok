@@ -41,7 +41,7 @@ async (page,{includeResource=false}={}) => {
     // Wait for an authoritative synthetic descriptor without quota refresh.
     await page.evaluate(async()=>{const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');await appStore.refreshPlugins();});
     const cards=page.getByRole('dialog',{name:'Synthetic cards',exact:true});
-    const names={reset:'恢复未初始化状态',delete:'删除账号',card:'使用重置卡',resource:'Synthetic purge'};
+    const names={reset:'恢复未初始化状态',delete:'删除账号',card:'Synthetic redeem',resource:'Synthetic purge'};
     const confirmation=page.getByRole('alertdialog',{name:names[kind],exact:true});
     const open=async()=>{
       if(kind==='reset'){
@@ -81,13 +81,9 @@ async (page,{includeResource=false}={}) => {
   }
   console.log('PLUGIN ROUTE OWNERSHIP',JSON.stringify(results));
   const invalid=results.filter(r=>r.before.focused!=='alertdialog'||
-    r.away.dialogs.some(([role])=>role==='alertdialog')||r.away.visible.some(([role])=>role==='alertdialog')||
+    r.away.dialogs.some(([role])=>role==='alertdialog')||r.away.visible.length||r.away.masks||
     r.away.focused!==null||r.stale||!r.reopened||r.end.audit.forbidden.length!==0);
   check(invalid.length===0,'Unconfirmed destructive plugin confirmation survives route exit: '+JSON.stringify(invalid));
-  // Other, non-destructive result/manager overlays are a separate lifecycle
-  // boundary. Record them rather than claiming that this guard removes them.
-  const otherOverlays=results.filter(r=>r.away.visible.length>0).map(r=>({kind:r.kind,visible:r.away.visible}));
-
   // A user's already confirmed *synthetic* operation is different from an
   // abandoned prompt. Back must temporarily hide the busy confirmation without
   // dropping its lock or dispatching any duplicate reset.
@@ -133,5 +129,5 @@ async (page,{includeResource=false}={}) => {
   await busyConfirmation.getByRole('button',{name:'取消',exact:true}).click(); await busyConfirmation.waitFor({state:'hidden'});
   const busy=await page.evaluate(()=>({resets:window.busyRouteAudit.resets,forbidden:window.busyRouteAudit.forbidden}));
   check(busy.resets===1&&busy.forbidden.length===0,'Busy/cancel flow duplicated requests');
-  return {passed:true,cases:results.length+1,results,otherOverlays,busy,realAccounts:0};
+  return {passed:true,cases:results.length+1,results,busy,realAccounts:0};
 }

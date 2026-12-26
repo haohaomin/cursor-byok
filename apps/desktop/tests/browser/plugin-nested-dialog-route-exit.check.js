@@ -101,13 +101,8 @@ async (page,{requireResumedFocus=false}={}) => {
     results.push({kind,before,away,settledAway,tabAway,returned,resumedFocus});
   }
   console.log('ORDINARY PLUGIN ROUTE',JSON.stringify(results));
-  // React Activity can take another frame to hide the existing outer manager
-  // (the manager-only control measures that unrelated transition too). The
-  // nested portal itself must disappear after the route change, and no mask,
-  // dialog or keyboard trap may remain once the route has settled.
-  const outer='Account refresh fixture 账号管理';
-  const invalid=results.filter(r=>r.away.visible.some(title=>title!==outer)||
-    (r.away.focused!==null&&r.away.focused!==outer)||r.settledAway.visible.length||
+  const invalid=results.filter(r=>r.away.visible.length||r.away.maskHit||
+    r.away.focused!==null||r.settledAway.visible.length||
     r.settledAway.maskHit||r.tabAway.focused||r.returned.writes.length);
   check(invalid.length===0,'Ordinary plugin dialog blocks inactive route: '+JSON.stringify(invalid));
   return {passed:true,cases:results.length,results,realAccounts:0};

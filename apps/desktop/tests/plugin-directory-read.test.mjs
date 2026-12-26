@@ -55,7 +55,7 @@ function setup({ runtime = ready } = {}) {
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,
     packagedDesktop: false, useAppStore: appStore.getSnapshot, useI18n: () => ({ locale: "zh-CN" }),
     useEffect, useRef, useState, useMessage: () => stop, Button,
-    ConfirmDialog: skip, PageActions: skip, PluginInstallAction: skip, Modal: skip,
+    DestructiveConfirm: skip, PageActions: skip, PluginInstallAction: skip, Modal: skip,
     ActionMenu: stop, TruncatedButton: stop, PluginAddPanel: stop, PluginSettingsPanel: stop, PluginBatchAction: stop,
     PageContent: ({ sections }) => { directory = sections[0].content; return createElement("main", {}, directory); },
     Card: ({ children }) => createElement("article", {}, children),

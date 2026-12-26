@@ -19,7 +19,7 @@ import { appStore } from "../../shared/store/appStore";
 import { formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
-import { PluginDestructiveConfirm as ConfirmDialog } from "./PluginDestructiveConfirm";
+import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { TextInput } from "../../shared/ui/FormControls";
 import fieldStyles from "../../shared/ui/FormControls.module.scss";
 import { PluginNestedModal as Modal } from "./PluginNestedModal";
@@ -325,7 +325,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [resourceActionResult, setResourceActionResult] = useState<PluginResourceActionResult | null>(null);
   const [resourceActionError, setResourceActionError] = useState<string | null>(null);
   const [pendingResourceAction, setPendingResourceAction] = useState<ResourceActionSelection | null>(null);
-  const resourceActionFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
+  const nestedFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
   const pendingResource = pendingResourceAction && plugin.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
   const pendingItem = pendingResource && pendingResource.resources.find((item) => item.id === pendingResourceAction?.item.id);
   const pendingAction = pendingResource && pendingResource.actions.find((action) =>
@@ -338,32 +338,19 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     }
   }, [pendingResourceAction, pendingAvailable]);
 
-  const restoreResourceActionFocus = () => {
-    const focus = resourceActionFocus.current;
+  const rememberOpener = (trigger: HTMLButtonElement) => {
+    nestedFocus.current = { trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]') };
+  };
+  const restoreNestedFocus = () => {
+    const focus = nestedFocus.current;
     if (!focus) return null;
-    if (focus.trigger.isConnected && !focus.trigger.disabled) return focus.trigger;
+    if (focus.trigger.isConnected && !focus.trigger.disabled && focus.trigger.getClientRects().length) return focus.trigger;
     return focus.manager;
   };
   const modelProvider = modelProviderId ? plugin.providers.find((provider) => provider.id === modelProviderId) ?? null : null;
-  const modelManagementFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
-
-  // The nested dialog can suspend and reopen with the cached route. Its
-  // generic focus cleanup may then remember a different page, not the opener.
-  // Restore only when the selected model dialog is actually dismissed.
   useEffect(() => {
-    if (modelProvider) return;
-    // A vanished provider's dialog is closed, not silently resurrected if it returns.
-    if (modelProviderId !== null) setModelProviderId(null);
-    if (!modelManagementFocus.current) return;
-    const { trigger, manager } = modelManagementFocus.current;
-    modelManagementFocus.current = null;
-    if (!manager?.isConnected || !manager.getClientRects().length ||
-        getComputedStyle(manager).visibility === "hidden" || manager.closest("[inert]")) return;
-    const target = trigger.isConnected && manager.contains(trigger) &&
-      !trigger.disabled && trigger.getClientRects().length &&
-      getComputedStyle(trigger).visibility !== "hidden" && !trigger.closest("[inert]") ? trigger : manager;
-    if (document.activeElement !== target) target.focus();
-    if (!manager.contains(document.activeElement)) manager.focus();
+    // A removed provider ends this editor session, even if its ID later returns.
+    if (modelProviderId !== null && !modelProvider) setModelProviderId(null);
   }, [modelProvider, modelProviderId]);
 
   const run = async (key: string, task: () => Promise<void>) => {
@@ -412,9 +399,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   };
 
   const openResourceAction = (resource: PluginResourceDescriptor, item: PluginResourceView, action: PluginResourceAction, trigger: HTMLButtonElement) => {
-    resourceActionFocus.current = {
-      trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]'),
-    };
+    rememberOpener(trigger);
     const target = { resource, item, action };
     if (action.destructive) {
       setError(null);
@@ -424,16 +409,22 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     showResourceAction(target);
   };
 
+  const currentResource = plugin.resources.find((resource) => resource.type === resourceAction?.resource.type);
+  const currentItem = currentResource?.resources.find((item) => item.id === resourceAction?.item.id);
+  const cardActions = currentResource && currentItem
+    ? currentResource.actions.filter((action) => action.target === "card") : [];
+
   return <div className={styles.panel}>
     {plugin.providers.map((provider) => <ProviderRow
       key={provider.id}
-      recordManageModelsFocus={(trigger) => {
-        modelManagementFocus.current = { trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]') };
-      }}
       provider={provider}
       busy={busy !== null}
       syncing={busy === `sync:${provider.id}`}
-      onManageModels={() => { setError(null); setModelProviderId(provider.id); }}
+      onManageModels={(trigger) => {
+        rememberOpener(trigger);
+        setError(null);
+        setModelProviderId(provider.id);
+      }}
       onSync={() => void run(`sync:${provider.id}`, async () => {
         await api.syncPluginModels(plugin.id, provider.id);
       })}
@@ -464,7 +455,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
     {error && !modelProvider && <span className={styles.error} role="alert">{error}</span>}
-    {pendingDelete && <ConfirmDialog open title={t("删除账号")} busy={busy !== null}
+    {pendingDelete && <DestructiveConfirm open title={t("删除账号")} busy={busy !== null}
       returnFocus={() => {
         const target = deleteReturnFocus.current;
         return target?.isConnected && !target.matches(":disabled") ? target : pendingDelete.focusAnchor;
@@ -479,10 +470,11 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       })}>
       <p>{t("确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。", { name: pendingDelete.item.displayName })}</p>
       {error && <span className={styles.error} role="alert">{error}</span>}
-    </ConfirmDialog>}
+    </DestructiveConfirm>}
     {modelProvider && <ModelManagementModal
       key={modelProvider.id}
       provider={modelProvider}
+      returnFocus={restoreNestedFocus}
       busy={busy !== null}
       error={error}
       onClose={() => setModelProviderId(null)}
@@ -501,11 +493,11 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
         }
       })}
     />}
-    {pendingResourceAction && <ConfirmDialog
+    {pendingResourceAction && <DestructiveConfirm
       open
       title={pluginText((pendingAction ?? pendingResourceAction.action).displayName, locale) || t("确认")}
       busy={busy !== null}
-      returnFocus={restoreResourceActionFocus}
+      returnFocus={restoreNestedFocus}
       onCancel={() => setPendingResourceAction(null)}
       onConfirm={() => {
         setPendingResourceAction(null);
@@ -518,38 +510,34 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     >
       <p>{t("确认对 {name} 执行此操作？此操作可能无法撤销。", { name: (pendingItem ?? pendingResourceAction.item).displayName })}</p>
       {(pendingAction ?? pendingResourceAction.action).description && <p>{pluginText((pendingAction ?? pendingResourceAction.action).description, locale)}</p>}
-    </ConfirmDialog>}
+    </DestructiveConfirm>}
     {resourceAction && <ResourceActionModal
       action={resourceAction.action}
-      cardAction={plugin.resources.find((resource) => resource.type === resourceAction.resource.type &&
-        resource.resources.some((item) => item.id === resourceAction.item.id))?.actions.filter((action) => action.target === "card") ?? []}
+      cardActions={cardActions}
       result={resourceActionResult}
       busy={busy !== null}
       error={resourceActionError}
-      returnFocus={restoreResourceActionFocus}
+      returnFocus={restoreNestedFocus}
       onClose={() => setResourceAction(null)}
       onCardAction={(action, card) => {
-        const resource = plugin.resources.find((item) => item.type === resourceAction.resource.type);
-        const item = resource?.resources.find((item) => item.id === resourceAction.item.id);
-        const latestAction = resource?.actions.find((candidate) => candidate.id === action.id &&
-          candidate.target === "card" && candidate.destructive === action.destructive);
+        const latestAction = cardActions.find((candidate) =>
+          candidate.id === action.id && candidate.destructive === action.destructive);
         const latestCard = resourceActionResult?.cards.find((candidate) => candidate.id === card.id && candidate.status === "available");
-        if (!resource || !item || !latestAction || !latestCard) {
+        if (!currentResource || !currentItem || !latestAction || !latestCard) {
           setResourceActionError(t("来源不可用"));
           return;
         }
-        void executeResourceAction({ resource, item }, latestAction, { cardId: latestCard.id });
+        void executeResourceAction({ resource: currentResource, item: currentItem }, latestAction, { cardId: latestCard.id });
       }}
     />}
   </div>;
 }
 
-function ProviderRow({ provider, busy, syncing, onManageModels, onSync, recordManageModelsFocus }: {
+function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
   provider: PluginProviderDescriptor;
-  recordManageModelsFocus: (trigger: HTMLButtonElement) => void;
   busy: boolean;
   syncing: boolean;
-  onManageModels: () => void;
+  onManageModels: (trigger: HTMLButtonElement) => void;
   onSync: () => void;
 }) {
   const { locale } = useI18n();
@@ -565,10 +553,7 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync, recordMa
       </span>
     </div>
     {provider.hasModels && <div className={styles.actions}>
-      <Button size="small" disabled={busy || provider.models.length === 0} onClick={(event) => {
-        recordManageModelsFocus(event.currentTarget);
-        onManageModels();
-      }}>{t("模型管理")}</Button>
+      <Button size="small" disabled={busy || provider.models.length === 0} onClick={(event) => onManageModels(event.currentTarget)}>{t("模型管理")}</Button>
       <Button size="small" disabled={busy} onClick={onSync}>
         {syncing ? t("正在同步…") : t("同步模型")}
       </Button>
@@ -576,7 +561,8 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync, recordMa
   </Card>;
 }
 
-function ModelManagementModal({ provider, busy, error, onClose, onSubmit }: {
+function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onSubmit }: {
+  returnFocus: () => HTMLElement | null;
   provider: PluginProviderDescriptor;
   busy: boolean;
   error: string | null;
@@ -607,6 +593,7 @@ function ModelManagementModal({ provider, busy, error, onClose, onSubmit }: {
   return <Modal
     fullHeight
     open
+    returnFocus={returnFocus}
     title={t("{name} 模型管理", { name: pluginText(provider.displayName, locale) })}
     busy={busy}
     banner={error ? <div className={`${styles.error} ${styles.modelSaveError}`} role="alert" tabIndex={0}>{error}</div> : undefined}
@@ -777,9 +764,9 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
   </Card>;
 }
 
-function ResourceActionModal({ action, cardAction, result, busy, error, returnFocus, onClose, onCardAction }: {
+function ResourceActionModal({ action, cardActions, result, busy, error, returnFocus, onClose, onCardAction }: {
   action: PluginResourceAction | null;
-  cardAction: PluginResourceAction | readonly PluginResourceAction[] | null;
+  cardActions: readonly PluginResourceAction[];
   result: PluginResourceActionResult | null;
   busy: boolean;
   error: string | null;
@@ -788,13 +775,14 @@ function ResourceActionModal({ action, cardAction, result, busy, error, returnFo
   onCardAction: (action: PluginResourceAction, card: PluginResourceActionCard) => void;
 }) {
   const { locale } = useI18n();
-  const [pendingCard, setPendingCard] = useState<{ actionId: string; cardId: string; legacy: boolean } | null>(null);
+  const [pendingCard, setPendingCard] = useState<{ actionId: string; cardId: string } | null>(null);
   const [cardError, setCardError] = useState<string | null>(null);
   const title = result ? pluginText(result.title, locale) : action ? pluginText(action.displayName, locale) : t("资源详情");
-  const cardActions: readonly PluginResourceAction[] = !cardAction ? [] : "id" in cardAction ? [cardAction] : cardAction;
+  const resetCards = cardActions.length === 1 && cardActions[0].id === "consume-reset-card";
   const pendingAction = pendingCard && cardActions.find((item) => item.id === pendingCard.actionId && item.destructive);
   const pendingTarget = pendingCard && result?.cards.find((item) => item.id === pendingCard.cardId && item.status === "available");
   const pendingAvailable = Boolean(pendingAction && pendingTarget);
+  const usingResetCard = pendingAction?.id === "consume-reset-card";
   useEffect(() => {
     if (pendingCard && !pendingAvailable) {
       setPendingCard(null);
@@ -811,7 +799,7 @@ function ResourceActionModal({ action, cardAction, result, busy, error, returnFo
         {error && <span className={styles.error} role="alert">{error}</span>}
         {cardError && <span className={styles.error} role="alert">{cardError}</span>}
         {!busy && !error && result && result.cards.length === 0 && (cardActions.length > 0 || !description.trim()) &&
-          <span className={styles.empty} role="status">{cardActions.length === 1 ? t("没有可用的重置卡。") : t("暂无数据")}</span>}
+          <span className={styles.empty} role="status">{resetCards ? t("没有可用的重置卡。") : t("暂无数据")}</span>}
         {!busy && !error && result && result.cards.length > 0 && <div className={styles.actionCardList}>
         {result.cards.map((card) => <Card key={card.id} className={cardActions.length > 1 ? `${styles.actionCard} ${styles.multipleActionCard}` : styles.actionCard}>
           <div className={styles.actionCardMain}>
@@ -828,7 +816,7 @@ function ResourceActionModal({ action, cardAction, result, busy, error, returnFo
               disabled={busy || card.status !== "available"}
               onClick={() => {
                 setCardError(null);
-                if (cardActionItem.destructive) setPendingCard({ actionId: cardActionItem.id, cardId: card.id, legacy: cardActions.length === 1 });
+                if (cardActionItem.destructive) setPendingCard({ actionId: cardActionItem.id, cardId: card.id });
                 else onCardAction(cardActionItem, card);
               }}
             >{pluginText(cardActionItem.displayName, locale)}</Button>)}
@@ -837,11 +825,11 @@ function ResourceActionModal({ action, cardAction, result, busy, error, returnFo
       </div>}
       </div>
     </Modal>
-    {pendingCard && pendingAction && pendingTarget && <ConfirmDialog
+    {pendingCard && pendingAction && pendingTarget && <DestructiveConfirm
       open
-      title={pendingCard.legacy ? t("使用重置卡") : pluginText(pendingAction.displayName, locale)}
+      title={usingResetCard ? t("使用重置卡") : pluginText(pendingAction.displayName, locale)}
       busy={busy}
-      confirmLabel={pendingCard.legacy ? t("确认使用") : t("确认")}
+      confirmLabel={usingResetCard ? t("确认使用") : t("确认")}
       onCancel={() => setPendingCard(null)}
       onConfirm={() => {
         setPendingCard(null);
@@ -849,10 +837,10 @@ function ResourceActionModal({ action, cardAction, result, busy, error, returnFo
         onCardAction(pendingAction, pendingTarget);
       }}
     >
-      <p>{pendingCard.legacy ? t("使用后会立即消耗这张重置卡，且无法恢复。确定继续吗？") : t("此卡片操作可能无法撤销。")}</p>
+      <p>{usingResetCard ? t("使用后会立即消耗这张重置卡，且无法恢复。确定继续吗？") : t("此卡片操作可能无法撤销。")}</p>
       <strong>{pluginText(pendingTarget.title, locale)}</strong>
-      {!pendingCard.legacy && pendingAction.description && <p>{pluginText(pendingAction.description, locale)}</p>}
-    </ConfirmDialog>}
+      {!usingResetCard && pendingAction.description && <p>{pluginText(pendingAction.description, locale)}</p>}
+    </DestructiveConfirm>}
   </>;
 }
 

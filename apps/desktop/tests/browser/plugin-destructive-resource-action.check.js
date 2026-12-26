@@ -10,7 +10,7 @@ async page => {
       {id:'inspect',displayName:'Synthetic inspect',description:null,target:'resource',destructive:false,automation:null},
       {id:'purge',displayName:'Synthetic purge',description:'Synthetic irreversible operation',target:'resource',destructive:true,automation:null},
       {id:'cards',displayName:'Synthetic cards',description:null,target:'resource',destructive:false,automation:null},
-      {id:'redeem',displayName:'Synthetic redeem',description:null,target:'card',destructive:true,automation:null},
+      {id:'consume-reset-card',displayName:'Synthetic redeem',description:null,target:'card',destructive:true,automation:null},
     ];
     const probe=window.destructiveFixture={calls:[],hold:null,forbidden:[]};
     const fallback=window.fetch;
@@ -112,7 +112,7 @@ async page => {
   const cards=page.getByRole('dialog',{name:'Synthetic cards retrieved',exact:true}); await cards.waitFor();
   await cards.getByRole('button',{name:'Synthetic redeem',exact:true}).click();
   const redeem=page.getByRole('alertdialog',{name:'使用重置卡',exact:true}); await redeem.waitFor();
-  check(!(await calls()).some(call=>call.action==='redeem'),'Existing card-level confirmation regressed');
+  check(!(await calls()).some(call=>call.action==='consume-reset-card'),'Existing card-level confirmation regressed');
   await redeem.getByRole('button',{name:'取消',exact:true}).click();
   await redeem.waitFor({state:'hidden'});
   await cards.getByRole('button',{name:'关闭',exact:true}).click(); await cards.waitFor({state:'hidden'});

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { PluginDestructiveConfirm as ConfirmDialog } from "./PluginDestructiveConfirm";
+import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { PageActions } from "../../shell/PageActions";
 import { PageContent } from "../../shell/layout/PageContent";
 import { appStore, pluginListStatus, useAppStore, type PluginListRead } from "../../shared/store/appStore";
@@ -109,7 +109,7 @@ export function PluginManagementPage() {
         {t("恢复未初始化状态")}
       </Button>
     </PageActions>
-    <ConfirmDialog
+    <DestructiveConfirm
       open={resetOpen}
       title={t("恢复未初始化状态")}
       busy={resetting}
@@ -120,7 +120,7 @@ export function PluginManagementPage() {
       <p>{t("将停止所有插件请求和登录，删除全部插件、账号、模型缓存和运行环境。再次使用时需要重新初始化并登录账号。")}</p>
       <p>{t("普通 API 模型配置和调用记录会保留。此操作无法撤销。")}</p>
       {error && <span className={styles.error} role="alert">{error}</span>}
-    </ConfirmDialog>
+    </DestructiveConfirm>
     <PageContent
       title={t("插件配置")}
       sections={[{ key: "installed-plugins", estimatedHeight,

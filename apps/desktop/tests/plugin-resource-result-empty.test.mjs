@@ -18,7 +18,7 @@ const deps = {
   Modal: ({ title, children }) => createElement("section", { role:"dialog", "aria-label":title }, children),
   Card: ({ children, className }) => createElement("article", { className }, children),
   Button: ({ children, disabled }) => createElement("button", { disabled }, children),
-  ConfirmDialog: () => assert.fail("Confirmation must not open just by rendering a result"),
+  DestructiveConfirm: () => assert.fail("Confirmation must not open just by rendering a result"),
   api: new Proxy({}, { get:(_, x) => assert.fail("Unexpected plugin RPC: " + String(x)) }),
 };
 const Modal = Function("el", "fragment", "t", ...Object.keys(deps), body + "\nreturn ResourceActionModal")(
@@ -28,7 +28,7 @@ const resource = { id:"synthetic-view", target:"resource", displayName:"Syntheti
 const cardAction = { ...resource, id:"synthetic-card-action", target:"card", displayName:"Synthetic card action", destructive:true };
 const emptyResult = { title:"Synthetic report", description:null, cards:[] };
 const render = options => renderToStaticMarkup(createElement(Modal, {
-  action:resource, cardAction:null, result:emptyResult, busy:false, error:null,
+  action:resource, cardActions:[], result:emptyResult, busy:false, error:null,
   onClose:() => assert.fail("Render may not close the dialog"),
   onCardAction:() => assert.fail("Render may not run a card action"),
   ...options,
@@ -50,7 +50,7 @@ test("a description-only result is useful output, not a failure or an empty card
   assert.doesNotMatch(html, /class="actionCardList"/);
 });
 test("known card-action empty copy, displaying nonempty cards and control state are preserved", () => {
-  assert.ok(render({ cardAction }).includes(resetText));
+  assert.ok(render({ cardActions:[{...cardAction, id:"consume-reset-card"}] }).includes(resetText));
   const result = { ...emptyResult, cards:[
     { id:"ready", title:"Synthetic ready card", status:"available", grantedAtMs:null, expiresAtMs:null,
       fields:[{id:"summary",label:"Synthetic field",value:"example"}] },
@@ -62,7 +62,7 @@ test("known card-action empty copy, displaying nonempty cards and control state 
   assert.match(displayOnly, /Synthetic expired card/);
   assert.doesNotMatch(displayOnly, /<button/);
   assert.ok(!displayOnly.includes(resetText) && !displayOnly.includes(emptyText));
-  const withAction = render({ cardAction, result });
+  const withAction = render({ cardActions:[cardAction], result });
   assert.match(withAction, /<button>Synthetic card action<\/button>/);
   assert.match(withAction, /<button disabled="">Synthetic card action<\/button>/);
 });
@@ -73,6 +73,10 @@ test("pending or failed reads never show successful empty-result copy", () => {
   assert.match(error, /role="alert">Synthetic result read failed/);
   for (const html of [loading,error]) assert.ok(!html.includes(resetText) && !html.includes(emptyText));
 });
+test("a single unrelated card action does not claim that reset cards are missing", () => {
+  const html = render({ cardActions: [{...cardAction, id:"archive"}] });
+  assert.ok(html.includes(emptyText) && !html.includes(resetText));
+});
 test("all declared card actions appear per card without reset-only empty copy", () => {
   const read = { ...cardAction, id:"inspect", displayName:"Synthetic inspect", destructive:false };
   const result = { ...emptyResult, cards:[
@@ -80,12 +84,12 @@ test("all declared card actions appear per card without reset-only empty copy", 
     { id:"expired", title:"Synthetic expired", status:"expired", grantedAtMs:null, expiresAtMs:null, fields:[] },
   ]};
   for (const actions of [[read,cardAction],[cardAction,read]]) {
-    const html=render({cardAction:actions,result});
+    const html=render({cardActions:actions,result});
     for (const label of [read.displayName,cardAction.displayName]) {
       assert.ok(html.includes(`<button>${label}</button>`));
       assert.ok(html.includes(`<button disabled="">${label}</button>`));
     }
-    const empty=render({cardAction:actions});
+    const empty=render({cardActions:actions});
     assert.ok(empty.includes(emptyText) && !empty.includes(resetText));
   }
 });

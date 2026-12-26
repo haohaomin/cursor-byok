@@ -76,7 +76,7 @@ function fixture(){
   };
   const noResources=()=>({refresh:rejected,pending:null,errors:[]});
   const base={api,appStore,Modal,Button,Switch,styles:style,useResourceRefresh:noResources,useI18n:()=>({locale:"en-US"}),
-    Card:placeholder,ConfirmDialog:placeholder,pluginText:x=>x,t:(x,args={})=>x.replace(/\{(\w+)\}/g,(_,k)=>args[k])};
+    Card:placeholder,DestructiveConfirm:placeholder,pluginText:x=>x,t:(x,args={})=>x.replace(/\{(\w+)\}/g,(_,k)=>args[k])};
   const parent=hooks();
   const Panel=load({...base,...parent.bindings});
   let child,bundle,childKey;

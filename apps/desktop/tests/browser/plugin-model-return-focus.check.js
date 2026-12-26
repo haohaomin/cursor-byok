@@ -18,7 +18,11 @@ async page => {
         const path=new URL(input instanceof Request?input.url:input,location.href).pathname;
         const method=init?.method||(input instanceof Request?input.method:'GET');
         if(method==='PATCH'&&path==='/__byok-api__/api/settings/commit'){
-          audit.background++;return Promise.resolve(Response.json({message:'Synthetic fixture blocked unrelated settings write'},{status:403}));
+          // Visiting Settings can synchronize the built-in prompt language only.
+          const patch=JSON.parse(init.body);
+          if (Object.keys(patch).length !== 1 || patch.prompt_locale !== "zh-CN") audit.writes.push([method,path]);
+          audit.background++;
+          return Promise.resolve(Response.json({message:'Synthetic fixture blocked language sync'},{status:403}));
         }
         if(method!=='GET'){
           audit.writes.push([method,path]);return Promise.resolve(Response.json({message:'No model writes permitted in focus-only fixture'},{status:403}));
