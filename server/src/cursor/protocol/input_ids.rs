@@ -22,6 +22,31 @@ impl pb::UserMessageAction {
 }
 
 const INJECTED_USER: &str = "runtime:injected-user:";
+const WITH_PREPENDS: &str = "runtime:with-prepends:";
+
+// Prepended bubbles belong to one runtime message. They have no turn or
+// receipt of their own. Keep their opaque IDs on that message across reloads.
+pub(crate) fn user_message_id(event: &str, prepended: &[&str]) -> String {
+    if prepended.is_empty() {
+        return format!("runtime:{event}");
+    }
+    let ids = prepended
+        .iter()
+        .map(|id| URL_SAFE_NO_PAD.encode(id))
+        .collect::<Vec<_>>()
+        .join(".");
+    format!("{WITH_PREPENDS}{ids}:{event}")
+}
+
+pub(crate) fn prepended_ids(wire_id: &str) -> impl Iterator<Item = String> + '_ {
+    wire_id
+        .strip_prefix(WITH_PREPENDS)
+        .and_then(|pair| pair.split_once(':'))
+        .into_iter()
+        .flat_map(|(ids, _)| ids.split('.'))
+        .filter_map(|id| String::from_utf8(URL_SAFE_NO_PAD.decode(id).ok()?).ok())
+        .filter(|id| !id.is_empty())
+}
 
 // Either opaque id can contain colons. Only the first needs encoding.
 pub(crate) fn injected_user(message_id: &str, injection_id: &str) -> String {
@@ -32,6 +57,10 @@ pub(crate) fn injected_user(message_id: &str, injection_id: &str) -> String {
 }
 
 pub(crate) fn runtime_event_id(wire_id: &str) -> Option<String> {
+    if let Some(pair) = wire_id.strip_prefix(WITH_PREPENDS) {
+        let (_, event) = pair.split_once(':')?;
+        return Some(event.to_owned());
+    }
     if let Some(pair) = wire_id.strip_prefix(INJECTED_USER) {
         let (_, injection) = pair.split_once(':')?;
         return Some(format!("inject-context:{injection}"));

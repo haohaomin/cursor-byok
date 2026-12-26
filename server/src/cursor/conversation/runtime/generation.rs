@@ -644,6 +644,7 @@ pub(super) fn spawn_run_request(
                 .flat_map(|pending| pending.messages)
                 .collect::<Vec<_>>();
             messages.extend(prepared.initial_messages);
+            generation.inputs.remember_prepended(&messages);
             prepared.initial_messages = messages;
             let Some(runtime_actions) = generation.preparing.lock().take() else {
                 // The transport already closed or replaced this preparation.

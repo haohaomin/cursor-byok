@@ -8,7 +8,7 @@ use crate::{
     cursor::prompting::{Mode, PromptCompiler},
     cursor::{
         checkpoint::{messages, CheckpointBuilder, SavedInputs},
-        protocol::proto::agent::v1 as pb,
+        protocol::{input_ids, proto::agent::v1 as pb},
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
         tools::runtime::{EditPolicy, ExecContext, SubagentModel},
@@ -79,7 +79,7 @@ impl CursorRunContext {
             None,
             role,
             user,
-            &break_messages::user_action_context(prepended.iter(), user),
+            &break_messages::user_action_context(prepended.iter(), user).0,
             &self.subagent_turn,
             context::selected_context(user, blobs).await?,
             trailing,
@@ -311,7 +311,7 @@ pub(crate) async fn preflight(
                     .is_none()
             {
                 let saved = SavedInputs::from_history(&history, &[]);
-                action.retain_unconfirmed(|id| saved.has_user(id));
+                action.retain_unconfirmed(|id| saved.has_bubble(id));
             }
         }
         Some(history)
@@ -594,6 +594,7 @@ pub(crate) async fn prepare(
     };
     // Cursor prepends bubbles it considers unconfirmed. A stale client can
     // resend committed instructions, including ones behind a summary.
+    let mut prepended = Vec::new();
     if let (Some(action), Some(user)) = (user_action, turn_user.as_ref()) {
         if !compacting
             && action
@@ -607,11 +608,11 @@ pub(crate) async fn prepare(
                 Vec::new()
             };
             let saved = SavedInputs::from_history(&context_history, &archived);
-            action_context = break_messages::user_action_context(
+            (action_context, prepended) = break_messages::user_action_context(
                 action
                     .prepend_user_messages
                     .iter()
-                    .filter(|m| !saved.has_user(&m.message_id)),
+                    .filter(|m| !saved.has_bubble(&m.message_id)),
                 user,
             );
         }
@@ -784,6 +785,7 @@ pub(crate) async fn prepare(
                     user,
                     &request_context,
                     &action_context,
+                    &prepended,
                     projected_user_context
                         .as_ref()
                         .map(|message| &message.content),
@@ -794,12 +796,11 @@ pub(crate) async fn prepare(
             );
         }
     }
-    let existing_runtime = match event_id.as_deref() {
-        Some(event_id) => {
-            store
-                .message(&conversation_id, &format!("runtime:{event_id}"))
-                .await?
-        }
+    let wire_id = event_id
+        .as_deref()
+        .map(|id| input_ids::user_message_id(id, &prepended));
+    let existing_runtime = match wire_id.as_deref() {
+        Some(id) => store.message(&conversation_id, id).await?,
         _ => None,
     };
     let request_context_message = match event_id.as_deref() {
@@ -943,12 +944,12 @@ pub(crate) async fn prepare(
         }
         messages
     } else {
-        match (turn_users.first(), event_id) {
-            (Some(user), Some(event_id)) => {
+        match (turn_users.first(), event_id, wire_id) {
+            (Some(user), Some(event_id), Some(wire_id)) => {
                 let runtime = match existing_runtime {
                     Some(message) => message,
                     None => {
-                        break_messages::compile(
+                        let mut message = break_messages::compile(
                             event_id,
                             checkpoint_mode,
                             user,
@@ -957,7 +958,9 @@ pub(crate) async fn prepare(
                             compiler,
                             blob_sync,
                         )
-                        .await?
+                        .await?;
+                        message.message_id = wire_id;
+                        message
                     }
                 };
                 request_context_message
@@ -965,8 +968,8 @@ pub(crate) async fn prepare(
                     .chain(std::iter::once(runtime))
                     .collect()
             }
-            (None, None) if explicit_resume => resume_context.unwrap_or_default(),
-            (None, None) => Vec::new(),
+            (None, None, None) if explicit_resume => resume_context.unwrap_or_default(),
+            (None, None, None) => Vec::new(),
             _ => {
                 return Err(Error::Protocol(
                     "Cursor action has an incomplete runtime event".into(),
@@ -1199,7 +1202,7 @@ async fn action(
                 user.mode
             };
             let mut user = user.clone();
-            let action_context =
+            let (action_context, _) =
                 break_messages::user_action_context(&action.prepend_user_messages, &user);
             if user.message_id.is_empty() {
                 let role = subagent_role(request.subagent_type_name.as_deref())?;

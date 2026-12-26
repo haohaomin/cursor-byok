@@ -56,6 +56,77 @@ fn assert_unconfirmed(request: &ModelRequest) {
 }
 
 #[tokio::test]
+async fn unconfirmed_batch_repeated_on_a_new_turn_keeps_only_new_bubbles() {
+    let batch = |id: &str, prior: &str| {
+        let mut next = action(id, None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+        else {
+            unreachable!()
+        };
+        update.prepend_user_messages = vec![
+            user(prior, "REPEATED_NOTE"),
+            user(id, "SELF_NOTE"),
+            user("", "NO_ID_NOTE"),
+        ];
+        next
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("SESSION_A");
+    let prior = "note:前.一";
+    req.action = Some(batch("first", prior));
+    req.conversation_state = Some(
+        exchange_actions(
+            store.clone(),
+            &provider,
+            req.clone(),
+            "live-context",
+            vec![batch("second", prior), batch("third", "different")],
+        )
+        .await,
+    );
+    req.action = Some(batch("fourth", "different"));
+    exchange(store, &provider, req, "after", None).await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 4);
+    for (i, call) in calls.iter().enumerate() {
+        let body = runtime(call);
+        assert_eq!(
+            body.matches("REPEATED_NOTE").count(),
+            usize::from(i % 2 == 0),
+            "turn {i}"
+        );
+        assert_eq!(body.matches("NO_ID_NOTE").count(), 1);
+        assert!(!body.contains("SELF_NOTE"));
+        if i > 0 {
+            assert!(call.history.starts_with(&calls[i - 1].history));
+        }
+    }
+}
+
+#[tokio::test]
+async fn unconfirmed_note_does_not_change_idless_child_replay_identity() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("");
+    req.subagent_type_name = Some("generalPurpose".into());
+    let mut follow = action("child", None, false, false);
+    let Some(pb::conversation_action::Action::UserMessageAction(update)) = follow.action.as_mut()
+    else {
+        unreachable!()
+    };
+    update.user_message.as_mut().unwrap().message_id.clear();
+    update
+        .prepend_user_messages
+        .push(user("note", "CHILD_NOTE"));
+    let state = exchange(store, &provider, req, "live-context", Some(follow)).await;
+    assert_eq!(state.turns.len(), 2);
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(runtime(&calls[1]).matches("CHILD_NOTE").count(), 1);
+}
+
+#[tokio::test]
 async fn live_unconfirmed_messages_skip_accepted_user_ids() {
     for inject in [false, true] {
         let (_dir, store) = fixtures::temp_store().await;

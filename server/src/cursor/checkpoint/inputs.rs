@@ -13,6 +13,7 @@ pub(crate) struct SavedInputs {
     pub(crate) users: HashSet<String>,
     pub(crate) injections: HashSet<String>,
     injected_users: HashSet<String>,
+    prepended: HashSet<String>,
 }
 
 impl SavedInputs {
@@ -29,6 +30,7 @@ impl SavedInputs {
             .iter()
             .map(|(id, event)| (id.as_str(), event.as_str()));
         for (message_id, event) in current.chain(previous) {
+            saved.record_prepended(message_id);
             if event.starts_with("task-steer:") {
                 saved.steers.insert(event.to_owned());
             } else if let Some(id) = event.strip_prefix("user-message:") {
@@ -50,5 +52,14 @@ impl SavedInputs {
 
     pub(crate) fn has_user(&self, id: &str) -> bool {
         self.users.contains(id) || self.injected_users.contains(id)
+    }
+
+    pub(crate) fn record_prepended(&mut self, message_id: &str) {
+        self.prepended.extend(input_ids::prepended_ids(message_id));
+    }
+
+    // A note must never acknowledge a standalone user message.
+    pub(crate) fn has_bubble(&self, id: &str) -> bool {
+        self.prepended.contains(id) || self.has_user(id)
     }
 }

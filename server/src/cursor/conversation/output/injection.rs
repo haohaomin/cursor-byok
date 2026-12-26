@@ -27,9 +27,20 @@ impl ConversationOutput {
         parts: Option<pb::RequestContextPartReferences>,
         state: InjectionState<'_>,
     ) -> Result<()> {
-        let mut child_input = None;
+        // A redelivered child action still contains the notes that its first
+        // delivery just committed. Compare it before removing those notes.
+        let mut child_input =
+            super::super::inputs::idless_child_input(&action, self.blob_sync.text_ids());
+        if child_input
+            .as_ref()
+            .is_some_and(|id| self.inputs.has_child_input(self.tasks.owner, id.clone()))
+        {
+            return Ok(());
+        }
         action.retain_unconfirmed(|id| {
-            self.is_initial_user(id) || self.inputs.contains_user(id) || self.inputs.saved_user(id)
+            self.is_initial_user(id)
+                || self.inputs.contains_user(id)
+                || self.inputs.saved_bubble(id)
         });
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
@@ -46,12 +57,14 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
-            child_input = super::super::inputs::child_message(
-                user_message,
-                &action.prepend_user_messages,
-                action.trailing_conversation_history.as_ref(),
-                self.blob_sync.text_ids(),
-            );
+            if child_input.is_none() {
+                child_input = super::super::inputs::child_message(
+                    user_message,
+                    &action.prepend_user_messages,
+                    action.trailing_conversation_history.as_ref(),
+                    self.blob_sync.text_ids(),
+                );
+            }
         }
         let injection_id = format!("user-message:{}", user_message.message_id);
         // A new transport sequence number can redeliver an already accepted
@@ -365,6 +378,7 @@ impl ConversationOutput {
         );
         messages.push(message);
         let detached_results = self.prepare_interruption(state).await?;
+        self.inputs.remember_prepended(&messages);
         let conversation_id = ConversationId::new(&self.context.exec.conversation_id);
         let receipt = self
             .registry

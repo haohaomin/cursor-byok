@@ -192,6 +192,15 @@ impl Inputs {
     pub fn saved_user(&self, id: &str) -> bool {
         self.0.lock().saved.has_user(id)
     }
+    pub fn saved_bubble(&self, id: &str) -> bool {
+        self.0.lock().saved.has_bubble(id)
+    }
+    pub fn remember_prepended(&self, messages: &[CanonicalMessage]) {
+        let mut state = self.0.lock();
+        for message in messages {
+            state.saved.record_prepended(&message.message_id);
+        }
+    }
     pub fn saved_injection(&self, id: &str, user_id: Option<&str>) -> bool {
         let state = self.0.lock();
         state.saved.injections.contains(id)

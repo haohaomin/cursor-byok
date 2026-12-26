@@ -7,7 +7,7 @@ use chrono_tz::Tz;
 use crate::{
     cursor::{
         prompting::{Mode, PromptCompiler},
-        protocol::proto::agent::v1 as pb,
+        protocol::{input_ids, proto::agent::v1 as pb},
         services::blob_sync::BlobSynchronizer,
     },
     model::{CanonicalMessage, MessageContent, Origin, Role},
@@ -59,14 +59,19 @@ fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
 pub(super) fn user_action_context<'a>(
     prepended: impl IntoIterator<Item = &'a pb::UserMessage>,
     user: &pb::UserMessage,
-) -> String {
+) -> (String, Vec<&'a str>) {
+    let mut ids = Vec::new();
     let mut action_context = prepended
         .into_iter()
         .map(|message| {
-            hooks::append(
+            let body = hooks::append(
                 message_body(message, true),
                 &message.hook_additional_contexts,
-            )
+            );
+            if !body.is_empty() && !message.message_id.is_empty() {
+                ids.push(message.message_id.as_str());
+            }
+            body
         })
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>();
@@ -76,7 +81,7 @@ pub(super) fn user_action_context<'a>(
             .filter(|text| !text.is_empty())
             .map(|text| context::neutralize_prompt_body(text)),
     );
-    action_context.join("\n\n")
+    (action_context.join("\n\n"), ids)
 }
 
 pub(crate) async fn compile_user_message_action(
@@ -95,16 +100,20 @@ pub(crate) async fn compile_user_message_action(
         ));
     }
     let empty_context = pb::RequestContext::default();
-    compile(
-        format!("user-message:{}", user.message_id),
+    let (context, prepended) = user_action_context(&action.prepend_user_messages, user);
+    let event = format!("user-message:{}", user.message_id);
+    let mut message = compile(
+        event.clone(),
         mode,
         user,
         action.request_context.as_ref().unwrap_or(&empty_context),
-        &user_action_context(&action.prepend_user_messages, user),
+        &context,
         compiler,
         blobs,
     )
-    .await
+    .await?;
+    message.message_id = input_ids::user_message_id(&event, &prepended);
+    Ok(message)
 }
 
 pub(crate) async fn compile_injection(
@@ -135,7 +144,7 @@ pub(crate) async fn compile_injection(
                 mode,
                 user,
                 context.request_context.as_ref().unwrap_or(&empty_context),
-                &user_action_context(&[], user),
+                &user_action_context(&[], user).0,
                 compiler,
                 blobs,
             )
@@ -206,6 +215,7 @@ pub(super) async fn user_event_id(
     user: &pb::UserMessage,
     request_context: &pb::RequestContext,
     action_context: &str,
+    prepended: &[&str],
     projected_request_context: Option<&MessageContent>,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
@@ -221,7 +231,11 @@ pub(super) async fn user_event_id(
         blobs,
     )
     .await?;
-    let semantic = serde_json::to_vec(&(projected_request_context, runtime.content))?;
+    let semantic = if prepended.is_empty() {
+        serde_json::to_vec(&(projected_request_context, runtime.content))?
+    } else {
+        serde_json::to_vec(&(projected_request_context, runtime.content, prepended))?
+    };
     Ok(format!(
         "{input_id}:{}",
         BlobId::digest(&semantic).to_base64()
