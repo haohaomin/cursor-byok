@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import type { McpBackendInput } from "../../shared/api";
 import { Modal } from "../../shared/ui/Modal";
 import { Button } from "../../shared/ui/Button";
@@ -10,6 +11,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
   initial: McpBackendInput; hasToken: boolean; busy: boolean; error: string;
   onClose: () => void; onSave: (input: McpBackendInput) => void; onTest: (input: McpBackendInput) => Promise<void>;
 }) {
+  const { active } = useKeepAliveContext();
   const [draft, setDraft] = useState(initial);
   const [token, setToken] = useState("");
   const [clear, setClear] = useState(false);
@@ -19,6 +21,7 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
   const input = () => ({ ...draft, ...(clear ? { token: "" } : token ? { token } : {}) });
   const valid = /^[A-Za-z0-9_. -]{1,64}$/.test(draft.name.trim()) && /^https?:\/\//i.test(draft.url.trim());
   const test = async () => {
+    if (!active) return;
     const current = ++action.current;
     setTesting(true); setTestError("");
     try { await onTest(input()); }
@@ -29,13 +32,15 @@ export function BackendEditor({ initial, hasToken, busy, error, onClose, onSave,
     }
   };
   const save = () => {
+    if (!active) return;
     // Only the latest editor action may publish its result here.
     action.current++;
     setTesting(false);
     setTestError("");
     onSave(input());
   };
-  return <Modal open title={initial.id ? t("编辑 MCP 后端") : t("添加 MCP 后端")} busy={busy || testing} submitDisabled={!valid} onClose={onClose} onSubmit={save}
+  // Keep the retained draft/request, but never portal its fields into an inactive page.
+  return <Modal open={active} title={initial.id ? t("编辑 MCP 后端") : t("添加 MCP 后端")} busy={busy || testing} submitDisabled={!valid} onClose={onClose} onSubmit={save}
     secondaryAction={<Button disabled={!valid || busy || testing} onClick={() => void test()}>{testing ? t("测试中…") : t("测试连接")}</Button>}>
     <div className={styles.form}>
       <FormField label={t("后端名称")} hint={t("用于精确选择后端；1–64 个英文字母、数字、空格、点、下划线或连字符，名称不能重复。") }>
