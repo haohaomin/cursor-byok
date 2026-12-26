@@ -9,12 +9,13 @@ import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from 
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
+import { CursorDestructiveConfirm as ConfirmDialog } from "./CursorDestructiveConfirm";
 import styles from "./CursorSettings.module.scss";
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "./LegacyModelImport";
 import { OpenCursorButton } from "./OpenCursorButton";
 import { ActionMenu } from "../../shared/ui/ActionMenu";
-import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
+import { ConfirmDialog as CaInstallConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import controls from "../../shared/ui/Controls.module.scss";
 import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
@@ -559,7 +560,7 @@ export function CursorSettingsPage() {
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
-    <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
+    <CaInstallConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
       <div className={styles.editor}>
         <strong>{t("需要授权安装证书")}</strong>
         <span role="status">{caCopyStatus === "copied"
@@ -567,7 +568,7 @@ export function CursorSettingsPage() {
           : caCopyStatus === "manual" ? t("请手动复制下方文本。") : t("加载中…")}</span>
         <pre className={styles.command}>{caCommand}</pre>
       </div>
-    </ConfirmDialog>
+    </CaInstallConfirmDialog>
     <ConfirmDialog open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></ConfirmDialog>
   </>;
 }

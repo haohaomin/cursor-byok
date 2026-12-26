@@ -5,7 +5,7 @@ import { ModelSelect } from "../../../shared/ui/ModelSelect";
 import { Select } from "../../../shared/ui/Select";
 import { FormField } from "../../../shared/ui/FormControls";
 import { Modal } from "../../../shared/ui/Modal";
-import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
+import { CursorDestructiveConfirm as ConfirmDialog } from "../CursorDestructiveConfirm";
 import { useMessage } from "../../../shared/ui/message";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
 import { ChannelEditor, channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
