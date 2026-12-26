@@ -13,7 +13,7 @@ async page => {
   };
   const forward=async()=>{await page.goForward({waitUntil:'commit'});await page.waitForURL(u=>u.hash==='#/harness/cursor');await frame();};
   const cases=[];
-  for(const mode of ['unsaved-edit','unsaved-create','unsaved-headers','pending-create-success','pending-edit-failure']){
+  for(const mode of ['unsaved-edit','unsaved-create','unsaved-headers','pending-create-success','pending-create-hidden','pending-edit-failure']){
     const entry=new URL(root.href);entry.searchParams.set('channelEditorRouteCase',mode);
     await page.goto(entry.href);await page.setViewportSize({width:980,height:720});
     await page.getByRole('link',{name:/^Cursor/}).waitFor({timeout:120000});
@@ -25,7 +25,7 @@ async page => {
       const p=window.channelEditorActiveProbe={writes:[],settled:[],forbidden:[],release:null,hold:mode.startsWith('pending')};
       window.fetch=(input,init)=>{
         const url=new URL(input instanceof Request?input.url:input,location.href),method=init?.method??'GET';
-        const allowed=(mode==='pending-create-success'&&url.pathname===path&&method==='POST')||(mode==='pending-edit-failure'&&url.pathname===path+'/'+channelId&&method==='PUT');
+        const allowed=(mode.startsWith('pending-create')&&url.pathname===path&&method==='POST')||(mode==='pending-edit-failure'&&url.pathname===path+'/'+channelId&&method==='PUT');
         if(allowed){
           const body=JSON.parse(String(init.body));
           if(body.name!==expected||body.api_key!==secret||body.base_url!=='https://fixture.invalid/draft'){
@@ -33,7 +33,7 @@ async page => {
           }
           p.writes.push(method);
           const fail=mode==='pending-edit-failure'&&p.writes.length===1;
-          const reply=()=>{p.settled.push(fail?503:mode==='pending-create-success'?201:200);return fail?Promise.resolve(Response.json({message:'Synthetic channel save refusal'},{status:503})):prior(input,init);};
+          const reply=()=>{p.settled.push(fail?503:mode.startsWith('pending-create')?201:200);return fail?Promise.resolve(Response.json({message:'Synthetic channel save refusal'},{status:503})):prior(input,init);};
           if(p.hold){p.hold=false;return new Promise(resolve=>{p.release=()=>{p.release=null;resolve(reply());};});}
           return reply();
         }
@@ -72,12 +72,39 @@ async page => {
       if(!redoControl){await headers.click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.insertText(headerText);await frame();}
       check(await hasHeaderMarker(),'header text not present before navigation');
     }
+    const draftExists=()=>page.evaluate(async marker=>{
+      const {hasDraft}=await import('/__byok-api__/tests/browser/model-json-undo-inspect.ts');
+      return hasDraft(marker);
+    },headerMarker);
+    if(mode==='pending-create-hidden'){
+      await editor.getByRole('checkbox',{name:'自定义 Headers',exact:true}).press('Space');
+      await headers.waitFor();await headers.click();await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.insertText(JSON.stringify({'x-fixture':headerMarker}));await frame();
+      await name.focus();await frame();
+      check(await draftExists(),'synthetic header model missing before hidden save');
+    }
     if(mode.startsWith('pending')){await save.press('Enter');await page.waitForFunction(()=>typeof window.channelEditorActiveProbe.release==='function');}
     const inactive=await back(editor);
+    if(mode==='unsaved-headers'||mode==='pending-create-hidden'){
+      // Activity disconnects the editor effects after a 200 ms transition.
+      await page.waitForTimeout(500);
+      check(await draftExists(),'hiding the editor disposed the pending draft');
+    }
     let pendingProgress=false,headersUndoPreserved=null;
     if(mode==='pending-edit-failure'){await page.evaluate(()=>window.channelEditorActiveProbe.release());await page.waitForFunction(()=>window.channelEditorActiveProbe.settled.length===1);await frame();}
+    if(mode==='pending-create-hidden'){
+      await page.evaluate(()=>window.channelEditorActiveProbe.release());
+      await page.waitForFunction(async()=>{
+        const {appStore}=await import('/__byok-api__/src/shared/store/appStore.ts');
+        return window.channelEditorActiveProbe.settled.length===1&&!appStore.getSnapshot().cursorBusy;
+      });await frame();
+      check(!await draftExists(),'a save completed while hidden leaked its header model');
+    }
     await forward();
-    if(mode==='pending-create-success'){
+    if(mode==='pending-create-hidden'){
+      check(await editor.count()===0,'completed hidden save reopened its dialog');
+    }else if(mode==='pending-create-success'){
       pendingProgress=await editor.isVisible()&&await cancel.isDisabled();
       await page.evaluate(()=>window.channelEditorActiveProbe.release());await editor.waitFor({state:'hidden'});
     }else{
@@ -95,12 +122,13 @@ async page => {
       if(mode==='pending-edit-failure'){await save.press('Enter');await editor.waitFor({state:'hidden'});}
       else{await cancel.click();await editor.waitFor({state:'hidden'});}
     }
+    if(mode==='unsaved-headers')check(!await draftExists(),'cancel leaked the channel header model');
     const final=await state();
-    check(!final.forbidden.length&&final.writes.length===(mode.startsWith('unsaved')?0:mode==='pending-create-success'?1:2),'unexpected synthetic write: '+JSON.stringify(final));
+    check(!final.forbidden.length&&final.writes.length===(mode.startsWith('unsaved')?0:mode.startsWith('pending-create')?1:2),'unexpected synthetic write: '+JSON.stringify(final));
     if(mode==='pending-edit-failure')check(final.settled.join()==='503,200'&&final.channels.includes(expected),'fresh explicit retry did not save channel draft');
-    if(mode==='pending-create-success')check(final.settled.join()==='201'&&final.channels.includes(expected),'confirmed fake channel create did not settle');
+    if(mode.startsWith('pending-create'))check(final.settled.join()==='201'&&final.channels.includes(expected),'confirmed fake channel create did not settle');
     cases.push({mode,inactive,pendingProgress,headersUndoControl,headersUndoPreserved,final});
   }
-  check(cases.every(c=>!c.inactive.visible&&c.inactive.raw===0&&!c.inactive.secretInDom&&!c.inactive.saveEnabled&&!c.inactive.trapped)&&cases.find(c=>c.mode==='pending-create-success').pendingProgress&&cases.find(c=>c.mode==='unsaved-headers').headersUndoControl&&cases.find(c=>c.mode==='unsaved-headers').headersUndoPreserved,'Inactive channel editor leaked on model-groups route: '+JSON.stringify(cases));
+  check(cases.every(c=>!c.inactive.visible&&c.inactive.raw===0&&!c.inactive.secretInDom&&!c.inactive.saveEnabled&&!c.inactive.trapped)&&cases.find(c=>c.mode.startsWith('pending-create')).pendingProgress&&cases.find(c=>c.mode==='unsaved-headers').headersUndoControl&&cases.find(c=>c.mode==='unsaved-headers').headersUndoPreserved,'Inactive channel editor leaked on model-groups route: '+JSON.stringify(cases));
   return {passed:true,cases,scope:'Real channel editing UI/history with fully synthetic channel settings and fake secret; no real provider/discovery/save'};
 }

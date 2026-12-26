@@ -7,6 +7,10 @@ import styles from "./JsonEditor.module.scss";
 
 type MonacoApi = typeof Monaco;
 
+// A draft can outlive its visible editor. The draft owner disposes this model
+// on save or cancellation, including when the route is still hidden.
+export type JsonEditorSession = { model?: Monaco.editor.ITextModel };
+
 let monacoPromise: Promise<MonacoApi> | null = null;
 
 function loadMonaco() {
@@ -111,8 +115,9 @@ function applyEditorTheme(monaco: MonacoApi) {
   monaco.editor.setTheme("cursor-byok");
 }
 
-export function JsonEditor({ value, onChange, readOnly = false, autoFormat = true, showFormatButton = true, detail = false, preserveJsonTokens = false, ariaLabel }: {
+export function JsonEditor({ value, onChange, session, readOnly = false, autoFormat = true, showFormatButton = true, detail = false, preserveJsonTokens = false, ariaLabel }: {
   value: string;
+  session?: JsonEditorSession;
   onChange?: (value: string) => void;
   readOnly?: boolean;
   autoFormat?: boolean;
@@ -177,7 +182,8 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       const fontSize = Number.parseFloat(rootStyles.getPropertyValue("--json-editor-font-size"));
       const fontFamily = rootStyles.getPropertyValue("--oa-code-font").trim();
       const initialValue = autoFormatRef.current ? formatEdit(valueRef.current) : valueRef.current;
-      const model = monaco.editor.createModel(initialValue, "json");
+      const model = session?.model ?? monaco.editor.createModel(initialValue, "json");
+      if (session) session.model = model;
       const editor = monaco.editor.create(host, {
         model,
         theme: "cursor-byok",
@@ -230,11 +236,11 @@ export function JsonEditor({ value, onChange, readOnly = false, autoFormat = tru
       blurSubscription?.dispose();
       contentSubscription?.dispose();
       editorRef.current?.dispose();
-      modelRef.current?.dispose();
+      if (!session) modelRef.current?.dispose();
       editorRef.current = null;
       modelRef.current = null;
     };
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     const model = modelRef.current;

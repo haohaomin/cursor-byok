@@ -22,7 +22,7 @@ import { Card } from "../../shared/ui/Card";
 import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
 import { TextInput } from "../../shared/ui/FormControls";
 import fieldStyles from "../../shared/ui/FormControls.module.scss";
-import { PluginNestedModal as Modal } from "./PluginNestedModal";
+import { Modal } from "../../shared/ui/Modal";
 import { Switch } from "../../shared/ui/Switch";
 import { PluginAutomationControl } from "./PluginAutomationControl";
 import { ResourceTime } from "./ResourceTime";
@@ -590,7 +590,7 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
       model.enabled === enabled ? [] : [[model.id, enabled] as const])));
   };
 
-  return <Modal
+  return <Modal unmountOnHide
     fullHeight
     open
     returnFocus={returnFocus}
@@ -792,7 +792,7 @@ function ResourceActionModal({ action, cardActions, result, busy, error, returnF
   const description = result?.description ? pluginText(result.description, locale) : "";
 
   return <>
-    <Modal compact open title={title} busy={busy} returnFocus={returnFocus} onClose={onClose} submitLabel={t("关闭")} onSubmit={onClose}>
+    <Modal unmountOnHide compact open title={title} busy={busy} returnFocus={returnFocus} onClose={onClose} submitLabel={t("关闭")} onSubmit={onClose}>
       <div className={styles.actionBody}>
         {description.trim() && <span className={styles.actionDescription}>{description}</span>}
         {busy && <span className={styles.empty}>{t("正在加载…")}</span>}

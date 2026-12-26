@@ -782,12 +782,12 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 131,
+          "line": 136,
           "column": 27
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 133,
+          "line": 138,
           "column": 24
         }
       ]
@@ -907,7 +907,7 @@
         {
           "file": "features/models/channels/ChannelEditor.tsx",
           "line": 47,
-          "column": 68
+          "column": 86
         },
         {
           "file": "features/models/CursorModelEditor.tsx",
@@ -1265,7 +1265,7 @@
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 125,
+          "line": 130,
           "column": 34
         }
       ]
@@ -1769,8 +1769,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 120,
-          "column": 54
+          "line": 125,
+          "column": 56
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
@@ -2033,8 +2033,8 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 48,
-          "column": 249
+          "line": 49,
+          "column": 264
         },
         {
           "file": "shell/AppLayout.tsx",
@@ -2256,7 +2256,7 @@
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 117,
+          "line": 122,
           "column": 135
         },
         {
@@ -2312,7 +2312,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 142,
+          "line": 147,
           "column": 76
         },
         {
@@ -2548,8 +2548,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 139,
-          "column": 138
+          "line": 144,
+          "column": 140
         }
       ]
     },
@@ -2754,7 +2754,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 134,
+          "line": 139,
           "column": 43
         },
         {
@@ -2980,7 +2980,7 @@
         {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 795,
-          "column": 108
+          "column": 122
         }
       ]
     },
@@ -3640,7 +3640,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 141,
+          "line": 146,
           "column": 29
         },
         {
@@ -4108,7 +4108,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 111,
+          "line": 114,
           "column": 70
         }
       ]
@@ -4446,8 +4446,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 139,
-          "column": 57
+          "line": 144,
+          "column": 59
         }
       ]
     },
@@ -4470,7 +4470,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 54,
+          "line": 57,
           "column": 59
         },
         {
@@ -4504,7 +4504,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 117,
+          "line": 122,
           "column": 57
         },
         {
@@ -6461,7 +6461,7 @@
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 126,
+          "line": 131,
           "column": 37
         },
         {
@@ -6608,7 +6608,7 @@
         },
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 126,
+          "line": 131,
           "column": 90
         }
       ]
@@ -6972,9 +6972,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/channels/ChannelEditorDialog.tsx",
-          "line": 33,
-          "column": 20
+          "file": "features/models/channels/useChannelControls.tsx",
+          "line": 119,
+          "column": 71
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
@@ -7033,8 +7033,8 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 48,
-          "column": 272
+          "line": 49,
+          "column": 287
         }
       ]
     },
@@ -7431,7 +7431,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 111,
+          "line": 114,
           "column": 28
         }
       ]
@@ -7869,7 +7869,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 118,
+          "line": 123,
           "column": 11
         }
       ]
@@ -8526,9 +8526,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/channels/ChannelEditorDialog.tsx",
-          "line": 29,
-          "column": 19
+          "file": "features/models/channels/useChannelControls.tsx",
+          "line": 118,
+          "column": 61
         },
         {
           "file": "features/models/channels/useChannelSections.tsx",
@@ -8602,7 +8602,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 140,
+          "line": 145,
           "column": 82
         },
         {
@@ -9115,8 +9115,8 @@
         },
         {
           "file": "shared/ui/Modal.tsx",
-          "line": 135,
-          "column": 174
+          "line": 138,
+          "column": 172
         }
       ]
     },
@@ -9300,7 +9300,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 110,
+          "line": 113,
           "column": 42
         }
       ]
@@ -9637,7 +9637,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 130,
+          "line": 135,
           "column": 78
         },
         {
@@ -10475,7 +10475,7 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 131,
+          "line": 136,
           "column": 44
         }
       ]
@@ -10617,7 +10617,7 @@
         },
         {
           "file": "shared/ui/JsonEditor.tsx",
-          "line": 260,
+          "line": 266,
           "column": 79
         }
       ]
@@ -10983,8 +10983,8 @@
       "refs": [
         {
           "file": "features/models/channels/useChannelControls.tsx",
-          "line": 120,
-          "column": 111
+          "line": 125,
+          "column": 113
         },
         {
           "file": "features/models/CursorModelRows.tsx",
@@ -11187,9 +11187,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/models/channels/ChannelEditorDialog.tsx",
-          "line": 29,
-          "column": 31
+          "file": "features/models/channels/useChannelControls.tsx",
+          "line": 118,
+          "column": 73
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",

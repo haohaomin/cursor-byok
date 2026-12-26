@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { useKeepAliveContext } from "keepalive-for-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
@@ -9,8 +8,8 @@ import { Modal } from "../../../shared/ui/Modal";
 import { DestructiveConfirm } from "../../../shared/ui/DestructiveConfirm";
 import { useMessage } from "../../../shared/ui/message";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
-import { channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
-import { ChannelEditorDialog } from "./ChannelEditorDialog";
+import type { JsonEditorSession } from "../../../shared/ui/JsonEditor";
+import { ChannelEditor, channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
 import styles from "../CursorSettings.module.scss";
 
 export type CatalogMeasurement = { pending?: boolean; elapsed?: number; count?: number; error?: string };
@@ -23,7 +22,11 @@ const measurementKey = (channel: ModelChannel) => JSON.stringify([
 export function useChannelControls() {
   const { modelChannels, models, cursorBusy } = useAppStore();
   const message = useMessage();
-  const [editor, setEditor] = useState<{ id?: string; draft: ChannelDraft } | null>(null);
+  const [editor, setEditor] = useState<{ id?: string; draft: ChannelDraft; headers: JsonEditorSession } | null>(null);
+  const closeEditor = () => {
+    editor?.headers.model?.dispose();
+    setEditor(null);
+  };
   const [deleting, setDeleting] = useState<ModelChannel | null>(null);
   const [moving, setMoving] = useState<MoveDraft | null>(null);
   const submittedMove = useRef<MoveDraft | null>(null);
@@ -103,7 +106,7 @@ export function useChannelControls() {
     if (!editor) return;
     try {
       const input = channelInput(editor.draft);
-      if (await change(() => editor.id ? api.updateChannel(editor.id, input) : api.createChannel(input))) setEditor(null);
+      if (await change(() => editor.id ? api.updateChannel(editor.id, input) : api.createChannel(input))) closeEditor();
     } catch (cause) { message(cause instanceof Error ? cause.message : String(cause)); }
   };
   const selection = modelChannels.selection;
@@ -112,12 +115,14 @@ export function useChannelControls() {
     ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name })),
   ]} onChange={(value) => { const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value }; void change(() => api.selectChannel(next)); }} />;
   const dialogs = <>
-    {editor && <ChannelEditorDialog id={editor.id} draft={editor.draft} busy={cursorBusy}
-      onChange={(draft) => setEditor({ ...editor, draft })} onClose={() => setEditor(null)} onSubmit={() => void save()} />}
+    {editor && <Modal unmountOnHide open title={editor.id ? t("编辑渠道") : t("新建渠道")} busy={cursorBusy}
+      onClose={closeEditor} onSubmit={() => void save()} submitLabel={t("保存")}>
+      <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => setEditor({ ...editor, draft })} />
+    </Modal>}
     <DestructiveConfirm open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </DestructiveConfirm>
-    <ChannelBulkDialog open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
+    <Modal unmountOnHide open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
       onClose={() => { if (!submittedMove.current) setMoving(null); }} onSubmit={() => void submitMove()}>
       {moving && <div className={styles.editor}>
         {/* Remount both pickers so an already-open portal cannot remain interactive while submitting. */}
@@ -135,18 +140,18 @@ export function useChannelControls() {
             onChange={(target) => editMove((draft) => ({ ...draft, target }))} />
         </FormField>
       </div>}
-    </ChannelBulkDialog>
-    <ChannelBulkDialog open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
+    </Modal>
+    <Modal unmountOnHide open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
       {reasoning && <FormField label={reasoning.channel.name}><Select ariaLabel={t("推理强度")} value={reasoning.effort} options={[
         { value: "", label: t("不设置") },
         ...(reasoning.channel.type === "openai" ? [{ value: "none", label: t("不传入") }] : []),
         ...["low", "medium", "high", "xhigh", "max"].map((value) => ({ value, label: value })),
       ]} onChange={(effort) => setReasoning({ ...reasoning, effort })} /></FormField>}
-    </ChannelBulkDialog>
+    </Modal>
   </>;
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
-    create: () => setEditor({ draft: emptyChannelDraft() }),
-    edit: (channel: ModelChannel) => setEditor({ id: channel.id, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
+    create: () => setEditor({ draft: emptyChannelDraft(), headers: {} }),
+    edit: (channel: ModelChannel) => setEditor({ id: channel.id, headers: {}, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
     remove: setDeleting,
     move: (model?: Model) => {
       if (submittedMove.current) return;
@@ -155,17 +160,4 @@ export function useChannelControls() {
     reasoning: (channel: ModelChannel) => setReasoning({ channel, effort: "" }),
     reorder: (ids: string[]) => void change(() => api.reorderChannels(ids)),
   };
-}
-
-// Bulk-operation drafts and any submitted request belong to the hook above the
-// modal. A cached route must not expose its controls or regain hidden focus.
-export function ChannelBulkDialog(props: ComponentProps<typeof Modal>) {
-  const { active } = useKeepAliveContext();
-  return <Modal {...props}
-    open={active && props.open}
-    returnFocus={active ? props.returnFocus : () => null}
-    onSubmit={props.onSubmit ? () => {
-      if (active && props.open && !props.busy && !props.submitDisabled) props.onSubmit?.();
-    } : undefined}
-  />;
 }

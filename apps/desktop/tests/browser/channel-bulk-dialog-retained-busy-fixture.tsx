@@ -4,7 +4,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { KeepAlive } from "keepalive-for-react";
 import { initializeI18n } from "/src/i18n/store";
-import { ChannelBulkDialog } from "/src/features/models/channels/useChannelControls";
+import { Modal } from "/src/shared/ui/Modal";
 import { TooltipProvider } from "/src/shared/ui/Tooltip";
 import "/src/styles/globals.scss";
 
@@ -26,11 +26,11 @@ function EditorFixture() {
   controls.busy = setBusy;
   controls.settleSuccess = () => { setEditing(false); setBusy(false); };
   if (!editing) return <h1>Inert operation settled</h1>;
-  return <ChannelBulkDialog open title={title} busy={busy} submitLabel="Confirm synthetic"
+  return <Modal unmountOnHide open title={title} busy={busy} submitLabel="Confirm synthetic"
     onClose={() => { audit.closes++; setEditing(false); }}
     onSubmit={() => { audit.submits++; }}>
     <input aria-label="Inert controlled draft" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} />
-  </ChannelBulkDialog>;
+  </Modal>;
 }
 
 function Fixture() {

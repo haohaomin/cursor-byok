@@ -2,7 +2,7 @@ import type { ModelChannelInput } from "../../../shared/api";
 import { FormField, SecretTextInput, TextInput } from "../../../shared/ui/FormControls";
 import { Select } from "../../../shared/ui/Select";
 import { Checkbox } from "../../../shared/ui/Checkbox";
-import { JsonEditor } from "../../../shared/ui/JsonEditor";
+import { JsonEditor, type JsonEditorSession } from "../../../shared/ui/JsonEditor";
 import styles from "../CursorSettings.module.scss";
 
 export type ChannelDraft = { config: ModelChannelInput; headers: string };
@@ -25,7 +25,7 @@ export function channelInput(draft: ChannelDraft): ModelChannelInput {
   if (!config.name || !config.base_url || !config.api_key) throw new Error(t("渠道名称、地址和 API Key 不能为空"));
   return config;
 }
-export function ChannelEditor({ value, onChange }: { value: ChannelDraft; onChange: (draft: ChannelDraft) => void }) {
+export function ChannelEditor({ value, headers, onChange }: { value: ChannelDraft; headers: JsonEditorSession; onChange: (draft: ChannelDraft) => void }) {
   const patch = (config: Partial<ModelChannelInput>) => onChange({ ...value, config: { ...value.config, ...config } });
   const selectType = (raw: string) => {
     const type = raw as ModelChannelInput["type"];
@@ -44,6 +44,6 @@ export function ChannelEditor({ value, onChange }: { value: ChannelDraft; onChan
     <Checkbox checked={value.config.use_full_url} label={t("使用完整请求地址")} onChange={(use_full_url) => patch({ use_full_url })} />
     <FormField label="API Key"><SecretTextInput autoComplete="off" value={value.config.api_key} onChange={(e) => patch({ api_key: e.target.value })} /></FormField>
     <Checkbox checked={value.config.custom_headers_enabled} label={t("自定义 Headers")} onChange={(custom_headers_enabled) => patch({ custom_headers_enabled })} />
-    {value.config.custom_headers_enabled && <JsonEditor ariaLabel={t("自定义 Headers")} value={value.headers} onChange={(headers) => onChange({ ...value, headers })} />}
+    {value.config.custom_headers_enabled && <JsonEditor session={headers} ariaLabel={t("自定义 Headers")} value={value.headers} onChange={(headers) => onChange({ ...value, headers })} />}
   </div>;
 }

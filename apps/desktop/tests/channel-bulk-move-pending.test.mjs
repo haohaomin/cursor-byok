@@ -14,7 +14,7 @@ assert.doesNotMatch(body,/^(?:import|export)\s/m);
 const walk=node=>node?.props?[node,...Children.toArray(node.props.children).flatMap(walk)]:[];
 const demand=xs=>{assert.equal(xs.length,1);return xs[0];};
 const stub=()=>null;
-const [Modal,ModelSelect,Select,FormField,DestructiveConfirm,ChannelEditorDialog]=Array.from({length:6},()=>stub.bind(null));
+const [Modal,ModelSelect,Select,FormField,DestructiveConfirm,ChannelEditor]=Array.from({length:6},()=>stub.bind(null));
 const forbid=()=>assert.fail("outside the fake move and its confirmation");
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const copy=xs=>[...xs];
@@ -60,19 +60,15 @@ function fixture(){
   },{get:(o,k)=>Object.hasOwn(o,k)?o[k]:forbid});
   const deps={
     el,fragment,useState,useMemo:compute=>compute(),useEffect:effect=>effect(),useRef:x=>useState(()=>({current:x}))[0],api,appStore,useAppStore:()=>status,
-    useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditorDialog,DestructiveConfirm,
-    useKeepAliveContext:()=>({active:true}),
+    useMessage:()=>m=>notices.push(m),ModelSelect,Select,FormField,Modal,ChannelEditor,DestructiveConfirm,
     emptyChannelDraft:forbid,channelInput:forbid,modelProviderName:()=>"fake",
     t:(s,d={})=>s.replace(/\{(\w+)\}/g,(_,k)=>d[k]),styles:{},
   };
-  const {useChannelControls:run,ChannelBulkDialog}=Function(...Object.keys(deps),body+"\nreturn {useChannelControls,ChannelBulkDialog}")(...Object.values(deps));
+  const run=Function(...Object.keys(deps),body+"\nreturn useChannelControls")(...Object.values(deps));
   const controls=()=>render(run);
   function view(){
-    // Render the real route wrapper in this active-route harness; the old
-    // operation assertions still inspect the resulting actual Modal props.
-    const bulk=demand(walk(controls().dialogs).filter(x=>x.type===ChannelBulkDialog&&x.props.title==="移动模型"));
-    const dialog=ChannelBulkDialog(bulk.props);
-    assert.equal(dialog.type,Modal);
+    const dialog=demand(walk(controls().dialogs).filter(x=>x.type===Modal&&x.props.title==="移动模型"));
+    assert.equal(dialog.props.unmountOnHide,true);
     return {dialog:dialog.props, model:walk(dialog).find(x=>x.type===ModelSelect),
       target:walk(dialog).find(x=>x.type===Select&&x.props.ariaLabel==="目标渠道")};
   }

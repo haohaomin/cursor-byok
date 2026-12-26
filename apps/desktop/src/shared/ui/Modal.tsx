@@ -9,6 +9,7 @@ import { registerModalLayer, topDialog } from "./modalIsolation";
 type ModalProps = {
   id?: string;
   open: boolean;
+  unmountOnHide?: boolean;
   title: string;
   children: ReactNode;
   banner?: ReactNode;
@@ -45,7 +46,7 @@ function focusableElements(root: HTMLElement) {
     .filter((element) => element.getClientRects().length > 0);
 }
 
-export function Modal({ id, open, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitHref, submitDisabled = false }: ModalProps) {
+export function Modal({ id, open, unmountOnHide, title, children, banner, busy, wide, compact, fullHeight, scrollBody = true, role = "dialog", ariaDescribedBy, initialFocus = "first", returnFocus, onClose, onSubmit, onSubmitKeyDown, secondaryAction, closeLabel = t("取消"), submitLabel = t("保存"), submitHref, submitDisabled = false }: ModalProps) {
   // Body portals outlive the route during Activity's hide transition. Hide
   // the mask immediately, keeping the mounted form and any pending requests.
   const { active, _cacheKey } = useKeepAliveContext();
@@ -118,7 +119,9 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     });
     return () => cancelAnimationFrame(focusFrame);
   }, [busy, initialFocus, visible]);
-  if (!open) return null;
+  // Controlled drafts can remove their portal and all inputs off-route.
+  if (!open || (unmountOnHide && !visible)) return null;
+  const submit = visible && !busy && !submitDisabled ? onSubmit : undefined;
   return createPortal(<div className={styles.mask} hidden={!visible}>
     <div className={styles.dragLayer} data-tauri-drag-region aria-hidden="true" />
     <div id={id} ref={dialog} className={[styles.dialog, wide && styles.wide, compact && styles.compact, fullHeight && styles.fullHeight].filter(Boolean).join(" ")} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={ariaDescribedBy} tabIndex={-1}>
@@ -131,8 +134,8 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
         <button type="button" className={controls.primary} disabled={busy} onClick={onClose}>{closeLabel}</button>
         {secondaryAction}
         {onSubmit && (submitHref && !busy && !submitDisabled
-          ? <a ref={rememberSubmit} className={controls.primary} href={submitHref} target="_blank" rel="noopener noreferrer" onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{submitLabel}</a>
-          : <button ref={rememberSubmit} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={onSubmit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>)}
+          ? <a ref={rememberSubmit} className={controls.primary} href={submitHref} target="_blank" rel="noopener noreferrer" onClick={submit} onKeyDown={onSubmitKeyDown}>{submitLabel}</a>
+          : <button ref={rememberSubmit} type="button" className={controls.primary} disabled={busy || submitDisabled} onClick={submit} onKeyDown={onSubmitKeyDown}>{busy ? t("处理中…") : submitLabel}</button>)}
       </footer>
     </div>
   </div>, document.body);
