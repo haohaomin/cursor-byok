@@ -1,9 +1,6 @@
 //! Preserve child launches across an interrupted parent's ownership transfer.
 use crate::{
-    model::{
-        message_additions, CheckpointId, ConversationId, PreparedRun, RunAction, RunId, ToolResult,
-        ToolRoundId,
-    },
+    model::{CheckpointId, ConversationId, PreparedRun, RunAction, RunId, ToolResult, ToolRoundId},
     store::{Store, ToolRoundSnapshot, ToolSettlement},
     Error, Result,
 };
@@ -203,18 +200,7 @@ impl TaskRecovery {
             return Err(changed_task());
         };
         if !prepared.initial_messages.is_empty() {
-            let history = Store::load_checkpoint_messages_tx(tx, self.head.0).await?;
-            let additions = message_additions(history, &prepared.initial_messages)?;
-            if !additions.is_empty() {
-                self.head = Store::append_checkpoint_tx(
-                    tx,
-                    &prepared.conversation_id,
-                    &prepared.run_id,
-                    self.head,
-                    &additions,
-                )
-                .await?;
-            }
+            self.head = Store::append_initial_messages_tx(tx, prepared, self.head).await?;
         }
         let base = self.head;
         let round = ToolRoundId::resume(&prepared.run_id);

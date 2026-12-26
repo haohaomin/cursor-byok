@@ -355,11 +355,10 @@ pub(crate) fn history_call_ids(history: &[CanonicalMessage]) -> impl Iterator<It
         .map(|call| call.call_id.as_str())
 }
 
-pub(crate) fn message_additions(
+pub(crate) fn history_with_inputs(
     mut history: Vec<CanonicalMessage>,
     messages: &[CanonicalMessage],
 ) -> crate::Result<Vec<CanonicalMessage>> {
-    let mut additions = Vec::new();
     let mut skipped_calls = std::collections::HashSet::new();
     for message in messages {
         if let Some(existing) = history.iter().find(|previous| {
@@ -422,7 +421,6 @@ pub(crate) fn message_additions(
             }
         }
         history.push(message.clone());
-        additions.push(message.clone());
     }
-    Ok(additions)
+    Ok(history)
 }

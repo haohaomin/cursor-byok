@@ -3,7 +3,7 @@
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    model::{is_context, message_additions, CanonicalMessage, CheckpointId, PreparedRun},
+    model::{is_context, CanonicalMessage, CheckpointId, PreparedRun},
     store::Store,
 };
 
@@ -137,18 +137,12 @@ pub(super) async fn append(
     checkpoint: CheckpointId,
     messages: &[CanonicalMessage],
 ) -> crate::Result<(CheckpointId, Vec<CanonicalMessage>)> {
-    let history = store.load_checkpoint_messages(checkpoint).await?;
-    let additions = message_additions(history, messages)?;
-    if additions.is_empty() {
-        return Ok((checkpoint, additions));
-    }
-    let next = store
-        .append_checkpoint(
+    store
+        .append_unique_messages(
             &prepared.conversation_id,
             &prepared.run_id,
             checkpoint,
-            &additions,
+            messages,
         )
-        .await?;
-    Ok((next, additions))
+        .await
 }

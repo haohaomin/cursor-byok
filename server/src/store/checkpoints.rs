@@ -3,11 +3,35 @@ use sha2::{Digest, Sha256};
 use sqlx::{Sqlite, Transaction};
 
 use crate::{
-    model::{CanonicalMessage, CheckpointId, ConversationId, RunId},
+    model::{
+        history_with_inputs, CanonicalMessage, CheckpointId, ConversationId, PreparedRun, RunId,
+    },
     Error, Result,
 };
 
 use super::{now_ms, Store};
+
+struct InputAppend {
+    additions: Vec<CanonicalMessage>,
+    digest: [u8; 32],
+}
+
+// Deduplicate and hash the same immutable history. Only the new suffix
+// needs to survive while we wait for the writer.
+fn prepare_inputs(
+    history: Vec<CanonicalMessage>,
+    messages: &[CanonicalMessage],
+) -> Result<Option<InputAppend>> {
+    let start = history.len();
+    let mut full = history_with_inputs(history, messages)?;
+    if full.len() == start {
+        return Ok(None);
+    }
+    Ok(Some(InputAppend {
+        digest: message_digest(&full)?,
+        additions: full.split_off(start),
+    }))
+}
 
 impl Store {
     pub async fn ensure_conversation(
@@ -161,6 +185,62 @@ impl Store {
         let mut full = self.load_checkpoint_messages(expected).await?;
         full.extend_from_slice(additions);
         let digest = message_digest(&full)?;
+        drop(full);
+        self.commit_append(conversation_id, run_id, expected, additions, digest)
+            .await
+    }
+
+    pub(crate) async fn append_unique_messages(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        expected: CheckpointId,
+        messages: &[CanonicalMessage],
+    ) -> Result<(CheckpointId, Vec<CanonicalMessage>)> {
+        let history = self.load_checkpoint_messages(expected).await?;
+        let Some(input) = prepare_inputs(history, messages)? else {
+            return Ok((expected, Vec::new()));
+        };
+        let next = self
+            .commit_append(
+                conversation_id,
+                run_id,
+                expected,
+                &input.additions,
+                input.digest,
+            )
+            .await?;
+        Ok((next, input.additions))
+    }
+
+    pub(super) async fn append_initial_messages_tx(
+        tx: &mut Transaction<'_, Sqlite>,
+        prepared: &PreparedRun,
+        expected: CheckpointId,
+    ) -> Result<CheckpointId> {
+        let history = Self::load_checkpoint_messages_tx(tx, expected.0).await?;
+        let Some(input) = prepare_inputs(history, &prepared.initial_messages)? else {
+            return Ok(expected);
+        };
+        Self::append_checkpoint_with_digest_tx(
+            tx,
+            &prepared.conversation_id,
+            &prepared.run_id,
+            expected,
+            &input.additions,
+            input.digest,
+        )
+        .await
+    }
+
+    async fn commit_append(
+        &self,
+        conversation_id: &ConversationId,
+        run_id: &RunId,
+        expected: CheckpointId,
+        additions: &[CanonicalMessage],
+        digest: [u8; 32],
+    ) -> Result<CheckpointId> {
         let _write = self.writes.lock().await;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let checkpoint = Self::append_checkpoint_with_digest_tx(

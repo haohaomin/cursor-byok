@@ -20,6 +20,11 @@ fn batch(id: &str, context: &str) -> Vec<CanonicalMessage> {
 
 async fn setup() -> (Store, PreparedRun) {
     let store = Store::connect("sqlite::memory:").await.unwrap();
+    let prepared = claim(&store).await;
+    (store, prepared)
+}
+
+async fn claim(store: &Store) -> PreparedRun {
     let conversation_id = ConversationId::new("live-context");
     let base_checkpoint_id = store.ensure_conversation(&conversation_id).await.unwrap();
     let prepared = PreparedRun {
@@ -37,7 +42,43 @@ async fn setup() -> (Store, PreparedRun) {
         base_checkpoint_id,
     };
     store.claim_run(&prepared).await.unwrap();
-    (store, prepared)
+    prepared
+}
+
+#[tokio::test]
+async fn input_deduplication_and_digest_share_one_history_read() {
+    let (store, checkouts) = Store::counting_checkouts().await;
+    let run = claim(&store).await;
+    let (base, _) = append(&store, &run, run.base_checkpoint_id, &batch("a", "A"))
+        .await
+        .unwrap();
+    let input = batch("b", "A");
+    let before = checkouts();
+    let (next, added) = append(&store, &run, base, &input).await.unwrap();
+    assert_eq!(added, input[1..]);
+    assert_eq!(
+        checkouts() - before,
+        2,
+        "one read and one write transaction"
+    );
+
+    let before = checkouts();
+    let replay = append(&store, &run, next, &input).await.unwrap();
+    assert_eq!(replay, (next, Vec::new()));
+    assert_eq!(checkouts() - before, 1, "no write for a duplicate");
+
+    // An input prepared on a superseded branch must not advance the head.
+    let error = append(&store, &run, base, &batch("c", "C"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("no longer owns conversation"));
+    assert_eq!(
+        store
+            .ensure_conversation(&run.conversation_id)
+            .await
+            .unwrap(),
+        next
+    );
 }
 
 #[tokio::test]
@@ -209,5 +250,5 @@ fn conflicting_runtime_identity_does_not_accept_a_new_context() {
     let history = batch("same", "A");
     let mut conflicting = batch("new", "B");
     conflicting[1].runtime_event_id = Some("same".into());
-    assert!(message_additions(history, &conflicting).is_err());
+    assert!(crate::model::history_with_inputs(history, &conflicting).is_err());
 }

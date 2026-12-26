@@ -315,7 +315,7 @@ mod tests {
 
     #[tokio::test]
     async fn queued_histories_recheck_tool_pairs_when_they_commit() {
-        use crate::model::{message_additions, RuntimeEvent};
+        use crate::model::{history_with_inputs, RuntimeEvent};
         let store = Store::connect("sqlite::memory:").await.unwrap();
         let history = pb::ConversationHistory {
             messages: vec![call("a"), result("a")],
@@ -335,13 +335,13 @@ mod tests {
             );
             queued.extend(messages);
         }
-        let all = message_additions(Vec::new(), &queued).unwrap();
+        let all = history_with_inputs(Vec::new(), &queued).unwrap();
         let mut expected = queued[..3].to_vec();
         expected.push(queued[5].clone());
         assert_eq!(all, expected);
         assert_eq!(
-            message_additions(queued[..3].to_vec(), &queued[3..]).unwrap(),
-            queued[5..]
+            history_with_inputs(queued[..3].to_vec(), &queued[3..]).unwrap(),
+            expected
         );
     }
 
@@ -377,7 +377,7 @@ mod tests {
         let queued = import_trailing(&mixed, &store, "second", std::iter::empty())
             .await
             .unwrap();
-        assert!(crate::model::message_additions(previous.clone(), &queued).is_err());
+        assert!(crate::model::history_with_inputs(previous.clone(), &queued).is_err());
         assert!(matches!(
             import_trailing(
                 &mixed,
