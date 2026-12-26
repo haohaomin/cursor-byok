@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
-import { modelOverrides, overrideDrafts, toDraft, toSettings, type PricingDraft } from "./pricingDrafts";
+import { modelOverrides, overrideDrafts, rebasePricingDraft, toDraft, toSettings, type PricingDraft, type PricingDraftSnapshot } from "./pricingDrafts";
 import styles from "./PricingSettingsCard.module.scss";
 
 type ModelPricingRow = {
@@ -18,7 +18,7 @@ function formatPrice(value: number) {
   return `$${value}`;
 }
 
-function modelPricingRows(saved: ModelTokenPricing[], models: Model[]): ModelPricingRow[] {
+function modelPricingRows(saved: Pick<ModelTokenPricing, "model_hash">[], models: Model[]): ModelPricingRow[] {
   const rows = models.map((model) => ({
     model_hash: model.model_hash,
     display_name: model.display_name,
@@ -27,6 +27,7 @@ function modelPricingRows(saved: ModelTokenPricing[], models: Model[]): ModelPri
   const known = new Set(rows.map((row) => row.model_hash));
   for (const entry of saved) {
     if (!known.has(entry.model_hash)) {
+      known.add(entry.model_hash);
       rows.push({ model_hash: entry.model_hash, display_name: entry.model_hash, model_id: "" });
     }
   }
@@ -45,44 +46,48 @@ export function PricingSettingsCard() {
   const pricingReady = pricing !== DEFAULT_TOKEN_PRICING && hasPriceValues(pricing) && Array.isArray(modelPricing)
     && modelPricing.every((entry) => hasPriceValues(entry) && typeof entry.model_hash === "string" && entry.model_hash.trim() !== "");
   const message = useMessage();
-  const [draft, setDraft] = useState<PricingDraft>(() => toDraft(pricingReady ? pricing : DEFAULT_TOKEN_PRICING));
-  const [modelDrafts, setModelDrafts] = useState<Record<string, PricingDraft>>(
-    () => pricingReady ? overrideDrafts(modelPricing) : {},
-  );
-  const [editing, setEditing] = useState(false);
+  const confirmed = useMemo<PricingDraftSnapshot>(() => ({
+    global: toDraft(pricingReady ? pricing : DEFAULT_TOKEN_PRICING),
+    models: pricingReady ? overrideDrafts(modelPricing) : {},
+  }), [pricingReady, pricing, modelPricing]);
+  const [editor, setEditor] = useState<{ base: PricingDraftSnapshot; draft: PricingDraftSnapshot } | null>(null);
+  const editing = editor !== null;
+  const { global: draft, models: modelDrafts } = useMemo(() =>
+    editor ? rebasePricingDraft(editor.base, editor.draft, confirmed) : confirmed, [editor, confirmed]);
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
-  const modelRows = pricingReady ? modelPricingRows(modelPricing, models) : [];
-
-  useEffect(() => {
-    if (pricingReady && !editing) {
-      setDraft(toDraft(pricing));
-      setModelDrafts(overrideDrafts(modelPricing));
-    }
-  }, [pricingReady, pricing, modelPricing, editing]);
+  const modelRows = pricingReady ? modelPricingRows([
+    ...modelPricing, ...Object.keys(modelDrafts).map(model_hash => ({ model_hash })),
+  ], models) : [];
 
   const edit = () => {
-    if (!pricingReady) return;
-    setDraft(toDraft(pricing));
-    setModelDrafts(overrideDrafts(modelPricing));
-    setEditing(true);
+    if (pricingReady) setEditor({ base: confirmed, draft: confirmed });
   };
 
-  const cancel = () => {
-    setDraft(toDraft(pricing));
-    setModelDrafts(overrideDrafts(modelPricing));
-    setEditing(false);
+  const cancel = () => setEditor(null);
+  const updateDraft = (change: (current: PricingDraftSnapshot) => PricingDraftSnapshot) => {
+    setEditor(current => current
+      ? { base: confirmed, draft: change(rebasePricingDraft(current.base, current.draft, confirmed)) } : null);
+  };
+  const changeGlobal = (field: keyof PricingDraft, value: string) => {
+    updateDraft(current => ({ ...current, global: { ...current.global, [field]: value } }));
+  };
+  const changeModel = (modelHash: string, field: keyof PricingDraft, value: string) => {
+    updateDraft(current => ({
+      ...current,
+      models: { ...current.models, [modelHash]: { ...(current.models[modelHash] ?? current.global), [field]: value } },
+    }));
   };
 
   const save = async () => {
-    if (!pricingReady || savePending.current) return;
+    if (!pricingReady || !editing || savePending.current) return;
     savePending.current = true;
     setSaving(true);
     try {
       const global = toSettings(draft);
       const models = modelOverrides(modelDrafts);
       if (!await appStore.updateTokenPricing({ global, models })) return;
-      setEditing(false);
+      setEditor(null);
       message(t("定价设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
@@ -93,14 +98,14 @@ export function PricingSettingsCard() {
   };
 
   const restoreDefault = () => {
-    setDraft(toDraft(DEFAULT_TOKEN_PRICING));
+    updateDraft(current => ({ ...current, global: toDraft(DEFAULT_TOKEN_PRICING) }));
   };
 
   const clearModelOverride = (modelHash: string) => {
-    setModelDrafts((current) => {
-      const next = { ...current };
-      delete next[modelHash];
-      return next;
+    updateDraft(current => {
+      const models = { ...current.models };
+      delete models[modelHash];
+      return { ...current, models };
     });
   };
 
@@ -132,7 +137,7 @@ export function PricingSettingsCard() {
                   min={0}
                   step="any"
                   value={draft.input_per_million}
-                  onChange={(event) => setDraft({ ...draft, input_per_million: event.target.value })}
+                  onChange={(event) => changeGlobal("input_per_million", event.target.value)}
                 />
               </FormField>
               <FormField label={t("输出价格（$/1M）")}>
@@ -142,7 +147,7 @@ export function PricingSettingsCard() {
                   min={0}
                   step="any"
                   value={draft.output_per_million}
-                  onChange={(event) => setDraft({ ...draft, output_per_million: event.target.value })}
+                  onChange={(event) => changeGlobal("output_per_million", event.target.value)}
                 />
               </FormField>
               <FormField label={t("缓存读取价格（$/1M）")}>
@@ -152,7 +157,7 @@ export function PricingSettingsCard() {
                   min={0}
                   step="any"
                   value={draft.cache_read_per_million}
-                  onChange={(event) => setDraft({ ...draft, cache_read_per_million: event.target.value })}
+                  onChange={(event) => changeGlobal("cache_read_per_million", event.target.value)}
                 />
               </FormField>
               <FormField label={t("缓存写入价格（$/1M）")}>
@@ -162,7 +167,7 @@ export function PricingSettingsCard() {
                   min={0}
                   step="any"
                   value={draft.cache_write_per_million}
-                  onChange={(event) => setDraft({ ...draft, cache_write_per_million: event.target.value })}
+                  onChange={(event) => changeGlobal("cache_write_per_million", event.target.value)}
                 />
               </FormField>
             </div>
@@ -201,10 +206,7 @@ export function PricingSettingsCard() {
                           min={0}
                           step="any"
                           value={rowDraft[field]}
-                          onChange={(event) => setModelDrafts({
-                            ...modelDrafts,
-                            [row.model_hash]: { ...rowDraft, [field]: event.target.value },
-                          })}
+                          onChange={(event) => changeModel(row.model_hash, field, event.target.value)}
                         />
                       </label>;
                     })}

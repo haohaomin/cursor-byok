@@ -42,3 +42,52 @@ export function modelOverrides(drafts: Record<string, PricingDraft>): ModelToken
   return Object.entries(drafts)
     .map(([model_hash, draft]) => ({ model_hash, ...toSettings(draft) }));
 }
+
+export type PricingDraftSnapshot = {
+  global: PricingDraft;
+  models: Record<string, PricingDraft>;
+};
+
+const pricingFields: Array<keyof PricingDraft> = [
+  "input_per_million", "output_per_million", "cache_read_per_million", "cache_write_per_million",
+];
+
+function samePrice(first: string, second: string) {
+  if (first === second) return true;
+  const a = Number(first), b = Number(second);
+  return first.trim() !== "" && second.trim() !== "" && Number.isFinite(a) && a >= 0 && a === b;
+}
+
+function rebasePrices(base: PricingDraft, edited: PricingDraft, confirmed: PricingDraft | undefined) {
+  if (!confirmed) return edited;
+  const result = { ...confirmed };
+  for (const field of pricingFields) {
+    // Keep the exact typed representation while the confirmed price has
+    // not changed. On a conflicting refresh, a formatting-only edit is not
+    // a request to restore the earlier numeric value.
+    if (samePrice(base[field], confirmed[field]) || !samePrice(base[field], edited[field])) result[field] = edited[field];
+  }
+  return result;
+}
+
+// Apply the editor's changes to the latest known snapshot before rendering
+// and saving the full atomic payload. Absence is an intentional clear only
+// when the editor began with that override.
+export function rebasePricingDraft(base: PricingDraftSnapshot, edited: PricingDraftSnapshot, confirmed: PricingDraftSnapshot): PricingDraftSnapshot {
+  const keys = new Set([...Object.keys(base.models), ...Object.keys(edited.models), ...Object.keys(confirmed.models)]);
+  const rows: Array<[string, PricingDraft]> = [];
+  for (const key of keys) {
+    const before = Object.hasOwn(base.models, key) ? base.models[key] : undefined;
+    const local = Object.hasOwn(edited.models, key) ? edited.models[key] : undefined;
+    const remote = Object.hasOwn(confirmed.models, key) ? confirmed.models[key] : undefined;
+    if (!before) {
+      const next = local ?? remote;
+      if (next) rows.push([key, next]);
+    } else if (local) {
+      const changed = pricingFields.some(field => !samePrice(before[field], local[field]));
+      const next = remote ? rebasePrices(before, local, remote) : changed ? local : undefined;
+      if (next) rows.push([key, next]);
+    }
+  }
+  return { global: rebasePrices(base.global, edited.global, confirmed.global), models: Object.fromEntries(rows) };
+}
