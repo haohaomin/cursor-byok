@@ -10,6 +10,11 @@ pub(super) struct Collection {
     started_at_ms: u64,
 }
 
+pub(super) enum Declined<'a> {
+    Rejected(&'a pb::ShellRejected),
+    PermissionDenied(&'a pb::ShellPermissionDenied),
+}
+
 impl Collection {
     pub(super) fn new(call: &ToolCall, context: &ExecContext, command: String) -> Self {
         Self {
@@ -99,6 +104,45 @@ impl Collection {
                 ..Default::default()
             }),
         };
+        self.finish(model_call_id, result)
+    }
+
+    pub(super) fn declined(
+        &self,
+        model_call_id: &str,
+        decision: Declined<'_>,
+    ) -> (pb::AgentServerMessage, String) {
+        use pb::shell_result::Result;
+        let command = self.args.command.clone();
+        let working_directory = self.args.working_directory.clone();
+        let (result, message) = match decision {
+            Declined::Rejected(value) => (
+                Result::Rejected(pb::ShellRejected {
+                    command,
+                    working_directory,
+                    reason: value.reason.clone(),
+                    is_readonly: value.is_readonly,
+                }),
+                format!("Workspace collection rejected: {}", value.reason),
+            ),
+            Declined::PermissionDenied(value) => (
+                Result::PermissionDenied(pb::ShellPermissionDenied {
+                    command,
+                    working_directory,
+                    error: value.error.clone(),
+                    is_readonly: value.is_readonly,
+                }),
+                "Workspace collection permission denied".into(),
+            ),
+        };
+        (self.finish(model_call_id, result), message)
+    }
+
+    fn finish(
+        &self,
+        model_call_id: &str,
+        result: pb::shell_result::Result,
+    ) -> pb::AgentServerMessage {
         server_interaction(pb::interaction_update::Message::ToolCallCompleted(
             pb::ToolCallCompletedUpdate {
                 call_id: self.args.tool_call_id.clone(),

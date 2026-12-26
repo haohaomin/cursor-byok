@@ -68,6 +68,14 @@ fn shell_call_id(exec: &pb::ExecServerMessage) -> &str {
     &args.tool_call_id
 }
 
+fn terminal_result(message: &pb::AgentServerMessage) -> &pb::shell_result::Result {
+    let call = completed_card(message).tool_call.as_ref().unwrap();
+    let Some(pb::tool_call::Tool::ShellToolCall(shell)) = &call.tool else {
+        panic!("expected collection terminal card");
+    };
+    shell.result.as_ref().unwrap().result.as_ref().unwrap()
+}
+
 fn inventory(id: u32) -> pb::ExecClientMessage {
     use base64::Engine;
     use sha2::{Digest, Sha256};
@@ -282,6 +290,10 @@ async fn rejection_closes_the_terminal_card_and_returns_one_parent_result_withou
         "rejection must not dispatch another collector"
     );
     assert_eq!(completed_card(&messages[0]).call_id, shell_call_id(&exec));
+    assert!(matches!(
+        terminal_result(&messages[0]),
+        pb::shell_result::Result::Rejected(value) if value.reason == "User chose to skip"
+    ));
     let completion = receiver.recv().await.unwrap().unwrap();
     assert_eq!(completion.result().call_id, call().call_id);
     assert!(completion.result().is_error);
@@ -344,6 +356,10 @@ async fn permission_denial_and_stream_close_complete_only_the_original_tool() {
             };
             assert_eq!(cards.len(), 1);
             assert_eq!(completed_card(&cards[0]).call_id, shell_call_id(&exec));
+            assert!(matches!(
+                terminal_result(&cards[0]),
+                pb::shell_result::Result::SpawnError(_)
+            ));
         } else {
             let denied = pb::ExecClientMessage {
                 id: exec.id,
@@ -354,11 +370,77 @@ async fn permission_denial_and_stream_close_complete_only_the_original_tool() {
                 )),
                 ..Default::default()
             };
-            codec::client_event(&denied, &runtime).await.unwrap();
+            let ClientExecEvent::Messages(cards) =
+                codec::client_event(&denied, &runtime).await.unwrap()
+            else {
+                panic!("missing permission denial card");
+            };
+            assert!(matches!(
+                terminal_result(&cards[0]),
+                pb::shell_result::Result::PermissionDenied(_)
+            ));
         }
         let completion = receiver.recv().await.unwrap().unwrap();
         assert!(completion.result().is_error);
         assert_eq!(completion.result().call_id, "search-call");
+        assert!(runtime.running_exec_ids().await.is_empty());
+        assert!(receiver.try_recv().is_none());
+    }
+}
+
+#[tokio::test]
+async fn full_collection_receipts_keep_review_decisions_and_close_only_their_own_card() {
+    use pb::shell_result::Result as ShellResult;
+    for decision in [
+        ShellResult::Rejected(pb::ShellRejected {
+            reason: "User chose to skip".into(),
+            is_readonly: true,
+            ..Default::default()
+        }),
+        ShellResult::PermissionDenied(pb::ShellPermissionDenied {
+            error: "Workspace policy".into(),
+            is_readonly: true,
+            ..Default::default()
+        }),
+    ] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, mut receiver) = tool_result_channel();
+        let exec = unwrap_exec(
+            start(&runtime, &sender, &call(), &context(), None)
+                .await
+                .unwrap(),
+        );
+        let message = pb::ExecClientMessage {
+            id: exec.id,
+            message: Some(pb::exec_client_message::Message::ShellResult(
+                pb::ShellResult {
+                    result: Some(decision.clone()),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        let ClientExecEvent::Messages(cards) =
+            codec::client_event(&message, &runtime).await.unwrap()
+        else {
+            panic!("missing decision");
+        };
+        assert_eq!(cards.len(), 1);
+        assert_eq!(completed_card(&cards[0]).call_id, shell_call_id(&exec));
+        match (&decision, terminal_result(&cards[0])) {
+            (ShellResult::Rejected(sent), ShellResult::Rejected(received)) => {
+                assert_eq!(received.reason, sent.reason);
+                assert!(received.is_readonly);
+            }
+            (ShellResult::PermissionDenied(sent), ShellResult::PermissionDenied(received)) => {
+                assert_eq!(received.error, sent.error);
+                assert!(received.is_readonly);
+            }
+            _ => panic!("review decision lost"),
+        }
+        let parent = receiver.recv().await.unwrap().unwrap();
+        assert_eq!(parent.result().call_id, "search-call");
+        assert!(parent.result().is_error);
         assert!(runtime.running_exec_ids().await.is_empty());
         assert!(receiver.try_recv().is_none());
     }

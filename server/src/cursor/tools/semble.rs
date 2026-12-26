@@ -2,7 +2,7 @@
 
 mod collection;
 
-use collection::Collection;
+use collection::{Collection, Declined};
 use std::sync::{atomic::AtomicBool, Arc};
 
 use crate::{
@@ -149,10 +149,10 @@ pub(crate) async fn client_event(
                 exit.code, exit.aborted
             )),
             Some(Event::Rejected(value)) => {
-                Err(format!("Workspace collection rejected: {}", value.reason))
+                return declined(runtime, message.id, Declined::Rejected(value)).await;
             }
-            Some(Event::PermissionDenied(_)) => {
-                Err("Workspace collection permission denied".into())
+            Some(Event::PermissionDenied(value)) => {
+                return declined(runtime, message.id, Declined::PermissionDenied(value)).await;
             }
             Some(Event::SandboxUnsupported(value)) => Err(format!(
                 "Workspace read-only sandbox unavailable: {}",
@@ -179,10 +179,10 @@ pub(crate) async fn client_event(
                     Ok(Some(value.stdout.clone()))
                 }
                 Some(pb::shell_result::Result::Rejected(value)) => {
-                    Err(format!("Workspace collection rejected: {}", value.reason))
+                    return declined(runtime, message.id, Declined::Rejected(value)).await;
                 }
-                Some(pb::shell_result::Result::PermissionDenied(_)) => {
-                    Err("Workspace collection permission denied".into())
+                Some(pb::shell_result::Result::PermissionDenied(value)) => {
+                    return declined(runtime, message.id, Declined::PermissionDenied(value)).await;
                 }
                 _ => Err("Workspace collection did not complete successfully".into()),
             }
@@ -215,6 +215,24 @@ pub(crate) async fn client_event(
             ]))
         }
     }
+}
+
+async fn declined(
+    runtime: &CursorToolRuntime,
+    id: u32,
+    decision: Declined<'_>,
+) -> Result<ClientExecEvent> {
+    let Some(entry) = runtime.take_exec(id).await else {
+        return Ok(ClientExecEvent::Pending);
+    };
+    let ExecStage::Semble(state) = entry.stage else {
+        return Err(Error::Protocol("Invalid Semble execution stage".into()));
+    };
+    let (card, error) = state
+        .collection
+        .declined(&entry.call.model_call_id, decision);
+    complete_error(&entry.call, entry.started_at_ms, state, runtime, error).await;
+    Ok(ClientExecEvent::Messages(vec![card]))
 }
 
 async fn append(
