@@ -151,7 +151,9 @@ export function ActionMenu({ label, items, disabled, triggerRef }: {
             tabIndex={-1}
             disabled={item.disabled}
             onClick={() => {
-              setOpen(false);
+              // Restore the opener before invoking an action. An action that
+              // opens a dialog can then capture the trigger for its return focus.
+              close();
               item.onSelect();
             }}
           >
