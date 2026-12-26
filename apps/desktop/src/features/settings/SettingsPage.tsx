@@ -69,8 +69,10 @@ export function SettingsPage() {
   const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
-  const [editingCompaction, setEditingCompaction] = useState(false);
+  const [compactionEditBase, setCompactionEditBase] = useState<CompactionSettings | null>(null);
   const [savingCompaction, setSavingCompaction] = useState(false);
+  const compactionRead = useRef<symbol | null>(null);
+  const compactionSavePending = useRef(false);
   const readProxySettings = useCallback(async () => {
     if (proxyRead.current !== null || proxySavePending.current) return;
     const request = Symbol();
@@ -92,11 +94,19 @@ export function SettingsPage() {
     const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
     void api.statisticsStorage().then(setStorage).catch(report);
     void readProxySettings();
-    void api.compactionSettings().then((next) => {
-      setCompaction(next);
-      setCompactionDraft(compactionDraftOf(next));
-    }).catch(report);
-    return () => { proxyRead.current = null; };
+    if (!compactionSavePending.current) {
+      const request = Symbol();
+      compactionRead.current = request;
+      void api.compactionSettings().then((next) => {
+        // The refresh updates confirmed data only, not the open editor.
+        if (compactionRead.current === request) setCompaction(next);
+      }).catch((cause: unknown) => {
+        if (compactionRead.current === request) report(cause);
+      }).finally(() => {
+        if (compactionRead.current === request) compactionRead.current = null;
+      });
+    }
+    return () => { proxyRead.current = null; compactionRead.current = null; };
   }, [message, readProxySettings]);
   const readTabSettings = useCallback(async () => {
     if (tabRead.current !== null) return;
@@ -237,14 +247,14 @@ export function SettingsPage() {
   const editCompaction = () => {
     if (!compaction) return;
     setCompactionDraft(compactionDraftOf(compaction));
-    setEditingCompaction(true);
+    setCompactionEditBase(compaction);
   };
   const cancelCompactionEdit = () => {
     if (compaction) setCompactionDraft(compactionDraftOf(compaction));
-    setEditingCompaction(false);
+    setCompactionEditBase(null);
   };
   const saveCompaction = async () => {
-    if (savingCompaction || !compaction) return;
+    if (compactionSavePending.current || !compactionEditBase) return;
     const reserveTokens = parseCompactionReserveTokens(compactionDraft.reserveTokens);
     if (reserveTokens === undefined) {
       message(t("自动压缩预留空间须留空或填写 1 到 1000000 之间的整数"));
@@ -261,24 +271,27 @@ export function SettingsPage() {
       return;
     }
     const changes: Partial<CompactionSettings> = {};
-    if (compactionDraft.promptFile !== compaction.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
-    if (reserveTokens !== compaction.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
-    if (seconds !== compaction.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
-    if (outputTokens !== compaction.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
+    if (compactionDraft.promptFile !== compactionEditBase.auto_compaction_prompt_file) changes.auto_compaction_prompt_file = compactionDraft.promptFile;
+    if (reserveTokens !== compactionEditBase.auto_compaction_reserve_tokens) changes.auto_compaction_reserve_tokens = reserveTokens;
+    if (seconds !== compactionEditBase.auto_compaction_timeout_secs) changes.auto_compaction_timeout_secs = seconds;
+    if (outputTokens !== compactionEditBase.auto_compaction_output_tokens) changes.auto_compaction_output_tokens = outputTokens;
     if (Object.keys(changes).length === 0) {
-      setEditingCompaction(false);
+      setCompactionEditBase(null);
       return;
     }
+    compactionSavePending.current = true;
+    compactionRead.current = null;
     try {
       setSavingCompaction(true);
       const saved = await api.setCompactionSettings(changes);
       setCompaction(saved);
       setCompactionDraft(compactionDraftOf(saved));
-      setEditingCompaction(false);
+      setCompactionEditBase(null);
       message(t("自动压缩设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      compactionSavePending.current = false;
       setSavingCompaction(false);
     }
   };
@@ -365,7 +378,7 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
-      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={editingCompaction} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
       <ExploreSettingsCard />

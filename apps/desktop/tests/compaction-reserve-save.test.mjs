@@ -86,23 +86,24 @@ function findOne(tree, predicate) {
   assert.equal(found.length, 1);
   return found[0];
 }
-async function editAndSave(field, raw, by = "button") {
+async function editAndSave(field, raw, by = "button", confirmed = settingsBefore) {
   let draft = compactionDraftOf(settingsBefore);
   let pending;
   const requests = [], messages = [];
   function render() {
     const save = makeSave({
-      parseCompactionInteger, parseCompactionReserveTokens, compactionDraftOf, compaction: settingsBefore, compactionDraft: draft,
-      savingCompaction: false, setSavingCompaction: () => {}, setCompaction: () => {},
-      setCompactionDraft: () => {}, setEditingCompaction: () => {}, message: text => messages.push(text),
+      parseCompactionInteger, parseCompactionReserveTokens, compactionDraftOf, compaction: confirmed, compactionDraft: draft,
+      compactionEditBase: settingsBefore, compactionRead: { current: null }, compactionSavePending: { current: false },
+      setSavingCompaction: () => {}, setCompaction: () => {},
+      setCompactionDraft: () => {}, setCompactionEditBase: () => {}, message: text => messages.push(text),
       api: Object.freeze({ setCompactionSettings: async changes => {
         const payload = JSON.parse(JSON.stringify(changes));
         requests.push(payload);
-        return { ...settingsBefore, ...payload };
+        return { ...confirmed, ...payload };
       } }),
     });
     return CompactionSettingsCard({
-      settings: settingsBefore, draft, editing: true, saving: false,
+      settings: confirmed, draft, editing: true, saving: false,
       onDraftChange: next => { draft = next; }, onEdit: () => {}, onCancel: () => {},
       onSave: () => { pending = save(); },
     });
@@ -168,4 +169,11 @@ test("valid timeout and summary output still save through their existing fields"
   assert.deepEqual(timeout, { requests: [{ auto_compaction_timeout_secs: 180 }], messages: success });
   const output = await editAndSave("outputTokens", "16384");
   assert.deepEqual(output, { requests: [{ auto_compaction_output_tokens: 16384 }], messages: success });
+});
+
+// The real save handler uses the editing-session base, not a later GET.
+test("a refreshed output limit is not overwritten by a timeout-only edit", async () => {
+  const confirmed = { ...settingsBefore, auto_compaction_output_tokens: 32768 };
+  const result = await editAndSave("timeoutSecs", "180", "button", confirmed);
+  assert.deepEqual(result, { requests: [{ auto_compaction_timeout_secs: 180 }], messages: success });
 });
