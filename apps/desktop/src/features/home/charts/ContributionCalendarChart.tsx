@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { init, Rect, type ElementEvent } from "zrender";
 import type { Locale } from "../../../i18n/runtime";
 import { useI18n } from "../../../i18n/store";
@@ -47,6 +47,7 @@ const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const CALENDAR_CONFIG = {
   cellAspectRatio: 0.9,
   cellGap: 3,
+  minCellWidth: 6,
   resizeTransitionMs: 180,
   rowCount: 7,
   axisLabelGap: 8,
@@ -62,6 +63,16 @@ function mondayIndex(date: Date) {
 
 function cellOffset(index: number, cellSize: number) {
   return index * (cellSize + CALENDAR_CONFIG.cellGap);
+}
+
+function revealCalendarColumn(scroller: HTMLDivElement, column: number, cellWidth: number) {
+  // Do not scroll the surrounding virtual page to reveal a date.
+  const left = cellOffset(column, cellWidth);
+  const right = left + cellWidth;
+  if (left < scroller.scrollLeft) scroller.scrollLeft = Math.floor(left);
+  else if (right > scroller.scrollLeft + scroller.clientWidth) {
+    scroller.scrollLeft = Math.ceil(right - scroller.clientWidth);
+  }
 }
 
 function isCellExtra(value: unknown): value is CellExtra {
@@ -107,6 +118,44 @@ function dayIndex(cells: CalendarCell[], date: string | null) {
   return nearest;
 }
 
+function CalendarAxis({ labels, canvasRef }: {
+  labels: AxisLabel[];
+  canvasRef: RefObject<HTMLDivElement | null>;
+}) {
+  const axisRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const axis = axisRef.current;
+    const canvas = canvasRef.current;
+    if (!axis || !canvas) return;
+    const nodes = [...axis.querySelectorAll<HTMLSpanElement>("span")];
+    const place = () => {
+      // Use the full chart content width, not the narrower scrolling viewport.
+      const width = canvas.clientWidth;
+      if (width <= 0) return;
+      const sizes = nodes.map((node) => node.getBoundingClientRect().width);
+      let lastEnd = -Infinity;
+      nodes.forEach((node, index) => {
+        const size = sizes[index];
+        const left = Math.max(0, Math.min(labels[index].left, width - size));
+        node.style.left = `${left}px`;
+        const fits = size <= width && left >= lastEnd;
+        node.style.visibility = fits ? "" : "hidden";
+        if (fits) lastEnd = left + size;
+      });
+    };
+    place();
+    // Font/locale changes and chart resizes can change the actual text width.
+    const observer = new ResizeObserver(place);
+    observer.observe(canvas);
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [labels, canvasRef]);
+
+  return <div ref={axisRef} className={styles.axis} aria-hidden="true">
+    {labels.map((label) => <span key={label.key} style={{ left: label.left }}>{label.text}</span>)}
+  </div>;
+}
+
 export function ContributionCalendarChart({ data }: ContributionCalendarChartProps) {
   const { locale } = useI18n();
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -121,6 +170,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
   const dateReadoutId = `${dateExplorerId}-readout`;
   const layout = useMemo(() => buildCalendarLayout(data, locale), [data, locale]);
   const tokenFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
+  // The chart's persistent pointer handler must read the current locale after a settings change.
+  const tokenFormatterRef = useRef(tokenFormatter);
+  tokenFormatterRef.current = tokenFormatter;
   const explorerDateFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
     year: "numeric", month: "short", day: "numeric", timeZone: "UTC",
   }), [locale]);
@@ -150,7 +202,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       };
       showTooltip(anchor, undefined, <div className={styles.tooltipContent}>
         <strong>{extra.date} UTC</strong>
-        <span>{t("Token 用量：{tokens}", { tokens: tokenFormatter.format(extra.tokens) })}</span>
+        <span>{t("Token 用量：{tokens}", { tokens: tokenFormatterRef.current.format(extra.tokens) })}</span>
       </div>);
     };
     const handleMouseOut = (event: ElementEvent) => {
@@ -164,6 +216,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
     const cellRects = new Map<string, Rect>();
     let drawFrame = 0;
     let lastAvailableWidth = -1;
+    let lastCanvasWidth = -1;
     let lastCanvasHeight = -1;
     let lastLayout: typeof layout = null;
     const draw = () => {
@@ -172,9 +225,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       const availableWidth = Math.floor(scroller.getBoundingClientRect().width);
       if (availableWidth <= 0 || (availableWidth === lastAvailableWidth && currentLayout === lastLayout)) return;
       const gapsWidth = (currentLayout.columnCount - 1) * CALENDAR_CONFIG.cellGap;
-      const cellWidth = Math.max(0, (availableWidth - gapsWidth) / currentLayout.columnCount);
+      const width = Math.max(availableWidth, currentLayout.columnCount * CALENDAR_CONFIG.minCellWidth + gapsWidth);
+      const cellWidth = (width - gapsWidth) / currentLayout.columnCount;
       const cellHeight = cellWidth / CALENDAR_CONFIG.cellAspectRatio;
-      const width = availableWidth;
       const height = CALENDAR_CONFIG.rowCount * cellHeight
         + (CALENDAR_CONFIG.rowCount - 1) * CALENDAR_CONFIG.cellGap;
 
@@ -182,7 +235,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       const nextAxisLabels = currentLayout.monthTicks.flatMap((tick) => {
         const left = Math.min(
           cellOffset(tick.column, cellWidth),
-          availableWidth - CALENDAR_CONFIG.axisLabelWidth,
+          width - CALENDAR_CONFIG.axisLabelWidth,
         );
         if (left < lastLabelEnd + CALENDAR_CONFIG.axisLabelGap) return [];
         lastLabelEnd = left + CALENDAR_CONFIG.axisLabelWidth;
@@ -190,12 +243,13 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
       });
       setAxisLabels(nextAxisLabels);
 
-      if (availableWidth !== lastAvailableWidth || height !== lastCanvasHeight) {
-        node.style.width = "100%";
+      if (availableWidth !== lastAvailableWidth || width !== lastCanvasWidth || height !== lastCanvasHeight) {
+        node.style.width = `${width}px`;
         node.style.height = `${height}px`;
         chart.resize({ width, height });
         setCellSize({ width: cellWidth, height: cellHeight });
         lastAvailableWidth = availableWidth;
+        lastCanvasWidth = width;
         lastCanvasHeight = height;
       }
       lastLayout = currentLayout;
@@ -280,16 +334,24 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
     scheduleDrawRef.current();
   }, [layout]);
 
-  if (!layout) return null;
-  const viewedIndex = dayIndex(layout.cells, viewedDate);
-  const viewedCell = layout.cells[viewedIndex];
+  const viewedIndex = layout ? dayIndex(layout.cells, viewedDate) : 0;
+  const viewedCell = layout?.cells[viewedIndex];
+  const viewedColumn = viewedCell?.column;
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (scroller && cellSize && viewedColumn !== undefined) {
+      revealCalendarColumn(scroller, viewedColumn, cellSize.width);
+    }
+  }, [viewedColumn, viewedCell?.date, cellSize]);
+
+  if (!layout || !viewedCell) return null;
   const dateText = explorerDateFormatter.format(parseDate(viewedCell.date));
   const tokenText = t("Token 用量：{tokens}", { tokens: tokenFormatter.format(viewedCell.tokens) });
   const readout = `${dateText} UTC · ${tokenText}`;
 
   return (
     <section className={styles.root} aria-label={t("过去一年的 Token 用量")}>
-      <div ref={scrollerRef} className={styles.scroller}>
+      <div ref={scrollerRef} className={styles.scroller} onScroll={hideTooltip}>
         <div
           ref={canvasRef}
           className={styles.canvas}
@@ -302,9 +364,7 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
           width: cellSize.width,
           height: cellSize.height,
         }} />}
-        <div className={styles.axis} aria-hidden="true">
-          {axisLabels.map((label) => <span key={label.key} style={{ left: label.left }}>{label.text}</span>)}
-        </div>
+        <CalendarAxis labels={axisLabels} canvasRef={canvasRef} />
       </div>
       <div className={styles.dateExplorer}>
         <label htmlFor={dateExplorerId}>{t("按日期查看 Token 用量")}</label>
@@ -321,6 +381,9 @@ export function ContributionCalendarChart({ data }: ContributionCalendarChartPro
           // slider value. Also associate the same visible, non-live readout.
           aria-describedby={dateReadoutId}
           aria-valuetext={readout}
+          onFocus={() => {
+            if (scrollerRef.current && cellSize) revealCalendarColumn(scrollerRef.current, viewedCell.column, cellSize.width);
+          }}
           onChange={(event) => {
             const day = layout.cells[event.currentTarget.valueAsNumber];
             if (day) setViewedDate(day.date);

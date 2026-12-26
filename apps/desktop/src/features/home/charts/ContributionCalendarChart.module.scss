@@ -7,7 +7,8 @@
 .scroller {
   position: relative;
   width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .canvas {
@@ -26,7 +27,8 @@
   span {
     position: absolute;
     top: 0;
-    width: 28px;
+    width: max-content;
+    min-width: 28px;
     white-space: nowrap;
   }
 }
@@ -63,6 +65,12 @@
   color: var(--vscode-descriptionForeground);
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+
+// Keep the small chart labels readable on the light page background without changing the dark palette.
+:where(:root[data-theme="default-light"]) .axis,
+:where(:root[data-theme="default-light"]) .dateReadout {
+  color: #626262;
 }
 
 .dateRange {

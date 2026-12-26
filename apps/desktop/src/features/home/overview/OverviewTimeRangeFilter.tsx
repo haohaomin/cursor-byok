@@ -1,5 +1,5 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import controls from "../../../shared/ui/Controls.module.scss";
 import { Icon } from "../../../shared/ui/Icon";
@@ -47,32 +47,76 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
   const compactSelect = useRef<HTMLSelectElement>(null);
   const rangeAnchor = useRef<HTMLDivElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
   const popoverId = useId();
   const [position, setPosition] = useState({ left: 0, top: 0, width: 300, maxHeight: 480 });
 
   useLayoutEffect(() => {
-    if (!customOpen || !rangeAnchor.current || !popover.current) return;
+    if (!customOpen) {
+      if (restoreFocus.current) {
+        const trigger = compactSelect.current?.getClientRects().length ? compactSelect.current : customButton.current;
+        trigger?.focus({ preventScroll: true });
+        restoreFocus.current = false;
+      }
+      return;
+    }
+    if (!rangeAnchor.current || !popover.current) return;
+    // The portal is outside the trigger's tab order. Enter the dialog before its first Tab/Escape.
+    popover.current.focus({ preventScroll: true });
     return autoUpdate(rangeAnchor.current, popover.current, () => void computePosition(rangeAnchor.current!, popover.current!, {
       placement: "bottom-end",
       middleware: [offset(5), flip({ padding: 10 }), shift({ padding: 10 }), size({
         padding: 10,
         apply: ({ availableHeight }) => setPosition((current) => ({
           ...current,
-          maxHeight: Math.max(240, availableHeight),
+          maxHeight: Math.max(0, availableHeight),
         })),
       })],
     }).then(({ x, y }) => setPosition((current) => ({ ...current, left: x, top: y }))));
   }, [customOpen]);
 
   useEffect(() => {
+    const dialog = popover.current;
+    if (!customOpen || !dialog) return;
+    const ownsFocus = (target: Node | null) => {
+      if (!target) return false;
+      if (dialog.contains(target)) return true;
+      // The model selector owns a portaled menu. Its focused options and bulk controls
+      // are still part of the range draft, although not DOM children of this dialog.
+      return [...dialog.querySelectorAll('[aria-expanded="true"][aria-controls]')].some((trigger) =>
+        trigger.getAttribute("aria-controls")?.split(/\s+/).some((id) => document.getElementById(id)?.contains(target)),
+      );
+    };
+    let entered = ownsFocus(document.activeElement);
+    const closeOnExternalFocus = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !dialog.isConnected) return;
+      if (ownsFocus(target)) entered = true;
+      // Do not close merely on initial opening, or interfere with the range trigger's toggle.
+      else if (entered && !rangeAnchor.current?.contains(target)) onCustomOpenChange(false);
+    };
+    document.addEventListener("focusin", closeOnExternalFocus);
+    return () => document.removeEventListener("focusin", closeOnExternalFocus);
+  }, [customOpen, onCustomOpenChange]);
+
+  useEffect(() => {
     if (!customOpen) return;
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!rangeAnchor.current?.contains(target) && !popover.current?.contains(target)) onCustomOpenChange(false);
+      if (!rangeAnchor.current?.contains(target) && !popover.current?.contains(target)) {
+        restoreFocus.current = false;
+        onCustomOpenChange(false);
+      }
     };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [customOpen, onCustomOpenChange]);
+
+  const finish = (action: () => void) => {
+    restoreFocus.current = true;
+    action();
+  };
+  const cancel = () => finish(() => onCustomOpenChange(false));
 
   const { startMs: parsedStart, endMs: parsedEnd } = customRange;
   const customValid = isValidOverviewTimestamp(parsedStart) && isValidOverviewTimestamp(parsedEnd) && parsedStart < parsedEnd;
@@ -128,14 +172,14 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
       ref={popover}
       className={styles.popover}
       role="dialog"
+      tabIndex={-1}
       aria-label={t("自定义概览筛选")}
       style={position}
       onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          onCustomOpenChange(false);
-          (compactSelect.current?.getClientRects().length ? compactSelect.current : customButton.current)?.focus();
+          cancel();
         }
       }}
     >
@@ -144,13 +188,14 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
           key={preset.value}
           type="button"
           aria-pressed={quick === preset.value}
-          onClick={() => onQuickSelect(preset.value === "four-hours" ? 4 * 60 * 60_000 : 24 * 60 * 60_000)}
+          onClick={() => finish(() => onQuickSelect(preset.value === "four-hours" ? 4 * 60 * 60_000 : 24 * 60 * 60_000))}
         >{preset.label}</button>)}
       </div>
       <div className={styles.timeField}>
         <label htmlFor={startId}>{t("开始时间")}</label>
         <input id={startId} type="text" placeholder={t("如：2026-08-23 09:00、1小时前")} value={customStart}
           aria-invalid={startIssue ? true : undefined} aria-describedby={startIssue ? startId + "-error" : undefined}
+          onKeyDown={keepComposingEscape}
           onChange={(event) => onCustomStartChange(event.target.value)} />
         {startIssue && <p id={startId + "-error"} className={styles.fieldError}>{timeIssueText(startIssue)}</p>}
       </div>
@@ -158,16 +203,23 @@ export function OverviewTimeRangeFilter({ value, quick, customOpen, customStart,
         <label htmlFor={endId}>{t("结束时间")}</label>
         <input id={endId} type="text" placeholder={t("如：现在、2026-08-23 18:00")} value={customEnd}
           aria-invalid={endIssue ? true : undefined} aria-describedby={endIssue ? endId + "-error" : undefined}
+          onKeyDown={keepComposingEscape}
           onChange={(event) => onCustomEndChange(event.target.value)} />
         {endIssue && <p id={endId + "-error"} className={styles.fieldError}>{timeIssueText(endIssue)}</p>}
       </div>
       <div className={styles.filterRow}><ModelSelect mode="multiple" label={t("模型")} value={selectedModels} options={modelOptions} onChange={onSelectedModelsChange} /></div>
       <div className={styles.popoverActions}>
-        <button type="button" className={controls.secondary} onClick={() => onCustomOpenChange(false)}>{t("取消")}</button>
-        <button type="button" className={controls.primary} disabled={!customValid} onClick={onCustomApply}>{t("应用")}</button>
+        <button type="button" className={controls.secondary} onClick={cancel}>{t("取消")}</button>
+        <button type="button" className={controls.primary} disabled={!customValid} onClick={() => finish(onCustomApply)}>{t("应用")}</button>
       </div>
     </div>, document.body)}
   </div>;
+}
+
+function keepComposingEscape(event: KeyboardEvent<HTMLInputElement>) {
+  const { isComposing, keyCode } = event.nativeEvent;
+  // Let the input method consume its own Escape without cancelling the range draft.
+  if (event.key === "Escape" && (isComposing || keyCode === 229)) event.stopPropagation();
 }
 
 function timeIssueText(issue: "required" | "invalid" | "order"): string {

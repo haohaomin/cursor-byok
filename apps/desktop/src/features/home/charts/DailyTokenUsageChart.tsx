@@ -1,9 +1,9 @@
-import type { EChartsCoreOption } from "echarts/core";
-import { useMemo, useState } from "react";
+import { getInstanceByDom, type EChartsCoreOption } from "echarts/core";
+import { useMemo, useRef, type MouseEvent } from "react";
 import { useI18n } from "../../../i18n/store";
 import type { TokenUsageGranularity } from "../../../shared/api";
 import { formatCompactInteger } from "../../../shared/utils/numberFormat";
-import { EChart } from "./EChart";
+import { DailyUsageEChart as EChart } from "./DailyUsageEChart";
 import styles from "./DailyTokenUsageChart.module.scss";
 
 export type DailyTokenUsage = {
@@ -38,7 +38,7 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
-function createDateLabels(locale: string) {
+export function createDateLabels(locale: string) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   return {
@@ -67,7 +67,7 @@ function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranulari
   return formatDay(value);
 }
 
-function totalTokens(day: DailyTokenUsage) {
+export function totalTokens(day: DailyTokenUsage) {
   return day.inputTokens + day.cacheReadTokens + day.cacheWriteTokens + day.outputTokens;
 }
 
@@ -80,7 +80,17 @@ export function DailyTokenUsageChart({
 }) {
   const { locale } = useI18n();
   const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
-  const [hovered, setHovered] = useState(false);
+  const hovered = useRef(false);
+  const updateHover = (event: MouseEvent<HTMLDivElement>, active: boolean) => {
+    hovered.current = active;
+    // Merge only the hover decoration; replacing the chart options clears the first axis tooltip.
+    getInstanceByDom(event.currentTarget)?.setOption({
+      series: [{ id: "usage-output", markLine: {
+        lineStyle: { opacity: active ? 1 : 0 },
+        label: { show: active },
+      } }],
+    });
+  };
   const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
   const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
   const emptyBarHeight = axisMaximum * EMPTY_BAR_RATIO;
@@ -92,7 +102,8 @@ export function DailyTokenUsageChart({
   const option = useMemo<EChartsCoreOption>(() => ({
     animationDuration: 450,
     animationEasing: "cubicOut",
-    grid: { top: 8, right: 0, bottom: 0, left: 0 },
+    // Leave room above the maximum bucket for the average mark-line label.
+    grid: { top: 28, right: 0, bottom: 0, left: 0 },
     tooltip: {
       trigger: "axis",
       confine: true,
@@ -177,6 +188,7 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
       {
+        id: "usage-output",
         name: t("模型输出"),
         type: "bar",
         stack: "tokens",
@@ -187,9 +199,9 @@ export function DailyTokenUsageChart({
         markLine: {
           silent: true,
           symbol: "none",
-          lineStyle: { color: levelLineColor, opacity: hovered ? 1 : 0, type: "dashed", width: 2 },
+          lineStyle: { color: levelLineColor, opacity: hovered.current ? 1 : 0, type: "dashed", width: 2 },
           label: {
-            show: hovered,
+            show: hovered.current,
             position: "insideStartTop",
             formatter: t("平均"),
             color: levelLineColor,
@@ -200,12 +212,12 @@ export function DailyTokenUsageChart({
         ...seriesFocus,
       },
     ],
-  }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity, hovered]);
+  }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity]);
 
   return <EChart
     option={option}
     className={styles.root}
-    onMouseEnter={() => setHovered(true)}
-    onMouseLeave={() => setHovered(false)}
+    onMouseEnter={event => updateHover(event, true)}
+    onMouseLeave={event => updateHover(event, false)}
   />;
 }
