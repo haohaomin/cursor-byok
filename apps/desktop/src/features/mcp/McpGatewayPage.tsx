@@ -25,16 +25,16 @@ export function McpGatewayPage() {
   const setDeleting = (backend: McpBackend | null) => setDeleteTarget(backend
     ? { ...backend, confirmedRevision: state.settings?.revision ?? "" } : null);
   const [deleteAttempted, setDeleteAttempted] = useState(false);
-  const [rotating, setRotating] = useState(false);
+  const [rotating, setRotating] = useState<{ revision: string } | null>(null);
   const [rotateAttempted, setRotateAttempted] = useState(false);
-  const [configuration, setConfiguration] = useState("");
+  const [configuration, setConfiguration] = useState<{ text: string; revision: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   const activeRef = useRef(active);
   const exportRequest = useRef<object | null>(null);
   useLayoutEffect(() => {
     activeRef.current = active;
     if (!active) {
-      setConfiguration("");
+      setConfiguration(null);
       setExporting(false);
     }
     return () => {
@@ -42,16 +42,16 @@ export function McpGatewayPage() {
       exportRequest.current = null;
     };
   }, [active]);
-  const exportConfiguration = async () => {
-    if (!activeRef.current) return;
+  const exportConfiguration = async (reviewedRevision = state.settings?.revision) => {
+    if (!activeRef.current || reviewedRevision === undefined) return;
     const request = {};
     exportRequest.current = request;
     const ownsExport = () => activeRef.current && exportRequest.current === request;
-    setConfiguration("");
+    setConfiguration(null);
     setExporting(true);
     try {
       const result = await api.mcpConfiguration();
-      if (ownsExport()) setConfiguration(JSON.stringify(result, null, 2));
+      if (ownsExport()) setConfiguration({ text: JSON.stringify(result, null, 2), revision: reviewedRevision });
     } catch (cause) {
       if (ownsExport()) message(String(cause));
     } finally {
@@ -62,19 +62,21 @@ export function McpGatewayPage() {
     }
   };
   const copy = async () => {
+    if (!configuration) return;
     try {
-      if (isTauri()) await api.copyCursorText(configuration);
-      else await navigator.clipboard.writeText(configuration);
+      if (isTauri()) await api.copyCursorText(configuration.text);
+      else await navigator.clipboard.writeText(configuration.text);
       message(t("已复制"));
     } catch (cause) { message(String(cause)); }
   };
-  const rotationOwnsError = rotating && rotateAttempted;
+  const rotationOwnsError = !!rotating && rotateAttempted;
   const rotateError = rotationOwnsError && !state.busy ? state.error : "";
-  const closeRotation = () => { setRotateAttempted(false); setRotating(false); };
+  const closeRotation = () => { setRotateAttempted(false); setRotating(null); };
   const confirmRotation = () => {
+    if (!rotating) return;
     setRotateAttempted(true);
-    void state.rotate().then((saved) => {
-      if (saved) { closeRotation(); void exportConfiguration(); }
+    void state.rotate(rotating.revision).then((saved) => {
+      if (saved) { closeRotation(); void exportConfiguration(saved.revision); }
     });
   };
   const deleteError = deleting && deleteAttempted && !state.busy ? state.error : "";
@@ -113,14 +115,14 @@ export function McpGatewayPage() {
       {deleting?.name}
       <McpSettingsError error={deleteError} retry={t("删除")} />
     </DestructiveConfirm>
-    <Modal open={active && !!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration("")} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { setConfiguration(""); setRotating(true); }}>{t("重置网关密钥")}</Button>}>
+    <Modal open={active && !!configuration} title={t("连接 MCP 网关")} onClose={() => setConfiguration(null)} onSubmit={() => void copy()} submitLabel={t("复制配置")} closeLabel={t("关闭")} secondaryAction={<Button onClick={() => { if (configuration) { setRotating({ revision: configuration.revision }); setConfiguration(null); } }}>{t("重置网关密钥")}</Button>}>
       <div className={styles.form}>
         <p>{t("在 Cursor 的 MCP 设置中，将 cursor-byok-gateway 条目加入 mcpServers，保留其他已有条目。配置含网关密钥，请勿公开。")}</p>
-        <textarea className={styles.configuration} aria-label={t("MCP 连接配置")} readOnly value={configuration} rows={12} spellCheck={false} />
+        <textarea className={styles.configuration} aria-label={t("MCP 连接配置")} readOnly value={configuration?.text ?? ""} rows={12} spellCheck={false} />
         <p className={styles.hint}>{t("此地址属于运行 BYOK 的电脑。远程客户端需要自行建立端口转发，并使用转发后的地址。")}</p>
       </div>
     </Modal>
-    <DestructiveConfirm open={rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={closeRotation} onConfirm={confirmRotation}>
+    <DestructiveConfirm open={!!rotating} busy={state.busy} title={t("重置网关密钥？")} onCancel={closeRotation} onConfirm={confirmRotation}>
       {t("原连接配置会立即失效。请将新配置更新到所有使用此网关的客户端。")}
       <McpSettingsError error={rotateError} retry={t("连接配置")} />
     </DestructiveConfirm>

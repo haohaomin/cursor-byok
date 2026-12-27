@@ -31,13 +31,17 @@ export function useMcpGateway() {
   }, []);
   useEffect(() => { if (active) void refresh(); return () => { revision.current++; }; }, [active, refresh]);
 
-  const save = async (input: McpSettingsInput) => {
-    if (pending.current) return false;
+  const saveReceipt = async (input: McpSettingsInput) => {
+    if (pending.current) return null;
     pending.current = true; setBusy(true); revision.current++;
-    try { setSettings(await api.setMcpSettings(input)); setError(""); return true; }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return false; }
+    try {
+      const saved = await api.setMcpSettings(input);
+      setSettings(saved); setError(""); return saved;
+    }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return null; }
     finally { pending.current = false; setBusy(false); }
   };
+  const save = (input: McpSettingsInput) => saveReceipt(input).then(Boolean);
   const snapshot = () => ({ revision: settings?.revision ?? "", enabled: settings?.enabled ?? false, backends: settings?.backends.map(backendInput) ?? [] });
   const test = async (backend: McpBackendInput) => {
     const result = await api.testMcpBackend(backend);
@@ -70,6 +74,13 @@ export function useMcpGateway() {
       return save(next);
     },
     enable: (enabled: boolean) => save({ ...snapshot(), enabled }),
-    rotate: () => save({ ...snapshot(), rotate_token: true }),
+    rotate: (confirmedRevision: string) => {
+      const next = snapshot();
+      if (!settings || next.revision !== confirmedRevision) {
+        setError(staleSettingsError);
+        return Promise.resolve(null);
+      }
+      return saveReceipt({ ...next, rotate_token: true });
+    },
   };
 }
