@@ -4,16 +4,33 @@ import { api, type PluginDescriptor } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
 
 // Closing and reopening a manager can join a refresh already in progress.
-const requests = new Map<string, Promise<void>>();
+const requests = new Map<string, { createdAtMs: number; promise: Promise<void> }>();
 export const resourceKey = (type: string, id: string) => JSON.stringify([type, id]);
+const generationKey = (type: string, id: string, createdAtMs: number) => JSON.stringify([type, id, createdAtMs]);
 
-function refreshResource(pluginId: string, type: string, id: string) {
+async function refreshResource(pluginId: string, type: string, id: string, createdAtMs: number,
+  canStart: () => boolean, onStarted: () => void) {
   const key = JSON.stringify([pluginId, type, id]);
-  const pending = requests.get(key);
-  if (pending) return pending;
-  const request = api.refreshPluginResource(pluginId, type, id).finally(() => requests.delete(key));
-  requests.set(key, request);
-  return request;
+  while (canStart()) {
+    const pending = requests.get(key);
+    if (pending && pending.createdAtMs !== createdAtMs) {
+      // The endpoint is shared by generations; the old result does not belong to the new account.
+      await pending.promise.catch(() => undefined);
+      continue;
+    }
+    onStarted();
+    if (pending) {
+      await pending.promise;
+      return;
+    }
+    const entry = { createdAtMs, promise: api.refreshPluginResource(pluginId, type, id) };
+    requests.set(key, entry);
+    entry.promise = entry.promise.finally(() => {
+      if (requests.get(key) === entry) requests.delete(key);
+    });
+    await entry.promise;
+    return;
+  }
 }
 
 /** Refresh each account once per open manager; poll only local presentation data. */
@@ -49,15 +66,22 @@ export function useResourceRefresh(plugin: PluginDescriptor, paused: boolean) {
     return snapshot.current;
   }, []);
 
-  const refresh = useCallback((type: string, id: string) => {
-    const key = resourceKey(type, id);
-    seen.current.add(key);
-    setErrors((current) => {
-      const next = { ...current };
-      delete next[key];
-      return next;
+  const refresh = useCallback((type: string, id: string, createdAtMs: number, automatic = false) => {
+    const pluginId = latest.current.plugin.id;
+    const key = generationKey(type, id, createdAtMs);
+    const canStart = () => canRead() && latest.current.plugin.id === pluginId &&
+      (!automatic || !latest.current.paused) &&
+      Boolean(appStore.getSnapshot().plugins.find((candidate) => candidate.id === pluginId)
+        ?.resources.some((resource) => resource.type === type && resource.canRefresh &&
+          resource.resources.some((item) => item.id === id && item.createdAtMs === createdAtMs)));
+    return refreshResource(pluginId, type, id, createdAtMs, canStart, () => {
+      seen.current.add(key);
+      setErrors((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
     });
-    return refreshResource(latest.current.plugin.id, type, id);
   }, []);
 
   const refreshNew = useCallback(async () => {
@@ -65,14 +89,15 @@ export function useResourceRefresh(plugin: PluginDescriptor, paused: boolean) {
     running.current = true;
     try {
       while (canRead() && !latest.current.paused) {
-        const target = latest.current.plugin.resources.flatMap((resource) => resource.canRefresh
-          ? resource.resources.map((item) => ({ type: resource.type, item })) : [])
-          .find(({ type, item }) => !seen.current.has(resourceKey(type, item.id)));
+        const target = appStore.getSnapshot().plugins.find((candidate) => candidate.id === latest.current.plugin.id)
+          ?.resources.flatMap((resource) => resource.canRefresh
+            ? resource.resources.map((item) => ({ type: resource.type, item })) : [])
+          .find(({ type, item }) => !seen.current.has(generationKey(type, item.id, item.createdAtMs)));
         if (!target) break;
-        const key = resourceKey(target.type, target.item.id);
-        setPending(key);
+        const key = generationKey(target.type, target.item.id, target.item.createdAtMs);
+        setPending(resourceKey(target.type, target.item.id));
         try {
-          await refresh(target.type, target.item.id);
+          await refresh(target.type, target.item.id, target.item.createdAtMs, true);
         } catch (cause) {
           // A retained hidden view cleans up effects but still owns this receipt.
           setErrors((current) => ({
@@ -103,6 +128,6 @@ export function useResourceRefresh(plugin: PluginDescriptor, paused: boolean) {
   }, [active, visible, readSnapshot]);
 
   const currentKeys = new Set(plugin.resources.flatMap((resource) =>
-    resource.resources.map((item) => resourceKey(resource.type, item.id))));
+    resource.resources.map((item) => generationKey(resource.type, item.id, item.createdAtMs))));
   return { pending, errors: Object.entries(errors).filter(([key]) => currentKeys.has(key)), refresh };
 }

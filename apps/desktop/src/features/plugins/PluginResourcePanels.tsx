@@ -446,7 +446,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
         await api.setPluginResourceAutoSwitch(plugin.id, resource.type, enabled);
       })}
       onRefresh={(item) => void run(`refresh:${item.id}`, async () => {
-        await automaticRefresh.refresh(resource.type, item.id);
+        await automaticRefresh.refresh(resource.type, item.id, item.createdAtMs);
       })}
       onDelete={(item, trigger, focusAnchor) => {
         deleteReturnFocus.current = trigger;
