@@ -29,6 +29,20 @@ import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 
 const SINGLE_CANCEL_SETTLE_MS = 12_000;
+const EMPTY_DISCOVERY_OPTIONS: string[] = [];
+
+// The server resolves a channel discovery against its current connection.
+// Keep this private identity in memory; it includes credentials, never output.
+function channelDiscoveryKey(channel: ModelChannel): string {
+  return JSON.stringify([
+    channel.id, channel.created_at_ms, channel.type, channel.base_url, channel.api_key,
+    channel.custom_headers_enabled, discoveryHeadersKey(JSON.stringify(channel.custom_headers)),
+  ]);
+}
+function currentDiscoveryChannel(opened: ModelChannel, channels: ModelChannel[]): ModelChannel | undefined {
+  return channels.find(channel => channel.id === opened.id &&
+    channel.created_at_ms === opened.created_at_ms && channel.type === opened.type);
+}
 type SingleTestCancellation = {
   status: ModelTestCancellationStatus;
   controller: AbortController;
@@ -62,9 +76,19 @@ export function CursorSettingsPage() {
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
   const draftRevision = useRef(0);
   const [editing, setEditing] = useState<Model | null>(null);
-  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [catalogue, setCatalogue] = useState<{ options: string[]; owner: string | null }>({ options: [], owner: null });
+  const scopedAdd = Boolean(draft && draftChannel && !editing);
+  const acceptedChannel = scopedAdd && draftChannel
+    ? currentDiscoveryChannel(draftChannel, modelChannels.channels) : undefined;
+  const acceptedKey = acceptedChannel ? channelDiscoveryKey(acceptedChannel) : null;
+  // Immediately retire obsolete options in the render that accepts a new
+  // connection, including a cached route whose effects were disconnected.
+  // Preserve array identity for the editor's same-source deferred focus path.
+  const modelOptions = scopedAdd && (acceptedKey === null || catalogue.owner !== acceptedKey)
+    ? EMPTY_DISCOVERY_OPTIONS : catalogue.options;
   const [discovering, setDiscovering] = useState(false);
   const discovery = useRef<AbortController | null>(null);
+  const discoveryOwner = useRef<string | null>(null);
   useEffect(() => () => discovery.current?.abort(), []);
   const [batchAdding, setBatchAdding] = useState(false);
   const { active: caPageActive } = useKeepAliveContext();
@@ -154,6 +178,32 @@ export function CursorSettingsPage() {
     }
     return isModelEditorFocusVisible(addModelButton.current) ? addModelButton.current : null;
   };
+  useLayoutEffect(() => {
+    if (!scopedAdd || !draftChannel) return;
+    if (acceptedKey === channelDiscoveryKey(draftChannel)) return;
+    // An old result must not keep an outdated set of selectable model IDs.
+    // A newer request (if any) already owns the accepted source.
+    if (discovery.current && discoveryOwner.current !== acceptedKey) {
+      discovery.current.abort();
+      discovery.current = null;
+      discoveryOwner.current = null;
+      setDiscovering(false);
+    }
+    setCatalogue(current => current.owner === acceptedKey ? current : { options: [], owner: null });
+    if (!acceptedChannel) return;
+    setDraftChannel(acceptedChannel);
+    // Only connection fields managed by the channel, not model-specific
+    // names, notes, limits, or other local unsent editor values.
+    setDraft(current => current && ({
+      ...current, manualBatchIds: undefined,
+      model: { ...current.model, type: acceptedChannel.type, base_url: acceptedChannel.base_url,
+        use_full_url: acceptedChannel.use_full_url, api_key: acceptedChannel.api_key,
+        openai_endpoint: acceptedChannel.openai_endpoint, custom_headers_enabled: acceptedChannel.custom_headers_enabled,
+        custom_headers: { ...acceptedChannel.custom_headers }, group_name: acceptedChannel.name },
+      customHeadersText: JSON.stringify(acceptedChannel.custom_headers, null, 2),
+    }));
+  }, [scopedAdd, draftChannel, acceptedChannel, acceptedKey]);
+
   const openNew = (channel?: ModelChannel) => {
     rememberModelEditorOpener();
     setDraftChannel(channel);
@@ -166,14 +216,14 @@ export function CursorSettingsPage() {
       next.customHeadersText = JSON.stringify(channel.custom_headers, null, 2);
     }
     setEditing(null);
-    setModelOptions([]);
+    setCatalogue({ options: [], owner: null });
     setDraft(next);
   };
   const openEdit = (model: Model) => {
     rememberModelEditorOpener(model.model_hash);
     setDraftChannel(modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash)));
     setEditing(model);
-    setModelOptions([model.model_id]);
+    setCatalogue({ options: [model.model_id], owner: null });
     setDraft({
       providerId: `builtin/${model.type}`,
       model: modelInput(model),
@@ -194,18 +244,32 @@ export function CursorSettingsPage() {
         && discoveryHeadersKey(draft.customHeadersText) !== discoveryHeadersKey(next.customHeadersText))) {
       discovery.current?.abort();
       discovery.current = null;
+      discoveryOwner.current = null;
       setDiscovering(false);
-      setModelOptions([]);
+      setCatalogue({ options: [], owner: null });
       if (next) next = { ...next, manualBatchIds: undefined };
     }
     setDraft(next);
   };
   const discover = async (): Promise<boolean> => {
     if (!draft) return false;
+    const session = modelEditorFocus.current;
+    const ownedChannel = scopedAdd ? draftChannel : undefined;
+    const latestSource = ownedChannel
+      ? currentDiscoveryChannel(ownedChannel, appStore.getSnapshot().modelChannels.channels) : undefined;
+    const owner = latestSource ? channelDiscoveryKey(latestSource) : null;
+    if (ownedChannel && (owner === null || owner !== acceptedKey)) return false;
     const controller = new AbortController();
     discovery.current?.abort();
     discovery.current = controller;
+    discoveryOwner.current = owner;
     const { signal } = controller;
+    const stillCurrent = () => {
+      if (signal.aborted || discovery.current !== controller || modelEditorFocus.current !== session) return false;
+      if (!ownedChannel) return true;
+      const current = currentDiscoveryChannel(ownedChannel, appStore.getSnapshot().modelChannels.channels);
+      return current !== undefined && channelDiscoveryKey(current) === owner;
+    };
     setDiscovering(true);
     try {
       const result = draftChannel ? await api.discoverChannel(draftChannel.id, signal) : await api.discoverModels({
@@ -215,15 +279,16 @@ export function CursorSettingsPage() {
         custom_headers_enabled: draft.model.custom_headers_enabled,
         custom_headers: draft.model.custom_headers_enabled ? parseHeaders(draft.customHeadersText) : {},
       }, signal);
-      if (signal.aborted) return false;
-      setModelOptions([...new Set(result.models)]);
+      if (!stillCurrent()) return false;
+      setCatalogue({ options: [...new Set(result.models)], owner });
       return true;
     } catch (cause) {
-      if (!signal.aborted) message(errorText(cause));
+      if (stillCurrent()) message(errorText(cause));
       return false;
     } finally {
       if (discovery.current === controller) {
         discovery.current = null;
+        discoveryOwner.current = null;
         setDiscovering(false);
       }
     }
@@ -586,7 +651,7 @@ export function CursorSettingsPage() {
     </DestructiveConfirm>
     <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
+        <CursorModelEditor channelName={acceptedChannel?.name ?? draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
     </Modal>
     <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => { setCaCommand(null); setCaCopyStatus("pending"); }} onConfirm={openCaTerminal}>
