@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
@@ -40,10 +40,10 @@ function timeText({ startMs, endMs }: TimeRange): AppliedTimeText {
 }
 
 type OverviewRequest = TimeRange & { modelHashes: string[] };
-type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | { error: string });
+type OverviewResult = { request: OverviewRequest; attempt: symbol } & ({ overview: Overview } | { error: string });
 
 type CalendarRequest = AnnualUsageRange & { modelHashes: string[] };
-type CalendarResult = { request: CalendarRequest } & ({ days: AnnualUsageDay[] } | { error: string | null });
+type CalendarResult = { request: CalendarRequest; attempt: symbol } & ({ days: AnnualUsageDay[] } | { error: string | null });
 
 export function HomePage() {
   const { overview: globalOverview, overviewModels, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
@@ -72,6 +72,8 @@ export function HomePage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [calendarVersion, setCalendarVersion] = useState(0);
   const [calendarResult, setCalendarResult] = useState<CalendarResult | null>(null);
+  const rangeAttempt = useRef<symbol | null>(null);
+  const calendarAttempt = useRef<symbol | null>(null);
   // Global refreshes invalidate the range query but never supply its data.
   const request = useMemo(() => {
     const range = preset === "custom" ? customRange : presetRange(preset);
@@ -80,14 +82,18 @@ export function HomePage() {
 
   useEffect(() => {
     if (!request) return;
-    let active = true;
+    // Returning to a cached route can start a new read of the same query.
+    // Retire the previous failure, while preserving any confirmed success.
+    const attempt = Symbol();
+    rangeAttempt.current = attempt;
+    setRangeResult(previous => previous?.request === request && "error" in previous ? null : previous);
     setUsageMetric(null);
     void api.overview(request).then((overview) => {
-      if (active) setRangeResult({ request, overview });
+      if (rangeAttempt.current === attempt) setRangeResult({ request, attempt, overview });
     }).catch((cause: unknown) => {
-      if (active) setRangeResult({ request, error: cause instanceof Error ? cause.message : String(cause) });
+      if (rangeAttempt.current === attempt) setRangeResult({ request, attempt, error: cause instanceof Error ? cause.message : String(cause) });
     });
-    return () => { active = false; };
+    return () => { if (rangeAttempt.current === attempt) rangeAttempt.current = null; };
   }, [request]);
 
   const calendarEndMs = request?.endMs;
@@ -99,15 +105,17 @@ export function HomePage() {
 
   useEffect(() => {
     if (!calendarRequest) return;
-    let active = true;
+    const attempt = Symbol();
+    calendarAttempt.current = attempt;
+    setCalendarResult(previous => previous?.request === calendarRequest && "error" in previous ? null : previous);
     void api.overview(calendarRequest).then((overview) => {
-      if (!active) return;
+      if (calendarAttempt.current !== attempt) return;
       const days = annualUsageDays(overview, calendarRequest);
-      setCalendarResult(days ? { request: calendarRequest, days } : { request: calendarRequest, error: null });
+      setCalendarResult(days ? { request: calendarRequest, attempt, days } : { request: calendarRequest, attempt, error: null });
     }).catch((cause: unknown) => {
-      if (active) setCalendarResult({ request: calendarRequest, error: cause instanceof Error ? cause.message : String(cause) });
+      if (calendarAttempt.current === attempt) setCalendarResult({ request: calendarRequest, attempt, error: cause instanceof Error ? cause.message : String(cause) });
     });
-    return () => { active = false; };
+    return () => { if (calendarAttempt.current === attempt) calendarAttempt.current = null; };
   }, [calendarRequest]);
 
   const calendar = calendarResult?.request === calendarRequest ? calendarResult : null;
@@ -181,6 +189,10 @@ export function HomePage() {
     setCustomOpen(false);
   };
   const retryOverview = () => setRefreshVersion((version) => version + 1);
+  const canRetryRange = () => Boolean(result && "error" in result && result.attempt === rangeAttempt.current);
+  const canRetryCalendar = () => Boolean(calendar && "error" in calendar && calendar.attempt === calendarAttempt.current);
+  const retryRange = () => { if (canRetryRange()) retryOverview(); };
+  const retryCalendar = () => { if (canRetryCalendar()) setCalendarVersion((version) => version + 1); };
   const refresh = async () => {
     await appStore.refresh();
     retryOverview();
@@ -237,7 +249,7 @@ export function HomePage() {
               <span role="alert">{calendar.error === null
                 ? t("年度用量数据不完整")
                 : t("无法加载年度用量：{error}", { error: calendar.error })}</span>
-              <button type="button" className={controls.secondary} onClick={() => setCalendarVersion((version) => version + 1)}>{t("重试")}</button>
+              <button type="button" className={controls.secondary} onClick={retryCalendar}>{t("重试")}</button>
             </>
             : <span role="status">{t("正在加载…")}</span>}
         </Card>,
@@ -249,7 +261,7 @@ export function HomePage() {
       {rangeError !== null
         ? <>
           <span role="alert">{t("无法加载概览：{error}", { error: rangeError })}</span>
-          <button type="button" className={controls.secondary} onClick={retryOverview}>{t("重试")}</button>
+          <button type="button" className={controls.secondary} onClick={retryRange}>{t("重试")}</button>
         </>
         : <span role="status">{t("正在加载概览…")}</span>}
     </Card>,
