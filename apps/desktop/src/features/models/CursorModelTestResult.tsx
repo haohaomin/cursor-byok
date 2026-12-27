@@ -1,5 +1,7 @@
+import { useRef, useState } from "react";
 import type { ModelConnectivityResult } from "../../shared/api";
 import { Icon } from "../../shared/ui/Icon";
+import { Modal } from "../../shared/ui/Modal";
 import { TooltipTrigger } from "../../shared/ui/TooltipTrigger";
 import { informationOutlineIcon } from "../../shared/ui/icons";
 import styles from "./CursorModelTestResult.module.scss";
@@ -71,8 +73,26 @@ export function CursorModelTestResult({ state, testing = false, compact = false 
 
   return <div className={`${styles.root} ${success ? styles.success : styles.error}`}>
     <span className={styles.summary}>{summary}</span>
-    <TooltipTrigger label={detail}><button type="button" className={styles.details}>{t("查看详情")}<Icon icon={informationOutlineIcon} size="1.1em" /></button></TooltipTrigger>
+    <ModelTestDetails detail={detail} />
   </div>;
+}
+
+function ModelTestDetails({ detail }: { detail: string }) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const title = t("查看详情");
+
+  return <>
+    <TooltipTrigger label={detail} shouldShow={() => !open}>
+      <button ref={opener} type="button" className={styles.details} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {title}<Icon icon={informationOutlineIcon} size="1.1em" />
+      </button>
+    </TooltipTrigger>
+    <Modal open={open} unmountOnHide title={title} closeLabel={t("关闭")} scrollBody={false}
+      returnFocus={() => opener.current} onClose={() => setOpen(false)}>
+      <div className={styles.detailBody} role="region" aria-label={title} tabIndex={0}>{detail}</div>
+    </Modal>
+  </>;
 }
 
 function formatSpeed(value: number) {
