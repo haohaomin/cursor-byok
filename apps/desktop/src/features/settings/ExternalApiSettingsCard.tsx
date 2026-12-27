@@ -28,16 +28,20 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
   };
   const changed = saved && (saved.enabled !== draft.enabled || saved.api_key !== draft.api_key);
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
+  const readOwner = useRef<symbol | null>(null);
   const pendingSave = useRef(false);
   const saveRevision = useRef(0);
 
   useEffect(() => {
     if (pendingSave.current) return;
-    let active = true;
+    const owner = Symbol();
+    readOwner.current = owner;
+    setReading(true);
     const revision = saveRevision.current;
-    const current = () => active && !pendingSave.current && revision === saveRevision.current;
+    const current = () => readOwner.current === owner && !pendingSave.current && revision === saveRevision.current;
     void api.externalApiSettings().then((settings) => {
       if (!current()) return;
       setReadFailed(false);
@@ -51,18 +55,34 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
       if (!current()) return;
       setReadFailed(true);
       message(cause instanceof Error ? cause.message : String(cause));
+    }).finally(() => {
+      if (readOwner.current === owner) {
+        readOwner.current = null;
+        setReading(false);
+      }
     });
-    return () => { active = false; };
+    return () => { if (readOwner.current === owner) readOwner.current = null; };
   }, [message, readAttempt]);
+
+  const retryRead = () => {
+    if (!readFailed || pendingSave.current || readOwner.current !== null) return;
+    // Reserve immediately to prevent multiple activations before the effect starts.
+    readOwner.current = Symbol();
+    setReading(true);
+    setReadAttempt((attempt) => attempt + 1);
+  };
 
   const save = async () => {
     if (!changed || pendingSave.current) return;
     pendingSave.current = true;
     saveRevision.current++;
+    readOwner.current = null;
+    setReading(false);
     try {
       setSaving(true);
       const settings = await api.setExternalApiSettings(draft);
       setForm({ saved: settings, enabledDraft: null, keyDraft: null });
+      setReadFailed(false);
       message(t("外部 API 设置已保存"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
@@ -78,12 +98,9 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
     {saving ? t("保存中…") : t("保存")}
   </Button>}>
     <div className={styles.content}>
-      {!saved && (readFailed || readAttempt > 0) && <div className={styles.row}>
-        <span role="status">{readFailed ? t("来源不可用") : t("加载中…")}</span>
-        <Button size="small" disabled={!readFailed} onClick={() => {
-          setReadFailed(false);
-          setReadAttempt((attempt) => attempt + 1);
-        }}>{t("刷新")}</Button>
+      {(readFailed || (reading && (saved !== null || readAttempt > 0))) && <div className={styles.row}>
+        <span role="status">{reading ? t("加载中…") : t("来源不可用")}</span>
+        <Button size="small" disabled={reading || saving || !readFailed} onClick={retryRead}>{t("刷新")}</Button>
       </div>}
       <div className={styles.row}>
         <div className={styles.description}>
