@@ -21,7 +21,7 @@ export function SystemPromptField({ model, onChange }: { model: Settings; onChan
     {model.system_prompt_enabled && <>
       <p className={styles.hint}>{t("补充此模型的行为要求，保留内置 Agent 和工具规则。保存后新的 Agent 请求生效，正在运行的任务不变。")}</p>
       <FormField label={t("插入位置")}>
-        <Select ariaLabel={t("插入位置")} value={model.system_prompt_position} options={[
+        <Select ariaLabel={t("插入位置")} describeSelectedValue value={model.system_prompt_position} options={[
           { value: "before", label: t("内置提示词之前") },
           { value: "after", label: t("内置提示词之后") },
         ]} onChange={(value) => onChange({ system_prompt_position: value as Settings["system_prompt_position"] })} />
