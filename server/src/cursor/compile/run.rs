@@ -1131,7 +1131,8 @@ fn subagent_input_id(
     let focused = break_messages::ide_state(user)
         .and_then(|ide| ide.visible_files.first())
         .map(break_messages::ide_file_path)
-        .filter(|path| !path.trim().is_empty());
+        .filter(|path| !path.trim().is_empty())
+        .map(client_path::comparison_key);
     let mut identity = serde_json::to_vec(&(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),

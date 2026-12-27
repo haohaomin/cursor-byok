@@ -157,6 +157,11 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
             .iter_mut()
             .chain(&mut ide.recently_viewed_files)
         {
+            for path in std::iter::once(&mut file.path).chain(&mut file.relative_path) {
+                if let Some(key) = crate::cursor::client_path::windows_key(path) {
+                    *path = key;
+                }
+            }
             file.cursor_position = None;
             file.total_lines = 0;
         }
@@ -476,6 +481,10 @@ mod tests {
         };
         assert_eq!(key("a.rs", 4), key("a.rs", 6));
         assert_ne!(key("a.rs", 4), key("b.rs", 4));
+        assert_eq!(key(r"C:\work\a.rs", 4), key("c:/work/a.rs", 6));
+        assert_ne!(key(r"C:\work\a.rs", 4), key("d:/work/a.rs", 4));
+        assert_ne!(key(r"C:\work\a.rs", 4), key("C:/work/A.rs", 4));
+        assert_ne!(key(r"/work/a\b.rs", 4), key("/work/a/b.rs", 4));
     }
 
     #[test]

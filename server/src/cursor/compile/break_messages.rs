@@ -226,6 +226,7 @@ pub(super) async fn compile(
         request_context,
         action_context,
         timestamp,
+        open_files(user, false),
         compiler,
         blobs,
     )
@@ -250,6 +251,7 @@ pub(super) async fn user_event_id(
         request_context,
         action_context,
         String::new(),
+        open_files(user, mode == Mode::Subagent),
         compiler,
         blobs,
     )
@@ -277,11 +279,12 @@ async fn compile_with_timestamp(
     request_context: &pb::RequestContext,
     action_context: &ActionContext<'_>,
     timestamp: String,
+    files: String,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
     let mut values = BTreeMap::from([
-        ("OPEN_FILES", section(open_files(user))),
+        ("OPEN_FILES", section(files)),
         (
             "SELECTED_CONTEXT",
             section(
@@ -446,19 +449,23 @@ fn append_ide_file(
     output: &mut String,
     file: &pb::invocation_context::ide_state::File,
     focused: bool,
+    compare: bool,
 ) {
     let path = ide_file_path(file);
-    output.push_str(&format!("- {} (", context::neutralize_prompt_body(path)));
+    // A retry must find the original runtime message, including the first
+    // spelling of the file name. Only the identity projection uses this key.
+    let render = |value: &str| {
+        let key = compare.then(|| crate::cursor::client_path::comparison_key(value));
+        context::neutralize_prompt_body(key.as_deref().unwrap_or(value))
+    };
+    output.push_str(&format!("- {} (", render(path)));
     // A workspace display name can differ from the directory on disk.
     if let Some(relative) = file
         .relative_path
         .as_deref()
         .filter(|r| !r.trim().is_empty() && *r != path)
     {
-        output.push_str(&format!(
-            "relative path: {}, ",
-            context::neutralize_prompt_body(relative)
-        ));
+        output.push_str(&format!("relative path: {}, ", render(relative)));
     }
     if focused {
         output.push_str("currently focused file, ");
@@ -469,7 +476,7 @@ fn append_ide_file(
     output.push_str(&format!("total lines: {})\n", file.total_lines));
 }
 
-fn open_files(user: &pb::UserMessage) -> String {
+fn open_files(user: &pb::UserMessage, compare: bool) -> String {
     let Some(ide) = ide_state(user) else {
         return String::new();
     };
@@ -481,14 +488,14 @@ fn open_files(user: &pb::UserMessage) -> String {
     if !ide.recently_viewed_files.is_empty() {
         output.push_str("Recently viewed files (recent at the top, oldest at the bottom):\n");
         for file in &ide.recently_viewed_files {
-            append_ide_file(&mut output, file, false);
+            append_ide_file(&mut output, file, false, compare);
         }
         output.push('\n');
     }
     if !ide.visible_files.is_empty() {
         output.push_str("Files that are currently open and visible in the user's IDE:\n");
         for (index, file) in ide.visible_files.iter().enumerate() {
-            append_ide_file(&mut output, file, index == 0);
+            append_ide_file(&mut output, file, index == 0, compare);
         }
         output.push('\n');
     }

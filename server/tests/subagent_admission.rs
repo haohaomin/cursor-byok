@@ -474,6 +474,61 @@ async fn idless_child_distinguishes_fork_sender_and_trailing_history_on_restart(
 }
 
 #[tokio::test]
+async fn idless_child_retries_preserve_the_original_windows_focus_across_restarts() {
+    use cursor_server::model::{ContentPart, ProjectedContent};
+    use pb::invocation_context::{ide_state::File, Data, IdeState};
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut prior = Vec::new();
+    for (i, (path, turns, retry)) in [
+        (r"C:\project\前端\main.rs", 1, false),
+        ("c:/project/前端/main.rs", 1, true),
+        ("C:/project/后端/main.rs", 2, false),
+        (r"c:\project\后端\main.rs", 2, true),
+        ("D:/project/后端/main.rs", 3, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+            invocation_context: Some(pb::InvocationContext {
+                data: Some(Data::IdeState(IdeState {
+                    visible_files: vec![File {
+                        path: path.into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })),
+            }),
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let state = complete(&registry, &provider, &format!("focus-{i}"), &[], input).await;
+        registry.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), turns, "{path}");
+        assert!(history.starts_with(&prior), "{path}");
+        assert_eq!(history == prior, retry, "{path}");
+        if !retry {
+            let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
+                unreachable!()
+            };
+            assert!(matches!(&parts[..], [ContentPart::Text { text }] if text.contains(path)));
+        }
+        prior = history;
+    }
+}
+
+#[tokio::test]
 async fn distinct_idless_inputs_without_snapshots_keep_the_prior_turn_after_restarts() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

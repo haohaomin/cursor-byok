@@ -1,4 +1,5 @@
 //! Compare client paths without resolving them on the server.
+use std::borrow::Cow;
 use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
 
 pub(super) fn windows_absolute(path: &str) -> bool {
@@ -26,4 +27,8 @@ pub(super) fn windows_key(path: &str) -> Option<String> {
 
 pub(super) fn same(a: &str, b: &str) -> bool {
     a == b || windows_key(a).is_some_and(|key| windows_key(b).as_ref() == Some(&key))
+}
+
+pub(super) fn comparison_key(path: &str) -> Cow<'_, str> {
+    windows_key(path).map_or(Cow::Borrowed(path), Cow::Owned)
 }
