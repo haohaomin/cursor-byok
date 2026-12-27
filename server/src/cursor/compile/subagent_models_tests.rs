@@ -1,5 +1,5 @@
 //! Verifies selected-model context updates and explicit Task model priority.
-use super::{break_messages::compile_request_context, model};
+use super::{context_projection::compile_request_context, model};
 use crate::{
     cursor::{
         prompting::{Mode, PromptAssets, PromptCompiler},

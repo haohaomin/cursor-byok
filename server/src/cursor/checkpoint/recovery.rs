@@ -2,8 +2,8 @@
 use crate::{
     cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb, tools::runtime::TaskTarget},
     model::{
-        project_messages, CanonicalMessage, CheckpointId, ConversationId, MessageContent, Origin,
-        RecoveredToolRound, Role,
+        project_checkpoint_messages, CanonicalMessage, CheckpointId, ConversationId,
+        MessageContent, Origin, RecoveredToolRound, Role,
     },
     store::{ToolRoundSnapshot, ToolRoundStatus},
     Error, Result,
@@ -13,8 +13,8 @@ use super::CheckpointBuilder;
 use prost::Message;
 
 fn matches_history(local: &[CanonicalMessage], incoming: &[CanonicalMessage]) -> Result<bool> {
-    let local = project_messages(local)?;
-    let client = project_messages(incoming)?;
+    let local = project_checkpoint_messages(local)?;
+    let client = project_checkpoint_messages(incoming)?;
     Ok(local.len() == client.len() && messages::matches_prefix(&local, &client))
 }
 

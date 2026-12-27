@@ -30,6 +30,23 @@ pub struct ProjectedMessage {
 }
 
 pub fn project_messages(messages: &[CanonicalMessage]) -> Result<Vec<ProjectedMessage>> {
+    project(messages, Target::Provider)
+}
+
+/// Keep independent context parts intact for checkpoint encoding and comparison.
+pub(crate) fn project_checkpoint_messages(
+    messages: &[CanonicalMessage],
+) -> Result<Vec<ProjectedMessage>> {
+    project(messages, Target::Checkpoint)
+}
+
+#[derive(Clone, Copy)]
+enum Target {
+    Provider,
+    Checkpoint,
+}
+
+fn project(messages: &[CanonicalMessage], target: Target) -> Result<Vec<ProjectedMessage>> {
     let mut projected = Vec::new();
     let mut index = 0;
     while index < messages.len() {
@@ -37,7 +54,7 @@ pub fn project_messages(messages: &[CanonicalMessage]) -> Result<Vec<ProjectedMe
             projected.extend(group);
             index = next;
         } else {
-            projected.push(project_message(&messages[index]));
+            projected.push(project_message(&messages[index], target));
             index += 1;
         }
     }
@@ -162,8 +179,26 @@ fn project_tool_round(
     Ok(Some((output, cursor)))
 }
 
-fn project_message(message: &CanonicalMessage) -> ProjectedMessage {
+fn project_message(message: &CanonicalMessage, target: Target) -> ProjectedMessage {
     let content = match &message.content {
+        // The provider sees a single text block. The checkpoint needs the
+        // boundaries so subsequent turns can update one source independently.
+        MessageContent::Parts { parts, .. }
+            if matches!(target, Target::Provider)
+                && super::is_context(message)
+                && parts.len() > 1
+                && parts
+                    .iter()
+                    .all(|part| matches!(part, ContentPart::Text { .. })) =>
+        {
+            let mut text = String::new();
+            for part in parts {
+                if let ContentPart::Text { text: segment } = part {
+                    text.push_str(segment);
+                }
+            }
+            ProjectedContent::Parts(vec![ContentPart::Text { text }])
+        }
         MessageContent::Parts { parts, .. } => ProjectedContent::Parts(parts.clone()),
         MessageContent::Assistant {
             text,
@@ -205,6 +240,42 @@ mod tests {
     use super::*;
     use crate::model::Origin;
     use serde_json::json;
+
+    #[test]
+    fn only_the_provider_joins_text_segments_of_a_request_context() {
+        let text = |value: &str| ContentPart::Text { text: value.into() };
+        let parts = vec![text("workspace"), text("\n\npolicy")];
+        let mut context = CanonicalMessage {
+            message_id: "request-context:turn".into(),
+            role: Role::User,
+            origin: Origin::Prompt,
+            content: MessageContent::Parts {
+                parts: parts.clone(),
+                subagent_roles: Vec::new(),
+            },
+            runtime_event_id: None,
+        };
+        let project = |message: &CanonicalMessage| {
+            project_messages(std::slice::from_ref(message))
+                .unwrap()
+                .remove(0)
+                .content
+        };
+        assert_eq!(
+            project(&context),
+            ProjectedContent::Parts(vec![text("workspace\n\npolicy")])
+        );
+        let original = ProjectedContent::Parts(parts);
+        assert_eq!(
+            project_checkpoint_messages(std::slice::from_ref(&context)).unwrap()[0].content,
+            original
+        );
+        context.origin = Origin::User;
+        assert_eq!(project(&context), original);
+        context.origin = Origin::Prompt;
+        context.message_id = "selected-context:turn".into();
+        assert_eq!(project(&context), original);
+    }
 
     #[test]
     fn tool_names_are_normalized_before_provider_dispatch() {

@@ -62,6 +62,52 @@ async fn switching_into_debug_live_clears_the_old_endpoint_on_an_empty_snapshot(
 }
 
 #[tokio::test]
+async fn leaving_debug_live_without_a_snapshot_keeps_rules_but_retires_the_log() {
+    for inject in [true, false] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let mut configured = snapshot("new workspace");
+        configured.debug_mode_config = Some(pb::DebugModeConfig {
+            server_endpoint: "http://127.0.0.1:7784/ingest/old".into(),
+            log_path: "/workspace/old.log".into(),
+            session_id: "retired-session".into(),
+        });
+        let actions = vec![
+            with_mode(
+                action("configure", Some(configured), inject, true),
+                pb::AgentMode::Debug,
+            ),
+            action("leave", None, inject, false),
+            with_mode(action("return", None, inject, false), pb::AgentMode::Debug),
+        ];
+        exchange_actions(
+            store,
+            &provider,
+            initial("original workspace"),
+            "live-context",
+            actions,
+        )
+        .await;
+        let requests = provider.requests();
+        assert_eq!(requests.len(), 4);
+        for i in 1..4 {
+            assert!(requests[i].history.starts_with(&requests[i - 1].history));
+            let snapshots = contexts(&requests[i]);
+            assert_eq!(snapshots.len(), i + 1);
+            let latest = text(snapshots.last().unwrap());
+            assert!(latest.contains("new workspace"));
+            assert!(latest.contains("Keep the live workspace rule"));
+            assert_eq!(latest.contains("retired-session"), i == 1);
+            assert_eq!(latest.contains("<debug_mode_config>"), i != 2);
+            assert_eq!(
+                latest.contains("Earlier Debug-mode logging coordinates are cleared"),
+                i == 3
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn live_debug_config_omission_clear_and_reversion_preserve_history() {
     for (inject, dynamic) in [(false, false), (true, false), (false, true), (true, true)] {
         let (_dir, store) = fixtures::temp_store().await;

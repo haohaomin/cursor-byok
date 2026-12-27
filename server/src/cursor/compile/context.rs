@@ -2,7 +2,6 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
-    path::Path,
     sync::OnceLock,
 };
 
@@ -21,6 +20,7 @@ mod rules;
 mod runtime_selection;
 
 pub(super) use context_parts::validate_parts;
+pub(super) use rules::local_rules;
 
 use crate::{
     cursor::{
@@ -64,7 +64,6 @@ pub(crate) async fn hydrate_runtime(
     conversation_id: &str,
     context_sync: &RequestContextSynchronizer,
     blobs: &BlobSynchronizer,
-    local_rules_dir: Option<&Path>,
 ) -> Result<Option<pb::RequestContext>> {
     if inline.is_none() && parts.is_none() {
         return Ok(None);
@@ -74,12 +73,9 @@ pub(crate) async fn hydrate_runtime(
         .or(inline)
         .cloned()
         .unwrap_or_default();
-    let mut context =
-        context_parts::hydrate(context, parts, conversation_id, context_sync, blobs).await?;
-    if let Some(path) = local_rules_dir {
-        merge_local_rules(&mut context, path);
-    }
-    Ok(Some(context))
+    context_parts::hydrate(context, parts, conversation_id, context_sync, blobs)
+        .await
+        .map(Some)
 }
 
 fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
@@ -95,53 +91,6 @@ fn needs_client_context(request: &pb::AgentRunRequest, is_cli: bool) -> bool {
             is_cli && request.exclude_workspace_context != Some(true)
         }
         _ => false,
-    }
-}
-
-/// 把本地 md 规则目录(rules 服务的存储)合并进请求上下文,
-/// 使 BYOK 运行在 IDE 未携带这些规则时也能消费它们。
-/// 仅与等效的全局规则去重，避免局部规则或技能挤掉全局规则；读取失败只告警。
-pub fn merge_local_rules(context: &mut pb::RequestContext, rules_dir: &Path) {
-    let records = match crate::cursor::services::knowledge::RuleStore::open(rules_dir.into())
-        .and_then(|store| store.list())
-    {
-        Ok(records) => records,
-        Err(error) => {
-            tracing::warn!(%error, "cannot read local rules; continuing without them");
-            return;
-        }
-    };
-    let skills = skill_contents(&context.agent_skills);
-    // A pathless client copy of a skill is hidden from the model. Mark a
-    // separately saved global rule explicitly only when it would look identical.
-    let local_rule = |content: String| pb::CursorRule {
-        r#type: skills
-            .contains(content.as_str())
-            .then_some(pb::CursorRuleType {
-                r#type: Some(pb::cursor_rule_type::Type::Global(
-                    pb::CursorRuleTypeGlobal {},
-                )),
-            }),
-        content,
-        ..Default::default()
-    };
-    let mut existing = context
-        .rules
-        .iter()
-        .chain(context.non_file_rules.iter())
-        // A matching body with a path, scope or other metadata is not the
-        // same instruction as a plain global rule from the local store.
-        .filter(|rule| **rule == local_rule(rule.content.clone()))
-        .map(|rule| rule.content.trim().to_owned())
-        .chain(context.cloud_rule.iter().map(|rule| rule.trim().to_owned()))
-        .collect::<HashSet<_>>();
-    for record in records {
-        if record.knowledge.trim().is_empty()
-            || !existing.insert(record.knowledge.trim().to_owned())
-        {
-            continue;
-        }
-        context.non_file_rules.push(local_rule(record.knowledge));
     }
 }
 
@@ -195,9 +144,16 @@ pub(super) fn debug_logging(config: Option<&pb::DebugModeConfig>) -> String {
     }
 }
 
+#[cfg(test)]
 pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
+    workspace(context, Some(today)).concat()
+}
+
+/// Each odd segment is exactly one unscoped client rule body. The intervening
+/// segments contain all other workspace text, including scoped rules.
+pub(super) fn workspace(context: &pb::RequestContext, today: Option<&str>) -> Vec<String> {
     let mut sections = Vec::new();
-    if let Some(env) = &context.env {
+    if let (Some(env), Some(today)) = (&context.env, today) {
         let workspaces = env
             .workspace_paths
             .iter()
@@ -219,10 +175,6 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             neutralize_prompt_body(today),
         ));
     }
-    compile_sections(context, sections)
-}
-
-pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<String>) -> String {
     let mut transcripts = None;
     if let Some(env) = &context.env {
         sections.push(super::agent_stores::compile(
@@ -249,21 +201,7 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
         .agent_skills
         .iter()
         .filter(|skill| !skill.disable_model_invocation);
-    let skill_contents = skill_contents(&context.agent_skills);
-    let mut rules = context
-        .rules
-        .iter()
-        .chain(context.non_file_rules.iter())
-        .filter(|rule| !rule.content.trim().is_empty() && !is_skill_rule(rule, &skill_contents))
-        .map(rules::compile)
-        .collect::<Vec<_>>();
-    rules.extend(context.cloud_rule.iter().map(|rule| {
-        format!(
-            "<user_rule>\n{}\n</user_rule>",
-            neutralize_prompt_body(rule)
-        )
-    }));
-    sections.extend(rules::section(rules));
+    let mut segments = rules::workspace(context, &mut sections);
     let skills = visible_skills.map(rules::skill).collect::<Vec<_>>();
     if !skills.is_empty() {
         sections.push(format!(
@@ -313,7 +251,8 @@ pub(super) fn compile_sections(context: &pb::RequestContext, mut sections: Vec<S
             neutralize_prompt_body(hooks)
         ));
     }
-    sections.join("\n\n")
+    segments.push(sections.join("\n\n"));
+    segments
 }
 
 fn compile_mcp_descriptor(server: &pb::McpDescriptor) -> Option<String> {
@@ -776,36 +715,26 @@ mod tests {
     }
 
     #[test]
-    fn merge_local_rules_appends_and_dedupes_by_content() {
+    fn local_rules_skip_blank_and_duplicate_global_instructions() {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(directory.path().join("a.md"), "shared rule").unwrap();
         std::fs::write(directory.path().join("b.md"), "local only rule").unwrap();
         std::fs::write(directory.path().join("c.md"), "   \n").unwrap();
-
-        let mut context = pb::RequestContext {
-            non_file_rules: vec![rule("  shared rule  ")],
-            ..Default::default()
-        };
-        merge_local_rules(&mut context, directory.path());
-
-        let contents = context
-            .non_file_rules
-            .iter()
-            .map(|rule| rule.content.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            contents,
-            ["  shared rule  ", "local only rule"],
-            "IDE-sent duplicate is kept once and blank local rules are skipped"
-        );
+        let local = local_rules(directory.path(), ["  shared rule  "].into_iter());
+        assert!(!local.contains("shared rule"));
+        assert!(local.contains("local only rule"));
+        assert_eq!(local.matches("<user_rule>").count(), 1);
     }
 
     #[test]
-    fn merge_local_rules_survives_a_missing_directory() {
+    fn local_rules_survive_a_missing_directory() {
         let directory = tempfile::tempdir().unwrap();
-        let mut context = pb::RequestContext::default();
-        merge_local_rules(&mut context, &directory.path().join("nested/rules"));
-        assert!(context.non_file_rules.is_empty());
+        let text = local_rules(
+            &directory.path().join("nested/rules"),
+            std::iter::empty::<&str>(),
+        );
+        assert!(text.contains("No active local rules"));
+        assert!(!text.contains("<user_rule>"));
     }
 
     #[test]

@@ -1,14 +1,115 @@
 //! Preserves Cursor rule provenance and applicability in model-visible context.
-use super::{neutralize_prompt_body, pb, xml};
+use std::{collections::HashSet, path::Path};
+
+use super::{is_skill_rule, neutralize_prompt_body, pb, skill_contents, xml};
+
+const SCOPE: &str = "Apply each rule only within its stated scope; inclusion here does not make a scoped rule global. AGENTS.md instructions apply to files in their containing directory and its descendants, with more specific AGENTS.md instructions taking precedence within that subtree. File-globbed rules apply only to matching files. Honor scoped_to restrictions and use agent-fetched rules when relevant to their description.";
 
 pub(super) fn section(rules: Vec<String>) -> Option<String> {
     if rules.is_empty() {
         return None;
     }
-    Some(format!(
-        "<rules>\nApply each rule only within its stated scope; inclusion here does not make a scoped rule global. AGENTS.md instructions apply to files in their containing directory and its descendants, with more specific AGENTS.md instructions taking precedence within that subtree. File-globbed rules apply only to matching files. Honor scoped_to restrictions and use agent-fetched rules when relevant to their description.\n{}\n</rules>",
-        rules.join("\n")
-    ))
+    Some(format!("<rules>\n{SCOPE}\n{}\n</rules>", rules.join("\n")))
+}
+
+/// Split only unscoped rule bodies out of the surrounding workspace text.
+/// The checkpoint can then distinguish a true duplicate from a scoped rule,
+/// without interpreting tag-like text in user content.
+pub(super) fn workspace(context: &pb::RequestContext, sections: &mut Vec<String>) -> Vec<String> {
+    let skill_contents = skill_contents(&context.agent_skills);
+    enum ClientRule {
+        Global(String),
+        WithMetadata(String),
+    }
+    let mut rules = context
+        .rules
+        .iter()
+        .chain(&context.non_file_rules)
+        .filter(|rule| !rule.content.trim().is_empty() && !is_skill_rule(rule, &skill_contents))
+        .map(|rule| {
+            if *rule
+                == (pb::CursorRule {
+                    content: rule.content.clone(),
+                    ..Default::default()
+                })
+            {
+                ClientRule::Global(neutralize_prompt_body(&rule.content))
+            } else {
+                ClientRule::WithMetadata(compile(rule))
+            }
+        })
+        .chain(
+            context
+                .cloud_rule
+                .iter()
+                .filter(|rule| !rule.trim().is_empty())
+                .map(|rule| ClientRule::Global(neutralize_prompt_body(rule))),
+        )
+        .peekable();
+    let mut segments = Vec::new();
+    if rules.peek().is_none() {
+        sections.push(
+            "<rules>\nNo active workspace rules. Earlier workspace rules are cleared.\n</rules>"
+                .into(),
+        );
+        return segments;
+    }
+    sections.push(format!("<rules>\n{SCOPE}"));
+    let mut text = sections.join("\n\n");
+    sections.clear();
+    for rule in rules {
+        text.push('\n');
+        match rule {
+            ClientRule::Global(body) => {
+                text.push_str("<user_rule>\n");
+                segments.push(text);
+                segments.push(body);
+                text = "\n</user_rule>".into();
+            }
+            ClientRule::WithMetadata(scoped) => text.push_str(&scoped),
+        }
+    }
+    text.push_str("\n</rules>");
+    sections.push(text);
+    segments
+}
+
+/// Local rules have their own lifetime. Compare only the complete global
+/// rule bodies that the client exposed, never text inside a scoped rule or skill.
+pub(in crate::cursor::compile) fn local_rules<'a>(
+    rules_dir: &Path,
+    globals: impl Iterator<Item = &'a str>,
+) -> String {
+    let records = match crate::cursor::services::knowledge::RuleStore::open(rules_dir.into())
+        .and_then(|store| store.list())
+    {
+        Ok(records) => records,
+        Err(error) => {
+            tracing::warn!(%error, "cannot read local rules; continuing without them");
+            return "<user_rules>\nLocal rules could not be read.\n</user_rules>".into();
+        }
+    };
+    const EMPTY: &str = "<user_rules>\nNo active local rules beyond the workspace rules. Earlier local rules are cleared.\n</user_rules>";
+    if records.is_empty() {
+        return EMPTY.into();
+    }
+    let mut seen = globals
+        .map(|body| body.trim().to_owned())
+        .collect::<HashSet<_>>();
+    let mut local = Vec::new();
+    for record in records {
+        let body = neutralize_prompt_body(&record.knowledge);
+        if !body.trim().is_empty() && seen.insert(body.trim().to_owned()) {
+            local.push(format!("<user_rule>\n{body}\n</user_rule>"));
+        }
+    }
+    if local.is_empty() {
+        return EMPTY.into();
+    }
+    format!(
+        "<user_rules>\nThese global rules replace earlier local rules. Keep workspace rules in their stated scope.\n{}\n</user_rules>",
+        local.join("\n")
+    )
 }
 
 // Cursor can report Windows paths to a Unix server (and vice versa).

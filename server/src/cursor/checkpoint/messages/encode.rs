@@ -6,8 +6,9 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     model::{
-        project_messages, CanonicalMessage, ContentPart, ProjectedContent, ProjectedMessage,
-        ProviderReplayState, Role, ToolCall, ToolCallContent, ToolResultMedia, ToolRoundAssistant,
+        project_checkpoint_messages, CanonicalMessage, ContentPart, ProjectedContent,
+        ProjectedMessage, ProviderReplayState, Role, ToolCall, ToolCallContent, ToolResultMedia,
+        ToolRoundAssistant,
     },
     Error, Result,
 };
@@ -29,7 +30,7 @@ pub(crate) fn stable_projection(
     instructions: &str,
     messages: &[CanonicalMessage],
 ) -> Result<Vec<ProjectedMessage>> {
-    let mut projected = project_messages(messages)?;
+    let mut projected = project_checkpoint_messages(messages)?;
     if !instructions.is_empty() {
         projected.insert(
             0,
@@ -94,7 +95,7 @@ pub fn staged_final(
     dynamic_tools: &HashSet<String>,
     started_at_ms: u64,
 ) -> Result<String> {
-    let projected = project_messages(std::slice::from_ref(message))?;
+    let projected = project_checkpoint_messages(std::slice::from_ref(message))?;
     let assistant = projected
         .first()
         .filter(|message| message.role == Role::Assistant)

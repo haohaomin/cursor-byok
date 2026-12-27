@@ -54,6 +54,7 @@ pub struct CursorRunContext {
     pub compacting: bool,
     pub background_completion: bool,
     pub(crate) context_projection: super::ContextProjection,
+    pub(super) queued_context: Option<std::sync::Arc<CanonicalMessage>>,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -371,9 +372,6 @@ pub(crate) async fn prepare(
         (messages, _) => messages,
     };
     let mut request_context = inputs.request_context;
-    if let Some(rules_dir) = local_rules_dir {
-        context::merge_local_rules(&mut request_context, rules_dir);
-    }
     // With no client checkpoint, canonical history comes from the local head.
     // Its mode must come from the same head, rather than silently becoming Agent.
     let local_head = if request.conversation_state.is_none() {
@@ -670,16 +668,13 @@ pub(crate) async fn prepare(
         }
         _ => None,
     };
-    let previous_roles = match retry_context
-        .as_ref()
-        .or_else(|| {
-            context_history
-                .iter()
-                .rev()
-                .find(|m| crate::model::is_context(m))
-        })
-        .map(|m| &m.content)
-    {
+    let previous_context = retry_context.as_ref().or_else(|| {
+        context_history
+            .iter()
+            .rev()
+            .find(|m| crate::model::is_context(m))
+    });
+    let previous_roles = match previous_context.map(|m| &m.content) {
         Some(MessageContent::Parts { subagent_roles, .. }) => subagent_roles.as_slice(),
         _ => &[],
     };
@@ -745,6 +740,7 @@ pub(crate) async fn prepare(
     let local_model_names =
         model::selected_model_names(request, &exec.subagent_models, store, plugins).await?;
     let context_projection = super::ContextProjection {
+        local_rules_dir: local_rules_dir.map(ToOwned::to_owned),
         subagent_models: model::subagent_model_context(
             request,
             &local_model_names,
@@ -753,15 +749,19 @@ pub(crate) async fn prepare(
         subagent_type: request.subagent_type_name.clone(),
         project_root,
     };
-    let additional_context = context_projection.additional(&request_context, checkpoint_mode);
+    let mut turn_context = context_projection.for_turn(&request_context, checkpoint_mode);
+    // An omitted GUI snapshot keeps the selected branch's workspace. CLI user
+    // turns fetch a fresh one from the executor during preflight. An explicit
+    // exclusion or an empty snapshot must still clear previous workspace data.
+    let fetched = user_action.is_some() && blob_sync.is_cli();
+    if !has_context_snapshot && !fetched && request.exclude_workspace_context != Some(true) {
+        if let Some(previous) = previous_context {
+            turn_context.inherit_workspace(previous);
+        }
+    }
     let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
     {
-        break_messages::compile_request_context(
-            "identity",
-            &additional_context,
-            &request_context,
-            &context_history,
-        )?
+        turn_context.compile("identity", &context_history)?
     } else {
         None
     };
@@ -801,12 +801,7 @@ pub(crate) async fn prepare(
                     message.message_id = message_id;
                     message
                 }),
-                None => break_messages::compile_request_context(
-                    event_id,
-                    &additional_context,
-                    &request_context,
-                    &context_history,
-                )?,
+                None => turn_context.compile(event_id, &context_history)?,
             }
         }
         _ => None,
@@ -817,8 +812,7 @@ pub(crate) async fn prepare(
     let resume_context = if explicit_resume && !compacting && !background_completion {
         Some(break_messages::compile_resume_messages(
             request_id,
-            &additional_context,
-            has_context_snapshot.then_some(&request_context),
+            has_context_snapshot.then_some(&turn_context),
             &context_history,
             pending_tool_round.is_some(),
         )?)
@@ -854,14 +848,10 @@ pub(crate) async fn prepare(
     let mut turn_users: Vec<_> = turn_user.into_iter().collect();
     let mut initial_messages = if compacting {
         let mut messages = if has_context_snapshot {
-            break_messages::compile_request_context(
-                "summary",
-                &additional_context,
-                &request_context,
-                &context_history,
-            )?
-            .into_iter()
-            .collect::<Vec<_>>()
+            turn_context
+                .compile("summary", &context_history)?
+                .into_iter()
+                .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
@@ -969,6 +959,13 @@ pub(crate) async fn prepare(
     // Matching the runtime message advances the canonical prefix. The client
     // still needs the presentation before that turn, which it will append once.
     let input_base = base_checkpoint_id;
+    let queued_context = initial_messages
+        .iter()
+        .rev()
+        .find(|message| crate::model::is_context(message))
+        .or(previous_context)
+        .cloned()
+        .map(std::sync::Arc::new);
     let (base_checkpoint_id, reused) = store
         .match_checkpoint_prefix(&conversation_id, base_checkpoint_id, &initial_messages)
         .await?;
@@ -1010,6 +1007,7 @@ pub(crate) async fn prepare(
         compacting,
         background_completion,
         context_projection,
+        queued_context,
     };
     context.refresh_workspace(
         Some(&request_context),

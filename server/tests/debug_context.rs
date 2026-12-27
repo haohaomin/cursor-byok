@@ -471,6 +471,59 @@ async fn absent_resume_context_preserves_snapshot_but_explicit_empty_replaces_it
 }
 
 #[tokio::test]
+async fn leaving_debug_without_a_snapshot_retires_only_the_logging_session() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut state = None;
+    for (id, mode) in [
+        ("start", pb::AgentMode::Debug),
+        ("same", pb::AgentMode::Debug),
+        ("exit", pb::AgentMode::Agent),
+        ("return", pb::AgentMode::Debug),
+    ] {
+        let mut req = request(id, Some(debug("retired")));
+        req.conversation_state = state.take();
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().mode = mode as i32;
+        if id == "start" {
+            action
+                .request_context
+                .as_mut()
+                .unwrap()
+                .hooks_additional_context = Some("persistent workspace".into());
+        } else {
+            action.request_context = None;
+        }
+        state = Some(exchange(store.clone(), provider.clone(), req, id, None).await);
+    }
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    for (i, expected) in [1, 1, 2, 3].into_iter().enumerate() {
+        let contexts = requests[i]
+            .history
+            .iter()
+            .filter(|m| m.message_id.starts_with("request-context:"))
+            .collect::<Vec<_>>();
+        assert_eq!(contexts.len(), expected, "step {i}");
+        let latest = text(contexts.last().unwrap());
+        assert!(latest.contains("persistent workspace"));
+        assert_eq!(latest.contains("debug-session-retired"), i < 2);
+        assert_eq!(latest.contains("<debug_mode_config>"), i != 2);
+        assert_eq!(
+            latest.contains("Earlier Debug-mode logging coordinates are cleared"),
+            i == 3
+        );
+        if i > 0 {
+            assert!(requests[i].history.starts_with(&requests[i - 1].history));
+        }
+    }
+}
+
+#[tokio::test]
 async fn mode_changes_after_database_reopen_do_not_reuse_old_debug_coordinates() {
     let (dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

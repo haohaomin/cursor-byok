@@ -2,6 +2,86 @@
 use super::*;
 
 #[tokio::test]
+async fn followup_without_a_workspace_snapshot_preserves_the_last_one_through_compaction() {
+    use pb::conversation_action::Action;
+
+    for clear in [false, true] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        for answer in [
+            "first answer",
+            "second answer",
+            "brief summary",
+            "continued",
+        ] {
+            provider.push(text_response(answer, 100, 10));
+        }
+        let registry = TransportRegistry::new(
+            store,
+            Arc::new(provider.clone()),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        );
+        let user = |id: &str, request_context| {
+            Action::UserMessageAction(pb::UserMessageAction {
+                user_message: Some(pb::UserMessage {
+                    message_id: id.into(),
+                    text: id.into(),
+                    mode: pb::AgentMode::Agent as i32,
+                    ..Default::default()
+                }),
+                request_context,
+                ..Default::default()
+            })
+        };
+        let initial = pb::RequestContext {
+            hooks_additional_context: Some("FRONTEND_SESSION".into()),
+            rules: vec![pb::CursorRule {
+                full_path: "/repo/frontend/AGENTS.md".into(),
+                content: "FRONTEND_RULE".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut state = None;
+        for (id, action) in [
+            ("first", user("one", Some(initial))),
+            (
+                "second",
+                user("two", clear.then(pb::RequestContext::default)),
+            ),
+            ("compact", Action::SummarizeAction(Default::default())),
+            ("continue", user("three", None)),
+        ] {
+            let output = run(
+                &registry,
+                id,
+                request("workspace", "model", state.take(), action),
+            )
+            .await;
+            assert!(matches!(output.end_stream, EndStream::Success {}), "{id}");
+            state = Some(output.checkpoints.last().unwrap().clone());
+        }
+        let calls = provider.requests();
+        assert_eq!(calls.len(), 4);
+        assert!(calls[1].history.starts_with(&calls[0].history));
+        let contexts = |index: usize| {
+            calls[index]
+                .history
+                .iter()
+                .filter(|m| m.message_id.starts_with("request-context:"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(contexts(1).len(), if clear { 2 } else { 1 });
+        assert_eq!(contexts(3), vec![*contexts(1).last().unwrap()]);
+        let after = serde_json::to_string(&calls[3].history).unwrap();
+        for marker in ["FRONTEND_RULE", "FRONTEND_SESSION"] {
+            assert_eq!(after.matches(marker).count(), usize::from(!clear));
+        }
+        registry.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn manual_summary_commits_new_session_context_before_failure_and_retains_it_after_retry() {
     for dynamic in [false, true] {
         let (_directory, store) = fixtures::temp_store().await;

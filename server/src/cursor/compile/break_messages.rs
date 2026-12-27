@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{context, hooks, images};
+use super::{context, context_projection::TurnContext, hooks, images};
 
 pub(crate) enum RuntimeAction {
     Steer(crate::cursor::tools::await_task::cli::Steering),
@@ -297,59 +297,32 @@ async fn compile_with_timestamp(
     .await
 }
 
-pub(super) fn compile_request_context(
-    event_id: &str,
-    additional_context: &str,
-    request_context: &pb::RequestContext,
+pub(super) fn workspace_text(
+    context: &pb::RequestContext,
     history: &[CanonicalMessage],
-) -> Result<Option<CanonicalMessage>> {
-    let time = Time::now(
-        request_context
-            .env
-            .as_ref()
-            .map(|env| env.time_zone.as_str()),
-    )?;
-    let text = [
-        if crate::cursor::checkpoint::messages::replaces_user_info(history) {
-            context::compile_sections(request_context, Vec::new())
-        } else {
-            context::compile_context(request_context, &time.today)
-        },
-        // Only a full request snapshot can retire names in append-only history.
-        // Selected rules and other context fragments must stay independent.
-        if request_context.custom_subagents.is_empty() {
-            "<subagents>\n\n</subagents>".to_owned()
-        } else {
-            String::new()
-        },
-        additional_context.to_string(),
-    ]
-    .into_iter()
-    .filter(|section| !section.is_empty())
-    .collect::<Vec<_>>()
-    .join("\n\n");
-    if text.is_empty() {
-        return Ok(None);
+) -> Result<Vec<String>> {
+    let time = Time::now(context.env.as_ref().map(|env| env.time_zone.as_str()))?;
+    let today = (!crate::cursor::checkpoint::messages::replaces_user_info(history))
+        .then_some(time.today.as_str());
+    let mut segments = context::workspace(context, today);
+    let tail = segments
+        .last_mut()
+        .expect("workspace always has a final text segment");
+    let mut sections = vec![std::mem::take(tail)];
+    // Selected rules and other context fragments cannot retire role names.
+    if context.custom_subagents.is_empty() {
+        sections.push("<subagents>\n\n</subagents>".into());
     }
-    let message = CanonicalMessage {
-        message_id: format!("request-context:{event_id}"),
-        role: Role::User,
-        origin: Origin::Prompt,
-        content: MessageContent::Parts {
-            parts: vec![crate::model::ContentPart::Text { text }],
-            subagent_roles: super::subagents::snapshot(request_context),
-        },
-        runtime_event_id: None,
-    };
-    Ok(should_project_request_context(history, &message).then_some(message))
+    sections.retain(|section| !section.is_empty());
+    *tail = sections.join("\n\n");
+    Ok(segments)
 }
 
 const RESUME_PROMPT: &str = "<resume>\nContinue the unfinished task from the current conversation state. Use the latest workspace context, make concrete progress toward the user's request, and do not repeat work that is already complete.\n</resume>";
 
 pub(super) fn compile_resume_messages(
     event_id: &str,
-    additional_context: &str,
-    request_context: Option<&pb::RequestContext>,
+    request_context: Option<&TurnContext<'_>>,
     history: &[CanonicalMessage],
     has_pending_tool_round: bool,
 ) -> Result<Vec<CanonicalMessage>> {
@@ -357,14 +330,7 @@ pub(super) fn compile_resume_messages(
     // latest context with defaults. An explicitly supplied empty snapshot is
     // still an update and follows the normal projection path.
     let mut messages = request_context
-        .map(|context| {
-            compile_request_context(
-                &format!("resume:{event_id}"),
-                additional_context,
-                context,
-                history,
-            )
-        })
+        .map(|context| context.compile(&format!("resume:{event_id}"), history))
         .transpose()?
         .flatten()
         .into_iter()
@@ -378,17 +344,6 @@ pub(super) fn compile_resume_messages(
         ));
     }
     Ok(messages)
-}
-
-fn should_project_request_context(
-    history: &[CanonicalMessage],
-    current: &CanonicalMessage,
-) -> bool {
-    history
-        .iter()
-        .rev()
-        .find(|message| message.message_id.starts_with("request-context:"))
-        .is_none_or(|previous| previous.content != current.content)
 }
 
 pub async fn compile_background(

@@ -120,6 +120,56 @@ async fn session_context_survives_checkpoint_resume_without_a_new_snapshot() {
 }
 
 #[tokio::test]
+async fn missing_workspace_keeps_rules_while_run_settings_change_and_revert() {
+    use pb::conversation_action::Action;
+
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut state = None;
+    for (id, model) in [
+        ("start", "model-a"),
+        ("plan", "model-a"),
+        ("switch", "model-b"),
+        ("revert", "model-a"),
+    ] {
+        let mut req = session_request(id, Some("WORKSPACE_HOOK"), false);
+        req.conversation_state = state.take();
+        req.selected_subagent_models.push(pb::RequestedModel {
+            model_id: model.into(),
+            ..Default::default()
+        });
+        let action = &mut req.action.as_mut().unwrap().action;
+        if id == "plan" {
+            *action = Some(Action::ExecutePlanAction(pb::ExecutePlanAction {
+                plan_file_content: Some("Implement the change".into()),
+                execution_mode: pb::AgentMode::Agent as i32,
+                ..Default::default()
+            }));
+        } else if id != "start" {
+            let Some(Action::UserMessageAction(user)) = action else {
+                unreachable!()
+            };
+            user.request_context = None;
+        }
+        state = Some(exchange(store.clone(), &provider, req, id, None).await);
+    }
+    let requests = provider.requests();
+    for (index, expected) in [1, 1, 2, 3].into_iter().enumerate() {
+        let snapshots = contexts(&requests[index]);
+        assert_eq!(snapshots.len(), expected);
+        let latest = text(snapshots.last().unwrap());
+        assert!(latest.contains("WORKSPACE_HOOK"));
+        assert_eq!(latest.contains("model-a"), index != 2);
+        assert_eq!(latest.contains("model-b"), index == 2);
+        if index > 0 {
+            assert!(requests[index]
+                .history
+                .starts_with(&requests[index - 1].history));
+        }
+    }
+}
+
+#[tokio::test]
 async fn retry_keeps_one_session_context_and_the_original_event() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

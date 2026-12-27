@@ -1,5 +1,5 @@
 //! All client workspace roots must survive context projection and recovery.
-use super::{break_messages::compile_request_context, context};
+use super::{context, context_projection::compile_request_context};
 use crate::{
     cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
     model::{project_messages, CanonicalMessage, Origin, Role},

@@ -9,7 +9,7 @@ use crate::{
 use axum::{http::StatusCode, response::IntoResponse, routing::post, Json, Router};
 use futures_util::StreamExt;
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]

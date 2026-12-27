@@ -30,7 +30,7 @@ impl CheckpointBuilder {
             return Ok(());
         }
         // A parallel tool round may project to fewer roots than messages.
-        let roots = project_messages(history)?;
+        let roots = crate::model::project_checkpoint_messages(history)?;
         if roots.len() <= published {
             return Ok(());
         }

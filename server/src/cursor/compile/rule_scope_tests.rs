@@ -1,8 +1,11 @@
 //! Rule scope must survive compilation, context updates, and checkpoint hydration.
-use super::{break_messages::compile_request_context, context};
+use super::{context, context_projection::compile_request_context, ContextProjection};
 use crate::{
-    cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb},
-    model::{project_messages, CanonicalMessage, ContentPart, MessageContent, Origin, Role},
+    cursor::{checkpoint::messages, prompting::Mode, protocol::proto::agent::v1 as pb},
+    model::{
+        project_messages, CanonicalMessage, ContentPart, MessageContent, Origin, ProjectedContent,
+        Role,
+    },
 };
 
 fn scoped_rule(glob: &str) -> pb::CursorRule {
@@ -253,7 +256,9 @@ fn empty_and_skill_rules_stay_excluded_while_plain_rules_keep_their_content() {
     assert!(rendered.contains("<user_rule>\nA plain user rule.\n</user_rule>"));
     assert!(rendered.contains("<user_rule>\nA cloud rule.\n</user_rule>"));
     assert_eq!(rendered.matches("<user_rule>").count(), 2);
-    assert!(context::compile_context(&pb::RequestContext::default(), "2026-10-14").is_empty());
+    let empty = context::compile_context(&pb::RequestContext::default(), "2026-10-14");
+    assert!(empty.contains("No active workspace rules"));
+    assert!(!empty.contains("<user_rule>"));
 }
 
 fn review_skill(content: &str, disabled: bool) -> pb::AgentSkill {
@@ -443,11 +448,41 @@ fn skill_mirror_is_not_rendered_as_rule_even_when_the_skill_is_disabled() {
         let mut request = request_context(rule);
         request.agent_skills.push(skill);
         let rendered = context::compile_context(&request, "2026-10-14");
-        assert!(
-            rendered.is_empty(),
+        assert_eq!(
+            rendered,
+            context::compile_context(&pb::RequestContext::default(), "2026-10-14"),
             "unexpected skill mirror for {full_path}: {rendered}"
         );
     }
+}
+
+fn with_local_rules(dir: &std::path::Path) -> ContextProjection {
+    ContextProjection {
+        local_rules_dir: Some(dir.to_owned()),
+        subagent_models: String::new(),
+        subagent_type: None,
+        project_root: false,
+    }
+}
+
+fn rendered_context(message: &CanonicalMessage) -> String {
+    let messages = project_messages(std::slice::from_ref(message)).unwrap();
+    let ProjectedContent::Parts(parts) = &messages[0].content else {
+        panic!("expected context")
+    };
+    let [ContentPart::Text { text }] = parts.as_slice() else {
+        panic!("expected one text part")
+    };
+    text.to_owned()
+}
+
+fn local_context(dir: &std::path::Path, request: &pb::RequestContext) -> String {
+    let message = with_local_rules(dir)
+        .for_turn(request, Mode::Agent)
+        .compile("context", &[])
+        .unwrap()
+        .unwrap();
+    rendered_context(&message)
 }
 
 #[test]
@@ -469,11 +504,10 @@ fn a_skill_mirror_cannot_suppress_a_separately_saved_local_rule() {
             }
             assert!(!context::compile_context(&request, "2026-12-24").contains(body));
             for _ in 0..2 {
-                context::merge_local_rules(&mut request, directory.path());
-                let text = context::compile_context(&request, "2026-12-24");
+                let text = local_context(directory.path(), &request);
                 assert_eq!(text.matches(body).count(), 1, "{disabled} {mirror}: {text}");
                 assert_eq!(text.contains("<agent_skill "), !disabled);
-                assert_eq!(request.non_file_rules.len(), 1);
+                assert!(request.non_file_rules.is_empty());
             }
         }
     }
@@ -593,43 +627,29 @@ fn local_global_rule_is_not_replaced_by_identical_scoped_content() {
     let directory = tempfile::tempdir().unwrap();
     let scoped = scoped_rule("frontend/**");
     std::fs::write(directory.path().join("global.md"), &scoped.content).unwrap();
-    let mut context = request_context(scoped.clone());
-    let mut history = vec![compile_request_context("before", "", &context, &[])
+    let context = request_context(scoped.clone());
+    let mut no_local = with_local_rules(directory.path());
+    no_local.local_rules_dir = None;
+    let mut history = vec![no_local
+        .for_turn(&context, Mode::Agent)
+        .compile("before", &[])
         .unwrap()
         .unwrap()];
     let before = project_messages(&history).unwrap();
-    context::merge_local_rules(&mut context, directory.path());
-    assert_eq!(
-        context.rules.as_slice(),
-        std::slice::from_ref(&scoped),
-        "client scope must not change"
-    );
-    assert_eq!(
-        context.non_file_rules.len(),
-        1,
-        "global intent must survive scoped duplicate"
-    );
-    assert_eq!(
-        context.non_file_rules[0],
-        pb::CursorRule {
-            content: scoped.content.clone(),
-            ..Default::default()
-        }
-    );
-    let updated = compile_request_context("after", "", &context, &history)
+    let projection = with_local_rules(directory.path());
+    let turn = projection.for_turn(&context, Mode::Agent);
+    let updated = turn
+        .compile("after", &history)
         .unwrap()
         .expect("adding a global rule changes the applicable instructions");
+    let text = rendered_context(&updated);
+    assert_eq!(text.matches(&scoped.content).count(), 2);
+    assert!(text.contains(&format!("<user_rule>\n{}\n</user_rule>", scoped.content)));
+    assert_eq!(context.rules, [scoped]);
+    assert!(context.non_file_rules.is_empty());
     history.push(updated);
     assert!(project_messages(&history).unwrap().starts_with(&before));
-    context::merge_local_rules(&mut context, directory.path());
-    assert_eq!(
-        context.non_file_rules.len(),
-        1,
-        "repeat hydration is idempotent"
-    );
-    assert!(compile_request_context("again", "", &context, &history)
-        .unwrap()
-        .is_none());
+    assert!(turn.compile("again", &history).unwrap().is_none());
     let wire = messages::stable_messages("", &history, "test").unwrap();
     let recovered = wire
         .iter()
@@ -672,10 +692,10 @@ fn local_rule_deduplication_keeps_provenance_and_applicability_distinct() {
     ];
     for mut rule in variants {
         rule.content = "Shared instruction".into();
-        let mut context = request_context(rule.clone());
-        context::merge_local_rules(&mut context, directory.path());
+        let context = request_context(rule.clone());
+        let text = local_context(directory.path(), &context);
         assert_eq!(context.rules, [rule]);
-        assert_eq!(context.non_file_rules.len(), 1);
+        assert_eq!(text.matches("Shared instruction").count(), 2);
     }
 }
 
@@ -684,22 +704,75 @@ fn identical_local_global_rules_are_merged_once() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("a.md"), "Shared instruction").unwrap();
     std::fs::write(directory.path().join("b.md"), " Shared instruction ").unwrap();
-    let mut context = pb::RequestContext::default();
-    context::merge_local_rules(&mut context, directory.path());
-    assert_eq!(context.non_file_rules.len(), 1);
-    assert_eq!(
-        context.non_file_rules[0].content.trim(),
-        "Shared instruction"
-    );
-    context::merge_local_rules(&mut context, directory.path());
-    assert_eq!(context.non_file_rules.len(), 1);
-    let mut cloud = pb::RequestContext {
-        cloud_rule: Some("Shared instruction".into()),
+    for context in [
+        pb::RequestContext::default(),
+        pb::RequestContext {
+            cloud_rule: Some("Shared instruction".into()),
+            ..Default::default()
+        },
+        request_context(pb::CursorRule {
+            content: "  Shared instruction  ".into(),
+            ..Default::default()
+        }),
+    ] {
+        let text = local_context(directory.path(), &context);
+        assert_eq!(text.matches("Shared instruction").count(), 1);
+        assert_eq!(text, local_context(directory.path(), &context));
+    }
+}
+
+#[test]
+fn inherited_workspace_refreshes_only_local_rules_after_checkpoint_replay() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("local.md");
+    let projection = with_local_rules(directory.path());
+    let mut request = request_context(scoped_rule("src/**"));
+    request.cloud_rule = Some("client cloud".into());
+    request.non_file_rules.push(pb::CursorRule {
+        content: "  client plain  ".into(),
         ..Default::default()
-    };
-    context::merge_local_rules(&mut cloud, directory.path());
-    assert!(
-        cloud.non_file_rules.is_empty(),
-        "equivalent unscoped cloud rule is sufficient"
-    );
+    });
+    request.hooks_additional_context = Some("client hook".into());
+    let first = projection
+        .for_turn(&request, Mode::Agent)
+        .compile("first", &[])
+        .unwrap()
+        .unwrap();
+    let mut history = vec![first];
+    let original = rendered_context(&history[0]);
+    let omitted = pb::RequestContext::default();
+    for (id, rule, changed) in [
+        ("cloud", Some("client cloud"), false),
+        ("plain", Some("client plain"), false),
+        ("add", Some("local A"), true),
+        ("edit", Some("local B"), true),
+        ("unchanged", Some("local B"), false),
+        ("remove", None, true),
+    ] {
+        match rule {
+            Some(body) => std::fs::write(&path, body).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        let wire = messages::stable_messages("", &history, "test").unwrap();
+        let restored = messages::decode(wire.last().unwrap(), "blob".into()).unwrap();
+        let mut turn = projection.for_turn(&omitted, Mode::Agent);
+        turn.inherit_workspace(&restored);
+        let update = turn.compile(id, &history).unwrap();
+        assert_eq!(update.is_some(), changed, "{id}");
+        history.extend(update);
+        let text = rendered_context(history.last().unwrap());
+        for marker in ["client cloud", "client plain", "client hook", "src/**"] {
+            assert_eq!(text.matches(marker).count(), 1, "{id} {marker}");
+        }
+        assert_eq!(text.matches("<rules>").count(), 1);
+        assert_eq!(text.matches("<user_rules>").count(), 1);
+        assert_eq!(
+            text.contains("No active local rules"),
+            !matches!(rule, Some("local A" | "local B"))
+        );
+        for local in ["local A", "local B"] {
+            assert_eq!(text.contains(local), rule == Some(local), "{id} {local}");
+        }
+    }
+    assert_eq!(rendered_context(history.last().unwrap()), original);
 }

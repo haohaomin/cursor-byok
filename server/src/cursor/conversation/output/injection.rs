@@ -285,7 +285,6 @@ impl ConversationOutput {
             &self.context.exec.conversation_id,
             &self.context_sync,
             &self.blob_sync,
-            self.registry.dependencies().local_rules_dir.as_deref(),
         )
         .await?;
         if let Some(snapshot) = context.as_mut() {
@@ -374,16 +373,13 @@ impl ConversationOutput {
             .runtime_event_id
             .clone()
             .ok_or_else(|| Error::Protocol("runtime message has no event identity".into()))?;
-        messages.extend(
-            request_context
-                .map(|context| {
-                    self.context
-                        .context_projection
-                        .compile(&event_id, context, self.queued_mode)
-                })
-                .transpose()?
-                .flatten(),
-        );
+        if user_message.is_some() {
+            messages.extend(self.context.live_context(
+                &event_id,
+                request_context,
+                self.queued_mode,
+            )?);
+        }
         messages.push(message);
         let detached_results = self.prepare_interruption(state).await?;
         self.inputs.remember_prepended(&messages);

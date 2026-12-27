@@ -6,7 +6,7 @@ use prost::Message;
 
 use crate::{
     cursor::{checkpoint::messages, compile, protocol::proto::agent::v1 as pb},
-    model::{project_messages, CheckpointId, ConversationId},
+    model::{project_checkpoint_messages, CheckpointId, ConversationId},
     store::{BlobId, Store},
     Result,
 };
@@ -30,8 +30,8 @@ pub(super) async fn pending_base_checkpoint(
     if prepared == current {
         return Ok((current, state));
     }
-    let incoming = project_messages(&store.load_checkpoint_messages(prepared).await?)?;
-    let local = project_messages(&store.load_checkpoint_messages(current).await?)?;
+    let incoming = project_checkpoint_messages(&store.load_checkpoint_messages(prepared).await?)?;
+    let local = project_checkpoint_messages(&store.load_checkpoint_messages(current).await?)?;
     if messages::matches_prefix(&local, &incoming) {
         return Ok((current, state));
     }
