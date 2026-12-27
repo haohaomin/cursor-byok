@@ -202,7 +202,7 @@ async fn restore_injected_at(path: &Path, backup_path: &Path) -> Result<()> {
     let Some(backup) = read_backup(backup_path, path)? else {
         return Ok(());
     };
-    if !path.exists() {
+    if !path.try_exists()? {
         std::fs::remove_file(backup_path)?;
         return Ok(());
     }
@@ -436,6 +436,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(actual, expected);
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn account_restore_can_retry_after_a_path_lookup_error() {
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.vscdb");
+        let backup = dir.path().join("backup.json");
+        let saved = dir.path().join("saved.vscdb");
+        inject_if_missing_at(&path, &backup).await.unwrap();
+        let pending = fs::read(&backup).unwrap();
+        fs::rename(&path, &saved).unwrap();
+        std::os::unix::fs::symlink("state.vscdb", &path).unwrap();
+        assert!(restore_injected_at(&path, &backup).await.is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        fs::rename(&saved, &path).unwrap();
+        restore_injected_at(&path, &backup).await.unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+        let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+        assert!(current_token(&mut db).await.unwrap().is_none());
         assert!(!backup.exists());
     }
 

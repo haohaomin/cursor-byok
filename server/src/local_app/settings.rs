@@ -162,11 +162,11 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
     let Some(backup) = read_backup(backup_path, settings_path)? else {
         return Ok(());
     };
-    if !settings_path.exists() {
+    let document = Document::read(settings_path)?;
+    if !document.existed {
         fs::remove_file(backup_path)?;
         return Ok(());
     }
-    let document = Document::read(settings_path)?;
     let mut settings = document.values.clone();
     for key in KEYS.into_iter().chain([NO_PROXY_KEY]) {
         if applied_value(key, settings.get(key), &backup.proxy_urls) {
@@ -235,6 +235,26 @@ mod tests {
         expected.insert("editor.fontSize".into(), Value::from(18));
         assert_eq!(read_at(&settings_path).unwrap(), expected);
         assert!(!backup_path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_restore_can_retry_after_a_path_lookup_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        let saved = dir.path().join("saved.json");
+        let original = fixture(&path);
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        let pending = fs::read(&backup).unwrap();
+        fs::rename(&path, &saved).unwrap();
+        std::os::unix::fs::symlink("settings.json", &path).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        fs::rename(&saved, &path).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(read_at(&path).unwrap(), original);
+        assert!(!backup.exists());
     }
 
     #[test]
