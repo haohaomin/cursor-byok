@@ -263,7 +263,14 @@ function RouteModelSelect(props: ModelSelectProps) {
         className={styles.clear}
         disabled={disabled}
         aria-label={t("清除{label}筛选", { label })}
-        onClick={() => props.onChange([])}
+        onClick={(event) => {
+          // The clear button disappears with the last selected value. Keep
+          // keyboard/assistive activation in the same picker and tab order.
+          if (event.detail === 0 && document.activeElement === event.currentTarget) {
+            trigger.current?.focus({ preventScroll: true });
+          }
+          props.onChange([]);
+        }}
       ><Icon icon={windowCloseIcon} size="1.1em" /></button>}
     </div>
     {open && createPortal(<div
