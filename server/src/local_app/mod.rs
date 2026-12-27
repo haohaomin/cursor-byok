@@ -292,7 +292,20 @@ fn existing_profile_file(path: &std::path::Path) -> Result<Option<std::path::Pat
     match path.symlink_metadata() {
         Ok(info) if info.is_symlink() => Ok(Some(path.canonicalize()?)),
         Ok(_) => Ok(Some(path.to_owned())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // The profile itself can be a directory link or a Windows junction.
+            // Find the nearest existing entry without following its final link,
+            // then verify that it actually resolves to a directory.
+            for parent in path.ancestors().skip(1) {
+                match parent.symlink_metadata() {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(e.into()),
+                    Ok(_) if parent.metadata()?.is_dir() => return Ok(None),
+                    Ok(_) => return Err(error.into()),
+                }
+            }
+            Ok(None)
+        }
         Err(error) => Err(error.into()),
     }
 }

@@ -264,6 +264,30 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn restore_waits_for_a_linked_profile_directory_to_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("User");
+        let original = dir.path().join("original");
+        let offline = dir.path().join("offline");
+        let backup = dir.path().join("backup.json");
+        let path = user.join("settings.json");
+        let expected = fixture(&original.join("settings.json"));
+        std::os::unix::fs::symlink(&original, &user).unwrap();
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        let pending = fs::read(&backup).unwrap();
+        fs::rename(&original, &offline).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        assert!(!original.exists());
+        fs::rename(&offline, &original).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert!(user.is_symlink());
+        assert_eq!(read_at(&path).unwrap(), expected);
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn settings_restore_does_not_replace_or_remove_a_new_link() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
