@@ -28,6 +28,17 @@ struct Client {
 }
 
 impl Client {
+    async fn open(registry: &TransportRegistry, id: &str) -> Self {
+        let handle = registry.get_or_create(id).await.unwrap();
+        Self {
+            output: handle.subscribe(),
+            handle,
+            seq: 0,
+            ended: false,
+            checkpoint: None,
+        }
+    }
+
     async fn send(&mut self, message: pb::AgentClientMessage) {
         self.handle
             .command(TransportCommand::Append {
@@ -39,7 +50,7 @@ impl Client {
         self.seq += 1;
     }
 
-    async fn next(&mut self, timeout: Duration) -> Option<pb::agent_server_message::Message> {
+    async fn receive(&mut self, timeout: Duration) -> Option<pb::agent_server_message::Message> {
         let frame = tokio::time::timeout(timeout, self.output.recv())
             .await
             .ok()?
@@ -56,25 +67,34 @@ impl Client {
             return None;
         }
         let message = pb::AgentServerMessage::decode(payload).unwrap().message;
-        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = &message {
-            self.send(pb::AgentClientMessage {
-                message: Some(pb::agent_client_message::Message::KvClientMessage(
-                    pb::KvClientMessage {
-                        id: kv.id,
-                        message: Some(pb::kv_client_message::Message::SetBlobResult(
-                            pb::SetBlobResult::default(),
-                        )),
-                    },
-                )),
-            })
-            .await;
-        }
         if let Some(pb::agent_server_message::Message::ConversationCheckpointUpdate(state)) =
             &message
         {
             self.checkpoint = Some(state.clone());
         }
         message
+    }
+
+    async fn acknowledge(&mut self, id: u32) {
+        self.send(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::KvClientMessage(
+                pb::KvClientMessage {
+                    id,
+                    message: Some(pb::kv_client_message::Message::SetBlobResult(
+                        pb::SetBlobResult::default(),
+                    )),
+                },
+            )),
+        })
+        .await;
+    }
+
+    async fn next(&mut self, timeout: Duration) -> Option<pb::agent_server_message::Message> {
+        let message = self.receive(timeout).await?;
+        if let pb::agent_server_message::Message::KvServerMessage(kv) = &message {
+            self.acknowledge(kv.id).await;
+        }
+        Some(message)
     }
 
     async fn wait_for_call(&mut self, provider: &fake_provider::FakeProvider) {
@@ -220,34 +240,43 @@ async fn setup_input(
         Arc::new(provider.clone()),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
-    let handle = registry.get_or_create("delivery-504").await.unwrap();
-    let output = handle.subscribe();
-    let mut client = Client {
-        handle,
-        output,
-        seq: 0,
-        ended: false,
-        checkpoint: None,
-    };
+    let mut client = Client::open(&registry, "delivery-504").await;
     client
-        .send(pb::AgentClientMessage {
-            message: Some(pb::agent_client_message::Message::RunRequest(
-                pb::AgentRunRequest {
-                    action: Some(initial),
-                    subagent_type_name,
-                    pre_fetched_blobs,
-                    conversation_id: Some("conversation-504".into()),
-                    run_id: Some("delivery-504".into()),
-                    requested_model: Some(pb::RequestedModel {
-                        model_id: "test-model".into(),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-            )),
-        })
+        .send(run_request(
+            "delivery-504",
+            initial,
+            None,
+            subagent_type_name,
+            pre_fetched_blobs,
+        ))
         .await;
     (directory, registry, client)
+}
+
+fn run_request(
+    id: &str,
+    initial: pb::ConversationAction,
+    conversation_state: Option<pb::ConversationStateStructure>,
+    subagent_type_name: Option<String>,
+    pre_fetched_blobs: Vec<pb::PreFetchedBlob>,
+) -> pb::AgentClientMessage {
+    pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::RunRequest(
+            pb::AgentRunRequest {
+                action: Some(initial),
+                conversation_state,
+                subagent_type_name,
+                pre_fetched_blobs,
+                conversation_id: Some("conversation-504".into()),
+                run_id: Some(id.into()),
+                requested_model: Some(pb::RequestedModel {
+                    model_id: "test-model".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        )),
+    }
 }
 
 fn read_success(id: u32) -> pb::AgentClientMessage {
@@ -795,6 +824,9 @@ async fn duplicate_input(replay: Replay) {
     registry.shutdown().await;
 }
 
+#[path = "issue504_repro/turn_handoff.rs"]
+mod turn_handoff;
+
 #[tokio::test]
 async fn checkpoint_resume_keeps_old_input_out_of_the_new_user_message() {
     let provider = fake_provider::FakeProvider::default();
@@ -817,31 +849,15 @@ async fn checkpoint_resume_keeps_old_input_out_of_the_new_user_message() {
         Arc::new(provider.clone()),
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
-    let handle = registry.get_or_create("resume-504").await.unwrap();
-    let output = handle.subscribe();
-    let mut client = Client {
-        handle,
-        output,
-        seq: 0,
-        ended: false,
-        checkpoint: None,
-    };
+    let mut client = Client::open(&registry, "resume-504").await;
     client
-        .send(pb::AgentClientMessage {
-            message: Some(pb::agent_client_message::Message::RunRequest(
-                pb::AgentRunRequest {
-                    action: Some(action("second", "NEW_INPUT_504")),
-                    conversation_state: Some(state),
-                    conversation_id: Some("conversation-504".into()),
-                    run_id: Some("resume-504".into()),
-                    requested_model: Some(pb::RequestedModel {
-                        model_id: "test-model".into(),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                },
-            )),
-        })
+        .send(run_request(
+            "resume-504",
+            action("second", "NEW_INPUT_504"),
+            Some(state),
+            None,
+            vec![],
+        ))
         .await;
     client.finish().await;
     assert_eq!(

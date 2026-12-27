@@ -81,7 +81,7 @@ pub(super) fn spawn_run_request(
     blob_sync: BlobSynchronizer,
     context_sync: RequestContextSynchronizer,
     generation: RunGeneration,
-    previous_finished: Option<CancellationToken>,
+    previous_finished: Option<(CancellationToken, TurnHandoff)>,
     results: ToolResultReceiver,
 ) {
     tokio::spawn(async move {
@@ -96,13 +96,19 @@ pub(super) fn spawn_run_request(
         let run_cancellation = run_handle.cancellation();
         let superseded = generation.superseded.child_token();
         async {
-            if let Some(previous_finished) = previous_finished {
+            let previous_final = if let Some((finished, committed)) = previous_finished {
                 tokio::select! {
                     biased;
                     _ = generation.superseded.cancelled() => return,
-                    _ = previous_finished.cancelled() => {}
+                    _ = finished.cancelled() => {}
                 }
-            }
+                // Only a follow-up inherits an unconsumed final checkpoint.
+                // Explicit requests select their own branch, and internal
+                // continuations already have a prepared Run.
+                committed.take().filter(|_| generation.start == GenerationStart::FollowUp)
+            } else {
+                None
+            };
             if generation.superseded.is_cancelled() {
                 return;
             }
@@ -220,11 +226,19 @@ pub(super) fn spawn_run_request(
                     if !automatic_goal && !background_request {
                         activate(Activation::Prepare { compacting }).await;
                     }
+                    let preflight = async {
+                        if let Some(id) = previous_final {
+                            request.conversation_state = Some(crate::cursor::checkpoint::resume_final(
+                                &dependencies.store, &blob_sync, supplied, id,
+                            ).await?);
+                        }
+                        compile::preflight(&mut request, &blob_sync, &context_sync, &dependencies.store).await
+                    };
                     inputs = Some(tokio::select! {
                         biased;
                         _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                         _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
-                        result = compile::preflight(&mut request, &blob_sync, &context_sync, &dependencies.store) => result?,
+                        result = preflight => result?,
                     });
                     if let Some(goal) = wakeup {
                         return Ok(goal);
@@ -688,7 +702,7 @@ pub(super) fn spawn_run_request(
                     replaced_inputs,
                 },
             );
-            let mut finish = match output.run(follow_up_id).await {
+            let mut finish = match output.run(follow_up_id, generation.committed.clone()).await {
                 Ok((finish, context)) => {
                     // Internal continuations inherit the latest native execution
                     // restrictions, not the snapshot from the original Run start.

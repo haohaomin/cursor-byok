@@ -87,6 +87,24 @@ impl CheckpointBuilder {
     }
 }
 
+/// The old output worker can finish local writes without sending every Blob.
+/// Restore the precise checkpoint it saved, including late child updates.
+pub(crate) async fn resume_final(
+    store: &Store,
+    sync: &BlobSynchronizer,
+    supplied: Option<&pb::ConversationStateStructure>,
+    id: CheckpointId,
+) -> Result<pb::ConversationStateStructure> {
+    let (_, bytes) = store
+        .cursor_checkpoint_source(id)
+        .await?
+        .filter(|(source, _)| *source == id)
+        .ok_or_else(|| crate::Error::Store(format!("missing final Cursor checkpoint {id}")))?;
+    let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
+    publish_missing(store, sync, supplied, &state).await?;
+    Ok(state)
+}
+
 /// A full local checkpoint can also refer to unchanged roots and archived
 /// messages. Compare with what arrived over the wire, before server selection.
 pub(crate) async fn publish_missing(

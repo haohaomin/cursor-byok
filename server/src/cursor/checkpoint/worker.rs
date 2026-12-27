@@ -13,6 +13,17 @@ use crate::{
 
 use super::CheckpointBuilder;
 
+// The final answer is durable before Cursor acknowledges its Blobs. A
+// follow-up can replace the output owner during that exchange.
+#[derive(Clone, Default)]
+pub(crate) struct TurnHandoff(std::sync::Arc<parking_lot::Mutex<Option<CheckpointId>>>);
+
+impl TurnHandoff {
+    pub(crate) fn take(&self) -> Option<CheckpointId> {
+        self.0.lock().take()
+    }
+}
+
 pub(crate) struct CheckpointJob {
     pub kind: CheckpointKind,
     pub presentation: PendingSteps,
@@ -31,6 +42,7 @@ pub(crate) enum CheckpointKind {
     ToolSettled(CheckpointId),
     Final {
         checkpoint_id: CheckpointId,
+        committed: TurnHandoff,
         result: oneshot::Sender<Result<FinalCheckpoints>>,
     },
     CompactionContext {
@@ -40,6 +52,7 @@ pub(crate) enum CheckpointKind {
     Compaction {
         checkpoint_id: CheckpointId,
         summary: String,
+        committed: Option<TurnHandoff>,
         result: oneshot::Sender<Result<pb::ConversationStateStructure>>,
     },
 }
@@ -128,6 +141,7 @@ impl CheckpointWorker {
                     }
                     CheckpointKind::Final {
                         checkpoint_id,
+                        committed,
                         result,
                     } => {
                         let checkpoints = async {
@@ -140,6 +154,7 @@ impl CheckpointWorker {
                                 previous,
                             )
                             .await?;
+                            *committed.0.lock() = Some(checkpoint_id);
                             builder.sync.publish_deferred().await?;
                             Ok(answer)
                         }
@@ -160,6 +175,7 @@ impl CheckpointWorker {
                     CheckpointKind::Compaction {
                         checkpoint_id,
                         summary,
+                        committed,
                         result,
                     } => {
                         let checkpoint = async {
@@ -168,6 +184,9 @@ impl CheckpointWorker {
                                 .compacted(&messages, mode, &summary, &presentation)
                                 .await?;
                             super::subagents::save(&store, checkpoint_id, &mut state).await?;
+                            if let Some(committed) = committed {
+                                *committed.0.lock() = Some(checkpoint_id);
+                            }
                             builder.sync.publish_deferred().await?;
                             Ok(state)
                         }

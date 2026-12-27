@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     cursor::{
+        checkpoint::worker::TurnHandoff,
         compile,
         protocol::{events, proto::agent::v1 as pb},
         services::{blob_sync::BlobSynchronizer, context_sync::RequestContextSynchronizer},
@@ -57,6 +58,7 @@ struct RunGeneration {
     superseded: CancellationToken,
     user_stop: Arc<UserStop>,
     finished: CancellationToken,
+    committed: TurnHandoff,
     run: Arc<parking_lot::Mutex<Option<RunHandle>>>,
     results: ToolResultSender,
     runtime_actions: mpsc::UnboundedSender<compile::RuntimeAction>,
@@ -423,6 +425,8 @@ impl ConversationRuntime {
                         match finish {
                             RunFinish::TurnCompleted(checkpoint, answer) => {
                                 if let Some(current) = current.as_mut() {
+                                    // The normal path already has the refreshed presentation.
+                                    current.committed.take();
                                     current.request.conversation_state = Some(*checkpoint);
                                     if current.cli_child.is_some() {
                                         current.cli_answer = answer.into();
@@ -926,7 +930,7 @@ async fn start_generation(
                 let _ = handle.emit(&message);
             }
         }
-        Some(previous.finished.clone())
+        Some((previous.finished, previous.committed))
     } else {
         None
     };
@@ -983,6 +987,7 @@ async fn start_generation(
         superseded: CancellationToken::new(),
         user_stop: Arc::default(),
         finished: CancellationToken::new(),
+        committed: TurnHandoff::default(),
         run: Arc::new(parking_lot::Mutex::new(None)),
         results,
         runtime_actions,

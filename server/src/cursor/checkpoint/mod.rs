@@ -19,6 +19,6 @@ pub(crate) mod worker;
 
 pub use builder::CheckpointBuilder;
 pub(crate) use inputs::SavedInputs;
-pub(crate) use presentation::publish_missing;
+pub(crate) use presentation::{publish_missing, resume_final};
 pub use steps::{PendingSteps, StepBuffer};
 pub(crate) use turns::same_turn;

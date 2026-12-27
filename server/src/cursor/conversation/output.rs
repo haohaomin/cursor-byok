@@ -14,7 +14,9 @@ use crate::{
     cursor::{
         checkpoint::StepBuffer,
         checkpoint::{
-            worker::{CheckpointJob, CheckpointKind, CheckpointWorker, FinalCheckpoints},
+            worker::{
+                CheckpointJob, CheckpointKind, CheckpointWorker, FinalCheckpoints, TurnHandoff,
+            },
             CheckpointBuilder,
         },
         compile::{CursorRunContext, RuntimeAction},
@@ -131,6 +133,7 @@ impl ConversationOutput {
     pub async fn run(
         mut self,
         follow_up_id: Option<String>,
+        committed: TurnHandoff,
     ) -> Result<(RunFinish, CursorRunContext)> {
         let superseded = self.superseded.clone();
         let mut worker = CheckpointWorker::spawn(
@@ -149,7 +152,7 @@ impl ConversationOutput {
                 Ok(RunFinish::Transport(TransportFinish::Cancelled))
             }
             // The output loop owns the protocol messages for an entire tool round.
-            result = Box::pin(self.run_inner(follow_up_id, &mut worker)) => result,
+            result = Box::pin(self.run_inner(follow_up_id, &mut worker, committed)) => result,
         };
         // Close admission before draining so an input racing finalization cannot
         // be accepted into a receiver that will never process it.
@@ -208,6 +211,7 @@ impl ConversationOutput {
         &mut self,
         follow_up_id: Option<String>,
         worker: &mut CheckpointWorker,
+        committed: TurnHandoff,
     ) -> Result<RunFinish> {
         // Read checkpoint todos only for a TodoWrite or a successful summary.
         let mut todo_state = None;
@@ -857,6 +861,10 @@ impl ConversationOutput {
                                     kind: CheckpointKind::Compaction {
                                         checkpoint_id: state.checkpoint_id,
                                         summary: summary.clone(),
+                                        committed: self
+                                            .context
+                                            .compacting
+                                            .then(|| committed.clone()),
                                         result: sender,
                                     },
                                     presentation: presentation.take(),
@@ -901,6 +909,7 @@ impl ConversationOutput {
                                 .send(CheckpointJob {
                                     kind: CheckpointKind::Final {
                                         checkpoint_id: state.checkpoint_id,
+                                        committed: committed.clone(),
                                         result: sender,
                                     },
                                     presentation: presentation.take(),
