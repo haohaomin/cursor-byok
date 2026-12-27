@@ -309,6 +309,35 @@ type ResourceActionSelection = {
   action: PluginResourceAction;
 };
 
+function directResourcePreviewGroupLabel(
+  resources: readonly PluginResourceDescriptor[],
+  target: ResourceActionSelection,
+  locale: string,
+): string | null {
+  const comparisonKey = (value: string) =>
+    value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase(locale);
+  const accountName = target.item.displayName;
+  const accountKey = comparisonKey(accountName);
+  const actionName = (action: PluginResourceAction) =>
+    pluginText(action.displayName, locale) || t("确认");
+  const actionKey = comparisonKey(actionName(target.action));
+  const peers = resources.filter((resource) =>
+    resource.resources.some((item) => comparisonKey(item.displayName) === accountKey) &&
+    resource.actions.some((action) =>
+      action.target === "resource" && action.destructive &&
+      comparisonKey(actionName(action)) === actionKey));
+  if (peers.length < 2) return null;
+
+  const groupName = (resource: PluginResourceDescriptor) =>
+    pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type;
+  // Qualify all ambiguous peers if their public group names collide. This also
+  // prevents a literal group name ending in another resource type from looking
+  // like the qualified name of that other group.
+  const needsType = new Set(peers.map((resource) => comparisonKey(groupName(resource)))).size !== peers.length;
+  const label = groupName(target.resource);
+  return needsType ? `${label} (${target.resource.type})` : label;
+}
+
 export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const { locale } = useI18n();
   const [busy, setBusy] = useState<string | null>(null);
@@ -331,6 +360,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const pendingAction = pendingResource && pendingResource.actions.find((action) =>
     action.id === pendingResourceAction?.action.id && action.target === "resource" && action.destructive);
   const pendingAvailable = Boolean(pendingResource && pendingItem && pendingAction);
+  const pendingPreviewGroupLabel = pendingResource && pendingItem && pendingAction
+    ? directResourcePreviewGroupLabel(plugin.resources, { resource: pendingResource, item: pendingItem, action: pendingAction }, locale)
+    : null;
   useEffect(() => {
     if (pendingResourceAction && !pendingAvailable) {
       setPendingResourceAction(null);
@@ -509,6 +541,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       }}
     >
       <p>{t("确认对 {name} 执行此操作？此操作可能无法撤销。", { name: (pendingItem ?? pendingResourceAction.item).displayName })}</p>
+      {pendingPreviewGroupLabel && <p><strong>{pendingPreviewGroupLabel}</strong></p>}
       {(pendingAction ?? pendingResourceAction.action).description && <p>{pluginText((pendingAction ?? pendingResourceAction.action).description, locale)}</p>}
     </DestructiveConfirm>}
     {resourceAction && <ResourceActionModal
