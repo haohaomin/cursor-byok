@@ -376,7 +376,11 @@ impl ConversationOutput {
             .ok_or_else(|| Error::Protocol("runtime message has no event identity".into()))?;
         messages.extend(
             request_context
-                .map(|context| self.context.context_projection.compile(&event_id, context))
+                .map(|context| {
+                    self.context
+                        .context_projection
+                        .compile(&event_id, context, self.queued_mode)
+                })
                 .transpose()?
                 .flatten(),
         );

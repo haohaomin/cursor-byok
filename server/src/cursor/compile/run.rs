@@ -745,7 +745,6 @@ pub(crate) async fn prepare(
     let local_model_names =
         model::selected_model_names(request, &exec.subagent_models, store, plugins).await?;
     let context_projection = super::ContextProjection {
-        debug_mode: checkpoint_mode == Mode::Debug,
         subagent_models: model::subagent_model_context(
             request,
             &local_model_names,
@@ -754,7 +753,7 @@ pub(crate) async fn prepare(
         subagent_type: request.subagent_type_name.clone(),
         project_root,
     };
-    let additional_context = context_projection.additional(&request_context);
+    let additional_context = context_projection.additional(&request_context, checkpoint_mode);
     let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
     {
         break_messages::compile_request_context(

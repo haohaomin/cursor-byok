@@ -1,10 +1,13 @@
 //! Keeps Run-level additions consistent across new and live context snapshots.
-use crate::{cursor::protocol::proto::agent::v1 as pb, model::CanonicalMessage, Result};
+use crate::{
+    cursor::{prompting::Mode, protocol::proto::agent::v1 as pb},
+    model::CanonicalMessage,
+    Result,
+};
 
 /// Run-level inputs needed to project later context snapshots consistently.
 #[derive(Clone)]
 pub(crate) struct ContextProjection {
-    pub debug_mode: bool,
     pub subagent_models: String,
     pub subagent_type: Option<String>,
     pub project_root: bool,
@@ -22,9 +25,9 @@ impl super::CursorRunContext {
 }
 
 impl ContextProjection {
-    pub(super) fn additional(&self, context: &pb::RequestContext) -> String {
+    pub(super) fn additional(&self, context: &pb::RequestContext, mode: Mode) -> String {
         [
-            if self.debug_mode || context.debug_mode_config.is_some() {
+            if mode == Mode::Debug || context.debug_mode_config.is_some() {
                 super::context::debug_logging(context.debug_mode_config.as_ref())
             } else {
                 String::new()
@@ -47,12 +50,14 @@ impl ContextProjection {
         &self,
         event_id: &str,
         context: &pb::RequestContext,
+        mode: i32,
     ) -> Result<Option<CanonicalMessage>> {
+        let mode = super::prompt_mode(mode, self.subagent_type.as_deref())?;
         // The Run owns the latest committed context. Compilation must not dedupe
         // against a snapshot that can become stale before this event is queued.
         super::break_messages::compile_request_context(
             event_id,
-            &self.additional(context),
+            &self.additional(context, mode),
             context,
             &[],
         )

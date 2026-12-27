@@ -1,6 +1,66 @@
 //! Debug logging snapshots through both live user-message delivery paths.
 use super::*;
 
+fn with_mode(mut action: pb::ConversationAction, mode: pb::AgentMode) -> pb::ConversationAction {
+    let user = match action.action.as_mut().unwrap() {
+        pb::conversation_action::Action::UserMessageAction(action) => {
+            action.user_message.as_mut().unwrap()
+        }
+        pb::conversation_action::Action::InjectContextAction(action) => {
+            let Some(pb::inject_context_action::Payload::UserContext(context)) =
+                action.payload.as_mut()
+            else {
+                unreachable!()
+            };
+            context.user_message.as_mut().unwrap()
+        }
+        _ => unreachable!(),
+    };
+    user.mode = mode as i32;
+    action
+}
+
+#[tokio::test]
+async fn switching_into_debug_live_clears_the_old_endpoint_on_an_empty_snapshot() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let config = pb::RequestContext {
+        debug_mode_config: Some(pb::DebugModeConfig {
+            server_endpoint: "http://127.0.0.1:7784/ingest/old".into(),
+            session_id: "old-session".into(),
+            log_path: "/workspace/old.log".into(),
+        }),
+        ..Default::default()
+    };
+    let start = with_mode(
+        action("enter", Some(config), false, false),
+        pb::AgentMode::Debug,
+    );
+    let clear = with_mode(
+        action("clear", Some(Default::default()), true, true),
+        pb::AgentMode::Unspecified,
+    );
+    let exit = action("exit", Some(Default::default()), false, false);
+    let state = exchange_actions(
+        store,
+        &provider,
+        initial(""),
+        "live-context",
+        vec![start, clear, exit],
+    )
+    .await;
+    assert_eq!(state.mode, Some(pb::AgentMode::Agent as i32));
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    for pair in requests.windows(2) {
+        assert!(pair[1].history.starts_with(&pair[0].history));
+    }
+    let latest = |index: usize| text(contexts(&requests[index]).last().unwrap());
+    assert!(latest(1).contains("old-session"));
+    assert!(latest(2).contains("Earlier Debug-mode logging coordinates are cleared"));
+    assert!(!latest(3).contains("<debug_mode_config>"));
+}
+
 #[tokio::test]
 async fn live_debug_config_omission_clear_and_reversion_preserve_history() {
     for (inject, dynamic) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -32,23 +92,8 @@ async fn live_debug_config_omission_clear_and_reversion_preserve_history() {
         .map(|(id, context)| {
             // Omitting the whole snapshot is different from supplying empty parts.
             let has_context = context.is_some();
-            let mut action = action(id, context, inject, dynamic && has_context);
-            let user = match action.action.as_mut().unwrap() {
-                pb::conversation_action::Action::UserMessageAction(action) => {
-                    action.user_message.as_mut().unwrap()
-                }
-                pb::conversation_action::Action::InjectContextAction(action) => {
-                    let Some(pb::inject_context_action::Payload::UserContext(context)) =
-                        action.payload.as_mut()
-                    else {
-                        unreachable!()
-                    };
-                    context.user_message.as_mut().unwrap()
-                }
-                _ => unreachable!(),
-            };
-            user.mode = pb::AgentMode::Debug as i32;
-            action
+            let action = action(id, context, inject, dynamic && has_context);
+            with_mode(action, pb::AgentMode::Debug)
         })
         .collect();
         let state = exchange_actions(store, &provider, req, "live-context", actions).await;
