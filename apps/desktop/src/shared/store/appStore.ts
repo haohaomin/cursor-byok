@@ -28,6 +28,7 @@ export type BatchActionTarget = {
 export type AppSnapshot = {
   models: Model[];
   modelChannels: ModelChannelCatalog;
+  modelChannelsConfirmed: boolean;
   aliases: Alias[];
   aliasSettings: AliasSettings | null;
   aliasConfigStatus: AliasReadStatus;
@@ -63,6 +64,7 @@ const savedTheme = (): ThemeId => {
 let snapshot: AppSnapshot = {
   models: [],
   modelChannels: { channels: [], selection: { mode: "all" } },
+  modelChannelsConfirmed: false,
   aliases: [],
   aliasSettings: null,
   aliasConfigStatus: "unknown",
@@ -336,7 +338,7 @@ export const appStore = {
         }
         update({
           overview,
-          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels } : {}),
+          ...(modelCatalogRevisionAtStart === modelCatalogRevision ? { models, modelChannels, modelChannelsConfirmed: true } : {}),
           ...configuration.accept(aliasConfiguration),
           detailed: settings.detailed,
           ...(harnessRevisionAtStart === cursorHarnessRevision ? { cursorHarness } : {}),

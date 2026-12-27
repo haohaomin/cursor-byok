@@ -28,7 +28,7 @@ const measurementKey = (channel: ModelChannel) => JSON.stringify([
   channel.openai_endpoint, channel.custom_headers_enabled, channel.custom_headers,
 ]);
 export function useChannelControls() {
-  const { modelChannels, models, cursorBusy } = useAppStore();
+  const { modelChannels, modelChannelsConfirmed, models, cursorBusy, busy } = useAppStore();
   const message = useMessage();
   const [editor, setEditor] = useState<{ id?: string; draft: ChannelDraft; headers: JsonEditorSession; saveError?: string } | null>(null);
   const closeEditor = () => {
@@ -161,10 +161,20 @@ export function useChannelControls() {
     }
   };
   const selection = modelChannels.selection;
-  const publication = <Select ariaLabel={t("发布到 Cursor 的 API 模型")} value={selection.mode === "channel" ? selection.channel_id : selection.mode} disabled={cursorBusy} options={[
-    { value: "all", label: t("全部 API 模型") }, { value: "none", label: t("不发布 API 模型") },
-    ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name })),
-  ]} onChange={(value) => { const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value }; void change(() => api.selectChannel(next)); }} />;
+  const publication = <Select ariaLabel={t("发布到 Cursor 的 API 模型")}
+    value={modelChannelsConfirmed ? (selection.mode === "channel" ? selection.channel_id : selection.mode) : ""}
+    disabled={cursorBusy || !modelChannelsConfirmed}
+    describeSelectedValue={!modelChannelsConfirmed}
+    options={modelChannelsConfirmed ? [
+      { value: "all", label: t("全部 API 模型") }, { value: "none", label: t("不发布 API 模型") },
+      ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name })),
+    ] : [{ value: "", label: busy ? t("加载中…") : t("来源不可用") }]}
+    onChange={(value) => {
+      const latest = appStore.getSnapshot();
+      if (!modelChannelsConfirmed || !latest.modelChannelsConfirmed || latest.cursorBusy) return;
+      const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value };
+      void change(() => api.selectChannel(next));
+    }} />;
   const dialogs = <>
     {editor && <Modal unmountOnHide open title={editor.id ? t("编辑渠道") : t("新建渠道")} busy={cursorBusy}
       banner={editor.saveError ? <div className={styles.saveError} role="alert" tabIndex={0}>
