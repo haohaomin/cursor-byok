@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -122,6 +123,13 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       onViewportResize,
     })
 
+    // The scroll callback can change as virtual content is measured. Keep the
+    // drag listeners attached to the current actual thumb across those updates.
+    const scrollToNowRef = useRef(scrollToNow)
+    useLayoutEffect(() => {
+      scrollToNowRef.current = scrollToNow
+    }, [scrollToNow])
+
     useImperativeHandle(forwardedRef, () => hostRef.current as HTMLDivElement)
 
     useEffect(() => {
@@ -191,16 +199,26 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
           nextScrollTop = (desiredThumbTop / metrics.maxThumbTop) * metrics.maxScrollTop
         }
 
-        scrollToNow(nextScrollTop, true, metrics.maxScrollTop)
+        scrollToNowRef.current(nextScrollTop, true, metrics.maxScrollTop)
       }
+
+      const clearDrag = (notify = true) => {
+        const drag = dragRef.current
+        dragRef.current = null
+        if (drag && thumb.hasPointerCapture(drag.pointerId)) {
+          thumb.releasePointerCapture(drag.pointerId)
+        }
+        if (notify) setDragging(false)
+      }
+
+      // React Activity can reconnect these listeners on the same DOM node
+      // after pointerup occurred while hidden. Never revive an old drag lease.
+      clearDrag(false)
+      setDragging(false)
 
       const stopDrag = (event: PointerEvent) => {
         if (dragRef.current?.pointerId !== event.pointerId) return
-        if (thumb.hasPointerCapture(event.pointerId)) {
-          thumb.releasePointerCapture(event.pointerId)
-        }
-        dragRef.current = null
-        setDragging(false)
+        clearDrag()
       }
 
       const handleThumbPointerDown = (event: PointerEvent) => {
@@ -224,6 +242,10 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
 
       const handleThumbPointerMove = (event: PointerEvent) => {
         if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return
+        if (!thumb.hasPointerCapture(event.pointerId) || (event.pointerType === "mouse" && (event.buttons & 1) === 0)) {
+          clearDrag()
+          return
+        }
         event.preventDefault()
         setScrollTopFromThumb(event.clientY)
       }
@@ -245,7 +267,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         if (metrics.maxThumbTop > 0) {
           nextScrollTop = (desiredThumbTop / metrics.maxThumbTop) * metrics.maxScrollTop
         }
-        scrollToNow(nextScrollTop, true, metrics.maxScrollTop)
+        scrollToNowRef.current(nextScrollTop, true, metrics.maxScrollTop)
       }
 
       thumb.addEventListener("pointerdown", handleThumbPointerDown)
@@ -262,8 +284,9 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         thumb.removeEventListener("pointercancel", stopDrag)
         thumb.removeEventListener("lostpointercapture", stopDrag)
         track.removeEventListener("pointerdown", handleTrackPointerDown)
+        clearDrag(false)
       }
-    }, [metricsRef, scrollToNow])
+    }, [metricsRef])
 
     useEffect(() => {
       const host = hostRef.current
