@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
 import { DailyTokenUsageChart } from "./charts/DailyTokenUsageChart";
@@ -43,6 +44,16 @@ export function HomePage() {
   const [quick, setQuick] = useState<QuickPreset | null>(null);
   const [customRange, setCustomRange] = useState<TimeRange | null>(null);
   const [customOpen, setCustomOpen] = useState(false);
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeAvailable = !_cacheKey || active;
+  useLayoutEffect(() => {
+    // PageActions removes the portal on route exit, but this cached owner
+    // still holds the unapplied draft. History navigation need not emit an
+    // outside pointer/focus event. Activity also disconnects effects while
+    // hidden, so retire the transient opening in the visit cleanup itself.
+    if (!routeAvailable) setCustomOpen(false);
+    return () => { if (routeAvailable) setCustomOpen(false); };
+  }, [routeAvailable]);
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [appliedTimeText, setAppliedTimeText] = useState<AppliedTimeText | null>(null);
@@ -245,7 +256,7 @@ export function HomePage() {
     <PageActions><OverviewTimeRangeFilter
       value={preset}
       quick={quick}
-      customOpen={customOpen}
+      customOpen={routeAvailable && customOpen}
       customStart={customStart}
       customEnd={customEnd}
       customRange={resolveCustomRange()}
