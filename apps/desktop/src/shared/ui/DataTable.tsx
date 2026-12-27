@@ -36,7 +36,19 @@ function PaginatedDataTable<T>({ rows, columns, rowKey, minWidth, emptyText = t(
   // New calls can move the live window forward, but cannot make it smaller.
   // A successful shorter result indicates that the previous snapshot is obsolete.
   const historyCleared = historicalRows !== null && rows.length < historicalRows.length;
-  const tableRows = historyCleared ? rows : (historicalRows ?? rows);
+  const tableRows = useMemo(() => {
+    if (historicalRows === null || historyCleared) return rows;
+    // Pin row order, not the state of calls still present in the live window.
+    const currentByKey = new Map(rows.map((row) => [rowKey(row), row] as const));
+    const updated = historicalRows.map((row) => currentByKey.get(rowKey(row)) ?? row);
+    return updated.some((row, index) => row !== historicalRows[index]) ? updated : historicalRows;
+  }, [historicalRows, historyCleared, rows, rowKey]);
+  useLayoutEffect(() => {
+    // A row that later leaves the live window keeps its latest observed fields.
+    if (historicalRows !== null && !historyCleared && tableRows !== historicalRows) {
+      setHistoricalRows(tableRows);
+    }
+  }, [historicalRows, historyCleared, tableRows]);
   const visiblePage = historyCleared ? 1 : page;
   const pageCount = Math.max(1, Math.ceil(tableRows.length / pageSize));
   useEffect(() => {
