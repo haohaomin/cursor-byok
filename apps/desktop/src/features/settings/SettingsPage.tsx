@@ -29,6 +29,16 @@ import { appStore, UNCONFIRMED_PORT_SETTINGS, useAppStore } from "../../shared/s
 import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
+function proxyDraftOf(settings: ProxySettings): ProxySettingsInput {
+  return {
+    mode: settings.mode,
+    address: settings.address,
+    auth_enabled: settings.auth_enabled,
+    username: settings.username,
+    password: "",
+  };
+}
+
 function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
   return {
     promptFile: settings.auto_compaction_prompt_file,
@@ -79,9 +89,11 @@ export function SettingsPage() {
   }, [readStorage]);
 
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
+  const confirmedProxy = useRef<ProxySettings | null>(null);
   const [proxyReadFailed, setProxyReadFailed] = useState(false);
   const proxyRead = useRef<symbol | null>(null);
   const [proxyDraft, setProxyDraft] = useState<ProxySettingsInput>({ mode: "default", address: "", auth_enabled: false, username: "", password: "" });
+  const proxyDraftEdited = useRef(false);
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
   const proxySavePending = useRef(false);
@@ -105,8 +117,13 @@ export function SettingsPage() {
     setProxyReadFailed(false);
     try {
       const next = await api.proxySettings();
-      // Read updates the confirmed settings only. An open editor keeps its draft.
-      if (proxyRead.current === request) setOutboundProxy(next);
+      if (proxyRead.current === request) {
+        confirmedProxy.current = next;
+        setOutboundProxy(next);
+        // A clean editor follows the whole accepted connection configuration.
+        // Explicit local connection/credential edits keep their original ownership.
+        if (!proxyDraftEdited.current) setProxyDraft(proxyDraftOf(next));
+      }
     } catch (cause: unknown) {
       if (proxyRead.current !== request) return;
       setProxyReadFailed(true);
@@ -220,25 +237,37 @@ export function SettingsPage() {
     }
   };
   const editProxy = () => {
-    if (!outboundProxy) return;
-    setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
+    const confirmed = confirmedProxy.current;
+    if (!confirmed) return;
+    proxyDraftEdited.current = false;
+    setProxyDraft(proxyDraftOf(confirmed));
     setEditingProxy(true);
   };
   const cancelProxyEdit = () => {
-    if (outboundProxy) {
-      setProxyDraft({ mode: outboundProxy.mode, address: outboundProxy.address, auth_enabled: outboundProxy.auth_enabled, username: outboundProxy.username, password: "" });
-    }
+    proxyDraftEdited.current = false;
+    const confirmed = confirmedProxy.current;
+    if (confirmed) setProxyDraft(proxyDraftOf(confirmed));
     setEditingProxy(false);
   };
+  const changeProxyDraft = (draft: ProxySettingsInput) => {
+    proxyDraftEdited.current = true;
+    setProxyDraft(draft);
+  };
   const saveProxy = async () => {
-    if (proxySavePending.current) return;
+    const confirmed = confirmedProxy.current;
+    if (proxySavePending.current || !confirmed) return;
+    // The accepted read can settle before React renders. A clean Save uses
+    // that current entire confirmed public bundle, never the old render.
+    const submitted = proxyDraftEdited.current ? proxyDraft : proxyDraftOf(confirmed);
     proxySavePending.current = true;
     proxyRead.current = null; // An older read must not replace the save's confirmed result.
     try {
       setSavingProxy(true);
-      const saved = await api.setProxySettings({ ...proxyDraft, password: proxyDraft.password || undefined });
+      const saved = await api.setProxySettings({ ...submitted, password: submitted.password || undefined });
+      confirmedProxy.current = saved;
+      proxyDraftEdited.current = false;
       setOutboundProxy(saved);
-      setProxyDraft({ mode: saved.mode, address: saved.address, auth_enabled: saved.auth_enabled, username: saved.username, password: "" });
+      setProxyDraft(proxyDraftOf(saved));
       setEditingProxy(false);
       message(t("代理设置已保存"));
     } catch (cause) {
@@ -406,7 +435,7 @@ export function SettingsPage() {
       <AppApiSettingsCard baseUrl={new URL("/byok/app/v1", window.location.href).href} {...appApi} />
       <ProxySettingsCard settings={outboundProxy} draft={proxyDraft} editing={editingProxy} saving={savingProxy}
         retryRead={!outboundProxy && proxyReadFailed ? () => void readProxySettings() : undefined}
-        onDraftChange={setProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
+        onDraftChange={changeProxyDraft} onEdit={editProxy} onCancel={cancelProxyEdit} onSave={() => void saveProxy()} />
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
