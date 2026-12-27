@@ -203,16 +203,22 @@ pub(crate) fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
     if runtime.shutdown.is_cancelled() {
         return Ok(());
     }
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+    let window = if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let window = create_main_window(app, runtime.server_addr)?;
+        window
+    } else {
+        create_main_window(app, runtime.server_addr)?
+    };
+    // Wry can return a dispatcher even after WebView2 creation failed.
+    // show() and set_focus() only enqueue commands on that dispatcher.
+    #[cfg(windows)]
+    window.hwnd().map_err(|error| {
+        std::io::Error::other(format!(
+            "无法打开主窗口，请检查 WebView2 和桌面会话。\nCould not open the main window. Check WebView2 and the desktop session.\n{error}"
+        ))
+    })?;
     window.show()?;
-    window.set_focus()?;
-    Ok(())
+    window.set_focus()
 }
 
 fn setup(app: &mut tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {

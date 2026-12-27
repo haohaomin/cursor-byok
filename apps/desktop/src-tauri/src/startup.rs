@@ -32,8 +32,9 @@ impl StartupDiagnostics {
             .max_log_files(RETAINED_LOG_FILES)
             .build(&log_directory)?;
         let (file_writer, writer_guard) = tracing_appender::non_blocking(file_appender);
-        let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| "cursor_byok_desktop=info,cursor_server=info".into());
+        let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            "cursor_byok_desktop=info,cursor_server=info,tauri_runtime_wry=error".into()
+        });
 
         tracing_subscriber::registry()
             .with(filter)
@@ -94,14 +95,14 @@ fn show_fatal_dialog(details: &str, log_directory: Option<&std::path::Path>) {
 }
 
 fn error_chain(error: &(dyn Error + 'static)) -> String {
-    let mut details = error.to_string();
+    let mut details = vec![error.to_string()];
     let mut source = error.source();
     while let Some(cause) = source {
-        details.push_str("\nCaused by: ");
-        details.push_str(&cause.to_string());
+        details.push(cause.to_string());
         source = cause.source();
     }
-    details
+    details.dedup();
+    details.join("\nCaused by: ")
 }
 
 #[cfg(test)]
@@ -122,6 +123,13 @@ mod tests {
         fn source(&self) -> Option<&(dyn Error + 'static)> {
             Some(&self.0)
         }
+    }
+
+    #[test]
+    fn window_failure_does_not_repeat_the_same_instructions_in_the_dialog() {
+        let reason = "WebView2 could not open the main window";
+        let error = tauri::Error::Io(std::io::Error::other(reason));
+        assert_eq!(error_chain(&error), reason);
     }
 
     #[test]
