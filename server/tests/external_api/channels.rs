@@ -179,8 +179,11 @@ async fn channel_backup_round_trips_empty_channels_selection_order_and_members()
         backup["channels"][1]["model_hashes"],
         json!([member.model_hash])
     );
-    store.delete_model_channel(&populated.id).await.unwrap();
-    store.delete_model_channel(&empty.id).await.unwrap();
+    assert!(store
+        .delete_model_channel(&populated.id, std::slice::from_ref(&member.model_hash))
+        .await
+        .unwrap());
+    assert!(store.delete_model_channel(&empty.id, &[]).await.unwrap());
     for model in store.models().await.unwrap() {
         store.delete_model(&model.model_hash).await.unwrap();
     }

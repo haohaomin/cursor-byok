@@ -30,8 +30,8 @@ impl ControlService {
     ) -> Result<ModelChannel> {
         self.store.update_model_channel(id, input).await
     }
-    pub async fn delete_channel(&self, id: &str) -> Result<()> {
-        self.store.delete_model_channel(id).await
+    pub async fn delete_channel(&self, id: &str, reviewed: &[String]) -> Result<bool> {
+        self.store.delete_model_channel(id, reviewed).await
     }
     pub async fn reorder_channels(&self, ids: &[String]) -> Result<ModelChannelCatalog> {
         self.store.reorder_model_channels(ids).await?;

@@ -30,6 +30,8 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/models` | GET / POST | 查询模型 / 添加模型（请求体含 `models` 数组） |
 | `/models/{model_hash}` | PUT / DELETE | 更新 / 删除模型；更新可能返回新的 hash，后续操作使用返回值 |
 | `/models/discover` | POST | 查询供应商模型目录 |
+| `/channels` | GET | 查询渠道及成员列表。删除前核对目标渠道的 `id` 和 `model_hashes`。 |
+| `/channels/{id}` | DELETE | 请求体必须包含确认过的全部成员，例如 `{"model_hashes":["hash-a","hash-b"]}`。空渠道传 `{"model_hashes":[]}`。 |
 | `/llm-calls?limit=20` | GET | 查询调用记录 |
 | `/plugins` | GET | 查询插件 |
 | `/plugins/{id}/resources/...` | 对应管理方法 | 资源管理；可能触发供应商请求 |
@@ -38,6 +40,8 @@ Authorization: Bearer YOUR_APP_API_KEY
 | `/settings/desktop` | GET / PATCH | 查询桌面配置 / 仅保存编辑的启动与 Dock 偏好 |
 | `/settings/compaction/prompt-files` | GET | 开发版返回本机提示词目录 `directory` 和文件名数组 `files` |
 | `/harness/cursor/status` | GET | 查询 Cursor 接入状态 |
+
+删除渠道时，服务端在同一个事务内核对并删除成员。缺少 `model_hashes` 或传入 `null` 会被拒绝，空数组只适用于空渠道。成员顺序可以变化。若成员增减、被替换或请求中有重复 ID，接口返回 `409 channel_members_changed`，保留渠道、模型和发布选择。请重新调用 `GET /channels`，让用户核对新列表后再提交删除请求，勿自动重试。
 
 调用详情中的“查询 Cursor 本地历史”只在本机管理界面提供，App API 不开放此能力。用户主动查询时按请求 ID 只读查找缺失内容，已有记录始终优先。若同一请求有多次调用或无法核实回复所属的用户消息，则不展示推测的回复。
 

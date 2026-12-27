@@ -53,6 +53,96 @@ async fn seeded_channel(fixture: &Fixture) -> (String, Vec<String>) {
 }
 
 #[tokio::test]
+async fn deleting_a_channel_requires_the_reviewed_members_even_after_another_writer() {
+    use crate::model::ModelChannelSelection;
+    let fixture = fixture().await;
+    let (id, reviewed) = seeded_channel(&fixture).await;
+    let path = format!("{APP}/channels/{id}");
+    let store = &fixture.store;
+    let selection = ModelChannelSelection::Channel {
+        channel_id: id.clone(),
+    };
+    store.select_model_channel(&selection).await.unwrap();
+    let channel = store.model_channel(&id).await.unwrap();
+    let added = store
+        .create_channel_models(&id, &[channel.config.model_input("added")])
+        .await
+        .unwrap()
+        .remove(0);
+    for detached in 0..=reviewed.len() {
+        let current = store.model_channel(&id).await.unwrap();
+        assert_eq!(current.model_hashes.len(), 3 - detached);
+        let (status, body) = send(
+            &fixture.router,
+            "DELETE",
+            &path,
+            app_headers(),
+            json!({"model_hashes":reviewed}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "channel_members_changed");
+        assert_eq!(
+            store.model_channel(&id).await.unwrap().model_hashes,
+            current.model_hashes
+        );
+        assert_eq!(store.model_channels().await.unwrap().selection, selection);
+        if let Some(hash) = reviewed.get(detached) {
+            store
+                .move_channel_models(None, std::slice::from_ref(hash))
+                .await
+                .unwrap();
+        }
+    }
+    let (status, _) = send(
+        &fixture.router,
+        "DELETE",
+        &path,
+        app_headers(),
+        json!({"model_hashes":[added.model_hash]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let catalog = store.model_channels().await.unwrap();
+    assert_eq!(catalog.selection, ModelChannelSelection::None);
+    assert!(catalog.channels.is_empty());
+    for hash in reviewed {
+        assert!(store.model(&hash).await.unwrap().is_some());
+    }
+}
+
+#[tokio::test]
+async fn deleting_a_channel_accepts_reordering_but_not_missing_or_duplicated_ids() {
+    let fixture = fixture().await;
+    let (id, mut hashes) = seeded_channel(&fixture).await;
+    let path = format!("{APP}/channels/{id}");
+    let before = fixture.store.model_channel(&id).await.unwrap().model_hashes;
+    for input in [
+        json!({}),
+        json!({"model_hashes":null}),
+        json!({"model_hashes":[]}),
+        json!({"model_hashes":[hashes[0], hashes[0]]}),
+    ] {
+        let (status, _) = send(&fixture.router, "DELETE", &path, app_headers(), input).await;
+        assert!(status.is_client_error());
+        assert_eq!(
+            fixture.store.model_channel(&id).await.unwrap().model_hashes,
+            before
+        );
+    }
+    hashes.reverse();
+    let (status, _) = send(
+        &fixture.router,
+        "DELETE",
+        &path,
+        app_headers(),
+        json!({"model_hashes":hashes}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 async fn move_channel_requires_an_explicit_destination_but_null_still_detaches() {
     let fixture = fixture().await;
     let (channel, hashes) = seeded_channel(&fixture).await;

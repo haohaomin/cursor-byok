@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
+import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
 import { Select } from "../../../shared/ui/Select";
@@ -84,7 +84,18 @@ export function useChannelControls() {
       message(t("模型配置已发生变化，请刷新后重试"));
       return;
     }
-    void change(() => api.deleteChannel(deleting.id)).then((ok) => {
+    void change(async () => {
+      try {
+        await api.deleteChannel(deleting);
+      } catch (cause) {
+        if (!(cause instanceof ApiRequestError && (cause.status === 404
+          || (cause.status === 409 && cause.code === "channel_members_changed")))) throw cause;
+        // Another client changed the server state after the latest local read.
+        setDeleting((current) => current === deleting ? null : current);
+        await appStore.refresh();
+        throw new Error(t("模型配置已发生变化，请刷新后重试"), { cause });
+      }
+    }).then((ok) => {
       if (ok) setDeleting((current) => current === deleting ? null : current);
     });
   };

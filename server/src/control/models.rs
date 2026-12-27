@@ -23,7 +23,7 @@ pub struct SaveModels {
 }
 
 #[derive(Deserialize)]
-pub struct ModelOrder {
+pub struct ModelHashes {
     pub model_hashes: Vec<String>,
 }
 
@@ -66,7 +66,7 @@ pub async fn import_backup(
 
 pub async fn reorder(
     State(service): State<ControlService>,
-    Json(input): Json<ModelOrder>,
+    Json(input): Json<ModelHashes>,
 ) -> Result<Json<Vec<ModelConfig>>> {
     Ok(Json(service.reorder_models(&input.model_hashes).await?))
 }

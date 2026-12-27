@@ -1,5 +1,9 @@
 //! Channel configuration on the existing desktop HTTP API.
-use super::{models::SaveModels, service::ChannelDiscovery, ControlService};
+use super::{
+    models::{ModelHashes, SaveModels},
+    service::ChannelDiscovery,
+    ControlService,
+};
 use crate::{
     model::{
         ModelChannel, ModelChannelCatalog, ModelChannelInput, ModelChannelSelection, ModelConfig,
@@ -9,6 +13,7 @@ use crate::{
 use axum::{
     extract::{Path, State},
     http::StatusCode,
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Deserializer};
@@ -59,9 +64,18 @@ pub async fn update(
 pub async fn remove(
     State(service): State<ControlService>,
     Path(id): Path<String>,
-) -> Result<StatusCode> {
-    service.delete_channel(&id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Json(review): Json<ModelHashes>,
+) -> Result<Response> {
+    if !service.delete_channel(&id, &review.model_hashes).await? {
+        return Ok((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "code": "channel_members_changed",
+                "message": "Channel members changed. Refresh and review the models before deleting the channel.",
+            })),
+        ).into_response());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 pub async fn reorder(
     State(service): State<ControlService>,

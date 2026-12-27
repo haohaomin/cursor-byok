@@ -67,10 +67,18 @@ impl Store {
         Ok(updated)
     }
 
-    pub async fn delete_model_channel(&self, id: &str) -> Result<()> {
+    /// Returns false without changing publication or models if the reviewed
+    /// membership no longer matches. Ordering changes do not affect deletion.
+    pub async fn delete_model_channel(&self, id: &str, reviewed: &[String]) -> Result<bool> {
         let _write = self.writes.lock().await;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let channel = load(&mut tx, id).await?;
+        if reviewed.len() != channel.model_hashes.len()
+            || reviewed.iter().collect::<HashSet<_>>()
+                != channel.model_hashes.iter().collect::<HashSet<_>>()
+        {
+            return Ok(false);
+        }
         // Removing the active channel must never expose another channel by accident.
         sqlx::query("UPDATE model_channel_selection SET mode = 'none', channel_id = NULL WHERE channel_id = ?")
             .bind(id).execute(&mut *tx).await?;
@@ -89,7 +97,7 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     pub async fn reorder_model_channels(&self, ids: &[String]) -> Result<()> {

@@ -753,7 +753,8 @@ export const api = {
   channels: () => request<ModelChannelCatalog>("/channels"),
   createChannel: (input: ModelChannelInput) => request<ModelChannel>("/channels", { method: "POST", body: JSON.stringify(input) }),
   updateChannel: (id: string, input: ModelChannelInput) => request<ModelChannel>(`/channels/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(input) }),
-  deleteChannel: (id: string) => request<void>(`/channels/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteChannel: ({ id, model_hashes }: Pick<ModelChannel, "id" | "model_hashes">) =>
+    request<void>(`/channels/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ model_hashes }) }),
   selectChannel: (selection: ModelChannelSelection) => request<ModelChannelCatalog>("/channels/selection", { method: "PUT", body: JSON.stringify(selection) }),
   reorderChannels: (ids: string[]) => request<ModelChannelCatalog>("/channels/order", { method: "PUT", body: JSON.stringify({ ids }) }),
   createChannelModels: (id: string, models: ModelInput[]) => request<Model[]>(`/channels/${encodeURIComponent(id)}/models`, { method: "POST", body: JSON.stringify({ models }) }),

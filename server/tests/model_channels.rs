@@ -83,7 +83,7 @@ async fn channel_selection_empty_delete_order_and_restart_are_explicit() {
             channel_id: empty.id.clone()
         }
     );
-    reopened.delete_model_channel(&empty.id).await.unwrap();
+    assert!(reopened.delete_model_channel(&empty.id, &[]).await.unwrap());
     assert_eq!(
         reopened.model_channels().await.unwrap().selection,
         ModelChannelSelection::None
@@ -94,7 +94,10 @@ async fn channel_selection_empty_delete_order_and_restart_are_explicit() {
         .await
         .unwrap();
     assert_eq!(reopened.cursor_models().await.unwrap().len(), 2);
-    reopened.delete_model_channel(&first.id).await.unwrap();
+    assert!(reopened
+        .delete_model_channel(&first.id, &[member.model_hash])
+        .await
+        .unwrap());
     assert_eq!(
         reopened.models().await.unwrap()[0].model_hash,
         standalone.model_hash
