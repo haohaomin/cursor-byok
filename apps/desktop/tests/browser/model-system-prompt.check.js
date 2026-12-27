@@ -44,7 +44,9 @@ async page => {
   await text.fill('retry draft');
   await page.evaluate(() => {window.modelPromptFixture.failSave = true;});
   await save();
-  await page.getByText('Fixture prompt save failed',{exact:false}).waitFor();
+  const failureToast = page.getByRole('status').filter({hasText:'Fixture prompt save failed'});
+  await failureToast.waitFor();
+  await dialog.getByRole('alert').filter({hasText:'Fixture prompt save failed'}).waitFor();
   check(await text.inputValue() === 'retry draft','failed save lost draft');
   await save();
   await dialog.waitFor({state:'hidden'});
@@ -57,7 +59,8 @@ async page => {
   await page.getByRole('option',{name:'内置提示词之前',exact:true}).focus();
   await page.keyboard.press('Escape');
   check(await placement.evaluate(el => el === document.activeElement),'Escape from a menu option did not return focus');
-  await page.getByText('Fixture prompt save failed',{exact:false}).waitFor({state:'hidden'});
+  await failureToast.waitFor({state:'hidden'});
+  check(await dialog.getByRole('alert').filter({hasText:'Fixture prompt save failed'}).count() === 0,'prior save error leaked into a fresh editor');
   const footer = await dialog.getByRole('contentinfo').boundingBox();
   check(footer && footer.y >= 0 && footer.y + footer.height <= 558,'modal footer is outside small viewport');
   await page.screenshot({path:'output/playwright/model-system-prompt-zh.png'});

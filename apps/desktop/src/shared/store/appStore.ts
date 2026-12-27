@@ -512,14 +512,16 @@ export const appStore = {
       return { error };
     } finally { update({ cursorBusy: false }); }
   },
-  async createModels(models: ModelInput[], channelId?: string) {
+  async createModels(models: ModelInput[], channelId?: string, onFailure?: (error: string) => void) {
     update({ cursorBusy: true, error: null });
     try {
       const created = await (channelId ? api.createChannelModels(channelId, models) : api.createModels(models));
       await appStore.refresh();
       return created;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
+      onFailure?.(error);
       return null;
     } finally { update({ cursorBusy: false }); }
   },
@@ -531,7 +533,7 @@ export const appStore = {
       return result;
     } finally { update({ cursorBusy: false }); }
   },
-  async updateCursorModel(hash: string, model: ModelInput) {
+  async updateCursorModel(hash: string, model: ModelInput, onFailure?: (error: string) => void) {
     update({ cursorBusy: true, error: null });
     try {
       const updated = await api.updateModel(hash, model);
@@ -539,7 +541,9 @@ export const appStore = {
       await appStore.refresh();
       return updated;
     } catch (cause) {
-      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      const error = cause instanceof Error ? cause.message : String(cause);
+      update({ error });
+      onFailure?.(error);
       return null;
     } finally { update({ cursorBusy: false }); }
   },

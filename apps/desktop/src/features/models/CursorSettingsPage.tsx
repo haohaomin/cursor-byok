@@ -97,6 +97,8 @@ export function CursorSettingsPage() {
   const activeModelTests = useRef(new Map<string, ActiveModelTest>());
   const addModelButton = useRef<HTMLButtonElement>(null);
   const modelEditorFocus = useRef<{ opener: HTMLButtonElement | null; originalHash?: string; savedHash?: string } | null>(null);
+  const [modelSaveError, setModelSaveError] = useState<string | null>(null);
+  const modelSaveAttempt = useRef(0);
   const backupInput = useRef<HTMLInputElement>(null);
   const caReady = cursorHarness?.ca === "ready";
   const degraded = cursorHarness?.integration === "degraded";
@@ -137,6 +139,8 @@ export function CursorSettingsPage() {
     }
   };
   const rememberModelEditorOpener = (originalHash?: string) => {
+    modelSaveAttempt.current++;
+    setModelSaveError(null);
     const active = document.activeElement;
     modelEditorFocus.current = { opener: active instanceof HTMLButtonElement ? active : null, originalHash };
   };
@@ -231,11 +235,25 @@ export function CursorSettingsPage() {
   const persist = async (): Promise<Model | null> => {
     if (!draft) return null;
     const session = modelEditorFocus.current;
-    const input = draftInput(draft);
-    const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input)
-      : (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
-    if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
-    return saved;
+    const attempt = ++modelSaveAttempt.current;
+    setModelSaveError(null);
+    // A failed receipt belongs to this attempt, not the global store error,
+    // which can be replaced by unrelated refreshes while the modal is hidden.
+    const reportFailure = (error: string) => {
+      if (modelEditorFocus.current === session && modelSaveAttempt.current === attempt) {
+        setModelSaveError(error || t("保存失败"));
+      }
+    };
+    try {
+      const input = draftInput(draft);
+      const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input, reportFailure)
+        : (await appStore.createModels([input], draftChannel?.id, reportFailure))?.[0] ?? null;
+      if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
+      return saved;
+    } catch (cause) {
+      reportFailure(errorText(cause));
+      throw cause;
+    }
   };
   const batchAddModels = async (drafts: CursorModelDraft[]): Promise<boolean> => {
     if (!draft || drafts.length === 0) return false;
@@ -513,6 +531,8 @@ export function CursorSettingsPage() {
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
   const editorCancelling = editorTesting && (editorTestState?.status === "cancel_pending" || editorTestState?.status === "cancel_requested");
   const closeModelEditor = () => {
+    modelSaveAttempt.current++;
+    setModelSaveError(null);
     // Closing has always asked to cancel an active test, but must not retry an
     // already attempted cancellation implicitly.
     if (editing) {
@@ -584,7 +604,12 @@ export function CursorSettingsPage() {
     >
       <p>{t("请先保存工作并完全退出 Cursor。关闭接管后，BYOK 会恢复原代理设置和接管前的账号状态，保留你后来修改的设置、登录的账号或退出登录的选择。随后可重新打开 Cursor。")}</p>
     </DestructiveConfirm>
-    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
+    <Modal fullHeight open={draft !== null} returnFocus={returnModelEditorFocus} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (modelSaveError || editorTesting || editorTestState) ? <>
+      {modelSaveError && <div className={styles.saveError} role="alert" tabIndex={0}>
+        <strong>{t("保存失败")}</strong>{modelSaveError === t("保存失败") ? null : <div>{modelSaveError}</div>}
+      </div>}
+      {(editorTesting || editorTestState) && <CursorModelTestResult state={editorTestState} testing={editorTesting} />}
+    </> : undefined} busy={cursorBusy || backupBusy || savingAndTesting || batchAdding} onClose={closeModelEditor} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || backupBusy || savingAndTesting || batchAdding || editorCancelling} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
         <CursorModelEditor channelName={draftChannel?.name} draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={changeDraft} onDiscover={discover} onBatchAdd={editing ? undefined : batchAddModels} batchAdding={batchAdding} />
       </>}
