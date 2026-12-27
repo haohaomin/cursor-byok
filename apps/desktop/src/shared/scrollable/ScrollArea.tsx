@@ -75,6 +75,26 @@ function normalizeWheelDelta(event: WheelEvent, viewportHeight: number): number 
   return deltaY
 }
 
+// A native scrollable descendant (for example a multiline textarea) gets
+// the first opportunity to consume vertical wheel input. Once it has no
+// room in this direction, keep the established parent ScrollArea handling.
+function nativeDescendantCanScroll(event: WheelEvent, viewport: HTMLElement, deltaY: number): boolean {
+  const path = event.composedPath()
+  const viewportIndex = path.indexOf(viewport)
+  if (viewportIndex < 0) return false
+
+  for (let i = 0; i < viewportIndex; i++) {
+    const element = path[i]
+    if (!(element instanceof HTMLElement)) continue
+    const maxTop = element.scrollHeight - element.clientHeight
+    if (maxTop <= 1) continue
+    const { overflowY } = getComputedStyle(element)
+    if (overflowY !== "auto" && overflowY !== "scroll") continue
+    if (deltaY > 0 ? element.scrollTop < maxTop - 1 : element.scrollTop > 1) return true
+  }
+  return false
+}
+
 export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
   function ScrollArea(props, forwardedRef) {
     const {
@@ -288,7 +308,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
         if (!metrics.isScrollable) return
 
         const deltaY = normalizeWheelDelta(event, metrics.viewportHeight)
-        if (deltaY === 0) return
+        if (deltaY === 0 || nativeDescendantCanScroll(event, viewport, deltaY)) return
 
         event.preventDefault()
         event.stopPropagation()
