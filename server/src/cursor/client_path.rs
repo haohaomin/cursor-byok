@@ -2,6 +2,8 @@
 use std::borrow::Cow;
 use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
 
+use super::protocol::proto::agent::v1 as pb;
+
 pub(super) fn windows_absolute(path: &str) -> bool {
     let path = Utf8WindowsPath::new(path);
     path.is_absolute()
@@ -31,4 +33,65 @@ pub(super) fn same(a: &str, b: &str) -> bool {
 
 pub(super) fn comparison_key(path: &str) -> Cow<'_, str> {
     windows_key(path).map_or(Cow::Borrowed(path), Cow::Owned)
+}
+
+/// Only compare structured paths. A path in source text, a terminal log or
+/// a prompt is content, even if it looks exactly like an attached filename.
+pub(super) fn selection_key(source: &pb::SelectedContext) -> Cow<'_, pb::SelectedContext> {
+    let mut key = Cow::Borrowed(source);
+    let changed = |path: &str| windows_key(path).filter(|value| value != path);
+    for (i, image) in source.selected_images.iter().enumerate() {
+        if image.data_or_blob_id.is_none() {
+            if let Some(path) = changed(&image.path) {
+                key.to_mut().selected_images[i].path = path;
+            }
+        }
+    }
+    for (i, video) in source.selected_videos.iter().enumerate() {
+        if video.data_or_blob_id.is_none() {
+            if let Some(path) = changed(&video.path) {
+                key.to_mut().selected_videos[i].path = path;
+            }
+        }
+    }
+    for (i, file) in source.files.iter().enumerate() {
+        if let Some(path) = changed(&file.path) {
+            key.to_mut().files[i].path = path;
+        }
+    }
+    for (i, code) in source.code_selections.iter().enumerate() {
+        if let Some(path) = changed(&code.path) {
+            key.to_mut().code_selections[i].path = path;
+        }
+    }
+    for (i, folder) in source.folders.iter().enumerate() {
+        if let Some(path) = changed(&folder.path) {
+            key.to_mut().folders[i].path = path;
+        }
+        if let Some(path) = folder
+            .directory_tree
+            .as_ref()
+            .and_then(|root| changed(&root.abs_path))
+        {
+            if let Some(root) = &mut key.to_mut().folders[i].directory_tree {
+                root.abs_path = path;
+            }
+        }
+    }
+    for (i, terminal) in source.terminals.iter().enumerate() {
+        if let Some(path) = terminal.path.as_deref().and_then(changed) {
+            key.to_mut().terminals[i].path = Some(path);
+        }
+    }
+    for (i, terminal) in source.terminal_selections.iter().enumerate() {
+        if let Some(path) = terminal.path.as_deref().and_then(changed) {
+            key.to_mut().terminal_selections[i].path = Some(path);
+        }
+    }
+    for (i, skill) in source.selected_skills.iter().enumerate() {
+        if let Some(path) = changed(&skill.full_path) {
+            key.to_mut().selected_skills[i].full_path = path;
+        }
+    }
+    key
 }

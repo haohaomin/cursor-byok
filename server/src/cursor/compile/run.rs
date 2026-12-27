@@ -78,14 +78,15 @@ impl CursorRunContext {
         for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
             blobs.hydrate_user_text(message).await?;
         }
-        let context = break_messages::user_action_context(prepended.iter(), user, blobs).await?;
+        let context =
+            break_messages::user_action_context(prepended.iter(), user, blobs, true).await?;
         user.message_id = subagent_input_id(
             None,
             role,
             user,
             &context,
             &self.subagent_turn,
-            context::selected_context(user, blobs).await?,
+            context::selected_context(user, blobs, true).await?,
             trailing,
         )?;
         if let Some((live, original)) = &self.kickoff_replay {
@@ -638,6 +639,7 @@ pub(crate) async fn prepare(
     // Cursor prepends bubbles it considers unconfirmed. A stale client can
     // resend committed instructions, including ones behind a summary.
     let mut action_context = break_messages::ActionContext::default();
+    let mut notes = Vec::new();
     if let (Some(action), Some(user)) = (user_action.filter(|_| !compacting), turn_user.as_ref()) {
         let saved = if action
             .prepend_user_messages
@@ -653,14 +655,16 @@ pub(crate) async fn prepare(
         } else {
             SavedInputs::default()
         };
+        notes = action
+            .prepend_user_messages
+            .iter()
+            .filter(|m| !saved.has_bubble(&m.message_id))
+            .collect();
         action_context = break_messages::user_action_context(
-            action
-                .prepend_user_messages
-                .iter()
-                .filter(|m| !saved.has_bubble(&m.message_id))
-                .collect::<Vec<_>>(),
+            notes.clone(),
             user,
             blob_sync,
+            request.subagent_type_name.is_some(),
         )
         .await?;
     } else {
@@ -886,7 +890,7 @@ pub(crate) async fn prepare(
                 user,
                 &action_context,
                 &subagent_turn,
-                context::selected_context(user, blob_sync).await?,
+                context::selected_context(user, blob_sync, true).await?,
                 trailing,
             )?,
             original.message_id.clone(),
@@ -976,6 +980,15 @@ pub(crate) async fn prepare(
                 let runtime = match existing_runtime {
                     Some(message) => message,
                     None => {
+                        // Input identities compare Windows paths, but the model must
+                        // receive the client's original spelling on first delivery.
+                        if checkpoint_mode == Mode::Subagent
+                            && notes.iter().any(|note| note.selected_context.is_some())
+                        {
+                            action_context =
+                                break_messages::user_action_context(notes, user, blob_sync, false)
+                                    .await?;
+                        }
                         let mut message = break_messages::compile(
                             event_id,
                             checkpoint_mode,
@@ -1258,6 +1271,7 @@ async fn action(
                     &action.prepend_user_messages,
                     &user,
                     blobs,
+                    true,
                 )
                 .await?;
                 user.message_id = subagent_input_id(
@@ -1266,7 +1280,7 @@ async fn action(
                     &user,
                     &context,
                     parent_call,
-                    context::selected_context(&user, blobs).await?,
+                    context::selected_context(&user, blobs, true).await?,
                     action.trailing_conversation_history.as_ref(),
                 )?;
             }

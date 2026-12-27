@@ -78,12 +78,13 @@ pub(super) async fn user_action_context<'a>(
     prepended: impl IntoIterator<Item = &'a pb::UserMessage>,
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
+    compare_paths: bool,
 ) -> Result<ActionContext<'a>> {
     let mut context = ActionContext::default();
     let mut sections = Vec::new();
     for message in prepended {
         let before = (sections.len(), context.images.len());
-        if let Some(value) = context::selected_context(message, blobs).await? {
+        if let Some(value) = context::selected_context(message, blobs, compare_paths).await? {
             sections.push(format!("<selected_context>\n{value}\n</selected_context>"));
         }
         context.images.extend(images::embedded(message));
@@ -125,7 +126,7 @@ pub(crate) async fn compile_user_message_action(
     }
     let empty_context = pb::RequestContext::default();
     context::share_selections(user, &action.prepend_user_messages, blobs).await?;
-    let context = user_action_context(&action.prepend_user_messages, user, blobs).await?;
+    let context = user_action_context(&action.prepend_user_messages, user, blobs, false).await?;
     let event = format!("user-message:{}", user.message_id);
     let mut message = compile(
         event.clone(),
@@ -169,7 +170,7 @@ pub(crate) async fn compile_injection(
                 mode,
                 user,
                 context.request_context.as_ref().unwrap_or(&empty_context),
-                &user_action_context(&[], user, blobs).await?,
+                &user_action_context(&[], user, blobs, false).await?,
                 compiler,
                 blobs,
             )
@@ -227,7 +228,7 @@ pub(super) async fn compile(
         request_context,
         action_context,
         timestamp,
-        open_files(user, false),
+        false,
         compiler,
         blobs,
     )
@@ -252,7 +253,7 @@ pub(super) async fn user_event_id(
         request_context,
         action_context,
         String::new(),
-        open_files(user, mode == Mode::Subagent),
+        mode == Mode::Subagent,
         compiler,
         blobs,
     )
@@ -280,16 +281,16 @@ async fn compile_with_timestamp(
     request_context: &pb::RequestContext,
     action_context: &ActionContext<'_>,
     timestamp: String,
-    files: String,
+    compare_paths: bool,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
     let mut values = BTreeMap::from([
-        ("OPEN_FILES", section(files)),
+        ("OPEN_FILES", section(open_files(user, compare_paths))),
         (
             "SELECTED_CONTEXT",
             section(
-                context::selected_context(user, blobs)
+                context::selected_context(user, blobs, compare_paths)
                     .await?
                     .map(|value| format!("<selected_context>\n{value}\n</selected_context>"))
                     .unwrap_or_default(),

@@ -172,6 +172,9 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
         image.uuid.clear();
         image.dimension = None;
     }
+    if let std::borrow::Cow::Owned(key) = crate::cursor::client_path::selection_key(selected) {
+        *selected = key;
+    }
     if let Some(pb::invocation_context::Data::IdeState(ide)) = selected
         .invocation_context
         .as_mut()

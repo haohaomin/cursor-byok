@@ -424,7 +424,7 @@ pub(super) async fn validate_selection(
     // A well-formed ID can still point to missing text or malformed review
     // data. Resolve references before this request takes over an active run.
     if text || reviews.chain(diffs).any(|id| !id.is_empty()) {
-        selected_context(user, blobs).await?;
+        selected_context(user, blobs, false).await?;
     }
     Ok(())
 }
@@ -469,6 +469,7 @@ pub(super) async fn share_selections(
 pub(super) async fn selected_context(
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
+    compare_paths: bool,
 ) -> Result<Option<String>> {
     use pb::extra_context_entry::DataOrBlobId;
 
@@ -520,6 +521,10 @@ pub(super) async fn selected_context(
         .map(neutralize_prompt_body)
         .collect();
     git_selection::append_reviews(selected, blobs, &mut extra).await?;
+    if compare_paths {
+        let key = crate::cursor::client_path::selection_key(selected);
+        return Ok(render_selection(&key, extra));
+    }
     Ok(render_selection(selected, extra))
 }
 

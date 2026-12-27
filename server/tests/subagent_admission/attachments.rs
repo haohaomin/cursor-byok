@@ -318,6 +318,64 @@ fn task_selection(paths: &[&str]) -> pb::SelectedContext {
 }
 
 #[tokio::test]
+async fn windows_attachment_retries_preserve_the_original_paths_and_contents() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut prior = vec![];
+    for (i, (image, file, contents, turns)) in [
+        (r"C:\图\shot.png", r"\\host\share\main.rs", "first", 1),
+        ("c:/图/shot.png", r"\\host\share\main.rs", "first", 1),
+        ("c:/图/shot.png", "//host/share/main.rs", "first", 1),
+        ("c:/图/shot.png", "//host/share/main.rs", "edited", 2),
+        ("c:/图/Shot.png", "//host/share/main.rs", "edited", 3),
+        ("D:/图/Shot.png", "//host/share/main.rs", "edited", 4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().selected_context = Some(task_selection(&[image]));
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: "note".into(),
+            selected_context: Some(pb::SelectedContext {
+                files: vec![pb::SelectedFile {
+                    path: file.into(),
+                    content: contents.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let state = complete(&registry, &provider, &format!("paths-{i}"), &[], input).await;
+        registry.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), turns, "case {i}");
+        assert!(history.starts_with(&prior));
+        assert_eq!(history == prior, matches!(i, 1 | 2), "case {i}");
+        let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
+            panic!()
+        };
+        let [ContentPart::Text { text }] = parts.as_slice() else {
+            panic!()
+        };
+        if turns == 1 {
+            assert!(text.contains(r"C:\图\shot.png") && text.contains(r"\\host\share\main.rs"));
+        }
+        prior = history;
+    }
+}
+
+#[tokio::test]
 async fn task_media_paths_survive_child_retries_without_becoming_image_bytes() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

@@ -310,6 +310,11 @@ async fn redelivery_of_the_initial_user_message_does_not_abort_the_active_tool()
 }
 
 #[tokio::test]
+async fn windows_attachment_replay_during_read_preserves_the_tool_result() {
+    duplicate_input(Replay::WindowsSelection).await;
+}
+
+#[tokio::test]
 async fn idless_child_kickoff_replayed_as_live_input_keeps_the_active_read() {
     duplicate_input(Replay::IdlessChild).await;
 }
@@ -432,6 +437,44 @@ async fn child_after_turn_end_ignores_changes_to_older_acknowledged_bubbles() {
     }
     assert!(!history.contains("STALE_"));
     assert_eq!(client.checkpoint.unwrap().turns.len(), 2);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
+async fn windows_attachment_replay_after_turn_end_does_not_start_another_child_run() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let kickoff = |path: &str| {
+        let mut input = action("", "INITIAL_504");
+        let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) = input.action
+        else {
+            unreachable!()
+        };
+        batch.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+            selected_videos: vec![pb::SelectedVideo {
+                path: path.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        input
+    };
+    let (_directory, registry, mut client) = setup_run(
+        &provider,
+        kickoff(r"C:\图\clip.mp4"),
+        Some("generalPurpose".into()),
+    )
+    .await;
+    client
+        .replay_after_turn_end(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(
+                kickoff("c:/图/clip.mp4"),
+            )),
+        })
+        .await;
+    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 1);
     registry.shutdown().await;
 }
 
@@ -694,6 +737,7 @@ async fn claim_during_preparation(id: &str, role: Option<String>) {
 }
 
 enum Replay {
+    WindowsSelection,
     Initial,
     IdlessChild,
     IdlessChildClaim,
@@ -703,7 +747,10 @@ enum Replay {
 
 async fn duplicate_input(replay: Replay) {
     let initial = !matches!(replay, Replay::FollowUp);
-    let child = matches!(replay, Replay::IdlessChild | Replay::IdlessChildClaim);
+    let child = matches!(
+        replay,
+        Replay::IdlessChild | Replay::IdlessChildClaim | Replay::WindowsSelection
+    );
     let claim = matches!(replay, Replay::InitialClaim | Replay::IdlessChildClaim);
     let provider = fake_provider::FakeProvider::default();
     if !initial {
@@ -714,10 +761,33 @@ async fn duplicate_input(replay: Replay) {
         Some(("Read", r#"{"path":"/synthetic/once.txt"}"#)),
     ));
     provider.push(response("final", None));
+    let child_action = |path: &str| {
+        let mut start = action("", "INITIAL_504");
+        if matches!(replay, Replay::WindowsSelection) {
+            let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) =
+                start.action
+            else {
+                unreachable!()
+            };
+            batch.prepend_user_messages.push(pb::UserMessage {
+                message_id: "before-read".into(),
+                selected_context: Some(pb::SelectedContext {
+                    code_selections: vec![pb::SelectedCodeSelection {
+                        path: path.into(),
+                        content: "USE_THIS_ONCE".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+        start
+    };
     let (_directory, registry, mut client) = if child {
         setup_run(
             &provider,
-            action("", "INITIAL_504"),
+            child_action(r"C:\前端\main.rs"),
             Some("generalPurpose".into()),
         )
         .await
@@ -738,6 +808,14 @@ async fn duplicate_input(replay: Replay) {
         let message = claim_user(id, text);
         client.send(message.clone()).await;
         client.send(message).await;
+    } else if child {
+        client
+            .send(pb::AgentClientMessage {
+                message: Some(pb::agent_client_message::Message::ConversationAction(
+                    child_action("c:/前端/main.rs"),
+                )),
+            })
+            .await;
     } else {
         client.send(runtime_user(id, text)).await;
     }
@@ -804,6 +882,9 @@ async fn duplicate_input(replay: Replay) {
     let final_history = serde_json::to_string(&requests.last().unwrap().history).unwrap();
     assert_eq!(final_history.matches(text).count(), 1);
     assert!(final_history.contains("RESULT_504"));
+    if matches!(replay, Replay::WindowsSelection) {
+        assert_eq!(final_history.matches("USE_THIS_ONCE").count(), 1);
+    }
     let history = &requests.last().unwrap().history;
     assert_eq!(
         history
