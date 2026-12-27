@@ -410,7 +410,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   };
 
   const currentResource = plugin.resources.find((resource) => resource.type === resourceAction?.resource.type);
-  const currentItem = currentResource?.resources.find((item) => item.id === resourceAction?.item.id);
+  // A card report belongs to the account generation that produced it.
+  const currentItem = currentResource?.resources.find((item) =>
+    item.id === resourceAction?.item.id && item.createdAtMs === resourceAction?.item.createdAtMs);
   const cardActions = currentResource && currentItem
     ? currentResource.actions.filter((action) => action.target === "card") : [];
 
@@ -520,14 +522,18 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       returnFocus={restoreNestedFocus}
       onClose={() => setResourceAction(null)}
       onCardAction={(action, card) => {
-        const latestAction = cardActions.find((candidate) =>
-          candidate.id === action.id && candidate.destructive === action.destructive);
+        const latestPlugin = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id);
+        const latestResource = latestPlugin?.resources.find((candidate) => candidate.type === resourceAction.resource.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === resourceAction.item.id && item.createdAtMs === resourceAction.item.createdAtMs);
+        const latestAction = latestResource?.actions.find((candidate) =>
+          candidate.target === "card" && candidate.id === action.id && candidate.destructive === action.destructive);
         const latestCard = resourceActionResult?.cards.find((candidate) => candidate.id === card.id && candidate.status === "available");
-        if (!currentResource || !currentItem || !latestAction || !latestCard) {
+        if (!latestResource || !latestItem || !latestAction || !latestCard) {
           setResourceActionError(t("来源不可用"));
           return;
         }
-        void executeResourceAction({ resource: currentResource, item: currentItem }, latestAction, { cardId: latestCard.id });
+        void executeResourceAction({ resource: latestResource, item: latestItem }, latestAction, { cardId: latestCard.id });
       }}
     />}
   </div>;
