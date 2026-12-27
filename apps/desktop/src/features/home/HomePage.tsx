@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
@@ -45,6 +45,22 @@ type OverviewResult = { request: OverviewRequest } & ({ overview: Overview } | {
 type CalendarRequest = AnnualUsageRange & { modelHashes: string[] };
 type CalendarResult = { request: CalendarRequest } & ({ days: AnnualUsageDay[] } | { error: string | null });
 
+type RangeRetryIntent = {
+  version: number;
+  preset: OverviewRangePreset;
+  customRange: TimeRange | null;
+  models: string[];
+  global: Overview;
+};
+
+type CalendarRetryIntent = {
+  version: number;
+  endMs: number;
+  models: string[];
+  global: Overview;
+  refreshVersion: number;
+};
+
 export function HomePage() {
   const { overview: globalOverview, overviewModels, busy, models, plugins, aliases, pricing, modelPricing } = useAppStore();
   const { applied: appliedModels, draft: selectedModels } = overviewModels;
@@ -72,6 +88,20 @@ export function HomePage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [calendarVersion, setCalendarVersion] = useState(0);
   const [calendarResult, setCalendarResult] = useState<CalendarResult | null>(null);
+  const [rangeRetryIntent, setRangeRetryIntent] = useState<RangeRetryIntent | null>(null);
+  const [calendarRetryIntent, setCalendarRetryIntent] = useState<CalendarRetryIntent | null>(null);
+  const rangeRetryArmed = useRef<number | null>(null);
+  const calendarRetryArmed = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const retire = () => {
+      rangeRetryArmed.current = null;
+      calendarRetryArmed.current = null;
+      setRangeRetryIntent(null);
+      setCalendarRetryIntent(null);
+    };
+    if (!routeAvailable) retire();
+    return () => { if (routeAvailable) retire(); };
+  }, [routeAvailable]);
   // Global refreshes invalidate the range query but never supply its data.
   const request = useMemo(() => {
     const range = preset === "custom" ? customRange : presetRange(preset);
@@ -114,6 +144,21 @@ export function HomePage() {
   const result = rangeResult?.request === request ? rangeResult : null;
   const rangeBusy = request !== null && result === null;
   const rangeError = result && "error" in result ? result.error : null;
+  const rangeRetryPending = routeAvailable && rangeBusy && rangeRetryIntent?.version === refreshVersion
+    && rangeRetryIntent.preset === preset && rangeRetryIntent.customRange === customRange
+    && rangeRetryIntent.models === appliedModels && rangeRetryIntent.global === globalOverview;
+  const calendarFailed = calendar !== null && "error" in calendar;
+  const calendarError = calendarFailed ? calendar.error : undefined;
+  const calendarRetryPending = routeAvailable && calendarRequest !== null && calendar === null
+    && calendarRetryIntent?.version === calendarVersion && calendarRetryIntent.endMs === calendarEndMs
+    && calendarRetryIntent.models === appliedModels && calendarRetryIntent.global === globalOverview
+    && calendarRetryIntent.refreshVersion === refreshVersion;
+  // A retry belongs to one continuous pending request, not a later return
+  // to the same query values. Retire it as soon as it is superseded or settles.
+  useLayoutEffect(() => {
+    if (rangeRetryIntent && !rangeRetryPending) setRangeRetryIntent(null);
+    if (calendarRetryIntent && !calendarRetryPending) setCalendarRetryIntent(null);
+  }, [rangeRetryIntent, rangeRetryPending, calendarRetryIntent, calendarRetryPending]);
   const filteredOverview = result && "overview" in result ? result.overview : null;
   const modelUsage = filteredOverview?.model_usage ?? [];
   const dailyTokenUsage = filteredOverview?.token_usage_series.map((bucket) => ({
@@ -181,6 +226,18 @@ export function HomePage() {
     setCustomOpen(false);
   };
   const retryOverview = () => setRefreshVersion((version) => version + 1);
+  const requestRangeRetry = () => {
+    if (rangeBusy || rangeError === null || rangeRetryArmed.current === refreshVersion + 1) return;
+    rangeRetryArmed.current = refreshVersion + 1;
+    setRangeRetryIntent({ version: refreshVersion + 1, preset, customRange, models: appliedModels, global: globalOverview });
+    retryOverview();
+  };
+  const requestCalendarRetry = () => {
+    if (!calendarFailed || calendarEndMs === undefined || calendarRetryArmed.current === calendarVersion + 1) return;
+    calendarRetryArmed.current = calendarVersion + 1;
+    setCalendarRetryIntent({ version: calendarVersion + 1, endMs: calendarEndMs, models: appliedModels, global: globalOverview, refreshVersion });
+    setCalendarVersion((version) => version + 1);
+  };
   const refresh = async () => {
     await appStore.refresh();
     retryOverview();
@@ -230,28 +287,25 @@ export function HomePage() {
       content: calendar && "days" in calendar
         ? <ContributionCalendarChart data={calendar.days} />
         : <Card as="section" aria-label={t("过去一年的 Token 用量")} className={styles.status}>
-          {!calendarRequest
-            ? <span role="alert">{t("年度用量数据不完整")}</span>
-            : calendar && "error" in calendar
-            ? <>
-              <span role="alert">{calendar.error === null
-                ? t("年度用量数据不完整")
-                : t("无法加载年度用量：{error}", { error: calendar.error })}</span>
-              <button type="button" className={controls.secondary} onClick={() => setCalendarVersion((version) => version + 1)}>{t("重试")}</button>
-            </>
-            : <span role="status">{t("正在加载…")}</span>}
+          <span role={!calendarRequest || calendarFailed ? "alert" : "status"}>{
+            !calendarRequest || calendarError === null ? t("年度用量数据不完整")
+              : calendarError !== undefined ? t("无法加载年度用量：{error}", { error: calendarError })
+              : t("正在加载…")
+          }</span>
+          {(calendarFailed || calendarRetryPending) && <button type="button" className={controls.secondary}
+            aria-disabled={calendarRetryPending || undefined} aria-busy={calendarRetryPending || undefined}
+            onClick={requestCalendarRetry}>{t("重试")}</button>}
         </Card>,
     },
   ] : [{
     key: "overview-status",
     estimatedHeight: 56,
     content: <Card className={styles.status}>
-      {rangeError !== null
-        ? <>
-          <span role="alert">{t("无法加载概览：{error}", { error: rangeError })}</span>
-          <button type="button" className={controls.secondary} onClick={retryOverview}>{t("重试")}</button>
-        </>
-        : <span role="status">{t("正在加载概览…")}</span>}
+      <span role={rangeError !== null ? "alert" : "status"}>{rangeError !== null
+        ? t("无法加载概览：{error}", { error: rangeError }) : t("正在加载概览…")}</span>
+      {(rangeError !== null || rangeRetryPending) && <button type="button" className={controls.secondary}
+        aria-disabled={rangeRetryPending || undefined} aria-busy={rangeRetryPending || undefined}
+        onClick={requestRangeRetry}>{t("重试")}</button>}
     </Card>,
   }];
 
