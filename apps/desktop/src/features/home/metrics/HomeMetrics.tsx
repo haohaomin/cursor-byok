@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from "react";
-import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
+import { formatCompactInteger, formatFixedPercentage, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
 import { informationOutlineIcon } from "../../../shared/ui/icons";
@@ -26,7 +26,7 @@ function formatMetricValue(value: number) {
 }
 
 function formatRate(value: number | null) {
-  return value === null ? t("暂无数据") : `${(Math.max(0, Math.min(1, value)) * 100).toFixed(2)}%`;
+  return value === null ? t("暂无数据") : formatFixedPercentage(Math.max(0, Math.min(1, value)) * 100);
 }
 
 function calculateRate(numerator: number, denominator: number) {

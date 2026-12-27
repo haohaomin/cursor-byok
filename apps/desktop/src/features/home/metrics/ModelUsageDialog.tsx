@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelTokenPricing, ModelUsage, TokenPricingSettings } from "../../../shared/api";
-import { formatInteger } from "../../../shared/utils/numberFormat";
+import { formatFixedPercentage, formatInteger } from "../../../shared/utils/numberFormat";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
 import { Modal } from "../../../shared/ui/Modal";
 import { VirtualList } from "../../../shared/virtual/VirtualList";
@@ -36,7 +36,7 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
       [t("异常"), formatInteger(m.failed_calls)],
     ];
     if (metric === "cache") return [
-      [t("缓存命中率"), m.cache_read_tokens + m.input_tokens > 0 ? `${(100 * m.cache_read_tokens / (m.cache_read_tokens + m.input_tokens)).toFixed(2)}%` : t("暂无数据")],
+      [t("缓存命中率"), m.cache_read_tokens + m.input_tokens > 0 ? formatFixedPercentage(100 * m.cache_read_tokens / (m.cache_read_tokens + m.input_tokens)) : t("暂无数据")],
       [t("非缓存输入"), formatInteger(m.input_tokens)],
       [t("缓存读取"), formatInteger(m.cache_read_tokens)],
       [t("缓存写入"), formatInteger(m.cache_write_tokens)],
