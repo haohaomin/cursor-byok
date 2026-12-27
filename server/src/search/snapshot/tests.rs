@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn invalid_snapshot_metadata_is_not_a_collector_diagnostic() {
+    let mut collector = Collector::new("/workspace".into(), vec![ContentType::Code]);
+    for invalid in [
+        json!({"ok":false,"error":"PRIVATE","files":[{"data":"PRIVATE"}]}),
+        json!({"ok":true,"fingerprint":"a".repeat(64),"inventory":"PRIVATE"}),
+    ] {
+        let error = collector.accept_payload(invalid).unwrap_err();
+        assert!(!error.contains("PRIVATE"));
+    }
+}
+
+#[test]
 fn collector_rejects_changed_roots_unrequested_bodies_and_duplicates() {
     let mut collector = Collector::new("/workspace".into(), vec![ContentType::Code]);
     let fingerprint = "a".repeat(64);
@@ -20,6 +32,12 @@ fn collector_rejects_changed_roots_unrequested_bodies_and_duplicates() {
     assert!(collector.accept_payload(wrong).is_err());
     let correct =
         json!({"ok":true,"fingerprint":fingerprint,"files":[{"path":"public.rs","data":"YWJj"}]});
+    let mut bad = correct.clone();
+    bad["files"] = json!("PRIVATE");
+    assert!(!collector
+        .accept_payload(bad)
+        .unwrap_err()
+        .contains("PRIVATE"));
     let files = collector.accept_payload(correct).unwrap().unwrap();
     assert_eq!(files[0].bytes, b"abc");
 }

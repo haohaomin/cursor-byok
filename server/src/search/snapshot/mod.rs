@@ -19,6 +19,7 @@ const MAX_FILE_BYTES: u64 = 1_000_000;
 mod command;
 mod transfer;
 pub(crate) use command::{normalize_root, valid_root, windows_root};
+pub(crate) use transfer::{diagnostic, MAX_DIAGNOSTIC};
 
 pub(crate) struct Collector {
     root: String,
@@ -76,18 +77,14 @@ impl Collector {
         let Some(payload) = self.transfer.accept(output)? else {
             return Ok(None);
         };
-        let value: Value = serde_json::from_slice(&payload)
-            .map_err(|error| format!("Invalid workspace collection result: {error}"))?;
+        let value: Value =
+            serde_json::from_slice(&payload).map_err(|_| "Invalid workspace collection result")?;
         self.accept_payload(value)
     }
 
     fn accept_payload(&mut self, value: Value) -> Result<Option<Vec<SnapshotFile>>, String> {
-        if value.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err(value
-                .get("error")
-                .and_then(Value::as_str)
-                .unwrap_or("Workspace collection failed")
-                .into());
+        if value.get("ok").and_then(Value::as_bool) != Some(true) || value.get("error").is_some() {
+            return Err("Invalid workspace collection result".into());
         }
         let fingerprint = value
             .get("fingerprint")
@@ -99,7 +96,7 @@ impl Collector {
                 let inventory: SourceInventory = serde_json::from_value(
                     value.get("inventory").cloned().ok_or("Missing inventory")?,
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|_| "Invalid workspace inventory")?;
                 if inventory.root != self.root {
                     return Err("Workspace collection returned a different root".into());
                 }
@@ -164,7 +161,7 @@ impl Collector {
                 let bodies: Vec<FileBody> = serde_json::from_value(
                     value.get("files").cloned().ok_or("Missing source bodies")?,
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|_| "Invalid source body batch")?;
                 if bodies.len() != requested.len() {
                     return Err("Incomplete source body batch".into());
                 }

@@ -103,7 +103,10 @@ impl SembleExecution {
                 crate::search::snapshot::MAX_OUTPUT_BYTES,
             )
         } else {
-            (&mut self.collection.stderr, collection::MAX_DIAGNOSTIC)
+            (
+                &mut self.collection.stderr,
+                search::snapshot::MAX_DIAGNOSTIC,
+            )
         };
         if text.len() > limit.saturating_sub(buffer.len()) {
             return Err("Semble collector output exceeded its limit".into());
@@ -174,9 +177,7 @@ pub(crate) async fn client_event(
         },
         Some(Message::ShellResult(shell)) if shell.is_background != Some(true) => {
             match shell.result.as_ref() {
-                Some(Shell::Success(value)) if value.exit_code == 0 => {
-                    Ok(Some(value.stdout.clone()))
-                }
+                Some(Shell::Success(value)) if value.exit_code == 0 => Ok(Some(value)),
                 Some(Shell::Success(value)) => Err(Stopped::Exit {
                     code: value.exit_code,
                     aborted: false,
@@ -210,12 +211,7 @@ pub(crate) async fn client_event(
         return Err(Error::Protocol("Invalid Semble execution stage".into()));
     };
     match terminal {
-        Ok(output) => {
-            if let Some(output) = output {
-                state.collection.stdout = output;
-            }
-            advance(entry, runtime).await
-        }
+        Ok(output) => advance(entry, runtime, output).await,
         Err(reason) => {
             let (card, error) = state.collection.stopped(&entry.call.model_call_id, reason);
             complete_error(&entry.call, entry.started_at_ms, state, runtime, error).await;
@@ -241,7 +237,11 @@ async fn append(
     }
 }
 
-async fn advance(entry: PendingExec, runtime: &CursorToolRuntime) -> Result<ClientExecEvent> {
+async fn advance(
+    entry: PendingExec,
+    runtime: &CursorToolRuntime,
+    receipt: Option<&pb::ShellSuccess>,
+) -> Result<ClientExecEvent> {
     let PendingExec {
         call,
         context,
@@ -253,10 +253,7 @@ async fn advance(entry: PendingExec, runtime: &CursorToolRuntime) -> Result<Clie
         return Err(Error::Protocol("Invalid Semble execution stage".into()));
     };
     let collected = state.collection.completed(&call.model_call_id, None);
-    match state
-        .collector
-        .accept(&std::mem::take(&mut state.collection.stdout))
-    {
+    match state.collector.accept(state.collection.page(receipt)) {
         Ok(Some(files)) => {
             let owner = runtime.clone();
             let call_id = call.call_id.clone();

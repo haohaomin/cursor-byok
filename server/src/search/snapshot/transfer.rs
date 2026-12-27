@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 
 const PAGE_BYTES: usize = 256 * 1024;
 const MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_DIAGNOSTIC: usize = 16 * 1024;
 
 #[derive(Default)]
 pub(super) struct Transfer {
@@ -15,11 +16,26 @@ pub(super) struct Transfer {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Page {
     offset: usize,
     total: usize,
     sha256: String,
     data: String,
+}
+
+// A collector error is a separate response, never a field on a source page.
+pub(crate) fn diagnostic(output: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Diagnostic {
+        error: String,
+    }
+    if output.len() > MAX_DIAGNOSTIC {
+        return None;
+    }
+    let error = serde_json::from_str::<Diagnostic>(output).ok()?.error;
+    (!error.trim().is_empty()).then_some(error)
 }
 
 impl Transfer {
@@ -33,12 +49,10 @@ impl Transfer {
     }
 
     pub(super) fn accept(&mut self, output: &str) -> Result<Option<Vec<u8>>, String> {
-        let value: Value = serde_json::from_str(output)
-            .map_err(|e| format!("Invalid workspace response page: {e}"))?;
-        if let Some(error) = value.get("error").and_then(Value::as_str) {
-            return Err(error.into());
-        }
-        let page: Page = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        // Deserializer errors can quote the unverified input verbatim.
+        let page: Page = serde_json::from_str(output).map_err(|_| {
+            diagnostic(output).unwrap_or_else(|| "Invalid workspace response page".into())
+        })?;
         if page.offset != self.bytes.len()
             || page.total == 0
             || page.total > MAX_RESPONSE_BYTES
@@ -123,6 +137,31 @@ mod tests {
         transfer.request(&mut request);
         assert_eq!(request["offset"], 0);
         assert!(request["response_sha256"].is_null());
+    }
+
+    #[test]
+    fn only_a_standalone_diagnostic_can_be_returned_as_an_error() {
+        let mut transfer = Transfer::default();
+        let reason = "workspace changed";
+        assert_eq!(
+            transfer
+                .accept(&json!({"error":reason}).to_string())
+                .unwrap_err(),
+            reason
+        );
+        for invalid in [
+            json!({"error":"PRIVATE", "data":"PRIVATE"}),
+            json!({"offset":"PRIVATE", "total":6}),
+            json!({"error":"PRIVATE".repeat(4096)}),
+            {
+                let mut mixed = page(b"contents", 0);
+                mixed["error"] = json!("PRIVATE");
+                mixed
+            },
+        ] {
+            let error = transfer.accept(&invalid.to_string()).unwrap_err();
+            assert!(!error.contains("PRIVATE"), "echoed unverified page");
+        }
     }
 
     #[test]

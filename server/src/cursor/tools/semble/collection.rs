@@ -1,5 +1,6 @@
 //! Terminal presentation for one workspace collection Exec, never a model tool call.
 use crate::cursor::protocol::{events::server_interaction, proto::agent::v1 as pb};
+use crate::search::snapshot::{diagnostic, MAX_DIAGNOSTIC};
 
 use super::{now_ms, ExecContext, ToolCall};
 
@@ -9,8 +10,6 @@ pub(super) struct Collection {
     args: pb::ShellArgs,
     started_at_ms: u64,
 }
-
-pub(super) const MAX_DIAGNOSTIC: usize = 16 * 1024;
 
 pub(super) enum Stopped<'a> {
     Rejected(&'a pb::ShellRejected),
@@ -25,27 +24,34 @@ pub(super) enum Stopped<'a> {
     SpawnError(String),
 }
 
-// collect.py emits either a source page or a single error string. Never
-// include raw stdout or partially decoded source pages in cards or history.
-fn diagnostic(stdout: &str, stderr: &str) -> String {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Diagnostic {
-        error: String,
-    }
-    if stdout.len() <= MAX_DIAGNOSTIC {
-        if let Ok(reason) = serde_json::from_str::<Diagnostic>(stdout) {
-            if !reason.error.trim().is_empty() {
-                return reason.error;
-            }
-        }
-    }
-    stderr[..stderr.floor_char_boundary(MAX_DIAGNOSTIC)]
-        .trim()
-        .to_owned()
-}
-
 impl Collection {
+    // Only a status-only receipt can reuse the streamed page. Never
+    // reconstruct a filtered, redirected or truncated final response.
+    pub(super) fn page<'a>(&'a self, receipt: Option<&'a pb::ShellSuccess>) -> &'a str {
+        let Some(value) = receipt else {
+            return &self.stdout;
+        };
+        if !value.stdout.is_empty() {
+            return &value.stdout;
+        }
+        if let Some(combined) = value
+            .interleaved_output
+            .as_deref()
+            .filter(|s| !s.is_empty())
+        {
+            return combined;
+        }
+        if value.output_head.is_some()
+            || value.output_tail.is_some()
+            || value.elided_chars.unwrap_or_default() > 0
+            || value.output_location.is_some()
+            || !value.stderr.is_empty()
+        {
+            return "";
+        }
+        &self.stdout
+    }
+
     pub(super) fn new(call: &ToolCall, context: &ExecContext, command: String) -> Self {
         Self {
             stdout: String::new(),
@@ -130,7 +136,7 @@ impl Collection {
                 command: self.args.command.clone(),
                 working_directory: self.args.working_directory.clone(),
                 exit_code: 0,
-                stdout: "Workspace collection completed.".into(),
+                stdout: "Workspace collector exited with code 0.".into(),
                 ..Default::default()
             }),
         };
@@ -170,23 +176,25 @@ impl Collection {
                 stdout,
                 stderr,
             } => {
-                let detail = diagnostic(
-                    if stdout.is_empty() {
-                        &self.stdout
-                    } else {
-                        stdout
-                    },
-                    if stderr.is_empty() {
-                        &self.stderr
-                    } else {
-                        stderr
-                    },
-                );
+                let stdout = if stdout.is_empty() {
+                    &self.stdout
+                } else {
+                    stdout
+                };
+                let stderr = if stderr.is_empty() {
+                    &self.stderr
+                } else {
+                    stderr
+                };
+                let reason = diagnostic(stdout);
+                let detail = reason
+                    .as_deref()
+                    .unwrap_or_else(|| stderr[..stderr.floor_char_boundary(MAX_DIAGNOSTIC)].trim());
                 let mut message =
                     format!("Workspace collection exited with code {code} (aborted={aborted})");
                 if !detail.is_empty() {
                     message.push_str(": ");
-                    message.push_str(&detail);
+                    message.push_str(detail);
                 }
                 (
                     Result::Failure(pb::ShellFailure {

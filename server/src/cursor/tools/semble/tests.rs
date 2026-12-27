@@ -258,6 +258,82 @@ async fn completed_inventory_advances_once_and_cancellation_ignores_late_results
 }
 
 #[tokio::test]
+async fn collector_accepts_streamed_pages_with_status_only_and_combined_receipts() {
+    use pb::{exec_client_message::Message, shell_result::Result as Shell};
+    for mode in [
+        "status",
+        "combined",
+        "replaced",
+        "excerpt",
+        "redirected",
+        "stderr",
+    ] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, mut receiver) = tool_result_channel();
+        let first = unwrap_exec(
+            start(&runtime, &sender, &call(), &context(), None)
+                .await
+                .unwrap(),
+        );
+        let mut reply = inventory(first.id);
+        let Some(Message::ShellResult(shell)) = &mut reply.message else {
+            unreachable!()
+        };
+        let Some(Shell::Success(output)) = shell.result.as_mut() else {
+            unreachable!()
+        };
+        let page = std::mem::take(&mut output.stdout);
+        if mode == "combined" {
+            output.interleaved_output = Some(page);
+        } else {
+            for part in page.as_bytes().chunks(82) {
+                let chunk = pb::ExecClientMessage {
+                    id: first.id,
+                    message: Some(Message::ShellStream(pb::ShellStream {
+                        event: Some(pb::shell_stream::Event::Stdout(pb::ShellStreamStdout {
+                            data: String::from_utf8(part.to_vec()).unwrap(),
+                        })),
+                    })),
+                    ..Default::default()
+                };
+                assert!(matches!(
+                    codec::client_event(&chunk, &runtime).await.unwrap(),
+                    ClientExecEvent::Pending
+                ));
+            }
+            match mode {
+                "replaced" => output.interleaved_output = Some("filtered".into()),
+                "excerpt" => output.elided_chars = Some(400),
+                "redirected" => output.output_location = Some(Default::default()),
+                "stderr" => output.stderr = "filtered".into(),
+                _ => {}
+            }
+        }
+        let ClientExecEvent::Messages(messages) =
+            codec::client_event(&reply, &runtime).await.unwrap()
+        else {
+            panic!("missing terminal result")
+        };
+        assert_eq!(completed_card(&messages[0]).call_id, shell_call_id(&first));
+        if !matches!(mode, "status" | "combined") {
+            assert_eq!(messages.len(), 1);
+            assert!(receiver.recv().await.unwrap().unwrap().result().is_error);
+            assert!(runtime.running_exec_ids().await.is_empty());
+        } else {
+            assert_eq!(
+                messages.len(),
+                3,
+                "{mode} must request the body exactly once"
+            );
+            assert!(matches!(terminal_result(&messages[0]), Shell::Success(_)));
+            assert_ne!(unwrap_exec(messages).id, first.id);
+            runtime.drain_running().await;
+        }
+        assert!(receiver.try_recv().is_none());
+    }
+}
+
+#[tokio::test]
 async fn rejection_closes_the_terminal_card_and_returns_one_parent_result_without_retry() {
     let runtime = CursorToolRuntime::default();
     let (sender, mut receiver) = tool_result_channel();
