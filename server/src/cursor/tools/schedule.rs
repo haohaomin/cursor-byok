@@ -30,6 +30,7 @@ impl EditSchedule {
     }
 
     pub fn start_or_defer(&mut self, path: String, edit: DeferredEdit) -> Option<DeferredEdit> {
+        let path = super::client_path::key(path).into_owned();
         if let Some(queue) = self.paths.get_mut(&path) {
             queue.waiting.push_back(edit);
             return None;

@@ -44,16 +44,9 @@ pub(super) fn render(
 
 // Never redirect a Read. Only suggest the exact path Await would use.
 fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String> {
-    use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
+    use crate::cursor::tools::client_path;
 
-    // Compare separators only. Path normalization could silently collapse
-    // extra separators or dot components, or reinterpret a Unix filename.
-    let root = Utf8WindowsPath::new(folder);
-    let windows = root.is_absolute()
-        && matches!(
-            root.components().prefix_kind(),
-            Some(Utf8WindowsPrefix::Disk(_) | Utf8WindowsPrefix::UNC(..))
-        );
+    let windows = client_path::windows_absolute(folder);
     let separator = |c| c == '/' || windows && c == '\\';
     let (parent, id) = requested.rsplit_once(separator)?;
     let full = crate::cursor::tools::runtime::terminal_path_for_task(folder, id)?;
@@ -62,18 +55,16 @@ fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String
     if parent == "terminals" {
         let (dir, file) = reported.rsplit_once(separator)?;
         let absolute = if windows {
-            Utf8WindowsPath::new(reported).is_absolute()
+            typed_path::Utf8WindowsPath::new(reported).is_absolute()
         } else {
             reported.starts_with('/')
         };
         let same_dir = dir == parent || absolute && dir.rsplit(separator).next() == Some(parent);
         return (file == id && same_dir).then_some(full);
     }
-    let expected = full.strip_suffix(".txt")?;
-    let matches = |path: &str| {
-        path == expected || windows && path.split(['/', '\\']).eq(expected.split(['/', '\\']))
-    };
-    (matches(requested) && matches(reported)).then_some(full)
+    let expected = client_path::key(full.strip_suffix(".txt")?);
+    (client_path::key(requested) == expected && client_path::key(reported) == expected)
+        .then_some(full)
 }
 
 fn project(

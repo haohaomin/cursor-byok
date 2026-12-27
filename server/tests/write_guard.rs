@@ -95,6 +95,18 @@ async fn batch(runtime: &CursorToolRuntime, calls: &[ToolCall]) -> Vec<Dispatche
         .unwrap()
 }
 
+async fn immediate_execs(calls: &[ToolCall]) -> Vec<pb::exec_server_message::Message> {
+    batch(&CursorToolRuntime::default(), calls)
+        .await
+        .into_iter()
+        .flat_map(|start| start.messages)
+        .filter_map(|m| match m.message {
+            Some(pb::agent_server_message::Message::ExecServerMessage(e)) => e.message,
+            _ => None,
+        })
+        .collect()
+}
+
 #[tokio::test]
 async fn mutation_queue_orders_deletes_only_against_the_same_file() {
     use pb::exec_server_message::Message;
@@ -111,15 +123,7 @@ async fn mutation_queue_orders_deletes_only_against_the_same_file() {
             call.index = i;
             call.call_id = format!("call-{i}");
         }
-        let requests: Vec<_> = batch(&CursorToolRuntime::default(), &calls)
-            .await
-            .into_iter()
-            .flat_map(|start| start.messages)
-            .filter_map(|m| match m.message {
-                Some(pb::agent_server_message::Message::ExecServerMessage(e)) => e.message,
-                _ => None,
-            })
-            .collect();
+        let requests = immediate_execs(&calls).await;
         assert_eq!(requests.len(), 2, "delete_first={delete_first}");
         match &requests[0] {
             Message::ReadArgs(args) if !delete_first => assert_eq!(args.path, "a"),
@@ -127,6 +131,32 @@ async fn mutation_queue_orders_deletes_only_against_the_same_file() {
             _ => panic!("wrong first operation"),
         }
         assert!(matches!(&requests[1], Message::DeleteArgs(args) if args.path == "b"));
+    }
+}
+
+#[tokio::test]
+async fn mutation_queue_orders_windows_path_variants_without_rewriting_client_paths() {
+    use pb::exec_server_message::Message;
+    for (first, next, same) in [
+        (r"C:\项目 目录\a.md", "c:/项目 目录/a.md", true),
+        (r"d:\src\a", r"D:/src\a", true),
+        (r"\\host\share\dir\a", r"\\host\share/dir/a", true),
+        (r"D:\src\a", r"E:\src\a", false),
+        (r"D:\src\a", r"D:\Src\a", false),
+        (r"D:\src\a", r"D:\src\.\a", false),
+        (r"D:\src\a", r"D:\src\\a", false),
+        (r"/mnt/d/src\a", "/mnt/d/src/a", false),
+        ("/mnt/d/src/a", "/mnt/D/src/a", false),
+    ] {
+        let write = invocation("Write", json!({"path":first,"contents":"new"}));
+        let mut delete = invocation("Delete", json!({"path":next}));
+        delete.index = 1;
+        let requests = immediate_execs(&[write, delete]).await;
+        assert_eq!(requests.len(), if same { 1 } else { 2 }, "{first} / {next}");
+        assert!(matches!(&requests[0], Message::ReadArgs(args) if args.path == first));
+        if !same {
+            assert!(matches!(&requests[1], Message::DeleteArgs(args) if args.path == next));
+        }
     }
 }
 
@@ -672,6 +702,12 @@ async fn terminal_read_hint_compares_windows_separators_and_keeps_the_await_path
             Some(r"\\host\share\terminals\42.txt"),
         ),
         ("D:/t", r"D:\t\42", "D:/t/42", Some("D:/t/42.txt")),
+        ("D:/t", r"d:\t\42", "D:/t/42", Some("D:/t/42.txt")),
+        (r"d:\t", "d:/t/42", "D:/t/42", Some(r"d:\t\42.txt")),
+        ("D:/t", r"d:\T\42", "", None),
+        ("D:/t", r"E:\t\42", "", None),
+        ("D:/t", r"d:t\42", "", None),
+        ("/mnt/d/t", "/mnt/D/t/42", "", None),
         ("D:/t", r"D:\t\42", "D:/t/43", None),
         ("D:/t", r"D:\t\42", "D:/other/42", None),
         ("D:/t", r"D:\t\..\t\42", "", None),
