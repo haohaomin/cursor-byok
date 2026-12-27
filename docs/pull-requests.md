@@ -231,13 +231,15 @@
 
 ## 2026-12-27 上游 PR 复测
 
-归档上游的 42 个开放 PR 均与[固定版本索引](#固定版本索引)中的提交号一致。下表记录本次复测涉及的 5 个 PR。对应的[本地修复与回放结果](issues.md#上游问题复测)基于 `v1.2.71`，未整包合并上游补丁，未发布或改变上游状态。
+归档上游的 42 个开放 PR 均与[固定版本索引](#固定版本索引)中的提交号一致。下表记录本次复测涉及的 7 个 PR。对应的[本地修复与回放结果](issues.md#上游问题复测)基于 `v1.2.71`，未整包合并上游补丁，未发布或改变上游状态。
 
 | 上游 PR 与版本 | 本地处理 |
 | --- | --- |
 | [#378](https://github.com/leookun/cursor-byok/pull/378) `1b29c79f` | 保留本仓库的摘要发布和检查点恢复逻辑。`d17faaeb` 处理新连接从旧检查点接管排队追问时，追加历史与最近回答不能同时保留的问题。`4be072eb` 补修重发旧输入时首笔写入失败导致的回退。 |
 | [#484](https://github.com/leookun/cursor-byok/pull/484) `ea5864a2`、[#513](https://github.com/leookun/cursor-byok/pull/513) `87ee81dc`、[#515](https://github.com/leookun/cursor-byok/pull/515) `ef0bd94b` | 保留原有父子关系和重试判断。`f1970390` 单独区分无消息 ID、正文相同但说明 ID 不同的指令。#515 仍不采用，见[重复回合和父任务进度回归](history/pull-requests/2026-10-28-pr515-check.md)。 |
 | [#245](https://github.com/leookun/cursor-byok/pull/245) `a29f7190` | 沿用本仓库的后台任务编排和检查点投递。`48a91009` 统一完成通知与等待请求的 ID 处理，重启后过期提问不会再次唤醒父任务。 |
+| [#498](https://github.com/leookun/cursor-byok/pull/498) `c7114878` | 沿用远程 Agent 经本机推理的设置。`90f0f697` 区分 [WSL 2 NAT、SSH 与远端 MCP](remote-ssh.md)。Windows 上复测 18 种路由和 4 组 WSL 读文件、执行命令的回执。原生 SSH 审批和 WSL 窗口另验。 |
+| [#237](https://github.com/leookun/cursor-byok/pull/237) `ef060ea5` | 保留 Rust 的标题接口。在 [Windows 11](issues.md#windows-11-与-wsl-2) 复测 NameTab 以及两个 NameAgent 入口，覆盖附图、手动改名、并行候选和无效输入。窗口数据服务使用替身，待核对原生列表。 |
 
 ## 2026-12-26 上游 PR 复测
 
