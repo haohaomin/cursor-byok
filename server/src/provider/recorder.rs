@@ -58,11 +58,17 @@ impl Drop for CancelOnDrop {
             );
             return;
         };
-        runtime.spawn(async move {
-            if let Err(error) = recorder.cancelled().await {
-                tracing::warn!(call_id = recorder.call_id(), %error, "failed to mark dropped LLM call cancelled");
-            }
-        });
+        // A group can drop its active candidate before the HTTP handler
+        // finishes. Register the write synchronously so shutdown sees it.
+        let pending = &self.recorder.inner.store.writes.pending_call_finishes;
+        pending.spawn_on(
+            async move {
+                if let Err(error) = recorder.cancelled().await {
+                    tracing::warn!(call_id = recorder.call_id(), %error, "failed to mark dropped LLM call cancelled");
+                }
+            },
+            &runtime,
+        );
     }
 }
 
@@ -474,24 +480,19 @@ mod tests {
         .await
         .unwrap();
 
+        let writer = store.writes.lock().await;
         drop(recorder.cancel_on_drop());
-
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
-        loop {
-            let status: String =
-                sqlx::query_scalar("SELECT status FROM llm_calls WHERE call_id = ?")
-                    .bind("cancel-on-drop")
-                    .fetch_one(store.pool())
-                    .await
-                    .unwrap();
-            if status == "cancelled" {
-                break;
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "unfinished recorder stayed running after its stream was dropped"
-            );
-            tokio::task::yield_now().await;
-        }
+        let drain = store.writes.drain_call_finishes();
+        tokio::pin!(drain);
+        assert!(
+            futures_util::poll!(&mut drain).is_pending(),
+            "shutdown skipped a pending cancellation"
+        );
+        drop(writer);
+        tokio::time::timeout(std::time::Duration::from_secs(1), drain)
+            .await
+            .unwrap();
+        let call = store.llm_call("cancel-on-drop").await.unwrap().unwrap();
+        assert_eq!(call.status, "cancelled");
     }
 }

@@ -3,6 +3,7 @@ mod alias_timing_settings;
 mod channel_nullable;
 mod commit_settings;
 mod desktop_settings;
+mod model_tests;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -656,6 +657,7 @@ async fn model_groups_round_trip_through_management_routes_and_keep_api_authoriz
 
 struct Fixture {
     router: Router,
+    service: super::ControlService,
     store: Store,
     _directory: tempfile::TempDir,
 }
@@ -665,6 +667,13 @@ async fn fixture() -> Fixture {
 }
 
 async fn fixture_with_cursor_state_db(cursor_state_db: Option<PathBuf>) -> Fixture {
+    fixture_with_provider(cursor_state_db, Arc::new(NoProvider)).await
+}
+
+async fn fixture_with_provider(
+    cursor_state_db: Option<PathBuf>,
+    provider: Arc<dyn Provider>,
+) -> Fixture {
     let directory = tempfile::tempdir().unwrap();
     let store = Store::connect(&format!(
         "sqlite://{}",
@@ -675,7 +684,7 @@ async fn fixture_with_cursor_state_db(cursor_state_db: Option<PathBuf>) -> Fixtu
     let plugins = PluginRegistry::for_test(store.clone(), directory.path()).unwrap();
     let mut service = super::ControlService::new(
         store.clone(),
-        Arc::new(NoProvider),
+        provider,
         plugins.test_runtime(),
         plugins,
         NetworkClients::new(store.clone()),
@@ -685,7 +694,8 @@ async fn fixture_with_cursor_state_db(cursor_state_db: Option<PathBuf>) -> Fixtu
         service = service.with_cursor_state_db(path);
     }
     Fixture {
-        router: super::api_router(service),
+        router: super::api_router(service.clone()),
+        service,
         store,
         _directory: directory,
     }

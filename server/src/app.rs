@@ -25,10 +25,9 @@ pub struct App {
     router: axum::Router,
     control_router: axum::Router,
     registry: TransportRegistry,
-    harness: CursorHarness,
+    control: control::ControlService,
     store: Store,
     plugins: PluginRegistry,
-    plugin_install_authorizer: control::PluginInstallAuthorizer,
 }
 
 impl App {
@@ -86,30 +85,29 @@ impl App {
             plugins.clone(),
             clients.clone(),
         )?;
-        let harness = control.cursor_harness().clone();
-        let plugin_install_authorizer = control.plugin_install_authorizer();
         let router = api::router(registry.clone(), clients)?.merge(byok);
         let control_router = match &config.console {
-            Some(ConsoleSource::Directory(directory)) => control::web_router(control, directory),
-            Some(ConsoleSource::Proxy(target)) => {
-                control::proxy_web_router(control, target.clone())
+            Some(ConsoleSource::Directory(directory)) => {
+                control::web_router(control.clone(), directory)
             }
-            None => control::api_router(control),
+            Some(ConsoleSource::Proxy(target)) => {
+                control::proxy_web_router(control.clone(), target.clone())
+            }
+            None => control::api_router(control.clone()),
         };
         Ok(Self {
             router,
             control_router,
             registry,
-            harness,
+            control,
             store,
-            plugin_install_authorizer,
             plugins,
             config,
         })
     }
 
     pub fn plugin_install_authorizer(&self) -> control::PluginInstallAuthorizer {
-        self.plugin_install_authorizer.clone()
+        self.control.plugin_install_authorizer()
     }
 
     /// Adds desktop management routes and frontend assets to the local interface.
@@ -130,7 +128,7 @@ impl App {
     }
 
     pub fn harness(&self) -> CursorHarness {
-        self.harness.clone()
+        self.control.cursor_harness().clone()
     }
 
     pub fn store(&self) -> Store {
@@ -158,10 +156,10 @@ impl App {
         let automation_stop = shutdown.child_token();
         let _automation_guard = automation_stop.clone().drop_guard();
         let automations = tokio::spawn(self.plugins.run_automations(automation_stop.clone()));
-        self.harness.set_backend_addr(address);
+        let harness = self.control.cursor_harness();
+        harness.set_backend_addr(address);
         tracing::info!(%address, "cursor server listening");
         let registry = self.registry;
-        let harness = self.harness;
         let graceful = shutdown.clone();
         let control = self.control_router.merge(crate::mcp::router(
             crate::mcp::Gateway::new(self.store.clone()),
@@ -180,6 +178,7 @@ impl App {
             result = &mut server => Some(result),
             () = shutdown.cancelled() => None,
         };
+        self.control.stop_model_checks();
         if let Err(error) = harness.shutdown().await {
             tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
         }
@@ -195,11 +194,17 @@ impl App {
                     Ok(())
                 }),
         };
-        if tokio::time::timeout(Duration::from_secs(2), registry.shutdown_traces())
+        let flush = async {
+            tokio::join!(
+                registry.shutdown_traces(),
+                self.store.writes.drain_call_finishes()
+            );
+        };
+        if tokio::time::timeout(Duration::from_secs(2), flush)
             .await
             .is_err()
         {
-            tracing::warn!("timed out flushing Cursor traces");
+            tracing::warn!("timed out flushing Cursor traces and model calls");
         }
         automation_stop.cancel();
         let _ = automations.await;

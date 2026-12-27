@@ -46,6 +46,7 @@ pub struct ControlService {
     plugin_runtime: PluginRuntime,
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
+    model_checks_stop: CancellationToken,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
     plugin_install_authorizer: PluginInstallAuthorizer,
     legacy_import: Arc<legacy_import::LegacyModelImport>,
@@ -189,6 +190,7 @@ impl ControlService {
             plugin_runtime,
             plugins,
             clients,
+            model_checks_stop: CancellationToken::new(),
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
             plugin_install_authorizer: PluginInstallAuthorizer::default(),
             legacy_import: Arc::new(legacy_import::LegacyModelImport::new(
@@ -429,17 +431,7 @@ impl ControlService {
         model_hash: &str,
         test_id: &str,
     ) -> Result<ModelConnectivityResult> {
-        let cancellation = CancellationToken::new();
-        let cancellation = {
-            let mut tests = self
-                .model_tests
-                .lock()
-                .expect("model test registry mutex poisoned");
-            tests
-                .entry(test_id.to_owned())
-                .or_insert_with(|| cancellation.clone())
-                .clone()
-        };
+        let cancellation = self.model_test_cancellation(test_id);
         let result = self.run_model_test(model_hash, cancellation).await;
         self.model_tests
             .lock()
@@ -449,14 +441,21 @@ impl ControlService {
     }
 
     pub fn cancel_model_test(&self, test_id: &str) {
-        let cancellation = {
-            let mut tests = self
-                .model_tests
-                .lock()
-                .expect("model test registry mutex poisoned");
-            tests.entry(test_id.to_owned()).or_default().clone()
-        };
-        cancellation.cancel();
+        self.model_test_cancellation(test_id).cancel();
+    }
+
+    pub(crate) fn stop_model_checks(&self) {
+        self.model_checks_stop.cancel();
+    }
+
+    // DELETE may arrive before POST. Both must use the same child token.
+    fn model_test_cancellation(&self, test_id: &str) -> CancellationToken {
+        self.model_tests
+            .lock()
+            .expect("model test registry mutex poisoned")
+            .entry(test_id.to_owned())
+            .or_insert_with(|| self.model_checks_stop.child_token())
+            .clone()
     }
 
     async fn run_model_test(
@@ -467,6 +466,9 @@ impl ControlService {
         const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
         const TEST_PROMPT: &str = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation.";
 
+        if cancellation.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
         let call_state = Arc::new(crate::model::ModelCallState::default());
         let mut model = ModelSpec::new(model_hash);
         let mut test_timeout = TEST_TIMEOUT;
@@ -624,7 +626,7 @@ impl ControlService {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
         let base_url = crate::model::normalize_request_url(&input.base_url)?;
-        discovery::discover_models_from_endpoint(
+        let discover = discovery::discover_models_from_endpoint(
             &client,
             match input.model_type {
                 ModelType::OpenAi => ProviderType::OpenAiResponses,
@@ -637,8 +639,11 @@ impl ControlService {
             } else {
                 empty_json_object_ref()
             },
-        )
-        .await
+        );
+        self.model_checks_stop
+            .run_until_cancelled(discover)
+            .await
+            .ok_or(Error::Cancelled)?
     }
 
     pub async fn import_model_backup(&self, backup: &crate::model::ModelBackup) -> Result<usize> {
