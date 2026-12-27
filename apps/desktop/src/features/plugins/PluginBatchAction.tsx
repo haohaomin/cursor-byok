@@ -39,9 +39,9 @@ export function PluginBatchAction({ pluginId, target, onClose, returnFocus }: {
           setStopped(true);
           break;
         }
-        // Keep the original account snapshot, but never send an old account
-        // ID that no longer belongs to the currently published resource.
-        if (!resource.resources.some((account) => account.id === item.id)) {
+        // Keep the original account snapshot, including its generation. The
+        // currently published resource may reuse an ID for a replacement account.
+        if (!resource.resources.some((account) => account.id === item.id && account.createdAtMs === item.createdAtMs)) {
           setResults((previous) => [...previous, {
             id: item.id, name: item.displayName, message: t("来源不可用"), failed: true,
           }]);
