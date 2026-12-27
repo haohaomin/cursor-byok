@@ -8,6 +8,7 @@ import { useChannelControls } from "./channels/useChannelControls";
 import { useChannelSections } from "./channels/useChannelSections";
 import { CursorModelEditor, emptyCursorModelDraft, type CursorModelDraft } from "./CursorModelEditor";
 import { discoveryHeadersKey } from "./cursorDiscoveryHeaders";
+import { rebaseModelOwnedDraft, projectModelOwnedReceipt } from "./modelOwnedDraftRebase";
 import { isPositiveSafeTokenLimit, parseCursorTokenLimit } from "./cursorTokenLimitDrafts";
 import { CursorModelTestResult, isModelTestCancellationState, type CursorModelTestState, type ModelTestCancellationStatus } from "./CursorModelTestResult";
 import { CursorRemoteGuide } from "./CursorRemoteGuide";
@@ -60,6 +61,13 @@ export function CursorSettingsPage() {
   const navigate = useNavigate();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
+  const currentDraft = useRef<CursorModelDraft | null>(null);
+  const editAuthority = useRef<Model | null>(null);
+  const ownedSavePending = useRef(false);
+  const setEditorDraft = (next: CursorModelDraft | null) => {
+    currentDraft.current = next;
+    setDraft(next);
+  };
   const draftRevision = useRef(0);
   const [editing, setEditing] = useState<Model | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
@@ -156,6 +164,7 @@ export function CursorSettingsPage() {
   };
   const openNew = (channel?: ModelChannel) => {
     rememberModelEditorOpener();
+    editAuthority.current = null;
     setDraftChannel(channel);
     const next = emptyCursorModelDraft();
     next.model.sort_order = models.length + 1;
@@ -167,14 +176,15 @@ export function CursorSettingsPage() {
     }
     setEditing(null);
     setModelOptions([]);
-    setDraft(next);
+    setEditorDraft(next);
   };
   const openEdit = (model: Model) => {
     rememberModelEditorOpener(model.model_hash);
+    editAuthority.current = model;
     setDraftChannel(modelChannels.channels.find((c) => c.model_hashes.includes(model.model_hash)));
     setEditing(model);
     setModelOptions([model.model_id]);
-    setDraft({
+    setEditorDraft({
       providerId: `builtin/${model.type}`,
       model: modelInput(model),
       tokenLimitEdits: {},
@@ -198,8 +208,29 @@ export function CursorSettingsPage() {
       setModelOptions([]);
       if (next) next = { ...next, manualBatchIds: undefined };
     }
-    setDraft(next);
+    if (!next) editAuthority.current = null;
+    setEditorDraft(next);
   };
+  const sameEditedModel = (opened: Model, catalogue: Model[]) => catalogue.find(model =>
+    model.model_hash === opened.model_hash && model.created_at_ms === opened.created_at_ms && model.type === opened.type);
+  const reconcileOwnedFields = (latest: Model, current: CursorModelDraft) => {
+    const base = editAuthority.current;
+    if (!base || base.model_hash !== latest.model_hash || base.created_at_ms !== latest.created_at_ms || base.type !== latest.type) return current;
+    const rebased = rebaseModelOwnedDraft(base, current, latest);
+    editAuthority.current = latest;
+    if (rebased !== current) setEditorDraft(rebased);
+    return rebased;
+  };
+  useLayoutEffect(() => {
+    const current = currentDraft.current;
+    // The measured workflow is an ordinary standalone OpenAI model editor.
+    // Do not rebase channel-managed connection fields or protocol changes.
+    if (!editing || draftChannel || !current || editing.type !== "openai" ||
+        current.model.type !== editing.type || cursorBusy || savingAndTesting || ownedSavePending.current) return;
+    const latest = sameEditedModel(editing, models);
+    if (latest) reconcileOwnedFields(latest, current);
+  }, [editing, draftChannel, models, cursorBusy, savingAndTesting]);
+
   const discover = async (): Promise<boolean> => {
     if (!draft) return false;
     const controller = new AbortController();
@@ -231,11 +262,38 @@ export function CursorSettingsPage() {
   const persist = async (): Promise<Model | null> => {
     if (!draft) return null;
     const session = modelEditorFocus.current;
-    const input = draftInput(draft);
-    const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input)
-      : (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
-    if (saved && session?.originalHash && modelEditorFocus.current === session) session.savedHash = saved.model_hash;
-    return saved;
+    const standaloneEditing = Boolean(editing && !draftChannel && editing.type === "openai");
+    let submitted = standaloneEditing ? currentDraft.current ?? draft : draft;
+    const ordinary = Boolean(standaloneEditing && editing?.type === submitted.model.type);
+    if (ordinary && editing) {
+      const latest = sameEditedModel(editing, appStore.getSnapshot().models);
+      if (!latest) throw new Error(t("模型配置已发生变化，请刷新后重试"));
+      submitted = reconcileOwnedFields(latest, submitted);
+    }
+    const input = draftInput(submitted);
+    if (ordinary) ownedSavePending.current = true;
+    try {
+      const saved = editing ? await appStore.updateCursorModel(editing.model_hash, input)
+        : (await appStore.createModels([input], draftChannel?.id))?.[0] ?? null;
+      if (saved && modelEditorFocus.current === session) {
+        if (session?.originalHash) session.savedHash = saved.model_hash;
+        const current = currentDraft.current;
+        // A successful receipt becomes the next baseline, including a re-key.
+        // Retain user edits accepted during the request, but do not carry an
+        // old, untouched group into the next Save.
+        if (ordinary && current) {
+          const rebased = projectModelOwnedReceipt(submitted, current, saved);
+          if (rebased !== current) setEditorDraft(rebased);
+        }
+        editAuthority.current = saved;
+      }
+      return saved;
+    } finally {
+      // The store may publish the receipt before its Promise returns.
+      // Keep ordinary catalog rebasing paused until receipt projection has
+      // compared actual later edits to the submitted groups.
+      if (ordinary) ownedSavePending.current = false;
+    }
   };
   const batchAddModels = async (drafts: CursorModelDraft[]): Promise<boolean> => {
     if (!draft || drafts.length === 0) return false;
