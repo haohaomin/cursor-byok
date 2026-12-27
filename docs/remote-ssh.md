@@ -6,7 +6,9 @@
 
 按发送时间查看 Windows 上的 BYOK 调用记录。没有记录时，检查 Agent Host 日志中的 `AgentService remote egress` 和具体连接错误。有记录时，核对模型和上游响应。Private Inference 远程环境会忽略该选项。这项设置针对 Agent 请求，远程扩展与 MCP 的连接需单独排查。
 
-[Cursor 社区的 WSL 排查示例](https://forum.cursor.com/t/wsl-workspaces-fail-with-getaddrinfo-ebusy-while-local-windows-workspaces-work/174072)涉及 DNS 错误。当前仅验证了路由选择，尚未在 WSL 实机验证 BYOK。
+[Cursor 社区的 WSL 排查示例](https://forum.cursor.com/t/wsl-workspaces-fail-with-getaddrinfo-ebusy-while-local-windows-workspaces-work/174072)涉及 DNS 错误。当前已在本机验证路由选择和代理请求，尚未在 WSL 实机验证 BYOK。
+
+如果能看到模型、发送时却一直重连，请在本地和 WSL 窗口选择**同一个模型和模式**，各发一次短消息，分别记下时间。模型列表加载成功只说明目录可读。对照本机调用记录和 Agent Host 日志，确认出错时是否收到 `BidiAppend` 与 `RunSSE`，或单独的 `Run`。若日志提到 `NetworkService/IsConnected` 解析失败，即使 HTTP 状态为 200 也请保留错误类型和版本号。[连接探测复测](issues.md#剩余问题复测)记录了这一独立缺陷。分享排查结果时请去掉认证头、密钥、个人路径和对话内容。
 
 ## Remote SSH
 
@@ -47,7 +49,7 @@ Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常
 
 **远程 Semble 采集随 v1.1.0 发布，独立终端审批卡片已随 v1.2.1 发布。** 采集、忽略规则、分页、大目录、相关查询及取消已通过 [SSH 实测](history/issues/2026-10-27-issue469-paging-live.md)。Cursor 3.27.22 的 SSH 窗口曾在用户操作前返回 `Review cancelled or failed`。[PR #13](https://github.com/haohaomin/cursor-byok/pull/13) 将采集审批放在单独的终端卡片上。更新后仍需在同一 SSH 环境验证窗口交互。
 
-当终端策略要求逐次审批时，一次搜索可能需要多次确认。首次列出目录，随后按需读取允许搜索的文件。若拒绝任一步，本次搜索停止。官方 CLI 已在本机验证逐步批准、拒绝和等待审批，[终端卡片区分用户拒绝与启动失败](issues.md#剩余问题复测)的修正仍在本地分支。
+当终端策略要求逐次审批时，一次搜索可能需要多次确认。首次列出目录，随后按需读取允许搜索的文件。若拒绝任一步，本次搜索停止。官方 CLI 已在本机验证逐步批准、拒绝和等待审批，详见[终端卡片区分用户拒绝与启动失败的复测结果](issues.md#剩余问题复测)。
 
 MCP、Skills、Tab、提交信息和其他模型协议尚未完成本轮远程验收，不能据此宣称所有远程能力均已支持。
 

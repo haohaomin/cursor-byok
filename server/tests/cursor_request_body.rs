@@ -268,7 +268,10 @@ async fn bodyless_probes_do_not_wait_for_uploads() {
         .unwrap();
         assert_eq!(response.status(), status);
         if path == PROBE {
-            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/proto");
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/proto"
+            );
             let payload = to_bytes(response.into_body(), 64).await.unwrap();
             // A unary client decodes the HTTP body directly, without a stream header.
             IsConnectedResponse::decode(payload).expect("invalid unary connectivity reply");
