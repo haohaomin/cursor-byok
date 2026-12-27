@@ -23,12 +23,14 @@ use cursor_server::{
     api::cursor,
     cursor::{
         prompting::{PromptAssets, PromptCompiler},
+        protocol::proto::aiserver::v1::IsConnectedResponse,
         transport::TransportRegistry,
     },
     network::NetworkClients,
 };
 use flate2::{write::GzEncoder, Compression};
 use futures_util::stream;
+use prost::Message;
 use tower::ServiceExt;
 
 const LIMIT: usize = 64 * 1024 * 1024;
@@ -265,6 +267,12 @@ async fn bodyless_probes_do_not_wait_for_uploads() {
         .expect("bodyless probes must not wait for upload completion")
         .unwrap();
         assert_eq!(response.status(), status);
+        if path == PROBE {
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/proto");
+            let payload = to_bytes(response.into_body(), 64).await.unwrap();
+            // A unary client decodes the HTTP body directly, without a stream header.
+            IsConnectedResponse::decode(payload).expect("invalid unary connectivity reply");
+        }
     }
     registry.shutdown().await;
 }

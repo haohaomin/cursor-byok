@@ -2,7 +2,7 @@
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{DefaultBodyLimit, Extension, State},
-    http::{header, HeaderMap, HeaderValue, Request, Response, StatusCode},
+    http::{HeaderMap, Request, Response, StatusCode},
     middleware::from_fn_with_state,
     routing::{get, post},
     Router,
@@ -227,15 +227,8 @@ async fn health() -> StatusCode {
 /// message generation) even while the model is still streaming. Always answer
 /// connected with an empty `IsConnectedResponse` so local BYOK generation is
 /// never cancelled by this probe.
-async fn is_connected() -> Result<Response<Body>> {
-    let payload = connect::encode_message(&ai::IsConnectedResponse {})?;
-    let mut response = Response::new(Body::from(payload));
-    *response.status_mut() = StatusCode::OK;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/proto"),
-    );
-    Ok(response)
+async fn is_connected() -> Response<Body> {
+    compatibility::proto(ai::IsConnectedResponse {})
 }
 
 async fn initial_route(registry: &TransportRegistry, request_id: &str) -> Result<TransportRoute> {
@@ -421,13 +414,7 @@ async fn bidi_handler(
             return Err(error);
         }
     }
-    let mut response = Response::new(axum::body::Body::empty());
-    *response.status_mut() = StatusCode::OK;
-    response.headers_mut().insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/proto"),
-    );
-    Ok(response)
+    Ok(compatibility::proto(ai::BidiAppendResponse {}))
 }
 
 fn trace_outcome(

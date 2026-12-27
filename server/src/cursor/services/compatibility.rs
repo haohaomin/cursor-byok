@@ -63,7 +63,7 @@ async fn consume_body(request: Request<Body>) -> Result<()> {
     Ok(())
 }
 
-fn proto(message: impl Message) -> Response<Body> {
+pub(crate) fn proto(message: impl Message) -> Response<Body> {
     let body = message.encode_to_vec();
     let length = body.len();
     let mut response = Response::new(Body::from(body));
