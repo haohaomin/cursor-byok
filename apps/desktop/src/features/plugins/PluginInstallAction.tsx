@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type PluginDirectorySelection } from "../../shared/api";
 import { appStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
@@ -10,6 +10,7 @@ export function PluginInstallAction({ disabled, onBusyChange, directoryHint }: {
   onBusyChange: (busy: boolean) => void;
   directoryHint?: string;
 }) {
+  const addButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [replacement, setReplacement] = useState<{ selection: PluginDirectorySelection; id: string; name: string } | null>(null);
   const [error, setError] = useState("");
@@ -49,10 +50,15 @@ export function PluginInstallAction({ disabled, onBusyChange, directoryHint }: {
   };
 
   return <>
-    <Button disabled={disabled || busy} onClick={() => void choose()} aria-description={directoryHint}>
+    <Button ref={addButton} disabled={disabled || busy} onClick={() => void choose()} aria-description={directoryHint}>
       {busy ? t("正在安装插件…") : t("添加插件")}
     </Button>
     <ConfirmDialog open={replacement !== null} title={t("替换插件")} busy={busy}
+      returnFocus={() => {
+        // The asynchronous preview may have blurred its disabled opener.
+        const target = addButton.current;
+        return target?.isConnected && !target.disabled && target.getClientRects().length ? target : null;
+      }}
       confirmLabel={t("替换")}
       onCancel={() => { if (!busy) { setReplacement(null); setError(""); } }}
       onConfirm={() => void replace()}>
