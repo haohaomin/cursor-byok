@@ -255,9 +255,32 @@ async fn live_unconfirmed_messages_do_not_need_stale_or_repeated_text_blobs() {
 
 #[tokio::test]
 async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
+    missing_previous_text(Some, false).await;
+}
+
+#[tokio::test]
+async fn reconnect_without_client_state_skips_missing_text_already_in_the_local_history() {
+    missing_previous_text(|_| None, false).await;
+}
+
+#[tokio::test]
+async fn reconnect_with_empty_state_skips_missing_text_already_in_the_local_history() {
+    missing_previous_text(|_| Some(Default::default()), false).await;
+}
+
+#[tokio::test]
+async fn reconnect_after_compaction_skips_missing_text_from_the_archived_branch() {
+    missing_previous_text(Some, true).await;
+    missing_previous_text(|_| None, true).await;
+}
+
+async fn missing_previous_text(
+    supply: fn(pb::ConversationStateStructure) -> Option<pb::ConversationStateStructure>,
+    compact: bool,
+) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
-    let state = exchange(
+    let mut state = exchange(
         store.clone(),
         &provider,
         initial("SESSION_A"),
@@ -265,8 +288,19 @@ async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
         None,
     )
     .await;
+    if compact {
+        let mut summary = initial("SESSION_A");
+        summary.conversation_state = Some(state);
+        summary.action = Some(pb::ConversationAction {
+            action: Some(pb::conversation_action::Action::SummarizeAction(
+                Default::default(),
+            )),
+            ..Default::default()
+        });
+        state = exchange(store.clone(), &provider, summary, "compact", None).await;
+    }
     let mut req = initial("SESSION_B");
-    req.conversation_state = Some(state);
+    req.conversation_state = supply(state);
     req.action = Some(action("next", None, false, false));
     let Some(pb::conversation_action::Action::UserMessageAction(update)) =
         req.action.as_mut().unwrap().action.as_mut()
@@ -278,8 +312,23 @@ async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
         text_blob_id: Some(BlobId::digest(b"unavailable").as_bytes().to_vec()),
         ..Default::default()
     });
-    exchange(store, &provider, req, "second", None).await;
-    assert!(runtime(provider.requests().last().unwrap()).contains("steer-next"));
+    let fresh = store.put_blob(b"FRESH_NOTE", &[]).await.unwrap();
+    update.prepend_user_messages.push(pb::UserMessage {
+        message_id: "fresh".into(),
+        text_blob_id: Some(fresh.as_bytes().to_vec()),
+        ..Default::default()
+    });
+    exchange(store.clone(), &provider, req.clone(), "second", None).await;
+    exchange(store, &provider, req, "retry", None).await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 3 + usize::from(compact));
+    let second = &calls[1 + usize::from(compact)];
+    assert_eq!(runtime(second).matches("steer-next").count(), 1);
+    assert_eq!(runtime(second).matches("FRESH_NOTE").count(), 1);
+    assert_eq!(second.history, calls.last().unwrap().history);
+    if !compact {
+        assert!(second.history.starts_with(&calls[0].history));
+    }
 }
 
 #[tokio::test]

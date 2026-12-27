@@ -80,22 +80,38 @@ impl Store {
         &self,
         checkpoint: crate::model::CheckpointId,
     ) -> Result<Vec<(String, String)>> {
+        self.runtime_event_ids(checkpoint, false).await
+    }
+
+    pub(crate) async fn branch_runtime_events(
+        &self,
+        checkpoint: crate::model::CheckpointId,
+    ) -> Result<Vec<(String, String)>> {
+        self.runtime_event_ids(checkpoint, true).await
+    }
+
+    async fn runtime_event_ids(
+        &self,
+        checkpoint: crate::model::CheckpointId,
+        include_current: bool,
+    ) -> Result<Vec<(String, String)>> {
         Ok(sqlx::query_as(
-            "WITH RECURSIVE lineage(id, archived) AS (
-                 SELECT ?, 0
+            "WITH RECURSIVE lineage(id, included) AS (
+                 SELECT ?, ?
                  UNION ALL
                  SELECT COALESCE(c.compacted_from_checkpoint_id, c.parent_checkpoint_id),
-                        l.archived OR c.compacted_from_checkpoint_id IS NOT NULL
+                        l.included OR c.compacted_from_checkpoint_id IS NOT NULL
                  FROM lineage l JOIN conversation_checkpoints c ON c.checkpoint_id = l.id
                  WHERE c.parent_checkpoint_id IS NOT NULL
              )
              SELECT m.message_id, m.runtime_event_id
              FROM lineage l CROSS JOIN checkpoint_messages cm ON cm.checkpoint_id = l.id
              JOIN messages m ON m.conversation_id = cm.conversation_id AND m.message_id = cm.message_id
-             WHERE l.archived AND m.origin = 'runtime' AND m.role = 'user'
+             WHERE l.included AND m.origin = 'runtime' AND m.role = 'user'
                AND m.runtime_event_id IS NOT NULL",
         )
         .bind(checkpoint.0)
+        .bind(include_current)
         .fetch_all(&self.pool)
         .await?)
     }

@@ -12,6 +12,22 @@ use crate::{
 use super::CheckpointBuilder;
 use prost::Message;
 
+pub(super) async fn stored_checkpoint(
+    store: &crate::store::Store,
+    conversation: &ConversationId,
+    state: &pb::ConversationStateStructure,
+) -> Result<Option<CheckpointId>> {
+    if !state.pending_tool_calls.is_empty() || state.turns.is_empty() {
+        return Ok(None);
+    }
+    // Protobuf maps may be serialized in different orders.
+    store
+        .matching_cursor_checkpoint(conversation, state.encoded_len(), |bytes| {
+            Ok(pb::ConversationStateStructure::decode(bytes)? == *state)
+        })
+        .await
+}
+
 fn matches_history(local: &[CanonicalMessage], incoming: &[CanonicalMessage]) -> Result<bool> {
     let local = project_checkpoint_messages(local)?;
     let client = project_checkpoint_messages(incoming)?;
@@ -76,17 +92,8 @@ impl CheckpointBuilder {
                 return Ok(head);
             }
         }
-        if self.base.pending_tool_calls.is_empty() && !self.base.turns.is_empty() {
-            // Protobuf maps may be serialized in different orders.
-            if let Some(id) = self
-                .store
-                .matching_cursor_checkpoint(conversation, self.base.encoded_len(), |bytes| {
-                    Ok(pb::ConversationStateStructure::decode(bytes)? == self.base)
-                })
-                .await?
-            {
-                return Ok(id);
-            }
+        if let Some(id) = stored_checkpoint(&self.store, conversation, &self.base).await? {
+            return Ok(id);
         }
         // An older branch can arrive without an exact local presentation.
         // Reattach local policy only to the identical context in this conversation.

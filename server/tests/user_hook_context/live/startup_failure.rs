@@ -172,6 +172,64 @@ async fn opening_text_requires_a_matching_kv_reply_before_model_dispatch() {
     registry.shutdown().await;
 }
 
+#[tokio::test]
+async fn retry_needs_text_for_a_note_saved_only_after_its_original_base() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("FIRST");
+    let first = exchange(store.clone(), &provider, req.clone(), "first", None).await;
+    let mut other = initial("SECOND");
+    other.conversation_state = Some(first);
+    other.action = Some(action("later", None, false, false));
+    let head = exchange(store.clone(), &provider, other, "second", None).await;
+    req.conversation_state = Some(head);
+    let Some(pb::conversation_action::Action::UserMessageAction(update)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let note = b"NOTE_FROM_LATER";
+    let id = BlobId::digest(note);
+    update.prepend_user_messages.push(pb::UserMessage {
+        message_id: "later".into(),
+        text_blob_id: Some(id.as_bytes().to_vec()),
+        ..Default::default()
+    });
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    drive_with_reply(
+        &registry,
+        &store,
+        "missing",
+        req.clone(),
+        Some("missing user message text Blob"),
+        Some((&id, None)),
+    )
+    .await;
+    assert_eq!(provider.requests().len(), 2);
+    provider.push(answer("retry"));
+    drive_with_reply(
+        &registry,
+        &store,
+        "retry",
+        req,
+        None,
+        Some((&id, Some(note))),
+    )
+    .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(runtime(&requests[2]).matches("NOTE_FROM_LATER").count(), 1);
+    assert!(!requests[2]
+        .history
+        .iter()
+        .any(|m| text(m).contains("steer-later")));
+    registry.shutdown().await;
+}
+
 async fn drive(
     registry: &TransportRegistry,
     store: &Store,

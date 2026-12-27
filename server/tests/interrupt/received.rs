@@ -137,6 +137,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "blob",
         "text-kv",
         "prepend-kv",
+        "prepend-missing",
         "prefetch",
         "history",
         "root-prefetch",
@@ -208,7 +209,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 user.text.clear();
                 user.text_blob_id = Some(vec![1]);
             }
-            "text-kv" | "prepend-kv" => {
+            "text-kv" | "prepend-kv" | "prepend-missing" => {
                 let id = cursor_server::store::BlobId::digest(b"pending user text");
                 let pending = if case == "text-kv" {
                     user
@@ -396,7 +397,7 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 let reply: Option<&[u8]> = match case {
                     "hidden-kv" => Some(b"client"),
                     "root-kv" => Some(br#"{"role":"user","content":"from client"}"#),
-                    "text-kv" => None,
+                    "text-kv" | "prepend-missing" => None,
                     "prepend-kv" => Some(b"mismatched"),
                     "context-staged-wrong-id" => Some(b"\x0a\x03\x0a\x01z"),
                     "context-staged-wrong-length" => Some(b"\x0a\x03\x0a\x01b"),

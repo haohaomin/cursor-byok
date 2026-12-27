@@ -357,6 +357,17 @@ async fn archived_runtime_events_follow_only_compacted_sources_of_the_selected_b
         store.archived_runtime_events(next).await.unwrap(),
         [("first".into(), "user-message:first".into())]
     );
+    let mut branch = store.branch_runtime_events(current).await.unwrap();
+    branch.retain(|(_, event)| event.starts_with("user-message:"));
+    branch.sort();
+    assert_eq!(
+        branch,
+        [
+            ("current".into(), "user-message:current".into()),
+            ("first".into(), "user-message:first".into()),
+            ("second".into(), "user-message:second".into())
+        ]
+    );
     let mut ids = store.archived_runtime_events(current).await.unwrap();
     ids.sort();
     assert_eq!(

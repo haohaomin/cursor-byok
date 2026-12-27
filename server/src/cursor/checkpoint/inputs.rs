@@ -2,8 +2,10 @@
 use std::collections::HashSet;
 
 use crate::{
-    cursor::protocol::input_ids,
-    model::{CanonicalMessage, Origin, Role},
+    cursor::protocol::{input_ids, proto::agent::v1 as pb},
+    model::{CanonicalMessage, ConversationId, Origin, Role},
+    store::Store,
+    Result,
 };
 
 // Rebuilt for the selected checkpoint, independently of receipts still in flight.
@@ -17,6 +19,40 @@ pub(crate) struct SavedInputs {
 }
 
 impl SavedInputs {
+    // Before asking for a note's text, check the same branch that will
+    // receive this input. A retry owns its original base, even on a new head.
+    pub(crate) async fn before_input(
+        store: &Store,
+        conversation: &ConversationId,
+        user: &str,
+        state: Option<&pb::ConversationStateStructure>,
+        history: &[CanonicalMessage],
+    ) -> Result<Self> {
+        let checkpoint = if let Some(anchor) = store
+            .input_anchor(conversation, &format!("cursor:user:{user}"))
+            .await?
+        {
+            Some(anchor.base)
+        } else if let Some(state) = state.filter(|_| !history.is_empty()) {
+            if !history.iter().any(CanonicalMessage::is_summary) {
+                return Ok(Self::from_history(history, &[]));
+            }
+            super::recovery::stored_checkpoint(store, conversation, state).await?
+        } else {
+            store
+                .conversation(conversation)
+                .await?
+                .map(|c| c.current_checkpoint_id)
+        };
+        match checkpoint {
+            Some(id) => Ok(Self::from_history(
+                &[],
+                &store.branch_runtime_events(id).await?,
+            )),
+            None => Ok(Self::from_history(history, &[])),
+        }
+    }
+
     pub(crate) fn from_history(
         messages: &[CanonicalMessage],
         archived: &[(String, String)],

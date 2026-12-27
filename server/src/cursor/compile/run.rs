@@ -298,38 +298,40 @@ pub(crate) async fn preflight(
             return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
         }
     }
-    let base_messages = if let Some(state) = &request.conversation_state {
-        let conversation = ConversationId::new(
+    let conversation = || {
+        ConversationId::new(
             request
                 .conversation_id
                 .as_deref()
                 .unwrap_or(blobs.request_id()),
-        );
-        let history = messages::hydrate(store, blobs, &conversation, state).await?;
-        if let Some(Action::UserMessageAction(action)) =
-            request.action.as_mut().and_then(|a| a.action.as_mut())
-        {
-            // A retry can select an earlier branch than the one supplied.
-            // Only skip fetching old text when the selected input is known.
-            let user = required_user(action)?;
-            if !user.message_id.is_empty()
-                && action
-                    .prepend_user_messages
-                    .iter()
-                    .any(|m| m.pending_text_blob().is_some())
-                && store
-                    .input_anchor(&conversation, &format!("cursor:user:{}", user.message_id))
-                    .await?
-                    .is_none()
-            {
-                let saved = SavedInputs::from_history(&history, &[]);
-                action.retain_unconfirmed(|id| saved.has_bubble(id));
-            }
-        }
-        Some(history)
+        )
+    };
+    let base_messages = if let Some(state) = &request.conversation_state {
+        Some(messages::hydrate(store, blobs, &conversation(), state).await?)
     } else {
         None
     };
+    if let Some(Action::UserMessageAction(action)) =
+        request.action.as_mut().and_then(|a| a.action.as_mut())
+    {
+        let user = required_user(action)?;
+        if !user.message_id.is_empty()
+            && action
+                .prepend_user_messages
+                .iter()
+                .any(|m| !m.message_id.is_empty() && m.pending_text_blob().is_some())
+        {
+            let saved = SavedInputs::before_input(
+                store,
+                &conversation(),
+                &user.message_id,
+                request.conversation_state.as_ref(),
+                base_messages.as_deref().unwrap_or_default(),
+            )
+            .await?;
+            action.retain_unconfirmed(|id| saved.has_bubble(id));
+        }
+    }
     let request_context = context::hydrate(request, context_sync, blobs).await?;
     if context::inline_tools(request).is_none() {
         context::add_mcp_tools(&mut dynamic, &request_context.tools)?;
