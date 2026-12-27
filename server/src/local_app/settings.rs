@@ -434,6 +434,19 @@ mod tests {
     }
 
     #[test]
+    fn clearing_does_not_delete_a_users_empty_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let backup = dir.path().join("backup.json");
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        let replacement = "\u{feff}{\r\n}\r\n";
+        fs::write(&path, replacement).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), replacement);
+        assert!(!backup.exists());
+    }
+
+    #[test]
     fn takeover_without_settings_removes_created_file_on_clear() {
         let directory = tempfile::tempdir().unwrap();
         let settings_path = directory.path().join("settings.json");

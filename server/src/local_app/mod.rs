@@ -286,12 +286,20 @@ async fn apply_cursor_configuration(proxy_url: &str) -> Result<()> {
     Ok(())
 }
 
-// A missing link target is a failed read, not a deleted profile. Atomic
-// settings writes must replace the target file and leave the link intact.
-fn existing_profile_file(path: &std::path::Path) -> Result<Option<std::path::PathBuf>> {
+#[derive(PartialEq, Eq)]
+struct ProfileFile {
+    path: std::path::PathBuf,
+    entry: Option<std::fs::FileType>,
+}
+
+// Resolve the directory as well as the final link. A profile switch must
+// invalidate a prepared write even when both files are identical or absent.
+fn profile_file(path: &std::path::Path) -> Result<ProfileFile> {
     match path.symlink_metadata() {
-        Ok(info) if info.is_symlink() => Ok(Some(path.canonicalize()?)),
-        Ok(_) => Ok(Some(path.to_owned())),
+        Ok(info) => Ok(ProfileFile {
+            path: path.canonicalize()?,
+            entry: Some(info.file_type()),
+        }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             // The profile itself can be a directory link or a Windows junction.
             // Find the nearest existing entry without following its final link,
@@ -300,11 +308,17 @@ fn existing_profile_file(path: &std::path::Path) -> Result<Option<std::path::Pat
                 match parent.symlink_metadata() {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                     Err(e) => return Err(e.into()),
-                    Ok(_) if parent.metadata()?.is_dir() => return Ok(None),
+                    Ok(_) if parent.metadata()?.is_dir() => {
+                        let suffix = path.strip_prefix(parent).expect("ancestor of profile file");
+                        return Ok(ProfileFile {
+                            path: parent.canonicalize()?.join(suffix),
+                            entry: None,
+                        });
+                    }
                     Ok(_) => return Err(error.into()),
                 }
             }
-            Ok(None)
+            Err(error.into())
         }
         Err(error) => Err(error.into()),
     }

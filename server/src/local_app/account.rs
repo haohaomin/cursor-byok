@@ -202,11 +202,12 @@ async fn restore_injected_at(path: &Path, backup_path: &Path) -> Result<()> {
     let Some(backup) = read_backup(backup_path, path)? else {
         return Ok(());
     };
-    let Some(target) = super::existing_profile_file(path)? else {
+    let profile = super::profile_file(path)?;
+    if profile.entry.is_none() {
         std::fs::remove_file(backup_path)?;
         return Ok(());
-    };
-    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(target);
+    }
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(profile.path);
     let mut connection = SqliteConnection::connect_with(&options).await?;
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
     if !current_token(&mut transaction)

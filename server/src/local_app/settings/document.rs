@@ -1,10 +1,5 @@
 //! Edit only the top-level proxy properties. Keep unrelated JSONC source intact.
-use std::{
-    collections::BTreeMap,
-    fs,
-    ops::Range,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, ops::Range, path::Path};
 
 use jsonc_parser::{
     ast, common::Ranged, parse_to_ast, tokens::Token, CollectOptions, CommentCollectionStrategy,
@@ -12,13 +7,13 @@ use jsonc_parser::{
 };
 use serde_json::Value;
 
-use crate::{Error, Result};
+use crate::{local_app::ProfileFile, Error, Result};
 
 use super::{KEYS, NO_PROXY_KEY};
 
 pub(super) struct Document {
     source: String,
-    target: Option<PathBuf>,
+    target: ProfileFile,
     open: usize,
     fields: Vec<Field>,
     has_comments: bool,
@@ -32,19 +27,19 @@ struct Field {
     comma: Option<usize>,
 }
 
-fn load(path: &Path) -> Result<(Option<PathBuf>, String)> {
-    let target = crate::local_app::existing_profile_file(path)?;
-    let text = target
-        .as_ref()
-        .map(fs::read_to_string)
-        .transpose()?
-        .unwrap_or_default();
+fn load(path: &Path) -> Result<(ProfileFile, String)> {
+    let target = crate::local_app::profile_file(path)?;
+    let text = if target.entry.is_some() {
+        fs::read_to_string(&target.path)?
+    } else {
+        String::new()
+    };
     Ok((target, text))
 }
 
 impl Document {
     pub fn existed(&self) -> bool {
-        self.target.is_some()
+        self.target.entry.is_some()
     }
 
     pub fn read(path: &Path) -> Result<Self> {
@@ -192,13 +187,15 @@ impl Document {
         desired: &BTreeMap<String, Value>,
         remove_empty: bool,
     ) -> Result<()> {
-        // If the user replaced a generated file with a link, its target
-        // belongs to them even when only the proxy settings remain.
-        let target = self.target.as_deref().unwrap_or(path);
-        let remove = remove_empty && desired.is_empty() && !self.has_comments && target == path;
-        if !remove && self.values == *desired {
+        // A user may have replaced a generated document with an empty one.
+        if self.values == *desired {
             return Ok(());
         }
+        // Only remove a regular file when clearing our last remaining keys.
+        let remove = remove_empty
+            && desired.is_empty()
+            && !self.has_comments
+            && self.target.entry.is_some_and(|entry| entry.is_file());
         let text = self.render(desired)?;
         // Cursor can save a fresh document while we prepare the backup.
         let (current, source) = load(path)?;
@@ -208,9 +205,9 @@ impl Document {
             ));
         }
         if remove {
-            fs::remove_file(path)?;
+            fs::remove_file(&current.path)?;
         } else {
-            crate::local_app::write_private_file(target, text.as_bytes())?;
+            crate::local_app::write_private_file(&current.path, text.as_bytes())?;
         }
         Ok(())
     }
@@ -237,6 +234,51 @@ mod tests {
         assert!(path.is_symlink());
         for name in ["first", "second"] {
             assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), "{}");
+        }
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn changing_the_profile_directory_cannot_redirect_a_save_or_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("profile");
+        let path = link.join("User/settings.json");
+        let original = r#"{"http.proxy":"http://127.0.0.1:4321"}"#;
+        for name in ["first", "second"] {
+            let user = dir.path().join(name).join("User");
+            fs::create_dir_all(&user).unwrap();
+            fs::write(user.join("settings.json"), original).unwrap();
+        }
+        let point_to = |name: &str| {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(name, &link).unwrap();
+            #[cfg(windows)]
+            assert!(std::process::Command::new("cmd.exe")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(dir.path().join(name))
+                .output()
+                .unwrap()
+                .status
+                .success());
+        };
+        point_to("first");
+        let doc = Document::read(&path).unwrap();
+        let missing_path = link.join("empty/settings.json");
+        let missing = Document::read(&missing_path).unwrap();
+        #[cfg(unix)]
+        fs::remove_file(&link).unwrap();
+        #[cfg(windows)]
+        fs::remove_dir(&link).unwrap();
+        point_to("second");
+        assert!(missing.save(&missing_path, &doc.values, false).is_err());
+        assert!(!missing_path.exists());
+        for remove in [false, true] {
+            assert!(doc.save(&path, &BTreeMap::new(), remove).is_err());
+            for name in ["first", "second"] {
+                let file = dir.path().join(name).join("User/settings.json");
+                assert_eq!(fs::read_to_string(file).unwrap(), original);
+            }
         }
     }
 
