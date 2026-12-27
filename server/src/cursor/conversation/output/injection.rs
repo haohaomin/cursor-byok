@@ -42,24 +42,16 @@ impl ConversationOutput {
         let mut child_input = super::super::inputs::idless_child_input(&action, ids);
         if child_input
             .as_ref()
-            .is_some_and(|id| self.inputs.has_child_input(self.tasks.owner, id.clone()))
+            .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, input))
         {
             return Ok(());
         }
-        let confirmed = |id: &str| {
+        let submitted_notes = action.prepend_user_messages.len();
+        action.retain_unconfirmed(|id| {
             self.is_initial_user(id)
                 || self.inputs.contains_user(id)
                 || self.inputs.saved_bubble(id)
-        };
-        // Only a batch containing an older, confirmed bubble can lose notes
-        // that are part of its original replay identity during hydration.
-        let original_notes = (child_input.is_some()
-            && action
-                .prepend_user_messages
-                .iter()
-                .any(|note| !note.message_id.is_empty() && confirmed(&note.message_id)))
-        .then(|| action.prepend_user_messages.clone());
-        action.retain_unconfirmed(confirmed);
+        });
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;
@@ -75,14 +67,14 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
-            // A first fetch can reveal a UTF-8 BOM. Subsequent deliveries,
-            // including those after TurnEnded, use the decoded text ID.
-            if child_input.is_none() || ids.bom_count() != known_boms {
+            // Remember the delivered notes and any newly decoded BOMs.
+            if child_input.is_none()
+                || ids.bom_count() != known_boms
+                || action.prepend_user_messages.len() != submitted_notes
+            {
                 child_input = super::super::inputs::child_message(
                     user_message,
-                    original_notes
-                        .as_deref()
-                        .unwrap_or(&action.prepend_user_messages),
+                    &action.prepend_user_messages,
                     action.trailing_conversation_history.as_ref(),
                     ids,
                 );

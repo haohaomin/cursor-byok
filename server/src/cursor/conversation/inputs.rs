@@ -23,10 +23,24 @@ pub(crate) struct Inputs(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     seen: HashSet<String>,
-    idless_children: HashSet<(u64, BlobId)>,
+    idless_children: HashMap<(u64, BlobId), HashSet<Vec<BlobId>>>,
     injected_users: HashSet<String>,
     pending: HashMap<String, PendingInput>,
     saved: SavedInputs,
+}
+
+impl State {
+    fn contains_user(&self, id: &str) -> bool {
+        self.injected_users.contains(id) || self.seen.contains(&format!("user-message:{id}"))
+    }
+}
+
+// Keep notes separate from the instruction. Cursor can resend older
+// acknowledged bubbles interleaved with the notes that belong to this turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ChildInput {
+    instruction: BlobId,
+    notes: Vec<(String, BlobId)>,
 }
 
 // After TurnEnded the transport itself handles KV replies. It cannot wait
@@ -35,7 +49,7 @@ struct State {
 pub(super) fn idless_child_input(
     action: &pb::UserMessageAction,
     ids: &TextBlobIds,
-) -> Option<BlobId> {
+) -> Option<ChildInput> {
     let user = action.user_message.as_ref()?;
     if !user.message_id.is_empty() {
         return None;
@@ -54,7 +68,7 @@ pub(super) fn child_message(
     prepended: &[pb::UserMessage],
     trailing: Option<&pb::ConversationHistory>,
     ids: &TextBlobIds,
-) -> Option<BlobId> {
+) -> Option<ChildInput> {
     let mut user = user.clone();
     user.message_id.clear();
     let mut input = pb::UserMessageAction {
@@ -88,7 +102,18 @@ pub(super) fn child_message(
             }
         }
     }
-    Some(BlobId::digest(&input.encode_to_vec()))
+    let notes = input
+        .prepend_user_messages
+        .drain(..)
+        .map(|note| {
+            let digest = BlobId::digest(&note.encode_to_vec());
+            (note.message_id, digest)
+        })
+        .collect();
+    Some(ChildInput {
+        instruction: BlobId::digest(&input.encode_to_vec()),
+        notes,
+    })
 }
 
 // Match selected_context's entries-first ordering and first occurrence wins.
@@ -175,12 +200,46 @@ pub(crate) struct PendingInput {
 }
 
 impl Inputs {
-    pub fn remember_child_input(&self, owner: u64, input: BlobId) {
-        self.0.lock().idless_children.insert((owner, input));
+    pub(super) fn remember_child_input(&self, owner: u64, input: ChildInput) {
+        let notes = input.notes.into_iter().map(|(_, digest)| digest).collect();
+        self.0
+            .lock()
+            .idless_children
+            .entry((owner, input.instruction))
+            .or_default()
+            .insert(notes);
     }
 
-    pub fn has_child_input(&self, owner: u64, input: BlobId) -> bool {
-        self.0.lock().idless_children.contains(&(owner, input))
+    pub(super) fn has_child_input(&self, owner: u64, input: &ChildInput) -> bool {
+        let state = self.0.lock();
+        let Some(batches) = state
+            .idless_children
+            .get(&(owner, input.instruction.clone()))
+        else {
+            return false;
+        };
+        // All delivered notes must still match in order. Only a known
+        // bubble can be extra. A new note ID always changes the instruction.
+        batches.iter().any(|batch| {
+            if batch.len() == input.notes.len() {
+                return batch
+                    .iter()
+                    .eq(input.notes.iter().map(|(_, digest)| digest));
+            }
+            if batch.len() > input.notes.len() {
+                return false;
+            }
+            let mut expected = batch.iter().peekable();
+            for (id, digest) in &input.notes {
+                if expected.next_if_eq(&digest).is_some() {
+                    continue;
+                }
+                if id.is_empty() || !state.saved.has_bubble(id) && !state.contains_user(id) {
+                    return false;
+                }
+            }
+            expected.next().is_none()
+        })
     }
 
     pub fn restore(&self, messages: &[CanonicalMessage], archived: &[(String, String)]) {
@@ -217,9 +276,7 @@ impl Inputs {
         self.0.lock().seen.contains(id)
     }
     pub fn contains_user(&self, message_id: &str) -> bool {
-        let state = self.0.lock();
-        state.injected_users.contains(message_id)
-            || state.seen.contains(&format!("user-message:{message_id}"))
+        self.0.lock().contains_user(message_id)
     }
     pub fn mark_seen(&self, id: String) -> bool {
         self.0.lock().seen.insert(id)
@@ -362,10 +419,45 @@ mod tests {
         }
         let replay = idless_child_input(&action, &ids).unwrap();
         assert_eq!(original, replay);
-        assert!(inputs.has_child_input(1, replay.clone()));
-        assert!(!inputs.has_child_input(2, replay));
+        assert!(inputs.has_child_input(1, &replay));
+        assert!(!inputs.has_child_input(2, &replay));
         action.prepend_user_messages.clear();
-        assert!(!inputs.has_child_input(1, idless_child_input(&action, &ids).unwrap()));
+        assert!(!inputs.has_child_input(1, &idless_child_input(&action, &ids).unwrap()));
+    }
+
+    #[test]
+    fn child_retries_skip_only_known_extras_and_require_the_delivered_note_order() {
+        let inputs = Inputs::default();
+        let key = |notes: &[&str]| {
+            let mut action = pb::UserMessageAction {
+                user_message: Some(pb::UserMessage::default()),
+                ..Default::default()
+            };
+            for &id in notes {
+                action.prepend_user_messages.push(pb::UserMessage {
+                    message_id: id.into(),
+                    text: "same text".into(),
+                    ..Default::default()
+                });
+            }
+            idless_child_input(&action, &TextBlobIds::default()).unwrap()
+        };
+        inputs.remember_child_input(1, key(&["a", "b"]));
+        let saved_id = input_ids::user_message_id("user-message:first", &["a", "b", "older"]);
+        inputs.restore(&[saved(&saved_id)], &[]);
+        let retry = key(&["first", "a", "older", "b"]);
+        assert!(inputs.has_child_input(1, &retry));
+        for changed in [
+            key(&["b", "a"]),
+            key(&["b", "older", "a"]),
+            key(&["a", "b", "new"]),
+            key(&["a", "", "b"]),
+            key(&["a"]),
+        ] {
+            assert!(!inputs.has_child_input(1, &changed));
+        }
+        inputs.restore(&[], &[]);
+        assert!(!inputs.has_child_input(1, &retry));
     }
 
     #[test]
@@ -426,7 +518,7 @@ mod tests {
         );
     }
 
-    fn child_selection(selected_context: Option<pb::SelectedContext>) -> Option<BlobId> {
+    fn child_selection(selected_context: Option<pb::SelectedContext>) -> Option<ChildInput> {
         idless_child_input(
             &pb::UserMessageAction {
                 user_message: Some(pb::UserMessage {

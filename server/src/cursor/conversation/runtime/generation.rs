@@ -433,7 +433,9 @@ pub(super) fn spawn_run_request(
                 }
             };
             prepared.run_id = reserved_run_id.clone();
-            let kickoff = generation.request.action.as_ref().and_then(|a| a.action.as_ref());
+            // Use the selected branch's filtered notes, not the unprocessed
+            // bubbles in the original wire request.
+            let kickoff = request.action.as_ref().and_then(|a| a.action.as_ref());
             if let Some(pb::conversation_action::Action::UserMessageAction(action)) =
                 kickoff.filter(|_| context.kickoff_replay.is_some())
             {

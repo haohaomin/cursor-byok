@@ -359,6 +359,54 @@ async fn child_after_turn_end_matches_text_first_decoded_during_a_live_followup(
 }
 
 #[tokio::test]
+async fn child_after_turn_end_ignores_changes_to_older_acknowledged_bubbles() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push_pending();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let note = |id: &str, text: &str| pb::UserMessage {
+        message_id: id.into(),
+        text: text.into(),
+        ..Default::default()
+    };
+    let mut start = action("first", "INITIAL_504");
+    let Some(pb::conversation_action::Action::UserMessageAction(ref mut kickoff)) = start.action
+    else {
+        unreachable!()
+    };
+    kickoff.prepend_user_messages.push(note("old", "OLD_NOTE"));
+    let (_directory, registry, mut client) =
+        setup_run(&provider, start, Some("generalPurpose".into())).await;
+    client.wait_for_call(&provider).await;
+    let follow = |stale| {
+        let mut follow = action("", "STEER_504");
+        let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) = follow.action
+        else {
+            unreachable!()
+        };
+        batch.prepend_user_messages = vec![note("a", "NOTE_A"), stale, note("b", "NOTE_B")];
+        pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(
+                follow,
+            )),
+        }
+    };
+    client.send(follow(note("first", "STALE_FIRST"))).await;
+    client
+        .replay_after_turn_end(follow(note("old", "STALE_NOTE")))
+        .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let history = serde_json::to_string(&requests[1].history).unwrap();
+    for marker in ["INITIAL_504", "OLD_NOTE", "NOTE_A", "NOTE_B", "STEER_504"] {
+        assert_eq!(history.matches(marker).count(), 1);
+    }
+    assert!(!history.contains("STALE_"));
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 2);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn child_after_turn_end_matches_decoded_text_and_selected_notes() {
     use cursor_server::store::BlobId;
     let provider = fake_provider::FakeProvider::default();

@@ -143,7 +143,7 @@ impl RunGeneration {
         };
         if self.request.subagent_type_name.is_some()
             && super::inputs::idless_child_input(&action, blobs.text_ids())
-                .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, input))
+                .is_some_and(|input| self.inputs.has_child_input(self.tasks.owner, &input))
         {
             return true;
         }
