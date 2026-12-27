@@ -1,9 +1,9 @@
-pub(super) fn js_whitespace(c: char) -> bool {
+pub(in crate::cursor) fn js_whitespace(c: char) -> bool {
     crate::model::TOOL_WHITESPACE.contains(c)
 }
 
 // Proto strings default to empty. Preserve client text verbatim when present.
-pub(super) fn nonblank(text: &str) -> Option<&str> {
+pub(in crate::cursor) fn nonblank(text: &str) -> Option<&str> {
     (!text.trim_matches(js_whitespace).is_empty()).then_some(text)
 }
 

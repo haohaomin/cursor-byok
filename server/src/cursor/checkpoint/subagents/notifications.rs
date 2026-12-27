@@ -2,7 +2,11 @@
 use std::collections::HashMap;
 
 use crate::{
-    cursor::{compile, protocol::proto::agent::v1 as pb},
+    cursor::{
+        compile,
+        protocol::proto::agent::v1 as pb,
+        tools::text::{js_whitespace, nonblank},
+    },
     store::WorkerTask,
     Error, Result,
 };
@@ -16,12 +20,24 @@ pub(super) fn normalize_links(request: &mut pb::AgentRunRequest) {
         return;
     };
     for event in &mut action.completions {
+        // Await and the native card use the trimmed task ID. Normalize it
+        // before the completion ledger and the model see the notification.
+        event.task_id = event.task_id.trim_matches(js_whitespace).to_owned();
         for id in [
             &mut event.tool_call_id,
             &mut event.subagent_id,
             &mut event.thread_id,
         ] {
-            *id = super::trimmed(id.as_deref());
+            *id = id
+                .as_deref()
+                .map(|s| s.trim_matches(js_whitespace))
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+        // Preserve explicit paths byte for byte. A blank placeholder must
+        // not hide the terminal file or give a retry another identity.
+        if event.output_path.as_deref().and_then(nonblank).is_none() {
+            event.output_path = None;
         }
     }
 }

@@ -645,6 +645,16 @@ async fn completed_shell_supplies_the_await_path_only_for_numeric_ids_without_a_
             ..shell.clone()
         },
         pb::BackgroundTaskCompletion {
+            task_id: " 610184\t".into(),
+            output_path: None,
+            ..shell.clone()
+        },
+        pb::BackgroundTaskCompletion {
+            task_id: "610185".into(),
+            output_path: Some(" \u{feff}\t".into()),
+            ..shell.clone()
+        },
+        pb::BackgroundTaskCompletion {
             task_id: "shell-42".into(),
             output_path: None,
             ..shell.clone()
@@ -674,7 +684,15 @@ async fn completed_shell_supplies_the_await_path_only_for_numeric_ids_without_a_
                 .find_map(|line| line.strip_prefix("output_path: "))
         })
         .collect::<Vec<_>>();
-    assert_eq!(paths, ["/tmp/977679.txt", r"C:\项目\terminals\007.txt"]);
+    assert_eq!(
+        paths,
+        [
+            "/tmp/977679.txt",
+            r"C:\项目\terminals\007.txt",
+            r"C:\项目\terminals\610184.txt",
+            r"C:\项目\terminals\610185.txt",
+        ]
+    );
 }
 
 #[tokio::test]

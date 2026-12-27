@@ -169,7 +169,7 @@ async fn late_question_is_acknowledged_without_joining_an_active_parent() {
 
 #[tokio::test]
 async fn padded_worker_link_cannot_revive_a_finished_question() {
-    for field in ["tool", "agent", "absent"] {
+    for field in ["task", "tool", "agent", "absent"] {
         let (_dir, store) = fixtures::temp_store().await;
         let provider = fake_provider::FakeProvider::default();
         provider.push(stop_response("unexpected", "Should not start"));
@@ -178,6 +178,7 @@ async fn padded_worker_link_cannot_revive_a_finished_question() {
         let mut late = question(Some(400), "Expired");
         let item = &mut completions(&mut finish)[0];
         match field {
+            "task" => item.task_id = "  worker\t".into(),
             "tool" => item.tool_call_id = Some(" task-call ".into()),
             "agent" => item.subagent_id = Some(" worker ".into()),
             _ => {
@@ -208,7 +209,8 @@ async fn padded_worker_links_deduplicate_without_merging_threads_or_changing_tex
     let canonical = &mut completions(&mut batch)[0];
     canonical.thread_id = Some("one".into());
     let mut padded = canonical.clone();
-    padded.tool_call_id = Some(" task-call ".into());
+    padded.task_id = "\tworker \u{feff}".into();
+    padded.tool_call_id = Some("\u{feff} task-call ".into());
     padded.subagent_id = Some(" worker ".into());
     padded.thread_id = Some(" one ".into());
     let mut other = canonical.clone();

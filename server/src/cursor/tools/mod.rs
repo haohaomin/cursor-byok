@@ -21,7 +21,7 @@ pub(crate) mod send_message;
 pub(crate) mod send_to_agent;
 mod shell_output;
 pub(crate) mod stream;
-mod text;
+pub(super) mod text;
 mod tool_call_dispatch;
 pub(crate) mod tool_call_result;
 
