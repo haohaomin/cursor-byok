@@ -10,7 +10,7 @@ import { useKeepAliveContext } from "keepalive-for-react";
 
 export type SelectOption = { value: string; label: string; icon?: IconProps["icon"]; iconSrc?: string };
 
-export function Select({ value, options, disabled, ariaLabel, describeSelectedValue, onChange }: { value: string; options: SelectOption[]; disabled?: boolean; ariaLabel: string; describeSelectedValue?: boolean; onChange: (value: string) => void }) {
+export function Select({ value, options, disabled, ariaLabel, describeSelectedValue, ariaDescribedBy, onChange }: { value: string; options: SelectOption[]; disabled?: boolean; ariaLabel: string; describeSelectedValue?: boolean; ariaDescribedBy?: string; onChange: (value: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const listApi = useRef<VirtualListApi | null>(null);
@@ -29,6 +29,8 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
   const routeAvailable = !cache._cacheKey || cache.active;
   const expanded = open && !disabled && routeAvailable;
   const selectedValueId = describeSelectedValue && !open ? `${menuId}-selected-value` : undefined;
+  // Keep explicitly linked help while the committed-value description changes.
+  const describedBy = [selectedValueId, ariaDescribedBy].filter(Boolean).join(" ") || undefined;
 
   useLayoutEffect(() => {
     // Browser history does not necessarily fire outside-pointer/focus events.
@@ -88,7 +90,7 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
   };
   const choose = (option: SelectOption) => { onChange(option.value); setOpen(false); button.current?.focus(); };
   return <>
-    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-describedby={selectedValueId} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActiveValue(selected?.value ?? options[0]?.value ?? null); }} onKeyDown={(event) => {
+    <button ref={button} type="button" className={styles.trigger} aria-label={ariaLabel} aria-describedby={describedBy} aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} disabled={disabled} onClick={() => { const nextOpen = !open; setOpen(nextOpen); if (nextOpen) setActiveValue(selected?.value ?? options[0]?.value ?? null); }} onKeyDown={(event) => {
       if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
       if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
       if (open && (event.key === "Enter" || event.key === " ")) {

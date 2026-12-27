@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelInput, ModelType } from "../../shared/api";
 import { usePresetModelMetadata } from "./usePresetModelMetadata";
@@ -74,6 +74,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
   batchAdding?: boolean;
   channelName?: string;
 }) {
+  const protocolHintId = useId();
   const modelCombobox = useRef<ComboboxHandle>(null);
   const editorFocusRevision = useRef(0);
   const { active, _cacheKey } = useKeepAliveContext();
@@ -266,7 +267,7 @@ export function CursorModelEditor({ draft, modelOptions, discovering, onChange: 
     <div className={styles.grid}>
       {!channelName && <>
       <FormField label={t("模型类型")}><Select ariaLabel={t("模型类型")} describeSelectedValue value={draft.providerId} options={providerOptions} onChange={setProvider} /></FormField>
-      {draft.model.type === "openai" && <FormField label={t("请求协议")} hint={t("只决定请求与响应的格式，不会改变请求地址。")}> <Select ariaLabel={t("请求协议")} describeSelectedValue value={draft.model.openai_endpoint} options={[
+      {draft.model.type === "openai" && <FormField label={t("请求协议")} hint={t("只决定请求与响应的格式，不会改变请求地址。")} hintElementId={protocolHintId}> <Select ariaLabel={t("请求协议")} ariaDescribedBy={protocolHintId} describeSelectedValue value={draft.model.openai_endpoint} options={[
         { value: "/v1/responses", label: "Responses API" },
         { value: "/v1/chat/completions", label: "Chat Completions API" },
       ]} onChange={(openai_endpoint) => setModel({ openai_endpoint })} /></FormField>}

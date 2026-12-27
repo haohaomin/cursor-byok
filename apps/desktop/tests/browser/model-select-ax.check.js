@@ -10,9 +10,11 @@ async page => {
   const results = [];
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Accessibility.enable");
-  async function closedAX(button, field, expected, stage, locale) {
+  const protocolHint = (locale, field) => field === (locale === "zh-CN" ? "请求协议" : "Request protocol")
+    ? (locale === "zh-CN" ? "只决定请求与响应的格式，不会改变请求地址。" : "Only determines the request and response format; it does not change the request URL.") : "";
+  async function snapshotAX(button, field, expected, stage, locale, expanded = false) {
     await nextFrame();
-    check(await button.getAttribute("aria-expanded") === "false", stage + ": Select should be closed");
+    check(await button.getAttribute("aria-expanded") === String(expanded), stage + ": unexpected expanded state");
     check(normalize(await button.innerText()) === expected, stage + ": visible committed value differs");
     const root = (await cdp.send("DOM.getDocument", { depth: 0 })).root.nodeId;
     // Source uses explicit aria-label. Within the sole visible editor each field is unique.
@@ -40,14 +42,29 @@ async page => {
     evidence.present = represented > 0;
     evidence.stableName = normalize(evidence.name) === field;
     evidence.singleAnnouncement = represented === 1;
-    evidence.passed = evidence.role === "button" && evidence.present
-      && evidence.stableName && evidence.singleAnnouncement;
+    const hint = protocolHint(locale, field);
+    const refs = await button.evaluate(el => {
+      const ids = (el.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      return ids.map(id => {
+        const targets = [...document.querySelectorAll("[id]")].filter(target => target.id === id);
+        return {id, count: targets.length, text: targets[0]?.textContent?.replace(/\s+/g, " ").trim() ?? null};
+      });
+    });
+    const expectedRefs = [...(expanded ? [] : [expected]), ...(hint ? [hint] : [])];
+    evidence.refs = refs;
+    evidence.hint = hint;
+    evidence.hintPresent = hint ? occurrences(evidence.description, hint) === 1 : true;
+    evidence.refPass = refs.length === expectedRefs.length && new Set(refs.map(ref=>ref.id)).size === refs.length
+      && refs.every((ref, i) => ref.count === 1 && ref.text === expectedRefs[i]);
+    evidence.passed = evidence.role === "button" && evidence.stableName
+      && (expanded ? represented === 0 : evidence.present && evidence.singleAnnouncement)
+      && evidence.hintPresent && evidence.refPass;
     return evidence;
   }
   async function exercise(dialog, locale, field, before, after, pendingFeedback) {
     const button = dialog.getByRole("button", {name: field, exact: true});
     await button.scrollIntoViewIfNeeded(); await button.focus();
-    const initial = await closedAX(button, field, before, "initial", locale);
+    const initial = await snapshotAX(button, field, before, "initial", locale);
     await button.press("ArrowDown");
     await nextFrame();
     const oldChoice = page.getByRole("option", {name: before, exact: true});
@@ -64,11 +81,20 @@ async page => {
       && await nextChoice.getAttribute("aria-selected") === "false"
       && await nextChoice.getAttribute("data-active") === "true"
       && feedback === pendingFeedback, field + ": keyboard pending control changed");
+    const opened = await snapshotAX(button, field, before, "open", locale, true);
     await button.press("Escape");
     await dialog.waitFor({state:"visible"}); await nextFrame();
     check(await button.evaluate(el => document.activeElement === el), field + ": Escape lost focus");
     check(await page.getByRole("listbox").count() === 0, field + ": Escape left transient popup");
-    const escaped = await closedAX(button, field, before, "escape", locale);
+    const escaped = await snapshotAX(button, field, before, "escape", locale);
+    async function refocus(expected, stage) {
+      await page.keyboard.press("Tab");
+      check(!(await button.evaluate(el => document.activeElement === el)), field + ": Tab did not leave trigger");
+      await page.keyboard.press("Shift+Tab");
+      check(await button.evaluate(el => document.activeElement === el), field + ": Shift+Tab did not return to trigger");
+      return snapshotAX(button, field, expected, stage, locale);
+    }
+    const escapedRefocus = protocolHint(locale, field) ? await refocus(before, "escape-refocus") : null;
     await button.press("ArrowDown");
     await nextChoice.waitFor({state:"visible"});
     check(await nextChoice.getAttribute("data-active") === "true", field + ": next pending choice changed");
@@ -76,9 +102,10 @@ async page => {
     await nextFrame();
     check(await button.evaluate(el => document.activeElement === el), field + ": commit lost trigger focus");
     check(await page.getByRole("listbox").count() === 0, field + ": Enter left transient popup");
-    const committed = await closedAX(button, field, after, "commit", locale);
-    results.push({locale, field, pending: {before, after, feedback}, initial, escaped, committed,
-      passed: initial.passed && escaped.passed && committed.passed});
+    const committed = await snapshotAX(button, field, after, "commit", locale);
+    const commitRefocus = protocolHint(locale, field) ? await refocus(after, "commit-refocus") : null;
+    results.push({locale, field, pending: {before, after, feedback}, initial, opened, escaped, escapedRefocus, committed, commitRefocus,
+      passed: [initial, opened, escaped, escapedRefocus, committed, commitRefocus].filter(Boolean).every(snapshot => snapshot.passed)});
   }
   try {
     for (const locale of ["zh-CN","en-US"]) {
@@ -153,6 +180,6 @@ async page => {
   } finally { await cdp.detach(); }
   const fields=results.filter(x=>x.field);
   return {passed:results.every(x=>x.passed),fieldCount:fields.length,
-    axSnapshots:fields.length*3,missing:fields.flatMap(x=>[x.initial,x.escaped,x.committed]).filter(x=>!x.present).length,
+    axSnapshots:fields.length*3,additionalSnapshots:fields.reduce((n,x)=>n+1+Number(!!x.escapedRefocus)+Number(!!x.commitRefocus),0),missing:fields.flatMap(x=>[x.initial,x.escaped,x.committed]).filter(x=>!x.present).length,
     results,syntheticOnly:true,actualProviderCalls:0};
 }
