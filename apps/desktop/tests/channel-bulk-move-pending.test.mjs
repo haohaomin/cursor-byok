@@ -18,8 +18,9 @@ const [Modal,ModelSelect,Select,FormField,DestructiveConfirm,ChannelEditor]=Arra
 const forbid=()=>assert.fail("outside the fake move and its confirmation");
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const copy=xs=>[...xs];
-const A={model_hash:"A",display_name:"A"};
-const B={model_hash:"B",display_name:"B"};
+const A={model_hash:"A",display_name:"A",type:"openai",created_at_ms:100};
+const B={model_hash:"B",display_name:"B",type:"openai",created_at_ms:200};
+const A2={...A,created_at_ms:300};
 function deferred(){
   let resolve,reject;
   const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
@@ -82,7 +83,8 @@ function fixture(){
   async function fail(index){
     calls[index].reject(new Error("fake 503"));await flush();
   }
-  return {controls,view,begin,fail,calls,readbacks,notices};
+  function publishModels(models){status.models=[...models];}
+  return {controls,view,begin,fail,calls,readbacks,notices,publishModels};
 }
 const originalBody={channel:"alpha",hashes:["A"]};
 
@@ -162,4 +164,104 @@ test("cancel while idle leaves the next move blank and empty selection cannot su
   assert.deepEqual(f.view().model.props.value,[]);
   assert.equal(f.view().target.props.value,"");
   f.view().dialog.onSubmit();assert.deepEqual(f.calls,[]);
+});
+
+test("a stale row opener cannot authorize a recreated same-hash source",()=>{
+  const f=fixture();
+  f.publishModels([A2,B]);
+  f.controls().move(A); // retained old row callback, not current A2
+  const stale=f.view();
+  assert.deepEqual(stale.model.props.value,[]);
+  assert.equal(stale.dialog.submitDisabled,true);
+  stale.dialog.onSubmit();
+  assert.deepEqual(f.calls,[]);
+  stale.dialog.onClose();
+  f.controls().move(A2); // explicit current row
+  assert.deepEqual(f.view().model.props.value,["A"]);
+  assert.equal(f.view().dialog.submitDisabled,false);
+  f.view().dialog.onClose();
+});
+
+test("a stale whole-list picker callback adding B must not rebind selected A to its replacement",async()=>{
+  const f=fixture(), before=f.begin();
+  // A remained selected in the actual prior rendered picker.
+  f.publishModels([A2,B]);
+  before.model.props.onChange(["A","B"]);
+  const pruned=f.view();
+  assert.deepEqual(pruned.model.props.value,["B"]);
+  assert.equal(pruned.target.props.value,"alpha");
+  assert.equal(pruned.dialog.submitDisabled,false);
+  assert.deepEqual(f.calls,[],"no automatic movement after pruning");
+  // Only now does a user explicitly submit B from the current review.
+  pruned.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[{channel:"alpha",hashes:["B"]}]);
+  await f.fail(0);
+  assert.deepEqual(f.view().model.props.value,["B"]);
+});
+
+test("stale submit closure must not move an unreviewed subset before fresh confirmation",async()=>{
+  const f=fixture();
+  f.begin().model.props.onChange(["A","B"]);
+  const stale=f.view();
+  assert.deepEqual(stale.model.props.value,["A","B"]);
+  f.publishModels([A2,B]); // accepted after render, before click handler
+  stale.dialog.onSubmit();
+  assert.deepEqual(f.calls,[],"must not silently submit B-only");
+  const fresh=f.view();
+  assert.deepEqual(fresh.model.props.value,["B"]);
+  assert.equal(fresh.target.props.value,"alpha");
+  assert.equal(fresh.dialog.submitDisabled,false);
+  fresh.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[{channel:"alpha",hashes:["B"]}]);
+  await f.fail(0);
+});
+
+test("a current visibly deselected replacement may be explicitly reselected",async()=>{
+  const f=fixture();
+  f.begin();
+  f.publishModels([A2,B]);
+  const gone=f.view();
+  assert.deepEqual(gone.model.props.value,[]);
+  assert.equal(gone.dialog.submitDisabled,true);
+  assert.equal(gone.target.props.value,"alpha");
+  assert.deepEqual(f.calls,[]);
+  // This callback arises after the old selected entry has visibly retired.
+  gone.model.props.onChange(["A"]);
+  const current=f.view();
+  assert.deepEqual(current.model.props.value,["A"]);
+  assert.equal(current.target.props.value,"alpha");
+  assert.equal(current.dialog.submitDisabled,false);
+  current.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[{channel:"alpha",hashes:["A"]}]);
+  await f.fail(0);
+});
+
+test("a pending reviewed request stays immutable; failed receipt retires only changed sources",async()=>{
+  const f=fixture();
+  f.begin().model.props.onChange(["A","B"]);
+  const before=f.view();
+  before.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[{channel:"alpha",hashes:["A","B"]}]);
+  f.publishModels([A2,B]);
+  const pending=f.view();
+  assert.equal(pending.dialog.busy,true);
+  assert.equal(pending.model.props.disabled,true);
+  assert.equal(pending.target.props.disabled,true);
+  // Old callbacks cannot alter the frozen submitted request.
+  before.model.props.onChange(["A"]);
+  before.target.props.onChange("beta");
+  before.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[{channel:"alpha",hashes:["A","B"]}]);
+  await f.fail(0);
+  const after=f.view();
+  assert.equal(after.dialog.busy,false);
+  assert.deepEqual(after.model.props.value,["B"]);
+  assert.equal(after.target.props.value,"alpha");
+  assert.equal(f.calls.length,1,"no automatic resubmit");
+  after.dialog.onSubmit();
+  assert.deepEqual(f.calls.map(c=>c.body),[
+    {channel:"alpha",hashes:["A","B"]},
+    {channel:"alpha",hashes:["B"]},
+  ]);
+  await f.fail(1);
 });

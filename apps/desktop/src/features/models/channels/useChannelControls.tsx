@@ -21,7 +21,24 @@ function matchesDeleteScope(review: DeleteScope, channels: ModelChannel[]) {
   const latest = [...current.model_hashes].sort();
   return [...review.model_hashes].sort().every((hash, index) => hash === latest[index]);
 }
-type MoveDraft = { target: string; hashes: string[]; submitting?: boolean; lostSelection?: boolean };
+type MoveSourceReview = Pick<Model, "model_hash" | "created_at_ms" | "type">;
+type MoveDraft = { target: string; hashes: string[]; reviewedSources: ReadonlyMap<string, MoveSourceReview>; submitting?: boolean; lostSelection?: boolean };
+const reviewMoveSource = (model: Model): MoveSourceReview => ({
+  model_hash: model.model_hash, created_at_ms: model.created_at_ms, type: model.type,
+});
+function matchesMoveSource(review: MoveSourceReview | undefined, current: MoveSourceReview | undefined) {
+  return review !== undefined && current !== undefined && review.model_hash === current.model_hash
+    && review.created_at_ms === current.created_at_ms && review.type === current.type;
+}
+const moveModelMap = (models: readonly Model[]) => new Map(models.map(model => [model.model_hash, model] as const));
+function availableMoveHashes(draft: MoveDraft, models: ReadonlyMap<string, Model>) {
+  return draft.hashes.filter(hash => matchesMoveSource(draft.reviewedSources.get(hash), models.get(hash)));
+}
+function pruneMoveSources(draft: MoveDraft, models: ReadonlyMap<string, Model>): MoveDraft {
+  const hashes = availableMoveHashes(draft, models);
+  if (hashes.length === draft.hashes.length) return draft;
+  return { ...draft, hashes, reviewedSources: new Map(hashes.map(hash => [hash, draft.reviewedSources.get(hash)!] as const)), lostSelection: true };
+}
 // Results belong to the measured settings, even when an older request finishes late.
 const measurementKey = (channel: ModelChannel) => JSON.stringify([
   channel.name, channel.type, channel.base_url, channel.use_full_url, channel.api_key,
@@ -45,19 +62,16 @@ export function useChannelControls() {
   const [moving, setMoving] = useState<MoveDraft | null>(null);
   const submittedMove = useRef<MoveDraft | null>(null);
   const movePending = moving?.submitting === true;
-  const knownModelHashes = useMemo(() => new Set(models.map((model) => model.model_hash)), [models]);
-  const movingHashes = moving?.hashes.filter((hash) => knownModelHashes.has(hash)) ?? [];
+  const knownModels = useMemo(() => moveModelMap(models), [models]);
+  const movingHashes = moving ? availableMoveHashes(moving, knownModels) : [];
   const selectionChanged = moving !== null && movingHashes.length !== moving.hashes.length;
   useEffect(() => {
     if (!selectionChanged || movePending) return;
-    // The store retains the last known catalog after a failed read. Prune
-    // against the available snapshot, not an empty list while refreshing.
-    setMoving((draft) => {
-      if (!draft) return draft;
-      const hashes = draft.hashes.filter((hash) => knownModelHashes.has(hash));
-      return hashes.length === draft.hashes.length ? draft : { ...draft, hashes, lostSelection: true };
-    });
-  }, [knownModelHashes, selectionChanged, movePending]);
+    // Retain generations selected by the user, never silently bind a
+    // replacement with the same deterministic hash. Failed reads retain
+    // the last accepted model catalogue, so they do not retire a selection.
+    setMoving(draft => !draft || draft.submitting ? draft : pruneMoveSources(draft, knownModels));
+  }, [knownModels, selectionChanged, movePending]);
   const [reasoning, setReasoning] = useState<{ channel: ModelChannel; effort: string } | null>(null);
   const [attempts, setAttempts] = useState<Record<string, CatalogMeasurement & { key: string }>>({});
   const measurements = Object.fromEntries(modelChannels.channels.flatMap((channel) => {
@@ -100,8 +114,19 @@ export function useChannelControls() {
     });
   };
   const submitMove = async () => {
-    if (!moving || !movingHashes.length || submittedMove.current || appStore.getSnapshot().cursorBusy) return;
-    const submitted: MoveDraft = { ...moving, hashes: movingHashes, submitting: true };
+    const snapshot = appStore.getSnapshot();
+    if (!moving || !movingHashes.length || submittedMove.current || snapshot.cursorBusy) return;
+    const currentModels = moveModelMap(snapshot.models);
+    const currentHashes = availableMoveHashes(moving, currentModels);
+    // A catalogue publication may precede React's next render. Never
+    // move a different subset from the one the user just saw selected.
+    if (currentHashes.length !== movingHashes.length || currentHashes.some((hash, index) => hash !== movingHashes[index])) {
+      setMoving(draft => draft === moving ? pruneMoveSources(draft, currentModels) : draft);
+      return;
+    }
+    const currentReview = pruneMoveSources(moving, currentModels);
+    const submitted: MoveDraft = { ...currentReview, hashes: [...currentHashes],
+      reviewedSources: new Map(currentReview.reviewedSources), submitting: true };
     submittedMove.current = submitted;
     setMoving((draft) => draft === moving ? submitted : draft);
     let success = false;
@@ -115,6 +140,34 @@ export function useChannelControls() {
   const editMove = (edit: (draft: MoveDraft) => MoveDraft) => {
     if (submittedMove.current) return;
     setMoving((draft) => draft && !draft.submitting ? edit(draft) : draft);
+  };
+  const changeMoveSources = (hashes: string[]) => {
+    const selected = new Set(movingHashes);
+    const requested = [...new Set(hashes)];
+    const latestModels = moveModelMap(appStore.getSnapshot().models);
+    editMove(draft => {
+      const reviewedSources = new Map<string, MoveSourceReview>();
+      for (const hash of requested) {
+        let review: MoveSourceReview | undefined;
+        if (selected.has(hash)) {
+          // ModelSelect sends the whole new selection, not the clicked key.
+          // An old selected entry must keep exactly its reviewed generation.
+          review = moving?.reviewedSources.get(hash);
+          if (!matchesMoveSource(review, draft.reviewedSources.get(hash))) continue;
+        } else {
+          // This entry was not selected in the actual rendered picker.
+          // Capture that displayed model, then validate its generation
+          // against the accepted store at the explicit selection event.
+          const displayed = knownModels.get(hash);
+          if (displayed) review = reviewMoveSource(displayed);
+        }
+        if (review && matchesMoveSource(review, latestModels.get(hash))) {
+          reviewedSources.set(hash, review);
+        }
+      }
+      return { ...draft, hashes: [...reviewedSources.keys()], reviewedSources,
+        lostSelection: draft.lostSelection || reviewedSources.size !== requested.length };
+    });
   };
   const measure = async (channel: ModelChannel) => {
     const current = appStore.getSnapshot().modelChannels.channels.find((item) => item.id === channel.id);
@@ -186,7 +239,7 @@ export function useChannelControls() {
           emptyLabel={movePending ? t("已选 {count} 项", { count: moving.hashes.length }) : t("未选择模型")}
           options={models.map((m) => ({ value: m.model_hash, label: m.display_name, group: modelProviderName(m) }))}
           value={movePending ? [] : movingHashes}
-          onChange={(hashes) => editMove((draft) => ({ ...draft, hashes }))} />
+          onChange={changeMoveSources} />
         {(selectionChanged || moving.lostSelection) && <small role="status">{t("模型不可用")}</small>}
         <FormField label={t("目标渠道")} hint={t("移入渠道时使用该渠道的连接设置；移出后保留现有连接设置。")}>
           <Select key={movePending ? "submitted-target" : "draft-target"} disabled={movePending}
@@ -210,7 +263,14 @@ export function useChannelControls() {
     remove: (channel: ModelChannel) => setDeleting({ id: channel.id, model_hashes: [...channel.model_hashes] }),
     move: (model?: Model) => {
       if (submittedMove.current) return;
-      setMoving({ target: "", hashes: model ? [model.model_hash] : [] });
+      const reviewedSources = new Map<string, MoveSourceReview>();
+      if (model) {
+        const review = reviewMoveSource(model);
+        const current = appStore.getSnapshot().models.find(item => item.model_hash === review.model_hash);
+        if (matchesMoveSource(review, current)) reviewedSources.set(review.model_hash, review);
+      }
+      setMoving({ target: "", hashes: [...reviewedSources.keys()], reviewedSources,
+        lostSelection: Boolean(model && reviewedSources.size === 0) });
     },
     reasoning: (channel: ModelChannel) => setReasoning({ channel, effort: "" }),
     reorder: (ids: string[]) => void change(() => api.reorderChannels(ids)),
