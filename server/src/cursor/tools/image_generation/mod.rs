@@ -227,14 +227,14 @@ impl Job {
             .service
             .generate(description, references, aspect_ratio)
             .await?;
-        let (image, _, extension) = files::decode(&generated.data, Some(&generated.mime_type))?;
+        let (image, mime, extension) = files::decode(&generated.data, Some(&generated.mime_type))?;
         let path = files::destination(root, directory, &stem, extension)?;
         let preview = files::preview(&image)?;
         let original = self
             .executor
             .service
             .keep_originals()
-            .then(|| (generated.mime_type, generated.data.clone()));
+            .then(|| (mime.to_owned(), generated.data.clone()));
         let response = self
             .request(pb::exec_server_message::Message::WriteArgs(pb::WriteArgs {
                 path: path.clone(),

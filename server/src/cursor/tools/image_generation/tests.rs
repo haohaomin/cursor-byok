@@ -93,16 +93,16 @@ async fn harness_with_first_model(first_model: &'static str) -> Harness {
                 } else {
                     assert!(uri.path().ends_with("RunGenerateImage"));
                     let request = ai::RunGenerateImageRequest::decode(body).unwrap();
-                    let data = if request.description == "approved wide icon" {
-                        png_with_width(48)
+                    let (data, mime_type) = if request.description == "approved wide icon" {
+                        (png_with_width(48), "Image/PNG; source=fixture")
                     } else {
-                        png()
+                        (png(), "image/png")
                     };
                     ai::RunGenerateImageResponse {
                         result: Some(ai::run_generate_image_response::Result::Success(
                             ai::RunGenerateImageSuccess {
                                 image_data: STANDARD.encode(data),
-                                mime_type: "image/png".into(),
+                                mime_type: mime_type.into(),
                             },
                         )),
                     }
@@ -478,6 +478,22 @@ fn image_paths_are_client_owned_and_bytes_must_match_the_mime() {
         assert!(files::filename(Some(name)).is_err(), "{name:?}");
     }
     assert_eq!(files::filename(Some("图标.dark.png")).unwrap(), "图标.dark");
+    for advertised in [
+        "Image/PNG",
+        "image/png; source=fixture",
+        " IMAGE/png ; a=b ",
+    ] {
+        let (_, mime, extension) = files::decode(&png(), Some(advertised)).unwrap();
+        assert_eq!((mime, extension), ("image/png", "png"));
+    }
+    for advertised in [
+        "",
+        "image/pngx",
+        "image/jpeg; actual=image/png",
+        "text/html",
+    ] {
+        assert!(files::decode(&png(), Some(advertised)).is_err());
+    }
     assert!(files::decode(&png(), Some("image/jpeg")).is_err());
     assert!(files::decode(b"not an image", Some("image/png")).is_err());
 }

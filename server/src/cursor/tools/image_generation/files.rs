@@ -108,7 +108,10 @@ pub(super) fn decode(
             ))
         }
     };
-    if expected_mime.is_some_and(|value| value != mime) {
+    if expected_mime.is_some_and(|value| {
+        let media_type = value.split(';').next().unwrap_or_default().trim();
+        !media_type.eq_ignore_ascii_case(mime)
+    }) {
         return Err(Error::Protocol(
             "Image format does not match the service's MIME type".into(),
         ));
