@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { pluginText, type Alias, type AliasInput } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -23,6 +23,22 @@ export function AliasesPage() {
   const tests = useAliasTests(state.aliases);
   const [editing, setEditing] = useState<{ id: string | null; input: AliasInput } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // PageActions unmounts its portal buttons while this route is inactive.
+  // The retained settings draft must return to the current logical opener.
+  const settingsOpener = useRef<HTMLButtonElement>(null);
+  const keyboardSettingsVisit = useRef(false);
+  const returnToSettingsOpener = () => {
+    const button = settingsOpener.current;
+    if (!button?.isConnected || button.disabled || !button.getClientRects().length ||
+      button.closest("[hidden],[inert],[aria-hidden=true]")) return null;
+    const rect = button.getBoundingClientRect();
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+    const doc = button.ownerDocument, win = doc.defaultView;
+    if (!win || rect.width <= 0 || rect.height <= 0 || x < 0 || y < 0 ||
+      x >= win.innerWidth || y >= win.innerHeight || win.getComputedStyle(button).visibility !== "visible") return null;
+    const hit = doc.elementFromPoint(x, y);
+    return hit && (hit === button || button.contains(hit)) ? button : null;
+  };
   // Editor receipts outlive a background refresh, but not the draft session.
   const [editorError, setEditorError] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -86,9 +102,9 @@ export function AliasesPage() {
     <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.testing.has(alias.id)} />
   </div></Card> }))];
   return <>
-    <PageActions><Button disabled={state.busy || !state.settings} onClick={() => { setSettingsError(null); setSettingsOpen(true); }}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => { setEditorError(null); setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } }); }}>{t("新建模型组")}</Button></PageActions>
+    <PageActions><Button ref={settingsOpener} disabled={state.busy || !state.settings} onClick={(event) => { keyboardSettingsVisit.current = event.nativeEvent.isTrusted && event.detail === 0 && event.currentTarget === event.currentTarget.ownerDocument.activeElement; setSettingsError(null); setSettingsOpen(true); }}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => { setEditorError(null); setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } }); }}>{t("新建模型组")}</Button></PageActions>
     <PageContent title={t("模型组")} sections={sections} />
-    {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={settingsError} onClose={closeSettings} onSave={(settings) => { setSettingsError(null); void state.saveSettings(settings, setSettingsError).then((saved) => { if (saved) closeSettings(); }); }} />}
+    {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={settingsError} returnFocus={keyboardSettingsVisit.current ? returnToSettingsOpener : undefined} onClose={closeSettings} onSave={(settings) => { setSettingsError(null); void state.saveSettings(settings, setSettingsError).then((saved) => { if (saved) closeSettings(); }); }} />}
     {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={editorError} onClose={closeEditor} onSave={(input) => { setEditorError(null); void state.save(editing.id, input, setEditorError).then((saved) => { if (saved) closeEditor(); }); }} />}
     <DestructiveConfirm open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={closeDeletion} onConfirm={confirmDeletion}>
       {deleting?.display_name}

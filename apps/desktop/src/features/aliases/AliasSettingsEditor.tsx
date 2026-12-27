@@ -5,8 +5,9 @@ import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { Modal } from "../../shared/ui/Modal";
 import styles from "./Aliases.module.scss";
 
-export function AliasSettingsEditor({ settings, busy, error, onSave, onClose }: {
+export function AliasSettingsEditor({ settings, busy, error, returnFocus, onSave, onClose }: {
   settings: AliasSettings; busy: boolean; error: string | null;
+  returnFocus?: () => HTMLElement | null;
   onSave: (settings: AliasSettingsPatch) => void; onClose: () => void;
 }) {
   const { active } = useKeepAliveContext();
@@ -34,7 +35,7 @@ export function AliasSettingsEditor({ settings, busy, error, onSave, onClose }: 
     if (Object.keys(changes).length) onSave(changes);
     else onClose();
   };
-  return <Modal open={active} title={t("模型组设置")} busy={busy} onClose={onClose} onSubmit={submit} submitDisabled={!valid}>
+  return <Modal open={active} returnFocus={active ? returnFocus : () => null} title={t("模型组设置")} busy={busy} onClose={onClose} onSubmit={submit} submitDisabled={!valid}>
     <div className={styles.editor}>
       <small>{t("适用于所有模型组。冷却期间跳过故障来源；正在输出的任务不会更换模型。")}</small>
       {error && <p role="alert">{error}</p>}
