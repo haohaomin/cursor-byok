@@ -13,6 +13,14 @@ import { ChannelEditor, channelInput, emptyChannelDraft, type ChannelDraft } fro
 import styles from "../CursorSettings.module.scss";
 
 export type CatalogMeasurement = { pending?: boolean; elapsed?: number; count?: number; error?: string };
+type DeleteScope = Pick<ModelChannel, "id" | "model_hashes">;
+function matchesDeleteScope(review: DeleteScope, channels: ModelChannel[]) {
+  const current = channels.find((channel) => channel.id === review.id);
+  if (!current || current.model_hashes.length !== review.model_hashes.length) return false;
+  // A reorder is not a scope change, but replacing even one model is.
+  const latest = [...current.model_hashes].sort();
+  return [...review.model_hashes].sort().every((hash, index) => hash === latest[index]);
+}
 type MoveDraft = { target: string; hashes: string[]; submitting?: boolean; lostSelection?: boolean };
 // Results belong to the measured settings, even when an older request finishes late.
 const measurementKey = (channel: ModelChannel) => JSON.stringify([
@@ -27,7 +35,13 @@ export function useChannelControls() {
     editor?.headers.model?.dispose();
     setEditor((current) => current?.headers === editor?.headers ? null : current);
   };
-  const [deleting, setDeleting] = useState<ModelChannel | null>(null);
+  const [deleting, setDeleting] = useState<DeleteScope | null>(null);
+  const deleteScopeCurrent = deleting === null || matchesDeleteScope(deleting, modelChannels.channels);
+  useEffect(() => {
+    if (!deleting || deleteScopeCurrent || cursorBusy) return;
+    setDeleting((current) => current === deleting ? null : current);
+    message(t("模型配置已发生变化，请刷新后重试"));
+  }, [deleting, deleteScopeCurrent, cursorBusy, message]);
   const [moving, setMoving] = useState<MoveDraft | null>(null);
   const submittedMove = useRef<MoveDraft | null>(null);
   const movePending = moving?.submitting === true;
@@ -59,6 +73,20 @@ export function useChannelControls() {
     message(reason);
     onFailure?.(reason);
     return false;
+  };
+  const confirmDelete = () => {
+    if (!deleting) return;
+    const snapshot = appStore.getSnapshot();
+    if (snapshot.cursorBusy) return;
+    // Also check at the event boundary, before the next UI render/effect.
+    if (!matchesDeleteScope(deleting, snapshot.modelChannels.channels)) {
+      setDeleting(null);
+      message(t("模型配置已发生变化，请刷新后重试"));
+      return;
+    }
+    void change(() => api.deleteChannel(deleting.id)).then((ok) => {
+      if (ok) setDeleting((current) => current === deleting ? null : current);
+    });
   };
   const submitMove = async () => {
     if (!moving || !movingHashes.length || submittedMove.current || appStore.getSnapshot().cursorBusy) return;
@@ -135,7 +163,7 @@ export function useChannelControls() {
       <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => setEditor((current) =>
         current?.headers === editor.headers ? { ...current, draft } : current)} />
     </Modal>}
-    <DestructiveConfirm open={deleting !== null} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={() => { if (deleting) void change(() => api.deleteChannel(deleting.id)).then((ok) => { if (ok) setDeleting(null); }); }}>
+    <DestructiveConfirm open={deleting !== null && (deleteScopeCurrent || cursorBusy)} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={confirmDelete}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </DestructiveConfirm>
     <Modal unmountOnHide open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
@@ -168,7 +196,7 @@ export function useChannelControls() {
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
     create: () => setEditor({ draft: emptyChannelDraft(), headers: {} }),
     edit: (channel: ModelChannel) => setEditor({ id: channel.id, headers: {}, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
-    remove: setDeleting,
+    remove: (channel: ModelChannel) => setDeleting({ id: channel.id, model_hashes: [...channel.model_hashes] }),
     move: (model?: Model) => {
       if (submittedMove.current) return;
       setMoving({ target: "", hashes: model ? [model.model_hash] : [] });
