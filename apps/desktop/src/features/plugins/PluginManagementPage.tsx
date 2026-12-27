@@ -18,7 +18,7 @@ import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
-  const { pluginRuntime, plugins, pluginListRead } = useAppStore();
+  const { pluginRuntime, plugins, pluginListRead, pluginPresence } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -26,7 +26,7 @@ export function PluginManagementPage() {
   const message = useMessage();
   const [progressOpen, setProgressOpen] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings" } | null>(null);
+  const [selected, setSelected] = useState<{ pluginId: string; mode: "add" | "settings"; presence: symbol } | null>(null);
   // A cached route can disappear temporarily without canceling the selected
   // dialog. An explicit close or replacement retires that exact visit.
   const selectedVisit = useRef<typeof selected>(null);
@@ -35,15 +35,15 @@ export function PluginManagementPage() {
     setSelected(next);
   };
   const isCurrentVisit = () => selected !== null && selectedVisit.current === selected &&
-    appStore.getSnapshot().plugins.some((plugin) => plugin.id === selected.pluginId);
+    appStore.getSnapshot().pluginPresence.get(selected.pluginId) === selected.presence;
   const cancelRequested = useRef(false);
   const runtimePollPending = useRef(false);
-  const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
+  const selectedPlugin = selected && pluginPresence.get(selected.pluginId) === selected.presence
+    ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
 
   useEffect(() => {
-    // Failed list reads retain the last published descriptors. If a selected
-    // plugin disappears from that list, retire its visit rather than allowing
-    // a later installation with the same ID to reopen the old dialog.
+    // A successful disappearance retires the visit even if the same ID
+    // returned while this route was hidden. Failed reads preserve presence.
     if (selected && !selectedPlugin && selectedVisit.current === selected) selectPlugin(null);
   }, [selected, selectedPlugin]);
 
@@ -103,7 +103,12 @@ export function PluginManagementPage() {
 
   const content = pluginRuntime?.state === "ready"
     ? <PluginCards plugins={plugins} status={pluginListStatus(pluginListRead)}
-      onOpen={(pluginId, mode) => selectPlugin({ pluginId, mode })} />
+      onOpen={(pluginId, mode) => {
+        const presence = pluginPresence.get(pluginId);
+        if (presence && appStore.getSnapshot().pluginPresence.get(pluginId) === presence) {
+          selectPlugin({ pluginId, mode, presence });
+        }
+      }} />
     : <RuntimeGate status={pluginRuntime} starting={starting || resetting} onInitialize={() => void initialize()} />;
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
