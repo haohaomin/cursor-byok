@@ -30,6 +30,7 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
   const [saving, setSaving] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const [readAttempt, setReadAttempt] = useState(0);
+  const retryPending = useRef(false);
   const pendingSave = useRef(false);
   const saveRevision = useRef(0);
 
@@ -40,6 +41,7 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
     const current = () => active && !pendingSave.current && revision === saveRevision.current;
     void api.externalApiSettings().then((settings) => {
       if (!current()) return;
+      retryPending.current = false;
       setReadFailed(false);
       // Refresh only confirmed values and preserve the user's field edits.
       setForm(previous => ({
@@ -49,11 +51,20 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
       }));
     }).catch((cause: unknown) => {
       if (!current()) return;
+      retryPending.current = false;
       setReadFailed(true);
       message(cause instanceof Error ? cause.message : String(cause));
     });
     return () => { active = false; };
   }, [message, readAttempt]);
+
+  const retryRead = () => {
+    if (!readFailed || retryPending.current || pendingSave.current) return;
+    // Reserve synchronously before the aria-disabled render.
+    retryPending.current = true;
+    setReadFailed(false);
+    setReadAttempt((attempt) => attempt + 1);
+  };
 
   const save = async () => {
     if (!changed || pendingSave.current) return;
@@ -80,10 +91,8 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
     <div className={styles.content}>
       {!saved && (readFailed || readAttempt > 0) && <div className={styles.row}>
         <span role="status">{readFailed ? t("来源不可用") : t("加载中…")}</span>
-        <Button size="small" disabled={!readFailed} onClick={() => {
-          setReadFailed(false);
-          setReadAttempt((attempt) => attempt + 1);
-        }}>{t("刷新")}</Button>
+        <Button size="small" className={styles.retryButton} aria-disabled={!readFailed || undefined}
+          tabIndex={!readFailed ? -1 : undefined} aria-busy={!readFailed || undefined} onClick={retryRead}>{t("刷新")}</Button>
       </div>}
       <div className={styles.row}>
         <div className={styles.description}>
