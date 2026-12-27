@@ -147,8 +147,8 @@ async (page, { origin, mode = "candidate", server = "web" }) => {
   if (native) {
     same(exported, [], "Preserve native system browser flow");
     same(bridges, [503, 204].map(status => ({
-      method: "POST", payload: { url: "http://127.0.0.1:" + ports.service_port + apiRoot + path }, status,
-    })), "Exact native bridge URL and retry");
+      method: "POST", payload: { url: exportUrl }, status,
+    })), "Exact native bridge URL from active origin and retry");
     same(downloads.length, 0, "Desktop fixture does not download inside the WebView");
   } else {
     same(bridges, [], "Web must never invoke a desktop-only route");

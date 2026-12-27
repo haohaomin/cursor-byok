@@ -213,7 +213,7 @@ function PluginCard({ plugin, onOpen }: {
   onOpen: (pluginId: string, mode: "add" | "settings") => void;
 }) {
   const { locale } = useI18n();
-  const { ports, pluginBatches } = useAppStore();
+  const { pluginBatches } = useAppStore();
   const message = useMessage();
   const importInput = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
@@ -263,7 +263,7 @@ function PluginCard({ plugin, onOpen }: {
     setExporting(true);
     try {
       if (packagedDesktop) {
-        await api.openExternalUrl(api.pluginResourceExportUrl(ports.service_port, plugin.id, exportResource.type));
+        await api.openExternalUrl(api.pluginResourceExportUrl(plugin.id, exportResource.type));
       } else {
         // A standalone browser has no desktop bridge. Use its own management
         // origin, which may not be the same host or port as the service.
