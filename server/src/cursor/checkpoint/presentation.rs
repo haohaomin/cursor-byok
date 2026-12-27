@@ -264,15 +264,12 @@ impl<'a> MissingBlobs<'a> {
     }
 
     async fn queue_user(&mut self, raw: &[u8]) -> Result<()> {
-        if raw.is_empty() || self.known.contains(raw) {
+        if raw.is_empty() {
             return Ok(());
         }
         let user = BlobId::from_bytes(raw)?;
-        if self.queued(&user) || self.sync.client_has(&user) {
-            return Ok(());
-        }
-        // Only follow edges recorded from verified client bytes, never
-        // arbitrary IDs embedded in imported messages.
+        // A prefetched message proves nothing about its attachments. Follow
+        // only verified edges and deduplicate each payload in queue_stored.
         let attachments = self
             .store
             .blob_children(&user, super::turns::USER_ATTACHMENT)

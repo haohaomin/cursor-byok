@@ -276,7 +276,8 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
             .collect(),
         ..Default::default()
     });
-    let user_id = BlobId::digest(&user.encode_to_vec()).as_bytes().to_vec();
+    let user_bytes = user.encode_to_vec();
+    let user_id = BlobId::digest(&user_bytes).as_bytes().to_vec();
     let (initial, new) = collect_blobs(&first, &provider, "first", &[], input).await;
     first.shutdown().await;
     assert!(new.contains(&user_id));
@@ -293,6 +294,24 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
     let (_, known) =
         collect_blobs(&next, &provider, "known", &[], run("more", Some(restored))).await;
     assert!(!known.contains(&image) && !known.contains(&note) && !known.contains(&inline));
+
+    // A prefetched user message is only the envelope. Its referenced
+    // attachments still need to arrive before the turn is published.
+    let mut resume = run("resume", None);
+    let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut resume.message else {
+        unreachable!()
+    };
+    req.pre_fetched_blobs.push(pb::PreFetchedBlob {
+        id: user_id.clone(),
+        value: user_bytes,
+    });
+    let (_, sent) = collect_blobs(&next, &provider, "prefetched", &[], resume).await;
+    assert!(!sent.contains(&user_id) && !sent.contains(&unused) && !sent.contains(&cached));
+    let turn = sent.iter().position(|id| id == &initial.turns[0]).unwrap();
+    for id in [&image, &note, &inline] {
+        assert_eq!(sent.iter().filter(|v| *v == id).count(), 1);
+        assert!(sent[..turn].contains(id));
+    }
     next.shutdown().await;
 }
 
