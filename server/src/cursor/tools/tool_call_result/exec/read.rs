@@ -44,7 +44,7 @@ pub(super) fn render(
 
 // Never redirect a Read. Only suggest the exact path Await would use.
 fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String> {
-    use crate::cursor::tools::client_path;
+    use crate::cursor::client_path;
 
     let windows = client_path::windows_absolute(folder);
     let separator = |c| c == '/' || windows && c == '\\';
@@ -62,8 +62,8 @@ fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String
         let same_dir = dir == parent || absolute && dir.rsplit(separator).next() == Some(parent);
         return (file == id && same_dir).then_some(full);
     }
-    let expected = client_path::key(full.strip_suffix(".txt")?);
-    (client_path::key(requested) == expected && client_path::key(reported) == expected)
+    let expected = full.strip_suffix(".txt")?;
+    (client_path::same(expected, requested) && client_path::same(expected, reported))
         .then_some(full)
 }
 

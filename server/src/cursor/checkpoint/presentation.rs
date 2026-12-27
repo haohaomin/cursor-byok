@@ -27,6 +27,7 @@ impl CheckpointBuilder {
             .unwrap_or_default();
         publish_missing(&self.store, &self.sync, Some(&self.base), &state).await?;
         self.base = state;
+        self.file_baselines = Default::default();
         self.restore_completed_tools(id).await
     }
 
@@ -49,6 +50,7 @@ impl CheckpointBuilder {
                 .map(|raw| BlobId::from_bytes(raw))
                 .collect::<Result<_>>()?;
             self.base.file_states_v2 = state.file_states_v2;
+            self.file_baselines = Default::default();
             self.base.todos = state.todos;
             self.base.plan = state.plan;
             // Never roll a validated staged turn back to its pre-tool ancestor.

@@ -1,6 +1,7 @@
 //! Exposes the Cursor protocol adapter and its conversation runtime.
 
 pub mod checkpoint;
+mod client_path;
 pub mod compile;
 pub mod conversation;
 pub(crate) mod goals;

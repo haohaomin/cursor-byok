@@ -8,7 +8,6 @@ use tokio::sync::Mutex;
 
 pub mod auto_review;
 pub(crate) mod await_task;
-mod client_path;
 pub mod codec;
 pub(crate) mod compat;
 pub(crate) mod edit;

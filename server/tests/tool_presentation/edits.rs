@@ -437,6 +437,91 @@ async fn check_receipt_path(tool: &str, path: &str, expected: &str) {
 }
 
 #[tokio::test]
+async fn review_keeps_one_windows_original_when_the_client_changes_path_spelling() {
+    for (first, next) in [
+        (r"C:\项目 目录\file.txt", "c:/项目 目录/file.txt"),
+        (
+            r"\\host\share\notes\file.txt",
+            r"\\host\share/notes/file.txt",
+        ),
+    ] {
+        let (_directory, store) = fixtures::temp_store().await;
+        let provider = fake_provider::FakeProvider::default();
+        push_edit(&provider, "seed", "Write", AFTER);
+        let start = registry(store.clone(), &provider);
+        let (_, state) = run_edit(
+            &start,
+            "seed",
+            None,
+            FileReply {
+                path: first,
+                ..Default::default()
+            },
+        )
+        .await;
+        start.shutdown().await;
+        let resumed = registry(store, &provider);
+        push_edit(&provider, "remove", "Delete", "");
+        let (_, deleted) = run_edit(
+            &resumed,
+            "remove",
+            Some(state),
+            FileReply {
+                path: next,
+                before: Some(AFTER),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(deleted.file_states_v2.len(), 1);
+        let file = deleted.file_states_v2.get(first).unwrap();
+        assert_eq!(
+            file.initial_content.as_deref(),
+            Some(BlobId::digest(BEFORE.as_bytes()).as_bytes().as_slice())
+        );
+        assert!(file.content.is_none());
+        resumed.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn review_does_not_invent_a_baseline_after_an_unknown_windows_delete() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let first = registry(store.clone(), &provider);
+    push_edit(&provider, "delete-unknown", "Delete", "");
+    let (_, deleted) = run_edit(
+        &first,
+        "delete-unknown",
+        None,
+        FileReply {
+            path: r"D:\notes\file.md",
+            before: Some(""),
+            delete_size: Some(512),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(deleted.file_states_v2.is_empty());
+    first.shutdown().await;
+    let resumed = registry(store, &provider);
+    push_edit(&provider, "recreate", "Write", AFTER);
+    let (_, recreated) = run_edit(
+        &resumed,
+        "recreate",
+        None,
+        FileReply {
+            path: "d:/notes/file.md",
+            before: None,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(recreated.file_states_v2.is_empty());
+    resumed.shutdown().await;
+}
+
+#[tokio::test]
 async fn review_tracks_create_edit_delete_recreate_without_inventing_an_initial_file() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

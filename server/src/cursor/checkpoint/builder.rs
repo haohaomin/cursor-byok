@@ -37,7 +37,7 @@ pub struct CheckpointBuilder {
     pub(super) local_archive_roots: Vec<BlobId>,
     pub(super) turn: Option<TurnFrontier>,
     pub(super) turns_initialized: bool,
-    pub(super) unknown_file_baselines: Option<HashSet<String>>,
+    pub(super) file_baselines: super::files::FileBaselines,
     pub(super) goals: crate::cursor::goals::GoalProjection,
 }
 
@@ -69,7 +69,7 @@ impl CheckpointBuilder {
             local_archive_roots: Vec::new(),
             turn: None,
             turns_initialized: false,
-            unknown_file_baselines: None,
+            file_baselines: Default::default(),
             goals: Default::default(),
         }
     }

@@ -763,6 +763,47 @@ async fn incomplete_live_environment_keeps_only_same_project_metadata() {
 }
 
 #[tokio::test]
+async fn incomplete_live_environment_recognizes_the_same_windows_roots_in_order() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let mut ctx = prepare_request(&store, &user("parent")).await.unwrap();
+    let terminals = r"C:\project\terminals";
+    let old = pb::RequestContext {
+        env: Some(pb::RequestContextEnv {
+            workspace_paths: vec![r"C:\项目".into(), r"D:\src".into()],
+            project_folder: r"C:\project".into(),
+            terminals_folder: terminals.into(),
+            os_version: "Windows".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    ctx.refresh_workspace(Some(&old), pb::AgentMode::Agent as i32, true);
+    for (roots, project, expected) in [
+        (["c:/项目", "D:/src"], "c:/project", terminals),
+        (["C:/项目", "d:/src"], "", terminals),
+        (["C:/项目", "d:/src"], "c:/Project", ""),
+        (["C:/项目", "d:/Src"], "C:/project", ""),
+        (["D:/src", "C:/项目"], "", ""),
+        (["C:/项目", "E:/src"], "", ""),
+        (["/mnt/c/项目", "/mnt/d/src"], "", ""),
+    ] {
+        let mut update = pb::RequestContext {
+            env_info_complete: Some(false),
+            env: Some(pb::RequestContextEnv {
+                workspace_paths: roots.map(str::to_owned).into(),
+                project_folder: project.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        ctx.complete_live_environment(&mut update);
+        let env = update.env.unwrap();
+        assert_eq!(env.terminals_folder, expected, "{roots:?}, {project}");
+        assert_eq!(env.workspace_paths, roots);
+    }
+}
+
+#[tokio::test]
 async fn live_image_workspace_follows_snapshots_and_mode() {
     use pb::AgentMode::{Agent, Ask, Debug, Plan};
     let store = Store::connect("sqlite::memory:").await.unwrap();

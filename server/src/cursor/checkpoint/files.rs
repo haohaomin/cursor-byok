@@ -1,30 +1,60 @@
 //! Persists full file snapshots independently of bounded tool/model output.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
-    cursor::{protocol::proto::agent::v1 as pb, services::blob_sync::BlobSynchronizer},
+    cursor::{
+        client_path, protocol::proto::agent::v1 as pb, services::blob_sync::BlobSynchronizer,
+    },
     model::FileChange,
     store::{BlobEdge, BlobId},
     Error, Result,
 };
 
+/// Both lookups belong to the selected checkpoint branch. Build them only
+/// when needed, never by scanning all tracked files on every edit.
+#[derive(Clone, Default)]
+pub(super) struct FileBaselines {
+    windows: Option<HashMap<String, String>>,
+    unknown: Option<HashSet<String>>,
+}
+
 pub(super) async fn record(
     sync: &BlobSynchronizer,
     base: &mut pb::ConversationStateStructure,
-    unknown: &mut Option<HashSet<String>>,
+    baselines: &mut FileBaselines,
     change: &FileChange,
 ) -> Result<Vec<BlobEdge>> {
+    // Keep the first spelling as the Review key across writes and deletes.
+    // Each individual tool card still shows its own client receipt.
+    let key = client_path::windows_key(&change.path);
+    let path = if let Some(key) = &key {
+        let paths = baselines.windows.get_or_insert_with(|| {
+            base.file_states_v2
+                .keys()
+                .filter_map(|path| client_path::windows_key(path).map(|key| (key, path.clone())))
+                .collect()
+        });
+        paths
+            .entry(key.clone())
+            .or_insert_with(|| change.path.clone())
+            .as_str()
+    } else {
+        &change.path
+    };
     // A tracked path already has a definitive baseline, including None for
     // a newly created file. Only untracked paths need the old Delete cards.
-    if !base.file_states_v2.contains_key(&change.path) {
-        let unknown = match unknown {
+    if !base.file_states_v2.contains_key(path) {
+        let key = key.as_deref().unwrap_or(path);
+        let unknown = match &mut baselines.unknown {
             Some(paths) => paths,
-            None => unknown.insert(unknown_originals(sync, base).await?),
+            None => baselines
+                .unknown
+                .insert(unknown_originals(sync, base).await?),
         };
         if !change.before_is_known {
-            unknown.insert(change.path.clone());
+            unknown.insert(key.to_owned());
         }
-        if unknown.contains(&change.path) {
+        if unknown.contains(key) {
             return Ok(Vec::new());
         }
     }
@@ -38,7 +68,7 @@ pub(super) async fn record(
     // Entry presence is significant: None is the baseline for a newly created file.
     let state = base
         .file_states_v2
-        .entry(change.path.clone())
+        .entry(path.to_owned())
         .or_insert(pb::FileStateStructure {
             initial_content,
             content: None,
@@ -107,7 +137,7 @@ async fn unknown_originals(
                 && success.prev_content.is_empty()
                 && !base.file_states_v2.contains_key(&success.path)
             {
-                unknown.insert(success.path);
+                unknown.insert(client_path::windows_key(&success.path).unwrap_or(success.path));
             }
         }
     }

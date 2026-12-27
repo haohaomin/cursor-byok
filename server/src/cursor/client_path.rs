@@ -1,5 +1,4 @@
 //! Compare client paths without resolving them on the server.
-use std::borrow::Cow;
 use typed_path::{Utf8WindowsPath, Utf8WindowsPrefix};
 
 pub(super) fn windows_absolute(path: &str) -> bool {
@@ -12,10 +11,9 @@ pub(super) fn windows_absolute(path: &str) -> bool {
 }
 
 /// A comparison key only. Send the original spelling to the client.
-pub(super) fn key<'a>(path: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
-    let path = path.into();
-    if !windows_absolute(&path) {
-        return path;
+pub(super) fn windows_key(path: &str) -> Option<String> {
+    if !windows_absolute(path) {
+        return None;
     }
     // Directory and file names can be case-sensitive. Keep dot components
     // and repeated separators intact, even when the drive letter changes.
@@ -23,5 +21,9 @@ pub(super) fn key<'a>(path: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
     if key.as_bytes().get(1) == Some(&b':') {
         key[..1].make_ascii_uppercase();
     }
-    Cow::Owned(key)
+    Some(key)
+}
+
+pub(super) fn same(a: &str, b: &str) -> bool {
+    a == b || windows_key(a).is_some_and(|key| windows_key(b).as_ref() == Some(&key))
 }

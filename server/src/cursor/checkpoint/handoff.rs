@@ -18,6 +18,7 @@ impl super::CheckpointBuilder {
         if let Some(state) = state {
             super::publish_missing(&self.store, &self.sync, Some(&self.base), &state).await?;
             self.base = state;
+            self.file_baselines = Default::default();
         }
         Ok(base)
     }

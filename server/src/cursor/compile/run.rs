@@ -8,6 +8,7 @@ use crate::{
     cursor::prompting::{Mode, PromptCompiler},
     cursor::{
         checkpoint::{messages, CheckpointBuilder, SavedInputs},
+        client_path,
         protocol::{input_ids, proto::agent::v1 as pb},
         services::blob_sync::BlobSynchronizer,
         services::context_sync::RequestContextSynchronizer,
@@ -107,8 +108,15 @@ impl CursorRunContext {
             workspace_paths: previous.workspace_paths.clone(),
             ..Default::default()
         });
-        if env.workspace_paths != previous.workspace_paths
-            || (!env.project_folder.is_empty() && env.project_folder != previous.project_folder)
+        let same_roots = env.workspace_paths.len() == previous.workspace_paths.len()
+            && env
+                .workspace_paths
+                .iter()
+                .zip(&previous.workspace_paths)
+                .all(|(current, old)| client_path::same(current, old));
+        if !same_roots
+            || (!env.project_folder.is_empty()
+                && !client_path::same(&env.project_folder, &previous.project_folder))
         {
             return;
         }

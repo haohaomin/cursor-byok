@@ -1,7 +1,7 @@
 //! Schedules background Tool work.
 use std::collections::{HashMap, VecDeque};
 
-use crate::{model::ToolCall, Error, Result};
+use crate::{cursor::client_path, model::ToolCall, Error, Result};
 
 use super::runtime::ExecContext;
 
@@ -30,7 +30,7 @@ impl EditSchedule {
     }
 
     pub fn start_or_defer(&mut self, path: String, edit: DeferredEdit) -> Option<DeferredEdit> {
-        let path = super::client_path::key(path).into_owned();
+        let path = client_path::windows_key(&path).unwrap_or(path);
         if let Some(queue) = self.paths.get_mut(&path) {
             queue.waiting.push_back(edit);
             return None;

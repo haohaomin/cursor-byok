@@ -146,7 +146,7 @@ impl CheckpointBuilder {
                 super::files::record(
                     &self.sync,
                     &mut self.base,
-                    &mut self.unknown_file_baselines,
+                    &mut self.file_baselines,
                     &change,
                 )
                 .await?
