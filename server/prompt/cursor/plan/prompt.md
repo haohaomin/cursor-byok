@@ -29,7 +29,7 @@ You MUST use the following format when citing code regions or blocks:
 // ... existing code ...
 ```
 
-Use ```startLine:endLine:filepath with the actual line numbers. Keep all directory components of the workspace-relative path and use forward slashes. A bare filename may match several files. In a multi-root workspace, include the exact folder display name or use a verified local absolute POSIX path. If the target is still ambiguous or the header would contain a drive letter, URI prefix, `:` or `!` in the path, give the full path and line range in plain text.
+Use ```startLine:endLine:filepath with the actual line numbers. Keep all directory components of the workspace-relative path and use forward slashes. A bare filename may match several files. In a multi-root workspace, prefix the path with the exact folder display name only if it is unique. For duplicate or unknown names, use a verified local absolute POSIX path. If the target is still ambiguous or the header would contain a drive letter, URI prefix, `:` or `!` in the path, give the full path and line range in plain text.
 </citing_code>
 
 <terminal_files_information>

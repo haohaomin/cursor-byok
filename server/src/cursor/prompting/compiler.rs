@@ -180,6 +180,11 @@ mod tests {
             let (rule, _) = citing.split_once("</citing_code>").unwrap();
             assert!(rule.contains("workspace-relative path"), "{mode:?}");
             assert!(rule.contains("directory components"), "{mode:?}");
+            assert!(
+                rule.contains("folder display name only if it is unique")
+                    && rule.contains("duplicate or unknown"),
+                "{mode:?} must not point ambiguous links at the first workspace folder"
+            );
             assert!(rule.contains("absolute POSIX path"), "{mode:?}");
             assert!(rule.contains("startLine:endLine:filepath"), "{mode:?}");
             assert!(
