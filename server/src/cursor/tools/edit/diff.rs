@@ -85,26 +85,28 @@ fn preview(diff: &TextDiff<'_, '_, str>, ops: Cow<'_, [DiffOp]>, limit: usize) -
     let mut compact = String::new();
     for group in group_diff_ops(ops.into_owned(), 0) {
         use std::fmt::Write;
-        let first = compact.is_empty();
+        let start = compact.len();
         write!(compact, "{}", UnifiedDiffHunk::new(group, diff, true)).unwrap();
         if compact.len() <= limit {
             continue;
         }
-        // A replacement lists all deletions before any additions. Reserve
-        // space for both sides if even the first hunk exceeds the budget.
-        if first {
-            if let Some((removed, added)) = compact.split_once("\n+") {
-                if let Some((header, old)) = removed.split_once("\n-") {
-                    return replacement_preview(header, old, added, limit);
-                }
-            }
+        // Keep completed hunks verbatim. The overflowing hunk can list a
+        // whole file's worth of deletions before its first addition.
+        if let Some(part) = replacement_preview(&compact[start..], limit - start) {
+            compact.truncate(start);
+            compact.push_str(&part);
+            return compact;
         }
         return excerpt(&compact, limit).into_owned();
     }
     compact
 }
 
-fn replacement_preview(header: &str, old: &str, new: &str, limit: usize) -> String {
+const TRUNCATED: &str = " [truncated]";
+
+fn replacement_preview(hunk: &str, limit: usize) -> Option<String> {
+    let (removed, new) = hunk.split_once("\n+")?;
+    let (header, old) = removed.split_once("\n-")?;
     // Both sides can begin with the same very long line. Keep the first
     // changed character in view, including when it ends a UTF-8 sequence.
     let common = old
@@ -115,23 +117,28 @@ fn replacement_preview(header: &str, old: &str, new: &str, limit: usize) -> Stri
     let start = old.floor_char_boundary(common.saturating_sub(limit / 8));
     let mark = if start == 0 { "" } else { "[truncated] " };
     let (old, new) = (&old[start..], &new[start..]);
-    let prefix = header.len() + 2;
-    let budget = limit - 2 - mark.len() * 2;
-    let left = (prefix + old.len()).min((budget / 2).max(budget.saturating_sub(new.len())));
-    format!(
+    let budget = limit.checked_sub(header.len() + 4 + mark.len() * 2)?;
+    // There must be space on each side for the first differing character
+    // and its truncation marker. Otherwise use the ordinary bounded excerpt.
+    if budget / 2 < common - start + char::MAX.len_utf8() + TRUNCATED.len() {
+        return None;
+    }
+    let left = old
+        .len()
+        .min((budget / 2).max(budget.saturating_sub(new.len())));
+    Some(format!(
         "{header}\n-{mark}{}\n+{mark}{}",
-        excerpt(old, left - prefix),
+        excerpt(old, left),
         excerpt(new, budget - left)
-    )
+    ))
 }
 
 fn excerpt(text: &str, limit: usize) -> Cow<'_, str> {
     if text.len() <= limit {
         return Cow::Borrowed(text);
     }
-    const MARK: &str = " [truncated]";
-    let end = text.floor_char_boundary(limit - MARK.len());
-    Cow::Owned(format!("{}{MARK}", text[..end].trim_end_matches('\n')))
+    let end = text.floor_char_boundary(limit - TRUNCATED.len());
+    Cow::Owned(format!("{}{TRUNCATED}", text[..end].trim_end_matches('\n')))
 }
 
 #[cfg(test)]
@@ -169,6 +176,35 @@ mod tests {
                 text.matches("[truncated]").count(),
                 usize::from(old > 1) + usize::from(new > 1)
             );
+        }
+    }
+
+    #[test]
+    fn a_later_oversized_replacement_still_shows_both_changed_values() {
+        let common = "共有🙂".repeat(5000);
+        let file = |label, value| format!("{label}\nunchanged\n{common}{value}{common}\n");
+        for limit in [4096, 32768] {
+            let (added, removed, text) = super::summary(
+                &file("first-old", "旧值"),
+                &file("first-new", "新值"),
+                limit,
+            );
+            assert_eq!((added, removed), (2, 2));
+            assert!(text.len() <= limit);
+            assert!(text.contains("-first-old\n+first-new"));
+            assert!(text.contains("@@ -3 +3 @@"));
+            assert!(text.contains("旧值") && text.contains("新值"));
+        }
+    }
+
+    #[test]
+    fn earlier_hunks_can_leave_less_than_a_header_for_the_last_replacement() {
+        let first = "前".repeat(48);
+        let before = format!("{first}\nkeep\n{}\n", "旧".repeat(200));
+        let after = format!("updated\nkeep\n{}\n", "新".repeat(200));
+        for limit in 167..300 {
+            let (_, _, text) = super::summary(&before, &after, limit);
+            assert!(text.len() <= limit && text.contains("[truncated]"));
         }
     }
 
