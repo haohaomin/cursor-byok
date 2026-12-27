@@ -197,7 +197,7 @@ export function useChannelControls() {
       </div>}
     </Modal>
     <Modal unmountOnHide open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
-      {reasoning && <FormField label={reasoning.channel.name}><Select ariaLabel={t("推理强度")} value={reasoning.effort} options={[
+      {reasoning && <FormField label={reasoning.channel.name}><Select describeSelectedValue ariaLabel={t("推理强度")} value={reasoning.effort} options={[
         { value: "", label: t("不设置") },
         ...(reasoning.channel.type === "openai" ? [{ value: "none", label: t("不传入") }] : []),
         ...["low", "medium", "high", "xhigh", "max"].map((value) => ({ value, label: value })),
