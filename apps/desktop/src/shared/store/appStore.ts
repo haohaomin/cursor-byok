@@ -39,6 +39,7 @@ export type AppSnapshot = {
   overview: Overview;
   overviewModels: { applied: string[]; draft: string[] };
   detailed: boolean | null;
+  detailedSaving: boolean;
   ports: PortSettings;
   pricing: TokenPricingSettings;
   modelPricing: ModelTokenPricing[];
@@ -89,6 +90,7 @@ let snapshot: AppSnapshot = {
     token_usage_series: [],
   },
   detailed: null,
+  detailedSaving: false,
   ports: UNCONFIRMED_PORT_SETTINGS,
   pricing: DEFAULT_TOKEN_PRICING,
   modelPricing: [],
@@ -599,11 +601,17 @@ export const appStore = {
     await perform(() => api.openCallDetails(callId));
   },
   async updateDetailed(detailed: boolean) {
-    await perform(async () => {
-      const saved = await api.setObservability(detailed);
-      detailedSaveRevision += 1;
-      update(saved);
-    });
+    if (snapshot.detailedSaving) return;
+    update({ detailedSaving: true });
+    try {
+      await perform(async () => {
+        const saved = await api.setObservability(detailed);
+        detailedSaveRevision += 1;
+        update(saved);
+      });
+    } finally {
+      update({ detailedSaving: false });
+    }
   },
   async updatePorts(ports: PortSettings) {
     try {

@@ -49,6 +49,7 @@ export function SettingsPage() {
   const [servicePort, setServicePort] = useState(String(ports.service_port));
   const [portEditBase, setPortEditBase] = useState<PortSettings | null>(null);
   const [savingPorts, setSavingPorts] = useState(false);
+  const { detailedSaving } = useAppStore();
   const [storage, setStorage] = useState<
     { phase: "loading"; retrying: boolean } | { phase: "failed" } | { phase: "ready"; counts: StatisticsStorage }
   >({ phase: "loading", retrying: false });
@@ -345,7 +346,7 @@ export function SettingsPage() {
           {detailed === null ? (
             <small role="status">{busy ? t("正在加载…") : t("详细模式状态未确认，请刷新。")}</small>
           ) : (
-            <Checkbox label={t("详细模式")} checked={detailed} onChange={(checked) => void appStore.updateDetailed(checked)} />
+            <Checkbox label={t("详细模式")} checked={detailed} disabled={detailedSaving} onChange={(checked) => void appStore.updateDetailed(checked)} />
           )}
         </div>
       </TitledCard>
