@@ -59,16 +59,24 @@ export function Modal({ id, open, unmountOnHide, title, children, banner, busy, 
   const busyRef = useRef(Boolean(busy));
   const returnFocusRef = useRef(returnFocus);
   const titleId = useId();
-  const openingFocus = useRef<HTMLElement | null>(null);
+  const openingFocus = useRef<HTMLElement | null | undefined>(undefined);
   closeRef.current = onClose;
   busyRef.current = Boolean(busy);
   returnFocusRef.current = routeActive ? returnFocus : () => null;
   useLayoutEffect(() => {
+    if (!open) {
+      openingFocus.current = undefined;
+      return;
+    }
     if (!visible || !dialog.current) return;
     // Capture the opener before the new layer makes its containing dialog inert.
-    openingFocus.current = document.activeElement as HTMLElement | null;
+    // Route suspension does not end the logical open session; on re-entry the
+    // active element can belong to the intervening page instead of the opener.
+    if (openingFocus.current === undefined) {
+      openingFocus.current = document.activeElement as HTMLElement | null;
+    }
     return registerModalLayer(dialog.current);
-  }, [visible]);
+  }, [open, visible]);
   useEffect(() => {
     if (!visible) return;
     const previous = openingFocus.current;
