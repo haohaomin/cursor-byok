@@ -451,7 +451,6 @@ export const appStore = {
       // a failed read keeps the receipt without restoring unavailable batches.
       const plugins = applyAutomation(snapshot.plugins, target, saved);
       update({ plugins, pluginBatches: snapshot.pluginBatches.size ? pluginBatches(plugins) : snapshot.pluginBatches });
-      await appStore.refreshPlugins();
     } finally {
       // A reset may have released this slot for a new write to the same ID.
       if (snapshot.pendingAutomations.get(key) === request) {
@@ -460,6 +459,8 @@ export const appStore = {
         update({ pendingAutomations });
       }
     }
+    // A confirmed write frees the switch even if the directory read stalls.
+    await appStore.refreshPlugins();
   },
   async refreshPlugins() {
     const revision = pluginRevision;

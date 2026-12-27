@@ -106,6 +106,36 @@ test("automation receipts survive a failed read without reviving batches or over
   assert.deepEqual(savedSchedules(), [false, false]);
 });
 
+test("a confirmed toggle can be changed again before the earlier directory refresh finishes", async () => {
+  api.plugins = async () => automationDirectory();
+  await appStore.refreshPlugins();
+  const reads = deferSnapshots();
+  const writes = [];
+  api.setPluginDailyActionEnabled = async (...args) => {
+    const enabled = args.at(-1);
+    writes.push(enabled);
+    return { enabled };
+  };
+  const on = appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  await waitForRequest(reads, 1);
+  const old = automationDirectory();
+  old[0].resources[0].resources[0].automations.sync.enabled = true;
+  try {
+    assert.deepEqual(savedSchedules(), [true, false]);
+    assert.equal(appStore.getSnapshot().pendingAutomations.size, 0);
+    const off = appStore.setPluginDailyActionEnabled(schedule("a"), false);
+    await waitForRequest(reads, 2);
+    reads[1].resolve(automationDirectory());
+    await off;
+  } finally {
+    reads[0].resolve(old);
+    await on;
+  }
+  assert.deepEqual(writes, [true, false]);
+  assert.deepEqual(savedSchedules(), [false, false]);
+  assert.equal(appStore.getSnapshot().pluginListRead.status, "ready");
+});
+
 test("a replacement account does not inherit an old automation receipt", async () => {
   api.plugins = async () => automationDirectory();
   await appStore.refreshPlugins();
