@@ -186,6 +186,12 @@ export function HomePage() {
     retryOverview();
   };
   const iconFor = (type: string) => type === "anthropic" ? claudeIcon : openAiIcon;
+  // Disabled models can still own calls selected in the historical filter.
+  // Keep already applied or actively edited historical IDs removable.
+  const retainedHistoryModels = new Set([
+    ...appliedModels,
+    ...(routeAvailable && customOpen ? selectedModels : []),
+  ]);
   const modelOptions = [
     ...aliases.map((alias) => ({ value: alias.id, label: alias.display_name, group: t("模型组") })),
     ...models.map((model) => ({
@@ -195,9 +201,11 @@ export function HomePage() {
       icon: iconFor(model.type),
     })),
     ...plugins.flatMap((plugin) => plugin.providers.flatMap((provider) =>
-      provider.configured ? provider.models.filter((model) => model.enabled).map((model) => ({
+      provider.configured ? provider.models.filter((model) =>
+        model.enabled || retainedHistoryModels.has(model.id)
+      ).map((model) => ({
         value: model.id,
-        label: model.displayName,
+        label: model.enabled ? model.displayName : `${model.displayName} · ${t("已停用")}`,
         group: pluginText(provider.displayName, locale) || model.pluginName,
         iconSrc: model.icon || undefined,
         icon: model.icon ? undefined : flatColorOrganizationIcon,
