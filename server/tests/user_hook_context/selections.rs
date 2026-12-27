@@ -9,6 +9,61 @@ fn selection(line: u32) -> pb::Range {
 }
 
 #[tokio::test]
+async fn verified_inline_selection_keeps_reference_order_on_start_and_followup() {
+    use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let selected = |name: &str, separate: bool| {
+        let body = format!("\u{feff}SELECTED_{name}");
+        let reference = Reference(BlobId::digest(body.as_bytes()).as_bytes().to_vec());
+        let mut entries = vec![reference.clone(), Data("TAIL".into()), reference];
+        let extra = if separate {
+            vec![body]
+        } else {
+            entries.push(Data(body));
+            vec![]
+        };
+        let mut message = user(name, "");
+        message.selected_context = Some(pb::SelectedContext {
+            extra_context_entries: entries
+                .into_iter()
+                .map(|value| pb::ExtraContextEntry {
+                    data_or_blob_id: Some(value),
+                })
+                .collect(),
+            extra_context: extra,
+            ..Default::default()
+        });
+        message
+    };
+    let mut followup = request(user("second", ""));
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        followup.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.prepend_user_messages.push(selected("note", false));
+    let state = exchange(
+        store,
+        &provider,
+        request(selected("first", true)),
+        "live-context",
+        followup.action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(state.turns.len(), 2);
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, name) in calls.iter().zip(["first", "note"]) {
+        let body = runtime(call);
+        assert_eq!(body.matches("SELECTED_").count(), 1);
+        assert!(body.contains(&format!("SELECTED_{name}\n\nTAIL")));
+        assert!(!body.contains('\u{feff}'));
+    }
+}
+
+#[tokio::test]
 async fn ide_relative_paths_keep_workspace_names_for_open_and_recent_files() {
     use pb::invocation_context::{ide_state::File, Data, IdeState};
     let (_dir, store) = fixtures::temp_store().await;

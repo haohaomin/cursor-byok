@@ -429,6 +429,21 @@ pub(super) async fn validate_selection(
     Ok(())
 }
 
+// A selection can carry both a reference and its inline text, in either
+// order. Match the original bytes before stripping a BOM or escaping tags.
+fn inline_selections(selected: &pb::SelectedContext) -> HashMap<BlobId, &str> {
+    selected
+        .extra_context_entries
+        .iter()
+        .filter_map(|entry| match &entry.data_or_blob_id {
+            Some(pb::extra_context_entry::DataOrBlobId::Data(text)) => Some(text),
+            _ => None,
+        })
+        .chain(&selected.extra_context)
+        .map(|text| (BlobId::digest(text.as_bytes()), text.as_str()))
+        .collect()
+}
+
 pub(super) async fn selected_context(
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
@@ -442,6 +457,7 @@ pub(super) async fn selected_context(
     // text before escaping, so a change of transport is still the same input.
     let mut entries = Vec::new();
     let mut fetched = HashSet::new();
+    let mut inline = None;
     for entry in &selected.extra_context_entries {
         let value = match &entry.data_or_blob_id {
             Some(DataOrBlobId::Data(text)) => Cow::Borrowed(text.as_str()),
@@ -450,10 +466,19 @@ pub(super) async fn selected_context(
                     continue;
                 }
                 let id = BlobId::from_bytes(raw)?;
-                let bytes = blobs.get(&id).await?.ok_or_else(|| {
-                    Error::Protocol(format!("missing extra context Blob {}", id.to_base64()))
-                })?;
-                Cow::Owned(String::from_utf8_lossy(&bytes).into_owned())
+                let copies = inline.get_or_insert_with(|| inline_selections(selected));
+                if let Some(&text) = copies.get(&id) {
+                    // Preserve the attachment edge for a fresh client on resume.
+                    if !blobs.received(&id) {
+                        blobs.cache_received(&id, text.as_bytes()).await?;
+                    }
+                    Cow::Borrowed(text)
+                } else {
+                    let bytes = blobs.get(&id).await?.ok_or_else(|| {
+                        Error::Protocol(format!("missing extra context Blob {}", id.to_base64()))
+                    })?;
+                    Cow::Owned(String::from_utf8_lossy(&bytes).into_owned())
+                }
             }
             None => continue,
         };

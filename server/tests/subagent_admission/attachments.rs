@@ -251,6 +251,7 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
     };
     let image = supply(b"test image");
     let note = supply(b"selected note");
+    let inline = BlobId::digest(b"mirrored text").as_bytes().to_vec();
     let unused = supply(b"unrelated file");
     let cached = store
         .put_blob(b"cache only", &[])
@@ -266,7 +267,8 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
             data_or_blob_id: Some(pb::selected_image::DataOrBlobId::BlobId(image.clone())),
             ..Default::default()
         }],
-        extra_context_entries: [note.clone(), note.clone(), cached.clone()]
+        extra_context: vec!["mirrored text".into()],
+        extra_context_entries: [note.clone(), note.clone(), cached.clone(), inline.clone()]
             .into_iter()
             .map(|id| pb::ExtraContextEntry {
                 data_or_blob_id: Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)),
@@ -278,11 +280,11 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
     let (initial, new) = collect_blobs(&first, &provider, "first", &[], input).await;
     first.shutdown().await;
     assert!(new.contains(&user_id));
-    assert!(!new.contains(&image) && !new.contains(&note));
+    assert!(!new.contains(&image) && !new.contains(&note) && !new.contains(&inline));
     let next = registry(&store, &provider);
     let (restored, sent) = collect_blobs(&next, &provider, "fresh", &[], run("again", None)).await;
     let pos = |id: &Vec<u8>| sent.iter().position(|v| v == id).unwrap();
-    for id in [&image, &note] {
+    for id in [&image, &note, &inline] {
         assert_eq!(sent.iter().filter(|v| *v == id).count(), 1);
         assert!(pos(id) < pos(&user_id));
     }
@@ -290,7 +292,7 @@ async fn fresh_child_recovers_only_verified_attachments_before_their_message() {
     assert!(!sent.contains(&unused) && !sent.contains(&cached));
     let (_, known) =
         collect_blobs(&next, &provider, "known", &[], run("more", Some(restored))).await;
-    assert!(!known.contains(&image) && !known.contains(&note));
+    assert!(!known.contains(&image) && !known.contains(&note) && !known.contains(&inline));
     next.shutdown().await;
 }
 
