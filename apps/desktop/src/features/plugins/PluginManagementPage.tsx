@@ -215,7 +215,8 @@ function PluginCard({ plugin, onOpen }: {
   const { locale } = useI18n();
   const { ports, pluginBatches } = useAppStore();
   const message = useMessage();
-  const importInput = useRef<HTMLInputElement>(null);
+  const importInputs = useRef(new Map<string, HTMLInputElement>());
+  const importLocked = useRef(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const configured = plugin.providers.some((provider) => provider.configured);
@@ -226,19 +227,44 @@ function PluginCard({ plugin, onOpen }: {
   const canManage = configured || accountCount > 0 || modelCount > 0
     || plugin.providers.some((provider) => provider.hasModels && !provider.resourceType);
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
-  const importResource = plugin.resources.find((resource) => resource.import);
+  const importResourcesAvailable = plugin.resources.filter((resource) => resource.import);
+  const importGroups = importResourcesAvailable.map((resource) => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type,
+  }));
+  const duplicateImportNames = new Set(importGroups.map(({ name }) => name.normalize("NFKC").toLocaleLowerCase(locale))).size !== importGroups.length;
+  const primaryImportGroup = importGroups[0];
+  const importLabel = (group: (typeof importGroups)[number]) => {
+    const action = importing ? t("正在导入…") : t("批量导入");
+    return importGroups.length === 1 ? action : `${action}: ${group.name}${duplicateImportNames ? ` (${group.type})` : ""}`;
+  };
   const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
   const moreButton = useRef<HTMLButtonElement>(null);
   const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
 
-  const importFiles = async (files: FileList | null) => {
-    if (!files?.length || !importResource) return;
+  const currentImportResource = (resourceType: string) => appStore.getSnapshot().plugins
+    .find((item) => item.id === plugin.id)?.resources.find((resource) => resource.type === resourceType && resource.import);
+  const openImport = (resourceType: string) => {
+    const input = importInputs.current.get(resourceType);
+    if (!importLocked.current && currentImportResource(resourceType) && input?.isConnected) input.click();
+  };
+  const importFiles = async (resourceType: string, input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    if (!files.length) return;
+    if (importLocked.current || importInputs.current.get(resourceType) !== input || !currentImportResource(resourceType)) {
+      input.value = "";
+      return;
+    }
+    importLocked.current = true;
     setImporting(true);
     try {
       const entries: PluginImportFile[] = await Promise.all(
-        [...files].map(async (file) => ({ name: file.name, content: await file.text() })),
+        files.map(async (file) => ({ name: file.name, content: await file.text() })),
       );
-      const result = await api.importPluginResources(plugin.id, importResource.type, entries);
+      // A descriptor refresh may remove or replace the chosen input while files
+      // are read. Its replacement, even with the same type, did not select them.
+      if (importInputs.current.get(resourceType) !== input || !currentImportResource(resourceType)) return;
+      const result = await api.importPluginResources(plugin.id, resourceType, entries);
       await appStore.refreshPlugins();
       const summary = t("导入完成：新增 {added}，更新 {updated}", { added: result.added, updated: result.updated });
       const notices = [...result.warnings];
@@ -253,8 +279,9 @@ function PluginCard({ plugin, onOpen }: {
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause), { duration: 5000 });
     } finally {
+      input.value = "";
+      importLocked.current = false;
       setImporting(false);
-      if (importInput.current) importInput.current.value = "";
     }
   };
 
@@ -294,16 +321,12 @@ function PluginCard({ plugin, onOpen }: {
         label: t("批量 {action}", { action: pluginText(target.action.displayName, locale) }),
         disabled: importing || batchAction !== null, onSelect: () => setBatchAction(target),
       })),
-    ...(importResource
-      ? [
-          {
-            id: "import",
-            label: importing ? t("正在导入…") : t("批量导入"),
-            disabled: importing,
-            onSelect: () => importInput.current?.click(),
-          },
-        ]
-      : []),
+    ...importGroups.map((group) => ({
+      id: `import:${group.type}`,
+      label: importLabel(group),
+      disabled: importing,
+      onSelect: () => openImport(group.type),
+    })),
     ...(exportResource
       ? [
           {
@@ -351,17 +374,17 @@ function PluginCard({ plugin, onOpen }: {
           variant="primary"
           label={t("添加账号")}
           onClick={() => onOpen(plugin.id, "add")}
-        /> : importResource && <TruncatedButton
+        /> : primaryImportGroup && <TruncatedButton
           size="small"
           variant="primary"
-          label={importing ? t("正在导入…") : t("批量导入")}
+          label={importLabel(primaryImportGroup)}
           disabled={importing}
-          onClick={() => importInput.current?.click()}
+          onClick={() => openImport(primaryImportGroup.type)}
         />}
         {canManage && (
           <TruncatedButton
             size="small"
-            variant={hasInteractiveAdd || importResource ? "secondary" : "primary"}
+            variant={hasInteractiveAdd || primaryImportGroup ? "secondary" : "primary"}
             label={hasResources ? t("账号管理") : t("模型管理")}
             onClick={() => onOpen(plugin.id, "settings")}
           />
@@ -371,16 +394,20 @@ function PluginCard({ plugin, onOpen }: {
             <ActionMenu label={t("更多")} triggerRef={moreButton} items={moreItems} />
           </span>
         )}
-        {importResource && (
+        {importResourcesAvailable.map((resource) => (
           <input
-            ref={importInput}
+            key={resource.type}
+            ref={(input) => {
+              if (input) importInputs.current.set(resource.type, input);
+              else importInputs.current.delete(resource.type);
+            }}
             type="file"
             hidden
-            accept={importResource.import?.accept.join(",")}
-            multiple={importResource.import?.multiple ?? false}
-            onChange={(event) => void importFiles(event.target.files)}
+            accept={resource.import?.accept.join(",")}
+            multiple={resource.import?.multiple ?? false}
+            onChange={(event) => void importFiles(resource.type, event.currentTarget)}
           />
-        )}
+        ))}
       </div>
     </Card>
   );
