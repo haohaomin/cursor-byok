@@ -80,6 +80,7 @@
 | [#123](https://github.com/leookun/cursor-byok/issues/123) 运行中切入 Debug 后未清空旧日志地址 | `2333880e` 上，Agent 切到 Debug 并提供配置 A，再省略一次快照，下一次继承 Debug 且传入空快照时，8 组都漏掉清空提示。现按[当前追加消息的模式](../server/src/cursor/conversation/output/injection.rs)生成提示（`6047e297`）。用隔离配置启动 Cursor 3.34.8 的扩展测试宿主，调用内置日志服务。Chat、Responses × Run、RunSSE × 普通追加、InjectContext 各 6 轮，每次追加重发一次。48 次请求中省略快照保留原配置，空快照明确清空，切换配置 B 后返回 Agent，历史前缀未变。用 RunSSE 普通追加提供的地址向回环服务写入 4 个会话，文件各自独立。另测两协议各 5 轮、2 次重启，以及端口冲突、换端口和退出。192 项相关回归通过。模型为本地模拟，尚未验证 Windows 和远程窗口中的完整操作。 |
 | [#104](https://github.com/leookun/cursor-byok/issues/104)、[#203](https://github.com/leookun/cursor-byok/issues/203) 根目录同名时引用跳错文件 | 在隔离的 Cursor 3.34.8 扩展测试宿主打开 4 份临时多根工作区，两个根都含同名文件，对照根目录换序、唯一自定义名称和同名 `shared`。两根同名时，`workspace.asRelativePath` 给出的两条路径完全相同。此前[多根提示](../server/src/cursor/compile/context.rs)建议用已知显示名，现仅在名称唯一时推荐它（`ab84462f`），同名或不确定时提示使用核实的本地 POSIX 绝对路径，仍有歧义时用纯文本位置。Chat、Responses × Run、RunSSE 各 4 组，重启后读取检查点，用安装包的解析与回调函数取得位置，再交给真实编辑器打开并核对第 12–17 行。448 次中，缺根名的相对路径 64/128 次误跳，同名限定时 32/64 次误跳。唯一名称 64 次、绝对路径 128 次、搜索卡片 64 次全部正确。六种模式 72 轮协议复测通过。模型输出由本机给定，未改写返回正文或用户自定义提示。尚未覆盖真实模型选路、聊天窗口点击或 Set up workspace 界面。 |
 | [#296](https://github.com/leookun/cursor-byok/issues/296)、[#341](https://github.com/leookun/cursor-byok/issues/341)、[#464](https://github.com/leookun/cursor-byok/issues/464) 同名文件撤销、重做与分支恢复 | 在 Cursor 3.34.8 隔离的多根工作区，用官方扩展测试接口接收本机 BYOK 的 Read、Write、StrReplace 请求。Chat、Responses × Run、RunSSE 共 4 组，每组由编辑器实际保存两次，打开差异页，撤销后选择第一次编辑的检查点，重做后重新选择第二次编辑的检查点。各重启服务 3 次。28 个状态的文件摘要、原文及改后数据、卡片 ID、增删行数和差异文字均与对应分支一致。8 个编辑器差异页的左右路径与内容正确，最后撤销两次恢复原文，另一根的同名文件始终未变。安装包的 Review 和回滚函数另在隔离环境检查，回滚每组 7 项通过。检查点选择由测试发送，编辑器执行 Undo、Redo 和文件对比。未点击真实对话的 Review 或 Restore Checkpoint，仍需核实原窗口的登记与回调。 |
+| [#175](https://github.com/leookun/cursor-byok/issues/175) HTTP MCP 的代理端口和证书 | 在 Cursor 3.34.8 的隔离扩展宿主加载内置 MCP。6 组显式代理对照中，可用代理 3 组均返回工具，失效代理 3 组均报 `fetch failed`。切换 Agent 路由和关闭本地代理配置没有让不可达的显式代理恢复。再用仅放行测试域名的回环网关连接本机 BYOK，分别跑 HTTP 3 组和 HTTPS 4 组。两者均在接管开启、停用、重新启用时依次成功、失败、成功。成功组完成初始化、列出工具并生成工具描述，停用后网关连接旧端口被拒。HTTPS 测试只在测试进程中信任临时证书，另一次对照使用默认系统证书配置，隧道已连通但扩展报 `DEPTH_ZERO_SELF_SIGNED_CERT`。未修改系统信任，未连接真实 SSH 或原帖服务，未验证原窗口的工具调用。见[按错误定位](remote-ssh.md#区分-mcp-连接失败和证书错误)。 |
 
 ## 2026-12-26 本地复测
 
@@ -275,9 +276,9 @@
 
 | 范围 | ☑ 已验收 | ◐ 部分完成 | ☐ 待查或暂缓 | 合计 |
 | --- | ---: | ---: | ---: | ---: |
-| 上游开放 | 44 | 53 | 8 | 105 |
+| 上游开放 | 44 | 54 | 7 | 105 |
 | 上游已关闭 | 1 | 0 | 0 | 1 |
-| 全部跟踪项 | 45 | 53 | 8 | 106 |
+| 全部跟踪项 | 45 | 54 | 7 | 106 |
 
 按上游编号计数，含首批 100 项和新增 6 项。上游仓库已归档。这 106 项中仅 [#294](https://github.com/leookun/cursor-byok/issues/294) 已关闭。☑ 表示约定范围已验收，含用户接受的检查结论（如 #288）。◐ 表示部分完成，☐ 表示待查、暂缓或讨论项。局部修复、原作者反馈恢复但原因不明、尚缺原环境验证的条目均保留具体限制。
 
@@ -287,7 +288,7 @@
 
 ## 优先复测
 
-**53 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 15 项，再按条件安排真实渠道 17 项、平台与网络 8 项。另有 11 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
+**54 项按下一步需要的证据分组，每项只列一次。** 先测原生会话 15 项，再按条件安排真实渠道 17 项、平台与网络 9 项。另有 11 项需补原始样本，2 项需逐项确认功能范围。各项具体限制见下方完整清单。
 
 **v1.2.67 包含以下六处修复。** 自定义角色使用选定模型（#251），同文切换焦点文件时保留子任务输入（#477），Await 读取失败带完整终端路径（#302），Write 缺正文时不读写文件（#504），Windows 技能文件与目录规则分别识别（#55），多语言模型测试按钮不再移动（#339）。这些修复均已先复现再验证。
 
@@ -313,7 +314,7 @@
 | 模型目录 | #441、#429、#470、#440 | [Kimi Code 和 Moonshot 预设、带版本地址、6 次 CLI 请求](#剩余问题复测)通过。另验证 [Google 目录续期、工具声明及请求错误后的账号状态](#剩余问题复测)，Google 插件 75 项、Codex 插件 75 项离线测试通过。 | 账号实际可见的模型和请求结果。 |
 | 模型选择与分流 | #348、#121 | [两个官方 CLI 进程并行选模](#剩余问题复测)，双协议各测两次。分流与明示参数记录准确。 | 双窗口及真实账号。 |
 | 生图 | #480 | [官方 CLI 同轮双图落盘、写代码、重启和导出](#剩余问题复测)通过。隔离运行 Cursor 路径处理，Linux、Windows 远程目录均保留中文及空格。 | 在 Windows 10 用真实账号验证官方生图、原生审批和图片卡片。 |
-| 代理与远程 | #508、#111、#469、#467 | 模拟系统代理更新、[模型组冷却与连接超时](#剩余问题复测)、扩展连接、搜索异常和[本地 CLI 搜索审批](#剩余问题复测)通过。未改动证书或远程配置。 | 系统代理、原网络和 SSH 审批。 |
+| 代理与远程 | #508、#111、#469、#467、#175 | 模拟系统代理更新、[模型组冷却与连接超时](#剩余问题复测)、扩展连接、搜索异常和[本地 CLI 搜索审批](#剩余问题复测)通过。另在本机验证[内置 HTTP MCP 经 BYOK 连接和恢复](#剩余问题复测)。未改动系统信任或远程配置。 | 系统代理、原网络、SSH 审批和远程 MCP 连接。 |
 | 桌面安装与交互 | #256、#436、#314、#283 | Linux 退出入口四语和平台显示测试、重复退出、[账号与设置恢复、四语关闭和失败重试](#剩余问题复测)通过。 | Windows 运行中闪退、Fedora 右键菜单、Windows 启动顺序和 macOS 15.7.3 首次启动立刻退出。 |
 | 无输出与重连 | #461、#442 | 未订阅回复的本地请求 30 秒后释放。Chat 和 Responses 均验证了 ID 复用、新对话可用和旧对话续发。 | 需要原故障同一请求的 BidiAppend、RunSSE 和上游调用时间。 |
 | 异常请求 | #379、#110、#192、#102、#473、#126 | 回放参数配对、结构化调用、缺行及脱敏读取。另修复[外部 API 跨协议的工具回执错配](#剩余问题复测)。已修复局部替换改变换行符、完整回执漏算单独 CR 及[混合换行文件首尾多读](#剩余问题复测)的问题。MCP 回放 Chat 2 组、Responses 6 组、Anthropic 14 组均通过。 | 取得同次脱敏原始帧和回执，区分模型未调用、参数丢失和回包错误。 |
@@ -420,7 +421,7 @@
 | ☑ | [#352](https://github.com/leookun/cursor-byok/issues/352) 新版本必须要安装证书吗 | B | 已补充 [CA 与证书说明](certificates.md) | Cursor 接管需要本地 CA。关闭接管，在空白临时目录用独立服务启用外部 API 并重启，未安装证书。Bearer 和 x-api-key 分别经 Chat、Responses 回环共 4 次流式请求通过。未启用返回 403，缺少或错误密钥返回 401。已核实 [中文说明](../README.md#快速开始)入口。未在企业设备测试，不承诺旧版永久兼容。 |
 | ☑ | [#317](https://github.com/leookun/cursor-byok/issues/317) 新版本怎么使用呢？配置了上游deepseek但是打开cursor没有一点反应 | B | 已按[配置渠道、发布所选模型及重启调用](#剩余问题复测)验收。修复空渠道误报已发布和可用目录漏列模型组。 | [单个添加模型](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue317-selection.md)已修正显示名停在首字母和空备注阻止保存。七组浏览器回归、两个协议的目录与选模回放通过。目录专项 13 项通过，包含超时、损坏响应、正常合并和仅官方目录。未取得原作者 Cursor 请求和配置。[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-12-issue317-catalog-route.md)。 |
 | ◐ | [#203](https://github.com/leookun/cursor-byok/issues/203) 生成的代码块索引无法点击跳转到代码文件 | B | 已补齐[多根路径和目录层次提示](#剩余问题复测)。重名打不开和误跳有局部复现，原帖原因与真实窗口点击待核。另复现[同名根目录下带显示名仍会误跳](#剩余问题复测)，已修正六种默认提示。 | Cursor 3.34.8 隔离验证发现盘符和 URI 会使打开回调缺失，感叹号使路径截断。六种默认模式改用工作区相对路径。12-20 隔离运行安装包的代码块解析、卡片回调与桌面及 Agent 窗口的路径解析函数。两个目录都有同名文件时，未加目录名的引用会定位到首个根。用工作区实际显示名限定路径后，目录换序仍能读到目标文件第 12–15 行。含中文、空格和自定义显示名共 60 组检查，文件和工作区服务由本地样本提供。已在[多根工作区上下文](../server/src/cursor/compile/context.rs)提示模型使用已知显示名，有歧义时写出完整路径和行号。Chat 和 Responses 各 6 轮单根、多根、换序和重启回放，旧前缀不变。未在真实窗口点击。原帖仅有截图，实际故障原因未确认。[复现与边界](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue203-fence-header.md)。 |
-| ☐ | [#175](https://github.com/leookun/cursor-byok/issues/175) StreamableHttp Mcp 工具在ssh 远程服务器上不工作 | B | 原帖已确认 HTTP MCP 经过代理后连接 `127.0.0.1:18080` 被拒；BYOK 管理的 MCP 客户端不是该请求路径 | [八组代理回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue175-mcp.md)确认关闭本机解析后仍会使用远端显式代理或环境变量。文档和应用内 Remote SSH 指南现列出可选设置 `http.useLocalProxyConfiguration=false`，远端另配可达代理并保留 `cursorAgentHost.remoteInferenceRoute=always`。官方 CLI 双协议连接本机 HTTP MCP 时，4 组 localhost 请求均直达工具，临时代理未收到请求。此路径无法复现 SSH 扩展宿主拒绝连接，仍未解决。见[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue175-proxy-check.md)与[Remote SSH 指南](remote-ssh.md)。 |
+| ◐ | [#175](https://github.com/leookun/cursor-byok/issues/175) StreamableHttp Mcp 工具在ssh 远程服务器上不工作 | B | 原帖代理端口拒绝连接。本机内置扩展已复现连接失败，验证[切换可达代理后 HTTP 和 HTTPS 均恢复工具列表](#剩余问题复测)。真实 SSH 待验。 | [八组代理回放](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue175-mcp.md)确认关闭本机解析后仍会使用远端显式代理或环境变量。文档和应用内 Remote SSH 指南现列出可选设置 `http.useLocalProxyConfiguration=false`，远端另配可达代理并保留 `cursorAgentHost.remoteInferenceRoute=always`。官方 CLI 双协议连接本机 HTTP MCP 时，4 组 localhost 请求均直达工具，临时代理未收到请求。此路径无法复现 SSH 扩展宿主拒绝连接，仍未解决。见[复核记录](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-10-issue175-proxy-check.md)与[Remote SSH 指南](remote-ssh.md)。 |
 | ◐ | [#480](https://github.com/leookun/cursor-byok/issues/480) BYOK 会话无法使用 GenerateImage；同一条 Agent 对话里「生图 + 写代码」需要混合路由 | C | 官方执行器已随 v1.2.54 发布。另修复保存目录丢失、无效默认模型被缓存及[带参数的图片类型被拒绝](#剩余问题复测)。官方 CLI 已验证同轮写图和写代码。原帖环境待验。 | 默认关闭，保留官方身份、审批、Read/RPC/Write、并发及取消；968 项工作区、最终跨平台 CI、发布资产/签名/清单通过。真实账号、云端和客户端保存/图片卡片未验。[记录](history/issues/2026-12-04-issue480-official-images.md)。 |
 | ☐ | [#476](https://github.com/leookun/cursor-byok/issues/476) 各位大佬， 能不能支持 remote-control 中使用 api | C | 已区分本机续答与工作机任务，原帖入口待确认 | 3.34.8 隔离测试保留所选模型 ID。未验证配对后的实际调用，尚不能承诺可使用本地 API。[入口与复现](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-14-issue476-remote-control.md)。 |
 | ☑ | [#389](https://github.com/leookun/cursor-byok/issues/389) Auto review Support | C | 自动审批已随 v1.2.42 发布。主线补齐 Anthropic 审批结束后追加内容或替换停止原因的处理。 | 12-19 官方 CLI 使用本地审批模型，Chat / Responses × Shell / HTTP MCP × 放行 / 拒绝 / 裁决多余文本共 12 组。只在放行时写入一次或调用一次，其余均零执行。未实测外部模型的判断质量。另有 20 项自动审批集成测试通过，覆盖拒绝后人工重试、断线取消和切换只读模式。原补丁不采用。现有实现包含完整动作审查、严格裁决、取消和人工审批重试，15 项 Transport、8 项生命周期/原始 HTTP 流及 849 项工作区回归通过；PR #103 已合入，最终分支/PR/主线 CI 全部成功，v1.2.42 已发布并完成资产/签名/清单核验。[实现与边界](history/issues/2026-12-03-issue389-auto-review.md)。新增两条原始 HTTP/SSE 失败回归转绿，补修尚未发布，见[停止原因续修](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-11-issue389-anthropic-stop.md)。[新发现的 MCP 工具](https://github.com/haohaomin/cursor-byok/blob/89af331fae94f4664dad85b028980950133acb61/docs/history/issues/2026-12-15-issue126-mcp.md)已通过同一次运行内的审查和执行测试。 |
