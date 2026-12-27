@@ -133,11 +133,28 @@ mod macos {
 #[cfg(windows)]
 mod windows {
     use std::hash::{Hash, Hasher};
+    use windows_registry::{Key, CURRENT_USER};
 
     pub(super) fn hash_system_proxy(hash: &mut impl Hasher) -> Option<()> {
-        let settings = windows_registry::CURRENT_USER
-            .open("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings")
-            .ok()?;
+        let settings =
+            CURRENT_USER.open(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings");
+        hash_settings(hash, settings)
+    }
+
+    fn hash_settings(
+        hash: &mut impl Hasher,
+        settings: windows_registry::Result<Key>,
+    ) -> Option<()> {
+        let settings = match settings {
+            Ok(key) => key,
+            // hyper-util treats a missing key as proxy disabled. Only accept
+            // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND).
+            Err(error) if matches!(error.code().0 as u32, 0x8007_0002 | 0x8007_0003) => {
+                false.hash(hash);
+                return Some(());
+            }
+            Err(_) => return None,
+        };
         let enabled = settings.get_u32("ProxyEnable").unwrap_or(0) != 0;
         enabled.hash(hash);
         if enabled {
@@ -145,5 +162,25 @@ mod windows {
             settings.get_string("ProxyOverride").ok().hash(hash);
         }
         Some(())
+    }
+
+    #[test]
+    fn missing_internet_settings_hash_as_disabled_but_access_errors_preserve_the_pool() {
+        use std::collections::hash_map::DefaultHasher;
+        use windows_sys::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND,
+        };
+
+        let snapshot = |code: u32| {
+            let mut hash = DefaultHasher::new();
+            let error = std::io::Error::from_raw_os_error(code as i32);
+            hash_settings(&mut hash, Err(error.into()))?;
+            Some(hash.finish())
+        };
+        let mut disabled = DefaultHasher::new();
+        false.hash(&mut disabled);
+        assert_eq!(snapshot(ERROR_FILE_NOT_FOUND), Some(disabled.finish()));
+        assert_eq!(snapshot(ERROR_PATH_NOT_FOUND), Some(disabled.finish()));
+        assert_eq!(snapshot(ERROR_ACCESS_DENIED), None);
     }
 }
