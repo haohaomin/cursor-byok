@@ -135,6 +135,8 @@ fn host_drive_and_unc_roots_use_parent_rules_without_server_filesystem_access() 
     for (root, parent) in [
         ("C:/workspace", "C:/"),
         ("//server/share/workspace", "//server/share"),
+        // On Windows, dirname keeps the separator on a share root.
+        ("//server/share/workspace", "//server/share/"),
     ] {
         let inventory: SourceInventory = serde_json::from_value(json!({
             "root":root,
@@ -145,6 +147,30 @@ fn host_drive_and_unc_roots_use_parent_rules_without_server_filesystem_access() 
         assert_eq!(
             inventory.select(&[ContentType::Code], 1_000_000).unwrap(),
             vec!["public.rs"]
+        );
+    }
+}
+
+#[test]
+fn a_share_root_separator_does_not_allow_duplicate_or_unrelated_rules() {
+    for directories in [
+        vec!["//host/share/", "//host/share"],
+        vec!["//host/other/"],
+        vec!["//host/share/workspace/"],
+        vec!["//host/share//"],
+    ] {
+        let rules = directories
+            .iter()
+            .map(|path| rule(path, ".cursorignore", "secret.rs"))
+            .collect::<Vec<_>>();
+        let inventory: SourceInventory = serde_json::from_value(json!({
+            "root":"//host/share/workspace", "entries":[file("public.rs", "none")],
+            "rules":rules,
+        }))
+        .unwrap();
+        assert!(
+            inventory.select(&[ContentType::Code], 1_000_000).is_err(),
+            "{directories:?}"
         );
     }
 }

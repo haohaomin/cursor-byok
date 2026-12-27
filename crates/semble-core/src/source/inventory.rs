@@ -136,25 +136,34 @@ fn compile_rules<'a>(
     let mut bytes = 0_usize;
     let mut rules = Vec::new();
     for rule in &inventory.rules {
-        let ancestor = within(&rule.directory, &inventory.root);
-        let nested = rule
+        // Windows dirname returns //host/share/ for the parent of a
+        // top-level directory. Treat it as the same root for every check.
+        let directory = rule
             .directory
+            .strip_suffix('/')
+            .filter(|dir| {
+                dir.strip_prefix("//")
+                    .is_some_and(|unc| unc.split('/').count() == 2)
+            })
+            .unwrap_or(&rule.directory);
+        let ancestor = within(directory, &inventory.root);
+        let nested = directory
             .strip_prefix(&format!("{}/", inventory.root.trim_end_matches('/')))
             .is_some_and(|relative| directories.contains(relative));
         bytes = bytes.saturating_add(rule.contents.len());
-        if !absolute_path(&rule.directory)
+        if !absolute_path(directory)
             || (!ancestor && !nested)
             || !matches!(
                 rule.name.as_str(),
                 ".cursorignore" | ".sembleignore" | ".ignore"
             )
-            || !seen.insert((&rule.directory, &rule.name))
+            || !seen.insert((directory, &rule.name))
             || rule.contents.len() > 32768
             || bytes > 262144
         {
             return invalid("invalid or oversized ignore rules");
         }
-        let mut builder = GitignoreBuilder::new(&rule.directory);
+        let mut builder = GitignoreBuilder::new(directory);
         // GitignoreBuilder::add strips a UTF-8 BOM at the start of a file.
         // add_line receives the host's decoded text and skips that step.
         for line in rule.contents.trim_start_matches('\u{feff}').lines() {
@@ -163,7 +172,7 @@ fn compile_rules<'a>(
                 .map_err(|error| Error::InvalidRequest(error.to_string()))?;
         }
         rules.push(CompiledRule {
-            directory: &rule.directory,
+            directory,
             name: &rule.name,
             matcher: builder
                 .build()
