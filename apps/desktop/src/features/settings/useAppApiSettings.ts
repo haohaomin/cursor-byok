@@ -54,15 +54,18 @@ export function useAppApiSettings() {
     if (!saved || !changed || keyError || pendingSave.current) return;
     pendingSave.current = true;
     setSaving(true);
+    const submittedKey = keyDraft;
+    const submittedClear = clearKey;
     try {
       const input: AppApiSettingsInput = { ...draft };
-      if (clearKey || keyDraft.length > 0) input.api_key = clearKey ? "" : keyDraft;
+      if (submittedClear || submittedKey.length > 0) input.api_key = submittedClear ? "" : submittedKey;
       const settings = await api.setAppApiSettings(input);
-      if (!mounted.current) return;
+      // A hidden Activity still owns its form state. Settle the accepted draft
+      // even there; only the transient notification needs an active page.
       setSaved(settings);
-      setKeyDraft("");
-      setClearKey(false);
-      message(t("应用 API 设置已保存"));
+      setKeyDraft((current) => current === submittedKey ? "" : current);
+      setClearKey((current) => current === submittedClear ? false : current);
+      if (mounted.current) message(t("应用 API 设置已保存"));
     } catch (cause) {
       if (mounted.current) message(cause instanceof Error ? cause.message : String(cause));
     } finally {
