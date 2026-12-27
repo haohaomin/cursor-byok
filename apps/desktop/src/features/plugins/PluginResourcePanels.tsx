@@ -315,7 +315,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
   const [modelProviderId, setModelProviderId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null; manager: HTMLElement | null } | null>(null);
   const deleteReturnFocus = useRef<HTMLElement | null>(null);
   const [resourceAction, setResourceAction] = useState<{
     resource: PluginResourceDescriptor;
@@ -327,16 +327,27 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [pendingResourceAction, setPendingResourceAction] = useState<ResourceActionSelection | null>(null);
   const nestedFocus = useRef<{ trigger: HTMLButtonElement; manager: HTMLElement | null } | null>(null);
   const pendingResource = pendingResourceAction && plugin.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
-  const pendingItem = pendingResource && pendingResource.resources.find((item) => item.id === pendingResourceAction?.item.id);
+  const pendingItem = pendingResource && pendingResource.resources.find((item) =>
+    item.id === pendingResourceAction?.item.id && item.createdAtMs === pendingResourceAction?.item.createdAtMs);
   const pendingAction = pendingResource && pendingResource.actions.find((action) =>
     action.id === pendingResourceAction?.action.id && action.target === "resource" && action.destructive);
   const pendingAvailable = Boolean(pendingResource && pendingItem && pendingAction);
+  const pendingDeleteAvailable = Boolean(pendingDelete && plugin.resources.some((resource) =>
+    resource.type === pendingDelete.type && resource.resources.some((item) =>
+      item.id === pendingDelete.item.id && item.createdAtMs === pendingDelete.item.createdAtMs)));
   useEffect(() => {
     if (pendingResourceAction && !pendingAvailable) {
       setPendingResourceAction(null);
       setError(t("来源不可用"));
     }
   }, [pendingResourceAction, pendingAvailable]);
+  useEffect(() => {
+    // A submitted deletion still owns its busy state and failure receipt.
+    if (pendingDelete && busy === null && !pendingDeleteAvailable) {
+      setPendingDelete(null);
+      setError((current) => current ?? t("来源不可用"));
+    }
+  }, [pendingDelete, pendingDeleteAvailable, busy]);
 
   const rememberOpener = (trigger: HTMLButtonElement) => {
     nestedFocus.current = { trigger, manager: trigger.closest<HTMLElement>('[role="dialog"]') };
@@ -449,8 +460,9 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
         await automaticRefresh.refresh(resource.type, item.id);
       })}
       onDelete={(item, trigger, focusAnchor) => {
+        setError(null);
         deleteReturnFocus.current = trigger;
-        setPendingDelete({ type: resource.type, item, focusAnchor });
+        setPendingDelete({ type: resource.type, item, focusAnchor, manager: trigger.closest<HTMLElement>('[role="dialog"]') });
       }}
     />)}
     {automaticRefresh.errors.map(([key, message]) => <span key={key} className={styles.error} role="alert">{message}</span>)}
@@ -458,16 +470,30 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     {pendingDelete && <DestructiveConfirm open title={t("删除账号")} busy={busy !== null}
       returnFocus={() => {
         const target = deleteReturnFocus.current;
-        return target?.isConnected && !target.matches(":disabled") ? target : pendingDelete.focusAnchor;
+        if (target?.isConnected && !target.matches(":disabled") && target.getClientRects().length) return target;
+        if (pendingDelete.focusAnchor?.isConnected && pendingDelete.focusAnchor.getClientRects().length) return pendingDelete.focusAnchor;
+        return pendingDelete.manager;
       }}
       confirmLabel={t("删除")} onCancel={() => setPendingDelete(null)}
-      onConfirm={() => void run(`delete:${pendingDelete.item.id}`, async () => {
-        await api.deletePluginResource(plugin.id, pendingDelete.type, pendingDelete.item.id);
-        // The row's trigger will be removed by the confirmed snapshot, so
-        // return to its persistent resource-list label rather than the body.
-        deleteReturnFocus.current = pendingDelete.focusAnchor;
-        setPendingDelete(null);
-      })}>
+      onConfirm={() => {
+        if (busy !== null) return;
+        const latestResource = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id)
+          ?.resources.find((resource) => resource.type === pendingDelete.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === pendingDelete.item.id && item.createdAtMs === pendingDelete.item.createdAtMs);
+        if (!latestResource || !latestItem) {
+          setPendingDelete(null);
+          setError((current) => current ?? t("来源不可用"));
+          return;
+        }
+        void run(`delete:${latestItem.id}`, async () => {
+          await api.deletePluginResource(plugin.id, latestResource.type, latestItem.id);
+          // The row's trigger will be removed by the confirmed snapshot, so
+          // return to its persistent resource-list label rather than the body.
+          deleteReturnFocus.current = pendingDelete.focusAnchor;
+          setPendingDelete(null);
+        });
+      }}>
       <p>{t("确定删除 {name} 吗？删除当前账号后，将选择第一个剩余账号。", { name: pendingDelete.item.displayName })}</p>
       {error && <span className={styles.error} role="alert">{error}</span>}
     </DestructiveConfirm>}
@@ -501,8 +527,14 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       onCancel={() => setPendingResourceAction(null)}
       onConfirm={() => {
         setPendingResourceAction(null);
-        if (pendingResource && pendingItem && pendingAction && busy === null) {
-          showResourceAction({ resource: pendingResource, item: pendingItem, action: pendingAction });
+        const latestResource = appStore.getSnapshot().plugins.find((candidate) => candidate.id === plugin.id)
+          ?.resources.find((resource) => resource.type === pendingResourceAction.resource.type);
+        const latestItem = latestResource?.resources.find((item) =>
+          item.id === pendingResourceAction.item.id && item.createdAtMs === pendingResourceAction.item.createdAtMs);
+        const latestAction = latestResource?.actions.find((action) =>
+          action.id === pendingResourceAction.action.id && action.target === "resource" && action.destructive);
+        if (latestResource && latestItem && latestAction && busy === null) {
+          showResourceAction({ resource: latestResource, item: latestItem, action: latestAction });
         } else {
           setError(t("来源不可用"));
         }
