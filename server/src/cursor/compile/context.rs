@@ -555,7 +555,7 @@ pub(super) async fn selected_context(
         .filter(|value| !value.is_empty() && seen.insert(*value))
         .map(neutralize_prompt_body)
         .collect();
-    git_selection::append_reviews(selected, blobs, &mut extra).await?;
+    git_selection::append_reviews(selected, blobs, &mut extra, compare_paths).await?;
     if compare_paths {
         let key = crate::cursor::client_path::selection_key(selected);
         return Ok(render_selection(&key, extra));

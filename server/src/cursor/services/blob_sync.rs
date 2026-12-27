@@ -24,30 +24,48 @@ const GET_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 pub(in crate::cursor) const MAX_BATCH_BLOBS: usize = 8;
 pub(in crate::cursor) const MAX_BATCH_BYTES: usize = 4 * 1024 * 1024;
 
-// Idle input handling owns the KV reply loop and cannot wait for a GET.
-// Only remember IDs whose decoded text differs because of a UTF-8 BOM.
-#[derive(Default)]
-pub(in crate::cursor) struct TextBlobIds {
-    without_bom: Mutex<HashMap<BlobId, BlobId>>,
+// An idle transport owns the KV reply loop and cannot wait for a GET.
+// Remember only the hashes changed by decoding or path comparison, and
+// never use the interpretation of one attachment type for another.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(in crate::cursor) enum ReplayFormat {
+    Text,
+    PullRequest,
+    Diff,
 }
 
-impl TextBlobIds {
-    // A transport only adds mappings. Each content ID always decodes to the
-    // same text, so the count changes only when a new mapping is learned.
-    pub(in crate::cursor) fn bom_count(&self) -> usize {
-        self.without_bom.lock().len()
+#[derive(Default)]
+pub(in crate::cursor) struct ReplayBlobIds {
+    aliases: Mutex<HashMap<(ReplayFormat, BlobId), BlobId>>,
+}
+
+impl ReplayBlobIds {
+    // Each format maps a given ID deterministically for this transport.
+    pub(in crate::cursor) fn alias_count(&self) -> usize {
+        self.aliases.lock().len()
     }
 
     fn observe(&self, id: &BlobId, bytes: &[u8]) {
         if let Some(text) = bytes.strip_prefix(b"\xef\xbb\xbf") {
-            let decoded = BlobId::digest(text);
-            self.without_bom.lock().insert(id.clone(), decoded);
+            self.remember(ReplayFormat::Text, id.clone(), BlobId::digest(text));
         }
     }
 
-    pub(in crate::cursor) fn resolve(&self, raw: &[u8]) -> Option<BlobId> {
+    pub(in crate::cursor) fn remember(&self, format: ReplayFormat, raw: BlobId, key: BlobId) {
+        if raw != key {
+            self.aliases.lock().insert((format, raw), key);
+        }
+    }
+
+    pub(in crate::cursor) fn resolve(&self, format: ReplayFormat, raw: &[u8]) -> Option<BlobId> {
         let id = BlobId::from_bytes(raw).ok()?;
-        Some(self.without_bom.lock().get(&id).cloned().unwrap_or(id))
+        Some(
+            self.aliases
+                .lock()
+                .get(&(format, id.clone()))
+                .cloned()
+                .unwrap_or(id),
+        )
     }
 }
 
@@ -86,7 +104,7 @@ struct Inner {
     set_requests: Mutex<HashMap<u32, PendingSet>>,
     client_blobs: Mutex<HashMap<BlobId, BlobReceipt>>,
     received_blobs: Mutex<HashSet<BlobId>>,
-    text_ids: TextBlobIds,
+    replay_ids: ReplayBlobIds,
     get_requests: Mutex<HashMap<u32, PendingGet>>,
 }
 
@@ -135,7 +153,7 @@ impl BlobSynchronizer {
                 set_requests: Mutex::new(HashMap::new()),
                 client_blobs: Mutex::new(HashMap::new()),
                 received_blobs: Mutex::new(HashSet::new()),
-                text_ids: TextBlobIds::default(),
+                replay_ids: ReplayBlobIds::default(),
                 get_requests: Mutex::new(HashMap::new()),
             }),
         }
@@ -482,13 +500,13 @@ impl BlobSynchronizer {
         Ok(())
     }
 
-    pub(in crate::cursor) fn text_ids(&self) -> &TextBlobIds {
-        &self.inner.text_ids
+    pub(in crate::cursor) fn replay_ids(&self) -> &ReplayBlobIds {
+        &self.inner.replay_ids
     }
 
     pub async fn get(&self, blob_id: &BlobId) -> Result<Option<Vec<u8>>> {
         if let Some(data) = self.inner.store.claim_cached_blob(blob_id).await? {
-            self.inner.text_ids.observe(blob_id, &data);
+            self.inner.replay_ids.observe(blob_id, &data);
             if let Some(trace) = self.inner.handle.trace() {
                 trace.linked_blob(
                     "blob_get",
@@ -631,7 +649,7 @@ impl BlobSynchronizer {
         Self::verify_received(blob_id, data)?;
         self.inner.store.put_blob(data, &[]).await?;
         self.inner.received_blobs.lock().insert(blob_id.clone());
-        self.inner.text_ids.observe(blob_id, data);
+        self.inner.replay_ids.observe(blob_id, data);
         Ok(())
     }
 
@@ -728,17 +746,24 @@ mod tests {
 
     #[test]
     fn text_identity_removes_only_one_observed_bom() {
-        let ids = TextBlobIds::default();
+        let ids = ReplayBlobIds::default();
         let plain = BlobId::digest(b"body");
         let once = "\u{feff}body".as_bytes();
         let twice = "\u{feff}\u{feff}body".as_bytes();
         let one = BlobId::digest(once);
         let two = BlobId::digest(twice);
-        assert_eq!(ids.resolve(one.as_bytes()), Some(one.clone()));
+        assert_eq!(
+            ids.resolve(ReplayFormat::Text, one.as_bytes()),
+            Some(one.clone())
+        );
         ids.observe(&one, once);
         ids.observe(&two, twice);
-        assert_eq!(ids.resolve(one.as_bytes()), Some(plain));
-        assert_eq!(ids.resolve(two.as_bytes()), Some(one));
+        assert_eq!(ids.resolve(ReplayFormat::Text, one.as_bytes()), Some(plain));
+        assert_eq!(
+            ids.resolve(ReplayFormat::Diff, one.as_bytes()),
+            Some(one.clone())
+        );
+        assert_eq!(ids.resolve(ReplayFormat::Text, two.as_bytes()), Some(one));
     }
 
     async fn blob_fixture() -> (

@@ -4,7 +4,7 @@ use crate::{
         checkpoint::SavedInputs,
         compile::RuntimeAction,
         protocol::{events, proto::agent::v1 as pb},
-        services::blob_sync::TextBlobIds,
+        services::blob_sync::{ReplayBlobIds, ReplayFormat},
         transport::TransportHandle,
     },
     model::CanonicalMessage,
@@ -48,7 +48,7 @@ pub(super) struct ChildInput {
 // using the same content address for inline and referenced text.
 pub(super) fn idless_child_input(
     action: &pb::UserMessageAction,
-    ids: &TextBlobIds,
+    ids: &ReplayBlobIds,
 ) -> Option<ChildInput> {
     let user = action.user_message.as_ref()?;
     if !user.message_id.is_empty() {
@@ -67,7 +67,7 @@ pub(super) fn child_message(
     user: &pb::UserMessage,
     prepended: &[pb::UserMessage],
     trailing: Option<&pb::ConversationHistory>,
-    ids: &TextBlobIds,
+    ids: &ReplayBlobIds,
 ) -> Option<ChildInput> {
     let mut user = user.clone();
     user.message_id.clear();
@@ -90,7 +90,7 @@ pub(super) fn child_message(
                 Some(BlobId::digest(message.text.as_bytes()).as_bytes().to_vec());
             message.text.clear();
         } else if let Some(raw) = message.pending_text_blob() {
-            let id = ids.resolve(raw)?;
+            let id = ids.resolve(ReplayFormat::Text, raw)?;
             message.text_blob_id = (id != BlobId::digest(b"")).then(|| id.as_bytes().to_vec());
         } else {
             message.text_blob_id = None;
@@ -118,7 +118,7 @@ pub(super) fn child_message(
 
 // Match selected_context's entries-first ordering and first occurrence wins.
 // Only the temporary copy used for replay detection is modified.
-fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) -> Option<()> {
+fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &ReplayBlobIds) -> Option<()> {
     use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
 
     let entries = std::mem::take(&mut selected.extra_context_entries)
@@ -136,7 +136,7 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
                 BlobId::digest(value.as_bytes())
             }
             Text::BlobId(raw) => {
-                let id = ids.resolve(&raw)?;
+                let id = ids.resolve(ReplayFormat::Text, &raw)?;
                 if id == BlobId::digest(b"") {
                     continue;
                 }
@@ -171,6 +171,24 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
         image.path.clear();
         image.uuid.clear();
         image.dimension = None;
+    }
+    for pr in &mut selected.selected_pull_requests {
+        let id = review_id(ids, ReplayFormat::PullRequest, pr.blob_id.take(), pr, |p| {
+            &mut p.folder_path
+        })?;
+        *pr = pb::SelectedPullRequest {
+            blob_id: Some(id.as_bytes().to_vec()),
+            ..Default::default()
+        };
+    }
+    for diff in &mut selected.git_pr_diff_selections {
+        let id = review_id(ids, ReplayFormat::Diff, diff.blob_id.take(), diff, |d| {
+            &mut d.file_path
+        })?;
+        *diff = pb::SelectedGitPrDiffSelection {
+            blob_id: Some(id.as_bytes().to_vec()),
+            ..Default::default()
+        };
     }
     if let std::borrow::Cow::Owned(key) = crate::cursor::client_path::selection_key(selected) {
         *selected = key;
@@ -213,6 +231,29 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
         }
     }
     Some(())
+}
+
+// The reference identifies the complete protobuf. A stale preview must
+// neither change a replay nor stand in for an unknown reference.
+fn review_id<T: Message>(
+    ids: &ReplayBlobIds,
+    format: ReplayFormat,
+    raw: Option<Vec<u8>>,
+    value: &mut T,
+    path: fn(&mut T) -> &mut String,
+) -> Option<BlobId> {
+    if let Some(id) = raw.filter(|id| !id.is_empty()) {
+        return ids.resolve(format, &id);
+    }
+    let original = BlobId::digest(&value.encode_to_vec());
+    let field = path(value);
+    if let Some(key) = crate::cursor::client_path::windows_key(field).filter(|key| key != field) {
+        *field = key;
+        let projected = BlobId::digest(&value.encode_to_vec());
+        ids.remember(format, original, projected.clone());
+        return Some(projected);
+    }
+    Some(original)
 }
 
 fn normalize_subdirectories(root: &mut pb::LsDirectoryTreeNode) {
@@ -436,7 +477,7 @@ mod tests {
             prepend_user_messages: vec![message("first")],
             ..Default::default()
         };
-        let ids = TextBlobIds::default();
+        let ids = ReplayBlobIds::default();
         let original = idless_child_input(&action, &ids).unwrap();
         inputs.remember_child_input(1, original.clone());
         for user in action
@@ -470,7 +511,7 @@ mod tests {
                     ..Default::default()
                 });
             }
-            idless_child_input(&action, &TextBlobIds::default()).unwrap()
+            idless_child_input(&action, &ReplayBlobIds::default()).unwrap()
         };
         inputs.remember_child_input(1, key(&["a", "b"]));
         let saved_id = input_ids::user_message_id("user-message:first", &["a", "b", "older"]);
@@ -492,7 +533,7 @@ mod tests {
 
     #[test]
     fn repeated_note_copies_do_not_change_a_child_retry() {
-        let ids = TextBlobIds::default();
+        let ids = ReplayBlobIds::default();
         let mut action = pb::UserMessageAction {
             user_message: Some(pb::UserMessage {
                 text: "review".into(),
@@ -558,7 +599,7 @@ mod tests {
                 }),
                 ..Default::default()
             },
-            &TextBlobIds::default(),
+            &ReplayBlobIds::default(),
         )
     }
 
@@ -630,7 +671,7 @@ mod tests {
                 }],
                 ..Default::default()
             });
-            idless_child_input(&user, &TextBlobIds::default()).unwrap()
+            idless_child_input(&user, &ReplayBlobIds::default()).unwrap()
         };
         assert_eq!(key("a.rs", 4), key("a.rs", 6));
         assert_ne!(key("a.rs", 4), key("b.rs", 4));

@@ -1,5 +1,6 @@
 //! Render Git snapshots supplied by the client. The server's checkout is unrelated.
 use super::{neutralize_prompt_body, pb, BlobId, BlobSynchronizer, Error, Result};
+use crate::cursor::{client_path, services::blob_sync::ReplayFormat};
 use prost::Message;
 use serde_json::Value;
 use std::{borrow::Cow, fmt::Write};
@@ -88,14 +89,39 @@ pub(super) async fn append_reviews(
     selected: &pb::SelectedContext,
     blobs: &BlobSynchronizer,
     sections: &mut Vec<String>,
+    compare_paths: bool,
 ) -> Result<()> {
     for entry in &selected.selected_pull_requests {
-        let pr = resolve(entry, entry.blob_id.as_deref(), blobs).await?;
+        let mut pr = resolve(entry, entry.blob_id.as_deref(), blobs).await?;
+        if compare_paths {
+            if let Some(path) = client_path::windows_key(&pr.folder_path) {
+                pr.to_mut().folder_path = path;
+            }
+            if let Some(id) = entry.blob_id.as_deref().filter(|id| !id.is_empty()) {
+                blobs.replay_ids().remember(
+                    ReplayFormat::PullRequest,
+                    BlobId::from_bytes(id)?,
+                    BlobId::digest(&pr.encode_to_vec()),
+                );
+            }
+        }
         sections.push(pull_request(&pr));
     }
     let mut diffs = Vec::new();
     for entry in &selected.git_pr_diff_selections {
-        let diff = resolve(entry, entry.blob_id.as_deref(), blobs).await?;
+        let mut diff = resolve(entry, entry.blob_id.as_deref(), blobs).await?;
+        if compare_paths {
+            if let Some(path) = client_path::windows_key(&diff.file_path) {
+                diff.to_mut().file_path = path;
+            }
+            if let Some(id) = entry.blob_id.as_deref().filter(|id| !id.is_empty()) {
+                blobs.replay_ids().remember(
+                    ReplayFormat::Diff,
+                    BlobId::from_bytes(id)?,
+                    BlobId::digest(&diff.encode_to_vec()),
+                );
+            }
+        }
         let range = if diff.start_line == diff.end_line {
             format!("line {}", diff.start_line)
         } else {

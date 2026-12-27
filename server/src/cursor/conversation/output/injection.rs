@@ -37,8 +37,8 @@ impl ConversationOutput {
     ) -> Result<()> {
         // A redelivered child action still contains the notes that its first
         // delivery just committed. Compare it before removing those notes.
-        let ids = self.blob_sync.text_ids();
-        let known_boms = ids.bom_count();
+        let ids = self.blob_sync.replay_ids();
+        let known_aliases = ids.alias_count();
         let mut child_input = super::super::inputs::idless_child_input(&action, ids);
         if child_input
             .as_ref()
@@ -68,9 +68,9 @@ impl ConversationOutput {
                     &self.blob_sync,
                 )
                 .await?;
-            // Remember the delivered notes and any newly decoded BOMs.
+            // Remember the delivered notes and newly decoded references.
             if child_input.is_none()
-                || ids.bom_count() != known_boms
+                || ids.alias_count() != known_aliases
                 || action.prepend_user_messages.len() != submitted_notes
             {
                 child_input = super::super::inputs::child_message(
@@ -214,8 +214,12 @@ impl ConversationOutput {
                 self.context
                     .identify_live_subagent_user(user, &mut [], None, &self.blob_sync)
                     .await?;
-                child_input =
-                    super::super::inputs::child_message(user, &[], None, self.blob_sync.text_ids());
+                child_input = super::super::inputs::child_message(
+                    user,
+                    &[],
+                    None,
+                    self.blob_sync.replay_ids(),
+                );
             }
             let original = format!("user-message:{}", user.message_id);
             if !user.message_id.is_empty() && self.inputs.contains(&original) {

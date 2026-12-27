@@ -481,6 +481,84 @@ async fn child_folder_replay_after_turn_end_is_independent_of_extension_count_or
 }
 
 #[tokio::test]
+async fn child_review_replay_compares_the_referenced_review_not_its_preview() {
+    use cursor_server::store::BlobId;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let pr = pb::SelectedPullRequest {
+        number: 34,
+        folder_path: r"C:\项目".into(),
+        title: Some("REVIEW_504".into()),
+        ..Default::default()
+    };
+    let diff = pb::SelectedGitPrDiffSelection {
+        file_path: r"C:\项目\a.rs".into(),
+        start_line: 4,
+        end_line: 6,
+        diff_content: Some("+CHANGE_504".into()),
+        ..Default::default()
+    };
+    let blob = |value: Vec<u8>| pb::PreFetchedBlob {
+        id: BlobId::digest(&value).as_bytes().to_vec(),
+        value,
+    };
+    let review = blob(pr.encode_to_vec());
+    let change = blob(diff.encode_to_vec());
+    let kickoff = |pr, diff| {
+        let mut input = action("", "REVIEW_INPUT");
+        let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) = input.action
+        else {
+            unreachable!()
+        };
+        batch.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+            selected_pull_requests: vec![pr],
+            git_pr_diff_selections: vec![diff],
+            ..Default::default()
+        });
+        input
+    };
+    let initial = kickoff(
+        pr,
+        pb::SelectedGitPrDiffSelection {
+            blob_id: Some(change.id.clone()),
+            diff_content: Some("STALE".into()),
+            ..Default::default()
+        },
+    );
+    let retry = kickoff(
+        pb::SelectedPullRequest {
+            blob_id: Some(review.id.clone()),
+            title: Some("STALE".into()),
+            ..Default::default()
+        },
+        pb::SelectedGitPrDiffSelection {
+            file_path: "c:/项目/a.rs".into(),
+            ..diff
+        },
+    );
+    let (_dir, registry, mut client) = setup_input(
+        &provider,
+        initial,
+        Some("generalPurpose".into()),
+        vec![review, change],
+    )
+    .await;
+    client
+        .replay_after_turn_end(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(retry)),
+        })
+        .await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 1);
+    let history = serde_json::to_string(&requests[0].history).unwrap();
+    assert!(history.contains("REVIEW_504") && history.contains("+CHANGE_504"));
+    assert!(history.contains(r"C:\\项目\\a.rs") && !history.contains("STALE"));
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn windows_attachment_replay_after_turn_end_does_not_start_another_child_run() {
     let provider = fake_provider::FakeProvider::default();
     provider.push(response("done", None));
