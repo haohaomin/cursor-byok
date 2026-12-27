@@ -30,11 +30,13 @@ pub(super) fn build(root: &str, request: &Value) -> Result<String, String> {
     let command = if windows {
         // EncodedCommand avoids the configured outer shell's quote rules.
         // Payload and JSON output are ASCII, including non-ASCII path names.
+        // App execution aliases can precede an installed Python on PATH.
         let powershell = format!(
             "$ErrorActionPreference='Stop'; \
              foreach ($name in @('python3','python')) {{ \
-             $exe=Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; \
-             if ($null -ne $exe -and $exe.Source -notlike '*\\WindowsApps\\*') {{ \
+             $exe=Get-Command $name -All -CommandType Application -ErrorAction SilentlyContinue | \
+             Where-Object Source -NotLike '*\\WindowsApps\\*' | Select-Object -First 1; \
+             if ($null -ne $exe) {{ \
              & $exe.Source -I -S -c 'import sys;sys.exit(sys.version_info < (3,9))'; \
              if ($LASTEXITCODE -eq 0) {{ & $exe.Source -I -S -c \"{program}\" '{script}' '{request}'; exit $LASTEXITCODE }} }} }}; \
              [Console]::Error.WriteLine('Semble requires Python 3.9+ on the Cursor workspace host'); exit 127"

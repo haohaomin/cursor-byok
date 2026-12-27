@@ -468,6 +468,35 @@ mod host {
 
     #[test]
     #[cfg(windows)]
+    fn real_windows_finds_python_after_windowsapps_aliases() {
+        let (parent, root) = fixture();
+        write(&root, "public.rs", "fn public() {}\n");
+        let aliases = parent.path().join("WindowsApps");
+        for name in ["python3.exe", "python.exe"] {
+            write(&aliases, name, "");
+        }
+        let path = std::env::var_os("PATH").unwrap();
+        let path =
+            std::env::join_paths(std::iter::once(aliases).chain(std::env::split_paths(&path)))
+                .unwrap();
+        let mut collector =
+            Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
+        for stage in 0..2 {
+            let output = process(&collector).env("PATH", &path).output().unwrap();
+            assert!(
+                output.status.success(),
+                "stage={stage} stderr={}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let files = collector
+                .accept(std::str::from_utf8(&output.stdout).unwrap())
+                .unwrap();
+            assert_eq!(files.is_some(), stage == 1);
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
     fn real_windows_skips_junctions_and_rejects_roots_with_junction_ancestors() {
         let (_parent, root) = fixture();
         write(&root, "public.rs", "fn public() {}\n");
