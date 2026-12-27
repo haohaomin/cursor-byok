@@ -28,10 +28,19 @@ impl SavedInputs {
         state: Option<&pb::ConversationStateStructure>,
         history: &[CanonicalMessage],
     ) -> Result<Self> {
-        let checkpoint = if let Some(anchor) = store
-            .input_anchor(conversation, &format!("cursor:user:{user}"))
-            .await?
-        {
+        let anchor = if user.is_empty() {
+            // An idless child is identified by its instruction and selected
+            // history. The latest local head could include this very retry.
+            if history.is_empty() {
+                return Ok(Self::default());
+            }
+            None
+        } else {
+            store
+                .input_anchor(conversation, &format!("cursor:user:{user}"))
+                .await?
+        };
+        let checkpoint = if let Some(anchor) = anchor {
             Some(anchor.base)
         } else if let Some(state) = state.filter(|_| !history.is_empty()) {
             if !history.iter().any(CanonicalMessage::is_summary) {

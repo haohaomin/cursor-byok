@@ -47,6 +47,69 @@ async fn idless_child_keeps_distinct_notes_with_equal_text_across_restarts() {
 }
 
 #[tokio::test]
+async fn idless_child_uses_only_new_notes_from_the_selected_checkpoint() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let first = registry(&store, &provider);
+    let state = complete(&first, &provider, "first", &[], run("saved", None)).await;
+    first.shutdown().await;
+    let mut previous = provider.requests().pop().unwrap().history;
+    for (i, form) in ["missing", "inline", "omitted", "image"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut input = run("", Some(state.clone()));
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let missing = BlobId::digest(b"unavailable").as_bytes().to_vec();
+        let mut old = pb::UserMessage {
+            message_id: "saved".into(),
+            ..Default::default()
+        };
+        match form {
+            "missing" => old.text_blob_id = Some(missing),
+            "inline" => old.text = "STALE_NOTE".into(),
+            "image" => {
+                old.selected_context = Some(pb::SelectedContext {
+                    selected_images: vec![pb::SelectedImage {
+                        mime_type: "image/png".into(),
+                        data_or_blob_id: Some(pb::selected_image::DataOrBlobId::BlobId(missing)),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            }
+            _ => {}
+        }
+        if form != "omitted" {
+            action.prepend_user_messages.push(old);
+        }
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: "fresh".into(),
+            text: "NEW_NOTE".into(),
+            ..Default::default()
+        });
+        let next = registry(&store, &provider);
+        let updated = complete(&next, &provider, form, &[], input).await;
+        next.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(updated.turns.len(), 2);
+        assert!(history.starts_with(&previous));
+        assert_eq!(history == previous, i != 0);
+        let text = serde_json::to_string(&history).unwrap();
+        assert_eq!(text.matches("NEW_NOTE").count(), 1);
+        assert!(!text.contains("STALE_NOTE"));
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn idless_child_uses_the_selection_and_images_on_unconfirmed_notes() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

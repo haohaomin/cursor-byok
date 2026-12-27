@@ -314,12 +314,14 @@ pub(crate) async fn preflight(
         request.action.as_mut().and_then(|a| a.action.as_mut())
     {
         let user = required_user(action)?;
-        if !user.message_id.is_empty()
-            && action.prepend_user_messages.iter().any(|m| {
-                !m.message_id.is_empty()
-                    && (m.pending_text_blob().is_some() || m.selected_context.is_some())
-            })
-        {
+        // For an idless child even an inline note participates in the input
+        // ID. Discard confirmed notes before hashing or requesting their data.
+        if action.prepend_user_messages.iter().any(|m| {
+            !m.message_id.is_empty()
+                && (user.message_id.is_empty()
+                    || m.pending_text_blob().is_some()
+                    || m.selected_context.is_some())
+        }) {
             let saved = SavedInputs::before_input(
                 store,
                 &conversation(),
