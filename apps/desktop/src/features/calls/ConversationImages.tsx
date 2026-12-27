@@ -14,6 +14,7 @@ export function ConversationImages({ callId }: { callId: string }) {
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const statusId = useId();
   const stage = useRef<HTMLDivElement>(null);
+  const retryOriginalButton = useRef<HTMLButtonElement>(null);
   const [imageAttempts, setImageAttempts] = useState<Record<number, number>>({});
   const label = t("对话图片");
   useEffect(() => {
@@ -62,6 +63,11 @@ export function ConversationImages({ callId }: { callId: string }) {
 
   const move = (delta: number) => {
     if (images.length < 2) return;
+    // Arrow navigation can start on the preview Retry button, which disappears
+    // on a different image. Move only that control’s focus to the gallery stage.
+    if (retryOriginalButton.current && document.activeElement === retryOriginalButton.current) {
+      stage.current?.focus({ preventScroll: true });
+    }
     setFailed(false);
     setIndex((current) => (current + delta + images.length) % images.length);
   };
@@ -77,7 +83,7 @@ export function ConversationImages({ callId }: { callId: string }) {
       <Button size="small" disabled={images.length < 2} onClick={() => move(-1)}>{t("上一张")}</Button>
       <span aria-live="polite">{index + 1} / {images.length}</span>
       <Button size="small" disabled={images.length < 2} onClick={() => move(1)}>{t("下一张")}</Button>
-      {failed && <Button size="small" onClick={retryOriginal}>{t("重试")}</Button>}
+      {failed && <Button ref={retryOriginalButton} size="small" onClick={retryOriginal}>{t("重试")}</Button>}
       <a href={api.generatedArchiveUrl(callId)} download="generated-images.zip">{t("下载全部原图 (ZIP)")}</a>
     </div>
     <div ref={stage} className={styles.imageStage} tabIndex={0}
