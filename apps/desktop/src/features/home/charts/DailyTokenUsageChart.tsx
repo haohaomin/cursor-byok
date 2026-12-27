@@ -38,16 +38,32 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
-export function createDateLabels(locale: string) {
+export function createDateLabels(locale: string, buckets: readonly DailyTokenUsage[]) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  const firstYear = buckets.length ? new Date(buckets[0].bucketStartMs).getUTCFullYear() : null;
+  const spansYears = buckets.some(({ bucketStartMs }) => new Date(bucketStartMs).getUTCFullYear() !== firstYear);
+  const utcDate = spansYears ? new Intl.DateTimeFormat(locale, { ...options, year: "numeric", timeZone: "UTC" }) : utcDay;
   return {
     formatDay: (value: Date) => utcDay.format(value),
     formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
       const value = new Date(bucketStartMs);
-      if (granularity === "day") return utcDay.format(value);
+      if (granularity === "day") return utcDate.format(value);
       // Unlike a cached local formatter, Date follows timezone changes while the window is open.
-      return `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+      const local = `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
+      const offset = value.getTimezoneOffset();
+      // A fall-back clock change can give distinct buckets the same local minute.
+      // Recompute using the current timezone, rather than caching old offsets.
+      const repeated = buckets.some(({ bucketStartMs: otherStamp }) => {
+        const other = new Date(otherStamp);
+        return other.getTimezoneOffset() !== offset
+          && other.getFullYear() === value.getFullYear()
+          && other.getMonth() === value.getMonth() && other.getDate() === value.getDate()
+          && other.getHours() === value.getHours() && other.getMinutes() === value.getMinutes();
+      });
+      if (!repeated) return local;
+      const magnitude = Math.abs(offset);
+      return `${local} UTC${offset > 0 ? "-" : "+"}${pad(Math.floor(magnitude / 60))}:${pad(magnitude % 60)}`;
     },
   };
 }
@@ -79,7 +95,7 @@ export function DailyTokenUsageChart({
   granularity: TokenUsageGranularity;
 }) {
   const { locale } = useI18n();
-  const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
+  const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale, data), [locale, data]);
   const hovered = useRef(false);
   const updateHover = (event: MouseEvent<HTMLDivElement>, active: boolean) => {
     hovered.current = active;

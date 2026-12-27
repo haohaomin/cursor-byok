@@ -9,7 +9,7 @@ export function DailyTokenBucketExplorer({ data, granularity }: {
   granularity: TokenUsageGranularity;
 }) {
   const { locale } = useI18n();
-  const { formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
+  const { formatTooltipTime } = useMemo(() => createDateLabels(locale, data), [locale, data]);
   const id = useId();
   const readoutId = `${id}-readout`;
   const [viewedBucket, setViewedBucket] = useState<number | null>(null);
