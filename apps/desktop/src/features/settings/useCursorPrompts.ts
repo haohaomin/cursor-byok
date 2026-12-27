@@ -12,11 +12,17 @@ export function useCursorPrompts() {
   const [opening, setOpening] = useState(false);
   const pendingOpen = useRef<symbol | null>(null);
   const [saving, setSaving] = useState(false);
+  const pendingSave = useRef(false);
+  const saveRevision = useRef(0);
   const report = useCallback((cause: unknown) => message(cause instanceof Error ? cause.message : String(cause)), [message]);
   useEffect(() => {
     let active = true;
+    const revision = saveRevision.current;
+    const ownsView = () => active && !pendingSave.current && revision === saveRevision.current;
     setLoadingView(true);
-    void api.cursorPrompts().then((next) => { if (active) setView(next); }).catch((cause) => { if (active) report(cause); }).finally(() => { if (active) setLoadingView(false); });
+    // Returning to a cached page can read a snapshot from before its pending
+    // save. Neither the old snapshot nor its error may replace the receipt.
+    void api.cursorPrompts().then((next) => { if (ownsView()) setView(next); }).catch((cause) => { if (ownsView()) report(cause); }).finally(() => { if (active) setLoadingView(false); });
     return () => { active = false; };
   }, [report]);
   useLayoutEffect(() => {
@@ -45,14 +51,21 @@ export function useCursorPrompts() {
     }
   };
   const save = async () => {
-    if (!draft) return;
+    if (!draft || pendingSave.current) return;
+    pendingSave.current = true;
+    saveRevision.current++;
     setSaving(true);
     try {
       setView(await api.setCursorPrompts(draft));
       setDraft(null);
       message(t("提示词设置已保存，新任务生效"));
     } catch (cause) { report(cause); }
-    finally { setSaving(false); }
+    finally {
+      // Reads started during the pending write also lose ownership at settlement.
+      saveRevision.current++;
+      pendingSave.current = false;
+      setSaving(false);
+    }
   };
   return { active: pageActive, view, draft, setDraft, loading: loadingView || opening, saving, open, save, close: () => setDraft(null) };
 }
