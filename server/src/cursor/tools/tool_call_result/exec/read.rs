@@ -76,7 +76,7 @@ fn project(
         exceeded_limit: success.truncated,
         total_lines: success.total_lines.max(0) as u32,
         file_size: success.file_size.clamp(0, u32::MAX as i64) as u32,
-        path: success.path.clone(),
+        path: nonblank_or(&success.path, &args.path).to_owned(),
         include_line_numbers: args.include_line_numbers,
         ..Default::default()
     };

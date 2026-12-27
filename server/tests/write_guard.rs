@@ -999,6 +999,28 @@ async fn read_card(mut args: Value, reply: pb::ReadSuccess) -> (ToolResult, pb::
 }
 
 #[tokio::test]
+async fn read_card_and_image_label_use_the_request_path_only_when_the_reply_omits_it() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(1, 1)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    for (received, expected) in [
+        ("", "/remote/shared.md"),
+        ("\u{feff}　\t", "/remote/shared.md"),
+        (r"C:\工作区\文件.png", r"C:\工作区\文件.png"),
+    ] {
+        let reply = pb::ReadSuccess {
+            path: received.into(),
+            output: Some(pb::read_success::Output::Data(png.get_ref().clone())),
+            ..Default::default()
+        };
+        let (result, card) = read_card(json!({}), reply).await;
+        assert_eq!(card.path, expected);
+        assert_eq!(result.content, format!("Read image file: {expected}"));
+    }
+}
+
+#[tokio::test]
 async fn client_truncated_text_requests_a_smaller_read_instead_of_returning_a_prefix() {
     for (text, ranged) in [("incomplete", false), ("", false), ("partial", true)] {
         let args = if ranged {
