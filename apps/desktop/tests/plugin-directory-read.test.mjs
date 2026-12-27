@@ -54,7 +54,7 @@ function setup({ runtime = ready } = {}) {
   const Page = loadPage({
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,
     packagedDesktop: false, useAppStore: appStore.getSnapshot, useI18n: () => ({ locale: "zh-CN" }),
-    useEffect, useRef, useState, useMessage: () => stop, Button,
+    useEffect, useRef, useState, useKeepAliveContext: () => ({ active: true, _cacheKey: undefined }), useMessage: () => stop, Button,
     DestructiveConfirm: skip, PageActions: skip, PluginInstallAction: skip, Modal: skip,
     ActionMenu: stop, TruncatedButton: stop, PluginAddPanel: stop, PluginSettingsPanel: stop, PluginBatchAction: stop,
     PageContent: ({ sections }) => { directory = sections[0].content; return createElement("main", {}, directory); },

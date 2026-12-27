@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, packagedDesktop, pluginText, type PluginDescriptor, type PluginImportFile, type PluginRuntimePhase, type PluginRuntimeStatus } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { DestructiveConfirm } from "../../shared/ui/DestructiveConfirm";
@@ -18,6 +19,8 @@ import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
   useI18n();
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
   const { pluginRuntime, plugins, pluginListRead } = useAppStore();
   const [resetOpen, setResetOpen] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -37,6 +40,8 @@ export function PluginManagementPage() {
   const isCurrentVisit = () => selected !== null && selectedVisit.current === selected &&
     appStore.getSnapshot().plugins.some((plugin) => plugin.id === selected.pluginId);
   const cancelRequested = useRef(false);
+  const cancelAttempt = useRef<symbol | null>(null);
+  const [cancelRetryEpoch, setCancelRetryEpoch] = useState(0);
   const runtimePollPending = useRef(false);
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
 
@@ -45,8 +50,14 @@ export function PluginManagementPage() {
   }, [pluginRuntime]);
 
   useEffect(() => {
+    // Reopen only an active page whose current runtime is still initializing.
+    // A rejected cancellation received while hidden changes the local intent,
+    // not the portal; the active visit can recover it when the user returns.
+    if (routeActive && !resetting && pluginRuntime?.state === "initializing" && !cancelRequested.current) setProgressOpen(true);
+  }, [routeActive, pluginRuntime?.state, resetting, cancelRetryEpoch]);
+
+  useEffect(() => {
     if (resetting || pluginRuntime?.state !== "initializing") return;
-    if (!cancelRequested.current) setProgressOpen(true);
     const timer = window.setInterval(() => {
       // A slow read may outlive this effect when the cached page is hidden.
       if (runtimePollPending.current) return;
@@ -56,8 +67,25 @@ export function PluginManagementPage() {
     return () => window.clearInterval(timer);
   }, [pluginRuntime?.state, resetting]);
 
+  const requestRuntimeCancel = async () => {
+    if (!cancelRequested.current || cancelAttempt.current !== null ||
+        appStore.getSnapshot().pluginRuntime?.state !== "initializing") return;
+    const attempt = Symbol();
+    cancelAttempt.current = attempt;
+    const receipt = await appStore.cancelPluginRuntimeInitialization();
+    // Acknowledgement can still say initializing. Do not reopen or send a
+    // second cancellation for that successful intent while stopping settles.
+    if (cancelAttempt.current !== attempt || receipt !== null) return;
+    // A ready or otherwise terminal authoritative state needs no retry.
+    if (appStore.getSnapshot().pluginRuntime?.state !== "initializing") return;
+    cancelAttempt.current = null;
+    cancelRequested.current = false;
+    setCancelRetryEpoch(current => current + 1);
+  };
+
   const initialize = async () => {
     if (starting || resetting) return;
+    cancelAttempt.current = null;
     cancelRequested.current = false;
     setStarting(true);
     setProgressOpen(true);
@@ -66,7 +94,7 @@ export function PluginManagementPage() {
     if (!status) {
       setProgressOpen(false);
     } else if (cancelRequested.current && status.state === "initializing") {
-      void appStore.cancelPluginRuntimeInitialization();
+      void requestRuntimeCancel();
     }
   };
 
@@ -74,7 +102,7 @@ export function PluginManagementPage() {
     setProgressOpen(false);
     cancelRequested.current = true;
     if (pluginRuntime?.state === "initializing") {
-      void appStore.cancelPluginRuntimeInitialization();
+      void requestRuntimeCancel();
     }
   };
 
@@ -83,6 +111,7 @@ export function PluginManagementPage() {
     setResetting(true);
     setResetError(null);
     setProgressOpen(false);
+    cancelAttempt.current = null;
     cancelRequested.current = true;
     const error = await appStore.resetPlugins();
     setResetting(false);
