@@ -561,7 +561,11 @@ export const appStore = {
     }
     update({ models: reordered, cursorBusy: true, error: null });
     try {
-      update({ models: await api.reorderModels(modelHashes) });
+      const confirmed = await api.reorderModels(modelHashes);
+      // A successful reorder is an authoritative catalog mutation, just
+      // like a confirmed model save. Older global reads cannot undo it.
+      modelCatalogRevision += 1;
+      update({ models: confirmed });
       return true;
     } catch (cause) {
       update({
