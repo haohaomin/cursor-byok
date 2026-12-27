@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Children, Fragment, createElement } from "react";
 import { transformWithOxc } from "vite";
+import { createCursorPromptDraft, rebaseCursorPromptDraft } from "../src/features/settings/cursorPromptDraftRebase.ts";
 
 const root = new URL("../src/features/settings/", import.meta.url);
 async function load(name, exported, dependencies) {
@@ -60,7 +61,7 @@ async function fixture() {
     return () => new Promise((resolve, reject) => reads.push({ resolve, reject }));
   }});
   const useCursorPrompts = await load("useCursorPrompts.ts", "useCursorPrompts", {
-    ...hooks, api, useMessage: () => message
+    ...hooks, api, useMessage: () => message, createCursorPromptDraft, rebaseCursorPromptDraft
   });
   const leaves = Object.fromEntries(["Button", "Modal", "Select", "Switch", "TitledCard"].map(name => [name, () => null]));
   const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", { ...leaves, useCursorPrompts, useState: hooks.useState, styles: {} });

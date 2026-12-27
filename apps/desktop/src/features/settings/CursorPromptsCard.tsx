@@ -21,14 +21,16 @@ export function CursorPromptsCard() {
     ...Object.keys(view?.defaults ?? {}).map((mode) => ({ value: mode, label: `${mode}/prompt.md` })),
   ];
   const changeText = (value: string) => {
-    if (!draft) return;
-    state.setDraft(document === "common" ? { ...draft, common_prefix: value } : { ...draft, modes: { ...draft.modes, [document]: value } });
+    state.setDraft(current => document === "common" ? { ...current, common_prefix: value }
+      : { ...current, modes: { ...current.modes, [document]: value } });
   };
   const restore = () => {
-    if (!draft) return;
-    const modes = { ...draft.modes };
-    if (document !== "common") delete modes[document];
-    state.setDraft(document === "common" ? { ...draft, common_prefix: "" } : { ...draft, modes });
+    state.setDraft(current => {
+      if (document === "common") return { ...current, common_prefix: "" };
+      const modes = { ...current.modes };
+      delete modes[document];
+      return { ...current, modes };
+    });
   };
   return <>
     <TitledCard title={t("Cursor 模式提示词")} action={<Button size="small" disabled={state.loading} onClick={() => void state.open()}>{state.loading ? t("加载中…") : t("编辑提示词")}</Button>}>
@@ -43,7 +45,7 @@ export function CursorPromptsCard() {
       onClose={state.close} onSubmit={() => void state.save()} submitDisabled={Boolean(blockers)}
       secondaryAction={<Button disabled={saving} onClick={restore}>{t("恢复当前文档默认值")}</Button>}>
       {draft && <div className={styles.editor}>
-        <div className={styles.enable}><strong>{t("启用提示词自定义注入")}</strong><Switch label={t("启用提示词自定义注入")} checked={draft.enabled} disabled={saving} onChange={(enabled) => state.setDraft({ ...draft, enabled })} /></div>
+        <div className={styles.enable}><strong>{t("启用提示词自定义注入")}</strong><Switch label={t("启用提示词自定义注入")} checked={draft.enabled} disabled={saving} onChange={(enabled) => state.setDraft(current => ({ ...current, enabled }))} /></div>
         <small>{t("关闭时保留草稿。模式文档会完整替换原指令；清空内容也会生效。公共前缀用于对话模式，不用于压缩、审批、标题或 Commit。")}</small>
         <div className={styles.toolbar}>
           <Select ariaLabel={t("提示词文档")} value={document} options={options} disabled={saving} onChange={(value) => setDocument(value as typeof document)} />
