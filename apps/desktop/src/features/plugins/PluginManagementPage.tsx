@@ -41,6 +41,13 @@ export function PluginManagementPage() {
   const selectedPlugin = selected ? plugins.find((plugin) => plugin.id === selected.pluginId) ?? null : null;
 
   useEffect(() => {
+    // Failed list reads retain the last published descriptors. If a selected
+    // plugin disappears from that list, retire its visit rather than allowing
+    // a later installation with the same ID to reopen the old dialog.
+    if (selected && !selectedPlugin && selectedVisit.current === selected) selectPlugin(null);
+  }, [selected, selectedPlugin]);
+
+  useEffect(() => {
     if (!pluginRuntime) void appStore.refreshPluginRuntime();
   }, [pluginRuntime]);
 
