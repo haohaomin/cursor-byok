@@ -56,32 +56,56 @@ fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
     }
 }
 
-pub(super) fn user_action_context<'a>(
+// A prepended bubble belongs to this provider turn. Keep its attachments
+// separate from the current UserMessage that Cursor displays and acknowledges.
+#[derive(Default)]
+pub(super) struct ActionContext<'a> {
+    pub text: String,
+    pub note_ids: Vec<&'a str>,
+    images: Vec<&'a pb::SelectedImage>,
+}
+
+impl ActionContext<'_> {
+    pub fn images<'a>(
+        &'a self,
+        user: &'a pb::UserMessage,
+    ) -> impl Iterator<Item = &'a pb::SelectedImage> {
+        self.images.iter().copied().chain(images::embedded(user))
+    }
+}
+
+pub(super) async fn user_action_context<'a>(
     prepended: impl IntoIterator<Item = &'a pb::UserMessage>,
     user: &pb::UserMessage,
-) -> (String, Vec<&'a str>) {
-    let mut ids = Vec::new();
-    let mut action_context = prepended
-        .into_iter()
-        .map(|message| {
-            let body = hooks::append(
-                message_body(message, true),
-                &message.hook_additional_contexts,
-            );
-            if !body.is_empty() && !message.message_id.is_empty() {
-                ids.push(message.message_id.as_str());
-            }
-            body
-        })
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>();
-    action_context.extend(
+    blobs: &BlobSynchronizer,
+) -> Result<ActionContext<'a>> {
+    let mut context = ActionContext::default();
+    let mut sections = Vec::new();
+    for message in prepended {
+        let before = (sections.len(), context.images.len());
+        if let Some(value) = context::selected_context(message, blobs).await? {
+            sections.push(format!("<selected_context>\n{value}\n</selected_context>"));
+        }
+        context.images.extend(images::embedded(message));
+        let body = hooks::append(
+            message_body(message, true),
+            &message.hook_additional_contexts,
+        );
+        if !body.is_empty() {
+            sections.push(body);
+        }
+        if !message.message_id.is_empty() && before != (sections.len(), context.images.len()) {
+            context.note_ids.push(message.message_id.as_str());
+        }
+    }
+    sections.extend(
         user.subagent_system_reminder
             .iter()
             .filter(|text| !text.is_empty())
             .map(|text| context::neutralize_prompt_body(text)),
     );
-    (action_context.join("\n\n"), ids)
+    context.text = sections.join("\n\n");
+    Ok(context)
 }
 
 pub(crate) async fn compile_user_message_action(
@@ -100,7 +124,7 @@ pub(crate) async fn compile_user_message_action(
         ));
     }
     let empty_context = pb::RequestContext::default();
-    let (context, prepended) = user_action_context(&action.prepend_user_messages, user);
+    let context = user_action_context(&action.prepend_user_messages, user, blobs).await?;
     let event = format!("user-message:{}", user.message_id);
     let mut message = compile(
         event.clone(),
@@ -112,7 +136,7 @@ pub(crate) async fn compile_user_message_action(
         blobs,
     )
     .await?;
-    message.message_id = input_ids::user_message_id(&event, &prepended);
+    message.message_id = input_ids::user_message_id(&event, &context.note_ids);
     Ok(message)
 }
 
@@ -144,7 +168,7 @@ pub(crate) async fn compile_injection(
                 mode,
                 user,
                 context.request_context.as_ref().unwrap_or(&empty_context),
-                &user_action_context(&[], user).0,
+                &user_action_context(&[], user, blobs).await?,
                 compiler,
                 blobs,
             )
@@ -179,12 +203,12 @@ pub(crate) async fn compile_injection(
     }
 }
 
-pub async fn compile(
+pub(super) async fn compile(
     event_id: String,
     mode: Mode,
     user: &pb::UserMessage,
     request_context: &pb::RequestContext,
-    action_context: &str,
+    action_context: &ActionContext<'_>,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
@@ -214,8 +238,7 @@ pub(super) async fn user_event_id(
     mode: Mode,
     user: &pb::UserMessage,
     request_context: &pb::RequestContext,
-    action_context: &str,
-    prepended: &[&str],
+    action_context: &ActionContext<'_>,
     projected_request_context: Option<&MessageContent>,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
@@ -231,10 +254,14 @@ pub(super) async fn user_event_id(
         blobs,
     )
     .await?;
-    let semantic = if prepended.is_empty() {
+    let semantic = if action_context.note_ids.is_empty() {
         serde_json::to_vec(&(projected_request_context, runtime.content))?
     } else {
-        serde_json::to_vec(&(projected_request_context, runtime.content, prepended))?
+        serde_json::to_vec(&(
+            projected_request_context,
+            runtime.content,
+            &action_context.note_ids,
+        ))?
     };
     Ok(format!(
         "{input_id}:{}",
@@ -248,7 +275,7 @@ async fn compile_with_timestamp(
     mode: Mode,
     user: &pb::UserMessage,
     request_context: &pb::RequestContext,
-    action_context: &str,
+    action_context: &ActionContext<'_>,
     timestamp: String,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
@@ -264,7 +291,7 @@ async fn compile_with_timestamp(
                     .unwrap_or_default(),
             ),
         ),
-        ("ACTION_CONTEXT", section(action_context.to_string())),
+        ("ACTION_CONTEXT", section(action_context.text.clone())),
         ("TIMESTAMP", timestamp),
         ("TURN_MESSAGE", message_body(user, false)),
         ("DEBUG_SERVER_ENDPOINT", String::new()),
@@ -287,7 +314,7 @@ async fn compile_with_timestamp(
     }
     message(
         event_id,
-        user,
+        action_context.images(user),
         hooks::append(
             compiler.runtime_message(mode, &values)?,
             &user.hook_additional_contexts,
@@ -365,13 +392,13 @@ pub async fn compile_background(
         action_context.trim(),
         context::neutralize_prompt_body(&user.text)
     );
-    let message = message(event_id, user, text.clone(), blobs).await?;
+    let message = message(event_id, images::embedded(user), text.clone(), blobs).await?;
     Ok((message, text))
 }
 
-async fn message(
+async fn message<'a>(
     event_id: String,
-    user: &pb::UserMessage,
+    images: impl Iterator<Item = &'a pb::SelectedImage>,
     text: String,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
@@ -381,7 +408,7 @@ async fn message(
         origin: Origin::Runtime,
         content: MessageContent::Parts {
             subagent_roles: Vec::new(),
-            parts: images::parts(user, text, blobs).await?,
+            parts: images::parts(images, text, blobs).await?,
         },
         runtime_event_id: Some(event_id),
     })

@@ -47,6 +47,59 @@ async fn idless_child_keeps_distinct_notes_with_equal_text_across_restarts() {
 }
 
 #[tokio::test]
+async fn idless_child_uses_the_selection_and_images_on_unconfirmed_notes() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut previous = Vec::new();
+    for (i, (extra, image, turns)) in [
+        ("NOTE_A", b"1", 1),
+        ("NOTE_A", b"1", 1),
+        ("NOTE_B", b"1", 2),
+        ("NOTE_B", b"2", 3),
+        ("NOTE_B", b"2", 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages.push(pb::UserMessage {
+            selected_context: Some(pb::SelectedContext {
+                extra_context: vec![extra.into()],
+                selected_images: vec![pb::SelectedImage {
+                    mime_type: "image/png".into(),
+                    data_or_blob_id: Some(pb::selected_image::DataOrBlobId::Data(image.to_vec())),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let state = complete(&registry, &provider, &format!("attachment-{i}"), &[], input).await;
+        registry.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), turns);
+        assert!(history.starts_with(&previous));
+        assert_eq!(history == previous, matches!(i, 1 | 4));
+        let ProjectedContent::Parts(parts) = &history.last().unwrap().content else {
+            unreachable!()
+        };
+        assert!(
+            matches!(&parts[..], [ContentPart::Text { text }, ContentPart::Image { data, .. }] if text.contains(extra) && data == image)
+        );
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn idless_child_uses_resolved_text_for_turns_and_retries() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

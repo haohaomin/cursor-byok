@@ -77,12 +77,12 @@ impl CursorRunContext {
         for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
             blobs.hydrate_user_text(message).await?;
         }
-        let (context, note_ids) = break_messages::user_action_context(prepended.iter(), user);
+        let context = break_messages::user_action_context(prepended.iter(), user, blobs).await?;
         user.message_id = subagent_input_id(
             None,
             role,
             user,
-            (&context, &note_ids),
+            &context,
             &self.subagent_turn,
             context::selected_context(user, blobs).await?,
             trailing,
@@ -241,12 +241,6 @@ pub(crate) async fn preflight(
                     BlobId::from_bytes(id)?;
                 }
             }
-            if !incoming.is_some_and(super::is_compaction) {
-                super::images::validate(user)?;
-                if let Some(selection) = &user.selected_context {
-                    context::validate_selection(selection)?;
-                }
-            }
         }
         Some(Action::ExecutePlanAction(action)) => {
             plan_content(action)?;
@@ -311,15 +305,20 @@ pub(crate) async fn preflight(
     } else {
         None
     };
+    let compacting = request
+        .action
+        .as_ref()
+        .and_then(|a| a.action.as_ref())
+        .is_some_and(super::is_compaction);
     if let Some(Action::UserMessageAction(action)) =
         request.action.as_mut().and_then(|a| a.action.as_mut())
     {
         let user = required_user(action)?;
         if !user.message_id.is_empty()
-            && action
-                .prepend_user_messages
-                .iter()
-                .any(|m| !m.message_id.is_empty() && m.pending_text_blob().is_some())
+            && action.prepend_user_messages.iter().any(|m| {
+                !m.message_id.is_empty()
+                    && (m.pending_text_blob().is_some() || m.selected_context.is_some())
+            })
         {
             let saved = SavedInputs::before_input(
                 store,
@@ -330,6 +329,16 @@ pub(crate) async fn preflight(
             )
             .await?;
             action.retain_unconfirmed(|id| saved.has_bubble(id));
+        }
+        if !compacting {
+            super::images::validate(action, blobs).await?;
+            for message in action
+                .user_message
+                .iter()
+                .chain(&action.prepend_user_messages)
+            {
+                context::validate_selection(message, blobs).await?;
+            }
         }
     }
     let request_context = context::hydrate(request, context_sync, blobs).await?;
@@ -419,7 +428,7 @@ pub(crate) async fn prepare(
     let ActionProjection {
         mode: mut mode_number,
         turn_user,
-        mut action_context,
+        action_context: initial_context,
         mut event_id,
         input_id,
         starts_turn,
@@ -623,28 +632,34 @@ pub(crate) async fn prepare(
     };
     // Cursor prepends bubbles it considers unconfirmed. A stale client can
     // resend committed instructions, including ones behind a summary.
-    let mut prepended = Vec::new();
-    if let (Some(action), Some(user)) = (user_action, turn_user.as_ref()) {
-        if !compacting
-            && action
-                .prepend_user_messages
-                .iter()
-                .any(|m| !m.message_id.is_empty())
+    let mut action_context = break_messages::ActionContext::default();
+    if let (Some(action), Some(user)) = (user_action.filter(|_| !compacting), turn_user.as_ref()) {
+        let saved = if action
+            .prepend_user_messages
+            .iter()
+            .any(|m| !m.message_id.is_empty())
         {
             let archived = if context_history.iter().any(CanonicalMessage::is_summary) {
                 store.archived_runtime_events(base_checkpoint_id).await?
             } else {
                 Vec::new()
             };
-            let saved = SavedInputs::from_history(&context_history, &archived);
-            (action_context, prepended) = break_messages::user_action_context(
-                action
-                    .prepend_user_messages
-                    .iter()
-                    .filter(|m| !saved.has_bubble(&m.message_id)),
-                user,
-            );
-        }
+            SavedInputs::from_history(&context_history, &archived)
+        } else {
+            SavedInputs::default()
+        };
+        action_context = break_messages::user_action_context(
+            action
+                .prepend_user_messages
+                .iter()
+                .filter(|m| !saved.has_bubble(&m.message_id))
+                .collect::<Vec<_>>(),
+            user,
+            blob_sync,
+        )
+        .await?;
+    } else {
+        action_context.text = initial_context;
     }
     if let Some(trace) = blob_sync.trace() {
         let hydrated_messages = &context_history;
@@ -803,7 +818,6 @@ pub(crate) async fn prepare(
                     user,
                     &request_context,
                     &action_context,
-                    &prepended,
                     projected_user_context
                         .as_ref()
                         .map(|message| &message.content),
@@ -816,7 +830,7 @@ pub(crate) async fn prepare(
     }
     let wire_id = event_id
         .as_deref()
-        .map(|id| input_ids::user_message_id(id, &prepended));
+        .map(|id| input_ids::user_message_id(id, &action_context.note_ids));
     let existing_runtime = match wire_id.as_deref() {
         Some(id) => store.message(&conversation_id, id).await?,
         _ => None,
@@ -865,7 +879,7 @@ pub(crate) async fn prepare(
                 None,
                 subagent_role(request.subagent_type_name.as_deref())?,
                 user,
-                (&action_context, &prepended),
+                &action_context,
                 &subagent_turn,
                 context::selected_context(user, blob_sync).await?,
                 trailing,
@@ -902,7 +916,7 @@ pub(crate) async fn prepare(
                     format!("runtime:{event_id}"),
                     Role::User,
                     Origin::Runtime,
-                    action_context,
+                    action_context.text,
                 );
                 message.runtime_event_id = Some(event_id);
                 message
@@ -1100,13 +1114,14 @@ fn subagent_input_id(
     state: Option<&pb::ConversationStateStructure>,
     role: &str,
     user: &pb::UserMessage,
-    (action_context, note_ids): (&str, &[&str]),
+    action_context: &break_messages::ActionContext<'_>,
     scope: impl serde::Serialize,
     selection: Option<String>,
     trailing: Option<&pb::ConversationHistory>,
 ) -> Result<String> {
     let empty = Vec::new();
-    let images = super::images::embedded(user)
+    let images = action_context
+        .images(user)
         .map(super::images::identity)
         .collect::<Result<Vec<_>>>()?;
     // A new Task can deliberately repeat the prompt. The parent's transport
@@ -1120,7 +1135,7 @@ fn subagent_input_id(
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
         hooks::append(user.text.clone(), &user.hook_additional_contexts),
-        action_context,
+        &action_context.text,
         selection,
         images,
         focused,
@@ -1148,8 +1163,8 @@ fn subagent_input_id(
     }
     // Distinct unconfirmed bubbles can render identically. Use their IDs in
     // both the initial input anchor and the live retry identity.
-    if !note_ids.is_empty() {
-        serde_json::to_writer(&mut identity, &note_ids)?;
+    if !action_context.note_ids.is_empty() {
+        serde_json::to_writer(&mut identity, &action_context.note_ids)?;
     }
     Ok(format!(
         "subagent-input:{}",
@@ -1231,15 +1246,19 @@ async fn action(
                 user.mode
             };
             let mut user = user.clone();
-            let (action_context, note_ids) =
-                break_messages::user_action_context(&action.prepend_user_messages, &user);
             if user.message_id.is_empty() {
                 let role = subagent_role(request.subagent_type_name.as_deref())?;
+                let context = break_messages::user_action_context(
+                    &action.prepend_user_messages,
+                    &user,
+                    blobs,
+                )
+                .await?;
                 user.message_id = subagent_input_id(
                     request.conversation_state.as_ref(),
                     role,
                     &user,
-                    (&action_context, &note_ids),
+                    &context,
                     parent_call,
                     context::selected_context(&user, blobs).await?,
                     action.trailing_conversation_history.as_ref(),
@@ -1275,8 +1294,8 @@ async fn action(
             let input_id = format!("cursor:user:{}", user.message_id);
             Ok(ActionProjection {
                 mode,
-                turn_user: Some(user.clone()),
-                action_context,
+                turn_user: Some(user),
+                action_context: String::new(),
                 event_id: None,
                 input_id: Some(input_id),
                 starts_turn: true,

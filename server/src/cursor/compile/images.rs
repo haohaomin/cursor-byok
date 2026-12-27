@@ -38,16 +38,20 @@ pub(super) fn attachment_paths(selected: &pb::SelectedContext) -> impl Iterator<
         )
 }
 
-pub async fn parts(
-    message: &pb::UserMessage,
+pub(super) async fn parts<'a>(
+    images: impl Iterator<Item = &'a pb::SelectedImage>,
     text: String,
     blobs: &BlobSynchronizer,
 ) -> Result<Vec<ContentPart>> {
     let mut parts = vec![ContentPart::Text { text }];
-    for image in embedded(message) {
+    for (mime_type, source) in sources(images, blobs).await? {
+        let data = match source {
+            Source::Inline(bytes) | Source::Supplied(_, bytes) => bytes.to_vec(),
+            Source::Blob(id) => referenced_image(&id, blobs).await?,
+        };
         parts.push(ContentPart::Image {
-            mime_type: image_mime_type(image)?.into(),
-            data: image_data(image, blobs).await?,
+            mime_type: mime_type.into(),
+            data,
         });
     }
     Ok(parts)
@@ -93,11 +97,40 @@ fn source(image: &pb::SelectedImage) -> Result<Source<'_>> {
     }
 }
 
-pub(super) fn validate(user: &pb::UserMessage) -> Result<()> {
-    for image in embedded(user) {
-        image_mime_type(image)?;
-        if let Source::Supplied(id, data) = source(image)? {
-            BlobSynchronizer::verify_received(&id, data)?;
+// Cursor can supply the bytes once in any bubble of this action. Process
+// these pairs before requesting an image from the client, in either order.
+async fn sources<'a>(
+    images: impl Iterator<Item = &'a pb::SelectedImage>,
+    blobs: &BlobSynchronizer,
+) -> Result<Vec<(&'a str, Source<'a>)>> {
+    let mut sources = Vec::new();
+    for image in images {
+        let mime = image_mime_type(image)?;
+        let source = source(image)?;
+        if let Source::Supplied(id, data) = &source {
+            if blobs.received(id) {
+                BlobSynchronizer::verify_received(id, data)?;
+            } else {
+                blobs.cache_received(id, data).await?;
+            }
+        }
+        sources.push((mime, source));
+    }
+    Ok(sources)
+}
+
+pub(super) async fn validate(
+    action: &pb::UserMessageAction,
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
+    let images = action
+        .prepend_user_messages
+        .iter()
+        .chain(&action.user_message)
+        .flat_map(embedded);
+    for (_, source) in sources(images, blobs).await? {
+        if let Source::Blob(id) = source {
+            referenced_image(&id, blobs).await?;
         }
     }
     Ok(())
@@ -111,20 +144,13 @@ pub(super) fn identity(image: &pb::SelectedImage) -> Result<(&str, String)> {
     Ok((image.mime_type.trim(), id.to_base64()))
 }
 
-async fn image_data(image: &pb::SelectedImage, blobs: &BlobSynchronizer) -> Result<Vec<u8>> {
-    let data = match source(image)? {
-        Source::Inline(bytes) => bytes.to_vec(),
-        Source::Blob(id) => blobs.get(&id).await?.ok_or_else(|| {
-            Error::Protocol(format!(
-                "selected image Blob is missing: {}",
-                id.to_base64()
-            ))
-        })?,
-        Source::Supplied(id, bytes) => {
-            blobs.cache_received(&id, bytes).await?;
-            bytes.to_vec()
-        }
-    };
+async fn referenced_image(id: &BlobId, blobs: &BlobSynchronizer) -> Result<Vec<u8>> {
+    let data = blobs.get(id).await?.ok_or_else(|| {
+        Error::Protocol(format!(
+            "selected image Blob is missing: {}",
+            id.to_base64()
+        ))
+    })?;
     if data.is_empty() {
         return Err(Error::Protocol("selected image data is empty".into()));
     }

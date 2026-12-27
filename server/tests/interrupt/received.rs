@@ -138,6 +138,10 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "text-kv",
         "prepend-kv",
         "prepend-missing",
+        "user-selection",
+        "user-image",
+        "prepend-selection",
+        "prepend-image",
         "prefetch",
         "history",
         "root-prefetch",
@@ -208,6 +212,32 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "blob" => {
                 user.text.clear();
                 user.text_blob_id = Some(vec![1]);
+            }
+            "user-selection" | "user-image" | "prepend-selection" | "prepend-image" => {
+                let id = cursor_server::store::BlobId::digest(b"absent attachment")
+                    .as_bytes()
+                    .to_vec();
+                let mut selection = pb::SelectedContext::default();
+                if case.ends_with("-selection") {
+                    selection.extra_context_entries.push(pb::ExtraContextEntry {
+                        data_or_blob_id: Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)),
+                    });
+                } else {
+                    selection.selected_images.push(pb::SelectedImage {
+                        mime_type: "image/png".into(),
+                        data_or_blob_id: Some(pb::selected_image::DataOrBlobId::BlobId(id)),
+                        ..Default::default()
+                    });
+                }
+                if case.starts_with("user-") {
+                    user.selected_context = Some(selection);
+                } else {
+                    action.prepend_user_messages.push(pb::UserMessage {
+                        message_id: "new-note".into(),
+                        selected_context: Some(selection),
+                        ..Default::default()
+                    });
+                }
             }
             "text-kv" | "prepend-kv" | "prepend-missing" => {
                 let id = cursor_server::store::BlobId::digest(b"pending user text");
@@ -397,7 +427,8 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 let reply: Option<&[u8]> = match case {
                     "hidden-kv" => Some(b"client"),
                     "root-kv" => Some(br#"{"role":"user","content":"from client"}"#),
-                    "text-kv" | "prepend-missing" => None,
+                    "text-kv" | "prepend-missing" | "user-selection" | "user-image"
+                    | "prepend-selection" | "prepend-image" => None,
                     "prepend-kv" => Some(b"mismatched"),
                     "context-staged-wrong-id" => Some(b"\x0a\x03\x0a\x01z"),
                     "context-staged-wrong-length" => Some(b"\x0a\x03\x0a\x01b"),

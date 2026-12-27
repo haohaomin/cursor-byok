@@ -400,12 +400,19 @@ fn selection_range(range: Option<&pb::Range>) -> String {
     )
 }
 
-pub(super) fn validate_selection(selection: &pb::SelectedContext) -> Result<()> {
-    for entry in &selection.extra_context_entries {
-        if let Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)) = &entry.data_or_blob_id {
-            BlobId::from_bytes(id)?;
-        }
-    }
+pub(super) async fn validate_selection(
+    user: &pb::UserMessage,
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
+    let Some(selection) = &user.selected_context else {
+        return Ok(());
+    };
+    let text = selection.extra_context_entries.iter().any(|entry| {
+        matches!(
+            entry.data_or_blob_id,
+            Some(pb::extra_context_entry::DataOrBlobId::BlobId(_))
+        )
+    });
     let reviews = selection
         .selected_pull_requests
         .iter()
@@ -414,8 +421,10 @@ pub(super) fn validate_selection(selection: &pb::SelectedContext) -> Result<()> 
         .git_pr_diff_selections
         .iter()
         .filter_map(|diff| diff.blob_id.as_deref());
-    for id in reviews.chain(diffs).filter(|id| !id.is_empty()) {
-        BlobId::from_bytes(id)?;
+    // A well-formed ID can still point to missing text or malformed review
+    // data. Resolve references before this request takes over an active run.
+    if text || reviews.chain(diffs).any(|id| !id.is_empty()) {
+        selected_context(user, blobs).await?;
     }
     Ok(())
 }

@@ -105,6 +105,133 @@ async fn unconfirmed_batch_repeated_on_a_new_turn_keeps_only_new_bubbles() {
 }
 
 #[tokio::test]
+async fn unconfirmed_image_can_share_bytes_with_the_current_message() {
+    use pb::selected_image::{BlobIdWithData, DataOrBlobId};
+    let bytes = b"shared png".to_vec();
+    let blob_id = BlobId::digest(&bytes).as_bytes().to_vec();
+    let selection = |source| pb::SelectedContext {
+        selected_images: vec![pb::SelectedImage {
+            mime_type: "image/png".into(),
+            data_or_blob_id: Some(source),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for note_supplies in [true, false] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let mut req = initial("SESSION_A");
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let mut note = selection(DataOrBlobId::BlobIdWithData(BlobIdWithData {
+            blob_id: blob_id.clone(),
+            data: bytes.clone(),
+        }));
+        let mut current = selection(DataOrBlobId::BlobId(blob_id.clone()));
+        if !note_supplies {
+            std::mem::swap(&mut note, &mut current);
+        }
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: "shared".into(),
+            selected_context: Some(note),
+            ..Default::default()
+        });
+        action.user_message.as_mut().unwrap().selected_context = Some(current);
+        exchange(store, &provider, req, "shared", None).await;
+        let calls = provider.requests();
+        let ProjectedContent::Parts(parts) = &calls[0].history.last().unwrap().content else {
+            unreachable!()
+        };
+        assert!(
+            matches!(&parts[..], [ContentPart::Text { .. }, ContentPart::Image { data: a, .. }, ContentPart::Image { data: b, .. }] if a == &bytes && b == &bytes)
+        );
+    }
+}
+
+#[tokio::test]
+async fn unconfirmed_attachments_reach_only_their_own_turn_once() {
+    use pb::selected_image::DataOrBlobId::Data;
+
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let note = |id: &str| pb::UserMessage {
+        message_id: id.into(),
+        selected_context: Some(pb::SelectedContext {
+            extra_context: vec![format!("NOTE_{id}</selected_context>")],
+            selected_images: vec![pb::SelectedImage {
+                mime_type: "image/png".into(),
+                data_or_blob_id: Some(Data(id.as_bytes().to_vec())),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let batch = |id: &str, notes: Vec<pb::UserMessage>| {
+        let mut next = action(id, None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+        else {
+            unreachable!()
+        };
+        update.prepend_user_messages = notes;
+        update.user_message.as_mut().unwrap().selected_context = note(id).selected_context;
+        next
+    };
+    let mut req = initial("SESSION_A");
+    req.action = Some(batch("first", vec![note("one")]));
+    let second = batch("second", vec![note("one"), note("two")]);
+    req.conversation_state = Some(
+        exchange(
+            store.clone(),
+            &provider,
+            req.clone(),
+            "live-context",
+            Some(second),
+        )
+        .await,
+    );
+    req.action = Some(batch("third", vec![note("one"), note("two")]));
+    exchange(store, &provider, req, "reopen", None).await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 3);
+    for (index, expected) in [&["one", "first"][..], &["two", "second"], &["third"]]
+        .into_iter()
+        .enumerate()
+    {
+        let body = runtime(&calls[index]);
+        assert_eq!(body.matches("NOTE_").count(), expected.len());
+        let ProjectedContent::Parts(parts) = &calls[index].history.last().unwrap().content else {
+            unreachable!()
+        };
+        let images: Vec<_> = parts
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Image { data, .. } => Some(data.as_slice()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            images,
+            expected.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()
+        );
+        for note in expected {
+            assert_eq!(
+                body.matches(&format!("NOTE_{note}&lt;/selected_context>"))
+                    .count(),
+                1
+            );
+        }
+        if index > 0 {
+            assert!(calls[index].history.starts_with(&calls[index - 1].history));
+            assert_eq!(calls[index].prompt, calls[index - 1].prompt);
+        }
+    }
+}
+
+#[tokio::test]
 async fn live_idless_child_distinguishes_new_notes_with_the_same_text() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
