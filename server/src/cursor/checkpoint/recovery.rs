@@ -17,8 +17,21 @@ pub(super) async fn stored_checkpoint(
     conversation: &ConversationId,
     state: &pb::ConversationStateStructure,
 ) -> Result<Option<CheckpointId>> {
-    if !state.pending_tool_calls.is_empty() || state.turns.is_empty() {
+    let Some(last) = state
+        .turns
+        .last()
+        .filter(|_| state.pending_tool_calls.is_empty())
+    else {
         return Ok(None);
+    };
+    // The client can omit the previous mode even when switching modes on
+    // the new question. Use only that turn's stored user, never the new mode
+    // or a different branch. Matching must not require a client round trip.
+    let mut state = std::borrow::Cow::Borrowed(state);
+    if state.mode.unwrap_or_default() == pb::AgentMode::Unspecified as i32 {
+        if let Some(mode) = super::turns::stored_turn_mode(store, last).await? {
+            state.to_mut().mode = Some(mode);
+        }
     }
     // Protobuf maps may be serialized in different orders.
     store

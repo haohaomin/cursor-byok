@@ -400,6 +400,23 @@ pub(crate) async fn same_turn(
         && current.steps.starts_with(&original.steps))
 }
 
+pub(super) async fn stored_turn_mode(store: &Store, raw: &[u8]) -> Result<Option<i32>> {
+    let Some(turn) = turn(store, raw).await? else {
+        return Ok(None);
+    };
+    let Ok(id) = BlobId::from_bytes(&turn.user_message) else {
+        return Ok(None);
+    };
+    let Some(bytes) = store.get_blob(&id).await? else {
+        return Ok(None);
+    };
+    Ok(pb::UserMessage::decode(bytes.as_slice())
+        .ok()
+        .map(|user| user.mode())
+        .filter(|mode| *mode != pb::AgentMode::Unspecified)
+        .map(|mode| mode as i32))
+}
+
 async fn turn(store: &Store, raw: &[u8]) -> Result<Option<pb::AgentConversationTurnStructure>> {
     let Ok(id) = BlobId::from_bytes(raw) else {
         return Ok(None);

@@ -401,8 +401,23 @@ async fn reconnect_after_compaction_skips_missing_text_from_the_archived_branch(
     missing_previous_text(|_| None, true).await;
 }
 
+#[tokio::test]
+async fn compacted_branch_without_top_level_mode_still_owns_earlier_notes() {
+    for mode in [None, Some(pb::AgentMode::Unspecified as i32)] {
+        missing_previous_text(
+            |mut state| {
+                assert!(!state.turns.is_empty());
+                state.mode = mode;
+                Some(state)
+            },
+            true,
+        )
+        .await;
+    }
+}
+
 async fn missing_previous_text(
-    supply: fn(pb::ConversationStateStructure) -> Option<pb::ConversationStateStructure>,
+    supply: impl FnOnce(pb::ConversationStateStructure) -> Option<pb::ConversationStateStructure>,
     compact: bool,
 ) {
     let (_dir, store) = fixtures::temp_store().await;
