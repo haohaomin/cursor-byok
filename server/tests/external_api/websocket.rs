@@ -46,6 +46,7 @@ async fn websocket_models_use_the_provider_router_for_external_responses_and_cha
             Duration::from_secs(5),
             Duration::from_secs(5),
         )),
+        CancellationToken::new(),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut input = model_input();

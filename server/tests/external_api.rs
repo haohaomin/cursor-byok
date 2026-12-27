@@ -9,6 +9,8 @@ mod channels;
 mod responses_input;
 #[path = "external_api/responses_output.rs"]
 mod responses_output;
+#[path = "external_api/shutdown.rs"]
+mod shutdown;
 #[path = "external_api/token_pricing.rs"]
 mod token_pricing;
 #[path = "external_api/tool_result_images.rs"]
@@ -38,6 +40,7 @@ use cursor_server::{
     store::{ExternalApiSettings, TokenPricingSettings},
 };
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 fn model_input() -> ModelConfigInput {
@@ -95,8 +98,14 @@ async fn setup() -> (
         NetworkClients::new(store.clone()),
     )
     .unwrap();
-    let router = byok::router(store.clone(), plugins, shared_provider, None)
-        .merge(control::api_router(control));
+    let router = byok::router(
+        store.clone(),
+        plugins,
+        shared_provider,
+        None,
+        CancellationToken::new(),
+    )
+    .merge(control::api_router(control));
     (router, provider, store, directory)
 }
 
@@ -1497,7 +1506,13 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage_and_isolate_
     )
     .unwrap();
     let fake = fake_provider::FakeProvider::default();
-    let inner = byok::router(store.clone(), plugins.clone(), Arc::new(fake.clone()), None);
+    let inner = byok::router(
+        store.clone(),
+        plugins.clone(),
+        Arc::new(fake.clone()),
+        None,
+        CancellationToken::new(),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move { axum::serve(listener, inner).await.unwrap() });
@@ -1540,6 +1555,7 @@ async fn all_entry_and_upstream_protocol_pairs_preserve_cache_usage_and_isolate_
             Duration::from_secs(10),
             Duration::from_secs(10),
         )),
+        CancellationToken::new(),
     );
     for (path, request) in [
         (
@@ -1804,6 +1820,7 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
                         Duration::from_secs(10),
                         Duration::from_secs(10),
                     )),
+                    CancellationToken::new(),
                 ),
                 "POST",
                 path,
@@ -1856,6 +1873,7 @@ async fn matching_http_protocols_forward_native_requests_and_responses() {
                 Duration::from_secs(10),
                 Duration::from_secs(10),
             )),
+            CancellationToken::new(),
         ),
         "POST",
         "/byok/v1/chat/completions",

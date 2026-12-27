@@ -26,6 +26,7 @@ pub struct App {
     control_router: axum::Router,
     registry: TransportRegistry,
     control: control::ControlService,
+    external_stop: CancellationToken,
     store: Store,
     plugins: PluginRegistry,
 }
@@ -59,6 +60,7 @@ impl App {
             config.provider_request_timeout,
             config.provider_stream_idle_timeout,
         ));
+        let external_stop = CancellationToken::new();
         let byok = api::byok::router(
             store.clone(),
             plugins.clone(),
@@ -69,7 +71,12 @@ impl App {
                 config.provider_request_timeout,
                 config.provider_stream_idle_timeout,
             )),
-        );
+            external_stop.clone(),
+        )
+        .layer(axum::middleware::map_request_with_state(
+            external_stop.clone(),
+            interruptible_upload,
+        ));
         let registry = TransportRegistry::with_plugins(
             store.clone(),
             provider.clone(),
@@ -100,6 +107,7 @@ impl App {
             control_router,
             registry,
             control,
+            external_stop,
             store,
             plugins,
             config,
@@ -178,6 +186,7 @@ impl App {
             result = &mut server => Some(result),
             () = shutdown.cancelled() => None,
         };
+        self.external_stop.cancel();
         self.control.stop_model_checks();
         if let Err(error) = harness.shutdown().await {
             tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
@@ -227,7 +236,7 @@ fn router_for_listener(
         router.merge(
             control_router.layer(axum::middleware::map_request_with_state(
                 shutdown,
-                management_upload,
+                interruptible_upload,
             )),
         )
     } else {
@@ -251,10 +260,10 @@ fn router_for_listener(
     }
 }
 
-// Stop waiting for unfinished control requests on quit without cancelling
+// Stop waiting for unfinished external and control uploads on quit without cancelling
 // handlers that have already started saving settings. An unfinished upload can
 // already contain valid JSON, so report an error instead of EOF on a missing frame.
-async fn management_upload(
+async fn interruptible_upload(
     axum::extract::State(shutdown): axum::extract::State<CancellationToken>,
     request: axum::extract::Request,
 ) -> axum::extract::Request {

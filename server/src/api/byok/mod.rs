@@ -34,6 +34,7 @@ struct ApiState {
     plugins: PluginRegistry,
     provider: Arc<dyn Provider>,
     native: Option<NativeForwarder>,
+    shutdown: CancellationToken,
 }
 
 pub fn router(
@@ -41,6 +42,7 @@ pub fn router(
     plugins: PluginRegistry,
     provider: Arc<dyn Provider>,
     native: Option<NativeForwarder>,
+    shutdown: CancellationToken,
 ) -> Router {
     Router::new()
         .route("/byok/v1/models", get(list_models))
@@ -52,6 +54,7 @@ pub fn router(
             plugins,
             provider,
             native,
+            shutdown,
         })
 }
 
@@ -166,6 +169,9 @@ async fn generate(
     else {
         return api_error(StatusCode::NOT_FOUND, "model not found");
     };
+    if state.shutdown.is_cancelled() {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "server shutting down");
+    }
     if let Some(native) = &state.native {
         match state.store.model(&model.internal_id).await {
             Ok(Some(config)) if crate::network::is_websocket_url(&config.base_url) => {
@@ -188,8 +194,14 @@ async fn generate(
                 }
             }
             Ok(Some(config)) if protocol.provider_type() == config.provider_type() => {
-                return match native.forward(protocol, &headers, body, &config).await {
+                return match native
+                    .forward(protocol, &headers, body, &config, state.shutdown)
+                    .await
+                {
                     Ok(response) => response,
+                    Err(Error::Cancelled) => {
+                        api_error(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
+                    }
                     Err(error) => api_error(StatusCode::BAD_GATEWAY, error),
                 };
             }
@@ -214,7 +226,7 @@ async fn generate(
         provider_call_index: 0,
         request,
     };
-    let cancellation = CancellationToken::new();
+    let cancellation = state.shutdown.child_token();
     let stream = state.provider.stream(invocation, cancellation.clone());
     if parsed.stream {
         // Converted chat streams historically include usage by default. Honor
@@ -231,8 +243,12 @@ async fn generate(
         };
         output::streamed(protocol, stream, cancellation, id, parsed.public_model_id)
     } else {
+        let _cancel = cancellation.drop_guard_ref();
         match output::complete(protocol, stream, &id, &parsed.public_model_id).await {
             Ok(response) => response.into_response(),
+            Err(_) if cancellation.is_cancelled() => {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
+            }
             Err(Error::Protocol(message)) => api_error(StatusCode::BAD_REQUEST, message),
             Err(error) => api_error(StatusCode::BAD_GATEWAY, error),
         }

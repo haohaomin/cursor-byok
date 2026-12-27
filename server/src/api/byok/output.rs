@@ -241,13 +241,6 @@ pub(super) async fn complete(
     Ok(Json(output.json(protocol, id, model)))
 }
 
-struct CancelOnDrop(CancellationToken);
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
-
 pub(super) fn streamed(
     protocol: Protocol,
     mut provider: ProviderStream,
@@ -256,8 +249,9 @@ pub(super) fn streamed(
     model: String,
 ) -> Response {
     let mut output = Output::new();
+    let guard = cancellation.clone().drop_guard();
     let events = async_stream::stream! {
-        let _cancel = CancelOnDrop(cancellation);
+        let _cancel = guard;
         if matches!(protocol, Protocol::Chat) {
             yield Ok::<Event, Infallible>(Event::default().data(output.chat_chunk(&id, &model, json!({"role":"assistant"}), Value::Null).to_string()));
         } else if matches!(protocol, Protocol::Responses) {
@@ -309,7 +303,9 @@ pub(super) fn streamed(
                 }
             }
         }
-        if output.finish.is_some() && matches!(protocol, Protocol::Chat) {
+        if output.finish.is_none() && cancellation.is_cancelled() {
+            yield Ok(Event::default().event("error").data(json!({"error":{"message":"server shutting down","type":"server_error"}}).to_string()));
+        } else if output.finish.is_some() && matches!(protocol, Protocol::Chat) {
             yield Ok(Event::default().data("[DONE]"));
         }
     };

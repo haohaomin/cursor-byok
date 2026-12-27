@@ -12,11 +12,12 @@ use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use serde_json::Value;
 use tokio_stream::wrappers::ReceiverStream;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::{ModelConfig, NewLlmCall, Usage},
     network::NetworkClients,
-    provider::{custom_headers, CallRecorder, FinishReason},
+    provider::{custom_headers, CallRecorder, CancelOnDrop, FinishReason},
     store::Store,
     Error, Result,
 };
@@ -52,6 +53,7 @@ impl NativeForwarder {
         incoming_headers: &HeaderMap,
         mut body: Value,
         model: &ModelConfig,
+        shutdown: CancellationToken,
     ) -> Result<Response> {
         let call_id = format!("external-api:{}", uuid::Uuid::new_v4());
         let request_url = model.request_url()?;
@@ -146,15 +148,21 @@ impl NativeForwarder {
             .provider_client(self.request_timeout, None)
             .await?;
         let recorder = CallRecorder::start(self.store.clone(), new_call).await?;
+        // The client can go away before upstream headers arrive or before
+        // polling the response body. Transfer the same guard to the stream.
+        let guard = recorder.cancel_on_drop();
         recorder
             .request(Value::Object(logged_headers), &body)
             .await?;
-        let response = match client
+        let send = client
             .post(&request_url)
             .headers(upstream_headers)
             .json(&body)
-            .send()
+            .send();
+        let response = match shutdown
+            .run_until_cancelled(send)
             .await
+            .ok_or(Error::Cancelled)?
         {
             Ok(response) => response,
             Err(error) => {
@@ -165,12 +173,16 @@ impl NativeForwarder {
         };
         let status = response.status();
         recorder.response_headers(status.as_u16()).await?;
-        let headers = response.headers().clone();
         let stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
         if stream && status.is_success() {
-            Ok(self.stream_response(protocol, response, recorder, status, &headers))
+            Ok(self.stream_response(protocol, response, recorder, guard, shutdown))
         } else {
-            let bytes = match response.bytes().await {
+            let headers = response.headers().clone();
+            let bytes = match shutdown
+                .run_until_cancelled(response.bytes())
+                .await
+                .ok_or(Error::Cancelled)?
+            {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     let error = Error::Http(error);
@@ -209,17 +221,21 @@ impl NativeForwarder {
         protocol: Protocol,
         response: reqwest::Response,
         recorder: CallRecorder,
-        status: StatusCode,
-        headers: &HeaderMap,
+        guard: CancelOnDrop,
+        shutdown: CancellationToken,
     ) -> Response {
+        let status = response.status();
+        let headers = response.headers().clone();
         let idle_timeout = self.stream_idle_timeout;
         let output = try_stream! {
-            let _cancel = recorder.cancel_on_drop();
+            let _cancel = guard;
             let (sender, receiver) = tokio::sync::mpsc::channel::<Bytes>(8);
             let observer = tokio::spawn(observe_events(protocol, receiver));
             let mut upstream = response.bytes_stream();
             loop {
-                let next = tokio::time::timeout(idle_timeout, upstream.next()).await;
+                let next = shutdown
+                    .run_until_cancelled(tokio::time::timeout(idle_timeout, upstream.next()))
+                    .await.ok_or(Error::Cancelled)?;
                 let chunk = match next {
                     Ok(Some(Ok(chunk))) => chunk,
                     Ok(None) => break,
@@ -251,7 +267,7 @@ impl NativeForwarder {
             }
         };
         let output = output.map(|result: Result<Bytes>| result);
-        build_response(status, headers, Body::from_stream(output))
+        build_response(status, &headers, Body::from_stream(output))
     }
 }
 
@@ -376,6 +392,53 @@ async fn observe_events(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn disconnect_finishes_native_calls_before_headers_and_before_the_first_stream_poll() {
+        for stream in [false, true] {
+            let store = Store::connect("sqlite::memory:").await.unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let input = serde_json::from_value(json!({
+                "display_name":"Test","type":"openai","api_key":"fixture",
+                "base_url":format!("http://{}", listener.local_addr().unwrap()),
+                "model_id":"test","tooltip_data":"fixture"
+            }))
+            .unwrap();
+            let model = store.create_model(&input).await.unwrap();
+            let forwarder = NativeForwarder::new(
+                store.clone(),
+                NetworkClients::new(store.clone()),
+                Duration::from_secs(10),
+                Duration::from_secs(10),
+            );
+            let headers = HeaderMap::new();
+            let request = forwarder.forward(
+                Protocol::Responses,
+                &headers,
+                json!({"stream":stream,"input":"hi"}),
+                &model,
+                CancellationToken::new(),
+            );
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                if stream {
+                    let peer = axum::Router::new().fallback(|| async { "data: hello\n\n" });
+                    tokio::select! {
+                        result = axum::serve(listener, peer) => panic!("peer exited: {result:?}"),
+                        response = request => assert_eq!(response.unwrap().status(), StatusCode::OK),
+                    }
+                } else {
+                    tokio::select! {
+                        result = request => panic!("unexpected response: {result:?}"),
+                        peer = listener.accept() => drop(peer.unwrap()),
+                    }
+                }
+            }).await.unwrap();
+            store.writes.drain_call_finishes().await;
+            let calls = store.llm_calls(2).await.unwrap();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].status, "cancelled", "stream={stream}");
+        }
+    }
 
     #[test]
     fn forwarded_messages_count_late_cache_usage_once() {

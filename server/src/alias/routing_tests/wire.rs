@@ -36,6 +36,7 @@ async fn external_catalog_and_all_three_protocols_route_stable_group_ids() {
             Duration::from_secs(3),
             Duration::from_secs(3),
         )),
+        CancellationToken::new(),
     );
     let list = || {
         Request::get("/byok/v1/models")
