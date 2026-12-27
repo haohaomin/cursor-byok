@@ -388,6 +388,7 @@ async fn windows_rule_retries_keep_the_original_scope_and_distinguish_other_dire
 
 #[tokio::test]
 async fn windows_attachment_retries_preserve_the_original_paths_and_contents() {
+    use pb::invocation_context::{ide_state::File, Data, IdeState};
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let mut prior = vec![];
@@ -411,14 +412,35 @@ async fn windows_attachment_retries_preserve_the_original_paths_and_contents() {
         else {
             unreachable!()
         };
-        action.user_message.as_mut().unwrap().selected_context = Some(task_selection(&[image]));
+        let editor_name = if i == 0 {
+            r"前端\src\lib.rs"
+        } else {
+            "前端/src/lib.rs"
+        };
+        let note_name = if i < 2 {
+            r"共享\main.rs"
+        } else {
+            "共享/main.rs"
+        };
+        let mut selection = task_selection(&[image]);
+        selection.invocation_context = Some(pb::InvocationContext {
+            data: Some(Data::IdeState(IdeState {
+                visible_files: vec![File {
+                    path: r"C:\项目\src\lib.rs".into(),
+                    relative_path: Some(editor_name.into()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })),
+        });
+        action.user_message.as_mut().unwrap().selected_context = Some(selection);
         action.prepend_user_messages.push(pb::UserMessage {
             message_id: "note".into(),
             selected_context: Some(pb::SelectedContext {
                 files: vec![pb::SelectedFile {
                     path: file.into(),
+                    relative_path: Some(note_name.into()),
                     content: contents.into(),
-                    ..Default::default()
                 }],
                 ..Default::default()
             }),
@@ -439,6 +461,7 @@ async fn windows_attachment_retries_preserve_the_original_paths_and_contents() {
         };
         if turns == 1 {
             assert!(text.contains(r"C:\图\shot.png") && text.contains(r"\\host\share\main.rs"));
+            assert!(text.contains(r"前端\src\lib.rs") && text.contains(r"共享\main.rs"));
         }
         prior = history;
     }

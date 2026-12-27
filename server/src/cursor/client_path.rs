@@ -35,11 +35,26 @@ pub(super) fn comparison_key(path: &str) -> Cow<'_, str> {
     windows_key(path).map_or(Cow::Borrowed(path), Cow::Owned)
 }
 
+// Only the accompanying absolute path establishes the host syntax of a
+// relative name. Preserve workspace display names and POSIX backslashes.
+pub(super) fn relative_key(path: &str, relative: &str) -> Option<String> {
+    if !path.trim().is_empty() && !windows_absolute(path) {
+        return None;
+    }
+    windows_key(relative)
+        .or_else(|| {
+            (!path.trim().is_empty() && relative.contains('\\'))
+                .then(|| relative.replace('\\', "/"))
+        })
+        .filter(|key| key != relative)
+}
+
 /// Only compare structured paths. A path in source text, a terminal log or
 /// a prompt is content, even if it looks exactly like an attached filename.
 pub(super) fn selection_key(source: &pb::SelectedContext) -> Cow<'_, pb::SelectedContext> {
     let mut key = Cow::Borrowed(source);
     let changed = |path: &str| windows_key(path).filter(|value| value != path);
+    let relative = |path: &str, name: &Option<String>| relative_key(path, name.as_deref()?);
     for (i, image) in source.selected_images.iter().enumerate() {
         if image.data_or_blob_id.is_none() {
             if let Some(path) = changed(&image.path) {
@@ -58,15 +73,24 @@ pub(super) fn selection_key(source: &pb::SelectedContext) -> Cow<'_, pb::Selecte
         if let Some(path) = changed(&file.path) {
             key.to_mut().files[i].path = path;
         }
+        if let Some(name) = relative(&file.path, &file.relative_path) {
+            key.to_mut().files[i].relative_path = Some(name);
+        }
     }
     for (i, code) in source.code_selections.iter().enumerate() {
         if let Some(path) = changed(&code.path) {
             key.to_mut().code_selections[i].path = path;
         }
+        if let Some(name) = relative(&code.path, &code.relative_path) {
+            key.to_mut().code_selections[i].relative_path = Some(name);
+        }
     }
     for (i, folder) in source.folders.iter().enumerate() {
         if let Some(path) = changed(&folder.path) {
             key.to_mut().folders[i].path = path;
+        }
+        if let Some(name) = relative(&folder.path, &folder.relative_path) {
+            key.to_mut().folders[i].relative_path = Some(name);
         }
         if let Some(path) = folder
             .directory_tree

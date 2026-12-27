@@ -456,18 +456,20 @@ fn append_ide_file(
     let path = ide_file_path(file);
     // A retry must find the original runtime message, including the first
     // spelling of the file name. Only the identity projection uses this key.
-    let render = |value: &str| {
-        let key = compare.then(|| crate::cursor::client_path::comparison_key(value));
-        context::neutralize_prompt_body(key.as_deref().unwrap_or(value))
-    };
-    output.push_str(&format!("- {} (", render(path)));
+    let key = compare.then(|| crate::cursor::client_path::comparison_key(path));
+    let name = context::neutralize_prompt_body(key.as_deref().unwrap_or(path));
+    output.push_str(&format!("- {name} ("));
     // A workspace display name can differ from the directory on disk.
     if let Some(relative) = file
         .relative_path
         .as_deref()
         .filter(|r| !r.trim().is_empty() && *r != path)
     {
-        output.push_str(&format!("relative path: {}, ", render(relative)));
+        let key = compare
+            .then(|| crate::cursor::client_path::relative_key(path, relative))
+            .flatten();
+        let name = context::neutralize_prompt_body(key.as_deref().unwrap_or(relative));
+        output.push_str(&format!("relative path: {name}, "));
     }
     if focused {
         output.push_str("currently focused file, ");

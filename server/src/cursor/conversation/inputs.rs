@@ -221,10 +221,15 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &ReplayBlobIds
             .iter_mut()
             .chain(&mut ide.recently_viewed_files)
         {
-            for path in std::iter::once(&mut file.path).chain(&mut file.relative_path) {
-                if let Some(key) = crate::cursor::client_path::windows_key(path) {
-                    *path = key;
-                }
+            if let Some(name) = file
+                .relative_path
+                .as_deref()
+                .and_then(|name| crate::cursor::client_path::relative_key(&file.path, name))
+            {
+                file.relative_path = Some(name);
+            }
+            if let Some(key) = crate::cursor::client_path::windows_key(&file.path) {
+                file.path = key;
             }
             file.cursor_position = None;
             file.total_lines = 0;
@@ -601,6 +606,47 @@ mod tests {
             },
             &ReplayBlobIds::default(),
         )
+    }
+
+    #[test]
+    fn child_retries_only_normalize_relative_names_for_windows_attachments() {
+        use pb::invocation_context::{ide_state::File, Data, IdeState};
+        let key = |path: &str, name: &str| {
+            child_selection(Some(pb::SelectedContext {
+                code_selections: vec![pb::SelectedCodeSelection {
+                    path: path.into(),
+                    relative_path: Some(name.into()),
+                    content: r"api\demo".into(),
+                    ..Default::default()
+                }],
+                folders: vec![pb::SelectedFolder {
+                    path: path.into(),
+                    relative_path: Some(name.into()),
+                    ..Default::default()
+                }],
+                invocation_context: Some(pb::InvocationContext {
+                    data: Some(Data::IdeState(IdeState {
+                        recently_viewed_files: vec![File {
+                            path: path.into(),
+                            relative_path: Some(name.into()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            }))
+            .unwrap()
+        };
+        for path in [r"C:\work\demo", "//host/share/demo"] {
+            assert_eq!(key(path, r"app\demo"), key(path, "app/demo"));
+            assert_ne!(key(path, r"app\demo"), key(path, "app/Demo"));
+            assert_ne!(key(path, r"app\demo"), key(path, "backend/demo"));
+        }
+        for path in ["", "src/demo", "/work/demo"] {
+            assert_ne!(key(path, r"app\demo"), key(path, "app/demo"));
+        }
+        assert_ne!(key("/work/demo", r"C:\demo"), key("/work/demo", "C:/demo"));
     }
 
     #[test]
