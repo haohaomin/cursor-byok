@@ -31,6 +31,36 @@ import styles from "./PluginResourcePanels.module.scss";
 
 const PAGE_SIZE = 10;
 
+// Only the manager's visible group names need disambiguation. Resource types
+// are unique, validated manifest identifiers, not account identities.
+function resourceManagerGroupLabels(resources: readonly PluginResourceDescriptor[], locale: string) {
+  const originals = resources.map(resource => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale),
+  }));
+  const normalized = (name: string) => name.normalize("NFKC").replace(/\s+/gu, " ").trim().toLocaleLowerCase(locale);
+  const qualified = new Set<string>();
+  for (;;) {
+    const labels = new Map<string, string>();
+    const peers = new Map<string, string[]>();
+    for (const { type, name } of originals) {
+      const label = qualified.has(type) ? `${name.trim()} (${type})` : name;
+      labels.set(type, label);
+      const key = normalized(label);
+      const matching = peers.get(key) ?? [];
+      matching.push(type);
+      peers.set(key, matching);
+    }
+    const before = qualified.size;
+    // A literal display name can itself equal another group's qualified
+    // label. Repeat until those final collisions are resolved as well.
+    for (const matching of peers.values()) {
+      if (matching.length > 1) for (const type of matching) qualified.add(type);
+    }
+    if (qualified.size === before) return labels;
+  }
+}
+
 export function PluginAddPanel({ plugin, isCurrentVisit, onConfigured }: { plugin: PluginDescriptor; isCurrentVisit: () => boolean; onConfigured: () => void }) {
   return <div className={styles.panel}>
     {plugin.resources.map((resource) => <ResourceAddSection
@@ -311,6 +341,7 @@ type ResourceActionSelection = {
 
 export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const { locale } = useI18n();
+  const resourceGroupLabels = resourceManagerGroupLabels(plugin.resources, locale);
   const [busy, setBusy] = useState<string | null>(null);
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
@@ -433,6 +464,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       key={resource.type}
       pluginId={plugin.id}
       resource={resource}
+      groupLabel={resourceGroupLabels.get(resource.type) ?? pluginText(resource.displayName, locale)}
       busy={busy !== null}
       refreshing={automaticRefresh.pending}
       onAction={(item, action, trigger) => openResourceAction(resource, item, action, trigger)}
@@ -633,8 +665,9 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
   </Modal>;
 }
 
-function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
+function ResourceList({ pluginId, resource, groupLabel, busy, refreshing, onAction, onEnabledChange, onSelect, onAutoSwitchChange, onRefresh, onDelete }: {
   resource: PluginResourceDescriptor;
+  groupLabel: string;
   pluginId: string;
   busy: boolean;
   refreshing: string | null;
@@ -645,7 +678,6 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   onRefresh: (item: PluginResourceView) => void;
   onDelete: (item: PluginResourceView, trigger: HTMLButtonElement, focusAnchor: HTMLElement | null) => void;
 }) {
-  const { locale } = useI18n();
   const labelId = useId();
   const labelRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -670,7 +702,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   };
 
   return <div role="group" aria-labelledby={labelId} className={fieldStyles.field}>
-    <div id={labelId} ref={labelRef} tabIndex={-1} className={fieldStyles.label}>{pluginText(resource.displayName, locale)}</div>
+    <div id={labelId} ref={labelRef} tabIndex={-1} className={fieldStyles.label}>{groupLabel}</div>
     <div className={styles.resourceSection}>
       {resource.selection && <div className={styles.selectionControl}>
         <label className={styles.toolbar}>
