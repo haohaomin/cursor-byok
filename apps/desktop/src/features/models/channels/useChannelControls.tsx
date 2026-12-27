@@ -21,6 +21,21 @@ function matchesDeleteScope(review: DeleteScope, channels: ModelChannel[]) {
   const latest = [...current.model_hashes].sort();
   return [...review.model_hashes].sort().every((hash, index) => hash === latest[index]);
 }
+// A successful receipt covers the submitted values, not later draft edits.
+// Monaco may also reformat the same valid Header map as Save takes focus.
+function sameChannelDraft(submitted: ChannelDraft, latest: ChannelDraft) {
+  if (submitted.config !== latest.config && JSON.stringify(submitted.config) !== JSON.stringify(latest.config)) return false;
+  if (submitted.headers === latest.headers) return true;
+  try {
+    const headers = JSON.parse(submitted.headers);
+    return headers !== null && typeof headers === "object" && !Array.isArray(headers)
+      && Object.values(headers).every((value) => typeof value === "string")
+      && JSON.stringify(headers) === JSON.stringify(JSON.parse(latest.headers));
+  } catch {
+    // Different malformed text is still an accepted edit to retain.
+    return false;
+  }
+}
 type MoveDraft = { target: string; hashes: string[]; submitting?: boolean; lostSelection?: boolean };
 // Results belong to the measured settings, even when an older request finishes late.
 const measurementKey = (channel: ModelChannel) => JSON.stringify([
@@ -31,7 +46,14 @@ export function useChannelControls() {
   const { modelChannels, models, cursorBusy } = useAppStore();
   const message = useMessage();
   const [editor, setEditor] = useState<{ id?: string; draft: ChannelDraft; headers: JsonEditorSession; saveError?: string } | null>(null);
+  const editorSession = useRef<{ headers: JsonEditorSession; draft: ChannelDraft } | null>(null);
+  const openEditor = (draft: ChannelDraft, id?: string) => {
+    const headers: JsonEditorSession = {};
+    editorSession.current = { headers, draft };
+    setEditor({ id, draft, headers });
+  };
   const closeEditor = () => {
+    if (editorSession.current?.headers === editor?.headers) editorSession.current = null;
     editor?.headers.model?.dispose();
     setEditor((current) => current?.headers === editor?.headers ? null : current);
   };
@@ -145,7 +167,8 @@ export function useChannelControls() {
     finally { setMeasuringAll(false); }
   };
   const save = async () => {
-    if (!editor || appStore.getSnapshot().cursorBusy) return;
+    const session = editorSession.current;
+    if (!editor || !session || session.headers !== editor.headers || appStore.getSnapshot().cursorBusy) return;
     // The headers session identifies this draft across a cached route exit.
     // Keep the actual attempt error until retry or close, not in global store state.
     const setSaveError = (saveError?: string) => setEditor((current) =>
@@ -153,7 +176,26 @@ export function useChannelControls() {
     setSaveError();
     try {
       const input = channelInput(editor.draft);
-      if (await change(() => editor.id ? api.updateChannel(editor.id, input) : api.createChannel(input), setSaveError)) closeEditor();
+      let savedId = editor.id;
+      let savedHeaders = input.custom_headers;
+      const saved = await change(async () => {
+        const receipt = editor.id ? await api.updateChannel(editor.id, input) : await api.createChannel(input);
+        savedId = receipt.id;
+        savedHeaders = receipt.custom_headers;
+      }, setSaveError);
+      if (!saved || editorSession.current !== session) return;
+      if (!sameChannelDraft(editor.draft, session.draft)) {
+        // A later draft was accepted while the request was pending. Keep its
+        // header model alive and target the confirmed channel, even after create.
+        // Disabled malformed Headers fall back to the last saved map; this
+        // receipt is now that map, not the original draft's fallback.
+        const draft = { ...session.draft, config: { ...session.draft.config, custom_headers: savedHeaders } };
+        session.draft = draft;
+        setEditor((current) => current?.headers === session.headers ? { ...current, id: savedId, draft } : current);
+        message(t("已保存提交时的内容，请再次保存后续修改"));
+        return;
+      }
+      closeEditor();
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
       setSaveError(error);
@@ -171,8 +213,12 @@ export function useChannelControls() {
         <strong>{t("保存失败")}</strong>{editor.saveError === t("保存失败") ? null : <div>{editor.saveError}</div>}
       </div> : undefined}
       onClose={closeEditor} onSubmit={() => void save()} submitLabel={t("保存")}>
-      <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => setEditor((current) =>
-        current?.headers === editor.headers ? { ...current, draft } : current)} />
+      <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => {
+        const session = editorSession.current;
+        if (!session || session.headers !== editor.headers) return;
+        session.draft = draft;
+        setEditor((current) => current?.headers === session.headers ? { ...current, draft } : current);
+      }} />
     </Modal>}
     <DestructiveConfirm open={deleting !== null && (deleteScopeCurrent || cursorBusy)} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={confirmDelete}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
@@ -205,8 +251,8 @@ export function useChannelControls() {
     </Modal>
   </>;
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
-    create: () => setEditor({ draft: emptyChannelDraft(), headers: {} }),
-    edit: (channel: ModelChannel) => setEditor({ id: channel.id, headers: {}, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
+    create: () => openEditor(emptyChannelDraft()),
+    edit: (channel: ModelChannel) => openEditor({ config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) }, channel.id),
     remove: (channel: ModelChannel) => setDeleting({ id: channel.id, model_hashes: [...channel.model_hashes] }),
     move: (model?: Model) => {
       if (submittedMove.current) return;
