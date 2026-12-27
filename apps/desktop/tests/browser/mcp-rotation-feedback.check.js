@@ -2,7 +2,7 @@
 async page => {
   const fixture = new URL("/__byok-api__/tests/browser/aliases.html", page.url());
   fixture.searchParams.set("locale", "zh-CN");
-  fixture.hash = "/aliases";
+  fixture.hash = "/model-groups";
   await page.setViewportSize({ width: 820, height: 700 });
   await page.goto(fixture.href, { timeout: 60000 });
   await page.locator('html[lang="zh-CN"]').waitFor({ state: "attached", timeout: 60000 });
@@ -151,7 +151,28 @@ async page => {
     && end.attempts.length === 5 && end.attempts.map(x => x.status).join(",") === "503,200,503,400,200"
     && end.attempts.at(-1).revision === "synthetic-external" && end.configs === 5
     && (await config.getByRole("textbox").inputValue()).includes("inert-config-generation-2");
-  checks["only intended synthetic receipts were touched"] = end.denied === 0;
-  if (Object.values(checks).some(x => !x)) throw new Error("MCP rotation feedback regressions: " + JSON.stringify({ checks, evidence, end }));
-  return { passed: true, checks, evidence, end };
+  await openRotate();
+  await setPlan("hold");
+  await yes.click();
+  await page.waitForFunction(() => !!window.mcpRotateReceiptFixture.release);
+  await page.goBack();
+  await page.getByRole("heading", { name: "模型组", exact: true }).waitFor();
+  await page.goForward();
+  await page.getByRole("heading", { name: "MCP 网关", exact: true }).waitFor();
+  await page.evaluate(() => window.mcpRotateReceiptFixture.release());
+  await confirmation.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => window.mcpRotateReceiptFixture.rotations === 3);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const returned = await snapshot();
+  evidence.returned = returned;
+  const disposed = await config.count() === 0 && await page.locator('textarea[aria-label="MCP 连接配置"]').count() === 0;
+  checks["returning during rotation does not automatically export the new configuration"] =
+    returned.attempts.length === 6 && returned.configs === end.configs && disposed && await exportButton.isEnabled();
+  if (disposed) await openConfig(3);
+  const final = await snapshot();
+  checks["explicit export after returning uses the saved rotation without another write"] =
+    final.configs === returned.configs + 1 && final.rotations === 3 && final.attempts.length === 6;
+  checks["only intended synthetic receipts were touched"] = final.denied === 0;
+  if (Object.values(checks).some(x => !x)) throw new Error("MCP rotation feedback regressions: " + JSON.stringify({ checks, evidence, end, final }));
+  return { passed: true, checks, evidence, end: final };
 }

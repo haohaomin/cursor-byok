@@ -29,24 +29,24 @@ export function McpGatewayPage() {
   const [rotateAttempted, setRotateAttempted] = useState(false);
   const [configuration, setConfiguration] = useState<{ text: string; revision: string } | null>(null);
   const [exporting, setExporting] = useState(false);
-  const activeRef = useRef(active);
+  const activeVisit = useRef<symbol | null>(null);
   const exportRequest = useRef<object | null>(null);
   useLayoutEffect(() => {
-    activeRef.current = active;
+    activeVisit.current = active ? Symbol() : null;
     if (!active) {
       setConfiguration(null);
       setExporting(false);
     }
     return () => {
-      activeRef.current = false;
+      activeVisit.current = null;
       exportRequest.current = null;
     };
   }, [active]);
   const exportConfiguration = async (reviewedRevision = state.settings?.revision) => {
-    if (!activeRef.current || reviewedRevision === undefined) return;
+    if (!activeVisit.current || reviewedRevision === undefined) return;
     const request = {};
     exportRequest.current = request;
-    const ownsExport = () => activeRef.current && exportRequest.current === request;
+    const ownsExport = () => exportRequest.current === request;
     setConfiguration(null);
     setExporting(true);
     try {
@@ -73,10 +73,14 @@ export function McpGatewayPage() {
   const rotateError = rotationOwnsError && !state.busy ? state.error : "";
   const closeRotation = () => { setRotateAttempted(false); setRotating(null); };
   const confirmRotation = () => {
-    if (!rotating) return;
+    const visit = activeVisit.current;
+    if (!rotating || !visit) return;
     setRotateAttempted(true);
     void state.rotate(rotating.revision).then((saved) => {
-      if (saved) { closeRotation(); void exportConfiguration(saved.revision); }
+      if (!saved) return;
+      closeRotation();
+      // Keep the saved revision, but never reopen credentials on a later visit.
+      if (activeVisit.current === visit) void exportConfiguration(saved.revision);
     });
   };
   const deleteError = deleting && deleteAttempted && !state.busy ? state.error : "";
