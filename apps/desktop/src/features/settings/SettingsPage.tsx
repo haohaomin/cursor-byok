@@ -93,6 +93,7 @@ export function SettingsPage() {
   const [savingTab, setSavingTab] = useState(false);
   const tabSavePending = useRef(false);
   const [compaction, setCompaction] = useState<CompactionSettings | null>(null);
+  const [compactionReadPhase, setCompactionReadPhase] = useState<"loading" | "retrying" | "failed" | "ready">("loading");
   const [compactionDraft, setCompactionDraft] = useState<CompactionDraft>({ promptFile: "", timeoutSecs: "", outputTokens: "", reserveTokens: "" });
   const [compactionEditBase, setCompactionEditBase] = useState<CompactionSettings | null>(null);
   const [savingCompaction, setSavingCompaction] = useState(false);
@@ -115,23 +116,30 @@ export function SettingsPage() {
       if (proxyRead.current === request) proxyRead.current = null;
     }
   }, [message]);
-  useEffect(() => {
-    const report = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
-    void readProxySettings();
-    if (!compactionSavePending.current) {
-      const request = Symbol();
-      compactionRead.current = request;
-      void api.compactionSettings().then((next) => {
-        // The refresh updates confirmed data only, not the open editor.
-        if (compactionRead.current === request) setCompaction(next);
-      }).catch((cause: unknown) => {
-        if (compactionRead.current === request) report(cause);
-      }).finally(() => {
-        if (compactionRead.current === request) compactionRead.current = null;
-      });
+  const readCompactionSettings = useCallback(async (retrying = false) => {
+    if (compactionRead.current !== null || compactionSavePending.current) return;
+    const request = Symbol();
+    compactionRead.current = request;
+    setCompactionReadPhase(retrying ? "retrying" : "loading");
+    try {
+      const next = await api.compactionSettings();
+      if (compactionRead.current !== request) return;
+      // The refresh updates confirmed data only, not the open editor.
+      setCompaction(next);
+      setCompactionReadPhase("ready");
+    } catch (cause: unknown) {
+      if (compactionRead.current !== request) return;
+      setCompactionReadPhase("failed");
+      message(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (compactionRead.current === request) compactionRead.current = null;
     }
+  }, [message]);
+  useEffect(() => {
+    void readProxySettings();
+    void readCompactionSettings();
     return () => { proxyRead.current = null; compactionRead.current = null; };
-  }, [message, readProxySettings]);
+  }, [readProxySettings, readCompactionSettings]);
   const readTabSettings = useCallback(async () => {
     if (tabRead.current !== null || tabSavePending.current) return;
     const request = Symbol();
@@ -410,7 +418,7 @@ export function SettingsPage() {
       <TabSettingsCard settings={tabSettings} readFailed={tabReadFailed} onRetry={() => void readTabSettings()}
         draft={tabDraft} editing={editingTab} saving={savingTab} onDraftChange={setTabDraft}
         onEdit={editTab} onCancel={cancelTabEdit} onSave={() => void saveTab()} />
-      <CompactionSettingsCard settings={compaction} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
+      <CompactionSettingsCard settings={compaction} readPhase={compactionReadPhase} onRetry={() => void readCompactionSettings(true)} draft={compactionDraft} editing={compactionEditBase !== null} saving={savingCompaction} onDraftChange={setCompactionDraft} onEdit={editCompaction} onCancel={cancelCompactionEdit} onSave={() => void saveCompaction()} />
       <CursorPromptsCard />
       <CommitSettingsCard />
       <ExploreSettingsCard />

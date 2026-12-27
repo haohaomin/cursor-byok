@@ -15,6 +15,8 @@ export interface CompactionDraft {
 
 export function CompactionSettingsCard({
   settings,
+  readPhase,
+  onRetry,
   draft,
   editing,
   saving,
@@ -24,6 +26,8 @@ export function CompactionSettingsCard({
   onSave,
 }: {
   settings: CompactionSettings | null;
+  readPhase: "loading" | "retrying" | "failed" | "ready";
+  onRetry: () => void;
   draft: CompactionDraft;
   editing: boolean;
   saving: boolean;
@@ -40,9 +44,13 @@ export function CompactionSettingsCard({
       <Button size="small" disabled={saving} onClick={onCancel}>{t("取消")}</Button>
       <Button variant="primary" size="small" disabled={saving} onClick={onSave}>{saving ? t("保存中…") : t("保存")}</Button>
     </div>
+  ) : !settings && (readPhase === "failed" || readPhase === "retrying") ? (
+    <Button size="small" disabled={readPhase === "retrying"} onClick={onRetry}>{t("重试")}</Button>
   ) : (
     <button type="button" className={styles.headerAction} disabled={!settings} onClick={onEdit}>{t("编辑")}</button>
   );
+
+  const unavailableValue = readPhase === "failed" ? t("来源不可用") : t("加载中…");
 
   return <TitledCard title={t("自动压缩设置")} action={action}>
     <div className={styles.content}>
@@ -94,19 +102,19 @@ export function CompactionSettingsCard({
       </> : <>
         <div className={styles.row}>
           <strong>{t("压缩提示词文件")}</strong>
-          <span className={styles.value}>{settings ? settings.auto_compaction_prompt_file || t("内置默认提示词") : t("加载中…")}</span>
+          <span className={styles.value} role={!settings ? "status" : undefined}>{settings ? settings.auto_compaction_prompt_file || t("内置默认提示词") : unavailableValue}</span>
         </div>
         <div className={styles.row}>
           <strong>{t("自动压缩预留空间（token）")}</strong>
-          <span className={styles.value}>{settings ? settings.auto_compaction_reserve_tokens === null ? t("自动（上下文的 10%）") : String(settings.auto_compaction_reserve_tokens) : t("加载中…")}</span>
+          <span className={styles.value}>{settings ? settings.auto_compaction_reserve_tokens === null ? t("自动（上下文的 10%）") : String(settings.auto_compaction_reserve_tokens) : unavailableValue}</span>
         </div>
         <div className={styles.row}>
           <strong>{t("自动压缩超时（秒）")}</strong>
-          <span className={styles.value}>{settings ? String(settings.auto_compaction_timeout_secs) : t("加载中…")}</span>
+          <span className={styles.value}>{settings ? String(settings.auto_compaction_timeout_secs) : unavailableValue}</span>
         </div>
         <div className={styles.row}>
           <strong>{t("自动压缩摘要输出上限（token）")}</strong>
-          <span className={styles.value}>{settings ? String(settings.auto_compaction_output_tokens) : t("加载中…")}</span>
+          <span className={styles.value}>{settings ? String(settings.auto_compaction_output_tokens) : unavailableValue}</span>
         </div>
       </>}
     </div>
