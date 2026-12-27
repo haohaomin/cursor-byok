@@ -16,6 +16,7 @@ import {
 } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
 import { appStore } from "../../shared/store/appStore";
+import { pluginAddMethodPresenceKey } from "../../shared/store/pluginAddMethodPresence";
 import { formatMetricCount, formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -51,14 +52,20 @@ function ResourceAddSection({ plugin, resource, isCurrentVisit, onConfigured }: 
   onConfigured: () => void;
 }) {
   return <>
-    {resource.add.map((method) => <OAuthMethodCard
-      key={method.id}
-      pluginId={plugin.id}
-      resourceType={resource.type}
-      method={method}
-      isCurrentVisit={isCurrentVisit}
-      onConfigured={onConfigured}
-    />)}
+    {resource.add.map((method) => {
+      const key = pluginAddMethodPresenceKey(plugin.id, resource.type, method.id, method.type);
+      const presence = appStore.getSnapshot().pluginAddMethodPresence.get(key);
+      if (presence === undefined) return null;
+      const isCurrentMethodVisit = () => isCurrentVisit() && appStore.getSnapshot().pluginAddMethodPresence.get(key) === presence;
+      return <OAuthMethodCard
+        key={presence}
+        pluginId={plugin.id}
+        resourceType={resource.type}
+        method={method}
+        isCurrentVisit={isCurrentMethodVisit}
+        onConfigured={onConfigured}
+      />;
+    })}
   </>;
 }
 
@@ -75,7 +82,10 @@ function authorizationApiForVisit(isCurrentVisit: () => boolean) {
       requireVisit();
       return result;
     },
-    pluginOAuthPoll: api.pluginOAuthPoll,
+    pluginOAuthPoll: async (...args: Parameters<typeof api.pluginOAuthPoll>) => {
+      requireVisit();
+      return api.pluginOAuthPoll(...args);
+    },
     copyCursorText: async (text: string) => {
       requireVisit();
       await api.copyCursorText(text);
@@ -112,6 +122,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   const activeSession = useRef<{ id: string; attempted: boolean; opening: boolean } | null>(null);
 
   const copyCode = async (code: string) => {
+    if (!isCurrentVisit()) return;
     const attempt = ++copyAttempt.current;
     window.clearTimeout(copyTimer.current);
     setCopied(false);
@@ -119,14 +130,14 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     try {
       if (packagedDesktop) await api.copyCursorText(code);
       else await navigator.clipboard.writeText(code);
-      if (stopped.current || copyAttempt.current !== attempt) return;
+      if (!isCurrentVisit() || stopped.current || copyAttempt.current !== attempt) return;
       setCopied(true);
       setCopyStatus("idle");
       copyTimer.current = window.setTimeout(() => {
         if (copyAttempt.current === attempt) setCopied(false);
       }, 2000);
     } catch {
-      if (!stopped.current && copyAttempt.current === attempt) {
+      if (isCurrentVisit() && !stopped.current && copyAttempt.current === attempt) {
         // Native disabled buttons may have dropped focus while the clipboard
         // promise was pending. Do not steal it if the user moved elsewhere.
         restoreManualFocus.current = document.activeElement === document.body || document.activeElement === codeButton.current;
@@ -160,7 +171,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     if (!begun || status !== "polling") return;
     let timer = 0;
     let retired = false;
-    const current = () => !retired && !stopped.current;
+    const liveEffect = () => !retired && !stopped.current;
+    const current = () => liveEffect() && isCurrentVisit();
     const poll = async (intervalMs: number) => {
       if (!current()) return;
       let request = pollRequest.current;
@@ -189,7 +201,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
         }
         if (result.status === "completed") {
           await appStore.refreshPlugins();
-          if (!current()) return;
+          // A confirmed terminal result may itself remove the add method.
+          if (!liveEffect()) return;
           consume();
           if (result.modelSyncError) {
             setStatus("error");
@@ -222,12 +235,13 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   }, [begun, status]);
 
   const openAuthorization = async (session: PluginOAuthBegin, keepPending = true) => {
+    if (!isCurrentVisit()) return;
     const active = activeSession.current;
     if (!active || active.id !== session.sessionId || active.opening) return;
     active.attempted = true;
     active.opening = true;
     setOpening(true);
-    const current = () => activeSession.current === active;
+    const current = () => isCurrentVisit() && activeSession.current === active;
     try {
       await api.openExternalUrl(session.verificationUrlComplete || session.verificationUrl);
       if (current()) setOpenError(null);
@@ -250,6 +264,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
   };
 
   const start = async () => {
+    if (!isCurrentVisit()) return;
     activeSession.current = null;
     setStatus("starting");
     setError(null);
@@ -257,6 +272,7 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
     setOpening(false);
     try {
       const next = await api.pluginOAuthBegin(pluginId, resourceType, method.id);
+      if (!isCurrentVisit()) return;
       const active = { id: next.sessionId, attempted: false, opening: false };
       activeSession.current = active;
       setBegun(next);

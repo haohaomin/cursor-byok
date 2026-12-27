@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
+import { reconcileAddMethodPresence } from "./pluginAddMethodPresence";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   input_per_million: 5.0,
@@ -52,6 +53,7 @@ export type AppSnapshot = {
   plugins: PluginDescriptor[];
   pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
+  pluginAddMethodPresence: ReadonlyMap<string, number>;
   pluginListRead: PluginListRead;
 };
 
@@ -102,11 +104,13 @@ let snapshot: AppSnapshot = {
   plugins: [],
   pendingAutomations: new Map(),
   pluginBatches: new Map(),
+  pluginAddMethodPresence: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
 };
 
 let detailedSaveRevision = 0;
 let pluginRevision = 0;
+let addMethodPresenceSequence = 0;
 let pluginSnapshotRevision = 0;
 let pluginRuntimeReadRevision = 0;
 let publishedPluginRuntimeRead = 0;
@@ -133,6 +137,9 @@ const listeners = new Set<() => void>();
 
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
+  if (patch.plugins !== undefined) {
+    snapshot = { ...snapshot, pluginAddMethodPresence: reconcileAddMethodPresence(patch.plugins, snapshot.pluginAddMethodPresence, () => ++addMethodPresenceSequence) };
+  }
   listeners.forEach((listener) => listener());
 }
 

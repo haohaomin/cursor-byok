@@ -17,6 +17,7 @@ async function load(path, result) {
 const loadStore = await load("shared/store/appStore.ts",
   "({appStore, pluginListStatus: typeof pluginListStatus === 'function' ? pluginListStatus : undefined})");
 const loadPage = await load("features/plugins/PluginManagementPage.tsx", "PluginManagementPage");
+const reconcileAddMethodPresence = (await load("shared/store/pluginAddMethodPresence.ts", "reconcileAddMethodPresence"))({});
 const Button = (await load("shared/ui/Button.tsx", "Button"))({ controls: {} });
 const skip = () => null;
 const stop = () => assert.fail("unexpected non-read operation");
@@ -49,7 +50,7 @@ function setup({ runtime = ready } = {}) {
     assert(Object.hasOwn(o,key), "non-read API access forbidden: " + String(key));
     return o[key];
   } });
-  const { appStore, pluginListStatus } = loadStore({ api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop });
+  const { appStore, pluginListStatus } = loadStore({ api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop, reconcileAddMethodPresence });
   current = appStore;
   const Page = loadPage({
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,
