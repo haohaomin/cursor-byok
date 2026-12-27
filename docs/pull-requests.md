@@ -1,5 +1,24 @@
 # PR 审查清单
 
+## 2026-12-27 桌面端合并
+
+以下 6 个 PR 属于 [haohaomin/cursor-byok](https://github.com/haohaomin/cursor-byok)，均从 `670c18c0` 提交到 `main`。各含一个提交，无草稿或关联 Issue。逐项核对了正文、差异、评论、评审和检查。检查记录只有跳过的 Sourcery，未运行项目 CI。6 个提交通过 `39c636b2` 无冲突合并。下表对比合并前后在隔离 Chromium 中使用模拟数据的结果。上游的同号 Issue 另见[问题清单](issues.md)。
+
+| PR | 审查提交 | 风险 | 复现及合并后验收 |
+| --- | --- | --- | --- |
+| [#460](https://github.com/haohaomin/cursor-byok/pull/460) | `7c21d61b` | 中 | 带弹窗的页面离开再恢复后，关闭弹窗时焦点回到原按钮。两种窗口尺寸从 0/2 到 2/2。 |
+| [#461](https://github.com/haohaomin/cursor-byok/pull/461) | `62416f9e` | 中 | 插件账号管理器隐藏时结束的刷新能正确显示失败并重试。7 组从 3 组通过到全部通过。 |
+| [#462](https://github.com/haohaomin/cursor-byok/pull/462) | `c16c1461` | 高 | 保存模型期间继续编辑，成功回执不会清空新草稿。4 组从 2 组通过到全部通过。 |
+| [#463](https://github.com/haohaomin/cursor-byok/pull/463) | `39a60f14` | 中 | 模型组保存失败只反馈给发起保存的编辑窗口。15 组从 7 组通过到全部通过。 |
+| [#464](https://github.com/haohaomin/cursor-byok/pull/464) | `58f008b2` | 高 | 本机目录刷新后，成员增加、等量替换或渠道消失都会作废原删除确认。6 组从 3 组通过到全部通过。跨窗口另有补修。 |
+| [#465](https://github.com/haohaomin/cursor-byok/pull/465) | `54592e09` | 中 | 在明暗主题的小窗口中按 Tab 逐项移动，侧栏渐隐遮挡焦点的情况从 10/32 降至 0/32。 |
+
+### 跨窗口删除保护
+
+在合并版本打开确认框，另一窗口新增模型且原窗口尚未刷新时，仍可确认 2 个而删除 3 个。`b127f20a` 让[服务端](../server/src/store/channels.rs)在删除事务内核对[已确认的成员列表](app-api.md#可用路径)。名单变化时保留所有数据，原窗口刷新后由用户重新确认。仅改变排列顺序仍可删除。
+
+两项新增回归先失败后通过。渠道相关 Rust 测试 41 项、临时 HTTP 服务 10 组、相关浏览器脚本 13 份通过，含[删除确认的 9 个场景](../apps/desktop/tests/browser/channel-delete-scope-review.check.js)。另用正式前端构建和临时服务联调两个浏览器页面，仅模拟证书就绪。增加、等量替换、移出模型和删除渠道分别触发 409、409、409、404。7 次明确操作发出 7 个请求，无自动重试。重启后保留最后的选择。
+
 ## 2026-12-26 本仓库桌面端合并
 
 本轮审查 119 个 [haohaomin/cursor-byok](https://github.com/haohaomin/cursor-byok) PR。#341–#456 从 `adcbaec4` 开始整合，#457–#459 基于 `0b317d55` 复测。表内编号指本仓库，每行记录该 PR 最后审查的提交。上游编号另见[服务端问题复测](issues.md#2026-12-26-本地复测)。
