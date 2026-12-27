@@ -29,6 +29,8 @@ export function useAppApiSettings() {
       if (!current()) return;
       setReadFailed(false);
       setSaved(settings);
+      // A confirmed absence has already satisfied a pending local clear intent.
+      if (!settings.has_api_key) setClearKey(false);
       setDraft({ enabled: settings.enabled, auth_required: settings.auth_required, auth_method: settings.auth_method });
     }).catch((cause: unknown) => {
       if (!current()) return;
