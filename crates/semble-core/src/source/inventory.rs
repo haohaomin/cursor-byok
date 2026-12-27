@@ -155,7 +155,9 @@ fn compile_rules<'a>(
             return invalid("invalid or oversized ignore rules");
         }
         let mut builder = GitignoreBuilder::new(&rule.directory);
-        for line in rule.contents.lines() {
+        // GitignoreBuilder::add strips a UTF-8 BOM at the start of a file.
+        // add_line receives the host's decoded text and skips that step.
+        for line in rule.contents.trim_start_matches('\u{feff}').lines() {
             builder
                 .add_line(None, line)
                 .map_err(|error| Error::InvalidRequest(error.to_string()))?;

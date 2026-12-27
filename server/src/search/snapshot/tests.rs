@@ -203,9 +203,17 @@ mod host {
             ],
         );
         git(&root, &["add", "-f", "tracked.rs"]);
-        write(root.parent().unwrap(), ".cursorignore", "repo/parent.rs\n");
-        write(&root, ".cursorignore", "cursor.rs\nnested/*.rs\n");
-        write(&root, "nested/.cursorignore", "!public.rs\n");
+        write(
+            root.parent().unwrap(),
+            ".cursorignore",
+            "\u{feff}repo/parent.rs\r\n",
+        );
+        write(
+            &root,
+            ".cursorignore",
+            "\u{feff}cursor.rs\r\nnested/*.rs\r\n",
+        );
+        write(&root, "nested/.cursorignore", "\u{feff}!public.rs\r\n");
         write(&root, ".sembleignore", "!git.rs\n!cursor.rs\n");
         let mut collector =
             Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);

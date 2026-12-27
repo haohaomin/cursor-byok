@@ -51,6 +51,28 @@ fn cursor_exclusions_are_independent_and_blocked_directories_stay_blocked() {
 }
 
 #[test]
+fn ignore_files_treat_a_utf8_bom_only_at_the_start_of_the_file_as_an_encoding_marker() {
+    for name in [".cursorignore", ".sembleignore", ".ignore"] {
+        let entries = json!([
+            file("private.rs", "none"),
+            file("public.rs", "none"),
+            file("\u{feff}only-this-name.rs", "none"),
+            file("only-this-name.rs", "none"),
+        ]);
+        let rules = json!([rule(
+            "/workspace",
+            name,
+            "\u{feff}private.rs\r\n\u{feff}only-this-name.rs\r\n",
+        )]);
+        assert_eq!(
+            select(entries, rules).unwrap(),
+            ["only-this-name.rs", "public.rs"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn parent_nested_and_case_sensitive_rules_preserve_host_semantics() {
     let entries = json!([
         file("Case.rs", "none"),
