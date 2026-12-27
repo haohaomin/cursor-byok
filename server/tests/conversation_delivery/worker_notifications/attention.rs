@@ -6,6 +6,87 @@ fn question(time: Option<u64>, text: &str) -> pb::AgentClientMessage {
 }
 
 #[tokio::test]
+async fn windows_output_path_retry_does_not_repeat_a_question_after_restart() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let path = r"C:\工作\out.jsonl";
+    for (i, (output, detail, expected)) in [
+        (path, "Question", 1),
+        ("c:/工作/out.jsonl", "Question", 1),
+        ("c:/工作/out.jsonl", "New question", 2),
+        ("D:/工作/out.jsonl", "New question", 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let transport = registry(store.clone(), &provider);
+        provider.push(stop_response(&format!("reply-{i}"), "Received."));
+        let mut event = question(Some(123), detail);
+        completions(&mut event)[0].output_path = Some(output.into());
+        let handle = transport.get_or_create(&format!("path-{i}")).await.unwrap();
+        let frames = drive_completion_end(&handle, event, false).await;
+        transport.shutdown().await;
+        assert_eq!(provider.requests().len(), expected, "{output}");
+        assert_eq!(appended(&frames).len(), usize::from(i != 1));
+    }
+    let requests = provider.requests();
+    let first = serde_json::to_string(&requests[0].history).unwrap();
+    assert!(first.contains(r"C:\\工作\\out.jsonl"));
+    for pair in requests.windows(2) {
+        assert!(pair[1].history.starts_with(&pair[0].history));
+    }
+}
+
+#[tokio::test]
+async fn windows_output_path_alias_in_one_batch_keeps_the_first_notification() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("reply", "Received."));
+    let transport = registry(store, &provider);
+    let mut batch = question(Some(123), "Once.");
+    let items = completions(&mut batch);
+    items[0].output_path = Some(r"\\host\share\log.txt".into());
+    items.push(pb::BackgroundTaskCompletion {
+        output_path: Some("//host/share/log.txt".into()),
+        ..items[0].clone()
+    });
+    let handle = transport.get_or_create("unc-retry").await.unwrap();
+    let frames = drive_completion_end(&handle, batch, false).await;
+    assert_eq!(appended(&frames).len(), 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 1);
+    let history = serde_json::to_string(&requests[0].history).unwrap();
+    assert!(history.contains(r"\\\\host\\share\\log.txt"));
+    assert_eq!(history.matches("Once.").count(), 1);
+    transport.shutdown().await;
+}
+
+#[tokio::test]
+async fn windows_output_path_alias_cannot_hide_conflicting_task_results() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let transport = registry(store, &provider);
+    for (label, path, detail) in [
+        ("other-file", "D:/out.txt", "Complete"),
+        ("other-result", "c:/out.txt", "Different"),
+    ] {
+        let mut batch = notification(1, Some(100), false, "Complete", Default::default());
+        let items = completions(&mut batch);
+        items[0].output_path = Some(r"C:\out.txt".into());
+        items.push(pb::BackgroundTaskCompletion {
+            output_path: Some(path.into()),
+            detail: Some(detail.into()),
+            ..items[0].clone()
+        });
+        let handle = transport.get_or_create(label).await.unwrap();
+        let frames = drive_completion_expecting(&handle, batch, Some("invalid_argument")).await;
+        assert!(appended(&frames).is_empty());
+    }
+    assert!(provider.requests().is_empty());
+    transport.shutdown().await;
+}
+
+#[tokio::test]
 async fn finished_worker_does_not_wake_the_model_for_a_late_question_after_restart() {
     for with_tool in [true, false] {
         let (dir, store) = fixtures::temp_store().await;

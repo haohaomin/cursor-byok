@@ -2,7 +2,10 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
-use crate::{cursor::protocol::proto::agent::v1 as pb, Error, Result};
+use crate::{
+    cursor::{client_path, protocol::proto::agent::v1 as pb},
+    Error, Result,
+};
 
 use super::context;
 
@@ -133,14 +136,17 @@ pub(super) fn project(
                 thread_id,
                 &completion.title,
                 completion.detail.as_deref(),
-                completion.output_path.as_deref(),
+                completion
+                    .output_path
+                    .as_deref()
+                    .map(client_path::comparison_key),
                 completion.status,
                 completion.notification_context,
             ))?;
             identity.push_str(&format!(":{:x}", Sha256::digest(event)));
         }
         if let Some(previous) = identities.insert(identity.clone(), completion) {
-            if previous == completion {
+            if same_completion(previous, completion) {
                 continue;
             }
             return Err(Error::Protocol(format!(
@@ -189,6 +195,23 @@ pub(super) fn project(
     // Cursor orders the messages within a batch. Event IDs deduplicate delivery;
     // sorting by their hash would reorder updates from the same worker.
     Ok(completions)
+}
+
+// A retry in the same batch can use another spelling of the same output
+// file. Preserve the first for display and still reject conflicting payloads.
+fn same_completion(a: &pb::BackgroundTaskCompletion, b: &pb::BackgroundTaskCompletion) -> bool {
+    if a.output_path == b.output_path {
+        return a == b;
+    }
+    let (Some(first), Some(second)) = (&a.output_path, &b.output_path) else {
+        return false;
+    };
+    if !client_path::same(first, second) {
+        return false;
+    }
+    let mut candidate = b.clone();
+    candidate.output_path.clone_from(&a.output_path);
+    *a == candidate
 }
 
 fn status(
