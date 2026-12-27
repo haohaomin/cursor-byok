@@ -229,6 +229,16 @@
 | [#440](https://github.com/haohaomin/cursor-byok/pull/440) | `7c7adb66` | 中 | 文本输入拒绝不存在的日期 |
 | [#443](https://github.com/haohaomin/cursor-byok/pull/443) | `a589c803` | 中 | 离开概览页关闭临时模型用量详情 |
 
+## 2026-12-27 上游 PR 复测
+
+归档上游的 42 个开放 PR 均与[固定版本索引](#固定版本索引)中的提交号一致。下表记录本次复测涉及的 5 个 PR。对应的[本地修复与回放结果](issues.md#上游问题复测)基于 `v1.2.71`，未整包合并上游补丁，未发布或改变上游状态。
+
+| 上游 PR 与版本 | 本地处理 |
+| --- | --- |
+| [#378](https://github.com/leookun/cursor-byok/pull/378) `1b29c79f` | 保留本仓库的摘要发布和检查点恢复逻辑。`d17faaeb` 处理新连接从旧检查点接管排队追问时，追加历史与最近回答不能同时保留的问题。`4be072eb` 补修重发旧输入时首笔写入失败导致的回退。 |
+| [#484](https://github.com/leookun/cursor-byok/pull/484) `ea5864a2`、[#513](https://github.com/leookun/cursor-byok/pull/513) `87ee81dc`、[#515](https://github.com/leookun/cursor-byok/pull/515) `ef0bd94b` | 保留原有父子关系和重试判断。`f1970390` 单独区分无消息 ID、正文相同但说明 ID 不同的指令。#515 仍不采用，见[重复回合和父任务进度回归](history/pull-requests/2026-10-28-pr515-check.md)。 |
+| [#245](https://github.com/leookun/cursor-byok/pull/245) `a29f7190` | 沿用本仓库的后台任务编排和检查点投递。`48a91009` 统一完成通知与等待请求的 ID 处理，重启后过期提问不会再次唤醒父任务。 |
+
 ## 2026-12-26 上游 PR 复测
 
 复核 [#345](https://github.com/leookun/cursor-byok/pull/345) 的 `76884f15`。原补丁注入全局规则，未处理客户端同时把不同目录的 AGENTS.md 标为全局的情形。在现有编译路径补上[目录和技能适用条件](issues.md#2026-12-26-本地复测)，保留本仓库的规则同步逻辑。
@@ -865,7 +875,7 @@ server/
 
 ## 固定版本索引
 
-2026-12-26 核对的上游 42 个开放 PR。下表只记录本次查询的提交，未复测的补丁保留历史审查结论及其适用版本。
+2026-12-27 核对的上游 42 个开放 PR。下表只记录本次查询的提交，未复测的补丁保留历史审查结论及其适用版本。
 
 | PR | 最新提交 SHA |
 | --- | --- |
