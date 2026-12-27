@@ -117,7 +117,7 @@ async fn unconfirmed_image_can_share_bytes_with_the_current_message() {
         }],
         ..Default::default()
     };
-    for note_supplies in [true, false] {
+    for (note_supplies, paired) in [(true, true), (false, true), (true, false), (false, false)] {
         let (_dir, store) = fixtures::temp_store().await;
         let provider = FakeProvider::default();
         let mut req = initial("SESSION_A");
@@ -126,10 +126,14 @@ async fn unconfirmed_image_can_share_bytes_with_the_current_message() {
         else {
             unreachable!()
         };
-        let mut note = selection(DataOrBlobId::BlobIdWithData(BlobIdWithData {
-            blob_id: blob_id.clone(),
-            data: bytes.clone(),
-        }));
+        let mut note = selection(if paired {
+            DataOrBlobId::BlobIdWithData(BlobIdWithData {
+                blob_id: blob_id.clone(),
+                data: bytes.clone(),
+            })
+        } else {
+            DataOrBlobId::Data(bytes.clone())
+        });
         let mut current = selection(DataOrBlobId::BlobId(blob_id.clone()));
         if !note_supplies {
             std::mem::swap(&mut note, &mut current);

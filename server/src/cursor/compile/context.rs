@@ -429,9 +429,7 @@ pub(super) async fn validate_selection(
     Ok(())
 }
 
-// A selection can carry both a reference and its inline text, in either
-// order. Match the original bytes before stripping a BOM or escaping tags.
-fn inline_selections(selected: &pb::SelectedContext) -> HashMap<BlobId, &str> {
+fn inline_selections(selected: &pb::SelectedContext) -> impl Iterator<Item = &str> {
     selected
         .extra_context_entries
         .iter()
@@ -440,8 +438,32 @@ fn inline_selections(selected: &pb::SelectedContext) -> HashMap<BlobId, &str> {
             _ => None,
         })
         .chain(&selected.extra_context)
-        .map(|text| (BlobId::digest(text.as_bytes()), text.as_str()))
-        .collect()
+        .map(String::as_str)
+}
+
+// Resolve copies across the current question and its unconfirmed notes
+// before reading either one. Each bubble still owns its own selection.
+pub(super) async fn share_selections(
+    user: &pb::UserMessage,
+    notes: &[pb::UserMessage],
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
+    let selections = notes
+        .iter()
+        .chain(std::iter::once(user))
+        .filter_map(|message| message.selected_context.as_ref());
+    if selections.clone().nth(1).is_none() {
+        return Ok(());
+    }
+    let references = selections
+        .clone()
+        .flat_map(|selected| &selected.extra_context_entries)
+        .filter_map(|entry| match &entry.data_or_blob_id {
+            Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)) => Some(id.as_slice()),
+            _ => None,
+        });
+    let inline = selections.flat_map(inline_selections).map(str::as_bytes);
+    blobs.cache_matching(references, inline).await
 }
 
 pub(super) async fn selected_context(
@@ -466,7 +488,11 @@ pub(super) async fn selected_context(
                     continue;
                 }
                 let id = BlobId::from_bytes(raw)?;
-                let copies = inline.get_or_insert_with(|| inline_selections(selected));
+                let copies = inline.get_or_insert_with(|| {
+                    inline_selections(selected)
+                        .map(|text| (BlobId::digest(text.as_bytes()), text))
+                        .collect::<HashMap<_, _>>()
+                });
                 if let Some(&text) = copies.get(&id) {
                     // Preserve the attachment edge for a fresh client on resume.
                     if !blobs.received(&id) {

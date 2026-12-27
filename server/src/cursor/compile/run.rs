@@ -74,6 +74,7 @@ impl CursorRunContext {
         blobs: &BlobSynchronizer,
     ) -> Result<()> {
         let role = subagent_role(self.context_projection.subagent_type.as_deref())?;
+        context::share_selections(user, prepended, blobs).await?;
         for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
             blobs.hydrate_user_text(message).await?;
         }
@@ -334,6 +335,8 @@ pub(crate) async fn preflight(
         }
         if !compacting {
             super::images::validate(action, blobs).await?;
+            context::share_selections(required_user(action)?, &action.prepend_user_messages, blobs)
+                .await?;
             for message in action
                 .user_message
                 .iter()

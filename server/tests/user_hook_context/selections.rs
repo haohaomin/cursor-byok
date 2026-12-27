@@ -64,6 +64,61 @@ async fn verified_inline_selection_keeps_reference_order_on_start_and_followup()
 }
 
 #[tokio::test]
+async fn current_and_queued_selections_share_verified_bytes_in_either_order() {
+    use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
+    let batch = |id: &str, note_supplies: bool| {
+        let text = format!("\u{feff}SHARED_{id}");
+        let message = |name: &str, inline: bool| {
+            let mut msg = user(name, "");
+            msg.text = name.into();
+            let data = if inline {
+                Data(text.clone())
+            } else {
+                Reference(BlobId::digest(text.as_bytes()).as_bytes().to_vec())
+            };
+            msg.selected_context = Some(pb::SelectedContext {
+                extra_context_entries: vec![pb::ExtraContextEntry {
+                    data_or_blob_id: Some(data),
+                }],
+                ..Default::default()
+            });
+            msg
+        };
+        let mut req = request(message(id, !note_supplies));
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action
+            .prepend_user_messages
+            .push(message(&format!("note-{id}"), note_supplies));
+        req
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store,
+        &provider,
+        batch("first", false),
+        "shared",
+        batch("next", true).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(state.turns.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, id) in calls.iter().zip(["first", "next"]) {
+        let body = runtime(call);
+        let marker = format!("SHARED_{id}");
+        assert_eq!(body.matches(&marker).count(), 2, "{body}");
+        assert!(body.find(&marker).unwrap() < body.find(&format!("note-{id}")).unwrap());
+        assert!(!body.contains('\u{feff}'));
+    }
+}
+
+#[tokio::test]
 async fn ide_relative_paths_keep_workspace_names_for_open_and_recent_files() {
     use pb::invocation_context::{ide_state::File, Data, IdeState};
     let (_dir, store) = fixtures::temp_store().await;

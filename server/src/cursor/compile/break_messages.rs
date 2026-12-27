@@ -124,6 +124,7 @@ pub(crate) async fn compile_user_message_action(
         ));
     }
     let empty_context = pb::RequestContext::default();
+    context::share_selections(user, &action.prepend_user_messages, blobs).await?;
     let context = user_action_context(&action.prepend_user_messages, user, blobs).await?;
     let event = format!("user-message:{}", user.message_id);
     let mut message = compile(

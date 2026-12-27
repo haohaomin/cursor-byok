@@ -116,6 +116,15 @@ async fn sources<'a>(
         }
         sources.push((mime, source));
     }
+    let references = sources.iter().filter_map(|(_, source)| match source {
+        Source::Blob(id) => Some(id.as_bytes().as_slice()),
+        _ => None,
+    });
+    let inline = sources.iter().filter_map(|(_, source)| match source {
+        Source::Inline(bytes) => Some(*bytes),
+        _ => None,
+    });
+    blobs.cache_matching(references, inline).await?;
     Ok(sources)
 }
 

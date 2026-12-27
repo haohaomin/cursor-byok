@@ -569,6 +569,32 @@ impl BlobSynchronizer {
         self.inner.received_blobs.lock().contains(id)
     }
 
+    // The client may send one copy of the bytes for several references.
+    // Cache only requested matches, never unrelated inline attachments.
+    pub(in crate::cursor) async fn cache_matching<'a>(
+        &self,
+        references: impl Iterator<Item = &'a [u8]>,
+        inline: impl Iterator<Item = &'a [u8]>,
+    ) -> Result<()> {
+        let mut missing = HashSet::new();
+        for raw in references {
+            let id = BlobId::from_bytes(raw)?;
+            if !self.received(&id) {
+                missing.insert(id);
+            }
+        }
+        for bytes in inline {
+            if missing.is_empty() {
+                break;
+            }
+            let id = BlobId::digest(bytes);
+            if missing.remove(&id) {
+                self.cache_received(&id, bytes).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn verify_received(blob_id: &BlobId, data: &[u8]) -> Result<()> {
         let actual = BlobId::digest(data);
         if actual != *blob_id {
