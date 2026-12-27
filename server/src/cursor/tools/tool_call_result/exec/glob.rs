@@ -99,28 +99,31 @@ fn shorten(page: &mut pb::GlobToolSuccess, base: String) {
     }
 }
 
-// Cursor sends both C: and c%3A as the first segment of a Windows URI.
-fn drive_segment(url: &Url) -> Option<&str> {
-    let drive = url.path_segments()?.next()?;
+// Keep the URI spelling of a share name or drive (both C: and c%3A).
+fn volume_segment(url: &Url, share: bool) -> Option<&str> {
+    let first = url.path_segments()?.next()?;
+    if share {
+        return (!first.is_empty()).then_some(first);
+    }
     matches!(
-        percent_decode_str(drive).decode_utf8_lossy().as_bytes(),
+        percent_decode_str(first).decode_utf8_lossy().as_bytes(),
         [b'A'..=b'Z' | b'a'..=b'z', b':']
     )
-    .then_some(drive)
+    .then_some(first)
 }
 
 // Encode '#' and '?' as part of the file name.
 fn uri_target(mut url: Url, file: &str) -> String {
     let share = url.scheme() == "file" && url.has_host();
-    let drive = drive_segment(&url);
-    let windows = share || drive.is_some();
-    // A single leading separator starts at the workspace drive root.
-    // Keep explicit /D:/ URIs and UNC paths independent of this drive.
-    let file = match (drive, file.strip_prefix(['/', '\\'])) {
-        (Some(drive), Some(rest))
+    let volume = volume_segment(&url, share);
+    let windows = share || volume.is_some();
+    // A single leading separator starts at the drive or share root.
+    // Explicit /D:/ and UNC paths carry their own volume.
+    let file = match (volume, file.strip_prefix(['/', '\\'])) {
+        (Some(volume), Some(rest))
             if !rest.starts_with(['/', '\\']) && !client_path::windows_absolute(rest) =>
         {
-            url.set_path(&format!("/{drive}"));
+            url.set_path(&format!("/{volume}"));
             rest
         }
         _ => file,
@@ -144,10 +147,18 @@ fn uri_target(mut url: Url, file: &str) -> String {
         return file.to_owned();
     }
     {
+        let reset = file.starts_with('/') || absolute;
+        // URL segments alone do not protect the drive or UNC share from "..".
+        let mut depth = if reset {
+            0
+        } else {
+            let path = url.path();
+            path.strip_suffix('/').unwrap_or(path).matches('/').count()
+        };
         let Ok(mut parts) = url.path_segments_mut() else {
             return file.to_owned();
         };
-        if file.starts_with('/') || absolute {
+        if reset {
             parts.clear();
         } else {
             parts.pop_if_empty();
@@ -155,9 +166,16 @@ fn uri_target(mut url: Url, file: &str) -> String {
         for part in row {
             match part {
                 "." => continue,
-                ".." => parts.pop(),
-                name => parts.push(name),
-            };
+                ".." if depth <= usize::from(windows) => continue,
+                ".." => {
+                    parts.pop();
+                    depth -= 1;
+                }
+                name => {
+                    parts.push(name);
+                    depth += 1;
+                }
+            }
         }
     }
     url.into()
