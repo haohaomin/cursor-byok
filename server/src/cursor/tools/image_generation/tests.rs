@@ -58,7 +58,7 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with_first_model(first_model: &'static str) -> Harness {
-    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let store = OfficialImages::test_store().await;
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(NoProvider),

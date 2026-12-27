@@ -2,6 +2,25 @@ use super::*;
 use axum::{http::StatusCode, response::IntoResponse, Router};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+impl OfficialImages {
+    pub(crate) async fn test_store() -> crate::store::Store {
+        use crate::store::{ProxyMode, ProxySettingsInput, Store};
+
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        // The custom route excludes loopback. Keep fixture RPCs off the host
+        // proxy without changing process-wide settings for concurrent tests.
+        store
+            .set_proxy_settings(ProxySettingsInput {
+                mode: ProxyMode::Custom,
+                address: "http://127.0.0.1:1".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        store
+    }
+}
+
 struct Server {
     client: OfficialImages,
     worker: tokio::task::JoinHandle<()>,
@@ -35,9 +54,7 @@ async fn server(status: StatusCode, body: Vec<u8>, slow: bool) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let worker = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let store = crate::store::Store::connect("sqlite::memory:")
-        .await
-        .unwrap();
+    let store = OfficialImages::test_store().await;
     let mut headers = HeaderMap::new();
     headers.insert(
         header::AUTHORIZATION,
