@@ -33,7 +33,7 @@ export function CompactionSettingsCard({
   onSave: () => void;
 }) {
   const saveOnEnter = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter" && !event.nativeEvent.isComposing && !saving) onSave();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !saving) onSave();
   };
   const action = editing ? (
     <div className={styles.actionGroup}>
