@@ -664,6 +664,56 @@ async fn a_short_shell_stream_between_long_logs_survives_in_the_card_and_history
 }
 
 #[tokio::test]
+async fn direct_shell_card_keeps_only_diagnostics_in_the_combined_reply() {
+    let diagnostic = r#"[{"body":"中文诊断🙂"}]"#;
+    let head = format!("BEGIN{}", "前🙂".repeat(3200));
+    let tail = format!("{}END", "后🙂".repeat(3200));
+    for failed in [false, true] {
+        for included in [true, false] {
+            let mut session = Session::new().await;
+            let middle = if included { diagnostic } else { "" };
+            let combined = Some(format!("{head}{middle}{tail}"));
+            let log = format!("{head}{tail}");
+            session
+                .direct(if failed {
+                    pb::shell_result::Result::Failure(pb::ShellFailure {
+                        exit_code: 7,
+                        stdout: log,
+                        stderr: diagnostic.into(),
+                        interleaved_output: combined,
+                        ..Default::default()
+                    })
+                } else {
+                    pb::shell_result::Result::Success(pb::ShellSuccess {
+                        stdout: diagnostic.into(),
+                        stderr: log,
+                        interleaved_output: combined,
+                        ..Default::default()
+                    })
+                })
+                .await;
+            let history = session.finish(false).await;
+            assert_eq!(history[0].is_error, failed);
+            assert_eq!(history[0].content.matches(diagnostic).count(), 1);
+            let cards = session.stored_cards().await;
+            let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+                panic!("missing Shell card")
+            };
+            assert_eq!(stored.result, session.shell_result);
+            let preview = match session.shell_result.unwrap().result.unwrap() {
+                pb::shell_result::Result::Success(r) => r.interleaved_output,
+                pb::shell_result::Result::Failure(r) => r.interleaved_output,
+                _ => panic!("missing Shell result"),
+            }
+            .unwrap();
+            assert!(preview.starts_with("BEGIN") && preview.ends_with("END"));
+            assert!(preview.len() <= 32 * 1024);
+            assert_eq!(preview.matches(diagnostic).count(), usize::from(included));
+        }
+    }
+}
+
+#[tokio::test]
 async fn combined_only_shell_reply_is_visible_once_without_inventing_stdout() {
     let combined = format!("BEGIN{}END", "中🙂".repeat(2800));
     for failed in [false, true] {

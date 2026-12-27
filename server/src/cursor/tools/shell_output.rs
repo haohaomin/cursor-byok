@@ -181,6 +181,27 @@ pub(super) fn truncate_edges(name: &str, text: &str, limit: usize) -> String {
     value.finish(name, limit, &[])
 }
 
+// A direct reply has no event offsets. Only show a bounded stream that is
+// present verbatim in the final combined text, with no copy at either edge.
+pub(super) fn truncate_interleaved(text: &str, stdout: &str, stderr: &str) -> String {
+    let mut combined = Preview::default();
+    combined.push(text, SHELL_INTERLEAVED_LIMIT);
+    let streams = [("stdout", stdout), ("stderr", stderr)]
+        .into_iter()
+        .filter_map(|(name, stream)| {
+            let body = nonblank(stream)?.trim_matches(js_whitespace);
+            let start = text.find(body)?;
+            let end = text.rfind(body)? + body.len();
+            Some((name, start..end, body))
+        })
+        .collect::<Vec<_>>();
+    combined.finish(
+        "Shell interleaved output",
+        SHELL_INTERLEAVED_LIMIT,
+        &streams,
+    )
+}
+
 fn preview(
     tool_name: &str,
     content: &str,
@@ -243,6 +264,18 @@ fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_direct_diagnostic_already_visible_at_either_edge_is_not_repeated() {
+        let log = "中🙂".repeat(3600);
+        let diagnostic = "状态异常";
+        for (first, last) in [(diagnostic, ""), ("", diagnostic)] {
+            let text = format!("{first}{log}{diagnostic}{log}{last}");
+            let preview = truncate_interleaved(&text, "", diagnostic);
+            assert_eq!(preview.matches(diagnostic).count(), 1);
+            assert!(!preview.contains("stderr preview"));
+        }
+    }
 
     #[test]
     fn a_stream_omitted_only_by_the_truncation_notice_is_still_visible() {

@@ -2,7 +2,9 @@
 use std::collections::BTreeMap;
 
 use super::super::{
-    shell_output::{truncate_edges, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT},
+    shell_output::{
+        truncate_edges, truncate_interleaved, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT,
+    },
     text::nonblank,
 };
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::limit_tool_result_text};
@@ -116,7 +118,9 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
         bound_shell_field(part, "Shell excerpt", (SHELL_INTERLEAVED_LIMIT - 128) / 2);
     }
     if let Some(text) = combined.as_mut().filter(|text| nonblank(text).is_some()) {
-        bound_shell_field(text, "Shell interleaved output", SHELL_INTERLEAVED_LIMIT);
+        if text.len() > SHELL_INTERLEAVED_LIMIT {
+            *text = truncate_interleaved(text, stdout, stderr);
+        }
         return;
     }
     // Cursor prefers any nonempty interleaved string, even a blank one.
