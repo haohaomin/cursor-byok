@@ -468,17 +468,25 @@ mod host {
 
     #[test]
     #[cfg(windows)]
-    fn real_windows_finds_python_after_windowsapps_aliases() {
+    fn real_windows_finds_python_after_aliases_and_unsupported_versions() {
         let (parent, root) = fixture();
         write(&root, "public.rs", "fn public() {}\n");
         let aliases = parent.path().join("WindowsApps");
         for name in ["python3.exe", "python.exe"] {
             write(&aliases, name, "");
         }
+        // Simulate an older interpreter returning a failed version check.
+        let old = parent.path().join("old Python");
+        for name in ["python3.cmd", "python.cmd"] {
+            write(&old, name, "@exit /b 1\r\n");
+        }
         let path = std::env::var_os("PATH").unwrap();
-        let path =
-            std::env::join_paths(std::iter::once(aliases).chain(std::env::split_paths(&path)))
-                .unwrap();
+        let path = std::env::join_paths(
+            [aliases, old]
+                .into_iter()
+                .chain(std::env::split_paths(&path)),
+        )
+        .unwrap();
         let mut collector =
             Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
         for stage in 0..2 {
