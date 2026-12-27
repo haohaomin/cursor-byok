@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use base64::Engine;
 use serde_json::Value;
 
@@ -106,6 +108,7 @@ pub(super) fn parse(protocol: Protocol, body: &Value) -> Result<ParsedRequest> {
             "at least one input message is required".into(),
         ));
     }
+    pair_tool_results(&mut history)?;
     Ok(ParsedRequest {
         public_model_id,
         request: ModelRequest {
@@ -296,20 +299,7 @@ fn parse_chat_messages(
                 role: Role::Tool,
                 content: ProjectedContent::ToolResult(ToolResultContent {
                     call_id: required_string(message, "tool_call_id")?.into(),
-                    name: message
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .or_else(|| {
-                            tool_name(
-                                history,
-                                message
-                                    .get("tool_call_id")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default(),
-                            )
-                        })
-                        .unwrap_or_else(|| "tool".into()),
+                    name: String::new(),
                     content: text_content(message.get("content")).unwrap_or_default(),
                     is_error: false,
                     image: None,
@@ -333,8 +323,7 @@ fn parse_responses_input(value: &Value, history: &mut Vec<ProjectedMessage>) -> 
                 role: Role::Tool,
                 content: ProjectedContent::ToolResult(ToolResultContent {
                     call_id: required_string(item, "call_id")?.into(),
-                    name: tool_name(history, required_string(item, "call_id")?)
-                        .unwrap_or_else(|| "tool".into()),
+                    name: String::new(),
                     content: text_content(item.get("output")).unwrap_or_default(),
                     is_error: false,
                     image: None,
@@ -348,8 +337,7 @@ fn parse_responses_input(value: &Value, history: &mut Vec<ProjectedMessage>) -> 
                     name: required_string(item, "name")?.into(),
                     arguments: serde_json::from_str(required_string(item, "arguments")?)?,
                 };
-                // Consecutive function items belong to the same assistant turn.
-                // A result or message starts a new boundary in the history.
+                // A single response can interleave calls and assistant text.
                 if let Some(ProjectedMessage {
                     content: ProjectedContent::Assistant { calls, .. },
                     ..
@@ -377,10 +365,29 @@ fn parse_responses_input(value: &Value, history: &mut Vec<ProjectedMessage>) -> 
                     "assistant" => Role::Assistant,
                     _ => return Err(Error::Protocol(format!("unsupported role: {role}"))),
                 };
+                let parts = parse_parts(item.get("content"))?;
+                if let (
+                    Role::Assistant,
+                    Some(ProjectedMessage {
+                        content: ProjectedContent::Assistant { text, .. },
+                        ..
+                    }),
+                ) = (&role, history.last_mut())
+                {
+                    for part in parts {
+                        let ContentPart::Text { text: part } = part else {
+                            return Err(Error::Protocol(
+                                "expected assistant text between tool calls".into(),
+                            ));
+                        };
+                        text.push_str(&part);
+                    }
+                    continue;
+                }
                 history.push(ProjectedMessage {
                     message_id: format!("external:{index}"),
                     role,
-                    content: ProjectedContent::Parts(parse_parts(item.get("content"))?),
+                    content: ProjectedContent::Parts(parts),
                 });
             }
         }
@@ -408,6 +415,11 @@ fn parse_anthropic_messages(
                     // Native Messages requests bypass conversion. Other protocols
                     // cannot replay Anthropic signatures or opaque redactions.
                     Some("thinking" | "redacted_thinking") if role == "assistant" => continue,
+                    Some("tool_use") if role != "assistant" => {
+                        return Err(Error::Protocol(
+                            "tool_use must be in an assistant message".into(),
+                        ));
+                    }
                     Some("tool_use") => calls.push(ToolCallContent {
                         index: calls.len(),
                         call_id: required_string(block, "id")?.into(),
@@ -436,7 +448,7 @@ fn parse_anthropic_messages(
                             role: Role::Tool,
                             content: ProjectedContent::ToolResult(ToolResultContent {
                                 call_id: call_id.into(),
-                                name: tool_name(history, call_id).unwrap_or_else(|| "tool".into()),
+                                name: String::new(),
                                 content: text_content(block.get("content")).unwrap_or_default(),
                                 is_error: block
                                     .get("is_error")
@@ -530,23 +542,76 @@ fn parse_tools(value: Option<&Value>, protocol: Protocol, prompt: &mut PromptSpe
     Ok(())
 }
 
-fn tool_name(history: &[ProjectedMessage], call_id: &str) -> Option<String> {
-    history
-        .iter()
-        .rev()
-        .find_map(|message| match &message.content {
-            ProjectedContent::Assistant { calls, .. } => calls
-                .iter()
-                .find(|call| call.call_id == call_id)
-                .map(|call| call.name.clone()),
-            _ => None,
-        })
+// Converted requests carry complete history. Only the current assistant
+// turn owns its results, which may arrive in any order before the next turn.
+fn pair_tool_results(history: &mut [ProjectedMessage]) -> Result<()> {
+    let mut pending = HashMap::new();
+    let incomplete = || Error::Protocol("missing tool results in input history".into());
+    for message in history {
+        match &mut message.content {
+            ProjectedContent::ToolResult(result) => {
+                let Some(name) = pending.remove(result.call_id.as_str()) else {
+                    return Err(Error::Protocol(
+                        "unmatched tool result in input history".into(),
+                    ));
+                };
+                result.name = name;
+            }
+            _ if !pending.is_empty() => return Err(incomplete()),
+            ProjectedContent::Assistant { calls, .. } => {
+                for call in calls {
+                    if call.call_id.trim().is_empty() || call.name.trim().is_empty() {
+                        return Err(Error::Protocol(
+                            "tool call ID and name must be nonblank".into(),
+                        ));
+                    }
+                    if pending
+                        .insert(call.call_id.as_str(), call.name.clone())
+                        .is_some()
+                    {
+                        return Err(Error::Protocol(
+                            "duplicate tool call ID in input history".into(),
+                        ));
+                    }
+                }
+            }
+            ProjectedContent::Parts(_) => {}
+        }
+    }
+    if !pending.is_empty() {
+        return Err(incomplete());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn converted_messages_require_assistant_calls_and_matching_results() {
+        let call = json!({"type":"tool_use","id":"a","name":"Shell","input":{}});
+        let result = json!({"type":"tool_result","tool_use_id":"b","content":"done"});
+        for messages in [
+            json!([{"role":"user","content":[call]}]),
+            json!([{"role":"assistant","content":[call]},{"role":"user","content":[result]}]),
+        ] {
+            let body = json!({"model":"test","messages":messages});
+            assert!(matches!(
+                parse(Protocol::Messages, &body),
+                Err(Error::Protocol(_))
+            ));
+        }
+        let body = json!({"model":"test","messages":[
+            {"role":"assistant","tool_calls":[{"id":"a","function":{"name":" ","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"a","name":"Read","content":"done"}
+        ]});
+        assert!(matches!(
+            parse(Protocol::Chat, &body),
+            Err(Error::Protocol(_))
+        ));
+    }
 
     #[test]
     fn converted_tools_normalize_schema_constraints_without_rewriting_user_values() {

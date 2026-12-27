@@ -75,6 +75,7 @@ async fn sparse_tool_indices_and_late_text_match_the_terminal_array() {
         assert_eq!(items[3]["content"][0]["text"], "two");
         assert_ne!(items[1]["id"], items[3]["id"]);
         assert_eq!(body["output_text"], "onetwo");
+        replay_with_results(items).await;
         if stream {
             let mut closed = vec![];
             for event in &frames {
@@ -92,6 +93,48 @@ async fn sparse_tool_indices_and_late_text_match_the_terminal_array() {
             }
             assert_eq!(closed, [1, 0, 2, 3]);
         }
+    }
+}
+
+async fn replay_with_results(items: &[Value]) {
+    let (router, provider, store, _directory) = setup().await;
+    store
+        .set_external_api_settings(ExternalApiSettings {
+            enabled: true,
+            api_key: "secret".into(),
+        })
+        .await
+        .unwrap();
+    let mut input = vec![json!({"role":"user","content":"hello"})];
+    input.extend_from_slice(items);
+    for id in ["second", "first"] {
+        input.push(json!({"type":"function_call_output","call_id":id,"output":"done"}));
+    }
+    provider.push(vec![ModelEvent::Done(FinishReason::Stop)]);
+    let (status, reply) = send(
+        router,
+        "POST",
+        "/byok/v1/responses",
+        Some("secret"),
+        json!({"model":"work/qwen/model","input":input}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let requests = provider.requests();
+    let history = &requests[0].history;
+    assert_eq!(history.len(), 4);
+    let ProjectedContent::Assistant { text, calls, .. } = &history[1].content else {
+        panic!("expected one assistant turn");
+    };
+    assert_eq!(text, "onetwo");
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].call_id, "first");
+    assert_eq!(calls[1].call_id, "second");
+    for (message, expected) in history[2..].iter().zip(["second", "first"]) {
+        let ProjectedContent::ToolResult(result) = &message.content else {
+            panic!("expected tool result");
+        };
+        assert_eq!(result.call_id, expected);
     }
 }
 
