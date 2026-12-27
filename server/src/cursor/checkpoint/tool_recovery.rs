@@ -60,7 +60,7 @@ impl CheckpointBuilder {
         let mut next = unread;
         for completion in completions {
             let tool = pb::ToolCall::decode(completion.tool_call.as_slice())?;
-            let user = pb::UserMessage::decode(completion.user_message.as_slice())?;
+            let user = pb::UserMessage::decode(completion.user_message.clone())?;
             // Protobuf maps may reorder on decode. Match the last equal value.
             let mut found = turns.iter().rposition(|prior| prior.user == user);
             while found.is_none() && unread > 0 {
@@ -239,7 +239,8 @@ async fn recovery_stops_at_the_latest_matching_user_but_requires_the_searched_tu
             text: "same text".into(),
             ..Default::default()
         }
-        .encode_to_vec(),
+        .encode_to_vec()
+        .into(),
         round_id: "round".into(),
         call_id: id.into(),
         has_details: false,

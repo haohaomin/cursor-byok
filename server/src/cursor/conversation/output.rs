@@ -1177,7 +1177,7 @@ impl ConversationOutput {
             call_id: task.call.call_id.clone(),
             request_id: self.context.request_id.clone(),
             tool_call: task.completion.tool_call().encode_to_vec(),
-            user_message,
+            user_message: user_message.into(),
             has_details: false,
         };
         self.store.save_detached_task(&card).await?;

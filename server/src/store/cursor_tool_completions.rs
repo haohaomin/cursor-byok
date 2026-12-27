@@ -1,7 +1,11 @@
 //! Durable native tool presentation, joined to committed canonical results.
 mod snapshots;
 
-use super::Store;
+use std::collections::{hash_map::Entry, HashMap};
+
+use bytes::Bytes;
+
+use super::{BlobId, Store};
 use crate::{
     model::{CheckpointId, FileChange, RunId, ToolRoundId},
     Error, Result,
@@ -25,8 +29,16 @@ pub(crate) struct CursorToolCard {
     pub call_id: String,
     pub request_id: String,
     pub tool_call: Vec<u8>,
-    pub user_message: Vec<u8>,
+    #[sqlx(try_from = "Vec<u8>")]
+    pub user_message: Bytes,
     pub has_details: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct StoredCard {
+    #[sqlx(flatten)]
+    card: CursorToolCard,
+    user_message_blob_id: Option<Vec<u8>>,
 }
 
 impl Store {
@@ -39,17 +51,11 @@ impl Store {
     ) -> Result<String> {
         let _write = self.writes.lock().await;
         // A rejected or superseded call must leave neither snapshots nor a card.
-        let (mut transaction, file_change) = if let Some(change) = value.file_change {
-            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-            let encoded = snapshots::save(&mut tx, change).await?;
-            (Some(tx), Some(encoded))
-        } else {
-            (None, None)
-        };
+        let mut data = snapshots::prepare(self, &value.user_message, value.file_change).await?;
         let insert = sqlx::query_scalar(
             "INSERT INTO cursor_tool_completions
-             (round_id, call_id, request_id, tool_call, user_message, leading_steps, file_change, cli_agent_id)
-             SELECT t.round_id, t.call_id, ?, ?, ?, ?, ?, ?
+             (round_id, call_id, request_id, tool_call, user_message, user_message_blob_id, leading_steps, file_change, cli_agent_id)
+             SELECT t.round_id, t.call_id, ?, ?, ?, ?, ?, ?, ?
              FROM tool_round_calls t JOIN tool_rounds r USING(round_id)
              JOIN runs u ON u.run_id = r.run_id
              JOIN conversations c ON c.conversation_id = u.conversation_id
@@ -58,18 +64,19 @@ impl Store {
         )
         .bind(&value.request_id)
         .bind(&value.tool_call)
-        .bind(&value.user_message)
+        .bind(data.user_message)
+        .bind(data.user_message_blob_id)
         .bind(&value.leading_steps)
-        .bind(file_change)
+        .bind(data.file_change)
         .bind(&value.cli_agent_id)
         .bind(run.as_str())
         .bind(call_id);
-        let round = match &mut transaction {
+        let round = match &mut data.transaction {
             Some(tx) => insert.fetch_optional(&mut **tx).await?,
             None => insert.fetch_optional(&self.pool).await?,
         }
         .ok_or_else(|| Error::Store("tool presentation has no owned pending call".into()))?;
-        if let Some(tx) = transaction {
+        if let Some(tx) = data.transaction {
             tx.commit().await?;
         }
         Ok(round)
@@ -79,10 +86,11 @@ impl Store {
     /// notice. Only a committed completion message owns its eventual card.
     pub(crate) async fn save_detached_task(&self, value: &CursorToolCard) -> Result<()> {
         let _write = self.writes.lock().await;
-        sqlx::query(
+        let data = snapshots::prepare(self, &value.user_message, None).await?;
+        let insert = sqlx::query(
             "INSERT INTO cursor_tool_completions
-             (round_id, call_id, request_id, tool_call, user_message, leading_steps)
-             SELECT t.round_id, t.call_id, ?, ?, ?, X''
+             (round_id, call_id, request_id, tool_call, user_message, user_message_blob_id, leading_steps)
+             SELECT t.round_id, t.call_id, ?, ?, ?, ?, X''
              FROM tool_round_calls t JOIN tool_rounds r USING(round_id)
              JOIN runs u USING(run_id)
              JOIN messages m ON m.conversation_id = u.conversation_id
@@ -93,11 +101,19 @@ impl Store {
         )
         .bind(&value.request_id)
         .bind(&value.tool_call)
-        .bind(&value.user_message)
+        .bind(data.user_message)
+        .bind(data.user_message_blob_id)
         .bind(value.round_id.as_str())
-        .bind(&value.call_id)
-        .execute(&self.pool)
-        .await?;
+        .bind(&value.call_id);
+        if let Some(mut tx) = data.transaction {
+            if insert.execute(&mut *tx).await?.rows_affected() == 1 {
+                tx.commit().await?;
+            } else {
+                tx.rollback().await?;
+            }
+        } else {
+            insert.execute(&self.pool).await?;
+        }
         Ok(())
     }
 
@@ -105,14 +121,14 @@ impl Store {
         &self,
         checkpoint: CheckpointId,
     ) -> Result<Vec<CursorToolCard>> {
-        let rows = sqlx::query_as(
+        let rows = sqlx::query_as::<_, StoredCard>(
             "WITH RECURSIVE lineage(checkpoint_id, parent_checkpoint_id, conversation_id, depth) AS (
                 SELECT checkpoint_id, parent_checkpoint_id, conversation_id, 0 FROM conversation_checkpoints WHERE checkpoint_id = ?
                 UNION ALL
                 SELECT c.checkpoint_id, c.parent_checkpoint_id, c.conversation_id, l.depth + 1
                 FROM conversation_checkpoints c JOIN lineage l ON c.checkpoint_id = l.parent_checkpoint_id
              )
-             SELECT p.round_id, p.call_id, p.request_id, p.tool_call, p.user_message,
+             SELECT p.round_id, p.call_id, p.request_id, p.tool_call, p.user_message, p.user_message_blob_id,
                     p.file_change IS NOT NULL OR length(p.leading_steps) > 0 AS has_details
              -- Keep lineage outermost so SQLite looks up this branch by
              -- checkpoint instead of scanning calls across all conversations.
@@ -127,7 +143,28 @@ impl Store {
                  ON cm.checkpoint_id = a.checkpoint_id WHERE cm.message_id GLOB 'runtime:task-completed:*'
              )) ORDER BY l.depth DESC, t.completion_seq"
         ).bind(checkpoint.0).fetch_all(&self.pool).await?;
-        Ok(rows)
+        // Do not materialize a separate copy per card in the SQLite result.
+        let mut users = HashMap::<BlobId, Bytes>::new();
+        let mut cards = Vec::with_capacity(rows.len());
+        for StoredCard {
+            mut card,
+            user_message_blob_id,
+        } in rows
+        {
+            if let Some(raw) = user_message_blob_id {
+                let id = BlobId::from_bytes(&raw)?;
+                card.user_message = match users.entry(id) {
+                    Entry::Occupied(entry) => entry.get().clone(),
+                    Entry::Vacant(entry) => {
+                        let data =
+                            snapshots::load_blob(self, entry.key(), "tool user message").await?;
+                        entry.insert(Bytes::from(data)).clone()
+                    }
+                };
+            }
+            cards.push(card);
+        }
+        Ok(cards)
     }
 
     pub(crate) async fn cursor_tool_details(

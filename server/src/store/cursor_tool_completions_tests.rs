@@ -242,6 +242,152 @@ async fn commit_write(
         .checkpoint_id
 }
 
+#[tokio::test]
+async fn large_user_messages_are_shared_by_cards_and_survive_cleanup() {
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let (conversation, _, run, round) = pending_writes(&store).await;
+    let user = "long input 中文\0".repeat(512).into_bytes();
+    let id = BlobId::digest(&user);
+    let value = CursorToolCompletion {
+        request_id: "request".into(),
+        tool_call: vec![1],
+        user_message: user.clone(),
+        leading_steps: vec![],
+        file_change: None,
+        cli_agent_id: None,
+    };
+    assert!(store
+        .save_cursor_tool_completion(&run, "missing", &value)
+        .await
+        .is_err());
+    assert!(store.get_blob(&id).await.unwrap().is_none());
+    for call in ["committed", "uncommitted"] {
+        store
+            .save_cursor_tool_completion(&run, call, &value)
+            .await
+            .unwrap();
+    }
+    let bytes: i64 =
+        sqlx::query_scalar("SELECT sum(length(user_message)) FROM cursor_tool_completions")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(bytes, 0);
+    commit_write(&store, &conversation, &run, &round).await;
+    let head = store
+        .commit_tool_result(
+            &conversation,
+            &run,
+            &round,
+            crate::store::ToolSettlement::Completed(&ToolResult {
+                call_id: "uncommitted".into(),
+                content: "success".into(),
+                is_error: false,
+                image: None,
+            }),
+        )
+        .await
+        .unwrap()
+        .checkpoint_id;
+    for scope in [false, true] {
+        if scope {
+            store.clear_all_statistics_storage().await.unwrap();
+        } else {
+            store.clear_statistics_storage().await.unwrap();
+        }
+        assert_eq!(store.get_blob(&id).await.unwrap().as_ref(), Some(&user));
+        let cards = store.cursor_tool_completions(head).await.unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].user_message, user);
+        assert_eq!(
+            cards[0].user_message.as_ptr(),
+            cards[1].user_message.as_ptr()
+        );
+    }
+    assert!(sqlx::query("DELETE FROM blobs WHERE blob_id = ?")
+        .bind(id.as_bytes().as_slice())
+        .execute(store.pool())
+        .await
+        .is_err());
+    assert!(
+        sqlx::query("UPDATE cursor_tool_completions SET user_message = X'01'")
+            .execute(store.pool())
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE blobs SET data = X'01' WHERE blob_id = ?")
+        .bind(id.as_bytes().as_slice())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    assert!(store.cursor_tool_completions(head).await.is_err());
+}
+
+#[tokio::test]
+async fn upgrade_keeps_inline_owners_until_cleanup_proves_an_exact_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("cards.db").display()
+    );
+    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let all = sqlx::migrate!("./migrations");
+    sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            all.iter().filter(|m| m.version <= 32).cloned().collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    }
+    .run(&pool)
+    .await
+    .unwrap();
+    let old = Store {
+        pool,
+        writes: Default::default(),
+    };
+    let (conversation, _, run, round) = pending_writes(&old).await;
+    let user = vec![7u8; 4096];
+    sqlx::query(
+        "INSERT INTO cursor_tool_completions
+        (round_id, call_id, request_id, tool_call, user_message, leading_steps)
+        VALUES ('round','committed','request',X'01',?,X'')",
+    )
+    .bind(&user)
+    .execute(old.pool())
+    .await
+    .unwrap();
+    let head = commit_write(&old, &conversation, &run, &round).await;
+    old.pool.close().await;
+    let store = Store::connect(&url).await.unwrap();
+    let inline = async || {
+        sqlx::query_scalar::<_, i64>("SELECT length(user_message) FROM cursor_tool_completions")
+            .fetch_one(store.pool())
+            .await
+            .unwrap()
+    };
+    assert_eq!(inline().await, 4096);
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(inline().await, 4096);
+    let id = store.put_blob(&user, &[]).await.unwrap();
+    sqlx::query("UPDATE blobs SET data=X'00' WHERE blob_id=?")
+        .bind(id.as_bytes().as_slice())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    store.clear_all_statistics_storage().await.unwrap();
+    assert_eq!(inline().await, 4096);
+    sqlx::query("UPDATE blobs SET data=? WHERE blob_id=?")
+        .bind(&user)
+        .bind(id.as_bytes().as_slice())
+        .execute(store.pool())
+        .await
+        .unwrap();
+    store.clear_statistics_storage().await.unwrap();
+    assert_eq!(inline().await, 0);
+    let cards = store.cursor_tool_completions(head).await.unwrap();
+    assert_eq!(cards[0].user_message, user);
+}
+
 fn edit(change: &FileChange) -> CursorToolCompletion<'_> {
     CursorToolCompletion {
         request_id: "request".into(),

@@ -1451,7 +1451,10 @@ async fn detached_task_result_case(
         .command(TransportCommand::Append {
             seqno: append_seqno,
             message: Box::new(if queued_user_message {
-                runtime_user_message()
+                // The completion belongs to the follow-up that detached the Task.
+                runtime_user_with_rich_text(
+                    matches!(timing, TaskTiming::Restart).then(|| "long input 中文".repeat(512)),
+                )
             } else {
                 runtime_injection_for("subagent-injection", "detach-subagent-request")
             }),
@@ -1647,6 +1650,18 @@ async fn detached_task_result_case(
     }
     let registry = if matches!(timing, TaskTiming::Restart) {
         registry.shutdown().await;
+        store.clear_statistics_storage().await.unwrap();
+        let owner: Vec<u8> = sqlx::query_scalar(
+            "SELECT b.data FROM cursor_tool_completions p JOIN blobs b
+             ON p.user_message_blob_id=b.blob_id WHERE p.call_id='task-call'",
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            pb::UserMessage::decode(owner.as_slice()).unwrap().rich_text,
+            Some("long input 中文".repeat(512))
+        );
         TransportRegistry::new(
             store.clone(),
             Arc::new(provider.clone()),
@@ -2936,6 +2951,10 @@ fn runtime_unsupported_action() -> pb::AgentClientMessage {
 }
 
 fn runtime_user_message() -> pb::AgentClientMessage {
+    runtime_user_with_rich_text(None)
+}
+
+fn runtime_user_with_rich_text(rich_text: Option<String>) -> pb::AgentClientMessage {
     pb::AgentClientMessage {
         message: Some(pb::agent_client_message::Message::ConversationAction(
             pb::ConversationAction {
@@ -2943,6 +2962,7 @@ fn runtime_user_message() -> pb::AgentClientMessage {
                     pb::UserMessageAction {
                         user_message: Some(pb::UserMessage {
                             text: "queued follow-up".into(),
+                            rich_text,
                             message_id: "queued-user".into(),
                             mode: pb::AgentMode::Agent as i32,
                             ..Default::default()
