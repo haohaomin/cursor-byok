@@ -6,6 +6,7 @@
 .heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: type.$font-size-base; }
 .heading strong { min-width: 0; overflow-wrap: anywhere; }
 .heading span { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.modelId { margin-top: 5px; overflow-wrap: anywhere; color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
 .provider { margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; }
 .values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; }
 .values dt, .values dd { overflow-wrap: anywhere; }

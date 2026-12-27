@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import type { ModelTokenPricing, ModelUsage, TokenPricingSettings } from "../../../shared/api";
 import { formatInteger } from "../../../shared/utils/numberFormat";
@@ -10,6 +10,53 @@ import { costsForUsage, pricingForModel } from "../../../shared/utils/tokenPrici
 
 export type UsageMetric = "calls" | "tokens" | "cache" | "cost";
 
+// Use exactly the existing visible name and provider context. The additional
+// identifier comes only from the existing public model_id, never the URL or hash.
+function usageModelIdentifiers(rows: ModelUsage[]) {
+  const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  const groups = new Map<string, ModelUsage[]>();
+  for (const row of rows) {
+    const provider = modelProviderName({ group_name: "", base_url: row.provider_url });
+    const key = JSON.stringify([normalize(row.display_name), normalize(provider), normalize(row.provider_type)]);
+    const peers = groups.get(key) ?? [];
+    peers.push(row);
+    groups.set(key, peers);
+  }
+  const identifiers = new Map<ModelUsage, { id: string; scope: string }>();
+  // Keep every existing article label reserved, including a distinct literal
+  // name that already looks like another row's composed public identity.
+  const occupiedScopes = new Set(rows.map(row => normalize(row.display_name)));
+  const hashes = new Set(rows.flatMap(row => row.model_hash ? [normalize(row.model_hash)] : []));
+  for (const peers of groups.values()) {
+    if (peers.length < 2) continue;
+    const ids = new Map<string, number>();
+    for (const row of peers) {
+      const id = normalize(row.model_id);
+      ids.set(id, (ids.get(id) ?? 0) + 1);
+    }
+    for (const row of peers) {
+      const id = row.model_id.trim(), normalizedId = normalize(id);
+      // The old title already contains this public field. Do not promote
+      // an opaque or URL-shaped value, or a repeated ID, to a visible identity.
+      if (ids.get(normalizedId) !== 1 || id.length === 0 || id.length > 128 ||
+          !/^[\p{L}\p{N}][\p{L}\p{N}._/+:@-]*$/u.test(id) ||
+          id.includes("://") || /^www\./i.test(id) || /^sk[-_]/i.test(id) ||
+          /[0-9a-f]{16}/i.test(id) || hashes.has(normalizedId) ||
+          (row.model_hash && normalizedId.includes(normalize(row.model_hash)))) continue;
+      const baseScope = `${row.display_name} · ${id}`;
+      let scope = baseScope;
+      // A short presentation-only ordinal is used only when a literal label
+      // already occupies the composed scope. No hidden identity is exposed.
+      for (let index = 1; occupiedScopes.has(normalize(scope)); index++) {
+        scope = `${baseScope} (#${index})`;
+      }
+      occupiedScopes.add(normalize(scope));
+      identifiers.set(row, { id, scope });
+    }
+  }
+  return identifiers;
+}
+
 export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose }: {
   metric: UsageMetric | null;
   rows: ModelUsage[];
@@ -20,6 +67,7 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
   const { active } = useKeepAliveContext();
   const close = useRef(onClose);
   close.current = onClose;
+  const identifiers = useMemo(() => usageModelIdentifiers(rows), [rows]);
   // The detail is a transient view, not a draft. A cached overview must
   // release its portal and selection when navigation leaves the page.
   useLayoutEffect(() => {
@@ -52,7 +100,9 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
     banner={<div className={styles.note}>{metric === "cost" ? t("按当前全局及模型级单价估算，与首页筛选条件一致。") : t("与首页当前时间和模型筛选一致。")}</div>}>
     <VirtualList items={rows} itemKey={(row) => JSON.stringify([row.model_hash, row.model_id, row.provider_type, row.provider_url])}
       className={styles.list} keyboardScrollLabel={title} itemGap={12} estimatedItemHeight={130} empty={<div className={styles.empty}>{t("暂无数据")}</div>}>
-      {(row) => <article className={styles.row} aria-label={row.display_name}>
+      {(row) => {
+        const modelIdentity = identifiers.get(row);
+        return <article className={styles.row} aria-label={modelIdentity?.scope ?? row.display_name}>
         <div className={styles.heading}>
           <strong title={row.model_id}>{row.display_name}</strong>
           {metric === "tokens" && <span title={t("Token 消耗")}>{formatInteger(row.metrics.token_usage)}</span>}
@@ -60,11 +110,13 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
             Object.values(costsForUsage(row, pricing, modelPricing)).reduce((total, cost) => total + cost, 0) * 1_000_000, 1,
           )}</span>}
         </div>
+        {modelIdentity && <div className={styles.modelId}>{modelIdentity.id}</div>}
         <div className={styles.provider} title={`${row.provider_url}\n${row.model_hash ?? ""}`}>{modelProviderName({ group_name: "", base_url: row.provider_url })} · {row.provider_type}</div>
         <dl className={styles.values}>{details(row).map(([label, value]) => <div key={label}>
           <dt title={label}>{label}</dt><dd title={value}>{value}</dd>
         </div>)}</dl>
-      </article>}
+        </article>;
+      }}
     </VirtualList>
   </Modal>;
 }
