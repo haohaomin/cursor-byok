@@ -24,6 +24,7 @@ export function CommitSettingsCard() {
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
+  const confirmedView = useRef<CommitSettingsView | null>(null);
   const [loadPhase, setLoadPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [readAttempt, setReadAttempt] = useState(0);
   const retryingRead = useRef(false);
@@ -31,8 +32,9 @@ export function CommitSettingsCard() {
   const [editing, setEditing] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
-  // null keeps the localized built-in prompt dynamic; a string is an explicit draft.
-  const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  // Undefined follows the confirmed prompt; null explicitly restores the
+  // dynamic built-in prompt, and a string is an explicit typed draft.
+  const [promptDraft, setPromptDraft] = useState<string | null | undefined>(undefined);
   const [savingPrompt, setSavingPrompt] = useState(false);
   const saveRequest = useRef<Promise<CommitSettingsView> | null>(null);
   const localeSyncRequest = useRef<Promise<CommitSettingsView> | null>(null);
@@ -57,6 +59,7 @@ export function CommitSettingsCard() {
         const loaded = await api.commitSettings(locale);
         if (!current()) return;
         didLoad = true;
+        confirmedView.current = loaded;
         setView(loaded);
         setLoadPhase("ready");
         const promptLocale = commitPromptLocale(locale);
@@ -65,7 +68,10 @@ export function CommitSettingsCard() {
           localeSyncRequest.current = request;
           try {
             const saved = await request;
-            if (current()) setView(saved);
+            if (current()) {
+              confirmedView.current = saved;
+              setView(saved);
+            }
           } finally {
             if (localeSyncRequest.current === request) localeSyncRequest.current = null;
           }
@@ -151,6 +157,7 @@ export function CommitSettingsCard() {
       const saved = await request;
       // A read that began before this confirmed write must not undo its result.
       saveRevision.current += 1;
+      confirmedView.current = saved;
       setView(saved);
       return saved;
     } finally {
@@ -192,16 +199,20 @@ export function CommitSettingsCard() {
 
   const openPrompt = useCallback(() => {
     if (!pageActive || !view) return;
-    setPromptDraft(view.prompt || null);
+    setPromptDraft(undefined);
     setPromptOpen(true);
   }, [pageActive, view]);
 
   const savePrompt = useCallback(async () => {
-    if (!pageActive || !view) return;
+    const confirmed = confirmedView.current;
+    if (!pageActive || !view || !confirmed) return;
+    // A clean editor uses the latest locally confirmed authority, even if
+    // React has not yet rendered that receipt. Explicit edits keep their intent.
+    const prompt = promptDraft === undefined ? confirmed.prompt : (promptDraft ?? "");
     setSavingPrompt(true);
     try {
       const saved = await persist({
-        prompt: promptDraft?.trim() ?? "",
+        prompt: prompt.trim(),
         prompt_locale: commitPromptLocale(locale),
       });
       if (saved) {
@@ -279,7 +290,7 @@ export function CommitSettingsCard() {
       >
         <textarea
           className={styles.promptEditor}
-          value={promptDraft ?? view?.default_prompt ?? ""}
+          value={(promptDraft === undefined ? (view?.prompt || null) : promptDraft) ?? view?.default_prompt ?? ""}
           disabled={savingPrompt}
           spellCheck={false}
           aria-label={t("提交信息提示词")}
