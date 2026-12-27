@@ -500,6 +500,39 @@ async fn missing_or_unrelated_workspace_never_falls_back_to_server_files() {
 }
 
 #[tokio::test]
+async fn workspace_collection_preserves_directory_case_and_host_path_syntax() {
+    let unc = r"\\wsl.localhost\Ubuntu-22.04\work\App";
+    for (workspace, repo, allowed) in [
+        (unc, "//wsl.localhost/Ubuntu-22.04/work/app", false),
+        (unc, "//wsl.localhost/Ubuntu-22.04/work/App/src", true),
+        (unc, "//wsl.localhost/Ubuntu-22.04/work/AppExtra", false),
+        ("C:/work/App", r"c:\work\app", false),
+        ("C:/work/App", r"c:\work\App", true),
+        ("c:/", r"C:\work\App", true),
+        ("/", unc, false),
+        ("/", "/work/App", true),
+    ] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, _receiver) = tool_result_channel();
+        let mut context = context();
+        context.workspace_paths = vec![workspace.into()];
+        let mut call = call();
+        call.arguments["repo"] = json!(repo);
+        let result = start(&runtime, &sender, &call, &context, None).await;
+        assert_eq!(result.is_ok(), allowed, "{workspace} -> {repo}");
+        if allowed {
+            let exec = unwrap_exec(result.unwrap());
+            let Some(pb::exec_server_message::Message::ShellStreamArgs(args)) = exec.message else {
+                panic!("expected workspace collection");
+            };
+            assert_eq!(args.working_directory, repo);
+        } else {
+            assert!(runtime.running_exec_ids().await.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn overflowing_collection_aborts_exec_and_reports_one_original_tool_error() {
     let runtime = CursorToolRuntime::default();
     let (sender, mut receiver) = tool_result_channel();

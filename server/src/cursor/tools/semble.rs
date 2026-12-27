@@ -6,7 +6,7 @@ use collection::{Collection, Declined};
 use std::sync::{atomic::AtomicBool, Arc};
 
 use crate::{
-    cursor::protocol::proto::agent::v1 as pb,
+    cursor::{client_path, protocol::proto::agent::v1 as pb},
     model::ToolCall,
     search::{
         self,
@@ -61,19 +61,20 @@ pub(crate) async fn start(
         return Ok(Vec::new());
     }
     let root = normalize_root(operation.repo());
+    // Windows can address a case-sensitive WSL tree. Compare the drive and
+    // separators only, and keep UNC shares distinct from the POSIX root.
+    let key = client_path::comparison_key(&root);
     if !valid_root(&root)
         || !context.workspace_paths.iter().any(|workspace| {
             let workspace = normalize_root(workspace);
-            let (root, workspace) = if windows_root(&root) {
-                (root.to_lowercase(), workspace.to_lowercase())
-            } else {
-                (root.clone(), workspace)
-            };
-            valid_root(&workspace)
-                && (root == workspace
-                    || root
-                        .strip_prefix(workspace.trim_end_matches('/'))
-                        .is_some_and(|tail| tail.starts_with('/')))
+            if !valid_root(&workspace) || windows_root(&workspace) != windows_root(&root) {
+                return false;
+            }
+            let workspace = client_path::comparison_key(&workspace);
+            key == workspace
+                || key
+                    .strip_prefix(workspace.trim_end_matches('/'))
+                    .is_some_and(|tail| tail.starts_with('/'))
         })
     {
         return Err(Error::Protocol(
