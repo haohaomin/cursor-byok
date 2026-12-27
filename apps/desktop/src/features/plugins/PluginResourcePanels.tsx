@@ -745,8 +745,8 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
         {(metric.unit === "percent" || metric.resetAtMs != null) && <ResourceTime kind="reset" value={metric.resetAtMs} />}
         {metric.nextExpiryAtMs != null && <ResourceTime kind="expiry" value={metric.nextExpiryAtMs} />}
       </div>)}
-      {actions.map((action) => <PluginAutomationControl key={action.id} pluginId={pluginId} resourceType={resourceType} resourceId={item.id}
-        action={action} state={item.automations[action.id]} resourceAllowsScheduledRetry={item.enabled && item.state.status !== "invalid"}
+      {actions.map((action) => <PluginAutomationControl key={action.id} pluginId={pluginId} resourceType={resourceType} resource={item}
+        action={action} resourceAllowsScheduledRetry={item.enabled && item.state.status !== "invalid"}
         disabled={disabled} />)}
       {item.state.status === "cooling" && <ResourceTime kind="cooling" value={item.state.retryAtMs} />}
     </div>
