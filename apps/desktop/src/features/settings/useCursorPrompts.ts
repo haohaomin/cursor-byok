@@ -37,18 +37,20 @@ export function useCursorPrompts() {
     setOpening(false);
     return () => { pendingOpen.current = null; };
   }, [pageActive]);
-  const open = async () => {
-    if (!pageActive || loadingView || pendingSave.current || pendingOpen.current !== null) return;
+  const open = async (): Promise<boolean> => {
+    if (!pageActive || loadingView || pendingSave.current || pendingOpen.current !== null) return false;
     const request = Symbol();
     pendingOpen.current = request;
     setOpening(true);
     try {
       const next = await api.cursorPrompts();
-      if (pendingOpen.current !== request) return;
+      if (pendingOpen.current !== request) return false;
       setView(next);
       setDraft({ ...next.settings, modes: { ...next.settings.modes } });
+      return true;
     } catch (cause) {
       if (pendingOpen.current === request) report(cause);
+      return false;
     } finally {
       if (pendingOpen.current === request) {
         pendingOpen.current = null;

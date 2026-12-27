@@ -63,7 +63,10 @@ async function fixture() {
     ...hooks, api, useMessage: () => message
   });
   const leaves = Object.fromEntries(["Button", "Modal", "Select", "Switch", "TitledCard"].map(name => [name, () => null]));
-  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", { ...leaves, useCursorPrompts, useState: hooks.useState, styles: {} });
+  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", {
+    ...leaves, useCursorPrompts, useState: hooks.useState, useRef: hooks.useRef,
+    useLayoutEffect: hooks.useLayoutEffect, styles: {}
+  });
   const render = () => {
     const [card, dialog] = hooks.render(page).props.children;
     const status = all(card).find(node => node.type === "span");
