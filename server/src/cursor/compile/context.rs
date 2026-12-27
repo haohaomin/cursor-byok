@@ -441,6 +441,43 @@ fn inline_selections(selected: &pb::SelectedContext) -> impl Iterator<Item = &st
         .map(String::as_str)
 }
 
+fn selection_ids(selected: &pb::SelectedContext) -> impl Iterator<Item = &[u8]> {
+    selected
+        .extra_context_entries
+        .iter()
+        .filter_map(|entry| match &entry.data_or_blob_id {
+            Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)) => Some(id.as_slice()),
+            _ => None,
+        })
+}
+
+// A discarded edit may supply bytes, never additional attachments or metadata.
+// Only match references still present after removing acknowledged bubbles.
+pub(crate) async fn cache_duplicate_attachments(
+    action: &pb::UserMessageAction,
+    copies: HashMap<String, Vec<pb::SelectedContext>>,
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
+    if copies.is_empty() {
+        return Ok(());
+    }
+    for message in action
+        .user_message
+        .iter()
+        .chain(&action.prepend_user_messages)
+    {
+        let (Some(owner), Some(copies)) =
+            (&message.selected_context, copies.get(&message.message_id))
+        else {
+            continue;
+        };
+        let inline = copies.iter().flat_map(inline_selections).map(str::as_bytes);
+        blobs.cache_matching(selection_ids(owner), inline).await?;
+        super::images::cache_copies(owner, copies, blobs).await?;
+    }
+    Ok(())
+}
+
 // Resolve copies across the current question and its unconfirmed notes
 // before reading either one. Each bubble still owns its own selection.
 pub(super) async fn share_selections(
@@ -455,13 +492,7 @@ pub(super) async fn share_selections(
     if selections.clone().nth(1).is_none() {
         return Ok(());
     }
-    let references = selections
-        .clone()
-        .flat_map(|selected| &selected.extra_context_entries)
-        .filter_map(|entry| match &entry.data_or_blob_id {
-            Some(pb::extra_context_entry::DataOrBlobId::BlobId(id)) => Some(id.as_slice()),
-            _ => None,
-        });
+    let references = selections.clone().flat_map(selection_ids);
     let inline = selections.flat_map(inline_selections).map(str::as_bytes);
     blobs.cache_matching(references, inline).await
 }

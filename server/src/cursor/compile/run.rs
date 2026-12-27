@@ -222,11 +222,10 @@ pub(crate) async fn preflight(
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
-    if let Some(Action::UserMessageAction(action)) =
-        request.action.as_mut().and_then(|a| a.action.as_mut())
-    {
-        action.retain_unconfirmed(|_| false);
-    }
+    let copies = match request.action.as_mut().and_then(|a| a.action.as_mut()) {
+        Some(Action::UserMessageAction(action)) => action.retain_unconfirmed(|_| false),
+        _ => Default::default(),
+    };
     let incoming = request.action.as_ref().and_then(|a| a.action.as_ref());
     let mut pending = None;
     match incoming {
@@ -335,6 +334,7 @@ pub(crate) async fn preflight(
             action.retain_unconfirmed(|id| saved.has_bubble(id));
         }
         if !compacting {
+            context::cache_duplicate_attachments(action, copies, blobs).await?;
             super::images::validate(action, blobs).await?;
             context::share_selections(required_user(action)?, &action.prepend_user_messages, blobs)
                 .await?;

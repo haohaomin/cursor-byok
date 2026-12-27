@@ -6,8 +6,8 @@ use super::{
 };
 use crate::{
     cursor::compile::{
-        compile_injection, compile_user_message_action, hydrate_runtime, inherited_mode,
-        prompt_mode,
+        cache_duplicate_attachments, compile_injection, compile_user_message_action,
+        hydrate_runtime, inherited_mode, prompt_mode,
     },
     model::CanonicalMessage,
     Error, Result,
@@ -47,11 +47,12 @@ impl ConversationOutput {
             return Ok(());
         }
         let submitted_notes = action.prepend_user_messages.len();
-        action.retain_unconfirmed(|id| {
+        let copies = action.retain_unconfirmed(|id| {
             self.is_initial_user(id)
                 || self.inputs.contains_user(id)
                 || self.inputs.saved_bubble(id)
         });
+        cache_duplicate_attachments(&action, copies, &self.blob_sync).await?;
         let user_message = action.user_message.as_mut().ok_or_else(|| {
             Error::Protocol("Cursor user message action has no UserMessage".into())
         })?;

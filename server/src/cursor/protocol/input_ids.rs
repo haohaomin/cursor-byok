@@ -7,22 +7,32 @@ use crate::store::BlobId;
 
 impl pb::UserMessageAction {
     // A bubble can occur both in the unconfirmed list and as the current
-    // input. Discard repeated references before asking Cursor for their text.
-    pub(crate) fn retain_unconfirmed(&mut self, accepted: impl Fn(&str) -> bool) {
+    // input. Return duplicate attachments separately. They may contain the
+    // only copy of bytes the retained message references.
+    pub(crate) fn retain_unconfirmed(
+        &mut self,
+        accepted: impl Fn(&str) -> bool,
+    ) -> HashMap<String, Vec<pb::SelectedContext>> {
+        let mut copies = HashMap::<_, Vec<_>>::new();
         let mut seen = HashMap::<String, usize>::new();
         let mut notes = Vec::with_capacity(self.prepend_user_messages.len());
         for message in self.prepend_user_messages.drain(..) {
             let id = &message.message_id;
             if !id.is_empty() {
-                if let Some(current) = self.user_message.as_mut().filter(|m| m.message_id == *id) {
-                    supply_text(current, message.text);
+                let owner = if let Some(current) =
+                    self.user_message.as_mut().filter(|m| m.message_id == *id)
+                {
+                    Some(current)
+                } else if accepted(id) {
                     continue;
-                }
-                if accepted(id) {
-                    continue;
-                }
-                if let Some(&index) = seen.get(id) {
-                    supply_text(&mut notes[index], message.text);
+                } else {
+                    seen.get(id).map(|&index| &mut notes[index])
+                };
+                if let Some(owner) = owner {
+                    supply_text(owner, message.text);
+                    if let Some(selected) = message.selected_context {
+                        copies.entry(message.message_id).or_default().push(selected);
+                    }
                     continue;
                 }
                 seen.insert(id.clone(), notes.len());
@@ -30,6 +40,7 @@ impl pb::UserMessageAction {
             notes.push(message);
         }
         self.prepend_user_messages = notes;
+        copies
     }
 }
 

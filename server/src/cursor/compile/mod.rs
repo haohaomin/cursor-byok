@@ -16,7 +16,7 @@ mod subagents;
 
 pub use action::*;
 pub(crate) use break_messages::{compile_injection, compile_user_message_action, RuntimeAction};
-pub(crate) use context::hydrate_runtime;
+pub(crate) use context::{cache_duplicate_attachments, hydrate_runtime};
 pub(crate) use context_projection::ContextProjection;
 pub use run::*;
 

@@ -97,6 +97,38 @@ fn source(image: &pb::SelectedImage) -> Result<Source<'_>> {
     }
 }
 
+pub(super) async fn cache_copies(
+    owner: &pb::SelectedContext,
+    copies: &[pb::SelectedContext],
+    blobs: &BlobSynchronizer,
+) -> Result<()> {
+    use pb::selected_image::DataOrBlobId as Image;
+    let references =
+        owner
+            .selected_images
+            .iter()
+            .filter_map(|image| match &image.data_or_blob_id {
+                Some(Image::BlobId(id)) => Some(id.as_slice()),
+                Some(Image::BlobIdWithData(pair)) if pair.data.is_empty() => {
+                    Some(pair.blob_id.as_slice())
+                }
+                _ => None,
+            });
+    let inline = copies
+        .iter()
+        .flat_map(|copy| &copy.selected_images)
+        .filter_map(|image| match source(image).ok()? {
+            Source::Inline(bytes) => Some(bytes),
+            Source::Supplied(id, bytes)
+                if BlobSynchronizer::verify_received(&id, bytes).is_ok() =>
+            {
+                Some(bytes)
+            }
+            _ => None,
+        });
+    blobs.cache_matching(references, inline).await
+}
+
 // Cursor can supply the bytes once in any bubble of this action. Process
 // these pairs before requesting an image from the client, in either order.
 async fn sources<'a>(

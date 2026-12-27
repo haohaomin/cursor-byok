@@ -64,6 +64,80 @@ async fn verified_inline_selection_keeps_reference_order_on_start_and_followup()
 }
 
 #[tokio::test]
+async fn repeated_bubble_supplies_only_the_requested_selection_and_image() {
+    use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
+    let batch = |id: &str, as_note: bool| {
+        let text = format!("\u{feff}SELECTION_{id}");
+        let image = format!("picture-{id}").into_bytes();
+        let reference = |bytes: &[u8]| BlobId::digest(bytes).as_bytes().to_vec();
+        let mut owner = user(id, "");
+        owner.text = format!("QUESTION_{id}");
+        owner.selected_context = Some(pb::SelectedContext {
+            extra_context_entries: vec![pb::ExtraContextEntry {
+                data_or_blob_id: Some(Text::BlobId(reference(text.as_bytes()))),
+            }],
+            selected_images: vec![pb::SelectedImage {
+                mime_type: "image/png".into(),
+                data_or_blob_id: Some(Image::BlobId(reference(&image))),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut copy = user(id, "");
+        copy.text = "OLD_QUESTION".into();
+        copy.selected_context = Some(pb::SelectedContext {
+            extra_context: vec!["UNRELATED".into(), text],
+            selected_images: vec![pb::SelectedImage {
+                mime_type: "image/jpeg".into(),
+                data_or_blob_id: Some(Image::Data(image)),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut req = request(user("next", ""));
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        if as_note {
+            action.prepend_user_messages.push(owner);
+        } else {
+            action.user_message = Some(owner);
+        }
+        action.prepend_user_messages.push(copy);
+        req
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store,
+        &provider,
+        batch("first", false),
+        "repeated",
+        batch("note", true).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(state.turns.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, id) in calls.iter().zip(["first", "note"]) {
+        let body = runtime(call);
+        assert_eq!(body.matches(&format!("QUESTION_{id}")).count(), 1);
+        assert_eq!(body.matches(&format!("SELECTION_{id}")).count(), 1);
+        assert!(!body.contains("UNRELATED") && !body.contains("OLD_QUESTION"));
+        let ProjectedContent::Parts(parts) = &call.history.last().unwrap().content else {
+            unreachable!()
+        };
+        assert!(
+            matches!(&parts[..], [ContentPart::Text { .. }, ContentPart::Image { mime_type, data }]
+            if mime_type == "image/png" && data == format!("picture-{id}").as_bytes())
+        );
+    }
+}
+
+#[tokio::test]
 async fn current_and_queued_selections_share_verified_bytes_in_either_order() {
     use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
     let batch = |id: &str, note_supplies: bool| {
