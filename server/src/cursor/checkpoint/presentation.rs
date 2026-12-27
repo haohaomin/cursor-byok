@@ -7,7 +7,7 @@ use super::{turns::read_image_edge, CheckpointBuilder};
 use crate::{
     cursor::{
         protocol::proto::agent::v1 as pb,
-        services::blob_sync::{BlobSynchronizer, MAX_BATCH_BLOBS, MAX_BATCH_BYTES},
+        services::blob_sync::{BlobReceipt, BlobSynchronizer, MAX_BATCH_BLOBS, MAX_BATCH_BYTES},
     },
     model::CheckpointId,
     store::{BlobId, Store},
@@ -127,6 +127,7 @@ struct MissingBlobs<'a> {
     known: HashSet<&'a [u8]>,
     ready: Vec<(BlobId, Vec<u8>)>,
     parents: Vec<(BlobId, Vec<u8>)>,
+    complete: bool,
 }
 
 impl<'a> MissingBlobs<'a> {
@@ -145,6 +146,7 @@ impl<'a> MissingBlobs<'a> {
             known,
             ready: Vec::new(),
             parents: Vec::new(),
+            complete: true,
         }
     }
 
@@ -158,6 +160,8 @@ impl<'a> MissingBlobs<'a> {
             }
             if let Some(bytes) = self.store.claim_cached_blob(&id).await? {
                 self.queue(id, bytes, false).await?;
+            } else {
+                self.complete = false;
             }
         }
         Ok(())
@@ -226,9 +230,15 @@ impl<'a> MissingBlobs<'a> {
         for raw in state.todos.iter().chain(&state.plan).chain(&state.summary) {
             self.queue_stored(raw).await?;
         }
+        let mut recovered = Vec::new();
         for raw in &state.turns {
-            if !self.known.contains(raw.as_slice()) {
-                self.queue_turn(BlobId::from_bytes(raw)?).await?;
+            if self.known.contains(raw.as_slice()) {
+                continue;
+            }
+            let id = BlobId::from_bytes(raw)?;
+            if !self.sync.recovered(&id, BlobReceipt::Turn) {
+                self.queue_turn(id.clone()).await?;
+                recovered.push((id, BlobReceipt::Turn));
             }
         }
         self.publish_ready().await?;
@@ -241,6 +251,9 @@ impl<'a> MissingBlobs<'a> {
                 continue;
             }
             let id = BlobId::from_bytes(raw)?;
+            if self.sync.recovered(&id, BlobReceipt::Archive) {
+                continue;
+            }
             if let Some(bytes) = self.store.get_blob(&id).await? {
                 let archive = pb::ConversationSummaryArchive::decode(bytes.as_slice())?;
                 for child in archive
@@ -250,10 +263,16 @@ impl<'a> MissingBlobs<'a> {
                 {
                     self.queue_stored(child).await?;
                 }
-                self.queue(id, bytes, true).await?;
+                self.queue(id.clone(), bytes, true).await?;
+                recovered.push((id, BlobReceipt::Archive));
             }
         }
-        self.flush().await
+        // A failed batch or a missing child must leave recovery retryable.
+        self.flush().await?;
+        if self.complete {
+            self.sync.remember_recovered(recovered);
+        }
+        Ok(())
     }
 
     async fn flush(&mut self) -> Result<()> {
@@ -289,6 +308,7 @@ impl<'a> MissingBlobs<'a> {
         use pb::conversation_turn_structure::Turn;
         let Some(bytes) = self.store.get_blob(&id).await? else {
             // An imported checkpoint can contain IDs owned only by Cursor.
+            self.complete = false;
             return Ok(());
         };
         match pb::ConversationTurnStructure::decode(bytes.as_slice())?.turn {
@@ -310,13 +330,14 @@ impl<'a> MissingBlobs<'a> {
 
     async fn publish_step(&mut self, id: &BlobId) -> Result<()> {
         let Some(bytes) = self.store.get_blob(id).await? else {
+            self.complete = false;
             return Ok(());
         };
         if let Some(pb::conversation_step::Message::ToolCall(call)) =
             pb::ConversationStep::decode(bytes.as_slice())?.message
         {
             if let Some(image) = read_image_edge(&call)? {
-                self.sync.publish_if_stored(&image.child).await?;
+                self.complete &= self.sync.publish_if_stored(&image.child).await?;
             }
         }
         self.queue(id.clone(), bytes, false).await

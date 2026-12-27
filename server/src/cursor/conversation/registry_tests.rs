@@ -884,6 +884,60 @@ async fn long_recovery_batches_independent_turns_and_archives_after_their_childr
 }
 
 #[tokio::test]
+async fn a_prefetched_archive_still_needs_its_late_or_rejected_child() {
+    use crate::{cursor::checkpoint::publish_missing, store::BlobId};
+
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(NoProvider),
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let handle = registry.get_or_create("partial-archive").await.unwrap();
+    let mut output = handle.subscribe();
+    let sync = BlobSynchronizer::new("partial-archive".into(), store.clone(), handle);
+    let child = BlobId::digest(b"late summary");
+    let bytes = pb::ConversationSummaryArchive {
+        summary_message: child.as_bytes().to_vec(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let archive = BlobId::digest(&bytes);
+    sync.cache_received(&archive, &bytes).await.unwrap();
+    let state = pb::ConversationStateStructure {
+        summary_archive: Some(archive.as_bytes().to_vec()),
+        ..Default::default()
+    };
+    publish_missing(&store, &sync, None, &state).await.unwrap();
+    assert!(output.try_recv().is_err());
+    store.put_blob(b"late summary", &[]).await.unwrap();
+    for reject in [true, false] {
+        let mut publish = std::pin::pin!(publish_missing(&store, &sync, None, &state));
+        let (id, data) = tokio::select! {
+            done = &mut publish => panic!("missing summary: {done:?}"),
+            frame = output.recv() => decode_set(frame.unwrap()),
+        };
+        assert_eq!(data, child.as_bytes());
+        sync.handle_client(pb::KvClientMessage {
+            id,
+            message: Some(pb::kv_client_message::Message::SetBlobResult(
+                pb::SetBlobResult {
+                    error: reject.then(|| pb::Error {
+                        message: "rejected child".into(),
+                    }),
+                },
+            )),
+        })
+        .await
+        .unwrap();
+        assert_eq!(publish.await.is_err(), reject);
+    }
+    store.pool().close().await;
+    publish_missing(&store, &sync, None, &state).await.unwrap();
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn large_recovery_blobs_still_travel_alone() {
     replay_history(true).await;
 }
@@ -892,7 +946,7 @@ async fn replay_history(large: bool) -> usize {
     use crate::cursor::checkpoint::publish_missing;
     use std::collections::HashSet;
 
-    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let (store, checkouts) = Store::counting_checkouts().await;
     let registry = TransportRegistry::new(
         store.clone(),
         Arc::new(NoProvider),
@@ -997,13 +1051,12 @@ async fn replay_history(large: bool) -> usize {
     }
     assert_eq!(confirmed.len(), 96);
     assert!(children.keys().all(|id| confirmed.contains(id)));
-    // The same transport can replay these acknowledged roots without SQLite.
-    let roots = pb::ConversationStateStructure {
-        root_prompt_messages_json: state.root_prompt_messages_json.clone(),
-        ..Default::default()
-    };
-    store.pool().close().await;
-    publish_missing(&store, &sync, None, &roots).await.unwrap();
+    // The same transport can replay the fully acknowledged presentation
+    // without fetching its turns, steps or summary archives again.
+    let before = checkouts();
+    publish_missing(&store, &sync, None, &state).await.unwrap();
+    assert_eq!(checkouts() - before, 0);
+    assert!(output.try_recv().is_err());
     registry.shutdown().await;
     batches
 }

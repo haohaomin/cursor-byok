@@ -68,6 +68,15 @@ enum DeferredSet {
     Independent(Vec<BlobId>),
 }
 
+// Knowing the bytes alone does not establish that this connection has
+// received the children of a turn or a summary archive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::cursor) enum BlobReceipt {
+    Bytes,
+    Turn,
+    Archive,
+}
+
 struct Inner {
     request_id: String,
     store: Store,
@@ -75,7 +84,7 @@ struct Inner {
     // KV replies have their own correlation IDs, separate from exec messages.
     ids: MessageIds,
     set_requests: Mutex<HashMap<u32, PendingSet>>,
-    client_blobs: Mutex<HashSet<BlobId>>,
+    client_blobs: Mutex<HashMap<BlobId, BlobReceipt>>,
     received_blobs: Mutex<HashSet<BlobId>>,
     text_ids: TextBlobIds,
     get_requests: Mutex<HashMap<u32, PendingGet>>,
@@ -124,7 +133,7 @@ impl BlobSynchronizer {
                 handle,
                 ids: MessageIds::default(),
                 set_requests: Mutex::new(HashMap::new()),
-                client_blobs: Mutex::new(HashSet::new()),
+                client_blobs: Mutex::new(HashMap::new()),
                 received_blobs: Mutex::new(HashSet::new()),
                 text_ids: TextBlobIds::default(),
                 get_requests: Mutex::new(HashMap::new()),
@@ -364,15 +373,24 @@ impl BlobSynchronizer {
     // Register only the wire checkpoint, before recovery can replace it with
     // locally stored history. Persistence and dependency edges still run.
     pub(in crate::cursor) fn remember_supplied(&self, state: &pb::ConversationStateStructure) {
-        self.inner.client_blobs.lock().extend(
-            state
-                .blob_references()
-                .filter_map(|raw| BlobId::from_bytes(raw).ok()),
-        );
+        let mut blobs = self.inner.client_blobs.lock();
+        for raw in state.blob_references() {
+            if let Ok(id) = BlobId::from_bytes(raw) {
+                blobs.entry(id).or_insert(BlobReceipt::Bytes);
+            }
+        }
     }
 
     pub(in crate::cursor) fn client_has(&self, blob_id: &BlobId) -> bool {
-        self.received(blob_id) || self.inner.client_blobs.lock().contains(blob_id)
+        self.received(blob_id) || self.inner.client_blobs.lock().contains_key(blob_id)
+    }
+
+    pub(in crate::cursor) fn recovered(&self, id: &BlobId, kind: BlobReceipt) -> bool {
+        self.inner.client_blobs.lock().get(id) == Some(&kind)
+    }
+
+    pub(in crate::cursor) fn remember_recovered(&self, parents: Vec<(BlobId, BlobReceipt)>) {
+        self.inner.client_blobs.lock().extend(parents);
     }
 
     // True only when this call actually sent a SET and received its receipt.
@@ -648,7 +666,11 @@ impl BlobSynchronizer {
                             elapsed_ms = pending.sent_at.elapsed().as_millis(),
                             "Cursor acknowledged Blob SET"
                         );
-                        self.inner.client_blobs.lock().insert(pending.blob_id);
+                        self.inner
+                            .client_blobs
+                            .lock()
+                            .entry(pending.blob_id)
+                            .or_insert(BlobReceipt::Bytes);
                         let _ = pending.result.send(Ok(()));
                     }
                 } else {
