@@ -142,7 +142,20 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
   if (hasImpossibleCalendarDate(value)) return null;
 
   const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (!Number.isFinite(parsed)) return null;
+  // Fractional local ISO timestamps use the native fallback, but it can roll a
+  // nonexistent daylight-saving clock time forward. Check the written local
+  // clock just as the whole-second path does. Preserve explicit offsets and
+  // native ISO 24:00 (the following midnight), and native sub-ms truncation.
+  const localFraction = value.match(/^(\d{4})-(\d{2})-(\d{2})[t ](\d{2}):(\d{2}):(\d{2})\.(\d+)$/);
+  if (localFraction && localFraction[4] !== "24") {
+    const [, year, month, day, hour, minute, second, fraction] = localFraction;
+    const date = new Date(parsed);
+    if (date.getFullYear() !== +year || date.getMonth() !== +month - 1 || date.getDate() !== +day
+      || date.getHours() !== +hour || date.getMinutes() !== +minute || date.getSeconds() !== +second
+      || date.getMilliseconds() !== +(fraction.slice(0, 3).padEnd(3, "0"))) return null;
+  }
+  return parsed;
 }
 
 export function formatTimeInput(date: Date) {
