@@ -13,7 +13,7 @@ use super::{KEYS, NO_PROXY_KEY};
 
 pub(super) struct Document {
     source: String,
-    target: ProfileFile,
+    pub(super) target: ProfileFile,
     open: usize,
     fields: Vec<Field>,
     has_comments: bool,
@@ -249,28 +249,11 @@ mod tests {
             fs::create_dir_all(&user).unwrap();
             fs::write(user.join("settings.json"), original).unwrap();
         }
-        let point_to = |name: &str| {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(name, &link).unwrap();
-            #[cfg(windows)]
-            assert!(std::process::Command::new("cmd.exe")
-                .args(["/D", "/C", "mklink", "/J"])
-                .arg(&link)
-                .arg(dir.path().join(name))
-                .output()
-                .unwrap()
-                .status
-                .success());
-        };
-        point_to("first");
+        crate::local_app::select_profile(&link, &dir.path().join("first"));
         let doc = Document::read(&path).unwrap();
         let missing_path = link.join("empty/settings.json");
         let missing = Document::read(&missing_path).unwrap();
-        #[cfg(unix)]
-        fs::remove_file(&link).unwrap();
-        #[cfg(windows)]
-        fs::remove_dir(&link).unwrap();
-        point_to("second");
+        crate::local_app::select_profile(&link, &dir.path().join("second"));
         assert!(missing.save(&missing_path, &doc.values, false).is_err());
         assert!(!missing_path.exists());
         for remove in [false, true] {

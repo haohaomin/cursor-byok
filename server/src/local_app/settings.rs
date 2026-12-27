@@ -27,6 +27,7 @@ const KEYS: [&str; 5] = [
 struct SettingsBackup {
     existed: bool,
     path: PathBuf,
+    resolved_path: Option<PathBuf>,
     settings: BTreeMap<String, Value>,
     proxy_urls: Vec<String>,
 }
@@ -126,9 +127,13 @@ fn write_proxy_settings_at(
     let mut backup = read_backup(backup_path, settings_path)?.unwrap_or_else(|| SettingsBackup {
         existed: document.existed(),
         path: settings_path.to_owned(),
+        resolved_path: Some(document.target.path.clone()),
         settings: BTreeMap::new(),
         proxy_urls: Vec::new(),
     });
+    document
+        .target
+        .check_target(settings_path, backup.resolved_path.as_deref())?;
     for key in KEYS.into_iter().chain([NO_PROXY_KEY]) {
         // A later user edit becomes the value to restore if takeover is reapplied.
         if backup.proxy_urls.is_empty()
@@ -163,6 +168,9 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
         return Ok(());
     };
     let document = Document::read(settings_path)?;
+    document
+        .target
+        .check_target(settings_path, backup.resolved_path.as_deref())?;
     if !document.existed() {
         fs::remove_file(backup_path)?;
         return Ok(());
@@ -321,6 +329,65 @@ mod tests {
         clear_proxy_settings_at(&path, &backup).unwrap();
         assert_eq!(read_at(&path).unwrap(), original);
         assert!(!backup.exists());
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn switching_profiles_cannot_redirect_a_pending_settings_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("profile");
+        let path = link.join("User/settings.json");
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        let backup = dir.path().join("backup.json");
+        let original = fixture(&first.join("User/settings.json"));
+        fs::create_dir_all(second.join("User")).unwrap();
+        crate::local_app::select_profile(&link, &first);
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        let pending = fs::read(&backup).unwrap();
+        let applied = fs::read(&path).unwrap();
+        crate::local_app::select_profile(&link, &second);
+        fs::write(&path, &applied).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert!(write_proxy_settings_at(&path, &backup, "http://127.0.0.1:9876").is_err());
+        assert_eq!(fs::read(&path).unwrap(), applied);
+        fs::remove_file(&path).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert!(!path.exists());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        crate::local_app::select_profile(&link, &first);
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(read_at(&path).unwrap(), original);
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn replacing_a_regular_directory_with_a_link_cannot_redirect_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let root = dir.path().canonicalize().unwrap();
+        #[cfg(windows)]
+        let root = dir.path();
+        let user = root.join("User");
+        let original = root.join("original");
+        let second = root.join("second");
+        let path = user.join("settings.json");
+        let backup = root.join("backup.json");
+        let expected = fixture(&path);
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        fs::rename(&user, &original).unwrap();
+        fs::create_dir(&second).unwrap();
+        crate::local_app::select_profile(&user, &second);
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert!(backup.exists());
+        #[cfg(unix)]
+        fs::remove_file(&user).unwrap();
+        #[cfg(windows)]
+        fs::remove_dir(&user).unwrap();
+        fs::rename(&original, &user).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert_eq!(read_at(&path).unwrap(), expected);
     }
 
     #[test]

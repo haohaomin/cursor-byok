@@ -292,6 +292,31 @@ struct ProfileFile {
     entry: Option<std::fs::FileType>,
 }
 
+impl ProfileFile {
+    // A redirected profile must still lead to the same file on the next
+    // launch. Never use a path read from a recovery record to open a file.
+    fn check_target(&self, path: &std::path::Path, saved: Option<&std::path::Path>) -> Result<()> {
+        let Some(saved) = saved else {
+            return Ok(());
+        };
+        if saved == self.path {
+            return Ok(());
+        }
+        // A regular file may have been moved behind a newly created link.
+        // Its directory must still match the original directory.
+        if self.entry.is_some_and(|entry| entry.is_symlink()) {
+            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+                if saved == parent.canonicalize()?.join(name) {
+                    return Ok(());
+                }
+            }
+        }
+        Err(Error::Config(
+            "Cursor profile target changed. Restore the original link and retry.".into(),
+        ))
+    }
+}
+
 // Resolve the directory as well as the final link. A profile switch must
 // invalidate a prepared write even when both files are identical or absent.
 fn profile_file(path: &std::path::Path) -> Result<ProfileFile> {
@@ -336,4 +361,25 @@ fn write_private_file(path: &std::path::Path, data: &[u8]) -> Result<()> {
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|error| error.error)?;
     Ok(())
+}
+
+#[cfg(all(test, any(unix, windows)))]
+fn select_profile(link: &std::path::Path, target: &std::path::Path) {
+    if link.exists() {
+        #[cfg(unix)]
+        std::fs::remove_file(link).unwrap();
+        #[cfg(windows)]
+        std::fs::remove_dir(link).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd.exe")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()
+        .unwrap()
+        .status
+        .success());
 }

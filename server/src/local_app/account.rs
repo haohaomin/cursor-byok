@@ -30,6 +30,7 @@ const ACCOUNT_KEYS: [&str; 7] = [
 #[derive(Debug, Deserialize, Serialize)]
 struct AccountBackup {
     path: PathBuf,
+    resolved_path: Option<PathBuf>,
     values: BTreeMap<String, Option<StoredValue>>,
 }
 
@@ -72,7 +73,11 @@ async fn current_token(connection: &mut SqliteConnection) -> Result<Option<Strin
     .flatten())
 }
 
-async fn snapshot(connection: &mut SqliteConnection, path: &Path) -> Result<AccountBackup> {
+async fn snapshot(
+    connection: &mut SqliteConnection,
+    path: &Path,
+    profile: &super::ProfileFile,
+) -> Result<AccountBackup> {
     let mut values = BTreeMap::new();
     for key in ACCOUNT_KEYS {
         let row =
@@ -99,6 +104,7 @@ async fn snapshot(connection: &mut SqliteConnection, path: &Path) -> Result<Acco
     }
     Ok(AccountBackup {
         path: path.to_owned(),
+        resolved_path: Some(profile.path.clone()),
         values,
     })
 }
@@ -137,12 +143,19 @@ pub(super) fn state_db_path() -> Result<PathBuf> {
 }
 
 async fn inject_if_missing_at(path: &Path, backup_path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
+    let profile = super::profile_file(path)?;
+    // Reject profile switches before opening or creating another database.
+    if let Some(backup) = read_backup(backup_path, path)? {
+        profile.check_target(path, backup.resolved_path.as_deref())?;
+    }
+    if profile.entry.is_none() {
+        if let Some(parent) = profile.path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
     }
     let options = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true);
+        .filename(&profile.path)
+        .create_if_missing(profile.entry.is_none());
     let mut connection = SqliteConnection::connect_with(&options).await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)",
@@ -150,11 +163,14 @@ async fn inject_if_missing_at(path: &Path, backup_path: &Path) -> Result<()> {
     .execute(&mut connection)
     .await?;
 
-    // The writer lock covers the account check, backup and replacement.
+    // The pending restore may have changed while waiting for the writer lock.
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let backup = read_backup(backup_path, path)?;
+    if let Some(backup) = &backup {
+        profile.check_target(path, backup.resolved_path.as_deref())?;
+    }
     let token = local_token()?;
     let current = current_token(&mut transaction).await?;
-    let backup = read_backup(backup_path, path)?;
     if current
         .as_deref()
         .is_some_and(|value| !value.trim().is_empty() && value != token)
@@ -167,7 +183,7 @@ async fn inject_if_missing_at(path: &Path, backup_path: &Path) -> Result<()> {
     }
     if current.as_deref() != Some(token.as_str()) {
         // A missing/empty token starts a new takeover after an explicit logout.
-        let backup = snapshot(&mut transaction, path).await?;
+        let backup = snapshot(&mut transaction, path, &profile).await?;
         super::write_private_file(backup_path, &serde_json::to_vec(&backup)?)?;
     }
     // A local account without a backup predates this takeover. Its original
@@ -203,6 +219,7 @@ async fn restore_injected_at(path: &Path, backup_path: &Path) -> Result<()> {
         return Ok(());
     };
     let profile = super::profile_file(path)?;
+    profile.check_target(path, backup.resolved_path.as_deref())?;
     if profile.entry.is_none() {
         std::fs::remove_file(backup_path)?;
         return Ok(());
@@ -483,6 +500,38 @@ mod tests {
         let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
         let mut db = SqliteConnection::connect_with(&options).await.unwrap();
         assert!(current_token(&mut db).await.unwrap().is_none());
+        assert!(!backup.exists());
+    }
+
+    #[tokio::test]
+    #[cfg(any(unix, windows))]
+    async fn switching_profiles_cannot_redirect_a_pending_account_restore() {
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("profile");
+        let path = link.join("User/globalStorage/state.vscdb");
+        let first = dir.path().join("first");
+        let second = dir.path().join("second");
+        let backup = dir.path().join("backup.json");
+        fs::create_dir(&first).unwrap();
+        fs::create_dir(&second).unwrap();
+        crate::local_app::select_profile(&link, &first);
+        inject_if_missing_at(&path, &backup).await.unwrap();
+        let pending = fs::read(&backup).unwrap();
+        crate::local_app::select_profile(&link, &second);
+        assert!(restore_injected_at(&path, &backup).await.is_err());
+        assert!(inject_if_missing_at(&path, &backup).await.is_err());
+        assert!(!path.exists());
+        inject_if_missing_at(&path, &dir.path().join("second.json"))
+            .await
+            .unwrap();
+        let other = fs::read(&path).unwrap();
+        assert!(restore_injected_at(&path, &backup).await.is_err());
+        assert!(inject_if_missing_at(&path, &backup).await.is_err());
+        assert_eq!(fs::read(&path).unwrap(), other);
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        crate::local_app::select_profile(&link, &first);
+        restore_injected_at(&path, &backup).await.unwrap();
         assert!(!backup.exists());
     }
 
