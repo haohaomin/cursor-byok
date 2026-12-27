@@ -14,6 +14,12 @@
 
 模型列表加载成功只说明目录可读。对照本机调用记录和 Agent Host 日志，确认出错时是否收到 `BidiAppend` 与 `RunSSE`，或单独的 `Run`。若日志提到 `NetworkService/IsConnected` 解析失败，即使 HTTP 状态为 200 也请保留错误类型和版本号。[连接探测复测](issues.md#剩余问题复测)记录了这一独立缺陷。分享排查结果时请去掉认证头、密钥、个人路径和对话内容。
 
+### Windows 共享路径下的 Git 检索
+
+如果从 Windows 打开 `\\wsl.localhost\Ubuntu-22.04\…` 下的仓库，Semble 搜索报 `dubious ownership` 或 `Git refused to evaluate ignore rules because of repository ownership`，说明 Windows 侧的 Git 无法判断这份仓库的排除规则。采集会在请求源码正文前停止。
+
+在对应的 WSL 发行版里重新打开同一个项目，确认终端里的 `pwd` 指向 Linux 项目目录，再重试搜索。[Windows 与 WSL 的检索对照](issues.md#windows-11-与-wsl-2)使用了同一份嵌套仓库，未修改 Git 全局信任配置。
+
 ## Remote SSH
 
 Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常、SSH 窗口报 `Failed to establish a socket connection to proxies: PROXY 127.0.0.1:端口`，先让远程 Agent 的模型请求经过本机 Cursor。[Cursor 官方说明](https://forum.cursor.com/t/remote-ssh-agent-stuck-on-reconnecting-after-cursor-agent-host-rollout/172620/8)

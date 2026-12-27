@@ -94,6 +94,26 @@ mod host {
     }
 
     #[test]
+    fn git_ownership_failure_stops_collection_without_suggesting_a_trust_change() {
+        let (_parent, root) = fixture();
+        write(&root, "secret.rs", "NEVER_SEND_BODY");
+        let collector =
+            Collector::new(root.to_string_lossy().into_owned(), vec![ContentType::Code]);
+        let output = process(&collector)
+            .env("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+            .env("LC_ALL", "C")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let reason = error["error"].as_str().unwrap();
+        assert!(reason.contains("ownership"), "{reason}");
+        assert!(!reason.contains("safe.directory") && !reason.contains("git config"));
+        assert!(!reason.contains("NEVER_SEND_BODY"));
+        assert!(error.get("data").is_none());
+    }
+
+    #[test]
     fn real_host_does_not_import_workspace_python_modules() {
         let (_parent, root) = fixture();
         let body = "fn public() {}\n";

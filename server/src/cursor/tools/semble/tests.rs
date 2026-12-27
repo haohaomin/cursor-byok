@@ -447,6 +447,97 @@ async fn full_collection_receipts_keep_review_decisions_and_close_only_their_own
 }
 
 #[tokio::test]
+async fn collection_failure_reports_the_diagnostic_but_never_a_source_page() {
+    use pb::shell_result::Result as ShellResult;
+    for (result, reason) in [
+        (
+            ShellResult::Failure(pb::ShellFailure {
+                exit_code: 2,
+                stdout: json!({"error": "Git ownership check failed"}).to_string(),
+                stderr: "DUPLICATE_DETAIL".into(),
+                ..Default::default()
+            }),
+            "Git ownership check failed",
+        ),
+        (
+            ShellResult::Success(pb::ShellSuccess {
+                exit_code: 127,
+                stdout: "PRIVATE_SOURCE".into(),
+                stderr: "Python 3.9+ required".into(),
+                ..Default::default()
+            }),
+            "Python 3.9+ required",
+        ),
+        (
+            ShellResult::Failure(pb::ShellFailure {
+                exit_code: 2,
+                stdout: json!({"error":"PRIVATE_SOURCE","data":"PRIVATE_SOURCE"}).to_string(),
+                ..Default::default()
+            }),
+            "code 2",
+        ),
+        (
+            ShellResult::Timeout(pb::ShellTimeout {
+                timeout_ms: 30000,
+                ..Default::default()
+            }),
+            "30000",
+        ),
+        (
+            ShellResult::SpawnError(pb::ShellSpawnError {
+                error: "missing shell".into(),
+                ..Default::default()
+            }),
+            "missing shell",
+        ),
+    ] {
+        let runtime = CursorToolRuntime::default();
+        let (sender, mut receiver) = tool_result_channel();
+        let exec = unwrap_exec(
+            start(&runtime, &sender, &call(), &context(), None)
+                .await
+                .unwrap(),
+        );
+        let message = pb::ExecClientMessage {
+            id: exec.id,
+            message: Some(pb::exec_client_message::Message::ShellResult(
+                pb::ShellResult {
+                    result: Some(result),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        let ClientExecEvent::Messages(cards) =
+            codec::client_event(&message, &runtime).await.unwrap()
+        else {
+            panic!("missing failed collection card")
+        };
+        assert_eq!(cards.len(), 1);
+        assert_eq!(completed_card(&cards[0]).call_id, shell_call_id(&exec));
+        let parent = receiver.recv().await.unwrap().unwrap();
+        let error = &parent.result().content;
+        assert!(
+            parent.result().is_error && error.contains(reason),
+            "{error}"
+        );
+        assert!(!error.contains("PRIVATE_SOURCE") && !error.contains("DUPLICATE_DETAIL"));
+        match terminal_result(&cards[0]) {
+            ShellResult::Failure(failure) => {
+                assert!(failure.stdout.is_empty());
+                assert!(failure.stderr.contains(reason));
+                assert!(!failure.stderr.contains("PRIVATE_SOURCE"));
+            }
+            ShellResult::Timeout(timeout) => assert_eq!(timeout.timeout_ms, 30000),
+            ShellResult::SpawnError(spawn) => assert_eq!(spawn.error, "missing shell"),
+            _ => panic!("wrong collector status"),
+        }
+        assert!(runtime.running_exec_ids().await.is_empty());
+        assert!(receiver.try_recv().is_none());
+    }
+}
+
+#[tokio::test]
 async fn interrupted_search_worker_cannot_publish_after_owner_is_replaced() {
     let runtime = CursorToolRuntime::default();
     let (sender, mut receiver) = tool_result_channel();

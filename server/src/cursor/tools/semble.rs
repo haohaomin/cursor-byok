@@ -2,7 +2,7 @@
 
 mod collection;
 
-use collection::{Collection, Declined};
+use collection::{Collection, Stopped};
 use std::sync::{atomic::AtomicBool, Arc};
 
 use crate::{
@@ -103,7 +103,7 @@ impl SembleExecution {
                 crate::search::snapshot::MAX_OUTPUT_BYTES,
             )
         } else {
-            (&mut self.collection.stderr, 16384)
+            (&mut self.collection.stderr, collection::MAX_DIAGNOSTIC)
         };
         if text.len() > limit.saturating_sub(buffer.len()) {
             return Err("Semble collector output exceeded its limit".into());
@@ -132,7 +132,7 @@ pub(crate) async fn client_event(
     message: &pb::ExecClientMessage,
     runtime: &CursorToolRuntime,
 ) -> Result<ClientExecEvent> {
-    use pb::{exec_client_message::Message, shell_stream::Event};
+    use pb::{exec_client_message::Message, shell_result::Result as Shell, shell_stream::Event};
     let terminal = match message.message.as_ref() {
         Some(Message::ShellStream(stream)) => match stream.event.as_ref() {
             Some(Event::Stdout(value)) => {
@@ -145,20 +145,18 @@ pub(crate) async fn client_event(
                 return Ok(ClientExecEvent::Pending)
             }
             Some(Event::Exit(exit)) if exit.code == 0 && !exit.aborted => Ok(None),
-            Some(Event::Exit(exit)) => Err(format!(
-                "Workspace collection exited with code {} (aborted={})",
-                exit.code, exit.aborted
-            )),
-            Some(Event::Rejected(value)) => {
-                return declined(runtime, message.id, Declined::Rejected(value)).await;
-            }
-            Some(Event::PermissionDenied(value)) => {
-                return declined(runtime, message.id, Declined::PermissionDenied(value)).await;
-            }
-            Some(Event::SandboxUnsupported(value)) => Err(format!(
+            Some(Event::Exit(exit)) => Err(Stopped::Exit {
+                code: exit.code as i32,
+                aborted: exit.aborted,
+                stdout: "",
+                stderr: "",
+            }),
+            Some(Event::Rejected(value)) => Err(Stopped::Rejected(value)),
+            Some(Event::PermissionDenied(value)) => Err(Stopped::PermissionDenied(value)),
+            Some(Event::SandboxUnsupported(value)) => Err(Stopped::SpawnError(format!(
                 "Workspace read-only sandbox unavailable: {}",
                 value.reason
-            )),
+            ))),
             Some(Event::Backgrounded(_)) => {
                 let mut messages = vec![codec::abort(message.id)];
                 if let Some(entry) = runtime.take_exec(message.id).await {
@@ -176,20 +174,34 @@ pub(crate) async fn client_event(
         },
         Some(Message::ShellResult(shell)) if shell.is_background != Some(true) => {
             match shell.result.as_ref() {
-                Some(pb::shell_result::Result::Success(value)) if value.exit_code == 0 => {
+                Some(Shell::Success(value)) if value.exit_code == 0 => {
                     Ok(Some(value.stdout.clone()))
                 }
-                Some(pb::shell_result::Result::Rejected(value)) => {
-                    return declined(runtime, message.id, Declined::Rejected(value)).await;
-                }
-                Some(pb::shell_result::Result::PermissionDenied(value)) => {
-                    return declined(runtime, message.id, Declined::PermissionDenied(value)).await;
-                }
-                _ => Err("Workspace collection did not complete successfully".into()),
+                Some(Shell::Success(value)) => Err(Stopped::Exit {
+                    code: value.exit_code,
+                    aborted: false,
+                    stdout: &value.stdout,
+                    stderr: &value.stderr,
+                }),
+                Some(Shell::Failure(value)) => Err(Stopped::Exit {
+                    code: value.exit_code,
+                    aborted: value.aborted,
+                    stdout: &value.stdout,
+                    stderr: &value.stderr,
+                }),
+                Some(Shell::Timeout(value)) => Err(Stopped::Timeout(value.timeout_ms)),
+                Some(Shell::SpawnError(value)) => Err(Stopped::SpawnError(value.error.clone())),
+                Some(Shell::Rejected(value)) => Err(Stopped::Rejected(value)),
+                Some(Shell::PermissionDenied(value)) => Err(Stopped::PermissionDenied(value)),
+                None => Err(Stopped::SpawnError(
+                    "Workspace collection did not complete successfully".into(),
+                )),
             }
         }
         None => return Ok(ClientExecEvent::Pending),
-        _ => Err("Unexpected workspace collection response".into()),
+        _ => Err(Stopped::SpawnError(
+            "Unexpected workspace collection response".into(),
+        )),
     };
     let Some(mut entry) = runtime.take_exec(message.id).await else {
         return Ok(ClientExecEvent::Pending);
@@ -204,36 +216,12 @@ pub(crate) async fn client_event(
             }
             advance(entry, runtime).await
         }
-        Err(error) => {
-            let detail = state.collection.stderr.trim();
-            let error = if detail.is_empty() {
-                error
-            } else {
-                format!("{error}: {detail}")
-            };
-            Ok(ClientExecEvent::Messages(vec![
-                fail(entry, runtime, error).await?,
-            ]))
+        Err(reason) => {
+            let (card, error) = state.collection.stopped(&entry.call.model_call_id, reason);
+            complete_error(&entry.call, entry.started_at_ms, state, runtime, error).await;
+            Ok(ClientExecEvent::Messages(vec![card]))
         }
     }
-}
-
-async fn declined(
-    runtime: &CursorToolRuntime,
-    id: u32,
-    decision: Declined<'_>,
-) -> Result<ClientExecEvent> {
-    let Some(entry) = runtime.take_exec(id).await else {
-        return Ok(ClientExecEvent::Pending);
-    };
-    let ExecStage::Semble(state) = entry.stage else {
-        return Err(Error::Protocol("Invalid Semble execution stage".into()));
-    };
-    let (card, error) = state
-        .collection
-        .declined(&entry.call.model_call_id, decision);
-    complete_error(&entry.call, entry.started_at_ms, state, runtime, error).await;
-    Ok(ClientExecEvent::Messages(vec![card]))
 }
 
 async fn append(
@@ -300,12 +288,12 @@ async fn advance(entry: PendingExec, runtime: &CursorToolRuntime) -> Result<Clie
                 Ok(ClientExecEvent::Messages(messages))
             }
             Err(error) => {
-                complete_error(&call, started_at_ms, state, runtime, error).await;
+                complete_error(&call, started_at_ms, &state, runtime, error).await;
                 Ok(ClientExecEvent::Messages(vec![collected]))
             }
         },
         Err(error) => {
-            complete_error(&call, started_at_ms, state, runtime, error).await;
+            complete_error(&call, started_at_ms, &state, runtime, error).await;
             Ok(ClientExecEvent::Messages(vec![collected]))
         }
     }
@@ -321,14 +309,14 @@ pub(crate) async fn fail(
     let ExecStage::Semble(state) = entry.stage else {
         return Err(Error::Protocol("Invalid Semble execution stage".into()));
     };
-    complete_error(&entry.call, entry.started_at_ms, state, runtime, error).await;
+    complete_error(&entry.call, entry.started_at_ms, &state, runtime, error).await;
     Ok(card)
 }
 
 async fn complete_error(
     call: &ToolCall,
     started: u64,
-    state: Box<SembleExecution>,
+    state: &SembleExecution,
     runtime: &CursorToolRuntime,
     error: String,
 ) {

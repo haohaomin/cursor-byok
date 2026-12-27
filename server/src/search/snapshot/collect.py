@@ -159,6 +159,14 @@ def collect(root):
             timeout=max(0.1, min(5, DEADLINE - time.monotonic())),
         )
         if result.returncode not in (0, 1):
+            # Git's diagnostic can include a command to change the user's
+            # global trust settings. Stop here and report the cause only.
+            if (b"detected dubious ownership" in result.stderr
+                    or b"git config --global --add safe.directory" in result.stderr):
+                reason = "Git refused to evaluate ignore rules because of repository ownership."
+                if os.name == "nt" and repo.lower().startswith(("//wsl.localhost/", "//wsl$/")):
+                    reason += " Open the workspace in WSL and retry the search there."
+                raise ValueError(reason)
             raise ValueError("Git exclusion evaluation failed: " + result.stderr[:2048].decode("utf-8", "replace"))
         fields = result.stdout.split(b"\0")
         if fields[-1:] != [b""] or len(fields[:-1]) != len(paths) * 4:

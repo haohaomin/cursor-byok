@@ -10,9 +10,39 @@ pub(super) struct Collection {
     started_at_ms: u64,
 }
 
-pub(super) enum Declined<'a> {
+pub(super) const MAX_DIAGNOSTIC: usize = 16 * 1024;
+
+pub(super) enum Stopped<'a> {
     Rejected(&'a pb::ShellRejected),
     PermissionDenied(&'a pb::ShellPermissionDenied),
+    Exit {
+        code: i32,
+        aborted: bool,
+        stdout: &'a str,
+        stderr: &'a str,
+    },
+    Timeout(i32),
+    SpawnError(String),
+}
+
+// collect.py emits either a source page or a single error string. Never
+// include raw stdout or partially decoded source pages in cards or history.
+fn diagnostic(stdout: &str, stderr: &str) -> String {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Diagnostic {
+        error: String,
+    }
+    if stdout.len() <= MAX_DIAGNOSTIC {
+        if let Ok(reason) = serde_json::from_str::<Diagnostic>(stdout) {
+            if !reason.error.trim().is_empty() {
+                return reason.error;
+            }
+        }
+    }
+    stderr[..stderr.floor_char_boundary(MAX_DIAGNOSTIC)]
+        .trim()
+        .to_owned()
 }
 
 impl Collection {
@@ -107,16 +137,16 @@ impl Collection {
         self.finish(model_call_id, result)
     }
 
-    pub(super) fn declined(
+    pub(super) fn stopped(
         &self,
         model_call_id: &str,
-        decision: Declined<'_>,
+        reason: Stopped<'_>,
     ) -> (pb::AgentServerMessage, String) {
         use pb::shell_result::Result;
         let command = self.args.command.clone();
         let working_directory = self.args.working_directory.clone();
-        let (result, message) = match decision {
-            Declined::Rejected(value) => (
+        let (result, message) = match reason {
+            Stopped::Rejected(value) => (
                 Result::Rejected(pb::ShellRejected {
                     command,
                     working_directory,
@@ -125,7 +155,7 @@ impl Collection {
                 }),
                 format!("Workspace collection rejected: {}", value.reason),
             ),
-            Declined::PermissionDenied(value) => (
+            Stopped::PermissionDenied(value) => (
                 Result::PermissionDenied(pb::ShellPermissionDenied {
                     command,
                     working_directory,
@@ -134,6 +164,61 @@ impl Collection {
                 }),
                 "Workspace collection permission denied".into(),
             ),
+            Stopped::Exit {
+                code,
+                aborted,
+                stdout,
+                stderr,
+            } => {
+                let detail = diagnostic(
+                    if stdout.is_empty() {
+                        &self.stdout
+                    } else {
+                        stdout
+                    },
+                    if stderr.is_empty() {
+                        &self.stderr
+                    } else {
+                        stderr
+                    },
+                );
+                let mut message =
+                    format!("Workspace collection exited with code {code} (aborted={aborted})");
+                if !detail.is_empty() {
+                    message.push_str(": ");
+                    message.push_str(&detail);
+                }
+                (
+                    Result::Failure(pb::ShellFailure {
+                        command,
+                        working_directory,
+                        exit_code: code,
+                        aborted,
+                        stderr: message.clone(),
+                        ..Default::default()
+                    }),
+                    message,
+                )
+            }
+            Stopped::Timeout(timeout_ms) => (
+                Result::Timeout(pb::ShellTimeout {
+                    command,
+                    working_directory,
+                    timeout_ms,
+                }),
+                format!("Workspace collection timed out after {timeout_ms} ms"),
+            ),
+            Stopped::SpawnError(mut error) => {
+                error.truncate(error.floor_char_boundary(MAX_DIAGNOSTIC));
+                (
+                    Result::SpawnError(pb::ShellSpawnError {
+                        command,
+                        working_directory,
+                        error: error.clone(),
+                    }),
+                    error,
+                )
+            }
         };
         (self.finish(model_call_id, result), message)
     }
