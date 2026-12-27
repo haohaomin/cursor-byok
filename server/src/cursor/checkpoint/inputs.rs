@@ -29,11 +29,6 @@ impl SavedInputs {
         history: &[CanonicalMessage],
     ) -> Result<Self> {
         let anchor = if user.is_empty() {
-            // An idless child is identified by its instruction and selected
-            // history. The latest local head could include this very retry.
-            if history.is_empty() {
-                return Ok(Self::default());
-            }
             None
         } else {
             store
@@ -53,13 +48,20 @@ impl SavedInputs {
                 .await?
                 .map(|c| c.current_checkpoint_id)
         };
-        match checkpoint {
-            Some(id) => Ok(Self::from_history(
-                &[],
-                &store.branch_runtime_events(id).await?,
-            )),
-            None => Ok(Self::from_history(history, &[])),
+        let mut saved = match checkpoint {
+            Some(id) => Self::from_history(&[], &store.branch_runtime_events(id).await?),
+            None => Self::from_history(history, &[]),
+        };
+        if user.is_empty() && history.is_empty() {
+            // Without a client snapshot an idless child can be retrying any
+            // input on the local branch. Keep its notes until the instruction
+            // identifies its original base. Only standalone IDs are certain.
+            for id in saved.prepended.drain() {
+                saved.users.remove(&id);
+                saved.injected_users.remove(&id);
+            }
         }
+        Ok(saved)
     }
 
     pub(crate) fn from_history(

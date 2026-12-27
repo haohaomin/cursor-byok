@@ -464,7 +464,8 @@ async fn plan_write_preserves_a_remote_windows_file_uri() {
 
 #[tokio::test]
 async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
-    for include_state in [true, false] {
+    use fixtures::ClientCheckpoint::*;
+    for source in [Supplied, Omitted, Empty] {
         let (_directory, store) = fixtures::temp_store().await;
         let provider = FakeProvider::default();
         let (_, _, _, state) = exchange(
@@ -478,7 +479,7 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
         .await;
         assert_eq!(state.mode, Some(pb::AgentMode::Plan as i32));
         let mut resumed = request(pb::AgentMode::Unspecified, "unused");
-        resumed.conversation_state = include_state.then_some(state);
+        resumed.conversation_state = source.send(state);
         resumed.action = Some(pb::ConversationAction {
             action: Some(pb::conversation_action::Action::ResumeAction(
                 pb::ResumeAction::default(),
@@ -496,11 +497,11 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
         .await;
         assert!(
             execs.is_empty(),
-            "Plan restriction disappeared: include_state={include_state}"
+            "Plan restriction disappeared: checkpoint={source:?}"
         );
         assert_eq!(state.mode, Some(pb::AgentMode::Plan as i32));
         assert_eq!(requests[1].prompt, requests[2].prompt);
-        if include_state {
+        if source == Supplied {
             let content = |request: &cursor_server::model::ModelRequest| {
                 request
                     .history

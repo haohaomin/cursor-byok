@@ -50,17 +50,22 @@ use prost::Message;
 
 #[tokio::test]
 async fn summarize_replaces_model_history_and_preserves_cursor_history() {
-    check_summary_history(true, false).await;
+    check_summary_history(fixtures::ClientCheckpoint::Supplied, false).await;
 }
 
 #[tokio::test]
 async fn summarize_without_client_state_archives_the_last_published_roots() {
-    check_summary_history(false, false).await;
+    check_summary_history(fixtures::ClientCheckpoint::Omitted, false).await;
+}
+
+#[tokio::test]
+async fn summarize_with_an_empty_checkpoint_archives_the_last_published_roots() {
+    check_summary_history(fixtures::ClientCheckpoint::Empty, false).await;
 }
 
 #[tokio::test]
 async fn summarize_from_prefetched_text_still_archives_history() {
-    check_summary_history(true, true).await;
+    check_summary_history(fixtures::ClientCheckpoint::Supplied, true).await;
 }
 
 #[tokio::test]
@@ -102,7 +107,8 @@ async fn continuation_without_a_checkpoint_can_acknowledge_restored_roots_in_rev
     assert!(requests[1].history.starts_with(&requests[0].history));
 }
 
-async fn check_summary_history(client_state: bool, referenced: bool) {
+async fn check_summary_history(source: fixtures::ClientCheckpoint, referenced: bool) {
+    let client_state = source == fixtures::ClientCheckpoint::Supplied;
     let (_directory, store) = fixtures::temp_store().await;
     let model = store
         .create_model(&ModelConfigInput {
@@ -186,9 +192,7 @@ async fn check_summary_history(client_state: bool, referenced: bool) {
     let Some(pb::agent_client_message::Message::RunRequest(request)) = &mut summary.message else {
         unreachable!();
     };
-    if !client_state {
-        request.conversation_state = None;
-    }
+    request.conversation_state = source.send(request.conversation_state.take().unwrap());
     if referenced {
         let Some(pb::conversation_action::Action::UserMessageAction(action)) =
             request.action.as_mut().unwrap().action.as_mut()

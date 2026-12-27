@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use cursor_server::{
+    cursor::protocol::proto::agent::v1::ConversationStateStructure,
     model::{CanonicalMessage, Origin, Role},
     store::Store,
 };
@@ -15,4 +16,21 @@ pub async fn temp_store() -> (tempfile::TempDir, Store) {
 
 pub fn user(id: &str, text: &str) -> CanonicalMessage {
     CanonicalMessage::text(id, Role::User, Origin::User, text)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientCheckpoint {
+    Supplied,
+    Omitted,
+    Empty,
+}
+
+impl ClientCheckpoint {
+    pub fn send(self, state: ConversationStateStructure) -> Option<ConversationStateStructure> {
+        match self {
+            Self::Supplied => Some(state),
+            Self::Omitted => None,
+            Self::Empty => Some(Default::default()),
+        }
+    }
 }

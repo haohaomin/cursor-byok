@@ -513,6 +513,7 @@ async fn reconnect_with_empty_state_skips_missing_text_already_in_the_local_hist
 async fn reconnect_after_compaction_skips_missing_text_from_the_archived_branch() {
     missing_previous_text(Some, true).await;
     missing_previous_text(|_| None, true).await;
+    missing_previous_text(|_| Some(Default::default()), true).await;
 }
 
 #[tokio::test]
@@ -556,6 +557,8 @@ async fn missing_previous_text(
         state = exchange(store.clone(), &provider, summary, "compact", None).await;
     }
     let mut req = initial("SESSION_B");
+    let previous = state.turns.clone();
+    let summary = state.summary.clone();
     req.conversation_state = supply(state);
     req.action = Some(action("next", None, false, false));
     let Some(pb::conversation_action::Action::UserMessageAction(update)) =
@@ -574,8 +577,13 @@ async fn missing_previous_text(
         text_blob_id: Some(fresh.as_bytes().to_vec()),
         ..Default::default()
     });
-    exchange(store.clone(), &provider, req.clone(), "second", None).await;
-    exchange(store, &provider, req, "retry", None).await;
+    let next = exchange(store.clone(), &provider, req.clone(), "second", None).await;
+    let retried = exchange(store, &provider, req, "retry", None).await;
+    for saved in [next, retried] {
+        assert_eq!(saved.turns.len(), previous.len() + 1);
+        assert!(saved.turns.starts_with(&previous));
+        assert_eq!(saved.summary, summary);
+    }
     let calls = provider.requests();
     assert_eq!(calls.len(), 3 + usize::from(compact));
     let second = &calls[1 + usize::from(compact)];

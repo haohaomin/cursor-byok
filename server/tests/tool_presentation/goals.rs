@@ -52,6 +52,17 @@ async fn goal_creates_continues_completes_and_rejects_stale_wakeups() {
         cards[0].tool,
         Some(pb::tool_call::Tool::CreateGoalToolCall(_))
     ));
+    // A goal action with an explicit empty history is a stale clear, not a
+    // wakeup. It cannot clear the current goal or cause a model request.
+    let (_, unchanged) = run_goal(
+        &registry(store.clone(), &provider),
+        "empty-clear",
+        Some(Default::default()),
+        None,
+    )
+    .await;
+    assert_eq!(unchanged.goal_state, created.goal_state);
+    assert_eq!(provider.requests().len(), 2);
     let (cards, completed) = run_goal(
         &registry(store.clone(), &provider),
         "continue",

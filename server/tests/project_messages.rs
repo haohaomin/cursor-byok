@@ -467,8 +467,9 @@ async fn sent_step_ids(store: &Store, state: &pb::ConversationStateStructure) ->
 
 #[tokio::test]
 async fn resume_and_background_completion_preserve_project_messages_with_or_without_client_state() {
-    for background in [false, true] {
-        for include_state in [false, true] {
+    use fixtures::ClientCheckpoint::*;
+    for background in [true, false] {
+        for source in [Supplied, Omitted, Empty] {
             let (_directory, store) = fixtures::temp_store().await;
             let provider = FakeProvider::default();
             queue(
@@ -505,7 +506,7 @@ async fn resume_and_background_completion_preserve_project_messages_with_or_with
                 pb::conversation_action::Action::ResumeAction(pb::ResumeAction::default())
             };
             let mut resumed = action_request(action);
-            resumed.conversation_state = include_state.then_some(state);
+            resumed.conversation_state = source.send(state);
             queue(
                 &provider,
                 "resumed-send",
@@ -515,15 +516,11 @@ async fn resume_and_background_completion_preserve_project_messages_with_or_with
             let state = checkpoint(&frames);
             assert_eq!(state.is_root_project_conversation, Some(true));
             let after = sent_step_ids(&store, &state).await;
-            assert_eq!(
-                after.len(),
-                2,
-                "background={background}, state={include_state}"
-            );
+            assert_eq!(after.len(), 2, "background={background}, state={source:?}");
             assert!(after.starts_with(&sent));
             let requests = provider.requests();
             assert_eq!(requests[1].prompt, requests[2].prompt);
-            if include_state {
+            if source == Supplied {
                 // Hydration assigns cursor-root IDs to model messages. Provider
                 // content remains identical across that checkpoint boundary.
                 let content = |r: &ModelRequest| {

@@ -47,7 +47,54 @@ async fn idless_child_keeps_distinct_notes_with_equal_text_across_restarts() {
 }
 
 #[tokio::test]
+async fn later_standalone_delivery_does_not_change_an_idless_retry() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut input = run("", None);
+    let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        req.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    action.prepend_user_messages.push(pb::UserMessage {
+        message_id: "shared-id".into(),
+        text: "ORIGINAL_NOTE".into(),
+        ..Default::default()
+    });
+    for (name, request, turns) in [
+        ("original", input.clone(), 1),
+        ("standalone", run("shared-id", None), 2),
+        ("retry", input, 1),
+    ] {
+        let client = registry(&store, &provider);
+        let state = complete(&client, &provider, name, &[], request).await;
+        client.shutdown().await;
+        assert_eq!(state.turns.len(), turns, "{name}");
+    }
+    let calls = provider.requests();
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    assert_eq!(calls[0].history, calls[2].history);
+}
+
+#[tokio::test]
 async fn idless_child_uses_only_new_notes_from_the_selected_checkpoint() {
+    check_saved_note(fixtures::ClientCheckpoint::Supplied).await;
+}
+
+#[tokio::test]
+async fn idless_child_skips_standalone_messages_on_the_local_head() {
+    check_saved_note(fixtures::ClientCheckpoint::Omitted).await;
+}
+
+#[tokio::test]
+async fn idless_child_skips_standalone_messages_with_an_empty_checkpoint() {
+    check_saved_note(fixtures::ClientCheckpoint::Empty).await;
+}
+
+async fn check_saved_note(checkpoint: fixtures::ClientCheckpoint) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     let first = registry(&store, &provider);
@@ -58,7 +105,7 @@ async fn idless_child_uses_only_new_notes_from_the_selected_checkpoint() {
         .into_iter()
         .enumerate()
     {
-        let mut input = run("", Some(state.clone()));
+        let mut input = run("", checkpoint.send(state.clone()));
         let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
             unreachable!()
         };
@@ -100,6 +147,7 @@ async fn idless_child_uses_only_new_notes_from_the_selected_checkpoint() {
         next.shutdown().await;
         let history = provider.requests().pop().unwrap().history;
         assert_eq!(updated.turns.len(), 2);
+        assert!(updated.turns.starts_with(&state.turns));
         assert!(history.starts_with(&previous));
         assert_eq!(history == previous, i != 0);
         let text = serde_json::to_string(&history).unwrap();
