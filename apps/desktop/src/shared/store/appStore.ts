@@ -302,9 +302,10 @@ export const appStore = {
     update({ busy: true, error: null });
     // Optional model-group statistics must not gate configuration or global refresh.
     void refreshAliasStatistics();
+    let callsToAwait: Promise<void> | null = null;
     try {
       const configuration = readAliasConfiguration();
-      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
+      const required = [
         api.models(),
         api.overview(),
         api.observability().then(({ detailed }) => ({ detailed })),
@@ -322,12 +323,16 @@ export const appStore = {
         }),
         api.channels(),
         configuration.result,
-        // Both the global and polling paths publish through one ordering gate.
-        appStore.refreshCalls(),
+      ] as const;
+      // Both the global and polling paths publish through one ordering gate.
+      // Start the call read in its original order, independently of configuration publication.
+      const callsReceipt = appStore.refreshCalls();
+      const [models, overview, settings, ports, tokenPricing, cursorHarness, pluginRuntime, modelChannels, aliasConfiguration] = await Promise.all([
+        ...required,
         // Publish plugin reads independently: an unrelated API failure must not
         // discard a successfully fetched, newer plugin snapshot.
         appStore.refreshPlugins(),
-      ]);
+      ] as const);
       if (refreshId === refreshRevision) {
         // This refresh owns its copy of the GET value. Reconcile at publication,
         // not when the GET resolves: another member of Promise.all may still be pending.
@@ -345,11 +350,14 @@ export const appStore = {
           ...(pluginRuntime && acceptPluginRuntimeRead(pluginRevisionAtStart, pluginRuntimeRequest) ? { pluginRuntime } : {}),
         });
       }
+      callsToAwait = callsReceipt;
     } catch (cause) {
       if (refreshId === refreshRevision) update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
       if (refreshId === refreshRevision) update({ busy: false });
     }
+    // Keep the awaited-success contract without re-locking the interface.
+    if (callsToAwait) await callsToAwait;
   },
 
   async deleteModel(modelHash: string) {
