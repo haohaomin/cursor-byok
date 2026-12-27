@@ -106,6 +106,25 @@ impl Client {
         exec.id
     }
 
+    async fn replay_after_turn_end(&mut self, replay: pb::AgentClientMessage) {
+        loop {
+            let message = self
+                .next(Duration::from_secs(5))
+                .await
+                .expect("child ended before the retransmission");
+            if let pb::agent_server_message::Message::InteractionUpdate(update) = message {
+                if matches!(
+                    update.message,
+                    Some(pb::interaction_update::Message::TurnEnded(_))
+                ) {
+                    self.send(replay).await;
+                    self.finish().await;
+                    return;
+                }
+            }
+        }
+    }
+
     async fn finish(&mut self) {
         while !self.ended {
             let message = self.next(Duration::from_secs(5)).await;
@@ -282,6 +301,64 @@ async fn child_after_turn_end_ignores_replayed_steer() {
 }
 
 #[tokio::test]
+async fn child_after_turn_end_matches_text_first_decoded_during_a_live_followup() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push_pending();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let (_directory, registry, mut client) = setup_run(
+        &provider,
+        action("kickoff", "KICKOFF_504"),
+        Some("generalPurpose".into()),
+    )
+    .await;
+    client.wait_for_call(&provider).await;
+    // These blobs were not part of the kickoff or a prefetch. Their BOMs
+    // become known only when the follow-up is resolved.
+    let mut follow = action("", "");
+    let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) = follow.action
+    else {
+        unreachable!()
+    };
+    batch.prepend_user_messages.push(pb::UserMessage {
+        message_id: "note".into(),
+        ..Default::default()
+    });
+    // The retry still contains a note filtered from the live request.
+    batch.prepend_user_messages.push(pb::UserMessage {
+        message_id: "kickoff".into(),
+        text: "STALE_504".into(),
+        ..Default::default()
+    });
+    for (message, body) in [
+        (batch.user_message.as_mut().unwrap(), "STEER_504"),
+        (&mut batch.prepend_user_messages[0], "NOTE_504"),
+    ] {
+        let id = registry
+            .store()
+            .put_blob(format!("\u{feff}{body}").as_bytes(), &[])
+            .await
+            .unwrap();
+        message.text_blob_id = Some(id.as_bytes().to_vec());
+    }
+    let replay = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ConversationAction(
+            follow,
+        )),
+    };
+    client.send(replay.clone()).await;
+    client.replay_after_turn_end(replay).await;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let history = serde_json::to_string(&requests[1].history).unwrap();
+    assert_eq!(history.matches("STEER_504").count(), 1);
+    assert_eq!(history.matches("NOTE_504").count(), 1);
+    assert!(!history.contains("STALE_504"));
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 2);
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn child_after_turn_end_matches_decoded_text_and_selected_notes() {
     use cursor_server::store::BlobId;
     let provider = fake_provider::FakeProvider::default();
@@ -323,28 +400,13 @@ async fn child_after_turn_end_matches_decoded_text_and_selected_notes() {
         extra_context: vec!["NOTE_504".into()],
         ..Default::default()
     });
-    loop {
-        let message = client
-            .next(Duration::from_secs(5))
-            .await
-            .expect("child ended before the retransmission");
-        if let pb::agent_server_message::Message::InteractionUpdate(update) = message {
-            if matches!(
-                update.message,
-                Some(pb::interaction_update::Message::TurnEnded(_))
-            ) {
-                client
-                    .send(pb::AgentClientMessage {
-                        message: Some(pb::agent_client_message::Message::ConversationAction(
-                            replay,
-                        )),
-                    })
-                    .await;
-                break;
-            }
-        }
-    }
-    client.finish().await;
+    client
+        .replay_after_turn_end(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(
+                replay,
+            )),
+        })
+        .await;
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     let history = serde_json::to_string(&requests[0].history).unwrap();

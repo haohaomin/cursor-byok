@@ -32,6 +32,12 @@ pub(in crate::cursor) struct TextBlobIds {
 }
 
 impl TextBlobIds {
+    // A transport only adds mappings. Each content ID always decodes to the
+    // same text, so the count changes only when a new mapping is learned.
+    pub(in crate::cursor) fn bom_count(&self) -> usize {
+        self.without_bom.lock().len()
+    }
+
     fn observe(&self, id: &BlobId, bytes: &[u8]) {
         if let Some(text) = bytes.strip_prefix(b"\xef\xbb\xbf") {
             let decoded = BlobId::digest(text);
