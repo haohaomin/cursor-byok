@@ -43,11 +43,11 @@ export function useAliases() {
     finally { setBusy(false); }
   };
   return { aliases, settings, metrics, aliasConfigStatus, aliasMetricsStatus, aliasMetricsError, loading, busy, error, refresh,
-    saveSettings: (changes: AliasSettingsPatch) => mutate(async () => { appStore.updateAliasSettings(await api.patchAliasSettings(changes)); }),
-    save: (id: string | null, input: AliasInput) => mutate(async () => {
+    saveSettings: (changes: AliasSettingsPatch, onError?: (message: string) => void) => mutate(async () => { appStore.updateAliasSettings(await api.patchAliasSettings(changes)); }, onError),
+    save: (id: string | null, input: AliasInput, onError?: (message: string) => void) => mutate(async () => {
       const saved = id ? await api.updateAlias(id, input) : await api.createAlias(input);
       appStore.updateAliases((current) => id ? current.map((alias) => alias.id === id ? saved : alias) : [...current, saved]);
-    }),
+    }, onError),
     remove: (id: string, onError: (message: string) => void) => mutate(async () => { await api.deleteAlias(id); appStore.updateAliases((current) => current.filter((alias) => alias.id !== id)); }, onError),
     reorder: (ids: string[]) => mutate(async () => { const aliases = await api.reorderAliases(ids); appStore.updateAliases(() => aliases); }),
   };

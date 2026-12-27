@@ -74,12 +74,13 @@ export function useResourceRefresh(plugin: PluginDescriptor, paused: boolean) {
         try {
           await refresh(target.type, target.item.id);
         } catch (cause) {
-          if (mounted.current) setErrors((current) => ({
+          // A retained hidden view cleans up effects but still owns this receipt.
+          setErrors((current) => ({
             ...current,
             [key]: `${target.item.displayName}: ${cause instanceof Error ? cause.message : String(cause)}`,
           }));
         } finally {
-          if (mounted.current) setPending(null);
+          setPending(null);
         }
         // Let a submitted refresh finish saving credentials, even if the UI hides.
         // No further request starts while hidden or after this manager closes.

@@ -23,6 +23,11 @@ export function AliasesPage() {
   const tests = useAliasTests(state.aliases);
   const [editing, setEditing] = useState<{ id: string | null; input: AliasInput } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Editor receipts outlive a background refresh, but not the draft session.
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const closeEditor = () => { setEditing(null); setEditorError(null); };
+  const closeSettings = () => { setSettingsOpen(false); setSettingsError(null); };
   const [dragging, setDragging] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Alias | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -60,7 +65,7 @@ export function AliasesPage() {
   };
   const sections = [{ key: "help", estimatedHeight: 60, content: <div className={styles.help}>
     <p>{t("按优先级为 Cursor 提供备用模型；只有输出前的可恢复错误才会切换。")}</p>
-    {!deleting && state.error && <p role="alert">{state.error}</p>}
+    {!deleting && !editing && !(settingsOpen && state.settings) && state.error && <p role="alert">{state.error}</p>}
     {state.loading ? t("加载中…") : state.aliasConfigStatus === "ready" && state.aliases.length === 0 ? t("还没有模型组") : null}
     {!state.loading && !state.error && state.aliasConfigStatus === "unavailable" && <p role="alert">{t("模型组设置")} · {t("来源不可用")}</p>}
     {state.aliasMetricsStatus === "unknown" && <p role="status">{t("调用统计")} · {t("加载中…")}</p>}
@@ -69,7 +74,7 @@ export function AliasesPage() {
     <div className={styles.row}>
       <strong className={styles.name}>{alias.display_name}</strong>
       <Switch label={t("启用模型组")} checked={alias.enabled} disabled={state.busy} onChange={(enabled) => void state.save(alias.id, { ...aliasInput(alias), enabled })} />
-      <Button size="small" disabled={state.busy} onClick={() => setEditing({ id: alias.id, input: aliasInput(alias) })}>{t("编辑")}</Button>
+      <Button size="small" disabled={state.busy} onClick={() => { setEditorError(null); setEditing({ id: alias.id, input: aliasInput(alias) }); }}>{t("编辑")}</Button>
       <Button size="small" disabled={state.busy || index === 0} aria-label={t("上移")} onClick={() => move(index, -1)}>↑</Button>
       <Button size="small" disabled={state.busy || index === state.aliases.length - 1} aria-label={t("下移")} onClick={() => move(index, 1)}>↓</Button>
       <Button size="small" disabled={state.busy || tests.cancelling.has(alias.id) || (!alias.enabled && !tests.running.has(alias.id))} onClick={() => void (tests.running.has(alias.id) ? tests.cancel(alias.id) : tests.test(alias.id)).then(state.refresh)}>{tests.running.has(alias.id) ? t("取消测试") : t("测试")}</Button>
@@ -81,10 +86,10 @@ export function AliasesPage() {
     <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.testing.has(alias.id)} />
   </div></Card> }))];
   return <>
-    <PageActions><Button disabled={state.busy || !state.settings} onClick={() => setSettingsOpen(true)}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } })}>{t("新建模型组")}</Button></PageActions>
+    <PageActions><Button disabled={state.busy || !state.settings} onClick={() => { setSettingsError(null); setSettingsOpen(true); }}>{t("模型组设置")}</Button><Button variant="primary" disabled={state.busy || state.loading} onClick={() => { setEditorError(null); setEditing({ id: null, input: { display_name: "", description: "", enabled: true, sticky: true, return_mode: "new_sessions", targets: [] } }); }}>{t("新建模型组")}</Button></PageActions>
     <PageContent title={t("模型组")} sections={sections} />
-    {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={state.error} onClose={() => setSettingsOpen(false)} onSave={(settings) => { void state.saveSettings(settings).then((saved) => { if (saved) setSettingsOpen(false); }); }} />}
-    {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={state.error} onClose={() => setEditing(null)} onSave={(input) => { void state.save(editing.id, input).then((saved) => { if (saved) setEditing(null); }); }} />}
+    {settingsOpen && state.settings && <AliasSettingsEditor settings={state.settings} busy={state.busy} error={settingsError} onClose={closeSettings} onSave={(settings) => { setSettingsError(null); void state.saveSettings(settings, setSettingsError).then((saved) => { if (saved) closeSettings(); }); }} />}
+    {editing && <AliasEditor key={editing.id || "new"} initial={editing.input} options={options} busy={state.busy} error={editorError} onClose={closeEditor} onSave={(input) => { setEditorError(null); void state.save(editing.id, input, setEditorError).then((saved) => { if (saved) closeEditor(); }); }} />}
     <DestructiveConfirm open={!!deleting} busy={state.busy} title={t("删除模型组？")} onCancel={closeDeletion} onConfirm={confirmDeletion}>
       {deleting?.display_name}
       {!state.busy && deleteError && <p className={styles.deleteError} role="alert">{deleteError}</p>}

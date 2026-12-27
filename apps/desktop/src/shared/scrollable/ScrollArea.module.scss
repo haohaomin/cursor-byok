@@ -53,6 +53,12 @@
   scroll-padding-top: var(--oa-scrollbar-inset-top);
 }
 
+// Keep native keyboard focus outside the bottom gradient while more entries
+// can be reached. Pointer scrolling and the physical viewport are unchanged.
+:global(.scroll-shadow-bottom) > .viewport {
+  scroll-padding-bottom: var(--scroll-shadow-bottom-size);
+}
+
 .content {
   min-width: 0;
 }

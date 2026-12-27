@@ -60,6 +60,7 @@ export function CursorSettingsPage() {
   const navigate = useNavigate();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
+  const draftRevision = useRef(0);
   const [editing, setEditing] = useState<Model | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [discovering, setDiscovering] = useState(false);
@@ -183,6 +184,7 @@ export function CursorSettingsPage() {
     });
   };
   const changeDraft = (next: CursorModelDraft | null) => {
+    draftRevision.current++;
     if (!draft || !next
       || draft.model.type !== next.model.type
       || draft.model.base_url !== next.model.base_url
@@ -263,11 +265,20 @@ export function CursorSettingsPage() {
     }
   };
   const save = async () => {
+    const submittedRevision = draftRevision.current;
+    const session = modelEditorFocus.current;
     try {
-      if (await persist()) {
-        changeDraft(null);
-        setEditing(null);
+      const saved = await persist();
+      if (!saved || modelEditorFocus.current !== session) return;
+      if (draftRevision.current !== submittedRevision) {
+        // The editor accepted further input during the request. Keep it, and
+        // target the confirmed model on the next save (including a first create).
+        setEditing(saved);
+        message(t("已保存提交时的内容，请再次保存后续修改"));
+        return;
       }
+      changeDraft(null);
+      setEditing(null);
     } catch (cause) {
       message(errorText(cause));
     }
