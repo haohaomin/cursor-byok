@@ -279,6 +279,22 @@ async fn glob_preserves_uri_targets_and_never_duplicates_the_search_directory() 
             "file:///D:/elsewhere/file.rs",
         ),
         (
+            "file:///C:/work/subproject",
+            r"\work\src\a#b.rs",
+            "file:///C:/work/src/a%23b.rs",
+        ),
+        (
+            "vscode-remote://ssh-remote+host/c%3A/work/subproject/",
+            "/work/src/a b.rs",
+            "vscode-remote://ssh-remote+host/c%3A/work/src/a%20b.rs",
+        ),
+        (
+            "file:///C:/work",
+            "/D:/elsewhere/file.rs",
+            "file:///D:/elsewhere/file.rs",
+        ),
+        ("file:///work/b/", "/work/src/a.rs", "file:///work/src/a.rs"),
+        (
             "file://host/share/work",
             r"src\a b.rs",
             "file://host/share/work/src/a%20b.rs",

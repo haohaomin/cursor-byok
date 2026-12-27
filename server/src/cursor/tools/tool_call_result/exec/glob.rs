@@ -100,21 +100,31 @@ fn shorten(page: &mut pb::GlobToolSuccess, base: String) {
 }
 
 // Cursor sends both C: and c%3A as the first segment of a Windows URI.
-fn has_drive(url: &Url) -> bool {
-    url.path_segments()
-        .and_then(|mut segments| segments.next())
-        .is_some_and(|drive| {
-            matches!(
-                percent_decode_str(drive).decode_utf8_lossy().as_bytes(),
-                [b'A'..=b'Z' | b'a'..=b'z', b':']
-            )
-        })
+fn drive_segment(url: &Url) -> Option<&str> {
+    let drive = url.path_segments()?.next()?;
+    matches!(
+        percent_decode_str(drive).decode_utf8_lossy().as_bytes(),
+        [b'A'..=b'Z' | b'a'..=b'z', b':']
+    )
+    .then_some(drive)
 }
 
 // Encode '#' and '?' as part of the file name.
 fn uri_target(mut url: Url, file: &str) -> String {
     let share = url.scheme() == "file" && url.has_host();
-    let windows = share || has_drive(&url);
+    let drive = drive_segment(&url);
+    let windows = share || drive.is_some();
+    // A single leading separator starts at the workspace drive root.
+    // Keep explicit /D:/ URIs and UNC paths independent of this drive.
+    let file = match (drive, file.strip_prefix(['/', '\\'])) {
+        (Some(drive), Some(rest))
+            if !rest.starts_with(['/', '\\']) && !client_path::windows_absolute(rest) =>
+        {
+            url.set_path(&format!("/{drive}"));
+            rest
+        }
+        _ => file,
+    };
     let absolute = windows && client_path::windows_absolute(file);
     let mut row = file
         .split(|c| c == '/' || windows && c == '\\')
