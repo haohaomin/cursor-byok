@@ -16,6 +16,9 @@ fn main() {
     );
 
     prost_build::Config::new()
+        // Folder snapshots are part of a child instruction's wire identity.
+        // A retry must encode the same counts in the same order.
+        .btree_map([".agent.v1.LsDirectoryTreeNode.full_subtree_extension_counts"])
         .type_attribute(
             "agent.v1.GoalState",
             "#[derive(serde::Serialize, serde::Deserialize)]",

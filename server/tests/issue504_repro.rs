@@ -440,6 +440,46 @@ async fn child_after_turn_end_ignores_changes_to_older_acknowledged_bubbles() {
     registry.shutdown().await;
 }
 
+fn folder_snapshot() -> pb::SelectedFolder {
+    pb::SelectedFolder {
+        path: r"C:\项目".into(),
+        directory_tree: Some(pb::LsDirectoryTreeNode {
+            full_subtree_extension_counts: (1..=16).map(|n| (format!("ext{n}"), n)).collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn child_folder_replay_after_turn_end_is_independent_of_extension_count_order() {
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(response("done", None));
+    provider.push(response("duplicate", None));
+    let mut initial = action("", "FOLDER_504");
+    let Some(pb::conversation_action::Action::UserMessageAction(ref mut batch)) = initial.action
+    else {
+        unreachable!()
+    };
+    batch.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+        folders: vec![folder_snapshot()],
+        ..Default::default()
+    });
+    // Decode the same wire input again, just as a new Append frame would.
+    let retry = pb::ConversationAction::decode(initial.encode_to_vec().as_slice()).unwrap();
+    assert_eq!(initial, retry);
+    let (_dir, registry, mut client) =
+        setup_run(&provider, initial, Some("generalPurpose".into())).await;
+    client
+        .replay_after_turn_end(pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::ConversationAction(retry)),
+        })
+        .await;
+    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(client.checkpoint.unwrap().turns.len(), 1);
+    registry.shutdown().await;
+}
+
 #[tokio::test]
 async fn windows_attachment_replay_after_turn_end_does_not_start_another_child_run() {
     let provider = fake_provider::FakeProvider::default();
@@ -772,6 +812,7 @@ async fn duplicate_input(replay: Replay) {
             batch.prepend_user_messages.push(pb::UserMessage {
                 message_id: "before-read".into(),
                 selected_context: Some(pb::SelectedContext {
+                    folders: vec![folder_snapshot()],
                     code_selections: vec![pb::SelectedCodeSelection {
                         path: path.into(),
                         content: "USE_THIS_ONCE".into(),
