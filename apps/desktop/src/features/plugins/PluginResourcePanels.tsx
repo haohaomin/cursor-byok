@@ -15,7 +15,9 @@ import {
   type PluginResourceView,
 } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { appStore } from "../../shared/store/appStore";
+import { appStore, useAppStore } from "../../shared/store/appStore";
+import { currentModelChoice, modelAuthorityStamp, pluginModelAuthorityKey, retainCurrentModelChoices,
+  type PluginModelAuthorityMap, type PluginModelChoice } from "../../shared/store/pluginModelAuthority";
 import { formatMetricCount, formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -314,6 +316,7 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [busy, setBusy] = useState<string | null>(null);
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
+  const { pluginModelAuthority } = useAppStore();
   const [modelProviderId, setModelProviderId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null } | null>(null);
   const deleteReturnFocus = useRef<HTMLElement | null>(null);
@@ -473,16 +476,25 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     </DestructiveConfirm>}
     {modelProvider && <ModelManagementModal
       key={modelProvider.id}
+      pluginId={plugin.id}
       provider={modelProvider}
+      authority={pluginModelAuthority}
       returnFocus={restoreNestedFocus}
       busy={busy !== null}
       error={error}
       onClose={() => setModelProviderId(null)}
       onSubmit={(enabledByModel) => void run("models", async () => {
         try {
-          for (const model of modelProvider.models) {
-            const enabled = enabledByModel.get(model.id) ?? model.enabled;
-            if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
+          // Revalidate each reviewed model before dispatch, including after
+          // an earlier write awaited an accepted catalogue change.
+          for (const { id } of modelProvider.models) {
+            const latest = appStore.getSnapshot();
+            const provider = latest.plugins.find(p => p.id === plugin.id)?.providers.find(p => p.id === modelProvider.id);
+            if (!provider) break;
+            const model = provider.models.find(m => m.id === id);
+            if (!model) continue;
+            const choice = currentModelChoice(plugin.id, provider.id, model, latest.pluginModelAuthority, enabledByModel);
+            if (choice) await api.setPluginModelEnabled(plugin.id, provider.id, model.modelId, choice.enabled);
           }
         } catch (cause) {
           // Model writes are individual operations. Even if a later one
@@ -561,33 +573,36 @@ function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
   </Card>;
 }
 
-function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onSubmit }: {
+function ModelManagementModal({ pluginId, provider, authority, busy, error, returnFocus, onClose, onSubmit }: {
   returnFocus: () => HTMLElement | null;
+  pluginId: string;
   provider: PluginProviderDescriptor;
+  authority: PluginModelAuthorityMap;
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onSubmit: (enabledByModel: ReadonlyMap<string, boolean>) => void;
+  onSubmit: (enabledByModel: ReadonlyMap<string, PluginModelChoice>) => void;
 }) {
   const { locale } = useI18n();
-  const [enabledByModel, setEnabledByModel] = useState(() => new Map<string, boolean>());
+  const [enabledByModel, setEnabledByModel] = useState<ReadonlyMap<string, PluginModelChoice>>(() => new Map());
 
   useEffect(() => {
-    // Polls replace the catalogue even if contents are identical. Keep only
-    // unconfirmed choices for models still in this provider.
-    setEnabledByModel((current) => {
-      const pending = new Map<string, boolean>();
-      for (const model of provider.models) {
-        const draft = current.get(model.id);
-        if (draft !== undefined && draft !== model.enabled) pending.set(model.id, draft);
-      }
-      return pending.size === current.size ? current : pending;
-    });
-  }, [provider.models]);
+    // An accepted authority stamp also records transitions missed by hidden
+    // Activity. Render and dispatch independently validate surviving choices.
+    setEnabledByModel(current => retainCurrentModelChoices(pluginId, provider.id, provider.models, authority, current));
+  }, [pluginId, provider.id, provider.models, authority]);
 
   const setAll = (enabled: boolean) => {
-    setEnabledByModel(new Map(provider.models.flatMap((model) =>
-      model.enabled === enabled ? [] : [[model.id, enabled] as const])));
+    const latest = appStore.getSnapshot().pluginModelAuthority;
+    const next = new Map<string, PluginModelChoice>();
+    for (const model of provider.models) {
+      const stamp = modelAuthorityStamp(pluginId, provider.id, model, authority);
+      const key = pluginModelAuthorityKey(pluginId, provider.id, model.id);
+      if (stamp && latest.get(key)?.token === stamp.token && enabled !== stamp.enabled) {
+        next.set(model.id, { enabled, token: stamp.token });
+      }
+    }
+    setEnabledByModel(next);
   };
 
   return <Modal unmountOnHide
@@ -615,15 +630,20 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
               {model.description && <span>{model.description}</span>}
             </div></td>
             <td><Switch
-              checked={enabledByModel.get(model.id) ?? model.enabled}
+              checked={currentModelChoice(pluginId, provider.id, model, authority, enabledByModel)?.enabled ?? model.enabled}
               disabled={busy}
               label={t("启用 {model}", { model: model.displayName })}
-              onChange={(enabled) => setEnabledByModel((current) => {
-                const next = new Map(current);
-                if (enabled === model.enabled) next.delete(model.id);
-                else next.set(model.id, enabled);
-                return next;
-              })}
+              onChange={(enabled) => {
+                const stamp = modelAuthorityStamp(pluginId, provider.id, model, authority);
+                const key = pluginModelAuthorityKey(pluginId, provider.id, model.id);
+                if (!stamp || appStore.getSnapshot().pluginModelAuthority.get(key)?.token !== stamp.token) return;
+                setEnabledByModel((current) => {
+                  const next = new Map(current);
+                  if (enabled === stamp.enabled) next.delete(model.id);
+                  else next.set(model.id, { enabled, token: stamp.token });
+                  return next;
+                });
+              }}
             /></td>
           </tr>)}
         </tbody>

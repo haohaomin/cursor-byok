@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
+import { reconcilePluginModelAuthority, type PluginModelAuthorityMap } from "./pluginModelAuthority";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   input_per_million: 5.0,
@@ -53,6 +54,7 @@ export type AppSnapshot = {
   pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
   pluginListRead: PluginListRead;
+  pluginModelAuthority: PluginModelAuthorityMap;
 };
 
 const savedTheme = (): ThemeId => {
@@ -103,6 +105,7 @@ let snapshot: AppSnapshot = {
   pendingAutomations: new Map(),
   pluginBatches: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
+  pluginModelAuthority: new Map(),
 };
 
 let detailedSaveRevision = 0;
@@ -377,7 +380,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
-      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map() });
+      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map(), pluginModelAuthority: new Map() });
       return null;
     } catch (cause) {
       pluginRevision += 1;
@@ -475,7 +478,8 @@ export const appStore = {
     try {
       const plugins = await api.plugins();
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" } });
+        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" },
+          pluginModelAuthority: reconcilePluginModelAuthority(snapshot.pluginModelAuthority, plugins) });
       }
     } catch {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {

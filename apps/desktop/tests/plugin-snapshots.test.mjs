@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { pluginModelAuthorityKey } from "../src/shared/store/pluginModelAuthority.ts";
 
 let server;
 let api;
@@ -193,6 +194,65 @@ async function waitForRequest(requests, count) {
   assert.equal(requests.length, count);
 }
 
+
+test("model authority changes only on accepted directory publications or successful reset", async () => {
+  const pluginId="fixture.plugin",providerId="fixture-provider";
+  const model=(id,enabled)=>({id:`plugin:${pluginId}/${providerId}/${id}`,modelId:id,pluginId,pluginName:"Fixture",
+    providerId,displayName:id,description:null,icon:"",providerType:"openai",maxOutputTokens:null,images:false,enabled});
+  const A=model("A",true),B=model("B",false);
+  const directory=models=>[{...snapshot("Fixture")[0],providers:[{id:providerId,pluginId,models,displayName:"Fixture",description:"",
+    providerType:"openai",resourceType:null,hasModels:true,configured:true}]}];
+  const key=m=>pluginModelAuthorityKey(pluginId,providerId,m.id);
+  const authority=()=>appStore.getSnapshot().pluginModelAuthority;
+  api.plugins=async()=>directory([A,B]);
+  await appStore.refreshPlugins();
+  const initial=authority(),a=initial.get(key(A)),b=initial.get(key(B));
+  assert(a&&b);
+  const pending=deferSnapshots(),failed=appStore.refreshPlugins();
+  assert.equal(authority(),initial);
+  pending[0].reject(new Error("synthetic unavailable"));await failed;
+  assert.equal(authority(),initial);assert.equal(appStore.getSnapshot().pluginListRead.status,"unavailable");
+  const requests=deferSnapshots(),older=appStore.refreshPlugins(),newer=appStore.refreshPlugins();
+  requests[1].resolve(directory([{...A},{...B}]));await newer;
+  requests[0].resolve(directory([B]));await older;
+  assert.equal(authority(),initial);assert.equal(appStore.getSnapshot().pluginListRead.status,"ready");
+
+  const staleConvergence=deferSnapshots(),oldConvergence=appStore.refreshPlugins(),newUnchanged=appStore.refreshPlugins();
+  staleConvergence[1].resolve(directory([{...A,description:"newer accepted metadata"},{...B}]));
+  await newUnchanged;
+  staleConvergence[0].resolve(directory([{...A,enabled:false},B]));
+  await oldConvergence;
+  assert.equal(authority(),initial);
+  assert.equal(authority().get(key(A)),a);assert.equal(authority().get(key(B)),b);
+  assert.equal(appStore.getSnapshot().plugins[0].providers[0].models[0].enabled,true);
+  assert.equal(appStore.getSnapshot().plugins[0].providers[0].models[0].description,"newer accepted metadata");
+
+  const staleFailure=deferSnapshots(),oldFailure=appStore.refreshPlugins(),newSuccess=appStore.refreshPlugins();
+  staleFailure[1].resolve(directory([A,B]));await newSuccess;
+  staleFailure[0].reject(new Error("synthetic stale catalogue failure"));await oldFailure;
+  assert.equal(appStore.getSnapshot().pluginListRead.status,"ready");
+  assert.equal(authority(),initial);
+  assert.equal(authority().get(key(A)),a);assert.equal(authority().get(key(B)),b);
+
+  api.plugins=async()=>directory([B]);await appStore.refreshPlugins();
+  assert.equal(authority().has(key(A)),false);assert.equal(authority().get(key(B)),b);
+  api.plugins=async()=>directory([A,B]);await appStore.refreshPlugins();
+  const returned=authority().get(key(A));assert.notEqual(returned.token,a.token);
+  api.plugins=async()=>directory([{...A,enabled:false},B]);await appStore.refreshPlugins();
+  const changed=authority().get(key(A));assert.notEqual(changed.token,returned.token);
+  api.plugins=async()=>directory([A,B]);await appStore.refreshPlugins();
+  assert.notEqual(authority().get(key(A)).token,changed.token);assert.equal(authority().get(key(B)),b);
+  const beforeReset=authority();
+  api.resetPlugins=async()=>{throw new Error("synthetic reset refused");};
+  assert.equal(await appStore.resetPlugins(),"synthetic reset refused");
+  assert.equal(authority(),beforeReset);
+  const resetReads=deferSnapshots(),retiredRead=appStore.refreshPlugins();
+  api.resetPlugins=async()=>({state:"uninitialized"});
+  await appStore.resetPlugins();assert.equal(authority().size,0);
+  resetReads[0].resolve(directory([A,B]));await retiredRead;
+  assert.equal(authority().size,0);
+});
+
 test("an older plugin snapshot cannot replace a newer one", async () => {
   const requests = deferSnapshots();
   const older = appStore.refreshPlugins();
@@ -218,7 +278,7 @@ test("an older failed snapshot cannot replace the result of a newer refresh", as
 test("only published directory changes can retire an open plugin batch", async () => {
   const requests = deferSnapshots();
   const directory = (destructive = false) => [{
-    id: "fixture.plugin", resources: [{ type: "account", actions: [{ id: "report", target: "resource", destructive }] }],
+    id: "fixture.plugin", providers: [], resources: [{ type: "account", actions: [{ id: "report", target: "resource", destructive }] }],
   }];
   const current = () => appStore.getSnapshot().pluginBatches.get("fixture.plugin")?.[0]?.identity;
   const publish = async (plugins) => {
@@ -530,4 +590,55 @@ test("a newer global refresh discards an older runtime error", async () => {
   await older;
   assert.equal(appStore.getSnapshot().error, null);
   assert.equal(appStore.getSnapshot().pluginRuntime.state, "ready");
+});
+
+test("resource-only receipts preserve accepted model continuity across a failed reread", async () => {
+  const initialDirectory=automationDirectory();
+  const providerId="fixture-provider",pluginId="fixture.plugin";
+  const A={id:"plugin:fixture.plugin/fixture-provider/A",modelId:"A",enabled:true};
+  const B={id:"plugin:fixture.plugin/fixture-provider/B",modelId:"B",enabled:false};
+  initialDirectory[0].providers=[{id:providerId,models:[A,B]}];
+  api.plugins=async()=>initialDirectory;
+  await appStore.refreshPlugins();
+  const previous=appStore.getSnapshot().pluginModelAuthority;
+  const ak=pluginModelAuthorityKey(pluginId,providerId,A.id),bk=pluginModelAuthorityKey(pluginId,providerId,B.id);
+  assert(previous.get(ak));assert(previous.get(bk));
+  api.setPluginDailyActionEnabled=async()=>({enabled:true});
+  api.plugins=async()=>{throw new Error("synthetic catalogue unavailable");};
+  await appStore.setPluginDailyActionEnabled(schedule("a"),true);
+  assert.deepEqual(savedSchedules(),[true,false]);
+  assert.equal(appStore.getSnapshot().pluginListRead.status,"unavailable");
+  assert.equal(appStore.getSnapshot().pluginModelAuthority,previous);
+  assert.equal(appStore.getSnapshot().pluginModelAuthority.get(ak),previous.get(ak));
+  assert.equal(appStore.getSnapshot().pluginModelAuthority.get(bk),previous.get(bk));
+});
+
+test("accepted model authority can publish after an unrelated global refresh failure", async () => {
+  const providerId="fixture-provider",pluginId="fixture.plugin";
+  const A={id:"plugin:fixture.plugin/fixture-provider/A",modelId:"A",enabled:true};
+  const B={id:"plugin:fixture.plugin/fixture-provider/B",modelId:"B",enabled:false};
+  const directory=models=>[{...snapshot("Fixture")[0],providers:[{id:providerId,models}]}];
+  const authority=()=>appStore.getSnapshot().pluginModelAuthority;
+  const ak=pluginModelAuthorityKey(pluginId,providerId,A.id),bk=pluginModelAuthorityKey(pluginId,providerId,B.id);
+  api.plugins=async()=>directory([A,B]);await appStore.refreshPlugins();
+  const prior=authority(),a=prior.get(ak),b=prior.get(bk);assert(a&&b);
+  const reads=deferSnapshots();
+  api.models=async()=>{throw new Error("synthetic sibling failure");};
+  const global=appStore.refresh();
+  assert.equal(authority(),prior);
+  await global;
+  assert.equal(appStore.getSnapshot().error,"synthetic sibling failure");
+  assert.equal(authority(),prior);
+  await waitForRequest(reads,1);
+  const published=new Promise(resolve=>{
+    const unsubscribe=appStore.subscribe(()=>{
+      if(appStore.getSnapshot().pluginListRead.status==="ready"&&!authority().has(ak)){
+        unsubscribe();resolve();
+      }
+    });
+  });
+  reads[0].resolve(directory([B]));await published;
+  assert.equal(authority().has(ak),false);assert.equal(authority().get(bk),b);
+  api.plugins=async()=>directory([A,B]);await appStore.refreshPlugins();
+  assert.notEqual(authority().get(ak).token,a.token);assert.equal(authority().get(bk),b);
 });

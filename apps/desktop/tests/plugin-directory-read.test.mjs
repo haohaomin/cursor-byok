@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { Children, Fragment, createElement, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
+import { reconcilePluginModelAuthority } from "../src/shared/store/pluginModelAuthority.ts";
 
 async function load(path, result) {
   const source = await readFile(new URL("../src/" + path, import.meta.url), "utf8");
@@ -49,7 +50,7 @@ function setup({ runtime = ready } = {}) {
     assert(Object.hasOwn(o,key), "non-read API access forbidden: " + String(key));
     return o[key];
   } });
-  const { appStore, pluginListStatus } = loadStore({ api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop });
+  const { appStore, pluginListStatus } = loadStore({ api, t, useSyncExternalStore, isThemeId: () => false, applyTheme: stop, reconcilePluginModelAuthority });
   current = appStore;
   const Page = loadPage({
     t, styles: css, api, appStore, pluginListStatus, pluginText: stop,
