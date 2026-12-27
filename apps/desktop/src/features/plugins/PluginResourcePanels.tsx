@@ -177,6 +177,8 @@ function OAuthMethodCard({ pluginId, resourceType, method, isCurrentVisit, onCon
         const result = await request.promise;
         if (!current()) return;
         if (result.status === "pending") {
+          // A successful poll has recovered any previous transport failure.
+          setError(null);
           consume();
           timer = window.setTimeout(() => void poll(result.pollIntervalMs), Math.max(1000, result.pollIntervalMs));
           return;
