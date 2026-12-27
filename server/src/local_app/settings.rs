@@ -124,7 +124,7 @@ fn write_proxy_settings_at(
     let document = Document::read(settings_path)?;
     let mut settings = document.values.clone();
     let mut backup = read_backup(backup_path, settings_path)?.unwrap_or_else(|| SettingsBackup {
-        existed: document.existed,
+        existed: document.existed(),
         path: settings_path.to_owned(),
         settings: BTreeMap::new(),
         proxy_urls: Vec::new(),
@@ -163,7 +163,7 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
         return Ok(());
     };
     let document = Document::read(settings_path)?;
-    if !document.existed {
+    if !document.existed() {
         fs::remove_file(backup_path)?;
         return Ok(());
     }
@@ -235,6 +235,48 @@ mod tests {
         expected.insert("editor.fontSize".into(), Value::from(18));
         assert_eq!(read_at(&settings_path).unwrap(), expected);
         assert!(!backup_path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_settings_survive_takeover_and_retry_after_target_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let target = dir.path().join("shared.json");
+        let backup = dir.path().join("backup.json");
+        let original = fixture(&target);
+        std::os::unix::fs::symlink("shared.json", &path).unwrap();
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        assert!(path.is_symlink());
+        assert!(is_managed_settings(&read_at(&target).unwrap()));
+        let pending = fs::read(&backup).unwrap();
+        let saved = dir.path().join("saved.json");
+        fs::rename(&target, &saved).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        assert!(path.is_symlink());
+        fs::rename(&saved, &target).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert!(path.is_symlink());
+        assert_eq!(read_at(&target).unwrap(), original);
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_restore_does_not_replace_or_remove_a_new_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let target = dir.path().join("shared.json");
+        let backup = dir.path().join("backup.json");
+        write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
+        fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink("shared.json", &path).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert!(path.is_symlink());
+        assert!(target.is_file());
+        assert!(read_at(&target).unwrap().is_empty());
+        assert!(!backup.exists());
     }
 
     #[cfg(unix)]

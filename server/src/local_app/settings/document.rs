@@ -1,5 +1,10 @@
 //! Edit only the top-level proxy properties. Keep unrelated JSONC source intact.
-use std::{collections::BTreeMap, fs, ops::Range, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 use jsonc_parser::{
     ast, common::Ranged, parse_to_ast, tokens::Token, CollectOptions, CommentCollectionStrategy,
@@ -13,7 +18,7 @@ use super::{KEYS, NO_PROXY_KEY};
 
 pub(super) struct Document {
     source: String,
-    pub existed: bool,
+    target: Option<PathBuf>,
     open: usize,
     fields: Vec<Field>,
     has_comments: bool,
@@ -27,19 +32,23 @@ struct Field {
     comma: Option<usize>,
 }
 
-fn load(path: &Path) -> Result<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(text)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
+fn load(path: &Path) -> Result<(Option<PathBuf>, String)> {
+    let target = crate::local_app::existing_profile_file(path)?;
+    let text = target
+        .as_ref()
+        .map(fs::read_to_string)
+        .transpose()?
+        .unwrap_or_default();
+    Ok((target, text))
 }
 
 impl Document {
+    pub fn existed(&self) -> bool {
+        self.target.is_some()
+    }
+
     pub fn read(path: &Path) -> Result<Self> {
-        let source = load(path)?;
-        let existed = source.is_some();
-        let source = source.unwrap_or_default();
+        let (target, source) = load(path)?;
         let original = source.strip_prefix('\u{feff}').unwrap_or(&source);
         let offset = source.len() - original.len();
         let parsed = parse_to_ast(
@@ -66,7 +75,7 @@ impl Document {
                 return Ok(Self {
                     open: source.len(),
                     source,
-                    existed,
+                    target,
                     fields,
                     values,
                     has_comments,
@@ -108,7 +117,7 @@ impl Document {
         }
         Ok(Self {
             source,
-            existed,
+            target,
             open,
             fields,
             values,
@@ -183,13 +192,17 @@ impl Document {
         desired: &BTreeMap<String, Value>,
         remove_empty: bool,
     ) -> Result<()> {
-        let remove = remove_empty && desired.is_empty() && !self.has_comments;
+        // If the user replaced a generated file with a link, its target
+        // belongs to them even when only the proxy settings remain.
+        let target = self.target.as_deref().unwrap_or(path);
+        let remove = remove_empty && desired.is_empty() && !self.has_comments && target == path;
         if !remove && self.values == *desired {
             return Ok(());
         }
         let text = self.render(desired)?;
         // Cursor can save a fresh document while we prepare the backup.
-        if load(path)?.as_deref() != self.existed.then_some(self.source.as_str()) {
+        let (current, source) = load(path)?;
+        if current != self.target || source != self.source {
             return Err(Error::Config(
                 "Cursor settings changed during takeover. Retry with the saved file.".into(),
             ));
@@ -197,7 +210,7 @@ impl Document {
         if remove {
             fs::remove_file(path)?;
         } else {
-            crate::local_app::write_private_file(path, text.as_bytes())?;
+            crate::local_app::write_private_file(target, text.as_bytes())?;
         }
         Ok(())
     }
@@ -206,6 +219,26 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn retargeted_link_with_identical_contents_does_not_accept_a_stale_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for name in ["first", "second"] {
+            fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        std::os::unix::fs::symlink("first", &path).unwrap();
+        let doc = Document::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink("second", &path).unwrap();
+        let desired = BTreeMap::from([("http.proxy".into(), Value::from("http://127.0.0.1:4321"))]);
+        assert!(doc.save(&path, &desired, false).is_err());
+        assert!(path.is_symlink());
+        for name in ["first", "second"] {
+            assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), "{}");
+        }
+    }
 
     #[test]
     fn later_edits_are_not_overwritten_or_deleted() {

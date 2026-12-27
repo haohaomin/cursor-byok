@@ -286,6 +286,17 @@ async fn apply_cursor_configuration(proxy_url: &str) -> Result<()> {
     Ok(())
 }
 
+// A missing link target is a failed read, not a deleted profile. Atomic
+// settings writes must replace the target file and leave the link intact.
+fn existing_profile_file(path: &std::path::Path) -> Result<Option<std::path::PathBuf>> {
+    match path.symlink_metadata() {
+        Ok(info) if info.is_symlink() => Ok(Some(path.canonicalize()?)),
+        Ok(_) => Ok(Some(path.to_owned())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn write_private_file(path: &std::path::Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     let parent = path

@@ -202,11 +202,11 @@ async fn restore_injected_at(path: &Path, backup_path: &Path) -> Result<()> {
     let Some(backup) = read_backup(backup_path, path)? else {
         return Ok(());
     };
-    if !path.try_exists()? {
+    let Some(target) = super::existing_profile_file(path)? else {
         std::fs::remove_file(backup_path)?;
         return Ok(());
-    }
-    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(path);
+    };
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(target);
     let mut connection = SqliteConnection::connect_with(&options).await?;
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
     if !current_token(&mut transaction)
@@ -436,6 +436,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(actual, expected);
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn account_restore_waits_for_a_linked_database_to_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.vscdb");
+        let target = dir.path().join("shared.vscdb");
+        let saved = dir.path().join("saved.vscdb");
+        let backup = dir.path().join("backup.json");
+        inject_if_missing_at(&path, &backup).await.unwrap();
+        let pending = std::fs::read(&backup).unwrap();
+        std::fs::rename(&path, &saved).unwrap();
+        std::os::unix::fs::symlink("shared.vscdb", &path).unwrap();
+        assert!(restore_injected_at(&path, &backup).await.is_err());
+        assert_eq!(std::fs::read(&backup).unwrap(), pending);
+        assert!(!target.exists());
+        std::fs::rename(&saved, &target).unwrap();
+        restore_injected_at(&path, &backup).await.unwrap();
+        assert!(path.is_symlink());
+        let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&target);
+        let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+        assert!(current_token(&mut db).await.unwrap().is_none());
         assert!(!backup.exists());
     }
 
