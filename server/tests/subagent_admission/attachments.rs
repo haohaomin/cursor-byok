@@ -6,6 +6,64 @@ use cursor_server::{
 };
 
 #[tokio::test]
+async fn idless_child_preserves_original_text_when_inline_and_blob_encodings_switch() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut previous = Vec::new();
+    for (i, (body, inline, turns)) in [
+        ("\u{feff}FIRST", true, 1),
+        ("\u{feff}FIRST", false, 1),
+        ("\u{feff}\u{feff}FIRST", false, 2),
+        ("\u{feff}\u{feff}FIRST", true, 2),
+        ("FI\u{feff}RST", true, 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        let mut assign = |user: &mut pb::UserMessage, value: &str, inline: bool| {
+            if inline {
+                user.text = value.into();
+            } else {
+                let id = BlobId::digest(value.as_bytes()).as_bytes().to_vec();
+                user.text.clear();
+                user.text_blob_id = Some(id.clone());
+                req.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                    id,
+                    value: value.into(),
+                });
+            }
+        };
+        assign(action.user_message.as_mut().unwrap(), body, inline);
+        let mut note = pb::UserMessage {
+            message_id: "intro".into(),
+            ..Default::default()
+        };
+        assign(&mut note, "\u{feff}INTRO", !inline);
+        action.prepend_user_messages.push(note);
+        let client = registry(&store, &provider);
+        let state = complete(&client, &provider, &format!("text-{i}"), &[], input).await;
+        client.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), turns, "input {i}");
+        assert!(history.starts_with(&previous));
+        assert_eq!(history == previous, i == 1 || i == 3);
+        let text = serde_json::to_string(&history).unwrap();
+        assert!(text.contains("\u{feff}FIRST"));
+        assert_eq!(text.matches("INTRO").count(), 1);
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn idless_child_keeps_distinct_notes_with_equal_text_across_restarts() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

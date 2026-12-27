@@ -31,7 +31,12 @@ pub(crate) enum RuntimeAction {
 
 // The fork note belongs to this message, outside the query or notice.
 // Only the wrappers are trusted. All labels and notes come from the client.
-fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
+fn message_body(user: &pb::UserMessage, prepended: bool, compare: bool) -> String {
+    let text = if compare {
+        user.replay_text()
+    } else {
+        &user.text
+    };
     let escape = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -40,14 +45,14 @@ fn message_body(user: &pb::UserMessage, prepended: bool) -> String {
     let body = if let Some(sender) = user.external_sender() {
         format!(
             "<system_notification source=\"agent_message\">\n<message>\nfrom: {}\nagent_id: {}\ntext: {}\n</message>\n</system_notification>",
-            escape(&sender.display_name), escape(&sender.id), escape(&user.text)
+            escape(&sender.display_name), escape(&sender.id), escape(text)
         )
     } else if prepended {
-        context::neutralize_prompt_body(user.text.trim())
+        context::neutralize_prompt_body(text.trim())
     } else {
         format!(
             "<user_query>\n{}\n</user_query>",
-            context::neutralize_prompt_body(&user.text)
+            context::neutralize_prompt_body(text)
         )
     };
     match user.forked_context.as_deref() {
@@ -78,18 +83,18 @@ pub(super) async fn user_action_context<'a>(
     prepended: impl IntoIterator<Item = &'a pb::UserMessage>,
     user: &pb::UserMessage,
     blobs: &BlobSynchronizer,
-    compare_paths: bool,
+    for_identity: bool,
 ) -> Result<ActionContext<'a>> {
     let mut context = ActionContext::default();
     let mut sections = Vec::new();
     for message in prepended {
         let before = (sections.len(), context.images.len());
-        if let Some(value) = context::selected_context(message, blobs, compare_paths).await? {
+        if let Some(value) = context::selected_context(message, blobs, for_identity).await? {
             sections.push(format!("<selected_context>\n{value}\n</selected_context>"));
         }
         context.images.extend(images::embedded(message));
         let body = hooks::append(
-            message_body(message, true),
+            message_body(message, true, for_identity),
             &message.hook_additional_contexts,
         );
         if !body.is_empty() {
@@ -281,16 +286,16 @@ async fn compile_with_timestamp(
     request_context: &pb::RequestContext,
     action_context: &ActionContext<'_>,
     timestamp: String,
-    compare_paths: bool,
+    for_identity: bool,
     compiler: &PromptCompiler,
     blobs: &BlobSynchronizer,
 ) -> Result<CanonicalMessage> {
     let mut values = BTreeMap::from([
-        ("OPEN_FILES", section(open_files(user, compare_paths))),
+        ("OPEN_FILES", section(open_files(user, for_identity))),
         (
             "SELECTED_CONTEXT",
             section(
-                context::selected_context(user, blobs, compare_paths)
+                context::selected_context(user, blobs, for_identity)
                     .await?
                     .map(|value| format!("<selected_context>\n{value}\n</selected_context>"))
                     .unwrap_or_default(),
@@ -298,7 +303,7 @@ async fn compile_with_timestamp(
         ),
         ("ACTION_CONTEXT", section(action_context.text.clone())),
         ("TIMESTAMP", timestamp),
-        ("TURN_MESSAGE", message_body(user, false)),
+        ("TURN_MESSAGE", message_body(user, false, for_identity)),
         ("DEBUG_SERVER_ENDPOINT", String::new()),
         ("DEBUG_LOG_PATH", String::new()),
         ("DEBUG_SESSION_ID", String::new()),

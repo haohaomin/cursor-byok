@@ -5,6 +5,23 @@ use std::collections::HashMap;
 use super::proto::agent::v1 as pb;
 use crate::store::BlobId;
 
+impl pb::UserMessage {
+    // Compare inline and referenced UTF-8 as decoded by Cursor. A hydrated
+    // Blob may still begin with a second, literal U+FEFF. Its original byte
+    // address distinguishes that case from an inline edit with a stale ID.
+    pub(crate) fn replay_text(&self) -> &str {
+        let Some(decoded) = self.text.strip_prefix('\u{feff}') else {
+            return &self.text;
+        };
+        if self.text_blob_id.as_deref().is_some_and(|id| {
+            BlobId::digest(format!("\u{feff}{}", self.text).as_bytes()).as_bytes() == id
+        }) {
+            return &self.text;
+        }
+        decoded
+    }
+}
+
 impl pb::UserMessageAction {
     // A bubble can occur both in the unconfirmed list and as the current
     // input. Return duplicate attachments separately. They may contain the
@@ -55,7 +72,11 @@ fn supply_text(owner: &mut pb::UserMessage, text: String) {
             Some(decoded) => decoded.to_owned(),
             None => text,
         };
-        owner.text_blob_id = None;
+        // Keep the verified ID only when a literal second BOM still needs
+        // to be distinguished from an undecoded inline value.
+        if !owner.text.starts_with('\u{feff}') {
+            owner.text_blob_id = None;
+        }
     }
 }
 

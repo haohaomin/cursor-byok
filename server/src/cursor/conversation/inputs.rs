@@ -86,8 +86,16 @@ pub(super) fn child_message(
         message.rich_text = None;
         message.rich_text_blob_id = None;
         if !message.text.is_empty() {
-            message.text_blob_id =
-                Some(BlobId::digest(message.text.as_bytes()).as_bytes().to_vec());
+            let text = message.replay_text();
+            let id = BlobId::digest(text.as_bytes());
+            if text.len() != message.text.len() {
+                ids.remember(
+                    ReplayFormat::Text,
+                    BlobId::digest(message.text.as_bytes()),
+                    id.clone(),
+                );
+            }
+            message.text_blob_id = (!text.is_empty()).then(|| id.as_bytes().to_vec());
             message.text.clear();
         } else if let Some(raw) = message.pending_text_blob() {
             let id = ids.resolve(ReplayFormat::Text, raw)?;
@@ -468,6 +476,58 @@ mod tests {
         let mut message = CanonicalMessage::text(id, Role::User, Origin::Runtime, "same text");
         message.runtime_event_id = input_ids::runtime_event_id(id);
         message
+    }
+
+    #[test]
+    fn child_text_replays_compare_exactly_one_leading_bom_in_either_form() {
+        let ids = ReplayBlobIds::default();
+        let key = |text: &str, blob: Option<&str>| {
+            let message = pb::UserMessage {
+                text: text.into(),
+                text_blob_id: blob.map(|body| BlobId::digest(body.as_bytes()).as_bytes().to_vec()),
+                ..Default::default()
+            };
+            let action = pb::UserMessageAction {
+                user_message: Some(message.clone()),
+                prepend_user_messages: vec![message],
+                ..Default::default()
+            };
+            idless_child_input(&action, &ids).unwrap()
+        };
+        let one = "\u{feff}review";
+        let two = "\u{feff}\u{feff}review";
+        let plain = key("review", None);
+        assert_eq!(plain, key(one, None));
+        assert_eq!(plain, key("", Some(one)));
+        let double = key(two, None);
+        assert_ne!(plain, double);
+        assert_eq!(double, key("", Some(two)));
+        assert_eq!(double, key(one, Some(two)));
+        assert_ne!(plain, key("re\u{feff}view", None));
+        assert_ne!(plain, key("\u{feff}changed", Some(one)));
+        assert_eq!(key("", None), key("\u{feff}", None));
+
+        let mut copies = pb::UserMessageAction {
+            prepend_user_messages: vec![
+                pb::UserMessage {
+                    message_id: "note".into(),
+                    text_blob_id: Some(BlobId::digest(two.as_bytes()).as_bytes().to_vec()),
+                    ..Default::default()
+                },
+                pb::UserMessage {
+                    message_id: "note".into(),
+                    text: two.into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        copies.retain_unconfirmed(|_| false);
+        assert_eq!(copies.prepend_user_messages.len(), 1);
+        let note = &copies.prepend_user_messages[0];
+        assert_eq!(note.text, one);
+        assert_eq!(note.replay_text(), one);
+        assert!(note.pending_text_blob().is_none());
     }
 
     #[test]

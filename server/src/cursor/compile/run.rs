@@ -1030,10 +1030,12 @@ pub(crate) async fn prepare(
                 let runtime = match existing_runtime {
                     Some(message) => message,
                     None => {
-                        // Input identities compare Windows paths, but the model must
-                        // receive the client's original spelling on first delivery.
+                        // Input identities compare paths and decoded text, but
+                        // first delivery preserves the client's original spelling.
                         if checkpoint_mode == Mode::Subagent
-                            && notes.iter().any(|note| note.selected_context.is_some())
+                            && notes.iter().any(|note| {
+                                note.selected_context.is_some() || note.text.starts_with('\u{feff}')
+                            })
                         {
                             action_context =
                                 break_messages::user_action_context(notes, user, blob_sync, false)
@@ -1203,7 +1205,10 @@ fn subagent_input_id(
         state.map_or(&empty, |state| &state.root_prompt_messages_json),
         state.map_or(&empty, |state| &state.turns),
         state.and_then(|state| state.summary.as_ref()),
-        hooks::append(user.text.clone(), &user.hook_additional_contexts),
+        hooks::append(
+            user.replay_text().to_owned(),
+            &user.hook_additional_contexts,
+        ),
         &action_context.text,
         selection,
         images,
