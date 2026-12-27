@@ -2,13 +2,17 @@
 
 ## WSL 项目
 
-如果 Windows 本地项目可用，打开 WSL 后 Agent 连接失败，先确认同一个 BYOK 模型在本地可以回复。在 WSL 窗口打开编辑器设置，选择当前发行版的远程设置，记下原值，将 `cursorAgentHost.remoteInferenceRoute` 设为 `always`。执行 `Developer: Reload Window`，新建对话，用同一模型发一条短消息。要恢复原值，改回后再次重载。
+如果 Windows 本地可以回复，打开 WSL 项目却一直重连，先区分模型请求和文件操作。WSL 2 使用 NAT 时，发行版中的 `127.0.0.1` 指向 WSL 自己，Windows 上只监听回环地址的 BYOK 服务可能无法从 WSL 直接访问。
+
+1. 在 Windows 本地窗口选择 BYOK 模型，发一条短消息并记下时间。
+2. 在 WSL 窗口打开编辑器设置，选择当前发行版的远程设置。记下 `cursorAgentHost.remoteInferenceRoute` 的原值，改为 `always`，执行 `Developer: Reload Window`。恢复原值后也要重载。
+3. 新建 Agent 对话，用同一模型和模式发消息。请它读取一个 WSL 临时文件，再用 `pwd` 确认工作目录。模型请求经本机 Cursor 发出，文件与终端操作留在 WSL。
 
 按发送时间查看 Windows 上的 BYOK 调用记录。没有记录时，检查 Agent Host 日志中的 `AgentService remote egress` 和具体连接错误。有记录时，核对模型和上游响应。Private Inference 远程环境会忽略该选项。这项设置针对 Agent 请求，远程扩展与 MCP 的连接需单独排查。
 
-[Cursor 社区的 WSL 排查示例](https://forum.cursor.com/t/wsl-workspaces-fail-with-getaddrinfo-ebusy-while-local-windows-workspaces-work/174072)涉及 DNS 错误。当前已在本机验证路由选择和代理请求，尚未在 WSL 实机验证 BYOK。
+[Windows 11 与 Ubuntu 22.04 实测](issues.md#上游问题复测)中，Windows 能访问临时服务，WSL 2 的 NAT 网络访问同一回环地址时连接被拒。将模型请求交给 Windows 上的 BYOK、在 WSL 执行 Read 和 Shell 后，四组协议回放均通过。客户端和模型由测试程序模拟，尚未在原生 WSL 窗口完成对话。[Cursor 社区示例](https://forum.cursor.com/t/wsl-workspaces-fail-with-getaddrinfo-ebusy-while-local-windows-workspaces-work/174072)中的 DNS 错误需要单独排查。
 
-如果能看到模型、发送时却一直重连，请在本地和 WSL 窗口选择**同一个模型和模式**，各发一次短消息，分别记下时间。模型列表加载成功只说明目录可读。对照本机调用记录和 Agent Host 日志，确认出错时是否收到 `BidiAppend` 与 `RunSSE`，或单独的 `Run`。若日志提到 `NetworkService/IsConnected` 解析失败，即使 HTTP 状态为 200 也请保留错误类型和版本号。[连接探测复测](issues.md#剩余问题复测)记录了这一独立缺陷。分享排查结果时请去掉认证头、密钥、个人路径和对话内容。
+模型列表加载成功只说明目录可读。对照本机调用记录和 Agent Host 日志，确认出错时是否收到 `BidiAppend` 与 `RunSSE`，或单独的 `Run`。若日志提到 `NetworkService/IsConnected` 解析失败，即使 HTTP 状态为 200 也请保留错误类型和版本号。[连接探测复测](issues.md#剩余问题复测)记录了这一独立缺陷。分享排查结果时请去掉认证头、密钥、个人路径和对话内容。
 
 ## Remote SSH
 
@@ -26,7 +30,7 @@ Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常
 2. 如果仍报相同错误，检查远端生效的 `http.proxy` 和扩展宿主进程的 `HTTPS_PROXY`、`HTTP_PROXY`（包括小写形式）。关闭本机代理配置后，这些地址仍可能生效。只移除已确认失效的远端值。远端需要代理时，改用从该主机能连接的地址。
 3. 重连后分别验证 MCP 工具列表和 BYOK 模型回复。若仍失败，记录扩展运行位置、出错时间、目标主机、代理端口的监听情况及脱敏后的 MCP 日志。不要粘贴含用户名、密码或令牌的代理地址。
 
-也可在该主机的远程 `settings.json` 中合入以下配置，保留已有其他设置：
+如果同时遇到上述两类问题，可在该主机的远程 `settings.json` 中合入以下两项，保留其他设置。仅 Agent 重连时先只改第一项。
 
 ```json
 {
@@ -53,7 +57,7 @@ Cursor 3.21.16 起提供远程 Agent 推理路由选项。若本地 Agent 正常
 
 MCP、Skills、Tab、提交信息和其他模型协议尚未完成本轮远程验收，不能据此宣称所有远程能力均已支持。
 
-源码中的 Cursor 页面新增 **SSH** 指南按钮，使用相同配置步骤；该界面已随 v1.1.0 发布。v1.0.17 用户现在即可在 Cursor 中手动设置并按上述范围复测。
+桌面端可从 **Cursor → 更多 → SSH / WSL 指南** 查看步骤。“复制 Agent 路由配置”只复制第一项，保留当前 MCP 和扩展代理配置。
 
 ### 区分 MCP 连接失败和证书错误
 
