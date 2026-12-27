@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { CursorPromptMode, CursorPromptSettings } from "../../shared/api";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
@@ -11,6 +11,7 @@ import styles from "./CursorPromptsCard.module.scss";
 export function CursorPromptsCard() {
   const state = useCursorPrompts();
   const [document, setDocument] = useState<CursorPromptMode | "common">("agent");
+  const documentDescriptionId = useId();
   const { view, draft, saving } = state;
   const text = document === "common" ? draft?.common_prefix ?? "" : draft?.modes[document] ?? view?.defaults[document] ?? "";
   const bytes = new TextEncoder().encode(text).length;
@@ -20,6 +21,7 @@ export function CursorPromptsCard() {
     { value: "common", label: t("公共前缀") },
     ...Object.keys(view?.defaults ?? {}).map((mode) => ({ value: mode, label: `${mode}/prompt.md` })),
   ];
+  const documentLabel = options.find(option => option.value === document)?.label ?? document;
   const changeText = (value: string) => {
     if (!draft) return;
     state.setDraft(document === "common" ? { ...draft, common_prefix: value } : { ...draft, modes: { ...draft.modes, [document]: value } });
@@ -46,10 +48,11 @@ export function CursorPromptsCard() {
         <div className={styles.enable}><strong>{t("启用提示词自定义注入")}</strong><Switch label={t("启用提示词自定义注入")} checked={draft.enabled} disabled={saving} onChange={(enabled) => state.setDraft({ ...draft, enabled })} /></div>
         <small>{t("关闭时保留草稿。模式文档会完整替换原指令；清空内容也会生效。公共前缀用于对话模式，不用于压缩、审批、标题或 Commit。")}</small>
         <div className={styles.toolbar}>
-          <Select ariaLabel={t("提示词文档")} value={document} options={options} disabled={saving} onChange={(value) => setDocument(value as typeof document)} />
+          <Select ariaLabel={t("提示词文档")} value={document} options={options} describeSelectedValue disabled={saving} onChange={(value) => setDocument(value as typeof document)} />
           <span>{document === "common" || Object.hasOwn(draft.modes, document) ? t("自定义内容") : t("默认模板")}</span>
         </div>
-        <textarea className={styles.textarea} aria-label={t("模式提示词内容")} spellCheck={false} value={text} disabled={saving} onChange={(event) => changeText(event.target.value)} />
+        <span id={documentDescriptionId} hidden>{documentLabel}</span>
+        <textarea className={styles.textarea} aria-label={t("模式提示词内容")} aria-describedby={documentDescriptionId} spellCheck={false} value={text} disabled={saving} onChange={(event) => changeText(event.target.value)} />
         <div className={styles.details}>
           <small>{document === "compaction" ? t("未覆盖压缩模式时，继续使用压缩提示词文件或默认配置。此处展示内置模板。") : t("可使用 {placeholder} 插入模型显示名称。工具权限与每轮上下文保持原有规则。", { placeholder: "{{FAKE_MODEL_NAME}}" })}</small>
           <span className={bytes > limit ? styles.error : undefined}>{t("{bytes} / {limit} UTF-8 字节", { bytes, limit })}</span>

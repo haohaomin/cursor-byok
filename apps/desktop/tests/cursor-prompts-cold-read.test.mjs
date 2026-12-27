@@ -42,6 +42,7 @@ function hookFixture() {
   return {
     useState, useCallback, useEffect: effect(passive), useLayoutEffect: effect(passive),
     useKeepAliveContext: () => ({ active: true }), useRef: current => useState({ current })[0],
+    useId: () => useState("fixture-current-document-description")[0],
     render(Card) { index = 0; const tree = Card(); for (const runEffect of passive.splice(0)) runEffect(); return tree; },
     unmount() { for (const slot of slots) slot?.dispose?.(); }
   };
@@ -63,7 +64,7 @@ async function fixture() {
     ...hooks, api, useMessage: () => message
   });
   const leaves = Object.fromEntries(["Button", "Modal", "Select", "Switch", "TitledCard"].map(name => [name, () => null]));
-  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", { ...leaves, useCursorPrompts, useState: hooks.useState, styles: {} });
+  const page = await load("CursorPromptsCard.tsx", "CursorPromptsCard", { ...leaves, useCursorPrompts, useState: hooks.useState, useId: hooks.useId, styles: {} });
   const render = () => {
     const [card, dialog] = hooks.render(page).props.children;
     const status = all(card).find(node => node.type === "span");
