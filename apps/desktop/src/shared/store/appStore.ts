@@ -53,6 +53,7 @@ export type AppSnapshot = {
   pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
   pluginListRead: PluginListRead;
+  pluginProviderPresence: ReadonlyMap<string, symbol>;
 };
 
 const savedTheme = (): ThemeId => {
@@ -103,6 +104,7 @@ let snapshot: AppSnapshot = {
   pendingAutomations: new Map(),
   pluginBatches: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
+  pluginProviderPresence: new Map(),
 };
 
 let detailedSaveRevision = 0;
@@ -153,6 +155,21 @@ function pluginBatches(plugins: PluginDescriptor[]) {
     batches.set(plugin.id, targets);
   }
   return batches;
+}
+
+export const pluginProviderPresenceKey = (pluginId: string, providerId: string) => JSON.stringify([pluginId, providerId]);
+
+// Reconcile only authoritative accepted directory snapshots. Hidden provider
+// editors can miss a successful absence and subsequent same-ID publication.
+function reconcileProviderPresence(plugins: PluginDescriptor[]) {
+  const next = new Map<string, symbol>();
+  for (const plugin of plugins) {
+    for (const provider of plugin.providers) {
+      const key = pluginProviderPresenceKey(plugin.id, provider.id);
+      next.set(key, next.get(key) ?? snapshot.pluginProviderPresence.get(key) ?? Symbol());
+    }
+  }
+  return next;
 }
 
 function acceptCallsRead(revision: number) {
@@ -377,7 +394,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
-      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map() });
+      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map(), pluginProviderPresence: new Map() });
       return null;
     } catch (cause) {
       pluginRevision += 1;
@@ -475,7 +492,7 @@ export const appStore = {
     try {
       const plugins = await api.plugins();
       if (revision === pluginRevision && request === pluginSnapshotRevision) {
-        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" } });
+        update({ plugins, pluginBatches: pluginBatches(plugins), pluginListRead: { status: "ready" }, pluginProviderPresence: reconcileProviderPresence(plugins) });
       }
     } catch {
       if (revision === pluginRevision && request === pluginSnapshotRevision) {

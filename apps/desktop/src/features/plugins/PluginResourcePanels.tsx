@@ -15,7 +15,7 @@ import {
   type PluginResourceView,
 } from "../../shared/api";
 import { useI18n } from "../../i18n/store";
-import { appStore } from "../../shared/store/appStore";
+import { appStore, pluginProviderPresenceKey, useAppStore } from "../../shared/store/appStore";
 import { formatMetricCount, formatPercentageValue } from "../../shared/utils/numberFormat";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -314,7 +314,8 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   const [busy, setBusy] = useState<string | null>(null);
   const automaticRefresh = useResourceRefresh(plugin, busy !== null);
   const [error, setError] = useState<string | null>(null);
-  const [modelProviderId, setModelProviderId] = useState<string | null>(null);
+  const { pluginProviderPresence } = useAppStore();
+  const [modelProviderVisit, setModelProviderVisit] = useState<{ id: string; presence: symbol } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ type: string; item: PluginResourceView; focusAnchor: HTMLElement | null } | null>(null);
   const deleteReturnFocus = useRef<HTMLElement | null>(null);
   const [resourceAction, setResourceAction] = useState<{
@@ -347,11 +348,13 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
     if (focus.trigger.isConnected && !focus.trigger.disabled && focus.trigger.getClientRects().length) return focus.trigger;
     return focus.manager;
   };
-  const modelProvider = modelProviderId ? plugin.providers.find((provider) => provider.id === modelProviderId) ?? null : null;
+  const modelProvider = modelProviderVisit &&
+    pluginProviderPresence.get(pluginProviderPresenceKey(plugin.id, modelProviderVisit.id)) === modelProviderVisit.presence
+    ? plugin.providers.find((provider) => provider.id === modelProviderVisit.id) ?? null : null;
   useEffect(() => {
-    // A removed provider ends this editor session, even if its ID later returns.
-    if (modelProviderId !== null && !modelProvider) setModelProviderId(null);
-  }, [modelProvider, modelProviderId]);
+    // Observe accepted absence even when the hidden Settings panel missed it.
+    if (modelProviderVisit && !modelProvider) setModelProviderVisit((current) => current === modelProviderVisit ? null : current);
+  }, [modelProvider, modelProviderVisit]);
 
   const run = async (key: string, task: () => Promise<void>) => {
     setBusy(key);
@@ -421,9 +424,12 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       busy={busy !== null}
       syncing={busy === `sync:${provider.id}`}
       onManageModels={(trigger) => {
+        const key = pluginProviderPresenceKey(plugin.id, provider.id);
+        const presence = pluginProviderPresence.get(key);
+        if (!presence || appStore.getSnapshot().pluginProviderPresence.get(key) !== presence) return;
         rememberOpener(trigger);
         setError(null);
-        setModelProviderId(provider.id);
+        setModelProviderVisit({ id: provider.id, presence });
       }}
       onSync={() => void run(`sync:${provider.id}`, async () => {
         await api.syncPluginModels(plugin.id, provider.id);
@@ -477,21 +483,27 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
       returnFocus={restoreNestedFocus}
       busy={busy !== null}
       error={error}
-      onClose={() => setModelProviderId(null)}
-      onSubmit={(enabledByModel) => void run("models", async () => {
-        try {
-          for (const model of modelProvider.models) {
-            const enabled = enabledByModel.get(model.id) ?? model.enabled;
-            if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
-          }
-        } catch (cause) {
-          // Model writes are individual operations. Even if a later one
-          // fails, re-read the authority so already confirmed choices stop
-          // being pending and retry sends only remaining differences.
-          try { await appStore.refreshPlugins(); }
-          finally { throw cause; }
+      onClose={() => setModelProviderVisit((current) => current === modelProviderVisit ? null : current)}
+      onSubmit={(enabledByModel) => {
+        if (!modelProviderVisit || appStore.getSnapshot().pluginProviderPresence.get(pluginProviderPresenceKey(plugin.id, modelProviderVisit.id)) !== modelProviderVisit.presence) {
+          setModelProviderVisit((current) => current === modelProviderVisit ? null : current);
+          return;
         }
-      })}
+        void run("models", async () => {
+          try {
+            for (const model of modelProvider.models) {
+              const enabled = enabledByModel.get(model.id) ?? model.enabled;
+              if (model.enabled !== enabled) await api.setPluginModelEnabled(plugin.id, modelProvider.id, model.modelId, enabled);
+            }
+          } catch (cause) {
+            // Model writes are individual operations. Even if a later one
+            // fails, re-read the authority so already confirmed choices stop
+            // being pending and retry sends only remaining differences.
+            try { await appStore.refreshPlugins(); }
+            finally { throw cause; }
+          }
+        });
+      }}
     />}
     {pendingResourceAction && <DestructiveConfirm
       open

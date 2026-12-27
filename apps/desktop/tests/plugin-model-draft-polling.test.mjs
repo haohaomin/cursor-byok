@@ -61,6 +61,9 @@ function fixture(){
     p("P",[item("A",false),item("B",true)]),
     p("Q",[item("A",true),item("B",false)]),
   ];
+  const pluginProviderPresenceKey=(plugin,provider)=>JSON.stringify([plugin,provider]);
+  const pluginProviderPresence=new Map(catalogue.map(provider=>[pluginProviderPresenceKey("fixture-plugin",provider.id),Symbol()]));
+  const providerSnapshot=()=>({pluginProviderPresence});
   const operations=[];
   let receiveSaveRead;
   const api=new Proxy({
@@ -69,13 +72,14 @@ function fixture(){
     },
   },{get:(obj,attr)=>Object.hasOwn(obj,attr)?obj[attr]:rejected});
   const appStore={
+    getSnapshot:providerSnapshot,
     refreshPlugins(){
       operations.push(["fake-confirmed-read"]);
       return new Promise(done=>{receiveSaveRead=done;});
     },
   };
   const noResources=()=>({refresh:rejected,pending:null,errors:[]});
-  const base={api,appStore,Modal,Button,Switch,styles:style,useResourceRefresh:noResources,useI18n:()=>({locale:"en-US"}),
+  const base={api,appStore,pluginProviderPresenceKey,useAppStore:providerSnapshot,Modal,Button,Switch,styles:style,useResourceRefresh:noResources,useI18n:()=>({locale:"en-US"}),
     Card:placeholder,DestructiveConfirm:placeholder,pluginText:x=>x,t:(x,args={})=>x.replace(/\{(\w+)\}/g,(_,k)=>args[k])};
   const parent=hooks();
   const Panel=load({...base,...parent.bindings});
@@ -118,6 +122,7 @@ function fixture(){
     assert.notEqual(button.props.disabled,true);button.props.onClick();
   }
   const f={models,open,toggle,poll,press,operations,modal,
+    replaceProviderGeneration(id){pluginProviderPresence.set(pluginProviderPresenceKey("fixture-plugin",id),Symbol());},
     close(){modal().props.onClose();assert.equal(modal(),null);},
     confirm(){const current=modal();assert.equal(current.props.busy,false);current.props.onSubmit();},
     confirmRead(models){assert.equal(typeof receiveSaveRead,"function");project(models);receiveSaveRead();},
@@ -167,4 +172,15 @@ test("removed or manually undone choices follow authority if a model returns or 
   f.toggle("A");f.toggle("A");
   assert.deepEqual(f.poll([item("A",true),item("B",true)]),{A:true,B:true});
   assert.deepEqual(f.operations,[]);
+});
+
+
+test("a missed accepted provider gap retires the old editor and rejects a captured stale submit",()=>{
+  const f=fixture();f.open("P");f.toggle("A");
+  const stale=f.modal();assert(stale);
+  f.replaceProviderGeneration("P");
+  stale.props.onSubmit();
+  assert.equal(f.modal(),null);
+  assert.deepEqual(f.operations,[]);
+  f.open("P");assert.deepEqual(f.models(),{A:false,B:true});
 });

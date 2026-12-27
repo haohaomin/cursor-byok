@@ -218,7 +218,7 @@ test("an older failed snapshot cannot replace the result of a newer refresh", as
 test("only published directory changes can retire an open plugin batch", async () => {
   const requests = deferSnapshots();
   const directory = (destructive = false) => [{
-    id: "fixture.plugin", resources: [{ type: "account", actions: [{ id: "report", target: "resource", destructive }] }],
+    id: "fixture.plugin", providers: [], resources: [{ type: "account", actions: [{ id: "report", target: "resource", destructive }] }],
   }];
   const current = () => appStore.getSnapshot().pluginBatches.get("fixture.plugin")?.[0]?.identity;
   const publish = async (plugins) => {
