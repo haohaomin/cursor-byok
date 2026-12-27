@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
@@ -21,7 +21,12 @@ function matchesDeleteScope(review: DeleteScope, channels: ModelChannel[]) {
   const latest = [...current.model_hashes].sort();
   return [...review.model_hashes].sort().every((hash, index) => hash === latest[index]);
 }
-type MoveDraft = { target: string; hashes: string[]; submitting?: boolean; lostSelection?: boolean };
+type MoveDraft = { target: string; targetCreatedAtMs?: number; hashes: string[]; submitting?: boolean; lostSelection?: boolean; lostTarget?: boolean };
+function matchesMoveTarget(draft: MoveDraft, channels: ModelChannel[]) {
+  if (draft.target === "") return true;
+  const current = channels.find((channel) => channel.id === draft.target);
+  return current !== undefined && current.created_at_ms === draft.targetCreatedAtMs;
+}
 // Results belong to the measured settings, even when an older request finishes late.
 const measurementKey = (channel: ModelChannel) => JSON.stringify([
   channel.name, channel.type, channel.base_url, channel.use_full_url, channel.api_key,
@@ -43,8 +48,18 @@ export function useChannelControls() {
     message(t("模型配置已发生变化，请刷新后重试"));
   }, [deleting, deleteScopeCurrent, cursorBusy, message]);
   const [moving, setMoving] = useState<MoveDraft | null>(null);
+  const moveTargetHintId = useId();
+  const moveTargetErrorId = `${moveTargetHintId}-error`;
   const submittedMove = useRef<MoveDraft | null>(null);
   const movePending = moving?.submitting === true;
+  const targetAvailable = !moving || matchesMoveTarget(moving, modelChannels.channels);
+  const targetInvalid = moving !== null && (!targetAvailable || moving.lostTarget === true);
+  useEffect(() => {
+    if (!moving || movePending || targetAvailable || moving.lostTarget) return;
+    // An observed removal or replacement retires this choice, not the unassigned option.
+    // A later directory update must not silently reauthorize the old target.
+    setMoving((draft) => draft === moving ? { ...draft, lostTarget: true } : draft);
+  }, [moving, movePending, targetAvailable]);
   const knownModelHashes = useMemo(() => new Set(models.map((model) => model.model_hash)), [models]);
   const movingHashes = moving?.hashes.filter((hash) => knownModelHashes.has(hash)) ?? [];
   const selectionChanged = moving !== null && movingHashes.length !== moving.hashes.length;
@@ -100,7 +115,12 @@ export function useChannelControls() {
     });
   };
   const submitMove = async () => {
-    if (!moving || !movingHashes.length || submittedMove.current || appStore.getSnapshot().cursorBusy) return;
+    const snapshot = appStore.getSnapshot();
+    if (!moving || !movingHashes.length || submittedMove.current || snapshot.cursorBusy) return;
+    if (moving.lostTarget || !matchesMoveTarget(moving, snapshot.modelChannels.channels)) {
+      setMoving((draft) => draft === moving ? { ...draft, lostTarget: true } : draft);
+      return;
+    }
     const submitted: MoveDraft = { ...moving, hashes: movingHashes, submitting: true };
     submittedMove.current = submitted;
     setMoving((draft) => draft === moving ? submitted : draft);
@@ -177,7 +197,7 @@ export function useChannelControls() {
     <DestructiveConfirm open={deleting !== null && (deleteScopeCurrent || cursorBusy)} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={confirmDelete}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
     </DestructiveConfirm>
-    <Modal unmountOnHide open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0}
+    <Modal unmountOnHide open={moving !== null} title={t("移动模型")} busy={cursorBusy || movePending} submitLabel={t("移动")} submitDisabled={movingHashes.length === 0 || targetInvalid}
       onClose={() => { if (!submittedMove.current) setMoving(null); }} onSubmit={() => void submitMove()}>
       {moving && <div className={styles.editor}>
         {/* Remount both pickers so an already-open portal cannot remain interactive while submitting. */}
@@ -188,11 +208,16 @@ export function useChannelControls() {
           value={movePending ? [] : movingHashes}
           onChange={(hashes) => editMove((draft) => ({ ...draft, hashes }))} />
         {(selectionChanged || moving.lostSelection) && <small role="status">{t("模型不可用")}</small>}
-        <FormField label={t("目标渠道")} hint={t("移入渠道时使用该渠道的连接设置；移出后保留现有连接设置。")}>
+        <FormField label={t("目标渠道")} hintElementId={moveTargetHintId} hint={t("移入渠道时使用该渠道的连接设置；移出后保留现有连接设置。")}>
           <Select key={movePending ? "submitted-target" : "draft-target"} disabled={movePending}
             ariaLabel={t("目标渠道")} value={moving.target}
+            unavailableValueLabel={targetInvalid ? t("来源不可用") : undefined}
+            ariaInvalid={targetInvalid || undefined} ariaDescribedBy={targetInvalid ? `${moveTargetHintId} ${moveTargetErrorId}` : moveTargetHintId}
             options={[{ value: "", label: t("未分配渠道") }, ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name }))]}
-            onChange={(target) => editMove((draft) => ({ ...draft, target }))} />
+            onChange={(target) => editMove((draft) => ({ ...draft, target, lostTarget: false,
+              targetCreatedAtMs: appStore.getSnapshot().modelChannels.channels.find((channel) => channel.id === target)?.created_at_ms,
+            }))} />
+          {targetInvalid && <small id={moveTargetErrorId} role="alert">{t("目标渠道")} · {t("来源不可用")}</small>}
         </FormField>
       </div>}
     </Modal>

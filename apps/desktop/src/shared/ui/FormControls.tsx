@@ -19,8 +19,9 @@ export function SecretTextInput({ className, ...props }: InputHTMLAttributes<HTM
   </div>;
 }
 
-export function FormField({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
-  const hintId = useId();
+export function FormField({ label, hint, hintElementId, className, children }: { label: string; hint?: string; hintElementId?: string; className?: string; children: React.ReactNode }) {
+  const generatedHintId = useId();
+  const hintId = hintElementId ?? generatedHintId;
   const { show: showTooltip, release: releaseTooltip } = useTooltip();
   const focusAnchor = useRef<TooltipAnchor | null>(null);
   const releaseFocusHint = useCallback(() => {
