@@ -196,12 +196,24 @@ export function useChannelControls() {
         </FormField>
       </div>}
     </Modal>
-    <Modal unmountOnHide open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy} onClose={() => setReasoning(null)} submitLabel={t("应用到全部成员")} onSubmit={() => { if (reasoning) void change(() => api.channelReasoning(reasoning.channel.id, reasoning.effort || null)).then((ok) => { if (ok) setReasoning(null); }); }}>
-      {reasoning && <FormField label={reasoning.channel.name}><Select ariaLabel={t("推理强度")} value={reasoning.effort} options={[
+    <Modal unmountOnHide open={reasoning !== null} title={t("批量设置推理强度")} busy={cursorBusy}
+      onClose={() => { if (!appStore.getSnapshot().cursorBusy) setReasoning(null); }} submitLabel={t("应用到全部成员")}
+      onSubmit={() => {
+        if (!reasoning || appStore.getSnapshot().cursorBusy) return;
+        const submitted = reasoning;
+        void change(() => api.channelReasoning(submitted.channel.id, submitted.effort || null)).then((ok) => {
+          if (ok) setReasoning(current => current === submitted ? null : current);
+        });
+      }}>
+      {reasoning && <FormField label={reasoning.channel.name}><Select disabled={cursorBusy} ariaLabel={t("推理强度")} value={reasoning.effort} options={[
         { value: "", label: t("不设置") },
         ...(reasoning.channel.type === "openai" ? [{ value: "none", label: t("不传入") }] : []),
         ...["low", "medium", "high", "xhigh", "max"].map((value) => ({ value, label: value })),
-      ]} onChange={(effort) => setReasoning({ ...reasoning, effort })} /></FormField>}
+      ]} onChange={(effort) => {
+        // A submitted bulk operation owns the selected value until its receipt.
+        if (appStore.getSnapshot().cursorBusy) return;
+        setReasoning(current => current === reasoning ? { ...current, effort } : current);
+      }} /></FormField>}
     </Modal>
   </>;
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
