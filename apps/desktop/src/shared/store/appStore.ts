@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
+import { reconcileModelTestScopes, type OrdinaryModelTestScope } from "./modelTestAuthority";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   input_per_million: 5.0,
@@ -27,6 +28,7 @@ export type BatchActionTarget = {
 
 export type AppSnapshot = {
   models: Model[];
+  modelTestScopes: ReadonlyMap<string, OrdinaryModelTestScope>;
   modelChannels: ModelChannelCatalog;
   aliases: Alias[];
   aliasSettings: AliasSettings | null;
@@ -62,6 +64,7 @@ const savedTheme = (): ThemeId => {
 
 let snapshot: AppSnapshot = {
   models: [],
+  modelTestScopes: new Map(),
   modelChannels: { channels: [], selection: { mode: "all" } },
   aliases: [],
   aliasSettings: null,
@@ -132,6 +135,12 @@ export function pluginListStatus(read: PluginListRead): PluginListRead["status"]
 const listeners = new Set<() => void>();
 
 function update(patch: Partial<AppSnapshot>) {
+  if (patch.models) {
+    patch = {
+      ...patch,
+      modelTestScopes: reconcileModelTestScopes(snapshot.modelTestScopes, patch.models),
+    };
+  }
   snapshot = { ...snapshot, ...patch };
   listeners.forEach((listener) => listener());
 }

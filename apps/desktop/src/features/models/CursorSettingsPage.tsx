@@ -27,6 +27,7 @@ import { addIcon } from "../../shared/ui/icons";
 import { useMessage } from "../../shared/ui/message";
 import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
+import type { OrdinaryModelTestScope } from "../../shared/store/modelTestAuthority";
 
 const SINGLE_CANCEL_SETTLE_MS = 12_000;
 type SingleTestCancellation = {
@@ -40,8 +41,10 @@ type ActiveModelTest = {
   controller: AbortController;
   cancelling: boolean;
   batch: boolean;
+  scope?: OrdinaryModelTestScope;
   singleCancellation?: SingleTestCancellation;
 };
+type ScopedModelTestResult = { state: CursorModelTestState; scope?: OrdinaryModelTestScope };
 type TestModelIdentity = Pick<Model, "model_hash" | "display_name">;
 type BatchTestOutcome = "success" | "failure" | "cancelled";
 type SingleTestOutcome = BatchTestOutcome | "cancel_requested" | "not_started";
@@ -54,7 +57,7 @@ function isModelEditorFocusVisible(button: HTMLButtonElement | null | undefined)
 }
 
 export function CursorSettingsPage() {
-  const { models, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
+  const { models, modelTestScopes, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
   const channelControls = useChannelControls();
   const [draftChannel, setDraftChannel] = useState<ModelChannel | undefined>();
   const navigate = useNavigate();
@@ -90,7 +93,7 @@ export function CursorSettingsPage() {
       : null;
   };
   const [testingModelHashes, setTestingModelHashes] = useState<Set<string>>(() => new Set());
-  const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
+  const [modelTestResults, setModelTestResults] = useState<Map<string, ScopedModelTestResult>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
   const [batchTesting, setBatchTesting] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
@@ -292,7 +295,7 @@ export function CursorSettingsPage() {
     const current = () => activeModelTests.current.get(modelHash) === active && active.singleCancellation === attempt;
     const publish = (status: ModelTestCancellationStatus) => {
       attempt.status = status;
-      setModelTestResults((results) => new Map(results).set(modelHash, { status }));
+      setModelTestResults((results) => new Map(results).set(modelHash, { scope: active.scope, state: { status } }));
     };
     publish("cancel_pending");
     attempt.timer = window.setTimeout(() => {
@@ -343,10 +346,20 @@ export function CursorSettingsPage() {
       await cancelModelTest(model.model_hash);
       return notify ? "not_started" : "cancelled";
     }
-    const active: ActiveModelTest = { testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false, batch: !notify };
+    const active: ActiveModelTest = {
+      testId: crypto.randomUUID(), controller: new AbortController(), cancelling: false, batch: !notify,
+      scope: appStore.getSnapshot().modelTestScopes.get(model.model_hash),
+    };
     activeModelTests.current.set(model.model_hash, active);
+    const scopeCurrent = () => activeModelTests.current.get(model.model_hash) === active
+      && (!active.scope || appStore.getSnapshot().modelTestScopes.get(model.model_hash) === active.scope);
+    const publishTerminal = (state: CursorModelTestState) => {
+      if (!scopeCurrent()) return false;
+      setModelTestResults((current) => new Map(current).set(model.model_hash, { scope: active.scope, state }));
+      return true;
+    };
     setModelTestResults((current) => {
-      if (!isModelTestCancellationState(current.get(model.model_hash))) return current;
+      if (!isModelTestCancellationState(current.get(model.model_hash)?.state)) return current;
       const next = new Map(current);
       next.delete(model.model_hash);
       return next;
@@ -354,23 +367,23 @@ export function CursorSettingsPage() {
     setTestingModelHashes((current) => new Set(current).add(model.model_hash));
     try {
       const result = await api.testModel(model.model_hash, active.testId, active.controller.signal);
-      setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "success", result }));
-      if (notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
+      const published = publishTerminal({ status: "success", result });
+      if (published && notify) message(t("模型 {model} 连通性测试成功（{duration} ms）", { model: model.display_name, duration: result.duration_ms }));
       return "success";
     } catch (cause) {
       if (active.singleCancellation) {
         if (cause instanceof ApiRequestError && cause.status === 409 && cause.code === "aborted") {
-          setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
+          publishTerminal({ status: "cancelled" });
           return "cancelled";
         }
         if (active.singleCancellation.stoppedWaiting && !(cause instanceof ApiRequestError)) return "cancel_requested";
       } else if (active.cancelling || active.controller.signal.aborted) {
-        setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "cancelled" }));
+        publishTerminal({ status: "cancelled" });
         return "cancelled";
       }
       const error = errorText(cause);
-      setModelTestResults((current) => new Map(current).set(model.model_hash, { status: "error", error }));
-      if (notify) message(t("连通性测试失败：{error}", { error }), { duration: 5000 });
+      const published = publishTerminal({ status: "error", error });
+      if (published && notify) message(t("连通性测试失败：{error}", { error }), { duration: 5000 });
       return "failure";
     } finally {
       if (activeModelTests.current.get(model.model_hash) === active) {
@@ -478,10 +491,18 @@ export function CursorSettingsPage() {
     }
   };
 
+  const visibleModelTestResults = new Map<string, CursorModelTestState>();
+  for (const [hash, entry] of modelTestResults) {
+    if (!entry.scope || modelTestScopes.get(hash) === entry.scope
+      || (testingModelHashes.has(hash) && isModelTestCancellationState(entry.state))) {
+      visibleModelTestResults.set(hash, entry.state);
+    }
+  }
+
   const modelHashes = new Set(models.map((model) => model.model_hash));
   const channelSections = useChannelSections({
     models, catalog: modelChannels, pluginModels, disabled: cursorBusy || backupBusy,
-    testing: testingModelHashes, results: modelTestResults, measurements: channelControls.measurements,
+    testing: testingModelHashes, results: visibleModelTestResults, measurements: channelControls.measurements,
     onAdd: openNew, onEditChannel: channelControls.edit, onDeleteChannel: channelControls.remove,
     onReasoning: channelControls.reasoning, onMeasure: (channel) => void channelControls.measure(channel),
     onReorderChannels: channelControls.reorder, onReorderModels: (hashes) => void reorderModels(hashes),
@@ -509,7 +530,7 @@ export function CursorSettingsPage() {
     </div>
   </CursorCaGate></CursorCaProvider>;
 
-  const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
+  const editorTestState = editing ? visibleModelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
   const editorCancelling = editorTesting && (editorTestState?.status === "cancel_pending" || editorTestState?.status === "cancel_requested");
   const closeModelEditor = () => {
