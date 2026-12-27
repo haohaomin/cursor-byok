@@ -18,33 +18,56 @@ export function ExploreSettingsCard() {
   const [read, setRead] = useState<ReadState>({ status: "loading" });
   const [saving, setSaving] = useState(false);
   const pendingSave = useRef(false);
+  const activeVisit = useRef<symbol | null>(null);
+  const deferredVisit = useRef<symbol | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
 
   useLayoutEffect(() => {
     // This cached page may have been left while another console changed the
     // setting. Confirm it on each activation, unless our write is still pending.
-    if (!active || pendingSave.current) return;
-    setRead({ status: "loading" });
+    if (!active) return;
+    const visit = Symbol();
+    activeVisit.current = visit;
     let current = true;
+    const retire = () => {
+      current = false;
+      if (activeVisit.current === visit) activeVisit.current = null;
+      if (deferredVisit.current === visit) deferredVisit.current = null;
+    };
+    if (pendingSave.current) {
+      deferredVisit.current = visit;
+      return retire;
+    }
+    setRead({ status: "loading" });
     void api.cheaperExplore().then((enabled) => {
       if (current) setRead({ status: "ready", enabled });
     }).catch((cause: unknown) => {
       if (current) setRead({ status: "failed", detail: cause instanceof Error ? cause.message : String(cause) });
     });
-    return () => { current = false; };
+    return retire;
   }, [active, readAttempt]);
 
   const save = async (value: boolean) => {
     if (read.status !== "ready" || pendingSave.current) return;
     pendingSave.current = true;
     setSaving(true);
+    let acknowledged = false;
     try {
       setRead({ status: "ready", enabled: await api.setCheaperExplore(value) });
+      acknowledged = true;
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));
     } finally {
+      // A successful receipt already resolves the skipped read. If the save
+      // failed after an active reentry, confirm the current authoritative value.
+      const owesRead = !acknowledged && deferredVisit.current !== null && deferredVisit.current === activeVisit.current;
+      deferredVisit.current = null;
       pendingSave.current = false;
       setSaving(false);
+      if (owesRead) {
+        setRead({ status: "loading" });
+        setReadAttempt((attempt) => attempt + 1);
+      }
     }
   };
 
