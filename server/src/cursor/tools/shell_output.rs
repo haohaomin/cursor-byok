@@ -26,10 +26,16 @@ impl ShellOutput {
         } else {
             (&mut self.stderr, &mut self.stderr_span)
         };
-        if stream.bytes == 0 {
-            span.start = self.combined.bytes;
+        // Blank progress lines in a visible window do not mean the stream's
+        // diagnostic is visible. Keep original offsets for both edges.
+        let body = data.trim_start_matches(js_whitespace);
+        if !body.is_empty() {
+            let start = self.combined.bytes + data.len() - body.len();
+            if Range::is_empty(span) {
+                span.start = start;
+            }
+            span.end = start + body.trim_end_matches(js_whitespace).len();
         }
-        span.end = self.combined.bytes + data.len();
         // A direct reply can repeat one complete stream and omit the other.
         // Compare even the discarded middle without retaining unbounded output.
         if stream.bytes + data.len() > SHELL_STREAM_LIMIT {
@@ -209,7 +215,7 @@ fn preview(
         (head, &content[content.ceil_char_boundary(start)..])
     };
     // Cursor renders the combined preview instead of the individual streams.
-    // Reuse a stream's bounded text only when every byte of it is in the gap.
+    // Reuse a stream's bounded text only when all its visible text is in the gap.
     // Compare with the actual windows, including space taken by the notice.
     for (name, span, text) in streams {
         if span.start < padding + head.len()
@@ -252,6 +258,29 @@ mod tests {
             let (_, _, combined) = out.finish();
             assert_eq!(combined.matches("诊断🙂").count(), 1);
             assert!(combined.len() <= SHELL_INTERLEAVED_LIMIT);
+        }
+    }
+
+    #[test]
+    fn blank_edges_do_not_count_as_a_visible_stream() {
+        for stdout in [true, false] {
+            for (start, end) in [("\u{feff}　\r\n", ""), ("", "\r\n"), ("\t", "\n")] {
+                let output = || {
+                    let mut out = ShellOutput::default();
+                    out.append(stdout, start);
+                    out.append(!stdout, &"a".repeat(40000));
+                    out.append(stdout, " 中文诊断🙂\n");
+                    out.append(!stdout, &"b".repeat(40000));
+                    out.append(stdout, end);
+                    out
+                };
+                let mut error = "连接已断开".to_owned();
+                output().append_error(&mut error);
+                for preview in [output().finish().2, error] {
+                    assert_eq!(preview.matches("中文诊断🙂").count(), 1);
+                    assert!(preview.len() <= SHELL_INTERLEAVED_LIMIT);
+                }
+            }
         }
     }
 
