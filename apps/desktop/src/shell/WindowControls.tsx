@@ -12,6 +12,8 @@ import styles from "./WindowControls.module.scss";
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const [maximizing, setMaximizing] = useState(false);
+  const maximizePending = useRef(false);
   const message = useMessage();
   const readMaximized = useRef<(() => Promise<void>) | null>(null);
 
@@ -58,9 +60,17 @@ export function WindowControls() {
 
   const appWindow = getCurrentWindow();
   const toggleMaximized = async () => {
+    if (maximizePending.current) return;
+    maximizePending.current = true;
+    setMaximizing(true);
     const read = readMaximized.current;
-    await appWindow.toggleMaximize();
-    await read?.();
+    try {
+      await appWindow.toggleMaximize();
+      await read?.();
+    } finally {
+      maximizePending.current = false;
+      setMaximizing(false);
+    }
   };
   const runWindowAction = async (action: () => Promise<void>) => {
     try {
@@ -85,6 +95,8 @@ export function WindowControls() {
       type="button"
       className={styles.button}
       aria-label={maximizeLabel}
+      aria-disabled={maximizing || undefined}
+      aria-busy={maximizing || undefined}
       title={maximizeLabel}
       onClick={() => void runWindowAction(toggleMaximized)}
     >
