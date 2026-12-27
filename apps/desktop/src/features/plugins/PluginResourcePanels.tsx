@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
   api,
   packagedDesktop,
@@ -648,6 +648,8 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   const { locale } = useI18n();
   const labelId = useId();
   const labelRef = useRef<HTMLDivElement>(null);
+  const pageIndicator = useRef<HTMLSpanElement>(null);
+  const focusAfterPage = useRef<{ page: number; trigger: HTMLButtonElement } | null>(null);
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
@@ -664,8 +666,22 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount));
   }, [pageCount]);
+  useLayoutEffect(() => {
+    const pending = focusAfterPage.current;
+    focusAfterPage.current = null;
+    if (!pending || pending.page !== visiblePage || !pending.trigger.disabled) return;
+    const active = document.activeElement;
+    if (active !== pending.trigger && active !== document.body) return;
+    const indicator = pageIndicator.current;
+    if (indicator?.getClientRects().length) indicator.focus({ preventScroll: true });
+  }, [visiblePage, pageCount]);
 
-  const movePage = (step: -1 | 1) => {
+  const movePage = (event: MouseEvent<HTMLButtonElement>, step: -1 | 1) => {
+    const target = Math.min(pageCount, Math.max(1, visiblePage + step));
+    // A keyboard-activated boundary button disables itself. Keep the reader in the pager.
+    focusAfterPage.current = event.detail === 0 && document.activeElement === event.currentTarget
+      && target !== visiblePage && (step === -1 ? target === 1 : target === pageCount)
+      ? { page: target, trigger: event.currentTarget } : null;
     setPage((current) => Math.min(pageCount, Math.max(1, Math.min(current, pageCount) + step)));
   };
 
@@ -709,9 +725,9 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
         }</span>}
       </div>
       {pageCount > 1 && <div className={styles.pagination}>
-        <Button size="small" disabled={visiblePage <= 1} onClick={() => movePage(-1)}>{t("上一页")}</Button>
-        <span>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
-        <Button size="small" disabled={visiblePage >= pageCount} onClick={() => movePage(1)}>{t("下一页")}</Button>
+        <Button size="small" disabled={visiblePage <= 1} onClick={(event) => movePage(event, -1)}>{t("上一页")}</Button>
+        <span ref={pageIndicator} tabIndex={-1}>{t("第 {page} / {total} 页", { page: visiblePage, total: pageCount })}</span>
+        <Button size="small" disabled={visiblePage >= pageCount} onClick={(event) => movePage(event, 1)}>{t("下一页")}</Button>
       </div>}
     </div>
   </div>;
