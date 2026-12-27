@@ -5,6 +5,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import cursorIconUrl from "../shared/assets/icons/cursor.svg";
 import { api, packagedDesktop } from "../shared/api";
 import { PageLayout } from "./layout/PageLayout";
+import { registerModalBackground } from "../shared/ui/modalIsolation";
 import { Card } from "../shared/ui/Card";
 import { ConfirmDialog } from "../shared/ui/ConfirmDialog";
 import controls from "../shared/ui/Controls.module.scss";
@@ -26,6 +27,10 @@ type MenuItem =
 const keptAlivePages = ["/", "/calls", "/settings", "/harness/cursor", "/plugins", "/model-groups", "/mcp"];
 const tutorialReadStorageKey = "cursor-byok:tutorial-read";
 const tutorialUrl = "https://docs.leokun.cn";
+
+function registerNavigationBackground(node: HTMLElement | null) {
+  return registerModalBackground(node?.closest("aside") ?? node);
+}
 
 export function AppLayout() {
   const { busy, cursorHarness } = useAppStore();
@@ -90,7 +95,7 @@ export function AppLayout() {
 
   return <PageLayout className={styles.root}>
     <Card as="aside" className={styles.menuCard}>
-      <nav className={styles.navigation} aria-label={t("主菜单")}>
+      <nav ref={registerNavigationBackground} className={styles.navigation} aria-label={t("主菜单")}>
         {/* Keep every navigation target mounted for Tab and Shift+Tab. */}
         <ScrollArea className={`${styles.navigationList} scroll-shadow-bottom`} scrollbarSize={7}>
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -144,7 +149,7 @@ export function AppLayout() {
     >
       <p>{t("将在系统浏览器中打开使用教程，是否继续？")}</p>
     </ConfirmDialog>
-    <main className={styles.content}>
+    <main ref={registerModalBackground} className={styles.content}>
       <div className={styles.actionRegion} ref={resetActionScroll}>
         <Card className={location.pathname === "/" ? styles.actions : `${styles.actions} ${styles.scrollableActions}`}>
           <div ref={setLeftActionTarget} className={styles.pageActions} />
