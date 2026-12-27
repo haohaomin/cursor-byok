@@ -137,6 +137,13 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "mode-resume",
         "mode-summary",
         "mode-with-metadata",
+        "branch-without-mode",
+        "branch-zero-mode",
+        "turn-without-mode",
+        "turn-custom-mode",
+        "turn-resume",
+        "turn-summary",
+        "turn-missing",
         "model",
         "blob",
         "text-kv",
@@ -185,6 +192,58 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "missing-user" => action.user_message = None,
             "missing-id" => user.message_id.clear(),
             "mode" => user.mode = 999,
+            "branch-without-mode" | "branch-zero-mode" => {
+                user.mode = pb::AgentMode::Unspecified as i32;
+                request.conversation_state = Some(pb::ConversationStateStructure {
+                    active_branch_name: Some("another".into()),
+                    mode: (case == "branch-zero-mode").then_some(user.mode),
+                    ..Default::default()
+                });
+            }
+            "turn-without-mode" | "turn-custom-mode" | "turn-resume" | "turn-summary"
+            | "turn-missing" => {
+                use pb::{conversation_action::Action, conversation_turn_structure::Turn};
+                user.mode = pb::AgentMode::Unspecified as i32;
+                let selected = pb::UserMessage {
+                    mode: if case == "turn-without-mode" {
+                        user.mode
+                    } else {
+                        pb::AgentMode::Custom as i32
+                    },
+                    message_id: format!("prior-{case}"),
+                    ..Default::default()
+                };
+                let selected = selected.encode_to_vec();
+                let id = cursor_server::store::BlobId::digest(&selected)
+                    .as_bytes()
+                    .to_vec();
+                let turn = pb::ConversationTurnStructure {
+                    turn: Some(Turn::AgentConversationTurn(
+                        pb::AgentConversationTurnStructure {
+                            user_message: id.clone(),
+                            ..Default::default()
+                        },
+                    )),
+                };
+                let turn = store.put_blob(&turn.encode_to_vec(), &[]).await.unwrap();
+                if case != "turn-missing" {
+                    request.pre_fetched_blobs.push(pb::PreFetchedBlob {
+                        id,
+                        value: selected,
+                    });
+                }
+                request.conversation_state = Some(pb::ConversationStateStructure {
+                    turns: vec![turn.as_bytes().to_vec()],
+                    ..Default::default()
+                });
+                if case == "turn-resume" {
+                    request.action.as_mut().unwrap().action =
+                        Some(Action::ResumeAction(Default::default()));
+                } else if case == "turn-summary" {
+                    request.action.as_mut().unwrap().action =
+                        Some(Action::SummarizeAction(Default::default()));
+                }
+            }
             "mode-only" | "mode-resume" | "mode-summary" | "mode-with-metadata" => {
                 use pb::conversation_action::Action;
                 user.mode = pb::AgentMode::Unspecified as i32;
@@ -451,8 +510,8 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 let reply: Option<&[u8]> = match case {
                     "hidden-kv" => Some(b"client"),
                     "root-kv" => Some(br#"{"role":"user","content":"from client"}"#),
-                    "text-kv" | "prepend-missing" | "user-selection" | "user-image"
-                    | "prepend-selection" | "prepend-image" => None,
+                    "turn-missing" | "text-kv" | "prepend-missing" | "user-selection"
+                    | "user-image" | "prepend-selection" | "prepend-image" => None,
                     "prepend-kv" => Some(b"mismatched"),
                     "context-staged-wrong-id" => Some(b"\x0a\x03\x0a\x01z"),
                     "context-staged-wrong-length" => Some(b"\x0a\x03\x0a\x01b"),

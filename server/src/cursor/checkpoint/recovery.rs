@@ -1,6 +1,9 @@
 //! Restores Conversation Messages and pending Tool state from a checkpoint.
 use crate::{
-    cursor::{checkpoint::messages, protocol::proto::agent::v1 as pb, tools::runtime::TaskTarget},
+    cursor::{
+        checkpoint::messages, protocol::proto::agent::v1 as pb,
+        services::blob_sync::BlobSynchronizer, tools::runtime::TaskTarget,
+    },
     model::{
         project_checkpoint_messages, CanonicalMessage, CheckpointId, ConversationId,
         MessageContent, Origin, RecoveredToolRound, Role,
@@ -57,13 +60,16 @@ fn continues_turn(message: &CanonicalMessage) -> bool {
 impl CheckpointBuilder {
     /// A selected branch can omit the top-level mode. Native turns retain
     /// the effective mode in their user message, even after switching branches.
-    async fn state_mode(&self, state: &pb::ConversationStateStructure) -> Result<Option<i32>> {
+    pub(crate) async fn state_mode(
+        sync: &BlobSynchronizer,
+        state: &pb::ConversationStateStructure,
+    ) -> Result<Option<i32>> {
         if state.mode.unwrap_or_default() != pb::AgentMode::Unspecified as i32
             || state.turns.is_empty()
         {
             return Ok(state.mode);
         }
-        let mode = self.current_turn_user(state).await?.mode;
+        let mode = Self::current_turn_user(sync, state).await?.mode;
         if mode == pb::AgentMode::Unspecified as i32 {
             return Err(Error::Protocol(
                 "checkpoint has no conversation mode".into(),
@@ -74,7 +80,7 @@ impl CheckpointBuilder {
 
     pub(crate) async fn recover_mode(&mut self) -> Result<Option<i32>> {
         // Normalize before matching local snapshots and anchoring new inputs.
-        self.base.mode = self.state_mode(&self.base).await?;
+        self.base.mode = Self::state_mode(&self.sync, &self.base).await?;
         Ok(self.base.mode)
     }
 
@@ -83,7 +89,7 @@ impl CheckpointBuilder {
             return Ok(None);
         };
         let state = pb::ConversationStateStructure::decode(bytes.as_slice())?;
-        self.state_mode(&state).await
+        Self::state_mode(&self.sync, &state).await
     }
 
     pub(crate) fn imported_state(&self) -> Option<Vec<u8>> {

@@ -245,8 +245,7 @@ pub(crate) async fn preflight(
     };
     let incoming = request.action.as_ref().and_then(|a| a.action.as_ref());
     let mut pending = None;
-    // Validate the mode this action will actually use before it can replace
-    // another Run. A missing mode is resolved from the selected turn later.
+    // Explicit switches and plan approval do not need the old turn.
     match incoming {
         Some(Action::UserMessageAction(action)) => {
             let user = required_user(action)?;
@@ -291,6 +290,40 @@ pub(crate) async fn preflight(
         context::inline_tools(request).unwrap_or(&Default::default()),
     )?;
     blobs.import_prefetched(&request.pre_fetched_blobs).await?;
+    let conversation = || {
+        ConversationId::new(
+            request
+                .conversation_id
+                .as_deref()
+                .unwrap_or(blobs.request_id()),
+        )
+    };
+    if let Some(state) = request
+        .conversation_state
+        .as_mut()
+        .filter(|_| mode.is_none())
+    {
+        // Resolve the selected turn before taking ownership. Only an omitted
+        // checkpoint can defer mode selection to the local head.
+        state.mode = CheckpointBuilder::state_mode(blobs, state).await?;
+        let inherited = match incoming {
+            Some(Action::UserMessageAction(action)) if state.turns.is_empty() && role.is_none() => {
+                // With no turn, only a retry can inherit a known input mode.
+                // Do not borrow the active branch's policy for a new input.
+                let id = format!("cursor:user:{}", required_user(action)?.message_id);
+                let original = store.input_anchor(&conversation(), &id).await?;
+                Some(
+                    original
+                        .and_then(|anchor| anchor.initial_mode)
+                        .unwrap_or_default(),
+                )
+            }
+            _ => state.mode,
+        };
+        if let Some(mode) = inherited {
+            prompt_mode(mode, role)?;
+        }
+    }
     if role.is_none()
         && matches!(
             incoming,
@@ -315,14 +348,6 @@ pub(crate) async fn preflight(
             return Err(Error::Config("selected API model is not published by the active channel; refresh Cursor's model selection".into()));
         }
     }
-    let conversation = || {
-        ConversationId::new(
-            request
-                .conversation_id
-                .as_deref()
-                .unwrap_or(blobs.request_id()),
-        )
-    };
     let base_messages = if let Some(state) = &request.conversation_state {
         Some(messages::hydrate(store, blobs, &conversation(), state).await?)
     } else {

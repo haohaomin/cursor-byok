@@ -2,7 +2,10 @@
 use prost::Message;
 
 use crate::{
-    cursor::{checkpoint::PendingSteps, protocol::proto::agent::v1 as pb},
+    cursor::{
+        checkpoint::PendingSteps, protocol::proto::agent::v1 as pb,
+        services::blob_sync::BlobSynchronizer,
+    },
     store::{BlobEdge, BlobId, Store},
     Error, Result,
 };
@@ -117,28 +120,26 @@ pub(super) async fn create_turn(
 
 impl CheckpointBuilder {
     pub(super) async fn current_turn_user(
-        &self,
+        sync: &BlobSynchronizer,
         state: &pb::ConversationStateStructure,
     ) -> Result<pb::UserMessage> {
         let raw = state
             .turns
             .last()
             .ok_or_else(|| Error::Protocol("checkpoint has no current turn".into()))?;
-        let data = self
-            .sync
+        let data = sync
             .get(&BlobId::from_bytes(raw)?)
             .await?
-            .ok_or_else(|| Error::Store("missing current turn".into()))?;
+            .ok_or_else(|| Error::Protocol("missing current turn".into()))?;
         let wrapper = pb::ConversationTurnStructure::decode(data.as_slice())?;
         let Some(pb::conversation_turn_structure::Turn::AgentConversationTurn(turn)) = wrapper.turn
         else {
             return Err(Error::Protocol("checkpoint has no agent turn".into()));
         };
-        let data = self
-            .sync
+        let data = sync
             .get(&BlobId::from_bytes(&turn.user_message)?)
             .await?
-            .ok_or_else(|| Error::Store("missing current user message".into()))?;
+            .ok_or_else(|| Error::Protocol("missing current user message".into()))?;
         Ok(pb::UserMessage::decode(data.as_slice())?)
     }
 

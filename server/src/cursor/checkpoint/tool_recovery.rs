@@ -31,14 +31,14 @@ impl CheckpointBuilder {
             user.mode = mode;
             return Ok(user);
         }
-        self.current_turn_user(&self.base).await
+        Self::current_turn_user(&self.sync, &self.base).await
     }
 
     pub(crate) async fn inherited_task_user(&self, mode: i32) -> Result<pb::UserMessage> {
         if self.base.turns.is_empty() {
             return self.presentation_user(mode).await;
         }
-        self.current_turn_user(&self.base).await
+        Self::current_turn_user(&self.sync, &self.base).await
     }
 
     pub(super) async fn restore_completed_tools(&mut self, checkpoint: CheckpointId) -> Result<()> {

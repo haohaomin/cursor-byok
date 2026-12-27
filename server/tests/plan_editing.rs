@@ -547,6 +547,37 @@ async fn explicit_ask_overrides_an_unsupported_checkpoint_mode_before_dispatch()
 }
 
 #[tokio::test]
+async fn metadata_only_retry_uses_its_own_mode_and_explicit_branch() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let run = |req, id| {
+        exchange(
+            store.clone(),
+            provider.clone(),
+            req,
+            id,
+            "StrReplace",
+            json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
+        )
+    };
+    let mut ask = request(pb::AgentMode::Ask, "ask");
+    ask.conversation_state = Some(pb::ConversationStateStructure {
+        active_branch_name: Some("selected".into()),
+        mode: Some(0),
+        ..Default::default()
+    });
+    let (execs, _, _, state) = run(ask.clone(), "first").await;
+    assert!(execs.is_empty());
+    assert_eq!(state.active_branch_name.as_deref(), Some("selected"));
+    let mut retry = request(pb::AgentMode::Unspecified, "ask");
+    retry.conversation_state = ask.conversation_state;
+    let (execs, requests, _, state) = run(retry, "retry").await;
+    assert!(execs.is_empty());
+    assert_eq!(state.mode, Some(pb::AgentMode::Ask as i32));
+    assert_eq!(requests[0].history, requests[2].history);
+}
+
+#[tokio::test]
 async fn resume_recovers_a_missing_mode_from_the_selected_turn() {
     recover_mode(pb::AgentMode::Plan, None, true, false).await;
 }
