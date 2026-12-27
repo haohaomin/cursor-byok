@@ -713,6 +713,13 @@ async fn terminal_read_hint_compares_windows_separators_and_keeps_the_await_path
         ("D:/t", r"D:\t\..\t\42", "", None),
         ("D:/t", r"D:\t\\42", "", None),
         (r"/tmp/a\b", "/tmp/a/b/42", "", None),
+        (
+            r"/tmp/logs\",
+            r"/tmp/logs\/42",
+            "",
+            Some(r"/tmp/logs\/42.txt"),
+        ),
+        (r"/tmp/logs\", "/tmp/logs/42", "", None),
     ] {
         let missing = pb::read_result::Result::FileNotFound(pb::ReadFileNotFound {
             path: reported.into(),

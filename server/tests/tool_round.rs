@@ -652,6 +652,20 @@ async fn direct_shell_receipts_keep_background_identity_and_explicit_client_path
         (Some(true), None, Some(" \u{feff}\t"), None, terminal),
         (Some(true), None, None, Some("\u{feff}"), terminal),
         (Some(true), None, Some(""), explicit, explicit),
+        (
+            Some(true),
+            None,
+            Some(r"/tmp/logs\/"),
+            None,
+            Some(r"/tmp/logs\/42.txt"),
+        ),
+        (
+            Some(true),
+            None,
+            Some(r"C:\logs\"),
+            None,
+            Some(r"C:\logs\42.txt"),
+        ),
         (None, timeout, None, None, terminal),
         (
             Some(true),
