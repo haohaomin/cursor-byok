@@ -53,6 +53,11 @@ function isModelEditorFocusVisible(button: HTMLButtonElement | null | undefined)
     button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
 }
 
+function matchesModelDeleteReview(review: Model, catalogue: readonly Model[]): boolean {
+  return catalogue.some(model => model.model_hash === review.model_hash &&
+    model.created_at_ms === review.created_at_ms && model.type === review.type);
+}
+
 export function CursorSettingsPage() {
   const { models, cursorHarness, cursorBusy, plugins, modelChannels } = useAppStore();
   const channelControls = useChannelControls();
@@ -74,6 +79,7 @@ export function CursorSettingsPage() {
   const [caCopyStatus, setCaCopyStatus] = useState<"pending" | "copied" | "manual">("pending");
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
+  const deleteReviewCurrent = deleting === null || matchesModelDeleteReview(deleting, models);
   const [confirmDisableTakeover, setConfirmDisableTakeover] = useState(false);
   const [remoteGuideOpen, setRemoteGuideOpen] = useState(false);
   const moreMenuButton = useRef<HTMLButtonElement>(null);
@@ -108,6 +114,12 @@ export function CursorSettingsPage() {
     ...models.map((model) => ({ model_hash: model.model_hash, display_name: model.display_name })),
     ...pluginModels.map((model) => ({ model_hash: model.id, display_name: model.displayName })),
   ];
+  useLayoutEffect(() => {
+    if (!deleting || deleteReviewCurrent) return;
+    // Retire only the reviewed generation, not a later explicit opener.
+    // The render already hides stale review controls, including on reentry.
+    setDeleting(current => current === deleting ? null : current);
+  }, [deleting, deleteReviewCurrent]);
   useLayoutEffect(() => {
     caVisit.current.active = caPageActive;
     if (!caPageActive) {
@@ -512,6 +524,18 @@ export function CursorSettingsPage() {
   const editorTestState = editing ? modelTestResults.get(editing.model_hash) : undefined;
   const editorTesting = Boolean(editing && testingModelHashes.has(editing.model_hash));
   const editorCancelling = editorTesting && (editorTestState?.status === "cancel_pending" || editorTestState?.status === "cancel_requested");
+  const confirmModelDeletion = () => {
+    const review = deleting;
+    if (!review) return;
+    // An accepted directory change can arrive before React updates the dialog.
+    if (!matchesModelDeleteReview(review, appStore.getSnapshot().models)) {
+      setDeleting(current => current === review ? null : current);
+      message(t("模型配置已发生变化，请刷新后重试"));
+      return;
+    }
+    void appStore.deleteModel(review.model_hash);
+    setDeleting(current => current === review ? null : current);
+  };
   const closeModelEditor = () => {
     // Closing has always asked to cancel an active test, but must not retry an
     // already attempted cancellation implicitly.
@@ -598,7 +622,7 @@ export function CursorSettingsPage() {
         <pre className={styles.command}>{caCommand}</pre>
       </div>
     </ConfirmDialog>
-    <DestructiveConfirm open={deleting !== null} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={() => { if (deleting) void appStore.deleteModel(deleting.model_hash); setDeleting(null); }}><p>{t("确定删除这个模型吗？")}</p></DestructiveConfirm>
+    <DestructiveConfirm open={deleting !== null && deleteReviewCurrent} title={t("删除模型")} cancelLabel={t("取消")} confirmLabel={t("删除")} onCancel={() => setDeleting(null)} onConfirm={confirmModelDeletion}><p>{t("确定删除这个模型吗？")}</p></DestructiveConfirm>
   </>;
 }
 
