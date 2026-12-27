@@ -259,6 +259,47 @@ async fn glob_preserves_uri_targets_and_never_duplicates_the_search_directory() 
             "file:///work/b/src/a%20b.rs",
         ),
         (
+            "file:///C:/work/b/",
+            r"src\a b.rs",
+            "file:///C:/work/b/src/a%20b.rs",
+        ),
+        (
+            "vscode-remote://ssh-remote+host/c%3A/work",
+            r"src\a#b.rs",
+            "vscode-remote://ssh-remote+host/c%3A/work/src/a%23b.rs",
+        ),
+        (
+            "vscode-remote://ssh-remote+host/C:/work",
+            r"C:\work\src\a b.rs",
+            "vscode-remote://ssh-remote+host/C:/work/src/a%20b.rs",
+        ),
+        (
+            "file:///C:/work",
+            "D:/elsewhere/file.rs",
+            "file:///D:/elsewhere/file.rs",
+        ),
+        (
+            "file://host/share/work",
+            r"src\a b.rs",
+            "file://host/share/work/src/a%20b.rs",
+        ),
+        (
+            "file://host/share/work",
+            r"\\host\share\work\src\a b.rs",
+            "file://host/share/work/src/a%20b.rs",
+        ),
+        (
+            "file://host/share/work",
+            r"\\other\share\work\src\a.rs",
+            r"\\other\share\work\src\a.rs",
+        ),
+        (
+            remote,
+            r"src\a.rs",
+            r"vscode-remote://ssh-remote+host/repo%20name/src\a.rs",
+        ),
+        ("file:///work/b/", r"src\a.rs", "file:///work/b/src%5Ca.rs"),
+        (
             "/work/b",
             "vscode-remote://ssh-remote+host/src/a.rs",
             "vscode-remote://ssh-remote+host/src/a.rs",

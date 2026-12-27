@@ -1,8 +1,12 @@
 //! A Glob card has one base path, even when Grep returns several workspaces.
+use percent_encoding::percent_decode_str;
 use typed_path::Utf8TypedPath;
 use url::Url;
 
-use crate::{cursor::protocol::proto::agent::v1 as pb, Error, Result};
+use crate::{
+    cursor::{client_path, protocol::proto::agent::v1 as pb},
+    Error, Result,
+};
 
 const FILE_LIMIT: usize = 200;
 
@@ -95,20 +99,52 @@ fn shorten(page: &mut pb::GlobToolSuccess, base: String) {
     }
 }
 
+// Cursor sends both C: and c%3A as the first segment of a Windows URI.
+fn has_drive(url: &Url) -> bool {
+    url.path_segments()
+        .and_then(|mut segments| segments.next())
+        .is_some_and(|drive| {
+            matches!(
+                percent_decode_str(drive).decode_utf8_lossy().as_bytes(),
+                [b'A'..=b'Z' | b'a'..=b'z', b':']
+            )
+        })
+}
+
 // Encode '#' and '?' as part of the file name.
 fn uri_target(mut url: Url, file: &str) -> String {
+    let share = url.scheme() == "file" && url.has_host();
+    let windows = share || has_drive(&url);
+    let absolute = windows && client_path::windows_absolute(file);
+    let mut row = file
+        .split(|c| c == '/' || windows && c == '\\')
+        .filter(|s| !s.is_empty());
+    if absolute && (file.starts_with(r"\\") || file.starts_with("//")) {
+        // The host already belongs to the URI. Never attach a different
+        // server's absolute hit to this workspace.
+        if !share
+            || !url
+                .host_str()
+                .zip(row.next())
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+        {
+            return file.to_owned();
+        }
+    } else if absolute && share {
+        return file.to_owned();
+    }
     {
         let Ok(mut parts) = url.path_segments_mut() else {
             return file.to_owned();
         };
-        if file.starts_with('/') {
+        if file.starts_with('/') || absolute {
             parts.clear();
         } else {
             parts.pop_if_empty();
         }
-        for part in file.split('/') {
+        for part in row {
             match part {
-                "" | "." => continue,
+                "." => continue,
                 ".." => parts.pop(),
                 name => parts.push(name),
             };
