@@ -6,6 +6,47 @@ use cursor_server::{
 };
 
 #[tokio::test]
+async fn idless_child_keeps_distinct_notes_with_equal_text_across_restarts() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut previous = Vec::new();
+    for (i, note) in ["note-a", "note-a", "note-b", "note-b"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: note.into(),
+            text: "FOLLOW_THIS_NOTE".into(),
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let state = complete(&registry, &provider, &format!("note-{i}"), &[], input).await;
+        registry.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), 1 + i / 2, "input {i}");
+        assert!(history.starts_with(&previous));
+        assert_eq!(history == previous, i % 2 == 1);
+        assert_eq!(
+            serde_json::to_string(&history)
+                .unwrap()
+                .matches("FOLLOW_THIS_NOTE")
+                .count(),
+            1 + i / 2
+        );
+        previous = history;
+    }
+}
+
+#[tokio::test]
 async fn idless_child_uses_resolved_text_for_turns_and_retries() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

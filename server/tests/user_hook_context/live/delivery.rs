@@ -105,6 +105,40 @@ async fn unconfirmed_batch_repeated_on_a_new_turn_keeps_only_new_bubbles() {
 }
 
 #[tokio::test]
+async fn live_idless_child_distinguishes_new_notes_with_the_same_text() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let mut req = initial("");
+    req.subagent_type_name = Some("generalPurpose".into());
+    let instruction = |note: &str| {
+        let mut next = action("child", None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+        else {
+            unreachable!()
+        };
+        update.user_message.as_mut().unwrap().message_id.clear();
+        update.prepend_user_messages.push(user(note, "CHILD_NOTE"));
+        next
+    };
+    req.action = Some(instruction("first"));
+    let state = exchange_actions(
+        store,
+        &provider,
+        req,
+        "live-context",
+        vec![instruction("second"), instruction("third")],
+    )
+    .await;
+    assert_eq!(state.turns.len(), 3);
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 3);
+    for pair in calls.windows(2) {
+        assert!(pair[1].history.starts_with(&pair[0].history));
+        assert_eq!(runtime(&pair[1]).matches("CHILD_NOTE").count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn unconfirmed_note_does_not_change_idless_child_replay_identity() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();

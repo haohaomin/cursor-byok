@@ -76,11 +76,12 @@ impl CursorRunContext {
         for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
             blobs.hydrate_user_text(message).await?;
         }
+        let (context, note_ids) = break_messages::user_action_context(prepended.iter(), user);
         user.message_id = subagent_input_id(
             None,
             role,
             user,
-            &break_messages::user_action_context(prepended.iter(), user).0,
+            (&context, &note_ids),
             &self.subagent_turn,
             context::selected_context(user, blobs).await?,
             trailing,
@@ -855,7 +856,7 @@ pub(crate) async fn prepare(
                 None,
                 subagent_role(request.subagent_type_name.as_deref())?,
                 user,
-                &action_context,
+                (&action_context, &prepended),
                 &subagent_turn,
                 context::selected_context(user, blob_sync).await?,
                 trailing,
@@ -1082,7 +1083,7 @@ fn subagent_input_id(
     state: Option<&pb::ConversationStateStructure>,
     role: &str,
     user: &pb::UserMessage,
-    action_context: &str,
+    (action_context, note_ids): (&str, &[&str]),
     scope: impl serde::Serialize,
     selection: Option<String>,
     trailing: Option<&pb::ConversationHistory>,
@@ -1127,6 +1128,11 @@ fn subagent_input_id(
         .collect::<Vec<_>>();
     if fork.is_some() || sender.is_some() || !appended.is_empty() {
         serde_json::to_writer(&mut identity, &(fork, sender, appended))?;
+    }
+    // Distinct unconfirmed bubbles can render identically. Use their IDs in
+    // both the initial input anchor and the live retry identity.
+    if !note_ids.is_empty() {
+        serde_json::to_writer(&mut identity, &note_ids)?;
     }
     Ok(format!(
         "subagent-input:{}",
@@ -1208,7 +1214,7 @@ async fn action(
                 user.mode
             };
             let mut user = user.clone();
-            let (action_context, _) =
+            let (action_context, note_ids) =
                 break_messages::user_action_context(&action.prepend_user_messages, &user);
             if user.message_id.is_empty() {
                 let role = subagent_role(request.subagent_type_name.as_deref())?;
@@ -1216,7 +1222,7 @@ async fn action(
                     request.conversation_state.as_ref(),
                     role,
                     &user,
-                    &action_context,
+                    (&action_context, &note_ids),
                     parent_call,
                     context::selected_context(&user, blobs).await?,
                     action.trailing_conversation_history.as_ref(),
