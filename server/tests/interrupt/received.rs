@@ -133,6 +133,10 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "missing-user",
         "missing-id",
         "mode",
+        "mode-only",
+        "mode-resume",
+        "mode-summary",
+        "mode-with-metadata",
         "model",
         "blob",
         "text-kv",
@@ -181,6 +185,26 @@ async fn malformed_replacements_leave_the_active_read_running() {
             "missing-user" => action.user_message = None,
             "missing-id" => user.message_id.clear(),
             "mode" => user.mode = 999,
+            "mode-only" | "mode-resume" | "mode-summary" | "mode-with-metadata" => {
+                use pb::conversation_action::Action;
+                user.mode = pb::AgentMode::Unspecified as i32;
+                request.conversation_state = Some(pb::ConversationStateStructure {
+                    mode: Some(if case == "mode-only" {
+                        999
+                    } else {
+                        pb::AgentMode::Custom as i32
+                    }),
+                    active_branch_name: (case == "mode-with-metadata").then(|| "main".into()),
+                    ..Default::default()
+                });
+                if case == "mode-resume" {
+                    request.action.as_mut().unwrap().action =
+                        Some(Action::ResumeAction(Default::default()));
+                } else if case == "mode-summary" {
+                    request.action.as_mut().unwrap().action =
+                        Some(Action::SummarizeAction(Default::default()));
+                }
+            }
             "hidden" | "hidden-upload" | "hidden-cache" | "hidden-kv" => {
                 request.requested_model.as_mut().unwrap().model_id = hidden.clone();
                 if case != "hidden" {

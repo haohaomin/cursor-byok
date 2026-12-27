@@ -221,6 +221,11 @@ pub(crate) async fn preflight(
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
+    let mut mode = request
+        .conversation_state
+        .as_ref()
+        .and_then(|state| state.mode)
+        .filter(|&mode| mode != pb::AgentMode::Unspecified as i32);
     // A mode by itself selects no history. Keep the mode for compilation
     // and let the local head supply both history and presentation. An
     // explicit goal clear is handled by goal admission before preflight.
@@ -233,14 +238,15 @@ pub(crate) async fn preflight(
                     ..Default::default()
                 }
         })
-        .and_then(|state| state.mode)
-        .filter(|&mode| mode != pb::AgentMode::Unspecified as i32);
+        .and(mode);
     let copies = match request.action.as_mut().and_then(|a| a.action.as_mut()) {
         Some(Action::UserMessageAction(action)) => action.retain_unconfirmed(|_| false),
         _ => Default::default(),
     };
     let incoming = request.action.as_ref().and_then(|a| a.action.as_ref());
     let mut pending = None;
+    // Validate the mode this action will actually use before it can replace
+    // another Run. A missing mode is resolved from the selected turn later.
     match incoming {
         Some(Action::UserMessageAction(action)) => {
             let user = required_user(action)?;
@@ -248,7 +254,7 @@ pub(crate) async fn preflight(
                 subagent_role(role)?;
             }
             if user.mode != pb::AgentMode::Unspecified as i32 {
-                prompt_mode(user.mode, role)?;
+                mode = Some(user.mode);
             }
             for message in std::iter::once(user).chain(&action.prepend_user_messages) {
                 if let Some(id) = message.pending_text_blob() {
@@ -258,10 +264,13 @@ pub(crate) async fn preflight(
         }
         Some(Action::ExecutePlanAction(action)) => {
             plan_content(action)?;
-            prompt_mode(action.execution_mode, role)?;
+            mode = Some(action.execution_mode);
         }
         Some(Action::SummarizeAction(_) | Action::BackgroundTaskCompletionAction(_)) => {}
         _ => pending = decode_pending_assistant(request)?,
+    }
+    if let Some(mode) = mode {
+        prompt_mode(mode, role)?;
     }
     if let Some(parts) = request
         .action

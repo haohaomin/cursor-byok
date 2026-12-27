@@ -526,6 +526,27 @@ async fn resume_preserves_plan_policy_with_or_without_the_client_checkpoint() {
 }
 
 #[tokio::test]
+async fn explicit_ask_overrides_an_unsupported_checkpoint_mode_before_dispatch() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let mut input = request(pb::AgentMode::Ask, "ask");
+    input.conversation_state = Some(pb::ConversationStateStructure {
+        mode: Some(pb::AgentMode::Custom as i32),
+        ..Default::default()
+    });
+    let (execs, _, _, state) = exchange(
+        store,
+        FakeProvider::default(),
+        input,
+        "explicit-ask",
+        "StrReplace",
+        json!({"path":"/workspace/main.rs","old_string":"before","new_string":"after"}),
+    )
+    .await;
+    assert!(execs.is_empty());
+    assert_eq!(state.mode, Some(pb::AgentMode::Ask as i32));
+}
+
+#[tokio::test]
 async fn resume_recovers_a_missing_mode_from_the_selected_turn() {
     recover_mode(pb::AgentMode::Plan, None, true, false).await;
 }
