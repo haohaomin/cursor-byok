@@ -687,7 +687,7 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
       </div>}
       <div className={styles.resourceList}>
         {visible.map((item) => <ResourceRow
-          key={item.id}
+          key={`${item.id}:${item.createdAtMs}`}
           pluginId={pluginId}
           resourceType={resource.type}
           item={item}

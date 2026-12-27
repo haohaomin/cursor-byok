@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { api, type Alias, type AliasMetrics, type AliasSettings, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type ModelChannelCatalog, type ModelTokenPricing, type Overview, type PluginDescriptor, type PluginResourceAction, type PluginResourceDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings, type TokenPricingSnapshot } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
+import { applyAutomation, automationKey, type AutomationTarget } from "./pluginAutomation";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
   input_per_million: 5.0,
@@ -49,6 +50,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  pendingAutomations: ReadonlyMap<string, symbol>;
   pluginBatches: ReadonlyMap<string, BatchActionTarget[]>;
   pluginListRead: PluginListRead;
 };
@@ -98,6 +100,7 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  pendingAutomations: new Map(),
   pluginBatches: new Map(),
   pluginListRead: { status: "pending", generation: 0, previous: null },
 };
@@ -374,7 +377,7 @@ export const appStore = {
     try {
       const pluginRuntime = await api.resetPlugins();
       pluginRevision += 1;
-      update({ pluginRuntime, plugins: [], pluginBatches: new Map() });
+      update({ pluginRuntime, plugins: [], pluginBatches: new Map(), pendingAutomations: new Map() });
       return null;
     } catch (cause) {
       pluginRevision += 1;
@@ -433,6 +436,29 @@ export const appStore = {
         update({ error: cause instanceof Error ? cause.message : String(cause) });
       }
       return null;
+    }
+  },
+  async setPluginDailyActionEnabled(target: AutomationTarget, enabled: boolean) {
+    const key = automationKey(target);
+    if (snapshot.pendingAutomations.has(key)) return;
+    const request = Symbol();
+    update({ pendingAutomations: new Map(snapshot.pendingAutomations).set(key, request) });
+    try {
+      const { pluginId, resourceType, resourceId, actionId } = target;
+      const saved = await api.setPluginDailyActionEnabled(pluginId, resourceType, resourceId, actionId, enabled);
+      if (snapshot.pendingAutomations.get(key) !== request) return;
+      // Rows unmount during filtering and paging. Publish before refreshing so
+      // a failed read keeps the receipt without restoring unavailable batches.
+      const plugins = applyAutomation(snapshot.plugins, target, saved);
+      update({ plugins, pluginBatches: snapshot.pluginBatches.size ? pluginBatches(plugins) : snapshot.pluginBatches });
+      await appStore.refreshPlugins();
+    } finally {
+      // A reset may have released this slot for a new write to the same ID.
+      if (snapshot.pendingAutomations.get(key) === request) {
+        const pendingAutomations = new Map(snapshot.pendingAutomations);
+        pendingAutomations.delete(key);
+        update({ pendingAutomations });
+      }
     }
   },
   async refreshPlugins() {

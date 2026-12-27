@@ -57,6 +57,90 @@ function snapshot(name) {
   return [{ id: "fixture.plugin", name, resources: [], providers: [] }];
 }
 
+function automationDirectory(createdAtMs = 1) {
+  return [{
+    ...snapshot("automation")[0],
+    resources: [{
+      type: "account",
+      actions: [{ id: "sync", target: "resource", automation: { kind: "daily" } }],
+      resources: ["a", "b"].map((id) => ({ id, createdAtMs, automations: { sync: { enabled: false } } })),
+    }],
+  }];
+}
+
+const schedule = (resourceId) => ({
+  pluginId: "fixture.plugin", resourceType: "account", resourceId, createdAtMs: 1, actionId: "sync",
+});
+const savedSchedules = () => appStore.getSnapshot().plugins[0].resources[0].resources.map((r) => r.automations.sync.enabled);
+
+test("automation receipts survive a failed read without reviving batches or overwriting another account", async () => {
+  const original = automationDirectory();
+  api.plugins = async () => original;
+  await appStore.refreshPlugins();
+  const reads = deferSnapshots();
+  const stale = appStore.refreshPlugins();
+  const writes = [];
+  api.setPluginDailyActionEnabled = (...args) => new Promise((resolve) => writes.push({ args, resolve }));
+  const a = appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  const b = appStore.setPluginDailyActionEnabled(schedule("b"), true);
+  await appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  assert.deepEqual(writes.map(({ args }) => args), ["a", "b"].map((id) => ["fixture.plugin", "account", id, "sync", true]));
+  writes[1].resolve({ enabled: true });
+  await waitForRequest(reads, 2);
+  reads[1].reject(new Error("offline"));
+  await b;
+  assert.deepEqual(savedSchedules(), [false, true]);
+  assert.equal(appStore.getSnapshot().pendingAutomations.size, 1);
+  writes[0].resolve({ enabled: true });
+  await waitForRequest(reads, 3);
+  assert.equal(appStore.getSnapshot().pluginBatches.size, 0);
+  reads[2].reject(new Error("still offline"));
+  await a;
+  reads[0].resolve(automationDirectory());
+  await stale;
+  assert.deepEqual(savedSchedules(), [true, true]);
+  assert.equal(appStore.getSnapshot().pendingAutomations.size, 0);
+  assert.equal(appStore.getSnapshot().pluginListRead.status, "unavailable");
+  api.plugins = async () => original;
+  await appStore.refreshPlugins();
+  assert.deepEqual(savedSchedules(), [false, false]);
+});
+
+test("a replacement account does not inherit an old automation receipt", async () => {
+  api.plugins = async () => automationDirectory();
+  await appStore.refreshPlugins();
+  let finish;
+  api.setPluginDailyActionEnabled = () => new Promise((resolve) => { finish = resolve; });
+  const pending = appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  api.plugins = async () => automationDirectory(2);
+  await appStore.refreshPlugins();
+  api.plugins = async () => { throw new Error("offline"); };
+  finish({ enabled: true });
+  await pending;
+  assert.deepEqual(savedSchedules(), [false, false]);
+});
+
+test("reset releases an automation lock and retires the old receipt even if the account is reimported", async () => {
+  api.plugins = async () => automationDirectory();
+  await appStore.refreshPlugins();
+  const writes = [];
+  api.setPluginDailyActionEnabled = () => new Promise((resolve) => writes.push(resolve));
+  const old = appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  await appStore.resetPlugins();
+  await appStore.refreshPlugins();
+  const current = appStore.setPluginDailyActionEnabled(schedule("a"), true);
+  writes[0]({ enabled: true });
+  await old;
+  assert.equal(writes.length, 2);
+  assert.deepEqual(savedSchedules(), [false, false]);
+  assert.equal(appStore.getSnapshot().pendingAutomations.size, 1);
+  api.plugins = async () => { throw new Error("offline"); };
+  writes[1]({ enabled: true });
+  await current;
+  assert.deepEqual(savedSchedules(), [true, false]);
+  assert.equal(appStore.getSnapshot().pendingAutomations.size, 0);
+});
+
 test("a delayed global refresh cannot overwrite a saved model group", async () => {
   let finish;
   api.aliases = () => new Promise((resolve) => { finish = resolve; });
