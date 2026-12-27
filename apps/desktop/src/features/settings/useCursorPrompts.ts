@@ -11,6 +11,8 @@ export function useCursorPrompts() {
   const [loadingView, setLoadingView] = useState(true);
   const [opening, setOpening] = useState(false);
   const pendingOpen = useRef<symbol | null>(null);
+  const draftOwner = useRef<symbol | null>(null);
+  const [failedOwner, setFailedOwner] = useState<symbol | null>(null);
   const [saving, setSaving] = useState(false);
   const pendingSave = useRef(false);
   const saveRevision = useRef(0);
@@ -46,6 +48,8 @@ export function useCursorPrompts() {
       const next = await api.cursorPrompts();
       if (pendingOpen.current !== request) return;
       setView(next);
+      draftOwner.current = request;
+      setFailedOwner(null);
       setDraft({ ...next.settings, modes: { ...next.settings.modes } });
     } catch (cause) {
       if (pendingOpen.current === request) report(cause);
@@ -57,15 +61,25 @@ export function useCursorPrompts() {
     }
   };
   const save = async () => {
-    if (!draft || pendingSave.current) return;
+    const owner = draftOwner.current;
+    if (!draft || owner === null || pendingSave.current) return;
     pendingSave.current = true;
+    setFailedOwner(null);
     saveRevision.current++;
     setSaving(true);
     try {
       setView(await api.setCursorPrompts(draft));
-      setDraft(null);
+      if (draftOwner.current === owner) {
+        draftOwner.current = null;
+        setFailedOwner(null);
+        setDraft(null);
+      }
       message(t("提示词设置已保存，新任务生效"));
-    } catch (cause) { report(cause); }
+    } catch (cause) {
+      // Store only the failed editor visit, never the raw error body or prompt.
+      if (draftOwner.current === owner) setFailedOwner(owner);
+      report(cause);
+    }
     finally {
       // An obsolete activation read must not keep the editor locked, even
       // if it never returns. A later visit will start a fresh read.
@@ -75,5 +89,12 @@ export function useCursorPrompts() {
       setSaving(false);
     }
   };
-  return { active: pageActive, view, draft, setDraft, loading: loadingView || opening, saving, open, save, close: () => setDraft(null) };
+  const close = () => {
+    if (pendingSave.current) return;
+    draftOwner.current = null;
+    setFailedOwner(null);
+    setDraft(null);
+  };
+  return { active: pageActive, view, draft, setDraft, loading: loadingView || opening, saving, open, save, close,
+    saveFailed: draft !== null && failedOwner !== null && failedOwner === draftOwner.current };
 }

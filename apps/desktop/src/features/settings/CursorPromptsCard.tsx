@@ -45,6 +45,7 @@ export function CursorPromptsCard() {
       {draft && <div className={styles.editor}>
         <div className={styles.enable}><strong>{t("启用提示词自定义注入")}</strong><Switch label={t("启用提示词自定义注入")} checked={draft.enabled} disabled={saving} onChange={(enabled) => state.setDraft({ ...draft, enabled })} /></div>
         <small>{t("关闭时保留草稿。模式文档会完整替换原指令；清空内容也会生效。公共前缀用于对话模式，不用于压缩、审批、标题或 Commit。")}</small>
+        {state.saveFailed && <small className={styles.error} role="alert">{t("保存失败")}</small>}
         <div className={styles.toolbar}>
           <Select ariaLabel={t("提示词文档")} value={document} options={options} disabled={saving} onChange={(value) => setDocument(value as typeof document)} />
           <span>{document === "common" || Object.hasOwn(draft.modes, document) ? t("自定义内容") : t("默认模板")}</span>
