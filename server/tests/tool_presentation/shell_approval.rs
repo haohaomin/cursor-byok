@@ -620,6 +620,50 @@ async fn interleaved_stdout_and_stderr_keep_event_order_on_terminal_cards() {
 }
 
 #[tokio::test]
+async fn a_short_shell_stream_between_long_logs_survives_in_the_card_and_history() {
+    let json = r#"[{"body":"中文诊断🙂"}]"#;
+    for failure in [false, true] {
+        let mut session = Session::new().await;
+        for (stdout, data) in [
+            (failure, format!("BEGIN{}", "前🙂".repeat(5200))),
+            (!failure, json.to_string()),
+            (failure, format!("{}END", "后🙂".repeat(5200))),
+        ] {
+            session
+                .event(if stdout {
+                    Event::Stdout(pb::ShellStreamStdout { data })
+                } else {
+                    Event::Stderr(pb::ShellStreamStderr { data })
+                })
+                .await;
+        }
+        session
+            .event(Event::Exit(pb::ShellStreamExit {
+                code: u32::from(failure),
+                ..Default::default()
+            }))
+            .await;
+        session.close_exec().await;
+        let history = session.finish(false).await;
+        assert_eq!(history[0].content.matches(json).count(), 1);
+        let cards = session.stored_cards().await;
+        let Some(pb::tool_call::Tool::ShellToolCall(stored)) = &cards[0].tool else {
+            panic!("expected stored Shell card")
+        };
+        assert_eq!(stored.result, session.shell_result);
+        let combined = match session.shell_result.unwrap().result.unwrap() {
+            pb::shell_result::Result::Success(r) => r.interleaved_output,
+            pb::shell_result::Result::Failure(r) => r.interleaved_output,
+            _ => panic!("missing Shell result"),
+        }
+        .unwrap();
+        assert!(combined.starts_with("BEGIN") && combined.ends_with("END"));
+        assert!(combined.len() <= 32 * 1024);
+        assert_eq!(combined.matches(json).count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn combined_only_shell_reply_is_visible_once_without_inventing_stdout() {
     let combined = format!("BEGIN{}END", "中🙂".repeat(2800));
     for failed in [false, true] {

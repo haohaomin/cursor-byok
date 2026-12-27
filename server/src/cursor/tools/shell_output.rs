@@ -1,7 +1,8 @@
 //! Bounded Shell previews. Live deltas and reconnect history are sent separately.
 use sha2::{Digest, Sha256};
+use std::ops::Range;
 
-use super::text::js_whitespace;
+use super::text::{js_whitespace, nonblank};
 
 pub(super) const SHELL_STREAM_LIMIT: usize = 16 * 1024;
 pub(super) const SHELL_INTERLEAVED_LIMIT: usize = 32 * 1024;
@@ -11,15 +12,24 @@ pub(super) struct ShellOutput {
     stdout: Preview,
     stderr: Preview,
     combined: Preview,
+    stdout_span: Range<usize>,
+    stderr_span: Range<usize>,
 }
 
 impl ShellOutput {
     pub(super) fn append(&mut self, stdout: bool, data: &str) {
-        let stream = if stdout {
-            &mut self.stdout
+        if data.is_empty() {
+            return;
+        }
+        let (stream, span) = if stdout {
+            (&mut self.stdout, &mut self.stdout_span)
         } else {
-            &mut self.stderr
+            (&mut self.stderr, &mut self.stderr_span)
         };
+        if stream.bytes == 0 {
+            span.start = self.combined.bytes;
+        }
+        span.end = self.combined.bytes + data.len();
         // A direct reply can repeat one complete stream and omit the other.
         // Compare even the discarded middle without retaining unbounded output.
         if stream.bytes + data.len() > SHELL_STREAM_LIMIT {
@@ -49,16 +59,22 @@ impl ShellOutput {
             original,
             SHELL_INTERLEAVED_LIMIT,
             self.combined.skipped_padding(SHELL_INTERLEAVED_LIMIT),
+            &[],
         );
     }
 
     pub(super) fn finish(self) -> (String, String, String) {
-        (
-            self.stdout.finish("Shell stdout", SHELL_STREAM_LIMIT),
-            self.stderr.finish("Shell stderr", SHELL_STREAM_LIMIT),
-            self.combined
-                .finish("Shell interleaved output", SHELL_INTERLEAVED_LIMIT),
-        )
+        let stdout = self.stdout.finish("Shell stdout", SHELL_STREAM_LIMIT, &[]);
+        let stderr = self.stderr.finish("Shell stderr", SHELL_STREAM_LIMIT, &[]);
+        let combined = self.combined.finish(
+            "Shell interleaved output",
+            SHELL_INTERLEAVED_LIMIT,
+            &[
+                ("stdout", self.stdout_span, &stdout),
+                ("stderr", self.stderr_span, &stderr),
+            ],
+        );
+        (stdout, stderr, combined)
     }
 }
 
@@ -84,8 +100,12 @@ impl Preview {
         }
     }
 
-    fn skipped_padding(&self, limit: usize) -> bool {
-        self.bytes > limit && self.leading >= limit / 4
+    fn skipped_padding(&self, limit: usize) -> usize {
+        if self.bytes > limit && self.leading >= limit / 4 {
+            self.leading
+        } else {
+            0
+        }
     }
 
     fn push(&mut self, mut data: &str, limit: usize) {
@@ -96,7 +116,7 @@ impl Preview {
         self.bytes += data.len();
         // Keep small results verbatim. On overflow, don't let progress lines
         // consume the leading window before the first printable character.
-        if self.skipped_padding(limit) {
+        if self.skipped_padding(limit) > 0 {
             if previous <= limit {
                 self.text.drain(..self.leading.min(previous));
             }
@@ -121,7 +141,7 @@ impl Preview {
         }
     }
 
-    fn finish(self, name: &str, limit: usize) -> String {
+    fn finish(self, name: &str, limit: usize, streams: &[(&str, Range<usize>, &str)]) -> String {
         if self.bytes <= limit {
             self.text
         } else {
@@ -131,6 +151,7 @@ impl Preview {
                 self.bytes,
                 limit,
                 self.skipped_padding(limit),
+                streams,
             )
         }
     }
@@ -139,17 +160,24 @@ impl Preview {
 pub(super) fn truncate_edges(name: &str, text: &str, limit: usize) -> String {
     let mut value = Preview::default();
     value.push(text, limit);
-    value.finish(name, limit)
+    value.finish(name, limit, &[])
 }
 
-fn preview(tool_name: &str, content: &str, original: usize, limit: usize, padded: bool) -> String {
+fn preview(
+    tool_name: &str,
+    content: &str,
+    original: usize,
+    limit: usize,
+    padding: usize,
+    streams: &[(&str, Range<usize>, &str)],
+) -> String {
     if content.is_empty() {
         return String::new();
     }
     if original <= limit {
         return content.to_string();
     }
-    let omitted = if padded {
+    let omitted = if padding > 0 {
         "skipped padding"
     } else {
         "omitted middle"
@@ -168,7 +196,26 @@ fn preview(tool_name: &str, content: &str, original: usize, limit: usize, padded
         let start = content.len() - (available - head.len());
         (head, &content[content.ceil_char_boundary(start)..])
     };
-    if padded {
+    // Cursor renders the combined preview instead of the individual streams.
+    // Reuse a stream's bounded text only when every byte of it is in the gap.
+    // Compare with the actual windows, including space taken by the notice.
+    for (name, span, text) in streams {
+        if span.start < padding + head.len()
+            || span.end > original - tail.len()
+            || nonblank(text).is_none()
+        {
+            continue;
+        }
+        let middle = format!(
+            "\n\n[truncated: {tool_name} result exceeded {limit} bytes; \
+             {original} bytes total; {name} preview]\n{text}\n[resuming output]\n\n"
+        );
+        let edge = (limit - middle.len()) / 2;
+        head = &head[..head.floor_char_boundary(edge)];
+        tail = &tail[tail.ceil_char_boundary(tail.len().saturating_sub(edge))..];
+        return format!("{head}{middle}{tail}");
+    }
+    if padding > 0 {
         head = head.trim_end_matches(js_whitespace);
         tail = tail.trim_end_matches(js_whitespace);
     }
@@ -178,6 +225,35 @@ fn preview(tool_name: &str, content: &str, original: usize, limit: usize, padded
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stream_omitted_only_by_the_truncation_notice_is_still_visible() {
+        let edge = "x".repeat(SHELL_INTERLEAVED_LIMIT / 2 - 20);
+        for padding in ["", &"\n".repeat(40000)] {
+            let mut out = ShellOutput::default();
+            out.append(true, padding);
+            out.append(true, &edge);
+            out.append(false, "诊断");
+            out.append(false, "🙂");
+            out.append(true, &edge);
+            out.append(true, &"x".repeat(128));
+            let (_, _, combined) = out.finish();
+            assert_eq!(combined.matches("诊断🙂").count(), 1);
+            assert!(combined.len() <= SHELL_INTERLEAVED_LIMIT);
+        }
+    }
+
+    #[test]
+    fn a_stream_already_in_the_prefix_is_not_repeated_in_the_gap() {
+        let mut out = ShellOutput::default();
+        out.append(false, "警告");
+        out.append(true, &"a".repeat(40000));
+        out.append(false, "诊断");
+        out.append(true, &"b".repeat(40000));
+        let (_, _, combined) = out.finish();
+        assert_eq!(combined.matches("警告").count(), 1);
+        assert!(!combined.contains("stderr preview"));
+    }
 
     #[test]
     fn blank_progress_lines_do_not_hide_the_only_visible_shell_output() {
