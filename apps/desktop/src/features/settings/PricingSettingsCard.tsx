@@ -34,6 +34,65 @@ function modelPricingRows(saved: Pick<ModelTokenPricing, "model_hash">[], models
   return rows;
 }
 
+function modelPricingRowLabels(rows: ModelPricingRow[], models: Model[]) {
+  const normalize = (value: string) => value.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
+  const names = new Map<string, number>();
+  const ids = new Map<string, number>();
+  const publicIdKey = (row: ModelPricingRow) => JSON.stringify([normalize(row.display_name), normalize(row.model_id)]);
+  for (const row of rows) {
+    const name = normalize(row.display_name);
+    names.set(name, (names.get(name) ?? 0) + 1);
+    const key = publicIdKey(row);
+    ids.set(key, (ids.get(key) ?? 0) + 1);
+  }
+
+  const labels = new Map(rows.map(row => [row.model_hash, row.display_name]));
+  // Reserve all original names, including uniquely named rows that happen to
+  // look like a qualified label. Never rename those rows to resolve a collision.
+  const used = new Set(names.keys());
+  const unique = (row: ModelPricingRow) => names.get(normalize(row.display_name)) === 1;
+  if (rows.every(unique)) return labels;
+  const hashes = rows.map(row => normalize(row.model_hash));
+  const credentials = models.flatMap(model => [model.api_key, model.base_url]).filter(Boolean);
+  const readablePublicId = (id: string) =>
+    id.length > 0 && id.length <= 96 &&
+    /^[\p{L}\p{N}][\p{L}\p{N}._/+:@-]*$/u.test(id) &&
+    !id.includes("://") && !/^www\./i.test(id) && !/^[0-9a-f]{16}$/i.test(id) &&
+    !hashes.some(hash => hash && normalize(id).includes(hash)) &&
+    !credentials.some(value => id.includes(value));
+
+  // Public model ID is an existing user-facing model field, not an API key,
+  // URL, private hash, header, or internal provider identity. Prefer it only
+  // when readable and distinguishing within this same-name group.
+  for (const row of rows) {
+    if (unique(row) || ids.get(publicIdKey(row)) !== 1) continue;
+    const id = row.model_id.trim();
+    if (!readablePublicId(id)) continue;
+    const label = `${row.display_name} · ${id}`;
+    const key = normalize(label);
+    if (used.has(key)) continue;
+    labels.set(row.model_hash, label);
+    used.add(key);
+  }
+
+  // Use the current displayed catalogue order for a persistent visible local
+  // ordinal. Do not derive its text from the model hash (which contains
+  // key-derived data). The same label is rendered in both summary and editor.
+  for (const [index, row] of rows.entries()) {
+    if (unique(row) || labels.get(row.model_hash) !== row.display_name) continue;
+    const ordinalLabel = (number: number) => t("{name} · 模型 #{number}", { name: row.display_name, number });
+    let number = index + 1;
+    let label = ordinalLabel(number);
+    while (used.has(normalize(label))) {
+      number += rows.length;
+      label = ordinalLabel(number);
+    }
+    labels.set(row.model_hash, label);
+    used.add(normalize(label));
+  }
+  return labels;
+}
+
 const PRICE_FIELDS = Object.keys(DEFAULT_TOKEN_PRICING) as Array<keyof TokenPricingSettings>;
 
 function hasPriceValues(rates: TokenPricingSettings | null | undefined) {
@@ -59,6 +118,7 @@ export function PricingSettingsCard() {
   const modelRows = pricingReady ? modelPricingRows([
     ...modelPricing, ...Object.keys(modelDrafts).map(model_hash => ({ model_hash })),
   ], models) : [];
+  const modelRowLabels = modelPricingRowLabels(modelRows, models);
 
   const edit = () => {
     if (pricingReady) setEditor({ base: confirmed, draft: confirmed });
@@ -179,9 +239,10 @@ export function PricingSettingsCard() {
               {modelRows.length === 0 ? <small>{t("暂无已配置模型")}</small> : modelRows.map((row) => {
                 const explicit = Object.hasOwn(modelDrafts, row.model_hash);
                 const rowDraft = explicit ? modelDrafts[row.model_hash] : draft;
-                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={row.display_name}>
+                const rowLabel = modelRowLabels.get(row.model_hash) ?? row.display_name;
+                return <div className={styles.modelRow} key={row.model_hash} role="group" aria-label={rowLabel}>
                   <div className={styles.modelIdentity}>
-                    <strong title={row.model_id}>{row.display_name}</strong>
+                    <strong title={row.model_id}>{rowLabel}</strong>
                     <code>{row.model_hash}</code>
                     {explicit && <Button
                       className={styles.useGlobalPrice}
@@ -240,8 +301,9 @@ export function PricingSettingsCard() {
               </div>
               {modelPricing.length === 0 ? <small>{t("暂无模型级覆盖")}</small> : modelPricing.map((entry) => {
                 const row = modelRows.find((candidate) => candidate.model_hash === entry.model_hash);
+                const rowLabel = modelRowLabels.get(entry.model_hash) ?? row?.display_name ?? entry.model_hash;
                 return <div className={styles.row} key={entry.model_hash}>
-                  <strong title={row?.model_id}>{row?.display_name ?? entry.model_hash}</strong>
+                  <strong title={row?.model_id} className={row && rowLabel !== row.display_name ? styles.qualifiedModelName : undefined}>{rowLabel}</strong>
                   <span className={styles.value} title={entry.model_hash}>
                     ${entry.input_per_million} / ${entry.output_per_million} / ${entry.cache_read_per_million} / ${entry.cache_write_per_million}
                   </span>

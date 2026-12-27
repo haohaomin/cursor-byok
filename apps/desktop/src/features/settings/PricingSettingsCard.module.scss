@@ -76,6 +76,11 @@
   gap: 20px;
 }
 
+.qualifiedModelName {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .control {
   width: min(320px, 50%);
 }
