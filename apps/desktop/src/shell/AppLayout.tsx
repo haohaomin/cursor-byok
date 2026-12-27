@@ -36,6 +36,7 @@ export function AppLayout() {
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
   const [manualRefreshRevision, setManualRefreshRevision] = useState(0);
+  const [manualSettingsRefreshRevision, setManualSettingsRefreshRevision] = useState(0);
   const [confirmTutorial, setConfirmTutorial] = useState(false);
   const [tutorialRead, setTutorialRead] = useState(() => {
     try {
@@ -78,6 +79,7 @@ export function AppLayout() {
 
   const refresh = () => {
     if (location.pathname === "/calls") setManualRefreshRevision((revision) => revision + 1);
+    else if (location.pathname === "/settings") setManualSettingsRefreshRevision((revision) => revision + 1);
     void appStore.refresh();
   };
 
@@ -154,7 +156,7 @@ export function AppLayout() {
           <div ref={setRightActionTarget} className={styles.pageActions} />
         </Card>
       </div>
-      <PageActionsTarget.Provider value={{ left: leftActionTarget, right: rightActionTarget, manualRefreshRevision }}>
+      <PageActionsTarget.Provider value={{ left: leftActionTarget, right: rightActionTarget, manualRefreshRevision, manualSettingsRefreshRevision }}>
         <KeepAliveRouteOutlet
           activeCacheKey={location.pathname}
           include={keptAlivePages}

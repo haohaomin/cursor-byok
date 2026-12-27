@@ -92,6 +92,8 @@ function fixture(locale = "zh-CN") {
   const cardForActions = loadCard({ ...cardBindings, useId: () => "fixture-proxy" });
   const Page = loadPage({
     ...leaves, ...schedulerState, Button, TextInput, ProxySettingsCard, TitledCard, api, appStore: {},
+    useKeepAliveContext: () => ({ active: true, _cacheKey: "" }),
+    useManualSettingsRefreshRevision: () => 0,
     t, styles: {}, themeOptions: [{ id: "system" }], parseCompactionInteger: denied,
     window: { location: { href: "https://fixture.invalid/settings" } },
     useAppApiSettings: () => ({}), useImageGenerationSettings: () => ({}), useMessage: () => message,

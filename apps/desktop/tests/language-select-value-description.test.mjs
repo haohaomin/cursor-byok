@@ -65,6 +65,8 @@ function stage(locale) {
   const SettingsPage = loadPage({
     ...Object.fromEntries(leafNames.map(name => [name, leaf])),
     ...mockPageHooks, ...i18n, t, Select, TitledCard, styles: {}, window,
+    useKeepAliveContext: () => ({ active: true, _cacheKey: "" }),
+    useManualSettingsRefreshRevision: () => 0,
     api: new Proxy({}, { get: forbidden }), appStore: new Proxy({}, { get: forbidden }),
     UNCONFIRMED_PORT_SETTINGS: { proxy_port: 0, service_port: 0 },
     useAppStore: () => ({ busy: false, detailed: null, ports: { proxy_port: 0, service_port: 0 }, theme: "system", themeSaving: false }),

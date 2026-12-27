@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKeepAliveContext } from "keepalive-for-react";
 import { api, type CompactionSettings, type PortSettings, type ProxySettings, type ProxySettingsInput, type StatisticsStorage, type StatisticsStorageScope, type TabSettings } from "../../shared/api";
 import { PageContent } from "../../shell/layout/PageContent";
+import { useManualSettingsRefreshRevision } from "../../shell/PageActions";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CursorPromptsCard } from "./CursorPromptsCard";
@@ -39,6 +41,10 @@ function compactionDraftOf(settings: CompactionSettings): CompactionDraft {
 }
 
 export function SettingsPage() {
+  const { active, _cacheKey } = useKeepAliveContext();
+  const routeActive = !_cacheKey || active;
+  const manualSettingsRefreshRevision = useManualSettingsRefreshRevision();
+  const handledStorageRefresh = useRef(manualSettingsRefreshRevision);
   const { busy, detailed, ports, theme, themeSaving } = useAppStore();
   const portsReady = ports !== UNCONFIRMED_PORT_SETTINGS;
   const appApi = useAppApiSettings();
@@ -77,6 +83,12 @@ export function SettingsPage() {
     void readStorage();
     return () => { storageRead.current = null; };
   }, [readStorage]);
+  useEffect(() => {
+    if (handledStorageRefresh.current === manualSettingsRefreshRevision) return;
+    handledStorageRefresh.current = manualSettingsRefreshRevision;
+    // Keep activation and manual refresh independent without canceling an active read.
+    if (routeActive) void readStorage();
+  }, [manualSettingsRefreshRevision, readStorage, routeActive]);
 
   const [outboundProxy, setOutboundProxy] = useState<ProxySettings | null>(null);
   const [proxyReadFailed, setProxyReadFailed] = useState(false);
