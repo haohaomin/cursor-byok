@@ -24,10 +24,12 @@ export function CommitSettingsCard() {
   const { locale } = useI18n();
   const message = useMessage();
   const [view, setView] = useState<CommitSettingsView | null>(null);
+  const confirmedView = useRef<CommitSettingsView | null>(null);
   const [loadPhase, setLoadPhase] = useState<"loading" | "ready" | "failed">("loading");
   const [readAttempt, setReadAttempt] = useState(0);
   const retryingRead = useRef(false);
-  const [modelDraft, setModelDraft] = useState("");
+  // undefined is the ordinary clean editor; an explicit empty string is Direct.
+  const [modelDraft, setModelDraft] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
@@ -57,6 +59,7 @@ export function CommitSettingsCard() {
         const loaded = await api.commitSettings(locale);
         if (!current()) return;
         didLoad = true;
+        confirmedView.current = loaded;
         setView(loaded);
         setLoadPhase("ready");
         const promptLocale = commitPromptLocale(locale);
@@ -65,7 +68,10 @@ export function CommitSettingsCard() {
           localeSyncRequest.current = request;
           try {
             const saved = await request;
-            if (current()) setView(saved);
+            if (current()) {
+              confirmedView.current = saved;
+              setView(saved);
+            }
           } finally {
             if (localeSyncRequest.current === request) localeSyncRequest.current = null;
           }
@@ -132,9 +138,10 @@ export function CommitSettingsCard() {
   }, [locale, models, plugins, aliases]);
 
   const unavailableLabel = t("模型不可用");
-  const draftUnavailable = !modelOptions.some((option) => option.value === modelDraft);
+  const currentModelDraft = modelDraft ?? view?.model_id ?? "";
+  const draftUnavailable = !modelOptions.some((option) => option.value === currentModelDraft);
   const draftOptions = draftUnavailable
-    ? [...modelOptions, { value: modelDraft, label: unavailableLabel, group: "Cursor" }]
+    ? [...modelOptions, { value: currentModelDraft, label: unavailableLabel, group: "Cursor" }]
     : modelOptions;
 
   const persist = useCallback(async (patch: CommitSettingsPatch) => {
@@ -151,6 +158,7 @@ export function CommitSettingsCard() {
       const saved = await request;
       // A read that began before this confirmed write must not undo its result.
       saveRevision.current += 1;
+      confirmedView.current = saved;
       setView(saved);
       return saved;
     } finally {
@@ -160,22 +168,25 @@ export function CommitSettingsCard() {
 
   const editModel = useCallback(() => {
     if (!view) return;
-    setModelDraft(view.model_id);
+    setModelDraft(undefined);
     setEditing(true);
   }, [view]);
 
   const cancelModelEdit = useCallback(() => {
-    setModelDraft(view?.model_id ?? "");
+    setModelDraft(undefined);
     setEditing(false);
-  }, [view]);
+  }, []);
 
   const saveModel = useCallback(async () => {
-    if (!view || draftUnavailable) return;
+    const confirmed = confirmedView.current;
+    if (!view || !confirmed) return;
+    const selected = modelDraft ?? confirmed.model_id;
+    if (!modelOptions.some((option) => option.value === selected)) return;
     setSavingModel(true);
     try {
-      const saved = await persist({ model_id: modelDraft });
+      const saved = await persist({ model_id: selected });
       if (saved) {
-        setModelDraft(saved.model_id);
+        setModelDraft(undefined);
         setEditing(false);
       }
     } catch (cause) {
@@ -188,7 +199,7 @@ export function CommitSettingsCard() {
     } finally {
       setSavingModel(false);
     }
-  }, [draftUnavailable, modelDraft, view, persist, message]);
+  }, [modelDraft, modelOptions, view, persist, message]);
 
   const openPrompt = useCallback(() => {
     if (!pageActive || !view) return;
@@ -250,7 +261,7 @@ export function CommitSettingsCard() {
             {editing ? <div className={styles.select}>
               <ModelSelect
                 mode="single"
-                value={modelDraft}
+                value={currentModelDraft}
                 options={draftOptions}
                 disabled={savingModel}
                 label={t("生成模型")}
