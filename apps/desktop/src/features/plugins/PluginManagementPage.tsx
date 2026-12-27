@@ -227,7 +227,14 @@ function PluginCard({ plugin, onOpen }: {
     || plugin.providers.some((provider) => provider.hasModels && !provider.resourceType);
   const subtitle = plugin.providers.map((provider) => pluginText(provider.displayName, locale)).join(" · ") || plugin.id;
   const importResource = plugin.resources.find((resource) => resource.import);
-  const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
+  const exportResourcesAvailable = plugin.resources.filter((resource) => resource.canExport && resource.resources.length > 0);
+  const exportGroups = exportResourcesAvailable.map((resource) => ({
+    type: resource.type,
+    name: pluginText(resource.displayName, locale).replace(/\s+/g, " ").trim() || resource.type,
+  }));
+  // A displayed group name need not be unique, even in one plugin. Qualify
+  // every multi-group name when there is a collision, including literal suffixes.
+  const duplicateExportNames = new Set(exportGroups.map(({ name }) => name.normalize("NFKC").toLocaleLowerCase(locale))).size !== exportGroups.length;
   const moreButton = useRef<HTMLButtonElement>(null);
   const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
 
@@ -258,7 +265,9 @@ function PluginCard({ plugin, onOpen }: {
     }
   };
 
-  const exportResources = async () => {
+  const exportResources = async (resourceType: string) => {
+    const exportResource = appStore.getSnapshot().plugins.find((item) => item.id === plugin.id)?.resources
+      .find((resource) => resource.type === resourceType && resource.canExport && resource.resources.length > 0);
     if (!exportResource || exporting) return;
     setExporting(true);
     try {
@@ -304,16 +313,13 @@ function PluginCard({ plugin, onOpen }: {
           },
         ]
       : []),
-    ...(exportResource
-      ? [
-          {
-            id: "export",
-            label: t("批量导出"),
-            disabled: exporting,
-            onSelect: () => void exportResources(),
-          },
-        ]
-      : []),
+    ...exportGroups.map(({ type, name }) => ({
+      id: `export:${type}`,
+      label: exportGroups.length === 1 ? t("批量导出")
+        : `${t("批量导出")}: ${name}${duplicateExportNames ? ` (${type})` : ""}`,
+      disabled: exporting,
+      onSelect: () => void exportResources(type),
+    })),
     ...(plugin.version
       ? [{ id: "version", type: "text" as const, label: `v${plugin.version}` }]
       : []),
