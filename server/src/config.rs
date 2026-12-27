@@ -195,16 +195,64 @@ fn default_database_url() -> Result<String> {
 }
 
 fn database_url_for_dir(data_dir: &std::path::Path) -> Result<String> {
+    use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
+
+    const SQLITE_PATH: &AsciiSet = &CONTROLS.add(b'%').add(b'?').add(b'#');
+
     let database_path = data_dir.join(DATABASE_FILE_NAME);
     let database_path = database_path
         .to_str()
         .ok_or_else(|| Error::Config("database path is not valid UTF-8".into()))?;
+    // SQLx splits off query parameters and percent-decodes the filename.
+    // Escape the literal path once, leaving caller-supplied URLs untouched.
+    let database_path = utf8_percent_encode(database_path, SQLITE_PATH);
     Ok(format!("sqlite://{database_path}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_database_path_round_trips_through_sqlite_url_parsing() {
+        for name in [
+            r"C:\Users\A%20B\.cursor-byok-v3",
+            r"C:\Users\%ff 中文\.cursor-byok-v3",
+            "/home/user?work/#project",
+            "/home/user%2Fname/%25",
+        ] {
+            let dir = std::path::Path::new(name);
+            let options = database_url_for_dir(dir)
+                .unwrap()
+                .parse::<sqlx::sqlite::SqliteConnectOptions>()
+                .unwrap();
+            assert_eq!(options.get_filename(), dir.join(DATABASE_FILE_NAME));
+        }
+    }
+
+    #[tokio::test]
+    async fn managed_database_keeps_literal_percent_and_space_profiles_separate() {
+        use crate::store::{DesktopSettings, Store};
+
+        let root = tempfile::tempdir().unwrap();
+        let literal = root.path().join("User%20Name");
+        let spaced = root.path().join("User Name");
+        fs::create_dir(&literal).unwrap();
+        fs::create_dir(&spaced).unwrap();
+        let url = database_url_for_dir(&literal).unwrap();
+        let store = Store::connect(&url).await.unwrap();
+        let settings = DesktopSettings {
+            silent_start: true,
+            ..Default::default()
+        };
+        store.set_desktop_settings(settings).await.unwrap();
+        store.pool().close().await;
+        assert!(literal.join(DATABASE_FILE_NAME).is_file());
+        assert!(!spaced.join(DATABASE_FILE_NAME).exists());
+        let reopened = Store::connect(&url).await.unwrap();
+        assert!(reopened.desktop_settings().await.unwrap().silent_start);
+        reopened.pool().close().await;
+    }
 
     #[test]
     fn compaction_prompt_override_is_optional_and_reloaded() {
