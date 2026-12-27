@@ -150,3 +150,46 @@ test("the legacy full settings writer remains available", async () => {
   assert.deepEqual(await lifecycle.readDesktopSettings(), patch);
   assert.deepEqual(events, [["PUT", patch], ["GET"]]);
 });
+
+for (const observerThrows of [false, true]) {
+  test(`rollback failure observer preserves primary error identity (${observerThrows ? "throwing" : "ordinary"} observer)`, async () => {
+    const rollbackError = new Error("Fixture rollback failed");
+    writeFailure = true;
+    beforeDock = visible => { if (visible) throw rollbackError; };
+    const originalPatch = api.patchDesktopSettings;
+    let primaryError;
+    const reported = [];
+    api.patchDesktopSettings = async patch => {
+      try { return await originalPatch(patch); }
+      catch (cause) { primaryError = cause; throw cause; }
+    };
+    try {
+      await assert.rejects(lifecycle.writeDockIconVisibility(false, cause => {
+        reported.push(cause);
+        if (observerThrows) throw new Error("Fixture observer failed");
+      }), cause => {
+        assert.strictEqual(cause, primaryError);
+        assert.equal(cause.message, "Fixture storage failed");
+        assert.equal(cause.status, 503);
+        return true;
+      });
+      assert.equal(reported.length, 1);
+      assert.strictEqual(reported[0], rollbackError);
+      assert.equal(dock, false);
+      assert.deepEqual(settings, startup);
+      assert.deepEqual(events, [["GET"], ["native", false], ["PATCH", { show_dock_icon: false }], ["native", true]]);
+    } finally {
+      api.patchDesktopSettings = originalPatch;
+    }
+  });
+}
+
+test("does not report a rollback failure when the prior Dock state was restored", async () => {
+  writeFailure = true;
+  const reported = [];
+  await assert.rejects(lifecycle.writeDockIconVisibility(false, cause => reported.push(cause)), { message: "Fixture storage failed", status: 503 });
+  assert.deepEqual(reported, []);
+  assert.equal(dock, true);
+  assert.deepEqual(settings, startup);
+  assert.deepEqual(events, [["GET"], ["native", false], ["PATCH", { show_dock_icon: false }], ["native", true]]);
+});
