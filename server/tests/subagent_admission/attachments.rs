@@ -337,6 +337,56 @@ fn task_selection(paths: &[&str]) -> pb::SelectedContext {
 }
 
 #[tokio::test]
+async fn windows_rule_retries_keep_the_original_scope_and_distinguish_other_directories() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    let mut prior = vec![];
+    for (i, (path, scope, turns)) in [
+        (r"C:\前端\AGENTS.md", r"C:\前端", 1),
+        ("c:/前端/AGENTS.md", r"C:\前端", 1),
+        ("c:/前端/AGENTS.md", "c:/前端", 1),
+        ("c:/前端/AGENTS.md", "c:/后端", 2),
+        ("c:/后端/AGENTS.md", "c:/后端", 3),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = run("", None);
+        let Some(pb::agent_client_message::Message::RunRequest(req)) = &mut input.message else {
+            unreachable!()
+        };
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.user_message.as_mut().unwrap().selected_context = Some(pb::SelectedContext {
+            cursor_rules: vec![pb::SelectedCursorRule {
+                rule: Some(pb::CursorRule {
+                    full_path: path.into(),
+                    scoped_to: vec![scope.into()],
+                    content: r"Check C:\前端".into(),
+                    ..Default::default()
+                }),
+            }],
+            ..Default::default()
+        });
+        let registry = registry(&store, &provider);
+        let state = complete(&registry, &provider, &format!("rules-{i}"), &[], input).await;
+        registry.shutdown().await;
+        let history = provider.requests().pop().unwrap().history;
+        assert_eq!(state.turns.len(), turns, "case {i}");
+        assert!(history.starts_with(&prior));
+        assert_eq!(history == prior, matches!(i, 1 | 2));
+        let history_text = serde_json::to_string(&history).unwrap();
+        assert!(history_text.contains(r"C:\\前端\\AGENTS.md"));
+        assert!(history_text.contains(r"<scope>C:\\前端</scope>"));
+        assert_eq!(history_text.matches(r"Check C:\\前端").count(), turns);
+        prior = history;
+    }
+}
+
+#[tokio::test]
 async fn windows_attachment_retries_preserve_the_original_paths_and_contents() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

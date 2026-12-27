@@ -93,5 +93,22 @@ pub(super) fn selection_key(source: &pb::SelectedContext) -> Cow<'_, pb::Selecte
             key.to_mut().selected_skills[i].full_path = path;
         }
     }
+    for (i, selection) in source.cursor_rules.iter().enumerate() {
+        let Some(rule) = &selection.rule else {
+            continue;
+        };
+        if let Some(path) = changed(&rule.full_path) {
+            if let Some(rule) = &mut key.to_mut().cursor_rules[i].rule {
+                rule.full_path = path;
+            }
+        }
+        for (j, scope) in rule.scoped_to.iter().enumerate() {
+            if let Some(path) = changed(scope) {
+                if let Some(rule) = &mut key.to_mut().cursor_rules[i].rule {
+                    rule.scoped_to[j] = path;
+                }
+            }
+        }
+    }
     key
 }

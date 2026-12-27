@@ -175,6 +175,24 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
     if let std::borrow::Cow::Owned(key) = crate::cursor::client_path::selection_key(selected) {
         *selected = key;
     }
+    // The rendered listing only uses child names and commands omit the
+    // source file. Their complete paths are still in the wire comparison.
+    for root in selected
+        .folders
+        .iter_mut()
+        .filter_map(|folder| folder.directory_tree.as_mut())
+    {
+        normalize_subdirectories(root);
+    }
+    for command in &mut selected.cursor_commands {
+        if let Some(path) = command
+            .full_path
+            .as_deref()
+            .and_then(crate::cursor::client_path::windows_key)
+        {
+            command.full_path = Some(path);
+        }
+    }
     if let Some(pb::invocation_context::Data::IdeState(ide)) = selected
         .invocation_context
         .as_mut()
@@ -195,6 +213,15 @@ fn normalize_attachments(selected: &mut pb::SelectedContext, ids: &TextBlobIds) 
         }
     }
     Some(())
+}
+
+fn normalize_subdirectories(root: &mut pb::LsDirectoryTreeNode) {
+    for child in &mut root.children_dirs {
+        if let Some(path) = crate::cursor::client_path::windows_key(&child.abs_path) {
+            child.abs_path = path;
+        }
+        normalize_subdirectories(child);
+    }
 }
 
 pub(crate) struct PendingInput {
@@ -533,6 +560,37 @@ mod tests {
             },
             &TextBlobIds::default(),
         )
+    }
+
+    #[test]
+    fn child_retries_compare_nested_folder_paths_and_attached_command_paths() {
+        let key = |path: &str, name: &str| {
+            child_selection(Some(pb::SelectedContext {
+                folders: vec![pb::SelectedFolder {
+                    directory_tree: Some(pb::LsDirectoryTreeNode {
+                        children_dirs: vec![pb::LsDirectoryTreeNode {
+                            abs_path: path.into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }],
+                cursor_commands: vec![pb::SelectedCursorCommand {
+                    full_path: Some(name.into()),
+                    content: "review".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }))
+        };
+        let original = key(r"C:\前端\src", r"C:\前端\review.md").unwrap();
+        assert_eq!(
+            key("c:/前端/src", "C:/前端/review.md"),
+            Some(original.clone())
+        );
+        assert_ne!(key("c:/前端/Src", "C:/前端/review.md").unwrap(), original);
+        assert_ne!(key("c:/前端/src", "C:/后端/review.md").unwrap(), original);
     }
 
     #[test]
