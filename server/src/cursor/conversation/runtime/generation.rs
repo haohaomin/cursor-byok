@@ -309,7 +309,10 @@ pub(super) fn spawn_run_request(
             } else {
                 registry.inherit_pending(&reserved_conversation_id, &reserved_run_id).await
             };
-            let replaced_inputs = if !pending.is_empty() && continuation.is_none() {
+            let inherit_user = !pending.is_empty() && continuation.is_none()
+                && matches!(request.action.as_ref().and_then(|a| a.action.as_ref()),
+                    Some(pb::conversation_action::Action::UserMessageAction(_)));
+            let replaced_inputs = if inherit_user {
                 super::super::reconcile_user_input(&mut pending, &mut request)
             } else {
                 Vec::new()
@@ -370,6 +373,7 @@ pub(super) fn spawn_run_request(
                         &request,
                         inputs.expect("client Run passed preflight"),
                         compile::PrepareDependencies {
+                            inherit_user,
                             can_report: generation.tool_runtime.cli_reporter.is_some(),
                             parent: if generation.start == GenerationStart::Request { handle.parent() } else { None },
                             supports_image_generation: generation.tools.supports_image_generation(),
@@ -513,26 +517,23 @@ pub(super) fn spawn_run_request(
                 }
                 pending = registry.inherit_pending(&prepared.conversation_id, &prepared.run_id).await;
             }
-            // A resent question still inherits the previous owner's checkpoint,
-            // even when it replaces the entire pending batch.
-            if !pending.is_empty() || !replaced_inputs.is_empty() {
+            let mut pending = pending.into_iter().map(|batch| batch.input).collect::<Vec<_>>();
+            // User requests selected their branch before importing history.
+            // Background and continuation runs can only do so after activation.
+            if !pending.is_empty() {
                 let inherited = async {
-                    let (base, state) = background::pending_base_checkpoint(
-                        &dependencies.store,
-                        &prepared.conversation_id,
-                        prepared.base_checkpoint_id,
-                        request.conversation_state.as_ref(),
-                    ).await?;
-                    if let Some(local) = &state {
-                        let delivered = super::super::reconcile_pending_turns(&mut pending, local, &prepared.model.model_id)?;
-                        if !delivered.is_empty() {
-                            registry.confirm_initial_messages(&prepared.conversation_id, &prepared.run_id, &delivered).await;
-                        }
-                        crate::cursor::checkpoint::publish_missing(
-                            &dependencies.store, &blob_sync, supplied, local,
+                    if !inherit_user {
+                        prepared.base_checkpoint_id = checkpoint.inherit_pending(
+                            &prepared.conversation_id, prepared.base_checkpoint_id,
                         ).await?;
                     }
-                    Ok((base, state))
+                    let delivered = super::super::reconcile_pending_turns(
+                        &mut pending, checkpoint.presentation(), &prepared.model.model_id,
+                    )?;
+                    if !delivered.is_empty() {
+                        registry.confirm_initial_messages(&prepared.conversation_id, &prepared.run_id, &delivered).await;
+                    }
+                    Ok(())
                 };
                 let inherited = tokio::select! {
                     biased;
@@ -540,30 +541,17 @@ pub(super) fn spawn_run_request(
                     _ = run_cancellation.cancelled() => Err(crate::Error::Cancelled),
                     result = inherited => result,
                 };
-                let (base, state) = match inherited {
-                    Ok(base) => base,
-                    Err(error) => {
-                        let finish = if matches!(error, crate::Error::Cancelled) {
-                            TransportFinish::Cancelled
-                        } else {
-                            TransportFinish::Failed(error)
-                        };
-                        let _ = handle
-                            .command(TransportCommand::RunFinished {
-                                generation: generation.id,
-                                finish: RunFinish::Transport(finish),
-                            })
-                            .await;
-                        return;
-                    }
-                };
-                prepared.base_checkpoint_id = base;
-                if let Some(state) = state {
-                    checkpoint = CheckpointBuilder::new(
-                        dependencies.store.clone(),
-                        blob_sync.clone(),
-                        Some(state),
-                    );
+                if let Err(error) = inherited {
+                    let finish = if matches!(error, crate::Error::Cancelled) {
+                        TransportFinish::Cancelled
+                    } else {
+                        TransportFinish::Failed(error)
+                    };
+                    let _ = handle.command(TransportCommand::RunFinished {
+                        generation: generation.id,
+                        finish: RunFinish::Transport(finish),
+                    }).await;
+                    return;
                 }
             }
             // A promoted action still belongs to Cursor's unprocessed list.

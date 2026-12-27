@@ -62,6 +62,7 @@ async fn prepare_for_client(
         &request,
         inputs,
         PrepareDependencies {
+            inherit_user: false,
             can_report,
             parent: None,
             supports_image_generation: false,

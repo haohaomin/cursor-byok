@@ -392,7 +392,7 @@ async fn replace_blocked_continuation(registry: &ConversationRegistry, handle: &
     assert_eq!(receipt.await, CommandResult::RunEnded);
     let inherited = registry.inherit_pending(&id, &replacement).await;
     assert_eq!(inherited.len(), 1);
-    assert_eq!(inherited[0].event_id, "accepted");
+    assert_eq!(inherited[0].input.event_id, "accepted");
     registry.forget(&id, &replacement).await;
 }
 

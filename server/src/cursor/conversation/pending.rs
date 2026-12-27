@@ -1,7 +1,7 @@
 //! Stores messages waiting across Run lifecycle boundaries.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
 };
 
@@ -19,11 +19,23 @@ pub(super) type TaskCard = Arc<super::task::CompletedTask>;
 pub(super) struct PendingBatch {
     pub input: CompiledMessages,
     pub task: Option<TaskCard>,
+    pub context: Option<Arc<QueuedContext>>,
+}
+
+// Keep just the unconfirmed content needed to recompile a replacement.
+// Workspace, mode and approval settings always come from the new request.
+pub(super) struct QueuedContext {
+    pub notes: Vec<pb::UserMessage>,
+    pub history: Option<pb::ConversationHistory>,
 }
 
 impl From<CompiledMessages> for PendingBatch {
     fn from(input: CompiledMessages) -> Self {
-        Self { input, task: None }
+        Self {
+            input,
+            task: None,
+            context: None,
+        }
     }
 }
 
@@ -32,7 +44,7 @@ impl From<CompiledMessages> for PendingBatch {
 /// inherited inputs as separate turns in delivery order. The previous owner's
 /// retry copies stay in the registry until the new initial checkpoint is saved.
 pub(super) fn reconcile_user_input(
-    pending: &mut Vec<CompiledMessages>,
+    pending: &mut Vec<PendingBatch>,
     request: &mut pb::AgentRunRequest,
 ) -> Vec<String> {
     let Some(pb::conversation_action::Action::UserMessageAction(action)) =
@@ -42,8 +54,9 @@ pub(super) fn reconcile_user_input(
     };
     let mut replaced = Vec::new();
     let mut inherited = HashSet::new();
-    let current = action.user_message.as_ref().map(|u| u.message_id.as_str());
-    pending.retain(|batch| {
+    let current = action.user_message.as_ref().map(|u| u.message_id.clone());
+    pending.retain(|queued| {
+        let batch = &queued.input;
         if batch.delivery != super::MessageDelivery::BreakMessages {
             return true;
         }
@@ -51,8 +64,11 @@ pub(super) fn reconcile_user_input(
             if user.message_id.is_empty() {
                 continue;
             }
-            if Some(user.message_id.as_str()) == current {
+            if Some(&user.message_id) == current.as_ref() {
                 replaced.push(batch.event_id.clone());
+                if let Some(context) = &queued.context {
+                    context.restore(action);
+                }
                 return false;
             }
             inherited.insert(user.message_id.clone());
@@ -66,6 +82,34 @@ pub(super) fn reconcile_user_input(
     });
     action.retain_unconfirmed(|id| inherited.contains(id));
     replaced
+}
+
+impl QueuedContext {
+    fn restore(&self, action: &mut pb::UserMessageAction) {
+        if action.trailing_conversation_history.is_none() {
+            action
+                .trailing_conversation_history
+                .clone_from(&self.history);
+        }
+        // An explicit edit replaces the corresponding note. Never identify
+        // anonymous notes by comparing their text.
+        let positions: HashMap<_, _> = self
+            .notes
+            .iter()
+            .enumerate()
+            .filter(|(_, note)| !note.message_id.is_empty())
+            .map(|(i, note)| (note.message_id.as_str(), i))
+            .collect();
+        let mut notes = self.notes.clone();
+        for note in action.prepend_user_messages.drain(..) {
+            if let Some(&i) = positions.get(note.message_id.as_str()) {
+                notes[i] = note;
+            } else {
+                notes.push(note);
+            }
+        }
+        action.prepend_user_messages = notes;
+    }
 }
 
 // A previous owner may have saved its turns but still be waiting for a KV

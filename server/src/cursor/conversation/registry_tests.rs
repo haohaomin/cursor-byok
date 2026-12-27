@@ -332,7 +332,7 @@ async fn inherited_batches_are_released_only_by_the_owning_runs_initial_commit()
         );
         let inherited = registry.inherit_pending(&conversation, &run_id).await;
         assert_eq!(inherited.len(), 1);
-        assert_eq!(inherited[0].event_id, "inherited");
+        assert_eq!(inherited[0].input.event_id, "inherited");
         assert!(!registry.has_pending(&conversation).await);
         registry
             .confirm_initial_messages(&conversation, &RunId::new("old"), &["inherited".into()])

@@ -161,6 +161,7 @@ impl CursorRunContext {
 }
 
 pub(crate) struct PrepareDependencies<'a> {
+    pub inherit_user: bool,
     pub can_report: bool,
     pub parent: Option<crate::cursor::TransportParent>,
     pub supports_image_generation: bool,
@@ -341,6 +342,7 @@ pub(crate) async fn prepare(
     dependencies: PrepareDependencies<'_>,
 ) -> Result<(PreparedRun, CursorRunContext)> {
     let PrepareDependencies {
+        inherit_user,
         can_report,
         parent,
         supports_image_generation,
@@ -496,6 +498,23 @@ pub(crate) async fn prepare(
             Some(head) => head,
             None => store.ensure_conversation(&conversation_id).await?,
         },
+    };
+    // Select the owner's branch before anchoring the new user. Appending
+    // trailing history to a stale prefix first would create a divergent branch
+    // and also make already committed notes look unconfirmed.
+    let proposed_base_checkpoint_id = if inherit_user {
+        let base = checkpoint
+            .inherit_pending(&conversation_id, proposed_base_checkpoint_id)
+            .await?;
+        if !explicit && base != proposed_base_checkpoint_id {
+            mode_number = inherited_mode(
+                mode_number,
+                checkpoint.recover_mode().await?.unwrap_or_default(),
+            );
+        }
+        base
+    } else {
+        proposed_base_checkpoint_id
     };
     let history = user_action
         .and_then(|action| action.conversation_history.as_ref())

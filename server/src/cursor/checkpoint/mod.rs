@@ -3,6 +3,7 @@
 mod builder;
 mod derived;
 mod files;
+mod handoff;
 mod inputs;
 pub mod messages;
 mod presentation;

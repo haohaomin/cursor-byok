@@ -177,6 +177,7 @@ impl Tasks {
                 turn_users: Vec::new(),
             },
             task: Some(task),
+            context: None,
         })
     }
 

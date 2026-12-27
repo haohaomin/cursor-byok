@@ -533,11 +533,11 @@ impl ConversationRegistry {
 
     /// Transfer inherited input to its new owner without discarding the retry copy.
     /// Engine startup can fail before committing any initial messages.
-    pub(crate) async fn inherit_pending(
+    pub(super) async fn inherit_pending(
         &self,
         conversation_id: &ConversationId,
         run_id: &RunId,
-    ) -> Vec<CompiledMessages> {
+    ) -> Vec<PendingBatch> {
         let current = self.inner.current.lock().await;
         let Some(active) = current
             .get(conversation_id)
@@ -567,7 +567,7 @@ impl ConversationRegistry {
             inherited.push(batch);
         }
         *owned = inherited;
-        batches.into_iter().map(|batch| batch.input).collect()
+        batches
     }
 
     pub(super) async fn task_cards(

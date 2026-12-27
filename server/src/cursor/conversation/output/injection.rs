@@ -1,4 +1,5 @@
 //! Compiles live context/user batches and queues them before awaiting delivery.
+use super::super::{PendingBatch, QueuedContext};
 use super::{
     events, pb, CompiledMessages, ConversationId, ConversationOutput, InjectionState,
     MessageDelivery, StepBuffer,
@@ -8,8 +9,15 @@ use crate::{
         compile_injection, compile_user_message_action, hydrate_runtime, inherited_mode,
         prompt_mode,
     },
+    model::CanonicalMessage,
     Error, Result,
 };
+
+#[derive(Default)]
+struct InjectionContext {
+    history: Vec<CanonicalMessage>,
+    queued: Option<QueuedContext>,
+}
 
 impl ConversationOutput {
     fn is_initial_user(&self, id: &str) -> bool {
@@ -137,7 +145,15 @@ impl ConversationOutput {
             injection_id,
             Some(user_message),
             action.request_context.as_ref(),
-            history,
+            InjectionContext {
+                history,
+                queued: (!action.prepend_user_messages.is_empty()
+                    || action.trailing_conversation_history.is_some())
+                .then_some(QueuedContext {
+                    notes: action.prepend_user_messages,
+                    history: action.trailing_conversation_history,
+                }),
+            },
             message,
             state,
         )
@@ -263,7 +279,7 @@ impl ConversationOutput {
                 }
                 _ => None,
             },
-            Vec::new(),
+            InjectionContext::default(),
             message,
             state,
         )
@@ -365,10 +381,11 @@ impl ConversationOutput {
         injection_id: String,
         user_message: Option<pb::UserMessage>,
         request_context: Option<&pb::RequestContext>,
-        mut messages: Vec<crate::model::CanonicalMessage>,
-        message: crate::model::CanonicalMessage,
+        context: InjectionContext,
+        message: CanonicalMessage,
         state: InjectionState<'_>,
     ) -> Result<()> {
+        let mut messages = context.history;
         let event_id = message
             .runtime_event_id
             .clone()
@@ -388,12 +405,16 @@ impl ConversationOutput {
             .registry
             .queue_delivery(
                 &conversation_id,
-                CompiledMessages {
-                    event_id,
-                    target_run_id: Some(self.run.run_id().clone()),
-                    messages,
-                    delivery: MessageDelivery::BreakMessages,
-                    turn_users: user_message.iter().cloned().collect(),
+                PendingBatch {
+                    input: CompiledMessages {
+                        event_id,
+                        target_run_id: Some(self.run.run_id().clone()),
+                        messages,
+                        delivery: MessageDelivery::BreakMessages,
+                        turn_users: user_message.iter().cloned().collect(),
+                    },
+                    task: None,
+                    context: context.queued.map(Into::into),
                 },
                 detached_results,
             )

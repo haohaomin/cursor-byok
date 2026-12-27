@@ -21,6 +21,27 @@ async fn edited_replacement_uses_the_new_text_for_the_same_id() {
     check_replacement("next", "EDITED_GOAL", false).await;
 }
 
+#[tokio::test]
+async fn replacement_updates_the_queued_note_and_repeats_the_tail() {
+    check_replacement("next", "NEW_GOAL", true).await;
+}
+
+fn tail() -> pb::ConversationHistory {
+    use pb::{conversation_history_message::Message, conversation_history_user_content::Content};
+    pb::ConversationHistory {
+        messages: vec![pb::ConversationHistoryMessage {
+            message: Some(Message::User(pb::ConversationHistoryUserMessage {
+                content: vec![pb::ConversationHistoryUserContent {
+                    content: Some(Content::Text(pb::ConversationHistoryTextContent {
+                        text: "QUEUED_HISTORY".into(),
+                    })),
+                }],
+            })),
+        }],
+        ..Default::default()
+    }
+}
+
 async fn check_replacement(id: &str, text: &str, prepend: bool) {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
@@ -29,11 +50,14 @@ async fn check_replacement(id: &str, text: &str, prepend: bool) {
     provider.push_pending();
     provider.push(text_response("FIRST_REPLY", 100, 10));
     provider.push(text_response("LAST_REPLY", 100, 10));
-    let registry = TransportRegistry::new(
-        store,
-        Arc::new(provider.clone()),
-        PromptCompiler::new(PromptAssets::embedded().unwrap()),
-    );
+    let open = || {
+        TransportRegistry::new(
+            store.clone(),
+            Arc::new(provider.clone()),
+            PromptCompiler::new(PromptAssets::embedded().unwrap()),
+        )
+    };
+    let registry = open();
     // The new connection is one checkpoint behind the owner it replaces.
     let previous = run(
         &registry,
@@ -69,7 +93,26 @@ async fn check_replacement(id: &str, text: &str, prepend: bool) {
         while provider.requests().len() != 3 {
             tokio::task::yield_now().await;
         }
-        append(1, follow_up()).await;
+        let mut queued = follow_up();
+        let Some(Client::ConversationAction(pb::ConversationAction {
+            action: Some(Action::UserMessageAction(action)),
+            ..
+        })) = &mut queued.message
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: "prior-note".into(),
+            text: "UNCONFIRMED_NOTE".into(),
+            ..Default::default()
+        });
+        action.prepend_user_messages.push(pb::UserMessage {
+            message_id: "following-note".into(),
+            text: "FOLLOWING_NOTE".into(),
+            ..Default::default()
+        });
+        action.trailing_conversation_history = Some(tail());
+        append(1, queued).await;
         loop {
             let frame = rx.recv().await.unwrap();
             let (_, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
@@ -98,10 +141,24 @@ async fn check_replacement(id: &str, text: &str, prepend: bool) {
             unreachable!()
         };
         action.prepend_user_messages.push(pb::UserMessage {
-            text: "NEW_GOAL".into(),
-            message_id: "next".into(),
+            text: "STALE_NOTE".into(),
+            message_id: "recent".into(),
             ..Default::default()
         });
+        if id == "next" {
+            action.prepend_user_messages.push(pb::UserMessage {
+                text: "EDITED_NOTE".into(),
+                message_id: "prior-note".into(),
+                ..Default::default()
+            });
+            action.trailing_conversation_history = Some(tail());
+        } else {
+            action.prepend_user_messages.push(pb::UserMessage {
+                text: "NEW_GOAL".into(),
+                message_id: "next".into(),
+                ..Default::default()
+            });
+        }
     }
     let other = usize::from(id != "next");
     let count = other + usize::from(text == "NEW_GOAL");
@@ -111,11 +168,32 @@ async fn check_replacement(id: &str, text: &str, prepend: bool) {
         .pop()
         .unwrap();
     let history = serde_json::to_string(&provider.requests()[3].history).unwrap();
-    assert_eq!(history.matches("RECENT_ANSWER").count(), 1);
+    let edited = prepend && id == "next";
+    let check_context = |history: &str| {
+        assert!(!history.contains("STALE_NOTE"));
+        assert_eq!(history.matches("FOLLOWING_NOTE").count(), 1);
+        let first = if edited {
+            "EDITED_NOTE"
+        } else {
+            "UNCONFIRMED_NOTE"
+        };
+        assert!(history.find(first).unwrap() < history.find("FOLLOWING_NOTE").unwrap());
+        assert_eq!(history.matches("QUEUED_HISTORY").count(), 1);
+        assert_eq!(
+            history.matches("UNCONFIRMED_NOTE").count(),
+            usize::from(!edited)
+        );
+        assert_eq!(history.matches("EDITED_NOTE").count(), usize::from(edited));
+        assert_eq!(history.matches("RECENT_ANSWER").count(), 1);
+        assert!(history.find("RECENT_ANSWER").unwrap() < history.find("QUEUED_HISTORY").unwrap());
+    };
+    check_context(&history);
     assert_eq!(history.matches("NEW_GOAL").count(), count);
     assert!(history.contains(text));
     assert_eq!(after.turns.len(), 3 + other);
     // The transferred input must leave the queue once the replacement is committed.
+    registry.shutdown().await;
+    let registry = open();
     let last = run(
         &registry,
         "last",
@@ -124,7 +202,11 @@ async fn check_replacement(id: &str, text: &str, prepend: bool) {
     .await;
     assert_eq!(last.checkpoints.last().unwrap().turns.len(), 4 + other);
     let history = serde_json::to_string(&provider.requests()[4].history).unwrap();
-    assert_eq!(history.matches("RECENT_ANSWER").count(), 1);
+    check_context(&history);
+    assert!(provider.requests()[4]
+        .history
+        .starts_with(&provider.requests()[3].history));
     assert_eq!(history.matches("NEW_GOAL").count(), count);
     assert!(history.contains("FIRST_REPLY"));
+    registry.shutdown().await;
 }
