@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Copy)]
 enum Reply {
     Context,
+    Staged,
     FinishWhileLoading,
     FinishWithShell,
     ReplaceAfterQueue,
@@ -35,6 +36,11 @@ async fn a_run_finishing_during_context_hydration_continues_with_the_accepted_in
 #[tokio::test]
 async fn missing_live_parts_request_current_static_context_without_losing_dynamic_fields() {
     exercise(Reply::Context).await;
+}
+
+#[tokio::test]
+async fn live_rule_uses_the_clients_staged_snapshot_before_requesting_a_newer_context() {
+    exercise(Reply::Staged).await;
 }
 
 #[tokio::test]
@@ -224,6 +230,18 @@ async fn exercise(reply: Reply) {
     let parts = followup.request_context_parts.as_mut().unwrap();
     parts.rules_blob_id = id.as_bytes().to_vec();
     parts.rules_byte_length = rules.len() as u32 + u32::from(matches!(reply, Reply::InvalidLength));
+    if matches!(reply, Reply::Staged) {
+        parts
+            .dynamic_context
+            .as_mut()
+            .unwrap()
+            .non_file_rules
+            .clear();
+        let empty = BlobId::digest(&[]).as_bytes().to_vec();
+        parts.skills_blob_id = empty.clone();
+        parts.subagents_blob_id = empty.clone();
+        parts.mcps_blob_id = empty;
+    }
     if matches!(reply, Reply::Context) {
         let skills = pb::RequestContextSkillsPart {
             agent_skills: vec![pb::AgentSkill {
@@ -364,6 +382,7 @@ async fn exercise(reply: Reply) {
                     continue;
                 }
                 match reply {
+                    Reply::Staged => panic!("client already staged the rule for this message"),
                     Reply::Context
                     | Reply::FinishWhileLoading
                     | Reply::FinishWithShell
@@ -456,6 +475,15 @@ async fn exercise(reply: Reply) {
             }
             Some(pb::agent_server_message::Message::KvServerMessage(kv)) => {
                 let message = match kv.message.unwrap() {
+                    pb::kv_server_message::Message::GetBlobArgs(args)
+                        if matches!(reply, Reply::Staged) =>
+                    {
+                        assert_eq!(args.blob_id, id.as_bytes());
+                        pb::kv_client_message::Message::GetBlobResult(pb::GetBlobResult {
+                            blob_data: Some(rules.clone()),
+                            error: None,
+                        })
+                    }
                     pb::kv_server_message::Message::SetBlobArgs(_) => {
                         pb::kv_client_message::Message::SetBlobResult(pb::SetBlobResult {
                             error: None,
@@ -537,13 +565,20 @@ async fn exercise(reply: Reply) {
         "a retry of accepted input must not be rejected during finalization"
     );
     match reply {
-        Reply::Context | Reply::FinishWhileLoading => {
+        Reply::Context | Reply::Staged | Reply::FinishWhileLoading => {
             assert!(terminal.get("error").is_none(), "{terminal}");
-            assert_eq!(context_requests, 1);
+            assert_eq!(
+                context_requests,
+                usize::from(!matches!(reply, Reply::Staged))
+            );
             assert_eq!(delivered, 1);
             assert_eq!(requests.len(), 2);
             let body = text(contexts(&requests[1]).last().unwrap());
             assert!(body.contains("SESSION_B") && body.contains("HYDRATED_STATIC_RULE"));
+            if matches!(reply, Reply::Staged) {
+                assert_eq!(store.get_blob(&id).await.unwrap(), Some(rules));
+                assert!(requests[1].history.starts_with(&requests[0].history));
+            }
             assert!(!body.contains("FETCHED_DYNAMIC_MUST_NOT_REPLACE_INPUT"));
             if matches!(reply, Reply::Context) {
                 assert!(

@@ -11,6 +11,8 @@ use crate::{
     Error, Result,
 };
 
+pub(in crate::cursor) const CONTEXT_TIMEOUT: Duration = Duration::from_secs(60);
+
 struct PendingContext {
     id: u32,
     sender: oneshot::Sender<Result<pb::RequestContext>>,
@@ -115,7 +117,7 @@ impl RequestContextSynchronizer {
                 stream_closed.cancelled().await;
                 tokio::time::sleep(Duration::from_millis(500)).await;
             } => Err(Error::Protocol("Cursor request context stream closed before returning a result".into())),
-            _ = tokio::time::sleep(Duration::from_secs(60)) => Err(Error::Protocol("request context timed out".into())),
+            _ = tokio::time::sleep(CONTEXT_TIMEOUT) => Err(Error::Protocol("request context timed out".into())),
         }
     }
 

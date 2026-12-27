@@ -146,6 +146,8 @@ async fn malformed_replacements_leave_the_active_read_running() {
         "root-order",
         "context",
         "context-rejected",
+        "context-staged-wrong-id",
+        "context-staged-wrong-length",
         "context-invalid",
         "context-invalid-with-miss",
         "context-mcp",
@@ -271,12 +273,16 @@ async fn malformed_replacements_leave_the_active_read_running() {
                     })
             }
             "context-rejected"
+            | "context-staged-wrong-id"
+            | "context-staged-wrong-length"
             | "context-invalid"
             | "context-mcp"
             | "context-invalid-with-miss"
             | "context-length-with-miss" => {
                 let part: &[u8] = match case {
                     "context-rejected" => b"uncached",
+                    "context-staged-wrong-id" => b"\x0a\x03\x0a\x01a",
+                    "context-staged-wrong-length" => b"\x0a\x03\x0a\x01b",
                     "context-invalid" | "context-invalid-with-miss" => &[0xff],
                     _ => &[10, 0], // A single MCP definition with no name.
                 };
@@ -296,7 +302,10 @@ async fn malformed_replacements_leave_the_active_read_running() {
                     parts.skills_blob_id = id.clone();
                     parts.skills_byte_length = part.len() as u32;
                 }
-                if case != "context-rejected" {
+                if case.starts_with("context-staged-") {
+                    parts.dynamic_context = Some(Default::default());
+                    parts.skills_byte_length += u32::from(case.ends_with("wrong-length"));
+                } else if case != "context-rejected" {
                     request.pre_fetched_blobs.push(pb::PreFetchedBlob {
                         id,
                         value: part.to_vec(),
@@ -389,6 +398,8 @@ async fn malformed_replacements_leave_the_active_read_running() {
                     "root-kv" => Some(br#"{"role":"user","content":"from client"}"#),
                     "text-kv" => None,
                     "prepend-kv" => Some(b"mismatched"),
+                    "context-staged-wrong-id" => Some(b"\x0a\x03\x0a\x01z"),
+                    "context-staged-wrong-length" => Some(b"\x0a\x03\x0a\x01b"),
                     _ => panic!("unexpected KV GET for {case}"),
                 };
                 assert!(matches!(
@@ -415,6 +426,20 @@ async fn malformed_replacements_leave_the_active_read_running() {
                 .await;
             }
         };
+        if case.starts_with("context-staged-") {
+            let expected = if case.ends_with("wrong-id") {
+                "hash mismatch"
+            } else {
+                "length mismatch"
+            };
+            assert!(
+                terminal["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(expected),
+                "{terminal}"
+            );
+        }
         if case.starts_with("hidden") {
             assert!(terminal["error"]["message"]
                 .as_str()

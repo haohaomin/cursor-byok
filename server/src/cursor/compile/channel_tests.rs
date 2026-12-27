@@ -929,12 +929,13 @@ async fn only_cli_user_runs_without_a_snapshot_request_workspace_context() {
     let registry = TransportRegistry::new(store.clone(), Arc::new(NoCalls), compiler);
     let handle = registry.get_or_create("cli").await.unwrap();
     let mut output = handle.subscribe();
+    let blobs = BlobSynchronizer::new("cli".into(), store.clone(), handle.clone());
     let sync = RequestContextSynchronizer::new(handle.clone(), store);
     let mut req = user("model");
     req.action.as_mut().unwrap().request_context_parts = None;
     // A GUI run missing context must not wait for an executor response.
     assert_eq!(
-        context::hydrate(&req, &sync).await.unwrap(),
+        context::hydrate(&req, &sync, &blobs).await.unwrap(),
         pb::RequestContext::default()
     );
     handle
@@ -958,11 +959,14 @@ async fn only_cli_user_runs_without_a_snapshot_request_workspace_context() {
         let expected = context::request_context(&supplied)
             .cloned()
             .unwrap_or_default();
-        assert_eq!(context::hydrate(&supplied, &sync).await.unwrap(), expected);
+        assert_eq!(
+            context::hydrate(&supplied, &sync, &blobs).await.unwrap(),
+            expected
+        );
     }
     assert!(output.try_recv().is_err());
 
-    let mut loading = std::pin::pin!(context::hydrate(&req, &sync));
+    let mut loading = std::pin::pin!(context::hydrate(&req, &sync, &blobs));
     assert!(futures_util::poll!(&mut loading).is_pending());
     let frame = output.try_recv().unwrap();
     let (_, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();

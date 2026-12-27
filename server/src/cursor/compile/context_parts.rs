@@ -3,52 +3,57 @@ use std::mem::take;
 
 use prost::Message;
 
-use super::{pb, BlobId, Error, RequestContextSynchronizer, Result};
+use super::{pb, BlobId, BlobSynchronizer, Error, RequestContextSynchronizer, Result};
+use crate::cursor::services::context_sync::CONTEXT_TIMEOUT;
 
 pub(super) async fn hydrate(
     mut context: pb::RequestContext,
     parts: Option<&pb::RequestContextPartReferences>,
     conversation_id: &str,
     sync: &RequestContextSynchronizer,
+    blobs: &BlobSynchronizer,
 ) -> Result<pb::RequestContext> {
     let Some(parts) = parts else {
         return Ok(context);
     };
 
-    // Validate every available part before requesting a newer client snapshot.
-    // A missing skill must not replace valid rules, roles or tool definitions.
-    let rules = resolve(
-        sync,
-        "rules",
-        &parts.rules_blob_id,
-        parts.rules_byte_length,
-        take_rules(&mut context),
-    )
-    .await?;
-    let skills = resolve(
-        sync,
-        "skills",
-        &parts.skills_blob_id,
-        parts.skills_byte_length,
-        take_skills(&mut context),
-    )
-    .await?;
-    let subagents = resolve(
-        sync,
-        "subagents",
-        &parts.subagents_blob_id,
-        parts.subagents_byte_length,
-        take_subagents(&mut context),
-    )
-    .await?;
-    let mcps = resolve(
-        sync,
-        "MCP",
-        &parts.mcps_blob_id,
-        parts.mcps_byte_length,
-        take_mcps(&mut context),
-    )
-    .await?;
+    // In ref_only mode Cursor stages all four static parts for KV GET. A
+    // later RequestContext response may already describe another directory.
+    let staged = parts.dynamic_context.as_ref().map(|_| blobs);
+    let (rules, skills, subagents, mcps) = tokio::try_join!(
+        resolve(
+            sync,
+            staged,
+            "rules",
+            &parts.rules_blob_id,
+            parts.rules_byte_length,
+            take_rules(&mut context)
+        ),
+        resolve(
+            sync,
+            staged,
+            "skills",
+            &parts.skills_blob_id,
+            parts.skills_byte_length,
+            take_skills(&mut context)
+        ),
+        resolve(
+            sync,
+            staged,
+            "subagents",
+            &parts.subagents_blob_id,
+            parts.subagents_byte_length,
+            take_subagents(&mut context)
+        ),
+        resolve(
+            sync,
+            staged,
+            "MCP",
+            &parts.mcps_blob_id,
+            parts.mcps_byte_length,
+            take_mcps(&mut context)
+        ),
+    )?;
 
     let (rules, skills, subagents, mcps) = match (rules, skills, subagents, mcps) {
         (Some(rules), Some(skills), Some(subagents), Some(mcps)) => {
@@ -138,6 +143,7 @@ pub(in crate::cursor::compile) fn validate_parts(
 
 async fn resolve<T: Message + Default>(
     sync: &RequestContextSynchronizer,
+    staged: Option<&BlobSynchronizer>,
     name: &str,
     raw_id: &[u8],
     expected_length: u32,
@@ -159,7 +165,13 @@ async fn resolve<T: Message + Default>(
         check_length(0)?;
         return Ok(Some(T::default()));
     }
-    let Some(bytes) = sync.get(&id).await? else {
+    let data = match staged {
+        Some(blobs) => tokio::time::timeout(CONTEXT_TIMEOUT, blobs.get(&id))
+            .await
+            .map_err(|_| Error::Protocol(format!("{name} context Blob request timed out")))??,
+        None => sync.get(&id).await?,
+    };
+    let Some(bytes) = data else {
         // Cursor's dual mode includes both the references and their bodies.
         let bytes = inline.encode_to_vec();
         if BlobId::digest(&bytes) != id {

@@ -36,6 +36,7 @@ use crate::{
 pub async fn hydrate(
     request: &pb::AgentRunRequest,
     context_sync: &RequestContextSynchronizer,
+    blobs: &BlobSynchronizer,
 ) -> Result<pb::RequestContext> {
     let context = request_context(request);
     let parts = request
@@ -52,6 +53,7 @@ pub async fn hydrate(
         parts,
         conversation_id,
         context_sync,
+        blobs,
     )
     .await
 }
@@ -61,6 +63,7 @@ pub(crate) async fn hydrate_runtime(
     parts: Option<&pb::RequestContextPartReferences>,
     conversation_id: &str,
     context_sync: &RequestContextSynchronizer,
+    blobs: &BlobSynchronizer,
     local_rules_dir: Option<&Path>,
 ) -> Result<Option<pb::RequestContext>> {
     if inline.is_none() && parts.is_none() {
@@ -71,7 +74,8 @@ pub(crate) async fn hydrate_runtime(
         .or(inline)
         .cloned()
         .unwrap_or_default();
-    let mut context = context_parts::hydrate(context, parts, conversation_id, context_sync).await?;
+    let mut context =
+        context_parts::hydrate(context, parts, conversation_id, context_sync, blobs).await?;
     if let Some(path) = local_rules_dir {
         merge_local_rules(&mut context, path);
     }

@@ -319,7 +319,7 @@ pub(crate) async fn preflight(
     } else {
         None
     };
-    let request_context = context::hydrate(request, context_sync).await?;
+    let request_context = context::hydrate(request, context_sync, blobs).await?;
     if context::inline_tools(request).is_none() {
         context::add_mcp_tools(&mut dynamic, &request_context.tools)?;
     }

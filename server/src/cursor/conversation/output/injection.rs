@@ -284,6 +284,7 @@ impl ConversationOutput {
             parts,
             &self.context.exec.conversation_id,
             &self.context_sync,
+            &self.blob_sync,
             self.registry.dependencies().local_rules_dir.as_deref(),
         )
         .await?;
