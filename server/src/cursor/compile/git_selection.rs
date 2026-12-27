@@ -32,6 +32,37 @@ pub(super) fn append(selected: &pb::SelectedContext, sections: &mut Vec<String>)
     }
 }
 
+pub(super) fn references(selected: &pb::SelectedContext) -> impl Iterator<Item = &[u8]> {
+    selected
+        .selected_pull_requests
+        .iter()
+        .filter_map(|pr| pr.blob_id.as_deref())
+        .chain(
+            selected
+                .git_pr_diff_selections
+                .iter()
+                .filter_map(|diff| diff.blob_id.as_deref()),
+        )
+        .filter(|id| !id.is_empty())
+}
+
+// Only a complete inline review can supply bytes for another bubble.
+// A reference may carry an obsolete preview alongside its ID.
+pub(super) fn inline(selected: &pb::SelectedContext) -> impl Iterator<Item = Vec<u8>> + '_ {
+    selected
+        .selected_pull_requests
+        .iter()
+        .filter(|pr| pr.blob_id.as_ref().is_none_or(Vec::is_empty))
+        .map(Message::encode_to_vec)
+        .chain(
+            selected
+                .git_pr_diff_selections
+                .iter()
+                .filter(|diff| diff.blob_id.as_ref().is_none_or(Vec::is_empty))
+                .map(Message::encode_to_vec),
+        )
+}
+
 // A PR Blob encodes the complete protobuf, including the path and line range.
 // The envelope may contain stale preview fields. Never fetch the URL or open
 // the client's checkout on the server.

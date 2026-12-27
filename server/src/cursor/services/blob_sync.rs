@@ -592,7 +592,7 @@ impl BlobSynchronizer {
     pub(in crate::cursor) async fn cache_matching<'a>(
         &self,
         references: impl Iterator<Item = &'a [u8]>,
-        inline: impl Iterator<Item = &'a [u8]>,
+        mut inline: impl Iterator<Item = impl AsRef<[u8]>>,
     ) -> Result<()> {
         let mut missing = HashSet::new();
         for raw in references {
@@ -601,10 +601,12 @@ impl BlobSynchronizer {
                 missing.insert(id);
             }
         }
-        for bytes in inline {
-            if missing.is_empty() {
+        // Do not encode another inline message once all references are satisfied.
+        while !missing.is_empty() {
+            let Some(value) = inline.next() else {
                 break;
-            }
+            };
+            let bytes = value.as_ref();
             let id = BlobId::digest(bytes);
             if missing.remove(&id) {
                 self.cache_received(&id, bytes).await?;

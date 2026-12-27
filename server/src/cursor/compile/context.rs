@@ -413,17 +413,9 @@ pub(super) async fn validate_selection(
             Some(pb::extra_context_entry::DataOrBlobId::BlobId(_))
         )
     });
-    let reviews = selection
-        .selected_pull_requests
-        .iter()
-        .filter_map(|pr| pr.blob_id.as_deref());
-    let diffs = selection
-        .git_pr_diff_selections
-        .iter()
-        .filter_map(|diff| diff.blob_id.as_deref());
     // A well-formed ID can still point to missing text or malformed review
     // data. Resolve references before this request takes over an active run.
-    if text || reviews.chain(diffs).any(|id| !id.is_empty()) {
+    if text || git_selection::references(selection).next().is_some() {
         selected_context(user, blobs, false).await?;
     }
     Ok(())
@@ -473,6 +465,12 @@ pub(crate) async fn cache_duplicate_attachments(
         };
         let inline = copies.iter().flat_map(inline_selections).map(str::as_bytes);
         blobs.cache_matching(selection_ids(owner), inline).await?;
+        blobs
+            .cache_matching(
+                git_selection::references(owner),
+                copies.iter().flat_map(git_selection::inline),
+            )
+            .await?;
         super::images::cache_copies(owner, copies, blobs).await?;
     }
     Ok(())
@@ -489,6 +487,12 @@ pub(super) async fn share_selections(
         .iter()
         .chain(std::iter::once(user))
         .filter_map(|message| message.selected_context.as_ref());
+    blobs
+        .cache_matching(
+            selections.clone().flat_map(git_selection::references),
+            selections.clone().flat_map(git_selection::inline),
+        )
+        .await?;
     if selections.clone().nth(1).is_none() {
         return Ok(());
     }

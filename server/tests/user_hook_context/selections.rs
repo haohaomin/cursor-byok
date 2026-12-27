@@ -511,6 +511,71 @@ async fn attachments_keep_selected_folders_in_live_input_only_across_resume() {
 }
 
 #[tokio::test]
+async fn review_copies_supply_only_referenced_data_without_replaying_an_old_edit() {
+    let batch = |id: &str, duplicate: bool| {
+        let pr = pb::SelectedPullRequest {
+            number: 42,
+            title: Some(format!("REVIEW_{id}")),
+            ..Default::default()
+        };
+        let diff = pb::SelectedGitPrDiffSelection {
+            file_path: "src/demo.rs".into(),
+            diff_content: Some(format!("+CHANGE_{id}")),
+            ..Default::default()
+        };
+        let mut current = user(id, "");
+        current.selected_context = Some(pb::SelectedContext {
+            selected_pull_requests: vec![pb::SelectedPullRequest {
+                blob_id: Some(BlobId::digest(&pr.encode_to_vec()).as_bytes().to_vec()),
+                title: Some("STALE_PREVIEW".into()),
+                ..Default::default()
+            }],
+            git_pr_diff_selections: vec![pb::SelectedGitPrDiffSelection {
+                blob_id: Some(BlobId::digest(&diff.encode_to_vec()).as_bytes().to_vec()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut note = user(if duplicate { id } else { "note" }, "");
+        note.text = "NOTE_BODY".into();
+        note.selected_context = Some(pb::SelectedContext {
+            selected_pull_requests: vec![pr],
+            git_pr_diff_selections: vec![diff],
+            ..Default::default()
+        });
+        let mut req = request(current);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages.push(note);
+        req
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store,
+        &provider,
+        batch("first", true),
+        "review",
+        batch("second", false).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(state.turns.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, (id, count)) in calls.iter().zip([("first", 1), ("second", 2)]) {
+        let body = runtime(call);
+        assert_eq!(body.matches(&format!("REVIEW_{id}")).count(), count);
+        assert_eq!(body.matches(&format!("+CHANGE_{id}")).count(), count);
+        assert_eq!(body.matches("NOTE_BODY").count(), count - 1);
+        assert!(!body.contains("STALE_PREVIEW"));
+    }
+}
+
+#[tokio::test]
 async fn pull_request_attachments_are_turn_scoped_and_blob_transport_is_transparent() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = FakeProvider::default();
