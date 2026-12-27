@@ -181,25 +181,38 @@ pub(super) fn truncate_edges(name: &str, text: &str, limit: usize) -> String {
     value.finish(name, limit, &[])
 }
 
-// A direct reply has no event offsets. Only show a bounded stream that is
-// present verbatim in the final combined text, with no copy at either edge.
-pub(super) fn truncate_interleaved(text: &str, stdout: &str, stderr: &str) -> String {
-    let mut combined = Preview::default();
-    combined.push(text, SHELL_INTERLEAVED_LIMIT);
-    let streams = [("stdout", stdout), ("stderr", stderr)]
-        .into_iter()
-        .filter_map(|(name, stream)| {
+// Direct replies have no event offsets. Locate a stream in the final combined
+// text before adding a truncation notice, then reuse only its bounded preview.
+pub(super) fn bound_shell_streams(
+    combined: Option<&mut String>,
+    stdout: &mut String,
+    stderr: &mut String,
+) {
+    let combined = combined.filter(|s| s.len() > SHELL_INTERLEAVED_LIMIT && nonblank(s).is_some());
+    let mut streams = Vec::new();
+    for (name, stream) in [("stdout", stdout), ("stderr", stderr)] {
+        let span = combined.as_ref().and_then(|text| {
             let body = nonblank(stream)?.trim_matches(js_whitespace);
             let start = text.find(body)?;
             let end = text.rfind(body)? + body.len();
-            Some((name, start..end, body))
-        })
-        .collect::<Vec<_>>();
-    combined.finish(
-        "Shell interleaved output",
-        SHELL_INTERLEAVED_LIMIT,
-        &streams,
-    )
+            Some(start..end)
+        });
+        if stream.len() > SHELL_STREAM_LIMIT {
+            *stream = truncate_edges(&format!("Shell {name}"), stream, SHELL_STREAM_LIMIT);
+        }
+        if let Some(span) = span {
+            streams.push((name, span, stream.trim_matches(js_whitespace)));
+        }
+    }
+    if let Some(text) = combined {
+        let mut preview = Preview::default();
+        preview.push(text, SHELL_INTERLEAVED_LIMIT);
+        *text = preview.finish(
+            "Shell interleaved output",
+            SHELL_INTERLEAVED_LIMIT,
+            &streams,
+        );
+    }
 }
 
 fn preview(
@@ -270,8 +283,12 @@ mod tests {
         let log = "中🙂".repeat(3600);
         let diagnostic = "状态异常";
         for (first, last) in [(diagnostic, ""), ("", diagnostic)] {
-            let text = format!("{first}{log}{diagnostic}{log}{last}");
-            let preview = truncate_interleaved(&text, "", diagnostic);
+            let mut preview = format!("{first}{log}{diagnostic}{log}{last}");
+            bound_shell_streams(
+                Some(&mut preview),
+                &mut String::new(),
+                &mut diagnostic.into(),
+            );
             assert_eq!(preview.matches(diagnostic).count(), 1);
             assert!(!preview.contains("stderr preview"));
         }

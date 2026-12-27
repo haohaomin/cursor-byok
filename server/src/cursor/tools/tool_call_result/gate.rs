@@ -2,9 +2,7 @@
 use std::collections::BTreeMap;
 
 use super::super::{
-    shell_output::{
-        truncate_edges, truncate_interleaved, SHELL_INTERLEAVED_LIMIT, SHELL_STREAM_LIMIT,
-    },
+    shell_output::{bound_shell_streams, truncate_edges, SHELL_INTERLEAVED_LIMIT},
     text::nonblank,
 };
 use crate::{cursor::protocol::proto::agent::v1 as pb, model::limit_tool_result_text};
@@ -111,16 +109,12 @@ pub(super) fn gate_shell_result(result: &mut pb::ShellResult) {
         }
         _ => return,
     };
-    bound_shell_field(stdout, "Shell stdout", SHELL_STREAM_LIMIT);
-    bound_shell_field(stderr, "Shell stderr", SHELL_STREAM_LIMIT);
+    bound_shell_streams(combined.as_mut(), stdout, stderr);
     // Leave room for the omission marker in the bounded card preview.
     for part in [head.as_mut(), tail.as_mut()].into_iter().flatten() {
         bound_shell_field(part, "Shell excerpt", (SHELL_INTERLEAVED_LIMIT - 128) / 2);
     }
-    if let Some(text) = combined.as_mut().filter(|text| nonblank(text).is_some()) {
-        if text.len() > SHELL_INTERLEAVED_LIMIT {
-            *text = truncate_interleaved(text, stdout, stderr);
-        }
+    if combined.as_deref().and_then(nonblank).is_some() {
         return;
     }
     // Cursor prefers any nonempty interleaved string, even a blank one.
@@ -669,6 +663,41 @@ mod tests {
                 unreachable!()
             };
             assert_eq!(r.interleaved_output.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn combined_shell_preview_checks_long_diagnostics_before_bounding_the_streams() {
+        use crate::cursor::tools::shell_output::SHELL_STREAM_LIMIT;
+
+        let edge = "日志🙂".repeat(2500);
+        let diagnostic = format!("诊断开始{}诊断结束", "内容🙂".repeat(4200));
+        for included in [true, false] {
+            let middle = if included { diagnostic.as_str() } else { "" };
+            let mut result = pb::ShellResult {
+                result: Some(pb::shell_result::Result::Success(pb::ShellSuccess {
+                    stdout: format!("{edge}{edge}"),
+                    stderr: diagnostic.clone(),
+                    interleaved_output: Some(format!("BEGIN{edge}{middle}{edge}END")),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            gate_shell_result(&mut result);
+            let once = result.clone();
+            gate_shell_result(&mut result);
+            assert_eq!(result, once);
+            let Some(pb::shell_result::Result::Success(r)) = result.result else {
+                unreachable!()
+            };
+            let preview = r.interleaved_output.unwrap();
+            assert!(r.stderr.len() <= SHELL_STREAM_LIMIT);
+            assert!(preview.len() <= SHELL_INTERLEAVED_LIMIT);
+            assert!(preview.starts_with("BEGIN") && preview.ends_with("END"));
+            for marker in ["诊断开始", "诊断结束"] {
+                assert_eq!(r.stderr.matches(marker).count(), 1);
+                assert_eq!(preview.matches(marker).count(), usize::from(included));
+            }
         }
     }
 
