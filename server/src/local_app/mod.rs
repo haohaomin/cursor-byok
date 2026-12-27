@@ -295,25 +295,14 @@ struct ProfileFile {
 impl ProfileFile {
     // A redirected profile must still lead to the same file on the next
     // launch. Never use a path read from a recovery record to open a file.
-    fn check_target(&self, path: &std::path::Path, saved: Option<&std::path::Path>) -> Result<()> {
-        let Some(saved) = saved else {
-            return Ok(());
-        };
-        if saved == self.path {
-            return Ok(());
+    fn check_target(&self, saved: Option<&std::path::Path>) -> Result<()> {
+        // A new link at the old file name can point into another profile.
+        if saved.is_some_and(|saved| saved != self.path) {
+            return Err(Error::Config(
+                "Cursor profile target changed. Restore the original path and retry.".into(),
+            ));
         }
-        // A regular file may have been moved behind a newly created link.
-        // Its directory must still match the original directory.
-        if self.entry.is_some_and(|entry| entry.is_symlink()) {
-            if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
-                if saved == parent.canonicalize()?.join(name) {
-                    return Ok(());
-                }
-            }
-        }
-        Err(Error::Config(
-            "Cursor profile target changed. Restore the original link and retry.".into(),
-        ))
+        Ok(())
     }
 }
 

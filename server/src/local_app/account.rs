@@ -146,7 +146,7 @@ async fn inject_if_missing_at(path: &Path, backup_path: &Path) -> Result<()> {
     let profile = super::profile_file(path)?;
     // Reject profile switches before opening or creating another database.
     if let Some(backup) = read_backup(backup_path, path)? {
-        profile.check_target(path, backup.resolved_path.as_deref())?;
+        profile.check_target(backup.resolved_path.as_deref())?;
     }
     if profile.entry.is_none() {
         if let Some(parent) = profile.path.parent() {
@@ -167,7 +167,7 @@ async fn inject_if_missing_at(path: &Path, backup_path: &Path) -> Result<()> {
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
     let backup = read_backup(backup_path, path)?;
     if let Some(backup) = &backup {
-        profile.check_target(path, backup.resolved_path.as_deref())?;
+        profile.check_target(backup.resolved_path.as_deref())?;
     }
     let token = local_token()?;
     let current = current_token(&mut transaction).await?;
@@ -219,7 +219,7 @@ async fn restore_injected_at(path: &Path, backup_path: &Path) -> Result<()> {
         return Ok(());
     };
     let profile = super::profile_file(path)?;
-    profile.check_target(path, backup.resolved_path.as_deref())?;
+    profile.check_target(backup.resolved_path.as_deref())?;
     if profile.entry.is_none() {
         std::fs::remove_file(backup_path)?;
         return Ok(());
@@ -465,10 +465,11 @@ mod tests {
         let target = dir.path().join("shared.vscdb");
         let saved = dir.path().join("saved.vscdb");
         let backup = dir.path().join("backup.json");
+        std::fs::File::create(&target).unwrap();
+        std::os::unix::fs::symlink("shared.vscdb", &path).unwrap();
         inject_if_missing_at(&path, &backup).await.unwrap();
         let pending = std::fs::read(&backup).unwrap();
-        std::fs::rename(&path, &saved).unwrap();
-        std::os::unix::fs::symlink("shared.vscdb", &path).unwrap();
+        std::fs::rename(&target, &saved).unwrap();
         assert!(restore_injected_at(&path, &backup).await.is_err());
         assert_eq!(std::fs::read(&backup).unwrap(), pending);
         assert!(!target.exists());
@@ -478,6 +479,31 @@ mod tests {
         let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&target);
         let mut db = SqliteConnection::connect_with(&options).await.unwrap();
         assert!(current_token(&mut db).await.unwrap().is_none());
+        assert!(!backup.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_link_cannot_redirect_a_pending_account_restore() {
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.vscdb");
+        let original = dir.path().join("original.vscdb");
+        let other = dir.path().join("other.vscdb");
+        let backup = dir.path().join("backup.json");
+        inject_if_missing_at(&path, &backup).await.unwrap();
+        let pending = fs::read(&backup).unwrap();
+        fs::rename(&path, &original).unwrap();
+        fs::copy(&original, &other).unwrap();
+        let applied = fs::read(&other).unwrap();
+        std::os::unix::fs::symlink(&other, &path).unwrap();
+        assert!(restore_injected_at(&path, &backup).await.is_err());
+        assert!(inject_if_missing_at(&path, &backup).await.is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
+        assert_eq!(fs::read(&other).unwrap(), applied);
+        fs::remove_file(&path).unwrap();
+        fs::rename(&original, &path).unwrap();
+        restore_injected_at(&path, &backup).await.unwrap();
         assert!(!backup.exists());
     }
 

@@ -133,7 +133,7 @@ fn write_proxy_settings_at(
     });
     document
         .target
-        .check_target(settings_path, backup.resolved_path.as_deref())?;
+        .check_target(backup.resolved_path.as_deref())?;
     for key in KEYS.into_iter().chain([NO_PROXY_KEY]) {
         // A later user edit becomes the value to restore if takeover is reapplied.
         if backup.proxy_urls.is_empty()
@@ -170,7 +170,7 @@ fn clear_proxy_settings_at(settings_path: &Path, backup_path: &Path) -> Result<(
     let document = Document::read(settings_path)?;
     document
         .target
-        .check_target(settings_path, backup.resolved_path.as_deref())?;
+        .check_target(backup.resolved_path.as_deref())?;
     if !document.existed() {
         fs::remove_file(backup_path)?;
         return Ok(());
@@ -300,14 +300,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         let target = dir.path().join("shared.json");
+        let original = dir.path().join("original.json");
         let backup = dir.path().join("backup.json");
         write_proxy_settings_at(&path, &backup, "http://127.0.0.1:4321").unwrap();
-        fs::rename(&path, &target).unwrap();
+        let pending = fs::read(&backup).unwrap();
+        let applied = fs::read(&path).unwrap();
+        fs::rename(&path, &original).unwrap();
+        fs::write(&target, &applied).unwrap();
         std::os::unix::fs::symlink("shared.json", &path).unwrap();
-        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert!(clear_proxy_settings_at(&path, &backup).is_err());
+        assert!(write_proxy_settings_at(&path, &backup, "http://127.0.0.1:9876").is_err());
+        assert_eq!(fs::read(&backup).unwrap(), pending);
         assert!(path.is_symlink());
-        assert!(target.is_file());
-        assert!(read_at(&target).unwrap().is_empty());
+        assert_eq!(fs::read(&target).unwrap(), applied);
+        fs::remove_file(&path).unwrap();
+        fs::rename(&original, &path).unwrap();
+        clear_proxy_settings_at(&path, &backup).unwrap();
+        assert!(!path.exists());
         assert!(!backup.exists());
     }
 
