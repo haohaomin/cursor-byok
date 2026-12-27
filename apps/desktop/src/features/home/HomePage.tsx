@@ -156,10 +156,12 @@ export function HomePage() {
     return { startMs, endMs, exactStartMs, exactEndMs };
   };
   const applyCustom = () => {
-    const { startMs, endMs, exactStartMs, exactEndMs } = resolveCustomRange();
+    const { startMs, endMs } = resolveCustomRange();
     if (!isValidOverviewTimestamp(startMs) || !isValidOverviewTimestamp(endMs) || startMs >= endMs) return;
     setCustomRange({ startMs, endMs });
-    setAppliedTimeText({ start: customStart, end: customEnd, exactStartMs, exactEndMs });
+    // Confirm the actual endpoints even for typed relative expressions. A
+    // later model-only edit must query the same range, not a new "now".
+    setAppliedTimeText({ start: customStart, end: customEnd, exactStartMs: startMs, exactEndMs: endMs });
     setAppliedModels(selectedModels);
     setQuick(null);
     setPreset("custom");
