@@ -2,7 +2,7 @@
 
 ## 2026-12-27 桌面端合并
 
-以下 6 个 PR 属于 [haohaomin/cursor-byok](https://github.com/haohaomin/cursor-byok)，均从 `670c18c0` 提交到 `main`。各含一个提交，无草稿或关联 Issue。逐项核对了正文、差异、评论、评审和检查。检查记录只有跳过的 Sourcery，未运行项目 CI。6 个提交通过 `39c636b2` 无冲突合并。下表对比合并前后在隔离 Chromium 中使用模拟数据的结果。上游的同号 Issue 另见[问题清单](issues.md)。
+以下 11 个 PR 属于 [haohaomin/cursor-byok](https://github.com/haohaomin/cursor-byok)，均从 `670c18c0` 提交到 `main`。各含一个提交，无草稿或关联 Issue。逐项核对了正文、差异、评论、评审和检查。审查时未见项目 CI 结果，部分有 Sourcery 跳过评审的记录。#460–465 合入 `39c636b2`，#466 合入 `84dc231f`，#467 合入 `eee1b66c`，#468–469 合入 `1f711be1`，#470 合入 `3ec15051`。下表对比合并前后在隔离 Chromium 中使用模拟数据的结果。上游的同号 Issue 另见[问题清单](issues.md)。
 
 | PR | 审查提交 | 风险 | 复现及合并后验收 |
 | --- | --- | --- | --- |
@@ -12,12 +12,30 @@
 | [#463](https://github.com/haohaomin/cursor-byok/pull/463) | `39a60f14` | 中 | 模型组保存失败只反馈给发起保存的编辑窗口。15 组从 7 组通过到全部通过。 |
 | [#464](https://github.com/haohaomin/cursor-byok/pull/464) | `58f008b2` | 高 | 本机目录刷新后，成员增加、等量替换或渠道消失都会作废原删除确认。6 组从 3 组通过到全部通过。跨窗口另有补修。 |
 | [#465](https://github.com/haohaomin/cursor-byok/pull/465) | `54592e09` | 中 | 在明暗主题的小窗口中按 Tab 逐项移动，侧栏渐隐遮挡焦点的情况从 10/32 降至 0/32。 |
+| [#466](https://github.com/haohaomin/cursor-byok/pull/466) | `56d05c54` | 高 | 每日自动执行开关保存成功后，目录读取失败、离开页面再回来仍显示保存结果。原 5 组从 3 组通过到全部通过。补修翻页和账号替换等问题后，12 组全部通过。 |
+| [#467](https://github.com/haohaomin/cursor-byok/pull/467) | `31aa35bb` | 中 | 历史页按调用 ID 更新完成状态、用量、耗时和报错，保留原顺序。掉出最近 200 条后保留最后一次看到的数据。10 组从 7 组通过到全部通过。 |
+| [#468](https://github.com/haohaomin/cursor-byok/pull/468) | `4420cb46` | 中 | 浏览器后退再前进时关闭未应用的概览筛选。1100×720 即时返回和 820×558 延迟返回，从 0/2 到 2/2。未查询放弃的条件，再次打开可以正常应用。 |
+| [#469](https://github.com/haohaomin/cursor-byok/pull/469) | `e4b33c97` | 高 | 返回设置时读到的旧提示词不再覆盖随后确认的保存。原地保存、先读完、先写完从 2/3 到 3/3。补修后，旧读取挂起时也能立即再次编辑。 |
+| [#470](https://github.com/haohaomin/cursor-byok/pull/470) | `e87f6b9f` | 高 | MCP 重置绑定打开连接配置时的版本。确认框打开前后如果读到新版本，均在本机拒绝旧确认，两个场景从各发一次写请求降为零。[版本检查](../apps/desktop/tests/browser/mcp-stale-rotation-review.check.js)从 15/17 到 17/17。 |
 
 ### 跨窗口删除保护
 
 在合并版本打开确认框，另一窗口新增模型且原窗口尚未刷新时，仍可确认 2 个而删除 3 个。`b127f20a` 让[服务端](../server/src/store/channels.rs)在删除事务内核对[已确认的成员列表](app-api.md#可用路径)。名单变化时保留所有数据，原窗口刷新后由用户重新确认。仅改变排列顺序仍可删除。
 
 两项新增回归先失败后通过。渠道相关 Rust 测试 41 项、临时 HTTP 服务 10 组、相关浏览器脚本 13 份通过，含[删除确认的 9 个场景](../apps/desktop/tests/browser/channel-delete-scope-review.check.js)。另用正式前端构建和临时服务联调两个浏览器页面，仅模拟证书就绪。增加、等量替换、移出模型和删除渠道分别触发 409、409、409、404。7 次明确操作发出 7 个请求，无自动重试。重启后保留最后的选择。
+
+### 页面切换、保存与延迟响应
+
+- **插件账号。** 原补丁在翻页、筛选、重开、保存时筛掉账号或关闭管理器这 5 组均丢失已确认状态。等待期间重开还可重复提交，同 ID 账号被替换后会收到旧错误。`b48baa6e` 将[每项操作](../apps/desktop/src/shared/store/pluginAutomation.ts)绑定到插件、资源类型、账号、创建时间和动作。插件重置使旧请求失效。目录失效时不恢复批量操作。`68368d44` 在保存确认后立即解锁开关。实测开启后挂起目录读取，仍可关闭，旧列表迟到后保持关闭，共写入两次。[相关状态测试](../apps/desktop/tests/plugin-snapshots.test.mjs)与目录读取测试共 37 项、插件浏览器脚本 13 份通过，含[12 组保存与重开](../apps/desktop/tests/browser/plugin-automation-receipt-reentry.check.js)。
+- **调用记录。** [历史页](../apps/desktop/src/shared/ui/DataTable.tsx)固定调用顺序和页数，直到回到首页、主动刷新、切换来源或成功读到较短的列表。`c198b00f` 更新仍期待后台刷新直接增加页数的[旧焦点测试](../apps/desktop/tests/browser/calls-pagination-focus.check.js)，先核对当前行更新、焦点和页数不变，再返回首页确认新调用可见。9 份浏览器脚本通过。
+- **概览和提示词。** 自动合并保留了当前分钟和模型改名的筛选修复。提示词保存后，旧请求一直不返回时编辑按钮仍被锁定。`5a769c06` 在保存结束时解除旧读取的占用。[重开测试](../apps/desktop/tests/browser/cursor-prompt-save-receipt-order.check.js)核对新草稿、延迟响应及下次进入时的有效读取。相关浏览器脚本 9 份通过，含保存失败后手动重试。
+- **MCP 网关。** 原补丁保留了[服务端版本核对](../server/src/store/settings/mcp.rs)。另发现点击重置后离开再返回，迟到的成功响应会自动打开含密钥的配置。`8bc45f7f` 让[当前页面](../apps/desktop/src/features/mcp/McpGatewayPage.tsx)仅在用户未离开时自动展示新配置。返回后需主动打开，使用新版本且无重复写入。17 份 MCP 浏览器脚本通过，含[12 组重置反馈](../apps/desktop/tests/browser/mcp-rotation-feedback.check.js)、打包页面的首次读取和四语编辑按钮检查。只用了模拟回执，未重置真实密钥。
+
+### 合并后复测
+
+在 `8bc45f7f` 上，以上 11 个 PR 的 17 组联合浏览器回归和打包演示的 16 组回归均通过。桌面端 256 项测试、两套 TypeScript 检查、生产构建、演示构建和 Tauri 调试构建通过。调试程序已恢复正常应用标识。浏览器套件与逐项验证有重叠。
+
+同批服务端修复见[升级前须知](issues.md#升级前须知)。Rust 工作区全量通过 2,122 项，另跑默认跳过的 65 项均通过。首次全量中 `refused_tools_never_reach_cursor_exec_messages` 超时，原限时单独复跑 3 次及再次全量均通过。格式检查、Clippy、五个内置插件的 273 项离线测试和 45 项发布脚本测试通过。实际版本与发布时间以 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases) 为准。
 
 ## 2026-12-26 本仓库桌面端合并
 
