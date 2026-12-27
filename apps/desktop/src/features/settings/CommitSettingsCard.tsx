@@ -6,7 +6,8 @@ import { useI18n } from "../../i18n/store";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { Modal } from "../../shared/ui/Modal";
-import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
+import { ModelSelect } from "../../shared/ui/ModelSelect";
+import { distinguishCommitModelChoices, type CommitModelOption } from "./commitModelChoiceIdentity";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
@@ -92,8 +93,8 @@ export function CommitSettingsCard() {
   };
 
   const modelOptions = useMemo(() => {
-    const options: ModelSelectOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
-    for (const model of models) {
+    const options: CommitModelOption[] = [{ value: "", label: t("直连"), group: "Cursor" }];
+    for (const [index, model] of models.entries()) {
       options.push({
         value: model.model_hash,
         label: model.display_name && model.display_name !== model.model_id
@@ -101,6 +102,7 @@ export function CommitSettingsCard() {
           : model.display_name || model.model_id,
         group: modelProviderName(model),
         icon: model.type === "anthropic" ? claudeIcon : openAiIcon,
+        cataloguePosition: index + 1,
       });
     }
     for (const plugin of plugins) {
@@ -128,7 +130,7 @@ export function CommitSettingsCard() {
         options.push({ value: alias.id, label: alias.display_name, group: t("模型组"), icon: flatColorOrganizationIcon });
       }
     }
-    return options;
+    return distinguishCommitModelChoices(options);
   }, [locale, models, plugins, aliases]);
 
   const unavailableLabel = t("模型不可用");
@@ -247,7 +249,7 @@ export function CommitSettingsCard() {
             <div className={styles.details}>
               <strong>{t("生成模型")}</strong>
             </div>
-            {editing ? <div className={styles.select}>
+            {editing ? <div className={styles.select} data-model-choice-prefixed={Boolean(modelOptions.find(option => option.value === modelDraft)?.identityPrefix) || undefined}>
               <ModelSelect
                 mode="single"
                 value={modelDraft}
