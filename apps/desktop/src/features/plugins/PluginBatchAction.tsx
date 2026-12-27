@@ -12,8 +12,15 @@ function currentBatchResource(snapshot: AppSnapshot, pluginId: string, target: B
   return snapshot.pluginBatches.get(pluginId)?.find((item) => item.identity === target.identity)?.resource;
 }
 
-export function PluginBatchAction({ pluginId, target, onClose, returnFocus }: {
-  pluginId: string; target: BatchActionTarget; onClose: () => void; returnFocus: () => HTMLElement | null;
+export function batchActionLabel(target: BatchActionTarget, locale: string, qualified: boolean) {
+  const label = t("批量 {action}", { action: pluginText(target.action.displayName, locale) });
+  if (!qualified) return label;
+  const group = pluginText(target.resource.displayName, locale).replace(/\s+/g, " ").trim() || target.resource.type;
+  return `${label}: ${group} (${target.resource.type}/${target.action.id})`;
+}
+
+export function PluginBatchAction({ pluginId, target, qualified, onClose, returnFocus }: {
+  pluginId: string; target: BatchActionTarget; qualified: boolean; onClose: () => void; returnFocus: () => HTMLElement | null;
 }) {
   const { locale } = useI18n();
   // Snapshot the entire resource list, independently of any account search or pagination.
@@ -61,7 +68,7 @@ export function PluginBatchAction({ pluginId, target, onClose, returnFocus }: {
     finally { setBusy(false); }
   };
   return <Modal unmountOnHide open fullHeight scrollBody={false} busy={busy} onClose={onClose} returnFocus={returnFocus}
-    title={t("批量 {action}", { action: pluginText(target.action.displayName, locale) })}
+    title={batchActionLabel(target, locale, qualified)}
     onSubmit={started.current ? onClose : () => void run()} submitLabel={started.current ? t("完成") : t("开始执行")}
     submitDisabled={!started.current && !available}
     banner={<div>

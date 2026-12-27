@@ -13,7 +13,7 @@ import { useMessage } from "../../shared/ui/message";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { PluginAddPanel, PluginSettingsPanel } from "./PluginResourcePanels";
 import styles from "./PluginManagementPage.module.scss";
-import { PluginBatchAction } from "./PluginBatchAction";
+import { batchActionLabel, PluginBatchAction } from "./PluginBatchAction";
 import { PluginInstallAction } from "./PluginInstallAction";
 
 export function PluginManagementPage() {
@@ -229,7 +229,26 @@ function PluginCard({ plugin, onOpen }: {
   const importResource = plugin.resources.find((resource) => resource.import);
   const exportResource = plugin.resources.find((resource) => resource.canExport && resource.resources.length > 0);
   const moreButton = useRef<HTMLButtonElement>(null);
-  const [batchAction, setBatchAction] = useState<BatchActionTarget | null>(null);
+  const [batchAction, setBatchAction] = useState<{ target: BatchActionTarget; qualified: boolean } | null>(null);
+  const batchTargets = (pluginBatches.get(plugin.id) ?? []).filter(({ resource }) => resource.resources.length);
+  const qualifiedBatches = new Set<BatchActionTarget["identity"]>();
+  // A collision can also be a literal action name matching a qualified label.
+  // Only qualify colliding entries, using the stable resource/action pair.
+  for (;;) {
+    const byName = new Map<string, BatchActionTarget[]>();
+    for (const target of batchTargets) {
+      const label = batchActionLabel(target, locale, qualifiedBatches.has(target.identity));
+      const name = label.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase(locale);
+      const peers = byName.get(name) ?? [];
+      peers.push(target);
+      byName.set(name, peers);
+    }
+    const before = qualifiedBatches.size;
+    for (const peers of byName.values()) {
+      if (peers.length > 1) for (const target of peers) qualifiedBatches.add(target.identity);
+    }
+    if (qualifiedBatches.size === before) break;
+  }
 
   const importFiles = async (files: FileList | null) => {
     if (!files?.length || !importResource) return;
@@ -288,12 +307,14 @@ function PluginCard({ plugin, onOpen }: {
   };
 
   const moreItems: ActionMenuItem[] = [
-    ...(pluginBatches.get(plugin.id) ?? []).filter(({ resource }) => resource.resources.length)
-      .map((target) => ({
+    ...batchTargets.map((target) => {
+      const qualified = qualifiedBatches.has(target.identity);
+      return {
         id: `batch:${target.resource.type}:${target.action.id}`,
-        label: t("批量 {action}", { action: pluginText(target.action.displayName, locale) }),
-        disabled: importing || batchAction !== null, onSelect: () => setBatchAction(target),
-      })),
+        label: batchActionLabel(target, locale, qualified),
+        disabled: importing || batchAction !== null, onSelect: () => setBatchAction({ target, qualified }),
+      };
+    }),
     ...(importResource
       ? [
           {
@@ -321,7 +342,7 @@ function PluginCard({ plugin, onOpen }: {
 
   return (
     <Card className={styles.pluginCard}>
-      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction} returnFocus={() => moreButton.current} onClose={() => setBatchAction(null)} />}
+      {batchAction && <PluginBatchAction pluginId={plugin.id} target={batchAction.target} qualified={batchAction.qualified} returnFocus={() => moreButton.current} onClose={() => setBatchAction(null)} />}
       <div className={styles.pluginCardTop}>
         <img className={styles.pluginIcon} src={plugin.icon} alt="" />
         <div className={styles.pluginIdentity}>
