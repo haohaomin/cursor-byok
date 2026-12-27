@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelSelection } from "../../../shared/api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { api, ApiRequestError, type Model, type ModelChannel, type ModelChannelCatalog, type ModelChannelSelection } from "../../../shared/api";
 import { appStore, useAppStore } from "../../../shared/store/appStore";
 import { ModelSelect } from "../../../shared/ui/ModelSelect";
 import { Select } from "../../../shared/ui/Select";
@@ -10,6 +10,7 @@ import { useMessage } from "../../../shared/ui/message";
 import { modelProviderName } from "../../../shared/utils/modelProvider";
 import type { JsonEditorSession } from "../../../shared/ui/JsonEditor";
 import { ChannelEditor, channelInput, emptyChannelDraft, type ChannelDraft } from "./ChannelEditor";
+import { channelDraftBase, rebaseChannelDraft, sameChannelDraftConflicts, type ChannelDraftBase, type ChannelDraftConflict } from "./channelDraftRebase";
 import styles from "../CursorSettings.module.scss";
 
 export type CatalogMeasurement = { pending?: boolean; elapsed?: number; count?: number; error?: string };
@@ -27,14 +28,92 @@ const measurementKey = (channel: ModelChannel) => JSON.stringify([
   channel.name, channel.type, channel.base_url, channel.use_full_url, channel.api_key,
   channel.openai_endpoint, channel.custom_headers_enabled, channel.custom_headers,
 ]);
+type ChannelEditorView = {
+  id?: string;
+  draft: ChannelDraft;
+  headers: JsonEditorSession;
+  saveError?: string;
+  conflicts: readonly ChannelDraftConflict[];
+};
+type ChannelEditorSession = {
+  id?: string;
+  headers: JsonEditorSession;
+  base?: ChannelDraftBase;
+  draft: ChannelDraft;
+  conflicts: readonly ChannelDraftConflict[];
+  saveError?: string;
+  submitting: boolean;
+  applyingRemoteHeaders: boolean;
+};
+
+
 export function useChannelControls() {
   const { modelChannels, models, cursorBusy } = useAppStore();
   const message = useMessage();
-  const [editor, setEditor] = useState<{ id?: string; draft: ChannelDraft; headers: JsonEditorSession; saveError?: string } | null>(null);
-  const closeEditor = () => {
-    editor?.headers.model?.dispose();
-    setEditor((current) => current?.headers === editor?.headers ? null : current);
+  const [editor, setEditor] = useState<ChannelEditorView | null>(null);
+  const editorSession = useRef<ChannelEditorSession | null>(null);
+
+  const publishEditor = (session: ChannelEditorSession) => {
+    if (editorSession.current !== session) return;
+    setEditor(current => {
+      if (!current || current.headers !== session.headers) return current;
+      if (current.id === session.id && current.draft === session.draft &&
+          current.saveError === session.saveError && sameChannelDraftConflicts(current.conflicts, session.conflicts)) return current;
+      return { id: session.id, headers: session.headers, draft: session.draft,
+        saveError: session.saveError, conflicts: session.conflicts };
+    });
   };
+
+  const openEditor = (draft: ChannelDraft, channel?: ModelChannel) => {
+    const session: ChannelEditorSession = {
+      id: channel?.id, base: channel ? channelDraftBase(channel) : undefined,
+      draft, headers: {}, conflicts: [], submitting: false, applyingRemoteHeaders: false,
+    };
+    editorSession.current = session;
+    setEditor({ id: session.id, draft, headers: session.headers, conflicts: session.conflicts });
+  };
+
+  const closeEditor = () => {
+    const session = editorSession.current;
+    if (!editor || !session || session.headers !== editor.headers) return;
+    editorSession.current = null;
+    session.headers.model?.dispose();
+    setEditor(current => current?.headers === session.headers ? null : current);
+  };
+
+  const setSessionSaveError = (session: ChannelEditorSession, saveError?: string) => {
+    if (editorSession.current !== session) return;
+    session.saveError = saveError;
+    publishEditor(session);
+  };
+
+  const reconcileEditor = (session: ChannelEditorSession, catalog: ModelChannelCatalog) => {
+    if (editorSession.current !== session || !session.base || session.submitting) return;
+    const before = session.draft;
+    const rebased = rebaseChannelDraft(session.base, before, catalog.channels.find(channel => channel.id === session.id));
+    session.base = rebased.base;
+    session.draft = rebased.draft;
+    session.conflicts = rebased.conflicts;
+
+    // Hidden Activity retains session.model but may remount JsonEditor before
+    // its prop sync effect sees a modelRef. Align an adopted untouched Header
+    // map in the SAME session. No disposal/recreation and no locally dirty
+    // Header replaced. Suppress synchronous model change callback.
+    if (before.headers !== rebased.draft.headers) {
+      const model = session.headers.model;
+      if (model && !model.isDisposed() && model.getValue() !== rebased.draft.headers) {
+        session.applyingRemoteHeaders = true;
+        try { model.setValue(rebased.draft.headers); }
+        finally { session.applyingRemoteHeaders = false; }
+      }
+    }
+    publishEditor(session);
+  };
+
+  useLayoutEffect(() => {
+    const session = editorSession.current;
+    if (session && !session.submitting) reconcileEditor(session, modelChannels);
+  }, [modelChannels, editor?.headers]);
   const [deleting, setDeleting] = useState<DeleteScope | null>(null);
   const deleteScopeCurrent = deleting === null || matchesDeleteScope(deleting, modelChannels.channels);
   useEffect(() => {
@@ -145,19 +224,28 @@ export function useChannelControls() {
     finally { setMeasuringAll(false); }
   };
   const save = async () => {
-    if (!editor || appStore.getSnapshot().cursorBusy) return;
-    // The headers session identifies this draft across a cached route exit.
-    // Keep the actual attempt error until retry or close, not in global store state.
-    const setSaveError = (saveError?: string) => setEditor((current) =>
-      current?.headers === editor.headers ? { ...current, saveError } : current);
-    setSaveError();
+    const session = editorSession.current;
+    if (!editor || !session || session.headers !== editor.headers || session.submitting) return;
+    const snapshot = appStore.getSnapshot();
+    if (snapshot.cursorBusy) return;
+    reconcileEditor(session, snapshot.modelChannels);
+    if (session.conflicts.length > 0) return; // no actual PUT if current target/conflict changed
+    setSessionSaveError(session);
+    const submittedDraft = session.draft;
+    const submittedId = session.id;
+    session.submitting = true;
     try {
-      const input = channelInput(editor.draft);
-      if (await change(() => editor.id ? api.updateChannel(editor.id, input) : api.createChannel(input), setSaveError)) closeEditor();
+      const input = channelInput(submittedDraft);
+      const saved = await change(() => submittedId ? api.updateChannel(submittedId, input) : api.createChannel(input),
+        error => setSessionSaveError(session, error));
+      if (saved && editorSession.current === session) closeEditor();
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
-      setSaveError(error);
+      setSessionSaveError(session, error);
       message(error);
+    } finally {
+      session.submitting = false;
+      if (editorSession.current === session) reconcileEditor(session, appStore.getSnapshot().modelChannels);
     }
   };
   const selection = modelChannels.selection;
@@ -167,12 +255,23 @@ export function useChannelControls() {
   ]} onChange={(value) => { const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value }; void change(() => api.selectChannel(next)); }} />;
   const dialogs = <>
     {editor && <Modal unmountOnHide open title={editor.id ? t("编辑渠道") : t("新建渠道")} busy={cursorBusy}
-      banner={editor.saveError ? <div className={styles.saveError} role="alert" tabIndex={0}>
-        <strong>{t("保存失败")}</strong>{editor.saveError === t("保存失败") ? null : <div>{editor.saveError}</div>}
-      </div> : undefined}
+      submitDisabled={editor.conflicts.length > 0}
+      banner={editor.conflicts.length > 0
+        ? <div className={styles.saveError} role="alert" tabIndex={0}>
+            <strong>{t("模型配置已发生变化，请刷新后重试")}</strong>
+            {editor.saveError && <div>{editor.saveError}</div>}
+          </div>
+        : editor.saveError ? <div className={styles.saveError} role="alert" tabIndex={0}>
+            <strong>{t("保存失败")}</strong>{editor.saveError === t("保存失败") ? null : <div>{editor.saveError}</div>}
+          </div> : undefined}
       onClose={closeEditor} onSubmit={() => void save()} submitLabel={t("保存")}>
-      <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => setEditor((current) =>
-        current?.headers === editor.headers ? { ...current, draft } : current)} />
+      <ChannelEditor value={editor.draft} headers={editor.headers} onChange={(draft) => {
+        const session = editorSession.current;
+        if (!session || session.headers !== editor.headers || session.applyingRemoteHeaders) return;
+        session.draft = draft;
+        if (!session.submitting) reconcileEditor(session, appStore.getSnapshot().modelChannels);
+        publishEditor(session);
+      }} />
     </Modal>}
     <DestructiveConfirm open={deleting !== null && (deleteScopeCurrent || cursorBusy)} title={t("删除渠道")} busy={cursorBusy} onCancel={() => setDeleting(null)} confirmLabel={t("删除")} onConfirm={confirmDelete}>
       <p>{t("将删除渠道及其 {count} 个模型，保留调用历史。删除当前渠道后会停止发布 API 模型。", { count: deleting?.model_hashes.length ?? 0 })}</p>
@@ -205,8 +304,8 @@ export function useChannelControls() {
     </Modal>
   </>;
   return { publication, dialogs, measurements, measuringAll, measure, measureAll,
-    create: () => setEditor({ draft: emptyChannelDraft(), headers: {} }),
-    edit: (channel: ModelChannel) => setEditor({ id: channel.id, headers: {}, draft: { config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) } }),
+    create: () => openEditor(emptyChannelDraft()),
+    edit: (channel: ModelChannel) => openEditor({ config: channel, headers: JSON.stringify(channel.custom_headers, null, 2) }, channel),
     remove: (channel: ModelChannel) => setDeleting({ id: channel.id, model_hashes: [...channel.model_hashes] }),
     move: (model?: Model) => {
       if (submittedMove.current) return;
