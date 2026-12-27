@@ -77,8 +77,30 @@ async page=>{
       await frames();
       const before=await snap(),toolbarEnabled=await toolbar.isEnabled();
       check(before.held&&before.callsRead==="ready"&&before.calls.includes("fixture-fresh-call")&&before.reads.includes("poll"),"The newer real Calls poll must already publish");
-      await cursorLink.click();await page.waitForURL(u=>u.hash==="#/harness/cursor");await frames();
-      const shownWhileHeld=await page.getByText(newName,{exact:true}).isVisible(),beforeRelease=await snap();
+      await cursorLink.click();
+      await page.waitForURL(u=>u.hash==="#/harness/cursor");
+      // A cached route can reconnect before its virtual rows have been laid out.
+      // Observe the actual model while the old receipt is still held.
+      await page.getByRole("heading",{name:"Cursor",exact:true}).waitFor({state:"visible",timeout:5000});
+      const readyBeforeWait=await snap();
+      check(readyBeforeWait.held&&!readyBeforeWait.consumed,"Old Calls receipt was not held before waiting on the visible cached model route");
+      const modelLabel=page.getByText(newName,{exact:true});
+      const waitStarted=await page.evaluate(()=>performance.now());
+      let shownWhileHeld=false;
+      try {
+        await modelLabel.waitFor({state:"visible",timeout:5000});
+        shownWhileHeld=true;
+      } catch(error) {
+        if(error?.name!=="TimeoutError")throw error;
+        await page.getByText(originalName,{exact:true}).waitFor({state:"visible",timeout:5000});
+      }
+      const visibleReceipt=await (shownWhileHeld?modelLabel:page.getByText(originalName,{exact:true})).evaluate(el=>({
+        text:el.textContent,visible:el.isConnected&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=="hidden",
+        held:typeof window.fixtureCallRefreshProbe.held==="function",consumed:window.fixtureCallRefreshProbe.consumed
+      }));
+      const waitMs=await page.evaluate(start=>performance.now()-start,waitStarted),beforeRelease=await snap();
+      check(visibleReceipt.visible&&visibleReceipt.held&&!visibleReceipt.consumed&&beforeRelease.held&&!beforeRelease.consumed,
+        "The actual model label must be observed while the old Calls receipt is still unconsumed");
       await page.evaluate(()=>window.fixtureCallRefreshProbe.held());
       await page.waitForFunction(()=>window.fixtureCallRefreshProbe.consumed);
       await enabled().waitFor();await page.getByText(newName,{exact:true}).waitFor();await frames();
@@ -87,7 +109,7 @@ async page=>{
       await callsLink.click();await page.waitForURL(u=>u.hash==="#/calls");await page.getByText(freshName,{exact:true}).waitFor();
       const after=await snap();
       const good=toolbarEnabled&&!before.busy&&before.models.includes(newName)&&shownWhileHeld&&beforeRelease.held&&preserved&&after.writes.length===0;
-      samples.push({mode,passed:good,before,toolbarEnabled,shownWhileHeld,preserved,done,after});
+      samples.push({mode,passed:good,before,toolbarEnabled,shownWhileHeld,visibleReceipt,waitMs,beforeRelease,preserved,done,after});
     }else{
       await enabled().waitFor();await page.getByText(freshName,{exact:true}).waitFor();
       await cursorLink.click();await page.waitForURL(u=>u.hash==="#/harness/cursor");await page.getByText(newName,{exact:true}).waitFor();
