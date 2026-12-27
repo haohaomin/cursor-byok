@@ -500,10 +500,23 @@ pub(crate) async fn prepare(
             None => store.ensure_conversation(&conversation_id).await?,
         },
     };
-    // Select the owner's branch before anchoring the new user. Appending
-    // trailing history to a stale prefix first would create a divergent branch
-    // and also make already committed notes look unconfirmed.
-    let proposed_base_checkpoint_id = if inherit_user {
+    let history = user_action
+        .and_then(|action| action.conversation_history.as_ref())
+        .filter(|h| !h.messages.is_empty());
+    let trailing = user_action
+        .and_then(|action| action.trailing_conversation_history.as_ref())
+        .filter(|h| !h.messages.is_empty());
+    // A retry uses its original import even if the client supplies different
+    // or malformed history. Normal requests need no extra lookup.
+    let prior_anchor = match input_id.as_deref() {
+        Some(id) if inherit_user || history.is_some() || trailing.is_some() => {
+            store.input_anchor(&conversation_id, id).await?
+        }
+        _ => None,
+    };
+    // New inputs need the owner's branch before importing history. A retry
+    // instead has to resolve its own anchor and match the saved input first.
+    let proposed_base_checkpoint_id = if inherit_user && prior_anchor.is_none() {
         let base = checkpoint
             .inherit_pending(&conversation_id, proposed_base_checkpoint_id)
             .await?;
@@ -516,20 +529,6 @@ pub(crate) async fn prepare(
         base
     } else {
         proposed_base_checkpoint_id
-    };
-    let history = user_action
-        .and_then(|action| action.conversation_history.as_ref())
-        .filter(|h| !h.messages.is_empty());
-    let trailing = user_action
-        .and_then(|action| action.trailing_conversation_history.as_ref())
-        .filter(|h| !h.messages.is_empty());
-    // A retry uses its original import even if the client supplies different
-    // or malformed history. Normal requests need no extra lookup.
-    let prior_anchor = match input_id.as_deref() {
-        Some(id) if history.is_some() || trailing.is_some() => {
-            store.input_anchor(&conversation_id, id).await?
-        }
-        _ => None,
     };
     // Seed only an empty branch. A resend must not prepend old messages to
     // a live conversation or undo a compaction. Anchor retries after the seed.
@@ -978,7 +977,7 @@ pub(crate) async fn prepare(
     };
     // Matching the runtime message advances the canonical prefix. The client
     // still needs the presentation before that turn, which it will append once.
-    let input_base = base_checkpoint_id;
+    let mut input_base = base_checkpoint_id;
     let queued_context = initial_messages
         .iter()
         .rev()
@@ -986,10 +985,18 @@ pub(crate) async fn prepare(
         .or(previous_context)
         .cloned()
         .map(std::sync::Arc::new);
-    let (base_checkpoint_id, reused) = store
+    let (mut base_checkpoint_id, reused) = store
         .match_checkpoint_prefix(&conversation_id, base_checkpoint_id, &initial_messages)
         .await?;
     initial_messages.drain(..reused);
+    // Claiming the retry at its old prefix would rewind the owner even if
+    // committing the inherited batch subsequently fails.
+    if inherit_user && retry {
+        base_checkpoint_id = checkpoint
+            .inherit_pending(&conversation_id, base_checkpoint_id)
+            .await?;
+        input_base = base_checkpoint_id;
+    }
     if background_completion {
         turn_users.drain(..reused);
     }

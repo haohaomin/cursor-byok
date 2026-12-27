@@ -24,6 +24,8 @@ async fn exercise(fail_claim: bool) {
     provider.push(answer("baseline"));
     drive(&registry, &store, "baseline", initial("BASELINE"), false).await;
     let baseline = provider.requests()[0].clone();
+    let conversation = ConversationId::new("user-hooks");
+    let original_head = store.ensure_conversation(&conversation).await.unwrap();
     let mut message = fixtures::user("inherited-user", "ACCEPTED_BEFORE_REPLACEMENT");
     message.runtime_event_id = Some("user-message:inherited-user".into());
     assert_eq!(
@@ -66,6 +68,11 @@ async fn exercise(fail_claim: bool) {
         provider.requests().len(),
         1,
         "failed startup must not call the provider"
+    );
+    assert_eq!(
+        store.ensure_conversation(&conversation).await.unwrap(),
+        original_head,
+        "a failed retry must leave the previous answer at the head"
     );
     sqlx::query("DROP TRIGGER fail_start")
         .execute(&db)
