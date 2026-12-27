@@ -22,7 +22,13 @@ export function useCursorPrompts() {
     setLoadingView(true);
     // Returning to a cached page can read a snapshot from before its pending
     // save. Neither the old snapshot nor its error may replace the receipt.
-    void api.cursorPrompts().then((next) => { if (ownsView()) setView(next); }).catch((cause) => { if (ownsView()) report(cause); }).finally(() => { if (active) setLoadingView(false); });
+    void api.cursorPrompts().then((next) => {
+      if (ownsView()) setView(next);
+    }).catch((cause) => {
+      if (ownsView()) report(cause);
+    }).finally(() => {
+      if (ownsView()) setLoadingView(false);
+    });
     return () => { active = false; };
   }, [report]);
   useLayoutEffect(() => {
@@ -32,7 +38,7 @@ export function useCursorPrompts() {
     return () => { pendingOpen.current = null; };
   }, [pageActive]);
   const open = async () => {
-    if (!pageActive || loadingView || pendingOpen.current !== null) return;
+    if (!pageActive || loadingView || pendingSave.current || pendingOpen.current !== null) return;
     const request = Symbol();
     pendingOpen.current = request;
     setOpening(true);
@@ -61,9 +67,11 @@ export function useCursorPrompts() {
       message(t("提示词设置已保存，新任务生效"));
     } catch (cause) { report(cause); }
     finally {
-      // Reads started during the pending write also lose ownership at settlement.
+      // An obsolete activation read must not keep the editor locked, even
+      // if it never returns. A later visit will start a fresh read.
       saveRevision.current++;
       pendingSave.current = false;
+      setLoadingView(false);
       setSaving(false);
     }
   };

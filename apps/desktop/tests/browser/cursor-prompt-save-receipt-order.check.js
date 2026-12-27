@@ -80,9 +80,24 @@ async (page,{mode="candidate"}={})=>{
     await dialog.waitFor({state:"hidden"});
     await page.getByText("自定义注入已启用",{exact:true}).waitFor();
     if(order==="write-first"){
+      if(mode==="candidate"){
+        await frames();
+        check(await open.isVisible()&&await open.isEnabled(),"A superseded read still locks the confirmed editor");
+        await open.click();
+        await dialog.waitFor();
+        const text=dialog.getByRole("textbox",{name:"模式提示词内容",exact:true});
+        check(await text.inputValue()==="Invented receipt race "+order,"Reopening lost the saved text");
+        await text.fill("Unsaved edit after receipt");
+      }
       await page.evaluate(()=>window.receiptRace.releaseRead());
       await page.waitForFunction(()=>window.receiptRace.parsed.includes("resume-read"));
       await frames();
+      if(mode==="candidate"){
+        const text=dialog.getByRole("textbox",{name:"模式提示词内容",exact:true});
+        check(await text.inputValue()==="Unsaved edit after receipt","A late read replaced the new draft");
+        await dialog.getByRole("button",{name:"取消",exact:true}).click();
+        await dialog.waitFor({state:"hidden"});
+      }
     }
     const displayed=(await summary.innerText()).trim();
     const state=await page.evaluate(()=>({

@@ -1395,7 +1395,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 179,
+          "line": 190,
           "column": 85
         },
         {
@@ -1521,7 +1521,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 271,
+          "line": 282,
           "column": 10
         },
         {
@@ -1615,7 +1615,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 231,
+          "line": 242,
           "column": 36
         },
         {
@@ -1900,7 +1900,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 243,
+          "line": 254,
           "column": 32
         }
       ]
@@ -5707,7 +5707,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 228,
+          "line": 239,
           "column": 19
         }
       ]
@@ -6536,7 +6536,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 271,
+          "line": 282,
           "column": 64
         },
         {
@@ -8125,12 +8125,12 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 229,
+          "line": 240,
           "column": 130
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 241,
+          "line": 252,
           "column": 89
         },
         {
@@ -8416,7 +8416,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 240,
+          "line": 251,
           "column": 31
         }
       ]
@@ -8774,7 +8774,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 271,
+          "line": 282,
           "column": 46
         },
         {
@@ -9768,7 +9768,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 221,
+          "line": 232,
           "column": 42
         }
       ]
@@ -10419,7 +10419,7 @@
       "refs": [
         {
           "file": "features/settings/useCursorPrompts.ts",
-          "line": 53,
+          "line": 67,
           "column": 15
         }
       ]
@@ -10750,12 +10750,12 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 223,
+          "line": 234,
           "column": 35
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 227,
+          "line": 238,
           "column": 19
         }
       ]
@@ -11256,7 +11256,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 267,
+          "line": 278,
           "column": 25
         }
       ]
