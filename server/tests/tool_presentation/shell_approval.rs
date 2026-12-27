@@ -1193,6 +1193,37 @@ async fn direct_shell_timeout_keeps_diagnostics_for_model_and_native_timeout_car
 }
 
 #[tokio::test]
+async fn direct_shell_timeout_keeps_a_diagnostic_between_long_stdout_chunks() {
+    let mut session = Session::new().await;
+    let diagnostic = r#"{"reason":"请求超时🙂"}"#;
+    for event in [
+        Event::Stdout(pb::ShellStreamStdout {
+            data: "前".repeat(12000),
+        }),
+        Event::Stderr(pb::ShellStreamStderr {
+            data: diagnostic.into(),
+        }),
+        Event::Stdout(pb::ShellStreamStdout {
+            data: "后".repeat(12000),
+        }),
+    ] {
+        session.event(event).await;
+    }
+    let timeout = pb::shell_result::Result::Timeout(pb::ShellTimeout {
+        timeout_ms: 1500,
+        ..Default::default()
+    });
+    session.direct(timeout.clone()).await;
+    let history = session.finish(false).await;
+    assert_eq!(session.shell_result.unwrap().result, Some(timeout));
+    assert!(history[0].is_error);
+    let output = &history[0].content;
+    assert!(output.starts_with("shell timed out after 1500ms"));
+    assert_eq!(output.matches(diagnostic).count(), 1);
+    assert!(output.len() <= 32768 && output.ends_with('后'));
+}
+
+#[tokio::test]
 async fn shell_json_field_names_do_not_trigger_a_second_output_limit() {
     let data = serde_json::json!([{"stdout": "中🙂".repeat(2800), "stderr": "note"}]);
     let original = format!("{}\n", serde_json::to_string_pretty(&data).unwrap());

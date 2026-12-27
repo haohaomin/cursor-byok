@@ -51,15 +51,27 @@ impl ShellOutput {
             return;
         }
         error.push_str("\n\nPartial output:\n");
-        let original = error.len() + self.combined.bytes;
+        let offset = error.len();
+        let original = offset + self.combined.bytes;
         error.push_str(&self.combined.text);
+        if original <= SHELL_INTERLEAVED_LIMIT {
+            return;
+        }
+        // The failure description counts toward the preview limit. Measure
+        // each stream against the same prefixed text as the truncation notice.
+        let shift = |span: Range<usize>| offset + span.start..offset + span.end;
+        let stdout = self.stdout.finish("Shell stdout", SHELL_STREAM_LIMIT, &[]);
+        let stderr = self.stderr.finish("Shell stderr", SHELL_STREAM_LIMIT, &[]);
         *error = preview(
             "Shell error",
             error,
             original,
             SHELL_INTERLEAVED_LIMIT,
             self.combined.skipped_padding(SHELL_INTERLEAVED_LIMIT),
-            &[],
+            &[
+                ("stdout", shift(self.stdout_span), &stdout),
+                ("stderr", shift(self.stderr_span), &stderr),
+            ],
         );
     }
 
@@ -334,6 +346,26 @@ mod tests {
                 all,
                 truncate_edges("Shell interleaved output", &data, SHELL_INTERLEAVED_LIMIT)
             );
+        }
+    }
+
+    #[test]
+    fn partial_error_keeps_the_stream_hidden_between_two_long_logs() {
+        let diagnostic = "中文诊断🙂";
+        for stdout in [true, false] {
+            for padding in ["", &"　\n".repeat(10000)] {
+                let mut output = ShellOutput::default();
+                output.append(stdout, padding);
+                output.append(stdout, &"a".repeat(40000));
+                output.append(!stdout, diagnostic);
+                output.append(stdout, &"b".repeat(40000));
+                let mut error = "连接已断开".to_string();
+                output.append_error(&mut error);
+                assert_eq!(error.matches(diagnostic).count(), 1);
+                assert!(error.starts_with("连接已断开\n\nPartial output:\na"));
+                assert!(error.ends_with('b'));
+                assert!(error.len() <= SHELL_INTERLEAVED_LIMIT);
+            }
         }
     }
 
