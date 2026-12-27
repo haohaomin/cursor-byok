@@ -1,23 +1,50 @@
 //! Keep the user's message identity and the injection receipt distinct across checkpoints.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use super::proto::agent::v1 as pb;
+use crate::store::BlobId;
 
 impl pb::UserMessageAction {
     // A bubble can occur both in the unconfirmed list and as the current
     // input. Discard repeated references before asking Cursor for their text.
     pub(crate) fn retain_unconfirmed(&mut self, accepted: impl Fn(&str) -> bool) {
-        let current = self
-            .user_message
-            .as_ref()
-            .map(|user| user.message_id.as_str());
-        let mut seen = HashSet::new();
-        self.prepend_user_messages.retain(|message| {
+        let mut seen = HashMap::<String, usize>::new();
+        let mut notes = Vec::with_capacity(self.prepend_user_messages.len());
+        for message in self.prepend_user_messages.drain(..) {
             let id = &message.message_id;
-            id.is_empty()
-                || (Some(id.as_str()) != current && !accepted(id) && seen.insert(id.clone()))
-        });
+            if !id.is_empty() {
+                if let Some(current) = self.user_message.as_mut().filter(|m| m.message_id == *id) {
+                    supply_text(current, message.text);
+                    continue;
+                }
+                if accepted(id) {
+                    continue;
+                }
+                if let Some(&index) = seen.get(id) {
+                    supply_text(&mut notes[index], message.text);
+                    continue;
+                }
+                seen.insert(id.clone(), notes.len());
+            }
+            notes.push(message);
+        }
+        self.prepend_user_messages = notes;
+    }
+}
+
+// The current message or first note owns its position and attachments. A
+// repeated ID can be an earlier edit, so only reuse bytes the owner requested.
+fn supply_text(owner: &mut pb::UserMessage, text: String) {
+    let Some(id) = owner.pending_text_blob() else {
+        return;
+    };
+    if !text.is_empty() && BlobId::digest(text.as_bytes()).as_bytes() == id {
+        owner.text = match text.strip_prefix('\u{feff}') {
+            Some(decoded) => decoded.to_owned(),
+            None => text,
+        };
+        owner.text_blob_id = None;
     }
 }
 

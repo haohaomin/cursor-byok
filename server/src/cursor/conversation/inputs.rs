@@ -63,6 +63,7 @@ pub(super) fn child_message(
         trailing_conversation_history: trailing.cloned(),
         ..Default::default()
     };
+    input.retain_unconfirmed(|_| false);
     for message in input
         .user_message
         .iter_mut()
@@ -360,6 +361,32 @@ mod tests {
         assert!(!inputs.has_child_input(2, replay));
         action.prepend_user_messages.clear();
         assert!(!inputs.has_child_input(1, idless_child_input(&action, &ids).unwrap()));
+    }
+
+    #[test]
+    fn repeated_note_copies_do_not_change_a_child_retry() {
+        let ids = TextBlobIds::default();
+        let mut action = pb::UserMessageAction {
+            user_message: Some(pb::UserMessage {
+                text: "review".into(),
+                ..Default::default()
+            }),
+            prepend_user_messages: vec![pb::UserMessage {
+                message_id: "note".into(),
+                text: "first".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let original = idless_child_input(&action, &ids).unwrap();
+        let mut pending = action.prepend_user_messages[0].clone();
+        pending.text_blob_id = Some(BlobId::digest(b"first").as_bytes().to_vec());
+        pending.text.clear();
+        action.prepend_user_messages.insert(0, pending);
+        assert_eq!(idless_child_input(&action, &ids).unwrap(), original);
+        action.prepend_user_messages[0].text_blob_id =
+            Some(BlobId::digest(b"edit").as_bytes().to_vec());
+        assert_ne!(idless_child_input(&action, &ids).unwrap(), original);
     }
 
     #[test]

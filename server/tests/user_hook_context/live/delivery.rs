@@ -381,6 +381,63 @@ async fn live_unconfirmed_messages_do_not_need_stale_or_repeated_text_blobs() {
 }
 
 #[tokio::test]
+async fn matching_inline_repeats_supply_only_the_missing_text_at_start_and_during_a_run() {
+    for live in [false, true] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let mut req = initial("SESSION_A");
+        let mut next = action("next", None, false, false);
+        let Some(pb::conversation_action::Action::UserMessageAction(update)) = next.action.as_mut()
+        else {
+            unreachable!()
+        };
+        let mut note = user("note", "KEEP_FIRST_CONTEXT");
+        let body = "\u{feff}UNCONFIRMED_NOTE";
+        note.text.clear();
+        note.text_blob_id = Some(BlobId::digest(body.as_bytes()).as_bytes().to_vec());
+        let current = update.user_message.as_mut().unwrap();
+        current.text_blob_id = Some(BlobId::digest(current.text.as_bytes()).as_bytes().to_vec());
+        current.text.clear();
+        update.prepend_user_messages.push(note);
+        for (id, text) in [
+            ("other", "SECOND_NOTE"),
+            ("note", "OLD_EDIT"),
+            ("note", body),
+            ("next", "steer-next"),
+        ] {
+            update.prepend_user_messages.push(pb::UserMessage {
+                message_id: id.into(),
+                text: text.into(),
+                forked_context: Some(format!("CONTEXT_{id}")),
+                ..Default::default()
+            });
+        }
+        let followup = if live {
+            Some(next)
+        } else {
+            req.action = Some(next);
+            None
+        };
+        exchange(store, &provider, req, "live-context", followup).await;
+        let calls = provider.requests();
+        assert_eq!(calls.len(), if live { 2 } else { 1 });
+        let sent = runtime(calls.last().unwrap());
+        for marker in [
+            "UNCONFIRMED_NOTE",
+            "KEEP_FIRST_CONTEXT",
+            "SECOND_NOTE",
+            "steer-next",
+        ] {
+            assert_eq!(sent.matches(marker).count(), 1, "{sent}");
+        }
+        assert!(sent.find("UNCONFIRMED_NOTE").unwrap() < sent.find("SECOND_NOTE").unwrap());
+        for absent in ["\u{feff}", "OLD_EDIT", "CONTEXT_note", "CONTEXT_next"] {
+            assert!(!sent.contains(absent), "{sent}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
     missing_previous_text(Some, false).await;
 }
