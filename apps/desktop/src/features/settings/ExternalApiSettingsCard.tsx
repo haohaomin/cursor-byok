@@ -94,7 +94,7 @@ export function ExternalApiSettingsCard({ servicePort }: { servicePort: number }
           onChange={(enabled) => setForm(current => ({ ...current, enabledDraft: enabled === current.saved?.enabled ? null : enabled }))} />
       </div>
       <FormField label={t("API 密钥")} hint={t("开启后，所有外部请求都必须提供此密钥。")}>
-        <SecretTextInput value={draft.api_key} autoComplete="off" disabled={!saved || saving}
+        <SecretTextInput value={draft.api_key} autoComplete="off" disabled={!saved || saving} revealDisabled={saved === null}
           onChange={(event) => {
             const key = event.target.value;
             setForm(current => ({ ...current, keyDraft: key === current.saved?.api_key ? null : key }));
