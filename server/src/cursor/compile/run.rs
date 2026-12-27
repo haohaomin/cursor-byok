@@ -75,9 +75,7 @@ impl CursorRunContext {
     ) -> Result<()> {
         let role = subagent_role(self.context_projection.subagent_type.as_deref())?;
         context::share_selections(user, prepended, blobs).await?;
-        for message in prepended.iter_mut().chain(std::iter::once(&mut *user)) {
-            blobs.hydrate_user_text(message).await?;
-        }
+        blobs.hydrate_user_messages(user, prepended).await?;
         let context =
             break_messages::user_action_context(prepended.iter(), user, blobs, true).await?;
         user.message_id = subagent_input_id(

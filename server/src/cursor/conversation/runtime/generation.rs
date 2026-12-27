@@ -27,17 +27,19 @@ pub(super) struct ReservedRun {
     handle: RunHandle,
 }
 
-fn pending_user(request: &mut pb::AgentRunRequest) -> Option<&mut pb::UserMessageAction> {
+fn pending_user(
+    request: &mut pb::AgentRunRequest,
+) -> Option<(&mut pb::UserMessage, &mut [pb::UserMessage])> {
     let pb::conversation_action::Action::UserMessageAction(user) =
         request.action.as_mut()?.action.as_mut()?
     else {
         return None;
     };
-    user.user_message
-        .iter()
+    let current = user.user_message.as_mut()?;
+    std::iter::once(&*current)
         .chain(&user.prepend_user_messages)
         .any(|message| message.pending_text_blob().is_some())
-        .then_some(user)
+        .then_some((current, &mut user.prepend_user_messages))
 }
 
 pub(super) fn reserve(
@@ -243,7 +245,7 @@ pub(super) fn spawn_run_request(
                     if let Some(goal) = wakeup {
                         return Ok(goal);
                     }
-                    if let Some(user) = pending_user(&mut request) {
+                    if let Some((user, notes)) = pending_user(&mut request) {
                         // Receive queued input on an idle conversation, but never
                         // interrupt a running owner for missing or invalid text.
                         if !background_request {
@@ -253,7 +255,7 @@ pub(super) fn spawn_run_request(
                             biased;
                             _ = generation.superseded.cancelled() => return Err(crate::Error::Cancelled),
                             _ = run_cancellation.cancelled() => return Err(crate::Error::Cancelled),
-                            result = blob_sync.hydrate_user_action(user) => result?,
+                            result = blob_sync.hydrate_user_messages(user, notes) => result?,
                         }
                     }
                     if !background_request {

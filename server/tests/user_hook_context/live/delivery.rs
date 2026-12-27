@@ -442,6 +442,59 @@ async fn matching_inline_repeats_supply_only_the_missing_text_at_start_and_durin
 }
 
 #[tokio::test]
+async fn queued_text_can_be_supplied_once_by_another_bubble_in_the_same_action() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let batch = |name: &str, inline_current: bool| {
+        let body = format!("SHARED_TEXT_{name}");
+        let message = |suffix: &str, inline: bool| {
+            let mut message = user(&format!("{name}-{suffix}"), suffix);
+            if inline {
+                message.text.clone_from(&body);
+            } else {
+                message.text.clear();
+                message.text_blob_id = Some(BlobId::digest(body.as_bytes()).as_bytes().to_vec());
+            }
+            message
+        };
+        let mut req = request(message("CURRENT_HOOK", inline_current));
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages = vec![
+            message("FIRST_HOOK", false),
+            message("SECOND_HOOK", !inline_current),
+        ];
+        req
+    };
+    let state = exchange(
+        store,
+        &provider,
+        batch("start", false),
+        "live-context",
+        batch("live", true).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(state.turns.len(), 2);
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, name) in calls.iter().zip(["start", "live"]) {
+        let sent = runtime(call);
+        assert_eq!(sent.matches(&format!("SHARED_TEXT_{name}")).count(), 3);
+        let mut previous = None;
+        for hook in ["FIRST_HOOK", "SECOND_HOOK", "CURRENT_HOOK"] {
+            assert_eq!(sent.matches(hook).count(), 1);
+            let at = sent.find(hook).unwrap();
+            assert!(previous.is_none_or(|before| before < at));
+            previous = Some(at);
+        }
+    }
+}
+
+#[tokio::test]
 async fn unconfirmed_messages_skip_missing_text_from_the_selected_checkpoint() {
     missing_previous_text(Some, false).await;
 }

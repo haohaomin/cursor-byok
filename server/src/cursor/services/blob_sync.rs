@@ -473,16 +473,25 @@ impl BlobSynchronizer {
         Ok(())
     }
 
-    pub(crate) async fn hydrate_user_action(
+    pub(crate) async fn hydrate_user_messages(
         &self,
-        action: &mut pb::UserMessageAction,
+        user: &mut pb::UserMessage,
+        notes: &mut [pb::UserMessage],
     ) -> Result<()> {
-        for user in action
-            .user_message
-            .iter_mut()
-            .chain(&mut action.prepend_user_messages)
-        {
-            self.hydrate_user_text(user).await?;
+        // The question and its queued notes can share bytes without sharing
+        // an ID, position or hook. Match exact bytes before the first KV GET.
+        if !notes.is_empty() {
+            let batch = notes.iter().chain(std::iter::once(&*user));
+            self.cache_matching(
+                batch.clone().filter_map(pb::UserMessage::pending_text_blob),
+                batch
+                    .filter(|m| !m.text.is_empty())
+                    .map(|m| m.text.as_bytes()),
+            )
+            .await?;
+        }
+        for message in std::iter::once(user).chain(notes) {
+            self.hydrate_user_text(message).await?;
         }
         Ok(())
     }

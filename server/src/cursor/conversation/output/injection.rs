@@ -99,13 +99,9 @@ impl ConversationOutput {
             return self.confirm_persisted_input(injection_id, Some(user_message.clone()));
         }
         if !idless {
-            for message in action
-                .prepend_user_messages
-                .iter_mut()
-                .chain(std::iter::once(&mut *user_message))
-            {
-                self.blob_sync.hydrate_user_text(message).await?;
-            }
+            self.blob_sync
+                .hydrate_user_messages(user_message, &mut action.prepend_user_messages)
+                .await?;
         }
         action.request_context = self
             .hydrate_live_context(action.request_context.as_ref(), parts.as_ref())
