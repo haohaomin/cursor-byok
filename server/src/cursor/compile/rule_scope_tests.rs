@@ -272,6 +272,29 @@ fn review_skill(content: &str, disabled: bool) -> pb::AgentSkill {
 }
 
 #[test]
+fn posix_file_names_with_backslashes_are_not_agents_or_skill_mirrors() {
+    for name in [r"/repo/note\AGENTS.md", r"/repo/note\SKILL.md"] {
+        let rule = pb::CursorRule {
+            full_path: name.into(),
+            content: "Keep this rule".into(),
+            ..Default::default()
+        };
+        let workspace = context::compile_context(&request_context(rule.clone()), "2026-12-28");
+        assert!(workspace.contains("Keep this rule"), "{name}");
+        assert!(!workspace.contains("<scope>"), "{name}");
+        let selected = context::render_selection(
+            &pb::SelectedContext {
+                cursor_rules: vec![pb::SelectedCursorRule { rule: Some(rule) }],
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(workspace, selected);
+    }
+}
+
+#[test]
 fn globally_delivered_agents_rules_remain_local_to_their_source_directory() {
     use pb::cursor_rule_type::Type;
     let global = pb::CursorRule {
@@ -283,6 +306,7 @@ fn globally_delivered_agents_rules_remain_local_to_their_source_directory() {
     };
     for (path, directory) in [
         ("/repo/frontend/AGENTS.md", "/repo/frontend"),
+        (r"/repo/front\end/AGENTS.md", r"/repo/front\end"),
         (r"C:\repo\backend\AGENTS.md", r"C:\repo\backend"),
         ("//host/app & test/AGENTS.md", "//host/app &amp; test"),
         (r"\\host\share\应用\AGENTS.md", r"\\host\share\应用"),

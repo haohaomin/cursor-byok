@@ -114,7 +114,7 @@ pub(in crate::cursor::compile) fn local_rules<'a>(
 
 // Cursor can report Windows paths to a Unix server (and vice versa).
 fn agents_directory(path: &str) -> Option<&str> {
-    let (parent, name) = path.rsplit_once(['/', '\\'])?;
+    let (parent, name) = path.rsplit_once(crate::cursor::client_path::separators(path))?;
     if !name.eq_ignore_ascii_case("AGENTS.md") {
         return None;
     }

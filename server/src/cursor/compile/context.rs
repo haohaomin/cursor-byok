@@ -363,13 +363,7 @@ fn skill_contents(skills: &[pb::AgentSkill]) -> HashSet<&str> {
 
 fn is_skill_rule(rule: &pb::CursorRule, skill_contents: &HashSet<&str>) -> bool {
     // Cursor rule files keep their own scope even when a skill shares their text.
-    // The client's path separator can differ from the server's.
-    let name = rule
-        .full_path
-        .trim_end_matches(['/', '\\'])
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default();
+    let name = crate::cursor::client_path::file_name(&rule.full_path);
     name.eq_ignore_ascii_case("SKILL.md")
         || (rule.full_path.is_empty()
             && rule.r#type.is_none()

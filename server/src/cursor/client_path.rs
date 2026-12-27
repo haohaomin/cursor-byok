@@ -13,6 +13,24 @@ pub(super) fn windows_absolute(path: &str) -> bool {
         )
 }
 
+// Backslashes in an absolute POSIX path are part of the name, even
+// when the BYOK service runs on Windows and the workspace is in WSL.
+pub(super) fn separators(path: &str) -> &'static [char] {
+    if path.starts_with('/') && !windows_absolute(path) {
+        &['/']
+    } else {
+        &['/', '\\']
+    }
+}
+
+pub(super) fn file_name(path: &str) -> &str {
+    let separators = separators(path);
+    path.trim_end_matches(separators)
+        .rsplit(separators)
+        .next()
+        .unwrap_or_default()
+}
+
 /// A comparison key only. Send the original spelling to the client.
 pub(super) fn windows_key(path: &str) -> Option<String> {
     if !windows_absolute(path) {

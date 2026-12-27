@@ -122,13 +122,7 @@ pub(super) fn terminal_file_path(folder: &str, id: &str) -> String {
     } else {
         '/'
     };
-    // A trailing backslash can be part of a directory name on a WSL host.
-    let folder = if folder.starts_with('/') && !crate::cursor::client_path::windows_absolute(folder)
-    {
-        folder.trim_end_matches('/')
-    } else {
-        folder.trim_end_matches(['/', '\\'])
-    };
+    let folder = folder.trim_end_matches(crate::cursor::client_path::separators(folder));
     format!("{folder}{separator}{id}.txt")
 }
 

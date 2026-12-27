@@ -32,12 +32,7 @@ fn list(node: &pb::LsDirectoryTreeNode, depth: usize, expand: bool, out: &mut St
         .iter()
         .map(|f| (f.name.as_str(), None))
         .chain(node.children_dirs.iter().map(|dir| {
-            let name = dir
-                .abs_path
-                .trim_end_matches(['/', '\\'])
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or_default();
+            let name = crate::cursor::client_path::file_name(&dir.abs_path);
             (name, Some(dir))
         }))
         .collect::<Vec<_>>();
@@ -145,6 +140,29 @@ mod tests {
         let wire = prost::Message::encode_to_vec(&folder);
         let restored: SelectedFolder = prost::Message::decode(wire.as_slice()).unwrap();
         assert_eq!(compile(&restored), rendered);
+    }
+
+    #[test]
+    fn posix_folder_listings_keep_literal_backslashes_in_child_names() {
+        let folder = SelectedFolder {
+            path: "/repo".into(),
+            directory_tree: Some(Node {
+                children_dirs: [r"/repo/前端\", r"/repo/后端\前端", "/repo/前端"]
+                    .into_iter()
+                    .map(|path| Node {
+                        abs_path: path.into(),
+                        children_were_processed: true,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            compile(&folder),
+            "<folder path=\"/repo\">\n- 前端/\n- 前端\\/\n- 后端\\前端/\n</folder>"
+        );
     }
 
     #[test]
