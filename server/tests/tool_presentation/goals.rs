@@ -151,6 +151,34 @@ async fn goal_pauses_after_three_continuations_without_tools() {
     assert_eq!(provider.requests().len(), 5);
 }
 #[tokio::test]
+async fn mode_only_followup_keeps_the_active_goal_and_original_turn() {
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(goal_call(
+        "create",
+        "CreateGoal",
+        json!({"objective":"Keep the objective"}),
+    ));
+    provider.push(finished());
+    provider.push(finished());
+    let registry = registry(store, &provider);
+    let (_, initial) = run_goal(&registry, "create", None, Some("Start")).await;
+    let (_, next) = run_goal(
+        &registry,
+        "followup",
+        Some(pb::ConversationStateStructure {
+            mode: Some(pb::AgentMode::Agent as i32),
+            ..Default::default()
+        }),
+        Some("Continue"),
+    )
+    .await;
+    assert_eq!(active(&next).goal_id, active(&initial).goal_id);
+    assert_eq!(next.turns.len(), 2);
+    assert!(next.turns.starts_with(&initial.turns));
+}
+
+#[tokio::test]
 async fn goal_survives_compaction_and_missing_client_checkpoint() {
     let (_dir, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

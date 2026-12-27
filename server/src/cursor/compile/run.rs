@@ -206,6 +206,7 @@ pub(crate) struct RunInputs {
     dynamic: context::DynamicTools,
     pending: Option<crate::model::RecoveredToolRound>,
     base_messages: Option<Vec<CanonicalMessage>>,
+    local_mode: Option<i32>,
     request_context: pb::RequestContext,
 }
 
@@ -220,6 +221,20 @@ pub(crate) async fn preflight(
 ) -> Result<RunInputs> {
     use pb::conversation_action::Action;
     let role = request.subagent_type_name.as_deref();
+    // A mode by itself selects no history. Keep the mode for compilation
+    // and let the local head supply both history and presentation. An
+    // explicit goal clear is handled by goal admission before preflight.
+    let local_mode = request
+        .conversation_state
+        .take_if(|state| {
+            *state
+                == pb::ConversationStateStructure {
+                    mode: state.mode,
+                    ..Default::default()
+                }
+        })
+        .and_then(|state| state.mode)
+        .filter(|&mode| mode != pb::AgentMode::Unspecified as i32);
     let copies = match request.action.as_mut().and_then(|a| a.action.as_mut()) {
         Some(Action::UserMessageAction(action)) => action.retain_unconfirmed(|_| false),
         _ => Default::default(),
@@ -355,6 +370,7 @@ pub(crate) async fn preflight(
         dynamic,
         pending,
         base_messages,
+        local_mode,
         request_context,
     })
 }
@@ -424,6 +440,8 @@ pub(crate) async fn prepare(
             .is_some_and(|user| user.mode != pb::AgentMode::Unspecified as i32);
     let conversation_mode = if explicit {
         None
+    } else if inputs.local_mode.is_some() {
+        inputs.local_mode
     } else if let Some(head) = local_head {
         checkpoint.saved_mode(head).await?
     } else {

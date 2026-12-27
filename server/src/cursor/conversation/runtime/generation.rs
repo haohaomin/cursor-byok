@@ -335,7 +335,7 @@ pub(super) fn spawn_run_request(
             // A local goal can live on a presentation older than the final
             // tool settlement. Only an automatic wakeup selects its history.
             // An ordinary request without client state still uses the local head.
-            let local_goal = if restore_goal && !automatic_goal && supplied.is_none() {
+            let local_goal = if restore_goal && !automatic_goal {
                 request.conversation_state.take().and_then(|state| state.goal_state)
             } else {
                 None

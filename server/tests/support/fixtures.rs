@@ -23,6 +23,7 @@ pub enum ClientCheckpoint {
     Supplied,
     Omitted,
     Empty,
+    Mode(i32),
 }
 
 impl ClientCheckpoint {
@@ -31,6 +32,10 @@ impl ClientCheckpoint {
             Self::Supplied => Some(state),
             Self::Omitted => None,
             Self::Empty => Some(Default::default()),
+            Self::Mode(mode) => Some(ConversationStateStructure {
+                mode: Some(mode),
+                ..Default::default()
+            }),
         }
     }
 }

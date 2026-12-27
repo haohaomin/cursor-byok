@@ -510,6 +510,13 @@ async fn reconnect_with_empty_state_skips_missing_text_already_in_the_local_hist
 }
 
 #[tokio::test]
+async fn reconnect_with_only_a_mode_preserves_the_previous_turn_and_summary() {
+    let mode = fixtures::ClientCheckpoint::Mode(pb::AgentMode::Agent as i32);
+    missing_previous_text(|state| mode.send(state), false).await;
+    missing_previous_text(|state| mode.send(state), true).await;
+}
+
+#[tokio::test]
 async fn reconnect_after_compaction_skips_missing_text_from_the_archived_branch() {
     missing_previous_text(Some, true).await;
     missing_previous_text(|_| None, true).await;

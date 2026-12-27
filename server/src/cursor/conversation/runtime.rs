@@ -892,23 +892,9 @@ async fn start_generation(
     tool_runtime_factory: &CursorToolRuntime,
     current: &mut Option<RunGeneration>,
     next_generation: &mut u64,
-    mut request: pb::AgentRunRequest,
+    request: pb::AgentRunRequest,
     start: GenerationStart,
 ) {
-    // A fieldless checkpoint selects local history. Use the same head for
-    // mode and presentation. Goal actions can explicitly clear a goal.
-    if start == GenerationStart::Request
-        && request
-            .conversation_state
-            .as_ref()
-            .is_some_and(|state| *state == pb::ConversationStateStructure::default())
-        && !matches!(
-            request.action.as_ref().and_then(|a| a.action.as_ref()),
-            Some(pb::conversation_action::Action::GoalContinuationAction(_))
-        )
-    {
-        request.conversation_state = None;
-    }
     // Register before waiting for the old tool runtime or the CLI parent.
     let reserved = generation::reserve(registry, handle, &request, start);
     // A continuation on this child connection is part of the same Task.

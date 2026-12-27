@@ -64,6 +64,15 @@ async fn summarize_with_an_empty_checkpoint_archives_the_last_published_roots() 
 }
 
 #[tokio::test]
+async fn summarize_with_only_a_mode_still_archives_the_selected_history() {
+    check_summary_history(
+        fixtures::ClientCheckpoint::Mode(pb::AgentMode::Agent as i32),
+        false,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn summarize_from_prefetched_text_still_archives_history() {
     check_summary_history(fixtures::ClientCheckpoint::Supplied, true).await;
 }
