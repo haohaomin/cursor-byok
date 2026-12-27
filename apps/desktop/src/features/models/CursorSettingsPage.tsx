@@ -484,7 +484,7 @@ export function CursorSettingsPage() {
     testing: testingModelHashes, results: modelTestResults, measurements: channelControls.measurements,
     onAdd: openNew, onEditChannel: channelControls.edit, onDeleteChannel: channelControls.remove,
     onReasoning: channelControls.reasoning, onMeasure: (channel) => void channelControls.measure(channel),
-    onReorderChannels: channelControls.reorder, onReorderModels: (hashes) => void reorderModels(hashes),
+    onReorderChannels: channelControls.reorder, onReorderModels: reorderModels,
     onEdit: openEdit, onDuplicate: (model) => void duplicateModel(model), onDelete: setDeleting, onMove: channelControls.move,
     onTest: (model) => void testModel(model), onTestPlugin: (model) => void testModel({ model_hash: model.id, display_name: model.displayName }),
     onPluginSettings: () => navigate("/plugins"),
