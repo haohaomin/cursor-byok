@@ -55,7 +55,7 @@ struct RegistryInner {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Activation {
-    /// Receive queued input during a client context read only if the slot is free.
+    /// Receive queued input during preflight only if the slot is free.
     Prepare {
         compacting: bool,
     },

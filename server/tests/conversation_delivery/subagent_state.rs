@@ -127,6 +127,146 @@ fn assert_finished(
 }
 
 #[tokio::test]
+async fn worker_completion_does_not_overtake_a_question_waiting_for_its_attachment() {
+    completion_during_attachment_read(true).await;
+}
+
+#[tokio::test]
+async fn worker_completion_survives_a_missing_attachment() {
+    completion_during_attachment_read(false).await;
+}
+
+async fn completion_during_attachment_read(available: bool) {
+    use tokio::time::{timeout, Duration};
+    use tracing_subscriber::prelude::*;
+    let queued = Arc::new(tokio::sync::Notify::new());
+    let subscriber = tracing_subscriber::registry().with(ActiveRunQueueSignal(queued.clone()));
+    let _subscriber = tracing::subscriber::set_default(subscriber);
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(stop_response("first", "FIRST"));
+    provider.push(stop_response("second", "SECOND"));
+    let registry = registry(store, &provider);
+    let client = registry.get_or_create("waiting").await.unwrap();
+    let mut output = client.subscribe();
+    let mut message = user_turn(running_state(), "question", "PARENT_QUESTION");
+    let Some(pb::agent_client_message::Message::RunRequest(run)) = message.message.as_mut() else {
+        unreachable!()
+    };
+    let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+        run.action.as_mut().unwrap().action.as_mut()
+    else {
+        unreachable!()
+    };
+    let text = b"NOTE_SELECTION";
+    let id = cursor_server::store::BlobId::digest(text)
+        .as_bytes()
+        .to_vec();
+    action.prepend_user_messages.push(pb::UserMessage {
+        message_id: "note".into(),
+        selected_context: Some(pb::SelectedContext {
+            extra_context_entries: vec![pb::ExtraContextEntry {
+                data_or_blob_id: Some(pb::extra_context_entry::DataOrBlobId::BlobId(id.clone())),
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let send = |seqno, message| {
+        client.command(TransportCommand::Append {
+            seqno,
+            message: Box::new(message),
+        })
+    };
+    send(0, message).await.unwrap();
+    let limit = Duration::from_secs(5);
+    let frame = timeout(limit, output.recv()).await.unwrap().unwrap();
+    let (_, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+    let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+        pb::AgentServerMessage::decode(payload).unwrap().message
+    else {
+        unreachable!()
+    };
+    assert!(
+        matches!(kv.message, Some(pb::kv_server_message::Message::GetBlobArgs(args)) if args.blob_id == id)
+    );
+    let worker = registry.get_or_create("completion").await.unwrap();
+    let completion = tokio::spawn(async move {
+        drive_forwarded_completion(
+            &worker,
+            notice(
+                running_state(),
+                false,
+                201,
+                pb::BackgroundTaskStatus::Success,
+            ),
+        )
+        .await
+    });
+    timeout(limit, queued.notified())
+        .await
+        .expect("the completion must join the foreground request");
+    assert!(provider.requests().is_empty());
+    send(
+        1,
+        pb::AgentClientMessage {
+            message: Some(pb::agent_client_message::Message::KvClientMessage(
+                pb::KvClientMessage {
+                    id: kv.id,
+                    message: Some(pb::kv_client_message::Message::GetBlobResult(
+                        pb::GetBlobResult {
+                            blob_data: available.then(|| text.to_vec()),
+                            error: None,
+                        },
+                    )),
+                },
+            )),
+        },
+    )
+    .await
+    .unwrap();
+    let mut seq = 2;
+    loop {
+        let frame = timeout(limit, output.recv()).await.unwrap().unwrap();
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            if available {
+                assert_eq!(payload.as_ref(), b"{}");
+            } else {
+                let error: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+                assert_eq!(error["error"]["code"], "invalid_argument");
+            }
+            break;
+        }
+        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) =
+            pb::AgentServerMessage::decode(payload).unwrap().message
+        {
+            assert!(matches!(
+                kv.message,
+                Some(pb::kv_server_message::Message::SetBlobArgs(_))
+            ));
+            send(seq, kv_ack(kv.id)).await.unwrap();
+            seq += 1;
+        }
+    }
+    completion.await.unwrap();
+    let requests = provider.requests();
+    let history = serde_json::to_string(&requests.last().unwrap().history).unwrap();
+    assert_eq!(history.matches("Worker finished.").count(), 1);
+    for marker in ["PARENT_QUESTION", "NOTE_SELECTION"] {
+        assert_eq!(history.matches(marker).count(), usize::from(available));
+    }
+    if available {
+        assert!(
+            history.find("PARENT_QUESTION").unwrap() < history.find("Worker finished.").unwrap()
+        );
+    } else {
+        assert_eq!(requests.len(), 1);
+    }
+    registry.shutdown().await;
+}
+
+#[tokio::test]
 async fn visible_completion_publishes_the_finished_subagent_state() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();

@@ -214,11 +214,10 @@ pub(super) fn spawn_run_request(
                     };
                     let compacting = request.action.as_ref().and_then(|a| a.action.as_ref())
                         .is_some_and(compile::is_compaction) || pending_user(&mut request).is_some();
-                    // An idle conversation can queue deliveries while the client
-                    // answers RequestContext. An existing owner must keep running.
-                    if !automatic_goal && !background_request && (handle.is_cli()
-                        || request.action.as_ref().is_some_and(|a| a.request_context_parts.is_some()))
-                    {
+                    // Preflight may wait for history, attachments or context.
+                    // Queue notifications behind the first foreground request
+                    // on an idle conversation without interrupting an active one.
+                    if !automatic_goal && !background_request {
                         activate(Activation::Prepare { compacting }).await;
                     }
                     inputs = Some(tokio::select! {
