@@ -182,8 +182,9 @@ export function HomePage() {
   };
   const retryOverview = () => setRefreshVersion((version) => version + 1);
   const refresh = async () => {
+    const before = appStore.getSnapshot().overview;
     await appStore.refresh();
-    retryOverview();
+    if (appStore.getSnapshot().overview === before) retryOverview();
   };
   const iconFor = (type: string) => type === "anthropic" ? claudeIcon : openAiIcon;
   const modelOptions = [
