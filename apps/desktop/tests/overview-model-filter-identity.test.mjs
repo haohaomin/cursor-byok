@@ -68,3 +68,21 @@ test("normalized visible duplicate labels get distinct prefixes, preserve litera
   assert.equal(result[1].label, "beta · Synthetic  shared");
   assert.equal(result.at(-1), input.at(-1));
 });
+
+test("shared leading public ID cue has a short visible catalogue position while retaining full safe IDs", () => {
+  for (const [first, second] of [
+    ["enterprise-large.v2-fast", "enterprise-large.v2-slow"],
+    ["企业级高性能文本分析与多模态推理模型.V1A", "企业级高性能文本分析与多模态推理模型.V1B"],
+  ]) {
+    const { options, models } = make();
+    const input = [...options, { value: "plugin-literal", label: "#1 · Unchanged literal", group: "Route" }];
+    const catalog = models.map((model, index) => index === 0 ? { ...model, model_id: first } :
+      index === 1 ? { ...model, model_id: second } : model);
+    const result = distinguish(input, catalog);
+    assert.equal(result[0].label, "#1.1 · " + first + " · Synthetic shared");
+    assert.equal(result[1].label, "#2 · " + second + " · Synthetic shared");
+    assert.deepEqual(result.slice(2), input.slice(2));
+    assert.deepEqual(result.map(({ label, ...rest }) => rest), input.map(({ label, ...rest }) => rest));
+    assert.deepEqual(distinguish(input, catalog), result);
+  }
+});

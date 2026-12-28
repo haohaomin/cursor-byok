@@ -48,15 +48,30 @@ export function distinguishOverviewModelFilterChoices(
       const key = labelKey(ordinary.get(option.value)!.id);
       idCounts.set(key, (idCounts.get(key) ?? 0) + 1);
     }
+    // Distinct public IDs can still have the same leading visible cue in a
+    // fixed-width menu (especially wide characters). Preserve the full safe
+    // ID, but for peers with a shared early cue put catalogue position first.
+    const leadingCue = (id: string) => [...labelKey(id)].slice(0, 8).join("");
+    const safeIds = new Map<ModelSelectOption, string>();
+    const cueCounts = new Map<string, number>();
     for (const option of peers) {
-      const { id, position } = ordinary.get(option.value)!;
-      const publicId = idCounts.get(labelKey(id)) === 1 ? publicChoiceId(id, hashes) : null;
-      const base = publicId ?? "#" + position;
+      const { id } = ordinary.get(option.value)!;
+      const safeId = idCounts.get(labelKey(id)) === 1 ? publicChoiceId(id, hashes) : null;
+      if (safeId === null) continue;
+      safeIds.set(option, safeId);
+      const cue = leadingCue(safeId);
+      cueCounts.set(cue, (cueCounts.get(cue) ?? 0) + 1);
+    }
+    for (const option of peers) {
+      const { position } = ordinary.get(option.value)!;
+      const publicId = safeIds.get(option);
+      const sharedCue = publicId !== undefined && (cueCounts.get(leadingCue(publicId)) ?? 0) > 1;
+      const base = publicId !== undefined && !sharedCue ? publicId : "#" + position;
       let prefix = base + " · ";
       for (let suffix = 1; [...occupied].some(label => label.startsWith(labelKey(prefix))); suffix++) {
         prefix = base + "." + suffix + " · ";
       }
-      const label = prefix + option.label;
+      const label = prefix + (sharedCue ? publicId + " · " : "") + option.label;
       occupied.add(labelKey(label));
       labels.set(option, label);
     }
