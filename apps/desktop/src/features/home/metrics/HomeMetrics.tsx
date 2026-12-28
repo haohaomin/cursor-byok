@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
@@ -44,10 +44,38 @@ function elementAnchor(element: HTMLElement): TooltipAnchor {
   };
 }
 
+// The provider retains the opened ReactNode. Let that one rich explanation
+// read its owner's latest text without reopening or extending the hide timer.
+function createInfoTooltipContentSource(initial: string) {
+  let current = initial;
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => current,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    update: (next: string) => {
+      if (next === current) return;
+      current = next;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+function InfoTooltipText({ source }: { source: ReturnType<typeof createInfoTooltipContentSource> }) {
+  const content = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  return <div className={styles.tooltipText}>{content}</div>;
+}
+
 function InfoTooltip({ content, suspended }: { content: string; suspended: boolean }) {
   const { show, hide, release } = useTooltip();
   const anchor = useRef<TooltipAnchor | null>(null);
   const descriptionId = useId();
+  const [liveContent] = useState(() => createInfoTooltipContentSource(content));
+  useLayoutEffect(() => {
+    liveContent.update(content);
+  }, [content, liveContent]);
 
   // Dismissing the model list can expose an icon underneath a stationary
   // pointer. Its explanation must not cover the filter's Apply or Cancel.
@@ -63,7 +91,7 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
   const open = (element: HTMLElement) => {
     if (suspended) return;
     anchor.current = elementAnchor(element);
-    show(anchor.current, `${descriptionId}-popup`, <div className={styles.tooltipText}>{content}</div>);
+    show(anchor.current, `${descriptionId}-popup`, <InfoTooltipText source={liveContent} />);
   };
 
   return <button
