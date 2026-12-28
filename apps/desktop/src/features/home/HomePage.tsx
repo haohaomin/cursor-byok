@@ -204,6 +204,26 @@ export function HomePage() {
       })) : [],
     )),
   ];
+  // Keep only already selected plugin history removable after its catalogue entry disappears.
+  // The aggregate is unfiltered and accepted independently of the current range.
+  const retainedMissingPluginModels = new Set([
+    ...appliedModels,
+    ...(routeAvailable && customOpen ? selectedModels : []),
+  ]);
+  if (retainedMissingPluginModels.size) {
+    const knownModelIds = new Set([
+      ...modelOptions.map((option) => option.value),
+      ...plugins.flatMap((plugin) => plugin.providers.flatMap((provider) => provider.models.map((model) => model.id))),
+    ]);
+    const unavailable = t("模型不可用");
+    for (const row of globalOverview.model_usage) {
+      const id = row.model_hash;
+      if (row.provider_type !== "plugin" || !id?.startsWith("plugin:") ||
+          !retainedMissingPluginModels.has(id) || knownModelIds.has(id) || !row.display_name.trim()) continue;
+      modelOptions.push({ value: id, label: `${row.display_name} · ${unavailable}`, group: unavailable });
+      knownModelIds.add(id);
+    }
+  }
   const sections: VirtualPageSection[] = filteredOverview && metrics && request ? [
     {
       key: "daily-token-usage",
