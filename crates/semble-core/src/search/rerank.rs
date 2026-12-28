@@ -130,7 +130,7 @@ pub(super) fn path_penalty(path: &str) -> f32 {
     if value.ends_with(".d.ts") {
         penalty *= 0.7;
     }
-    if value.ends_with("/__init__.py") || value.ends_with("/package-info.java") {
+    if matches!(value.rsplit('/').next(), Some("__init__.py" | "package-info.java")) {
         penalty *= 0.5;
     }
     penalty
@@ -168,6 +168,34 @@ mod tests {
         assert!(is_symbol_query("SearchEngine"));
         assert!(!is_symbol_query("find the search engine"));
         assert!(path_penalty("tests/search_test.rs") < path_penalty("src/search.rs"));
+    }
+
+    #[test]
+    fn special_basename_prior_is_independent_of_path_depth() {
+        for path in ["__init__.py", "package-info.java", "__INIT__.PY", "PACKAGE-INFO.JAVA", "src/__init__.py", "src\\PACKAGE-INFO.JAVA"] {
+            assert_eq!(path_penalty(path), 0.5, "{path}");
+        }
+        for path in ["other__init__.py", "package-info.java.bak", "normal.py"] {
+            assert_eq!(path_penalty(path), 1.0, "{path}");
+        }
+        assert_eq!(path_penalty("tests/__init__.py"), 0.3_f32 * 0.5_f32);
+    }
+
+    #[test]
+    fn equal_evidence_ranks_regular_file_before_special_basename() {
+        for path in ["__init__.py", "package-info.java", "src/__init__.py", "src/package-info.java"] {
+            let chunks = [path, "z.py"].map(|name| Chunk {
+                file_path: name.into(),
+                start_line: 1,
+                end_line: 1,
+                language: None,
+                content: String::new(),
+            });
+            let ranked = rerank(HashMap::from([(0, 0.01_f32), (1, 0.01_f32)]), &chunks, "ordinary words", 2);
+            assert_eq!(ranked[0].0, 1, "{path}");
+            assert_eq!(ranked[1].0, 0, "{path}");
+            assert_eq!(ranked[1].1 * 2.0, ranked[0].1, "{path}");
+        }
     }
 
     #[test]
