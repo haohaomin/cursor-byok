@@ -651,9 +651,10 @@ function ResourceList({ pluginId, resource, busy, refreshing, onAction, onEnable
   const [query, setQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
-  const queryText = query.trim().toLowerCase();
+  // Canonically equivalent public names should match regardless of how they were entered.
+  const queryText = query.trim().normalize("NFC").toLowerCase();
   const filtered = useMemo(
-    () => resource.resources.filter((item) => item.displayName.toLowerCase().includes(queryText)),
+    () => resource.resources.filter((item) => item.displayName.normalize("NFC").toLowerCase().includes(queryText)),
     [resource.resources, queryText],
   );
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
