@@ -131,8 +131,8 @@ pub fn markdown(report: &BenchmarkReport) -> String {
     for item in &report.overall {
         output.push_str(&format!(
             "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.3} |\n",
-            table_cell(&item.system),
-            table_cell(&item.track),
+            plain_table_cell(&item.system),
+            plain_table_cell(&item.track),
             item.effect.recall_at_1 * 100.0,
             item.effect.recall_at_5 * 100.0,
             item.effect.recall_at_10 * 100.0,
@@ -151,9 +151,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             let symbol = track(system, "symbol");
             output.push_str(&format!(
                 "| {} | {} {} | {:.1} ms | {:.1} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {} | {} / {} {}{} | {:.2} MiB |\n",
-                table_cell(&suite.name),
-                table_cell(&system.system),
-                table_cell(&system.version),
+                plain_table_cell(&suite.name),
+                plain_table_cell(&system.system),
+                plain_table_cell(&system.version),
                 system.index.cold_ready_ms,
                 system.index.cached_load_ms,
                 natural.query_latency.p50_ms,
@@ -172,7 +172,7 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                     .unwrap_or_else(|| "—".into()),
                 system.index.indexed_files,
                 system.index.indexed_units,
-                table_cell(&system.index.indexed_unit),
+                plain_table_cell(&system.index.indexed_unit),
                 system
                     .index
                     .indexed_edges
@@ -190,9 +190,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             for track in &system.tracks {
                 output.push_str(&format!(
                     "| {} | {} | {} | {:.1}% / {:.1}% / {:.1}% | {:.3} | {:.3} |\n",
-                    table_cell(&suite.name),
-                    table_cell(&system.system),
-                    table_cell(&track.name),
+                    plain_table_cell(&suite.name),
+                    plain_table_cell(&system.system),
+                    plain_table_cell(&track.name),
                     track.effect.recall_at_1 * 100.0,
                     track.effect.recall_at_5 * 100.0,
                     track.effect.recall_at_10 * 100.0,
@@ -264,6 +264,35 @@ fn table_cell(value: &str) -> std::borrow::Cow<'_, str> {
     } else {
         value.into()
     }
+}
+
+/// Keep literal pipe-adjacent backslashes and backticks in ordinary cells.
+/// Code spans use table_cell directly because their inline grammar differs.
+fn plain_table_cell(value: &str) -> std::borrow::Cow<'_, str> {
+    if !value.contains('`') && !(value.contains('\\') && value.contains('|')) {
+        return table_cell(value);
+    }
+    let mut escaped = String::with_capacity(value.len());
+    let mut backslashes = 0;
+    for ch in value.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        let copies = if matches!(ch, '|' | '`') {
+            backslashes * 2
+        } else {
+            backslashes
+        };
+        escaped.extend(std::iter::repeat('\\').take(copies));
+        if ch == '`' {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+        backslashes = 0;
+    }
+    escaped.extend(std::iter::repeat('\\').take(backslashes));
+    table_cell(&escaped).into_owned().into()
 }
 
 fn as_mib(bytes: u64) -> f64 {
@@ -355,6 +384,77 @@ mod tests {
             mrr_at_10: 1.0,
             ndcg_at_10: 1.0,
         }
+    }
+
+    fn assert_markdown_plain_label(name: &str, expected_name: &str) {
+        let mut report = fixture_report();
+        report.suites[0].name = name.into();
+        let md = markdown(&report);
+        let row = md
+            .lines()
+            .find(|line| {
+                line.contains(
+                    " | Semble | natural_language | 100.0% / 100.0% / 100.0% | 1.000 | 1.000 |",
+                )
+            })
+            .expect("fixture plain effect row");
+        let expected = format!(
+            "| {expected_name} | Semble | natural_language | 100.0% / 100.0% / 100.0% | 1.000 | 1.000 |"
+        );
+        println!("fixture-plain-row: {row}");
+        assert_eq!(row, expected.as_str());
+        let performance_prefix = format!("| {expected_name} | Semble 0.1 |");
+        assert!(
+            md.lines().any(|line| line.starts_with(performance_prefix.as_str())),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn markdown_plain_label_preserves_literal_backslashes_before_a_pipe() {
+        assert_markdown_plain_label(r"suite\|west", r"suite\\\|west");
+        assert_markdown_plain_label(r"suite\\|west", r"suite\\\\\|west");
+    }
+
+    #[test]
+    fn markdown_plain_label_preserves_literal_backticks() {
+        assert_markdown_plain_label("suite`west`", r"suite\`west\`");
+        assert_markdown_plain_label(r"suite\`west", r"suite\\\`west");
+    }
+
+    #[test]
+    fn markdown_plain_label_retains_old_pipe_newline_and_other_text_controls() {
+        assert_markdown_plain_label("suite|west", r"suite\|west");
+        assert_markdown_plain_label("ordinary", "ordinary");
+        assert_markdown_plain_label(r"alpha\beta", r"alpha\beta");
+        assert_markdown_plain_label("line\r\nbreak", "line break");
+        assert_markdown_plain_label(r"literal\*marker\*|west", r"literal\*marker\*\|west");
+
+        // The literal backslash+pipe in a code span is a different context.
+        let mut report = fixture_report();
+        let symbol = report.suites[0].systems[0]
+            .tracks
+            .iter_mut()
+            .find(|track| track.name == "symbol")
+            .unwrap();
+        symbol.queries.push(QueryReport {
+            id: r"id\|phase".into(),
+            query: "marker".into(),
+            first_relevant_rank: Some(1),
+            latency: symbol.query_latency.clone(),
+            expected: vec![r"src/a\|b.rs:1".into()],
+            results: vec![ResultSummary {
+                rank: 1,
+                path: r"src/a\|b.rs".into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                relevant: true,
+            }],
+        });
+        assert!(markdown(&report).lines().any(|line| {
+            line == r"| `id\\|phase` | 1 | 1.00 / 1.00 / 0.00 ms | `src/a\\|b.rs:1-1` |"
+        }));
     }
 
     fn track_report(name: &str) -> TrackReport {
