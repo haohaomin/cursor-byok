@@ -12,6 +12,7 @@ type TooltipContextValue = {
   show: (anchor: TooltipAnchor, id: string | undefined, content: ReactNode, onRetire?: RetireTooltip) => void;
   hide: (anchor: TooltipAnchor) => void;
   release: (anchor: TooltipAnchor) => void;
+  updateContent: (anchor: TooltipAnchor, content: ReactNode) => void;
 };
 
 const TooltipContext = createContext<TooltipContextValue | null>(null);
@@ -46,6 +47,15 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
     return {
       release,
       show: (anchor, id, content, onRetire) => replace({ anchor, id, content, onRetire }),
+      updateContent: (anchor, content) => {
+        const current = owner.current;
+        if (!current || current.anchor !== anchor || current.content === content) return;
+        // Update the exact current owner without replacing its anchor or
+        // extending an existing pointer-leave delay.
+        const next = { ...current, content };
+        owner.current = next;
+        setActive(next);
+      },
       hide: (anchor) => {
         if (owner.current?.anchor !== anchor) return;
         clearHide();

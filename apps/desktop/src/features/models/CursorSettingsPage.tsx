@@ -527,7 +527,7 @@ export function CursorSettingsPage() {
     <PageActions position="left">
       <div className={styles.takeoverActions}>
         <span className={styles.takeoverStatus} title={degraded ? t("如需重新接管，请完全退出 Cursor，关闭接管后再开启。") : takeoverStatus}>{takeoverStatus}</span>
-        <TooltipTrigger label={takeoverLabel}>
+        <TooltipTrigger label={takeoverLabel} liveLabel>
           <Switch
             checked={takeoverEnabled}
             disabled={cursorBusy || backupBusy || (!takeoverEnabled && !caReady)}
