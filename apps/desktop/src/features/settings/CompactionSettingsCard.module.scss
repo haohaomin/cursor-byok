@@ -31,6 +31,14 @@
   width: min(260px, 45%);
 }
 
+.fieldError {
+  display: block;
+  margin-top: 5px;
+  color: var(--vscode-errorForeground);
+  font-size: type.$font-size-xs;
+  overflow-wrap: anywhere;
+}
+
 .value {
   min-width: 0;
   max-width: 70%;

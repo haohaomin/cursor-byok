@@ -53,7 +53,6 @@ async function compile(code, expression) {
   };
 }
 const TextInput = (await compile(section(controls, controls.function("TextInput")), "TextInput"))();
-const CompactionSettingsCard = (await compile(section(card, card.function("CompactionSettingsCard")), "CompactionSettingsCard"))({ TextInput });
 const compactionDraftOf = (await compile(section(page, page.function("compactionDraftOf")), "compactionDraftOf"))();
 const makeSave = await compile(section(page, save), "saveCompaction");
 
@@ -64,6 +63,9 @@ const reserveImport = page.program.body.find(node => node.type === "ImportDeclar
 const parseCompactionReserveTokens = reserveImport
   ? (await import(new URL("features/settings/" + reserveImport.source.value + ".ts", source).href)).parseCompactionReserveTokens
   : undefined;
+const CompactionSettingsCard = (await compile(section(card, card.function("CompactionSettingsCard")), "CompactionSettingsCard"))({
+  TextInput, useId: () => ":compaction-fixture:", parseCompactionInteger, parseCompactionReserveTokens,
+});
 
 const settingsBefore = Object.freeze({
   auto_compaction_prompt_file: "", auto_compaction_reserve_tokens: 2468,

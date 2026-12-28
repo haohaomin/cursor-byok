@@ -127,17 +127,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 68,
+          "line": 78,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 75,
+          "line": 85,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 104,
+          "line": 122,
           "column": 20
         }
       ]
@@ -179,7 +179,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 44,
+          "line": 50,
           "column": 98
         },
         {
@@ -310,7 +310,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 54,
+          "line": 60,
           "column": 21
         }
       ]
@@ -2029,7 +2029,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 40,
+          "line": 46,
           "column": 66
         },
         {
@@ -2495,7 +2495,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 69,
+          "line": 79,
           "column": 21
         }
       ]
@@ -2795,6 +2795,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 109,
+          "column": 94
+        },
         {
           "file": "features/settings/SettingsPage.tsx",
           "line": 302,
@@ -3431,22 +3436,22 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 97,
+          "line": 115,
           "column": 109
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 101,
+          "line": 119,
           "column": 175
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 105,
+          "line": 123,
           "column": 102
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 109,
+          "line": 127,
           "column": 103
         },
         {
@@ -4282,7 +4287,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 47,
+          "line": 53,
           "column": 29
         }
       ]
@@ -6740,6 +6745,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 73,
+          "column": 96
+        },
+        {
           "file": "features/settings/SettingsPage.tsx",
           "line": 292,
           "column": 15
@@ -6763,6 +6773,11 @@
       "kind": "text",
       "placeholders": [],
       "refs": [
+        {
+          "file": "features/settings/CompactionSettingsCard.tsx",
+          "line": 91,
+          "column": 96
+        },
         {
           "file": "features/settings/SettingsPage.tsx",
           "line": 297,
@@ -7078,7 +7093,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 41,
+          "line": 47,
           "column": 103
         },
         {
@@ -8086,7 +8101,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 96,
+          "line": 114,
           "column": 20
         }
       ]
@@ -8454,12 +8469,12 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 60,
+          "line": 66,
           "column": 26
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 101,
+          "line": 119,
           "column": 105
         }
       ]
@@ -8665,17 +8680,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 53,
+          "line": 59,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 61,
+          "line": 67,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 100,
+          "line": 118,
           "column": 20
         }
       ]
@@ -9149,7 +9164,7 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 83,
+          "line": 97,
           "column": 21
         }
       ]
@@ -9876,7 +9891,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 97,
+          "line": 115,
           "column": 94
         }
       ]
@@ -10354,17 +10369,17 @@
       "refs": [
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 82,
+          "line": 96,
           "column": 22
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 89,
+          "line": 103,
           "column": 25
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 108,
+          "line": 126,
           "column": 20
         }
       ]
@@ -11324,7 +11339,7 @@
         },
         {
           "file": "features/settings/CompactionSettingsCard.tsx",
-          "line": 41,
+          "line": 47,
           "column": 91
         },
         {
