@@ -91,13 +91,25 @@ export function DailyTokenUsageChart({
       } }],
     });
   };
-  const maximumTotal = data.reduce((maximum, day) => Math.max(maximum, totalTokens(day)), 0);
-  const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
-  const emptyBarHeight = axisMaximum * EMPTY_BAR_RATIO;
-  const nonZeroTotals = data.map(totalTokens).filter((total) => total !== 0);
-  const averageLevel = nonZeroTotals.length === 0
-    ? 0
-    : nonZeroTotals.reduce((sum, total) => sum + total, 0) / nonZeroTotals.length;
+  const { axisMaximum, emptyBarHeight, averageLevel } = useMemo(() => {
+    let maximumTotal = 0;
+    let nonZeroSum = 0;
+    let nonZeroCount = 0;
+    data.forEach((day) => {
+      const total = totalTokens(day);
+      maximumTotal = Math.max(maximumTotal, total);
+      if (total !== 0) {
+        nonZeroSum += total;
+        nonZeroCount += 1;
+      }
+    });
+    const axisMaximum = Math.max(1, maximumTotal / DATA_HEIGHT_RATIO);
+    return {
+      axisMaximum,
+      emptyBarHeight: axisMaximum * EMPTY_BAR_RATIO,
+      averageLevel: nonZeroCount === 0 ? 0 : nonZeroSum / nonZeroCount,
+    };
+  }, [data]);
 
   const option = useMemo<EChartsCoreOption>(() => ({
     animationDuration: 450,

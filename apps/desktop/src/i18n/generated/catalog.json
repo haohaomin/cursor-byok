@@ -629,12 +629,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 127,
+          "line": 139,
           "column": 47
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 192,
+          "line": 204,
           "column": 15
         }
       ]
@@ -2715,12 +2715,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 125,
+          "line": 137,
           "column": 50
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 173,
+          "line": 185,
           "column": 15
         }
       ]
@@ -2908,7 +2908,7 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 123,
+          "line": 135,
           "column": 11
         }
       ]
@@ -3099,12 +3099,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 124,
+          "line": 136,
           "column": 46
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 164,
+          "line": 176,
           "column": 15
         }
       ]
@@ -4354,12 +4354,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 126,
+          "line": 138,
           "column": 51
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 182,
+          "line": 194,
           "column": 15
         },
         {
@@ -7187,7 +7187,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 206,
+          "line": 218,
           "column": 24
         }
       ]
@@ -9809,7 +9809,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 153,
+          "line": 165,
           "column": 15
         }
       ]
