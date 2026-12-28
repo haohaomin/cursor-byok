@@ -1,6 +1,7 @@
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { firstMatchingComboOption, matchingComboOptions } from "./comboOptions";
 import { VirtualList } from "../virtual/VirtualList";
 import type { VirtualListApi } from "../virtual/virtualTypes";
 import { Icon, type IconProps } from "./Icon";
@@ -110,11 +111,6 @@ export function Select({ value, options, disabled, ariaLabel, describeSelectedVa
 }
 
 const FIRST_COMBO_OPTION = Symbol("first visible combobox option");
-
-function matchingComboOptions(options: string[], value: string) {
-  const query = value.trim().toLocaleLowerCase();
-  return options.filter((option) => !query || option.toLocaleLowerCase().includes(query));
-}
 
 function visibleComboIndex(options: string[], activeValue: string | typeof FIRST_COMBO_OPTION | null) {
   if (activeValue === FIRST_COMBO_OPTION) return options.length ? 0 : -1;
@@ -242,7 +238,7 @@ export const Combobox = forwardRef<ComboboxHandle, ComboboxProps>(function Combo
     });
   };
   return <div className={styles.comboRow}><div ref={root} className={styles.combo}>
-    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { if (routeAvailable) closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { const query = event.target.value; setFiltering(true); onChange(query); setActiveValue(matchingComboOptions(choices, query)[0] ?? FIRST_COMBO_OPTION); if (choices.length) setOpen(true); }} onKeyDown={(event) => {
+    <input ref={input} value={value} placeholder={placeholder} disabled={disabled} role="combobox" aria-haspopup="listbox" aria-controls={expanded ? menuId : undefined} aria-expanded={expanded} aria-autocomplete="list" onFocus={() => { if (options.length) openMenu(); }} onBlur={() => { if (routeAvailable) closeTimer.current = window.setTimeout(() => setOpen(false), 100); }} onChange={(event) => { const query = event.target.value; setFiltering(true); onChange(query); setActiveValue(firstMatchingComboOption(choices, query) ?? FIRST_COMBO_OPTION); if (choices.length) setOpen(true); }} onKeyDown={(event) => {
       // IME candidate navigation/confirmation belongs to the input method,
       // including legacy processing keydowns without isComposing.
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
