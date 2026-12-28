@@ -214,7 +214,9 @@ impl SymbolIndex {
                 .total_cmp(&left.1)
                 .then_with(|| left.0.cmp(&right.0))
         });
-        output.dedup_by_key(|item| item.0);
+        // Distinct inferred symbols can point to the same non-adjacent chunk.
+        let mut seen = HashSet::new();
+        output.retain(|(chunk, _)| seen.insert(*chunk));
         output.truncate(limit);
         output
     }
@@ -467,6 +469,69 @@ mod tests {
             vectors: vec![0; chunks.len()],
         }]);
         assert_eq!(index.exact_symbol("useState", &chunks, 3)[0].0, 2);
+    }
+
+    #[test]
+    fn inferred_symbols_keep_each_chunk_once_when_symbol_scores_interleave() {
+        let mut first = chunk(
+            "src/one.ts",
+            "function render_card() {}\nfunction color() {}",
+        );
+        first.end_line = 2;
+        let chunks = [
+            first,
+            chunk("src/two.ts", "function parse() {}"),
+        ];
+        let mut files = chunks
+            .iter()
+            .map(|entry| IndexedFile {
+                path: entry.file_path.clone(),
+                stamp: crate::source::FileStamp {
+                    modified_ns: 1,
+                    size: 1,
+                },
+                content_type: crate::ContentType::Code,
+                definitions: extract_definitions(std::slice::from_ref(entry)),
+                lexical_documents: vec![super::super::lexical_document(&entry.content)],
+                chunks: vec![(*entry).clone()],
+                vectors: vec![0],
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            files[0].definitions.iter()
+                .map(|definition| (definition.symbol.as_str(), definition.chunk))
+                .collect::<Vec<_>>(),
+            [("render_card", 0), ("color", 0)]
+        );
+        assert_eq!(
+            files[1].definitions.iter()
+                .map(|definition| (definition.symbol.as_str(), definition.chunk))
+                .collect::<Vec<_>>(),
+            [("parse", 0)]
+        );
+        let index = SymbolIndex::from_files(&mut files);
+
+        let control = index.inferred_symbols("render card parse", &chunks, 3);
+        assert_eq!(
+            control.iter().map(|hit| hit.0).collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert!((control[0].1 - 110.025).abs() < 0.001);
+        assert!((control[1].1 - 91.025).abs() < 0.001);
+        assert_eq!(
+            index.inferred_symbols("render card parse color", &chunks, 1),
+            control[..1].to_vec()
+        );
+        assert!(index.inferred_symbols("render card parse color", &chunks, 0).is_empty());
+
+        let actual = index.inferred_symbols("render card parse color", &chunks, 3);
+        assert_eq!(
+            actual.iter().map(|hit| hit.0).collect::<Vec<_>>(),
+            [0, 1],
+            "different symbols from one chunk must not survive as duplicate evidence candidates"
+        );
+        assert_eq!(actual, control, "retain each chunk's highest original score");
     }
 
     #[test]
