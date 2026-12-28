@@ -18,7 +18,17 @@ pub fn chunk_source(
     if source.trim().is_empty() {
         return Vec::new();
     }
-    let boundaries = language
+    let parser_language = if language == Some("typescript")
+        && std::path::Path::new(file_path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("tsx"))
+    {
+        Some("tsx")
+    } else {
+        language
+    };
+    let boundaries = parser_language
         .and_then(parser_for)
         .and_then(|mut parser| parser.parse(source, None))
         .map(|tree| merge_adjacent(split_node(tree.root_node(), desired, 0), desired))
@@ -94,6 +104,137 @@ fn split_node(node: Node<'_>, desired: usize, depth: usize) -> Vec<ChunkBoundary
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn grammar_reference_chunks(
+        source: &str,
+        path: &str,
+        desired: usize,
+        grammar: tree_sitter::Language,
+        expected_error: bool,
+    ) -> Vec<Chunk> {
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&grammar).unwrap();
+        let tree = parser.parse(source, None).unwrap();
+        assert_eq!(
+            tree.root_node().has_error(),
+            expected_error,
+            "reference grammar must have the expected parse quality"
+        );
+        let boundaries = merge_adjacent(split_node(tree.root_node(), desired, 0), desired);
+        assert!(!boundaries.is_empty());
+        chunks_from_boundaries(source, path, Some("typescript"), boundaries, |text| {
+            text.bytes().filter(|byte| *byte == b'\n').count()
+        })
+    }
+
+    fn chunk_projection(
+        chunks: &[Chunk],
+    ) -> Vec<(String, usize, usize, Option<String>, String)> {
+        chunks
+            .iter()
+            .map(|chunk| {
+                (
+                    chunk.file_path.clone(),
+                    chunk.start_line,
+                    chunk.end_line,
+                    chunk.language.clone(),
+                    chunk.content.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ordinary_typescript_paths_keep_typescript_grammar_and_language() {
+        // A non-JSX angle bracket type assertion is genuine ordinary TS syntax.
+        let source = concat!(
+            "export function score(value: unknown) {\n",
+            "  const count = <number>value;\n",
+            "  const label: string = 'ordinary';\n",
+            "  return count + label.length;\n",
+            "}\n",
+            "export const ordinary = score(7);\n",
+        );
+        for path in ["src/plain.ts", "src/PLAIN.TS", "src/plain.mts", "src/plain.cts"] {
+            let language = crate::language::detect_language(std::path::Path::new(path));
+            assert_eq!(language, Some("typescript"));
+            assert_eq!(
+                crate::language::content_type_for_path(std::path::Path::new(path)),
+                Some(crate::ContentType::Code)
+            );
+            for desired in [24, 48, 72, 96, 128] {
+                let reference = grammar_reference_chunks(
+                    source,
+                    path,
+                    desired,
+                    tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+                    false,
+                );
+                let actual = chunk_source(source, path, language, desired);
+                assert_eq!(
+                    chunk_projection(&actual),
+                    chunk_projection(&reference),
+                    "ordinary TypeScript grammar changed for {path}, desired={desired}"
+                );
+                assert!(actual.iter().all(|chunk| chunk.language.as_deref() == language));
+            }
+        }
+    }
+
+    #[test]
+    fn valid_tsx_paths_use_tsx_grammar_without_changing_language_metadata() {
+        let source = concat!(
+            "export function Card(props: { title: string; items: string[] }) {\n",
+            "  return (\n",
+            "    <section className=\"summary\">\n",
+            "      <h1>{props.title}</h1>\n",
+            "      <ul>{props.items.map(item => <li key={item}>{item}</li>)}</ul>\n",
+            "    </section>\n",
+            "  );\n",
+            "}\n",
+            "export const localValue: number = 7;\n",
+        );
+        for path in ["src/Card.tsx", "src/Card.TSX"] {
+            let language = crate::language::detect_language(std::path::Path::new(path));
+            assert_eq!(language, Some("typescript"));
+            assert_eq!(
+                crate::language::content_type_for_path(std::path::Path::new(path)),
+                Some(crate::ContentType::Code)
+            );
+
+            // Establish fixture discrimination before asserting the production path.
+            let references = [24, 48, 72, 96, 128].map(|desired| {
+                let tsx = grammar_reference_chunks(
+                    source,
+                    path,
+                    desired,
+                    tree_sitter_typescript::LANGUAGE_TSX.into(),
+                    false,
+                );
+                let plain_ts = grammar_reference_chunks(
+                    source,
+                    path,
+                    desired,
+                    tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+                    true,
+                );
+                (desired, chunk_projection(&tsx), chunk_projection(&plain_ts))
+            });
+            assert!(
+                references.iter().any(|(_, tsx, ts)| tsx != ts),
+                "synthetic fixture must materially distinguish the two actual grammar boundaries"
+            );
+            for (desired, expected, _) in references {
+                let actual = chunk_source(source, path, language, desired);
+                assert_eq!(
+                    chunk_projection(&actual),
+                    expected,
+                    "valid TSX must use the JSX-aware grammar for {path}, desired={desired}"
+                );
+                assert!(actual.iter().all(|chunk| chunk.language.as_deref() == language));
+            }
+        }
+    }
 
     #[test]
     fn rust_chunks_keep_paths_lines_and_source_text() {
