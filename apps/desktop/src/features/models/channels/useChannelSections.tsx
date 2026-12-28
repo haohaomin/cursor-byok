@@ -7,6 +7,7 @@ import { dragIcon } from "../../../shared/ui/icons";
 import { ModelListRow, PluginModelRow } from "../CursorModelRows";
 import type { CursorModelTestState } from "../CursorModelTestResult";
 import type { CatalogMeasurement } from "./useChannelControls";
+import { groupModelsByMembership } from "./channelMembershipGroups";
 import styles from "./channels.module.scss";
 
 export function useChannelSections({ models, catalog, pluginModels, disabled, testing, results, measurements, onAdd, onEditChannel, onDeleteChannel, onReasoning, onMeasure, onReorderChannels, onReorderModels, onEdit, onDuplicate, onDelete, onMove, onTest, onTestPlugin, onPluginSettings }: {
@@ -28,9 +29,9 @@ export function useChannelSections({ models, catalog, pluginModels, disabled, te
   };
   const start = (event: DragEvent, key: string, id: string) => { event.dataTransfer.setData(key, id); event.dataTransfer.effectAllowed = "move"; };
   const dragOver = (event: DragEvent, key: string) => { if (!disabled && event.dataTransfer.types.includes(key)) event.preventDefault(); };
-  const members = new Set(catalog.channels.flatMap((c) => c.model_hashes));
-  const groups = [...catalog.channels.map((channel) => ({ id: channel.id, name: channel.name, channel, models: models.filter((m) => channel.model_hashes.includes(m.model_hash)) })),
-    { id: "unassigned", name: t("未分配渠道"), channel: undefined, models: models.filter((m) => !members.has(m.model_hash)) }];
+  const grouped = groupModelsByMembership(models, catalog.channels);
+  const groups = [...catalog.channels.map((channel, index) => ({ id: channel.id, name: channel.name, channel, models: grouped.groups[index] })),
+    { id: "unassigned", name: t("未分配渠道"), channel: undefined, models: grouped.unassigned }];
   for (const group of groups) {
     const channel = group.channel;
     const measurement = measurements[group.id];
