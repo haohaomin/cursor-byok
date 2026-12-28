@@ -173,9 +173,11 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
       }),
     [estimateSize, getKey, itemGap, items]
   )
-  const rangeMapRef = useRef(
-    new RangeMap(itemSnapshot.map((item) => item.estimatedSize))
-  )
+  const rangeMapRef = useRef<RangeMap | null>(null)
+  if (rangeMapRef.current === null) {
+    rangeMapRef.current = new RangeMap(itemSnapshot.map((item) => item.estimatedSize))
+  }
+  const rangeMap = rangeMapRef.current
   const itemSignature = itemSnapshot
     .map((item) => `${item.key}:${item.estimatedSize}`)
     .join("\0")
@@ -193,7 +195,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
   const [scrollState, setScrollState] = useState<ScrollAreaState>({
     scrollTop: 0,
     viewportHeight: 0,
-    scrollHeight: rangeMapRef.current.totalSize,
+    scrollHeight: rangeMap.totalSize,
     isScrollable: false,
     isScrolling: false,
   })
@@ -241,7 +243,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
 
   if (itemSignatureRef.current !== itemSignature) {
     const estimatedSizes = itemSnapshot.map((item) => item.estimatedSize)
-    rangeMapRef.current.reset(estimatedSizes)
+    rangeMap.reset(estimatedSizes)
     itemSignatureRef.current = itemSignature
     renderRangeRef.current = { start: 0, end: 0 }
     shouldResetScrollRef.current = true
@@ -254,7 +256,6 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     forceUpdate((current) => current + 1)
   }, [itemSignature])
 
-  const rangeMap = rangeMapRef.current
   const initialRenderCount = Math.max(1, overscan * 2 + 1)
   let renderRange: RenderRange
   if (deferInitialRender && scrollState.viewportHeight <= 0) {
@@ -288,7 +289,6 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     // A detached or display:none row has no layout box; zero is not a new measurement.
     if (deferInitialRender && rowHeight === 0 && !node.getClientRects().length) return
 
-    const rangeMap = rangeMapRef.current
     const currentScrollState = scrollStateRef.current
     let anchor: ViewportAnchor | null = null
     if (currentScrollState) {
@@ -317,7 +317,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     }
 
     forceUpdate((current) => current + 1)
-  }, [contentInsetTop, deferInitialRender, itemGap, items.length, itemSignature])
+  }, [contentInsetTop, deferInitialRender, itemGap, items.length, itemSignature, rangeMap])
 
   const handleScroll = useCallback(
     (nextState: ScrollAreaState) => {
@@ -325,7 +325,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
       scrollStateRef.current = nextState
 
       const nextRange = getRenderRange(
-        rangeMapRef.current,
+        rangeMap,
         Math.max(0, nextState.scrollTop - contentInsetTop),
         nextState.viewportHeight,
         overscan
@@ -346,13 +346,12 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
         setScrollState(nextState)
       }
     },
-    [contentInsetTop, overscan]
+    [contentInsetTop, overscan, rangeMap]
   )
 
   const api = useMemo<VirtualListApi>(
     () => ({
       scrollToIndex(index, align = "auto") {
-        const rangeMap = rangeMapRef.current
         const itemTop = contentInsetTop + rangeMap.positionAt(index)
         const itemHeight = rangeMap.sizeAt(index)
         // Focusing a group can scroll the viewport before its scroll event.
@@ -385,7 +384,7 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
         scrollApiRef.current?.scrollToTop()
       },
     }),
-    [contentInsetTop]
+    [contentInsetTop, rangeMap]
   )
 
   useEffect(() => {
