@@ -1,4 +1,5 @@
 import { restoreFocusOnRemoval } from "./virtualFocus";
+import { buildModelSelectLookup } from "./modelSelectLookup";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -97,7 +98,7 @@ function RouteModelSelect(props: ModelSelectProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0, width: 220, maxHeight: 280 });
   const items = useMemo(() => groupedItems(options), [options]);
-  const orderedOptions = useMemo(() => items.flatMap((item) => item.kind === "option" ? [item.option] : []), [items]);
+  const { orderedOptions, firstByValue } = useMemo(() => buildModelSelectLookup(items), [items]);
   const selected = useMemo(
     () => new Set(mode === "multiple" ? props.value : [props.value]),
     [mode, props.value],
@@ -148,7 +149,7 @@ function RouteModelSelect(props: ModelSelectProps) {
   };
   const focusOption = (value: string) => {
     // The virtual index includes provider headers, unlike the keyboard order.
-    const index = items.findIndex((item) => item.kind === "option" && item.option.value === value);
+    const index = firstByValue.get(value)?.itemIndex ?? -1;
     pendingFocus.current = index < 0 ? null : value;
     if (disabled || !listbox.current?.contains(document.activeElement)) {
       pendingFocus.current = null;
@@ -210,7 +211,8 @@ function RouteModelSelect(props: ModelSelectProps) {
     event.stopPropagation();
     if (disabled || !orderedOptions.length) return;
     const row = focusedOption();
-    const active = orderedOptions.findIndex((option) => option.value === (pendingFocus.current ?? row?.dataset.modelSelectValue));
+    const activeValue = pendingFocus.current ?? row?.dataset.modelSelectValue;
+    const active = activeValue === undefined ? -1 : firstByValue.get(activeValue)?.orderIndex ?? -1;
     if (key === "Enter" || key === " ") {
       if (pendingFocus.current === null && active >= 0 && row && visibleOption(row)) choose(orderedOptions[active]);
       return;
@@ -222,7 +224,7 @@ function RouteModelSelect(props: ModelSelectProps) {
     if (next < 0) {
       const visible = optionRows().filter(visibleOption);
       const value = (down ? visible[0] : visible.at(-1))?.dataset.modelSelectValue;
-      next = orderedOptions.findIndex((option) => option.value === value);
+      next = value === undefined ? -1 : firstByValue.get(value)?.orderIndex ?? -1;
     }
     focusOption(orderedOptions[next < 0 ? (down ? 0 : last) : next].value);
   };
@@ -290,7 +292,8 @@ function RouteModelSelect(props: ModelSelectProps) {
             const next = controls[(current + (event.shiftKey ? -1 : 1) + controls.length) % controls.length];
             if (next === listbox.current) {
               next.focus({ preventScroll: true });
-              const last = orderedOptions.find(option => option.value === lastFocusedOption.current) ?? orderedOptions[0];
+              const lastIndex = lastFocusedOption.current === null ? -1 : firstByValue.get(lastFocusedOption.current)?.orderIndex ?? -1;
+              const last = orderedOptions[lastIndex] ?? orderedOptions[0];
               if (last) focusOption(last.value);
             } else next.focus();
           }
