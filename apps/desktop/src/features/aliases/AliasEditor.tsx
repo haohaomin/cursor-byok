@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import type { AliasInput, AliasSource } from "../../shared/api";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
@@ -18,6 +18,10 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
 }) {
   const { active } = useKeepAliveContext();
   const [draft, setDraft] = useState(initial);
+  const nameErrorId = useId();
+  const nameLength = Array.from(draft.display_name.trim()).length;
+  const nameTooLong = nameLength > 128;
+  const nameValid = nameLength > 0 && !nameTooLong;
   const [dragging, setDragging] = useState<number | null>(null);
   const pendingMoveFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -49,10 +53,11 @@ export function AliasEditor({ initial, options, busy, error, onSave, onClose }: 
     setDraft({ ...draft, targets });
   };
   // Keep the cached draft, but never portal its controls into another page.
-  return <Modal open={active} title={t("编辑模型组")} busy={busy} onClose={onClose} onSubmit={() => { if (active) onSave(draft); }} submitDisabled={!draft.display_name.trim()} wide scrollBody={false}>
+  return <Modal open={active} title={t("编辑模型组")} busy={busy} onClose={onClose} onSubmit={() => { if (active && nameValid) onSave(draft); }} submitDisabled={!nameValid} wide scrollBody={false}>
     <div className={styles.editor}>
       {error && <p role="alert">{error}</p>}
-      <div className={styles.fields}><FormField label={t("模型组名称")}><TextInput value={draft.display_name} disabled={busy} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></FormField>
+      <div className={styles.fields}><div className={styles.nameField}><FormField label={t("模型组名称")}><TextInput value={draft.display_name} disabled={busy} aria-invalid={nameTooLong || undefined} aria-describedby={nameTooLong ? nameErrorId : undefined} onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></FormField>
+      {nameTooLong && <small id={nameErrorId} className={styles.nameError} role="alert">{t("模型组名称最多包含 128 个字符。")}</small>}</div>
       <FormField label={t("说明")}><TextInput value={draft.description} disabled={busy} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></FormField></div>
       <div className={styles.row}><span>{t("启用模型组")}</span><Switch label={t("启用模型组")} checked={draft.enabled} disabled={busy} onChange={(enabled) => setDraft({ ...draft, enabled })} /></div>
       <div className={styles.row}><span>{t("保留会话成功目标")}</span><Switch label={t("保留会话成功目标")} checked={draft.sticky} disabled={busy} onChange={(sticky) => setDraft({ ...draft, sticky })} /></div>

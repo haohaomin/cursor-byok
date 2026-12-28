@@ -534,12 +534,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 58,
+          "line": 63,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 58,
+          "line": 63,
           "column": 78
         }
       ]
@@ -1267,7 +1267,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 60,
+          "line": 65,
           "column": 27
         },
         {
@@ -2360,12 +2360,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 59,
+          "line": 64,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 59,
+          "line": 64,
           "column": 81
         }
       ]
@@ -3082,7 +3082,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 56,
+          "line": 61,
           "column": 25
         }
       ]
@@ -5329,7 +5329,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 61,
+          "line": 66,
           "column": 15
         }
       ]
@@ -5362,6 +5362,18 @@
           "file": "features/models/SystemPromptField.tsx",
           "line": 36,
           "column": 75
+        }
+      ]
+    },
+    "75c430a38da4c97f": {
+      "source": "模型组名称最多包含 128 个字符。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/aliases/AliasEditor.tsx",
+          "line": 60,
+          "column": 90
         }
       ]
     },
@@ -5449,12 +5461,12 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 57,
+          "line": 62,
           "column": 42
         },
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 57,
+          "line": 62,
           "column": 75
         },
         {
@@ -6683,7 +6695,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 60,
+          "line": 65,
           "column": 50
         },
         {
@@ -6753,8 +6765,8 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 55,
-          "column": 56
+          "line": 59,
+          "column": 90
         }
       ]
     },
@@ -7230,7 +7242,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 65,
+          "line": 70,
           "column": 26
         }
       ]
@@ -7810,7 +7822,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 52,
+          "line": 56,
           "column": 38
         }
       ]
@@ -10125,7 +10137,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 67,
+          "line": 72,
           "column": 117
         },
         {
@@ -10591,7 +10603,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 62,
+          "line": 67,
           "column": 119
         }
       ]
@@ -10827,7 +10839,7 @@
       "refs": [
         {
           "file": "features/aliases/AliasEditor.tsx",
-          "line": 66,
+          "line": 71,
           "column": 94
         },
         {

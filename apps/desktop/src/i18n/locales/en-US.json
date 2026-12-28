@@ -337,6 +337,7 @@
   "74378f78608efef8": "Models are tried from top to bottom. Drag or use the arrows to change priority.",
   "74de43ae45785b4d": "No originals are available for this conversation. Enable original storage in the official image generation settings before generating new images.",
   "75650e37c1d3472f": "Custom system instructions must not exceed {limit} UTF-8 bytes",
+  "75c430a38da4c97f": "A model group name can contain at most 128 characters.",
   "77c9e582e85583af": "Test failed",
   "78425ae8bd301ba3": "Custom system instructions",
   "7851df3f408ef0aa": "Enable MCP gateway",

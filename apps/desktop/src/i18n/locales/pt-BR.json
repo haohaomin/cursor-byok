@@ -337,6 +337,7 @@
   "74378f78608efef8": "Os modelos são tentados de cima para baixo. Arraste ou use as setas para mudar a prioridade.",
   "74de43ae45785b4d": "Não há originais disponíveis nesta conversa. Ative a opção de salvar originais nas configurações de geração oficial de imagens antes de gerar novas imagens.",
   "75650e37c1d3472f": "As instruções de sistema personalizadas não podem exceder {limit} bytes UTF-8",
+  "75c430a38da4c97f": "O nome do grupo de modelos pode conter no máximo 128 caracteres.",
   "77c9e582e85583af": "Falha no teste",
   "78425ae8bd301ba3": "Instruções de sistema personalizadas",
   "7851df3f408ef0aa": "Ativar gateway MCP",

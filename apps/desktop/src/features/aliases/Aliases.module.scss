@@ -10,6 +10,8 @@
 .editor { flex: 1 1 auto; }
 .editor > :not(.targets) { flex-shrink: 0; }
 .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.nameField { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.editor .nameError { color: var(--vscode-errorForeground, #f48771); overflow-wrap: anywhere; }
 .targets { height: 220px; min-height: 70px; flex: 1 1 220px; }
 .target { height: 48px; border-bottom: 1px solid var(--vscode-sideBar-border); }
 .target[draggable="true"] { cursor: grab; }
