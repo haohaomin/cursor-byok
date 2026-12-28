@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { formatCompactInteger, formatInteger } from "../../../shared/utils/numberFormat";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTooltip, type TooltipAnchor } from "../../../shared/ui/Tooltip";
@@ -7,6 +7,7 @@ import { CacheHitRateChart } from "./CacheHitRateChart";
 import type { UsageMetric } from "./ModelUsageDialog";
 import type { TokenCosts } from "../../../shared/utils/tokenPricing";
 import styles from "./HomeMetrics.module.scss";
+import { useState, useSyncExternalStore } from "react";
 
 export type HomeMetricsData = {
   llmCalls: number;
