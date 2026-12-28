@@ -44,6 +44,8 @@ export type AppSnapshot = {
   modelPricing: ModelTokenPricing[];
   busy: boolean;
   error: string | null;
+  // Keep the cause of a failed required refresh with the unavailable Cursor gate.
+  requiredRefreshError: string | null;
   theme: ThemeId;
   themeSaving: boolean;
   cursorHarness: CursorHarnessStatus | null;
@@ -94,6 +96,7 @@ let snapshot: AppSnapshot = {
   modelPricing: [],
   busy: false,
   error: null,
+  requiredRefreshError: null,
   theme: savedTheme(),
   themeSaving: false,
   cursorHarness: null,
@@ -299,7 +302,7 @@ export const appStore = {
     const portsRevisionAtStart = portsRevision;
     const harnessRevisionAtStart = cursorHarnessRevision;
     const pricingRevisionAtStart = pricingRevision;
-    update({ busy: true, error: null });
+    update({ busy: true, error: null, requiredRefreshError: null });
     // Optional model-group statistics must not gate configuration or global refresh.
     void refreshAliasStatistics();
     try {
@@ -346,7 +349,10 @@ export const appStore = {
         });
       }
     } catch (cause) {
-      if (refreshId === refreshRevision) update({ error: cause instanceof Error ? cause.message : String(cause) });
+      if (refreshId === refreshRevision) {
+        const error = cause instanceof Error ? cause.message : String(cause);
+        update({ error, requiredRefreshError: error });
+      }
     } finally {
       if (refreshId === refreshRevision) update({ busy: false });
     }
