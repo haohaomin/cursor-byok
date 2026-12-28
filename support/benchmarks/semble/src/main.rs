@@ -150,7 +150,7 @@ fn benchmark_suite(
                 .adapter
                 .tracks
                 .iter()
-                .map(|track| codegraph_track(track, suite))
+                .map(|track| codegraph_track(track, suite, args.repetitions))
                 .collect::<Result<Vec<_>, _>>()?,
         });
     }
@@ -360,7 +360,11 @@ fn benchmark_semble_query(
     Ok((query_report(case, query, summaries, &samples), samples))
 }
 
-fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, String> {
+fn codegraph_track(
+    track: &AdapterTrack,
+    suite: &Suite,
+    repetitions: usize,
+) -> Result<TrackReport, String> {
     let mut samples = Vec::new();
     let mut queries = Vec::with_capacity(track.queries.len());
     let mut remaining: HashMap<_, _> = suite
@@ -375,6 +379,15 @@ fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, S
                 track.name, query.id
             )
         })?;
+        if query.durations_ms.len() != repetitions {
+            return Err(format!(
+                "CodeGraph track {} returned {} timing samples for query {:?}; expected {}",
+                track.name,
+                query.durations_ms.len(),
+                query.id,
+                repetitions
+            ));
+        }
         let summaries = query
             .results
             .iter()
@@ -709,6 +722,15 @@ mod tests {
     use super::*;
 
     fn score_adapter_output(ids: &[&str]) -> Result<TrackReport, String> {
+        let one_sample = [1.0];
+        let queries: Vec<_> = ids.iter().map(|&id| (id, one_sample.as_slice())).collect();
+        score_adapter_output_with_samples(&queries, 1)
+    }
+
+    fn score_adapter_output_with_samples(
+        inputs: &[(&str, &[f64])],
+        repetitions: usize,
+    ) -> Result<TrackReport, String> {
         let suite = Suite {
             name: "fixture".into(),
             repository: "local".into(),
@@ -727,17 +749,17 @@ mod tests {
                 })
                 .collect(),
         };
-        let queries: Vec<_> = ids.iter().map(|&id| {
+        let queries: Vec<_> = inputs.iter().map(|&(id, durations_ms)| {
             let results = if id == "hit" {
                 vec![serde_json::json!({"path":"lib.rs", "startLine":1, "endLine":1, "score":1.0})]
             } else { vec![] };
-            serde_json::json!({"id":id, "query":id, "durationsMs":[1.0], "results":results})
+            serde_json::json!({"id":id, "query":id, "durationsMs":durations_ms, "results":results})
         }).collect();
         let track: AdapterTrack = serde_json::from_value(serde_json::json!({
             "name": "symbol", "queries":queries,
         }))
         .unwrap();
-        codegraph_track(&track, &suite)
+        codegraph_track(&track, &suite, repetitions)
     }
 
     #[test]
@@ -763,6 +785,59 @@ mod tests {
         let report = score_adapter_output(&["miss", "hit"]).unwrap();
         assert_eq!(report.effect.query_count, 2);
         assert_eq!(report.effect.recall_at_1, 0.5);
+    }
+
+    fn assert_adapter_latency_count_error(durations_ms: &[f64]) {
+        let complete = [4.0, 5.0, 6.0, 7.0, 8.0];
+        let error = score_adapter_output_with_samples(
+            &[("hit", &complete), ("miss", durations_ms)],
+            5,
+        )
+        .expect_err("a partial timing sample vector must not be reported as complete");
+        assert_eq!(
+            error,
+            format!(
+                "CodeGraph track symbol returned {} timing samples for query \"miss\"; expected 5",
+                durations_ms.len()
+            )
+        );
+    }
+
+    #[test]
+    fn adapter_latency_rejects_empty_samples() {
+        assert_adapter_latency_count_error(&[]);
+    }
+
+    #[test]
+    fn adapter_latency_rejects_short_samples() {
+        assert_adapter_latency_count_error(&[4.0]);
+    }
+
+    #[test]
+    fn adapter_latency_rejects_excess_samples() {
+        assert_adapter_latency_count_error(&[3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    }
+
+    #[test]
+    fn adapter_latency_accepts_complete_samples_for_hit_and_miss() {
+        let miss = [4.0, 5.0, 6.0, 7.0, 8.0];
+        let hit = [0.0, 4.0, 6.0, 8.0, 12.0];
+        let report =
+            score_adapter_output_with_samples(&[("miss", &miss), ("hit", &hit)], 5).unwrap();
+        assert_eq!(report.effect.query_count, 2);
+        assert_eq!(report.effect.recall_at_1, 0.5);
+        assert_eq!(report.query_latency.samples, 10);
+        assert_eq!(report.query_latency.mean_ms, 6.0);
+        assert_eq!(report.query_latency.p50_ms, 6.0);
+        assert_eq!(report.query_latency.p95_ms, 12.0);
+        assert_eq!(report.queries[0].id, "miss");
+        assert_eq!(report.queries[0].first_relevant_rank, None);
+        assert_eq!(report.queries[0].latency.samples, 5);
+        assert_eq!(report.queries[0].latency.p50_ms, 6.0);
+        assert_eq!(report.queries[1].id, "hit");
+        assert_eq!(report.queries[1].first_relevant_rank, Some(1));
+        assert_eq!(report.queries[1].latency.samples, 5);
+        assert_eq!(report.queries[1].latency.min_ms, 0.0);
     }
 
     #[test]
