@@ -81,6 +81,18 @@
         }
       ]
     },
+    "027f632452c9042c": {
+      "source": "日期超出显示范围",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/charts/DailyTokenUsageChart.tsx",
+          "line": 42,
+          "column": 10
+        }
+      ]
+    },
     "028c60a8a8e30a1b": {
       "source": "第 {page} / {total} 页",
       "kind": "template",
@@ -629,12 +641,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 127,
+          "line": 133,
           "column": 47
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 192,
+          "line": 198,
           "column": 15
         }
       ]
@@ -2715,12 +2727,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 125,
+          "line": 131,
           "column": 50
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 173,
+          "line": 179,
           "column": 15
         }
       ]
@@ -2908,7 +2920,7 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 123,
+          "line": 129,
           "column": 11
         }
       ]
@@ -3099,12 +3111,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 124,
+          "line": 130,
           "column": 46
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 164,
+          "line": 170,
           "column": 15
         }
       ]
@@ -4354,12 +4366,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 126,
+          "line": 132,
           "column": 51
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 182,
+          "line": 188,
           "column": 15
         },
         {
@@ -7187,7 +7199,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 206,
+          "line": 212,
           "column": 24
         }
       ]
@@ -9809,7 +9821,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 153,
+          "line": 159,
           "column": 15
         }
       ]
@@ -10443,7 +10455,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 66,
+          "line": 72,
           "column": 25
         }
       ]
@@ -10906,7 +10918,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 65,
+          "line": 71,
           "column": 25
         }
       ]

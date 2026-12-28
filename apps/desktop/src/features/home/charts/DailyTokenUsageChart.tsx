@@ -38,13 +38,18 @@ function colorMark(color: string): string {
   return `<span style="display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background-color:${color};vertical-align:middle"></span>`;
 }
 
+function outsideDateRangeLabel() {
+  return t("日期超出显示范围");
+}
+
 export function createDateLabels(locale: string) {
   const options = { month: "numeric", day: "numeric" } as const;
   const utcDay = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
   return {
-    formatDay: (value: Date) => utcDay.format(value),
+    formatDay: (value: Date) => Number.isFinite(value.getTime()) ? utcDay.format(value) : outsideDateRangeLabel(),
     formatTooltipTime(bucketStartMs: number, granularity: TokenUsageGranularity) {
       const value = new Date(bucketStartMs);
+      if (!Number.isFinite(value.getTime())) return outsideDateRangeLabel();
       if (granularity === "day") return utcDay.format(value);
       // Unlike a cached local formatter, Date follows timezone changes while the window is open.
       return `${value.toLocaleDateString(locale, options)} ${pad(value.getHours())}:${pad(value.getMinutes())}`;
@@ -58,6 +63,7 @@ function pad(value: number) {
 
 function formatAxisLabel(bucketStartMs: number, granularity: TokenUsageGranularity, formatDay: (value: Date) => string) {
   const value = new Date(bucketStartMs);
+  if (!Number.isFinite(value.getTime())) return outsideDateRangeLabel();
   if (granularity === "minute" || granularity === "hour") {
     return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
   }
