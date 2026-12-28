@@ -176,9 +176,10 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
   const rangeMapRef = useRef(
     new RangeMap(itemSnapshot.map((item) => item.estimatedSize))
   )
-  const itemSignature = itemSnapshot
-    .map((item) => `${item.key}:${item.estimatedSize}`)
-    .join("\0")
+  const itemSignature = useMemo(
+    () => itemSnapshot.map((item) => `${item.key}:${item.estimatedSize}`).join("\0"),
+    [itemSnapshot]
+  )
   const itemSignatureRef = useRef(itemSignature)
   const shouldResetScrollRef = useRef(false)
   const scrollApiRef = useRef<ScrollAreaApi | null>(null)
