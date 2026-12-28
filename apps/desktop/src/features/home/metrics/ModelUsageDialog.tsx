@@ -42,11 +42,11 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
       [t("缓存写入"), formatInteger(m.cache_write_tokens)],
     ];
     const tokens = [m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens];
+    const labels = [t("非缓存输入"), t("输出"), t("缓存读取"), t("缓存写入")];
+    if (metric !== "cost") return labels.map((label, index) => [label, formatInteger(tokens[index])]);
     const effectivePricing = pricingForModel(row.model_hash, pricing, modelPricing);
     const rates = [effectivePricing.input_per_million, effectivePricing.output_per_million, effectivePricing.cache_read_per_million, effectivePricing.cache_write_per_million];
-    return [t("非缓存输入"), t("输出"), t("缓存读取"), t("缓存写入")].map((label, index) => [
-      label, metric === "cost" ? money(tokens[index], rates[index]) : formatInteger(tokens[index]),
-    ]);
+    return labels.map((label, index) => [label, money(tokens[index], rates[index])]);
   };
   return <Modal open={active && metric !== null} title={title} fullHeight scrollBody={false} closeLabel={t("关闭")} onClose={onClose} returnFocus={active ? undefined : () => null}
     banner={<div className={styles.note}>{metric === "cost" ? t("按当前全局及模型级单价估算，与首页筛选条件一致。") : t("与首页当前时间和模型筛选一致。")}</div>}>
