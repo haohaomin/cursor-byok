@@ -116,13 +116,13 @@ export function HomePage() {
   const rangeError = result && "error" in result ? result.error : null;
   const filteredOverview = result && "overview" in result ? result.overview : null;
   const modelUsage = filteredOverview?.model_usage ?? [];
-  const dailyTokenUsage = filteredOverview?.token_usage_series.map((bucket) => ({
+  const dailyTokenUsage = useMemo(() => filteredOverview?.token_usage_series.map((bucket) => ({
     bucketStartMs: bucket.bucket_start_ms,
     inputTokens: bucket.input_tokens,
     cacheReadTokens: bucket.cache_read_tokens,
     cacheWriteTokens: bucket.cache_write_tokens,
     outputTokens: bucket.output_tokens,
-  })) ?? [];
+  })) ?? [], [filteredOverview?.token_usage_series]);
   const metrics = filteredOverview ? {
     llmCalls: filteredOverview.metrics.llm_calls,
     successfulCalls: filteredOverview.metrics.successful_calls,
