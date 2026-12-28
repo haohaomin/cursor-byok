@@ -595,8 +595,8 @@ fn rank_scores(scores: &[f32], limit: usize, exclude_zero: bool) -> Vec<usize> {
 fn quantized_dot(left: &[i8], right: &[i8]) -> f32 {
     left.iter()
         .zip(right)
-        .map(|(left, right)| i32::from(*left) * i32::from(*right))
-        .sum::<i32>() as f32
+        .map(|(left, right)| i64::from(*left) * i64::from(*right))
+        .sum::<i64>() as f32
 }
 
 fn quantized_cosine(left: &[i8], left_squared: i64, right: &[i8]) -> f32 {
@@ -775,6 +775,48 @@ mod tests {
         let engine =
             SearchEngine::with_embedder(SembleConfig::new(cache.path()), Arc::new(KeywordEmbedder));
         (source, cache, engine)
+    }
+
+    #[test]
+    fn legal_wide_quantized_vectors_accumulate_and_rank_without_narrow_overflow() {
+        // Ordinary existing arithmetic, same score ordering and explicit zero controls.
+        assert_eq!(quantized_dot(&[127, -2, 0], &[1, 3, 127]), 121.0);
+        assert_eq!(quantized_dot(&[0, 0], &[127, -127]), 0.0);
+        let small_query = [1_i8, 0];
+        let small_vectors = [1_i8, 0, 1, 0, 0, 0, -1, 0];
+        assert_eq!(
+            rank_semantic(&small_query, &small_vectors, 2, 4),
+            vec![0, 1, 2, 3]
+        );
+        assert_eq!(
+            rank_semantic(&small_query, &small_vectors, 2, 2),
+            vec![0, 1]
+        );
+        assert!(rank_semantic(&small_query, &small_vectors, 2, 0).is_empty());
+        assert_eq!(quantized_cosine(&[0, 0], 0, &[1, 0]), 0.0);
+        assert_eq!(quantized_cosine(&[1, 0], 1, &[0, 0]), 0.0);
+        assert_eq!(quantized_cosine(&[1, 0], 1, &[-1, 0]), -1.0);
+
+        const DIMENSIONS: usize = 133_145;
+        let query = vec![127_i8; DIMENSIONS];
+        let mut packed = vec![127_i8; DIMENSIONS];
+        packed.extend(vec![1_i8; DIMENSIONS]);
+        let exact = DIMENSIONS as i64 * 127_i64 * 127_i64;
+        let lower = DIMENSIONS as i64 * 127_i64;
+        assert_eq!(exact, 2_147_495_705);
+        assert_eq!(lower, 16_909_415);
+        assert!(exact > i64::from(i32::MAX));
+        assert_eq!(packed.len(), 2 * DIMENSIONS);
+        assert_eq!(
+            quantized_dot(&query, &packed[..DIMENSIONS]),
+            exact as f32
+        );
+        assert_eq!(
+            quantized_dot(&query, &packed[DIMENSIONS..]),
+            lower as f32
+        );
+        assert_eq!(rank_semantic(&query, &packed, DIMENSIONS, 2), vec![0, 1]);
+        assert_eq!(rank_semantic(&query, &packed, DIMENSIONS, 1), vec![0]);
     }
 
     #[test]
