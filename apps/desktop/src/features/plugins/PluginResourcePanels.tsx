@@ -734,9 +734,10 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
   onDelete: (trigger: HTMLButtonElement) => void;
 }) {
   const { locale } = useI18n();
+  const rowTitleId = useId();
   return <Card className={styles.resourceRow}>
     <div>
-      <strong>{item.displayName}</strong>
+      <strong id={rowTitleId}>{item.displayName}</strong>
       {item.description && <span>{pluginText(item.description, locale)}</span>}
       {item.metrics.map((metric) => <div key={metric.id} className={styles.resourceMetric}>
         <span>{metric.unit === "percent"
@@ -759,7 +760,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
       {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
-      <Button size="small" disabled={disabled} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
+      <Button size="small" disabled={disabled} aria-describedby={rowTitleId} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
     </div>
   </Card>;
 }
