@@ -25,7 +25,12 @@ const RELATIVE_UNIT_MS: Record<string, number> = {
 
 function localDate(parts: RegExpMatchArray) {
   const [, year, month, day, hour = "0", minute = "0", second = "0"] = parts;
-  const value = new Date(+year, +month - 1, +day, +hour, +minute, +second);
+  const part = (value: string) => value.padStart(2, "0");
+  // The numeric Date constructor interprets years 0–99 as 1900–1999.
+  // A four-digit ISO local timestamp keeps the explicit calendar year.
+  const value = +year < 100
+    ? new Date(`${year}-${part(month)}-${part(day)}T${part(hour)}:${part(minute)}:${part(second)}`)
+    : new Date(+year, +month - 1, +day, +hour, +minute, +second);
   return value.getFullYear() === +year
     && value.getMonth() === +month - 1
     && value.getDate() === +day
@@ -147,5 +152,7 @@ export function parseTimeInput(input: string, now = new Date()): number | null {
 
 export function formatTimeInput(date: Date) {
   const part = (number: number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())} ${part(date.getHours())}:${part(date.getMinutes())}`;
+  const year = date.getFullYear();
+  const yearText = year >= 0 && year < 1000 ? String(year).padStart(4, "0") : String(year);
+  return `${yearText}-${part(date.getMonth() + 1)}-${part(date.getDate())} ${part(date.getHours())}:${part(date.getMinutes())}`;
 }
