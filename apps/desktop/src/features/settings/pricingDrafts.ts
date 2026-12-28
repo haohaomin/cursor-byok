@@ -16,12 +16,16 @@ export function toDraft(pricing: TokenPricingSettings): PricingDraft {
   };
 }
 
-function parsePrice(value: string, label: string) {
+export function isValidPrice(value: string) {
   const price = Number(value);
-  if (value.trim() === "" || !Number.isFinite(price) || price < 0) {
+  return value.trim() !== "" && Number.isFinite(price) && price >= 0;
+}
+
+function parsePrice(value: string, label: string) {
+  if (!isValidPrice(value)) {
     throw new Error(t("{label}必须是非负数", { label }));
   }
-  return price;
+  return Number(value);
 }
 
 export function toSettings(draft: PricingDraft): TokenPricingSettings {

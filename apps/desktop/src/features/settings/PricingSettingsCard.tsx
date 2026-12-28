@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { Model, ModelTokenPricing, TokenPricingSettings } from "../../shared/api";
 import { appStore, DEFAULT_TOKEN_PRICING, useAppStore } from "../../shared/store/appStore";
 import { Button } from "../../shared/ui/Button";
 import { FormField, TextInput } from "../../shared/ui/FormControls";
 import { TitledCard } from "../../shared/ui/TitledCard";
 import { useMessage } from "../../shared/ui/message";
-import { modelOverrides, overrideDrafts, rebasePricingDraft, toDraft, toSettings, type PricingDraft, type PricingDraftSnapshot } from "./pricingDrafts";
+import { isValidPrice, modelOverrides, overrideDrafts, rebasePricingDraft, toDraft, toSettings, type PricingDraft, type PricingDraftSnapshot } from "./pricingDrafts";
 import styles from "./PricingSettingsCard.module.scss";
 
 type ModelPricingRow = {
@@ -38,6 +38,24 @@ const PRICE_FIELDS = Object.keys(DEFAULT_TOKEN_PRICING) as Array<keyof TokenPric
 
 function hasPriceValues(rates: TokenPricingSettings | null | undefined) {
   return rates != null && PRICE_FIELDS.every((key) => Number.isFinite(rates[key]));
+}
+
+function PricingNumberInput({ label, validationLabel, value, disabled, validate = true, onChange }: {
+  label: string;
+  validationLabel: string;
+  value: string;
+  disabled: boolean;
+  validate?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const errorId = useId();
+  const invalid = validate && !isValidPrice(value);
+  return <>
+    <TextInput type="number" min={0} step="any" disabled={disabled} value={value}
+      aria-label={label} aria-invalid={invalid || undefined} aria-describedby={invalid ? errorId : undefined}
+      onChange={event => onChange(event.target.value)} />
+    {invalid && <small id={errorId} className={styles.priceError}>{t("{label}必须是非负数", { label: validationLabel })}</small>}
+  </>;
 }
 
 export function PricingSettingsCard() {
@@ -131,44 +149,20 @@ export function PricingSettingsCard() {
           <>
             <div className={styles.customFields}>
               <FormField label={t("输入价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.input_per_million}
-                  onChange={(event) => changeGlobal("input_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("输入价格（$/1M）")} validationLabel={t("输入价格")} disabled={saving}
+                  value={draft.input_per_million} onChange={value => changeGlobal("input_per_million", value)} />
               </FormField>
               <FormField label={t("输出价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.output_per_million}
-                  onChange={(event) => changeGlobal("output_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("输出价格（$/1M）")} validationLabel={t("输出价格")} disabled={saving}
+                  value={draft.output_per_million} onChange={value => changeGlobal("output_per_million", value)} />
               </FormField>
               <FormField label={t("缓存读取价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.cache_read_per_million}
-                  onChange={(event) => changeGlobal("cache_read_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("缓存读取价格（$/1M）")} validationLabel={t("缓存读取价格")} disabled={saving}
+                  value={draft.cache_read_per_million} onChange={value => changeGlobal("cache_read_per_million", value)} />
               </FormField>
               <FormField label={t("缓存写入价格（$/1M）")}>
-                <TextInput
-                  type="number"
-                  disabled={saving}
-                  min={0}
-                  step="any"
-                  value={draft.cache_write_per_million}
-                  onChange={(event) => changeGlobal("cache_write_per_million", event.target.value)}
-                />
+                <PricingNumberInput label={t("缓存写入价格（$/1M）")} validationLabel={t("缓存写入价格")} disabled={saving}
+                  value={draft.cache_write_per_million} onChange={value => changeGlobal("cache_write_per_million", value)} />
               </FormField>
             </div>
             <div className={styles.modelSection}>
@@ -192,22 +186,16 @@ export function PricingSettingsCard() {
                   </div>
                   <div className={styles.modelFields}>
                     {[
-                      ["input_per_million", t("输入")],
-                      ["output_per_million", t("输出")],
-                      ["cache_read_per_million", t("缓存读取")],
-                      ["cache_write_per_million", t("缓存写入")],
-                    ].map(([key, label]) => {
+                      ["input_per_million", t("输入"), t("输入价格")],
+                      ["output_per_million", t("输出"), t("输出价格")],
+                      ["cache_read_per_million", t("缓存读取"), t("缓存读取价格")],
+                      ["cache_write_per_million", t("缓存写入"), t("缓存写入价格")],
+                    ].map(([key, label, validationLabel]) => {
                       const field = key as keyof PricingDraft;
                       return <label className={styles.modelField} key={key}>
                         <span>{label}</span>
-                        <TextInput
-                          type="number"
-                          disabled={saving}
-                          min={0}
-                          step="any"
-                          value={rowDraft[field]}
-                          onChange={(event) => changeModel(row.model_hash, field, event.target.value)}
-                        />
+                        <PricingNumberInput label={label} validationLabel={validationLabel} disabled={saving} validate={explicit}
+                          value={rowDraft[field]} onChange={value => changeModel(row.model_hash, field, value)} />
                       </label>;
                     })}
                   </div>
