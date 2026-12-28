@@ -123,7 +123,7 @@ export function HomePage() {
     cacheWriteTokens: bucket.cache_write_tokens,
     outputTokens: bucket.output_tokens,
   })) ?? [];
-  const metrics = filteredOverview ? {
+  const metrics = useMemo(() => filteredOverview ? {
     llmCalls: filteredOverview.metrics.llm_calls,
     successfulCalls: filteredOverview.metrics.successful_calls,
     failedCalls: filteredOverview.metrics.failed_calls,
@@ -131,10 +131,10 @@ export function HomePage() {
     promptTokens: filteredOverview.metrics.prompt_tokens,
     cacheReadTokens: filteredOverview.metrics.cache_read_tokens,
     cacheWriteTokens: filteredOverview.metrics.cache_write_tokens,
-    costs: modelUsage.length > 0
-      ? aggregateUsageCosts(modelUsage, pricing, modelPricing)
+    costs: filteredOverview.model_usage?.length
+      ? aggregateUsageCosts(filteredOverview.model_usage, pricing, modelPricing)
       : costsForMetrics(filteredOverview.metrics, pricing),
-  } : null;
+  } : null, [filteredOverview, pricing, modelPricing]);
   const openCustom = (open: boolean) => {
     if (open) {
       // Until a range is applied, each opening gets a fresh hour including the current minute.
