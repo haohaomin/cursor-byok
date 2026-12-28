@@ -16,6 +16,7 @@ import { PageActions } from "../../shell/PageActions";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { formatTimeInput, parseTimeInput } from "../../shared/utils/parseTimeInput";
 import { modelProviderName } from "../../shared/utils/modelProvider";
+import { distinguishOverviewModelFilterChoices } from "./overview/overviewModelFilterIdentity";
 import { claudeIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { Card } from "../../shared/ui/Card";
 import controls from "../../shared/ui/Controls.module.scss";
@@ -263,7 +264,7 @@ export function HomePage() {
       customStart={customStart}
       customEnd={customEnd}
       customRange={resolveCustomRange()}
-      modelOptions={modelOptions}
+      modelOptions={distinguishOverviewModelFilterChoices(modelOptions, models)}
       selectedModels={selectedModels}
       busy={busy || rangeBusy}
       onSelect={selectPreset}
