@@ -209,7 +209,8 @@
   }
 }
 
-.resourceRow > div:first-child > strong {
+.resourceRow > div:first-child > strong,
+.resourceRow > div:first-child > span {
   overflow-wrap: anywhere;
 }
 
