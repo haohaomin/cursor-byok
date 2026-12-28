@@ -209,6 +209,14 @@
   }
 }
 
+.resourceRow .resourceAction {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .resourceRow > div:first-child > strong {
   overflow-wrap: anywhere;
 }

@@ -757,7 +757,7 @@ function ResourceRow({ pluginId, resourceType, item, actions, canRefresh, select
       {!item.enabled && <span>{t("已停用")}</span>}
       {(item.enabled || item.state.status !== "ready") && <StateBadge state={item.state} />}
       <Switch checked={item.enabled} disabled={disabled} label={t("启用 {name}", { name: item.displayName })} onChange={onEnabledChange} />
-      {actions.map((action) => <Button key={action.id} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
+      {actions.map((action) => <Button key={action.id} className={styles.resourceAction} size="small" disabled={disabled} onClick={(event) => onAction(action, event.currentTarget)}>{pluginText(action.displayName, locale)}</Button>)}
       {canRefresh && <Button size="small" disabled={disabled} aria-busy={refreshing} onClick={onRefresh}>{refreshing ? t("正在刷新…") : t("刷新")}</Button>}
       <Button size="small" disabled={disabled} onClick={(event) => onDelete(event.currentTarget)}>{t("删除")}</Button>
     </div>
