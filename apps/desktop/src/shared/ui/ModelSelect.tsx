@@ -1,6 +1,6 @@
 import { restoreFocusOnRemoval } from "./virtualFocus";
 import { autoUpdate, computePosition, flip, offset, shift, size } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefCallback } from "react";
 import { createPortal } from "react-dom";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { Icon, type IconProps } from "./Icon";
@@ -44,11 +44,12 @@ function groupedItems(options: ModelSelectOption[]): MenuItem[] {
   ]);
 }
 
-function GroupCheckbox({ label, options, selected, onChange }: {
+function GroupCheckbox({ label, options, selected, onChange, rowRef }: {
   label: string;
   options: ModelSelectOption[];
   selected: Set<string>;
   onChange: (checked: boolean) => void;
+  rowRef: RefCallback<HTMLLabelElement>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const selectedCount = options.filter((option) => selected.has(option.value)).length;
@@ -59,7 +60,7 @@ function GroupCheckbox({ label, options, selected, onChange }: {
     if (input.current) input.current.indeterminate = indeterminate;
   }, [indeterminate]);
 
-  return <label className={styles.group}>
+  return <label ref={rowRef} className={styles.group}>
     <input
       ref={input}
       type="checkbox"
@@ -165,6 +166,12 @@ function RouteModelSelect(props: ModelSelectProps) {
     if (node.dataset.modelSelectValue === pendingFocus.current) queueMicrotask(() => finishPendingFocus(node));
     return () => restoreFocusOnRemoval(node, listbox);
   };
+  // Group checkboxes are virtual rows too. A real focused-row removal must
+  // retain the open list's keyboard owner, without changing normal Tab order.
+  const bindGroupRow = useCallback((node: HTMLLabelElement | null) => {
+    if (!node) return;
+    return () => restoreFocusOnRemoval(node, listbox);
+  }, [listbox]);
   const onListScroll = () => {
     if (pendingFocus.current !== null) { finishPendingFocus(); return; }
     const current = focusedOption();
@@ -323,6 +330,7 @@ function RouteModelSelect(props: ModelSelectProps) {
         >{(item) => item.kind === "group"
           ? mode === "multiple"
             ? <GroupCheckbox
+                rowRef={bindGroupRow}
                 label={item.label}
                 options={item.options}
                 selected={selected}
