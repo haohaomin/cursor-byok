@@ -32,7 +32,9 @@ def report(path):
         print(f"{size:15,d}  {name}")
     print("\nLargest tables including indexes")
     for name, size in tables:
-        print(f"{size:15,d}  {name}")
+        # Keep each table and its size on one line, even for quoted identifiers.
+        shown = name.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+        print(f"{size:15,d}  {shown}")
 
 
 if __name__ == "__main__":
