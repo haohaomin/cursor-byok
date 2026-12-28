@@ -28,6 +28,11 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
   const labels = { calls: t("LLM 调用"), tokens: t("Token 消耗"), cache: t("缓存命中率"), cost: t("价值估算") };
   const title = metric ? t("{metric} · 按模型统计", { metric: labels[metric] }) : "";
   const money = (tokens: number, price: number) => `$${(tokens * price / 1_000_000).toFixed(4)}`;
+  const costHeading = (row: ModelUsage) => {
+    const total = Object.values(costsForUsage(row, pricing, modelPricing)).reduce((sum, cost) => sum + cost, 0);
+    const scaled = total * 1_000_000;
+    return Number.isFinite(total) && !Number.isFinite(scaled) ? `$${total.toFixed(4)}` : money(scaled, 1);
+  };
   const details = (row: ModelUsage) => {
     const m = row.metrics;
     if (metric === "calls") return [
@@ -56,9 +61,7 @@ export function ModelUsageDialog({ metric, rows, pricing, modelPricing, onClose 
         <div className={styles.heading}>
           <strong title={row.model_id}>{row.display_name}</strong>
           {metric === "tokens" && <span title={t("Token 消耗")}>{formatInteger(row.metrics.token_usage)}</span>}
-          {metric === "cost" && <span title={t("价值估算")}>{money(
-            Object.values(costsForUsage(row, pricing, modelPricing)).reduce((total, cost) => total + cost, 0) * 1_000_000, 1,
-          )}</span>}
+          {metric === "cost" && <span title={t("价值估算")}>{costHeading(row)}</span>}
         </div>
         <div className={styles.provider} title={`${row.provider_url}\n${row.model_hash ?? ""}`}>{modelProviderName({ group_name: "", base_url: row.provider_url })} · {row.provider_type}</div>
         <dl className={styles.values}>{details(row).map(([label, value]) => <div key={label}>
