@@ -21,6 +21,7 @@ import { Card } from "../../shared/ui/Card";
 import controls from "../../shared/ui/Controls.module.scss";
 import { useI18n } from "../../i18n/store";
 import { aggregateUsageCosts, costsForMetrics } from "../../shared/utils/tokenPricing";
+import { unavailableOrdinaryModelFilterOptions } from "./overview/unavailableOrdinaryModelFilterOptions";
 import styles from "./HomePage.module.scss";
 
 type AppliedTimeText = {
@@ -254,6 +255,14 @@ export function HomePage() {
         : <span role="status">{t("正在加载概览…")}</span>}
     </Card>,
   }];
+
+  // Keep already selected ordinary catalogue absences removable without
+  // changing the confirmed query or exposing old internal identities.
+  modelOptions.push(...unavailableOrdinaryModelFilterOptions(
+    modelOptions,
+    [...appliedModels, ...(routeAvailable && customOpen ? selectedModels : [])],
+    t("模型不可用"),
+  ));
 
   return <>
     <PageActions><OverviewTimeRangeFilter
