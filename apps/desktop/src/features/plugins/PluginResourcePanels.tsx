@@ -533,6 +533,39 @@ export function PluginSettingsPanel({ plugin }: { plugin: PluginDescriptor }) {
   </div>;
 }
 
+function modelRowIdentities(models: PluginProviderDescriptor["models"]) {
+  const labelKey = (label: string) => label.normalize("NFKC").replace(/\s+/gu, " ").trim();
+  const counts = new Map<string, number>();
+  for (const model of models) {
+    const key = labelKey(model.displayName);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  // Existing names own their text, including literal names that already
+  // contain a model identifier. Never add an indistinguishable switch name.
+  const occupied = new Set(models.map(model => labelKey(model.displayName)));
+  const identities = new Map<string, { qualifier: string; label: string }>();
+  models.forEach((model, index) => {
+    if (counts.get(labelKey(model.displayName)) === 1) return;
+    // Only use the public catalogue modelId, not the canonical internal id
+    // or connection metadata. For unusually shaped values show position.
+    const id = model.modelId.trim();
+    const key = labelKey(id);
+    const readable = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,127}$/u.test(id) &&
+      !/^[0-9a-f]{16,}$/i.test(key) &&
+      !/^(?:www\.|sk[-_]|pk[-_]|rk[-_]|ak[-_]|gh[pousr]_|xox[baprs][-_]|api[-_]?key[-_.]|token[-_.]|secret[-_.]|bearer[-_.]|AIza|ya29\.|eyJ)/i.test(key);
+    const base = readable ? id : "#" + (index + 1);
+    let qualifier = base;
+    let label = model.displayName + " · " + qualifier;
+    for (let suffix = 1; occupied.has(labelKey(label)); suffix++) {
+      qualifier = base + " · #" + suffix;
+      label = model.displayName + " · " + qualifier;
+    }
+    occupied.add(labelKey(label));
+    identities.set(model.id, { qualifier, label });
+  });
+  return identities;
+}
+
 function ProviderRow({ provider, busy, syncing, onManageModels, onSync }: {
   provider: PluginProviderDescriptor;
   busy: boolean;
@@ -590,6 +623,8 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
       model.enabled === enabled ? [] : [[model.id, enabled] as const])));
   };
 
+  const identities = modelRowIdentities(provider.models);
+
   return <Modal unmountOnHide
     fullHeight
     open
@@ -612,12 +647,13 @@ function ModelManagementModal({ provider, busy, error, returnFocus, onClose, onS
           {provider.models.map((model) => <tr key={model.id}>
             <td><div className={styles.modelName}>
               <strong>{model.displayName}</strong>
+              {identities.has(model.id) && <span className={styles.modelQualifier}>{identities.get(model.id)?.qualifier}</span>}
               {model.description && <span>{model.description}</span>}
             </div></td>
             <td><Switch
               checked={enabledByModel.get(model.id) ?? model.enabled}
               disabled={busy}
-              label={t("启用 {model}", { model: model.displayName })}
+              label={t("启用 {model}", { model: identities.get(model.id)?.label ?? model.displayName })}
               onChange={(enabled) => setEnabledByModel((current) => {
                 const next = new Map(current);
                 if (enabled === model.enabled) next.delete(model.id);
