@@ -123,3 +123,11 @@
     &[aria-pressed="true"] { color: var(--vscode-list-activeSelectionForeground); background: var(--vscode-list-activeSelectionBackground); border-color: transparent; }
   }
 }
+
+// Ordinary enabled preset text needs readable contrast on light surfaces.
+@media not all and (forced-colors: active) {
+  :where(:root[data-theme="default-light"]) .presets button:not([aria-pressed="true"]):not(:hover),
+  :where(:root[data-theme="default-light"]) .quickPresets button:not([aria-pressed="true"]):not(:hover) {
+    color: color-mix(in srgb, var(--vscode-descriptionForeground) 70%, var(--vscode-foreground));
+  }
+}
