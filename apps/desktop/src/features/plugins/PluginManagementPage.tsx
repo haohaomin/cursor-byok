@@ -101,9 +101,10 @@ export function PluginManagementPage() {
   const directoryHint = pluginRuntime?.state === "ready" && !packagedDesktop
     ? t("请在桌面应用中选择插件目录")
     : undefined;
-  const estimatedHeight = plugins.length > 0
-    ? Math.max(320, Math.ceil(plugins.length / 3) * 180)
-    : 320;
+  // This is one stable virtual section. Changing its estimate on a catalogue
+  // refresh resets the virtual list's scroll position; the measured height
+  // already follows the actual card content through ResizeObserver.
+  const estimatedHeight = useRef(Math.max(320, Math.ceil(plugins.length / 3) * 180)).current;
 
   return <>
     <PageActions>
