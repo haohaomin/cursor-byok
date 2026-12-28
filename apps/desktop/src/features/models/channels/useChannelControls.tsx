@@ -161,7 +161,7 @@ export function useChannelControls() {
     }
   };
   const selection = modelChannels.selection;
-  const publication = <Select ariaLabel={t("发布到 Cursor 的 API 模型")} value={selection.mode === "channel" ? selection.channel_id : selection.mode} disabled={cursorBusy} options={[
+  const publication = <Select ariaLabel={t("发布到 Cursor 的 API 模型")} fullOptionLabels value={selection.mode === "channel" ? selection.channel_id : selection.mode} disabled={cursorBusy} options={[
     { value: "all", label: t("全部 API 模型") }, { value: "none", label: t("不发布 API 模型") },
     ...modelChannels.channels.map((c) => ({ value: c.id, label: c.name })),
   ]} onChange={(value) => { const next: ModelChannelSelection = value === "all" || value === "none" ? { mode: value } : { mode: "channel", channel_id: value }; void change(() => api.selectChannel(next)); }} />;

@@ -131,6 +131,12 @@
   outline-offset: -2px;
 }
 
+.selectMenu.fullOptionLabels .optionContent > :last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
 @media (forced-colors: active) {
   .selectMenu button[data-active] {
     outline-color: Highlight;
