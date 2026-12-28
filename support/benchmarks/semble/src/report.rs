@@ -224,13 +224,13 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                         })
                         .unwrap_or_else(|| "—".into());
                     output.push_str(&format!(
-                        "| `{}` | {} | {:.2} / {:.2} / {:.2} ms | `{}` |\n",
-                        table_cell(&query.id),
+                        "| {} | {} | {:.2} / {:.2} / {:.2} ms | {} |\n",
+                        table_code_cell(&query.id),
                         rank,
                         query.latency.p50_ms,
                         query.latency.p95_ms,
                         query.latency.stddev_ms,
-                        table_cell(&top)
+                        table_code_cell(&top)
                     ));
                 }
             }
@@ -251,6 +251,32 @@ fn track<'a>(system: &'a SystemReport, name: &str) -> &'a TrackReport {
         .iter()
         .find(|track| track.name == name)
         .expect("every system report contains all benchmark tracks")
+}
+
+/// Format one literal GFM code span, retaining the table's pipe escaping.
+fn table_code_cell(value: &str) -> String {
+    let content = table_cell(value);
+    let fence_len = content
+        .as_bytes()
+        .split(|byte| *byte != b'`')
+        .map(|run| run.len())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let fence = "`".repeat(fence_len);
+    // Code spans remove one surrounding space when both are present (unless
+    // all content is spaces). Outer padding also separates literal edge ticks.
+    let pad = if content.starts_with('`')
+        || content.ends_with('`')
+        || (content.starts_with(' ')
+            && content.ends_with(' ')
+            && content.bytes().any(|byte| byte != b' '))
+    {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{content}{pad}{fence}")
 }
 
 /// GFM table syntax still recognizes a pipe inside an inline-code span.
@@ -342,6 +368,104 @@ mod tests {
         assert!(
             md.contains("| `react\\|vue` | 1 | 1.00 / 1.00 / 0.00 ms | `src/a\\|b.rs:1-1` |"),
             "{md}"
+        );
+    }
+
+    fn assert_markdown_code_detail(id: &str, path: &str, expected_id: &str, expected_top: &str) {
+        let mut report = fixture_report();
+        let symbol = report.suites[0].systems[0]
+            .tracks
+            .iter_mut()
+            .find(|track| track.name == "symbol")
+            .unwrap();
+        symbol.queries.push(QueryReport {
+            id: id.into(),
+            query: "marker".into(),
+            first_relevant_rank: Some(1),
+            latency: symbol.query_latency.clone(),
+            expected: vec![format!("{path}:1")],
+            results: vec![ResultSummary {
+                rank: 1,
+                path: path.into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                relevant: true,
+            }],
+        });
+        let md = markdown(&report);
+        let row = md
+            .lines()
+            .find(|line| line.contains(" | 1 | 1.00 / 1.00 / 0.00 ms | "))
+            .expect("fixture detail row");
+        let expected = format!(
+            "| {expected_id} | 1 | 1.00 / 1.00 / 0.00 ms | {expected_top} |"
+        );
+        println!("fixture-code-row: {row}");
+        assert_eq!(row, expected.as_str());
+    }
+
+    #[test]
+    fn markdown_code_detail_preserves_literal_embedded_backticks() {
+        assert_markdown_code_detail(
+            "id`phase",
+            r"src/a`b\|c.rs",
+            "``id`phase``",
+            r"``src/a`b\\|c.rs:1-1``",
+        );
+    }
+
+    #[test]
+    fn markdown_code_detail_preserves_boundary_and_multiple_backtick_runs() {
+        assert_markdown_code_detail(
+            "`leading``trailing`",
+            "src/a`b``c.rs",
+            "``` `leading``trailing` ```",
+            "```src/a`b``c.rs:1-1```",
+        );
+        assert_markdown_code_detail(
+            "trailing`",
+            "src/a.rs",
+            "`` trailing` ``",
+            "`src/a.rs:1-1`",
+        );
+    }
+
+    #[test]
+    fn markdown_code_detail_does_not_trim_literal_surrounding_spaces() {
+        assert_markdown_code_detail(
+            " a ",
+            "src/a.rs",
+            "`  a  `",
+            "`src/a.rs:1-1`",
+        );
+    }
+
+    #[test]
+    fn markdown_code_detail_retains_existing_pipe_and_backslash_controls() {
+        assert_markdown_code_detail(
+            "react|vue",
+            "src/a|b.rs",
+            r"`react\|vue`",
+            r"`src/a\|b.rs:1-1`",
+        );
+        assert_markdown_code_detail(
+            r"id\|phase",
+            r"src/a\|b.rs",
+            r"`id\\|phase`",
+            r"`src/a\\|b.rs:1-1`",
+        );
+        assert_markdown_code_detail(
+            "line\r\nbreak",
+            r"src/a\b.rs",
+            "`line break`",
+            r"`src/a\b.rs:1-1`",
+        );
+        assert_markdown_code_detail(
+            "ordinary",
+            "src/a.rs",
+            "`ordinary`",
+            "`src/a.rs:1-1`",
         );
     }
 
