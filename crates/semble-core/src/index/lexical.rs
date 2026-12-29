@@ -270,8 +270,60 @@ impl SymbolIndex {
     }
 }
 
+fn extract_go_receiver_definitions(
+    parser: &mut tree_sitter::Parser,
+    chunk: &Chunk,
+    index: usize,
+    definitions: &mut Vec<IndexedDefinition>,
+) {
+    let Some(tree) = parser.parse(chunk.content.as_str(), None) else {
+        return;
+    };
+    let root = tree.root_node();
+    let mut cursor = root.walk();
+    // Go methods can only be declared at file scope. A function literal or
+    // a comment is not a method_declaration with receiver/name fields.
+    for method in root.named_children(&mut cursor) {
+        if method.kind() != "method_declaration" {
+            continue;
+        }
+        if !method.child_by_field_name("receiver").is_some_and(|node| !node.is_missing())
+            || !method.child_by_field_name("parameters").is_some_and(|node| !node.is_missing())
+        {
+            continue;
+        }
+        let Some(name) = method.child_by_field_name("name").filter(|node| !node.is_missing()) else {
+            continue;
+        };
+        let Ok(symbol) = name.utf8_text(chunk.content.as_bytes()) else {
+            continue;
+        };
+        // Preserve the existing ASCII symbol contract. Never truncate a
+        // longer Unicode method to an unrelated ASCII prefix.
+        let mut bytes = symbol.bytes();
+        if !bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            || !bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            continue;
+        }
+        let implementation = method.child_by_field_name("body").is_some_and(|body| {
+            body.kind() == "block" && !body.is_missing() && body.start_byte() < body.end_byte()
+        });
+        definitions.push(IndexedDefinition {
+            symbol: symbol.to_owned(),
+            chunk: index,
+            implementation,
+        });
+    }
+}
+
 pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
     let mut definitions = Vec::new();
+    let mut go_parser = chunks
+        .iter()
+        .any(|chunk| chunk.language.as_deref() == Some("go") && chunk.content.contains("func"))
+        .then(|| crate::language::parser_for("go"))
+        .flatten();
     for (index, chunk) in chunks.iter().enumerate() {
         for captures in DECLARATION
             .captures_iter(&chunk.content)
@@ -288,6 +340,11 @@ pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
                     .take(12)
                     .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
             });
+        }
+        if chunk.language.as_deref() == Some("go") && chunk.content.contains("func") {
+            if let Some(parser) = go_parser.as_mut() {
+                extract_go_receiver_definitions(parser, chunk, index, &mut definitions);
+            }
         }
     }
     definitions
@@ -538,4 +595,223 @@ mod tests {
             2
         );
     }
+
+    #[test]
+    fn go_receiver_methods_have_exact_definition_names() {
+        let source = concat!(
+            "package fixture\n",
+            "type Widget struct{}\n",
+            "func (w Widget) DrawCard() {}\n",
+            "func (w *Widget) ResetCard() {}\n",
+            "func (Widget) CardTitle() string { return \"title\" }\n",
+            "func PlainWidget() {}\n",
+            "var formatCard =\n",
+            "    func(w Widget) string { return \"value\" }\n",
+        );
+        let mut parser = crate::language::parser_for("go").expect("Go parser");
+        let tree = parser.parse(source, None).expect("actual Go syntax tree");
+        assert!(!tree.root_node().has_error(), "ordinary receiver fixture valid");
+        let chunks = crate::chunk::chunk_source(source, "src/widget.go", Some("go"), 750);
+        assert_eq!(chunks.len(), 1, "actual default chunk contains virtual methods");
+        let definitions = extract_definitions(&chunks);
+        let has = |name: &str| definitions.iter().any(|d| d.symbol == name && d.implementation);
+        assert!(has("PlainWidget"), "old package-level function control (#268)");
+        assert!(!definitions.iter().any(|d| d.symbol == "string"),
+            "anonymous function literal's return type is not a definition name");
+        let observed = ["DrawCard", "ResetCard", "CardTitle"].map(has);
+        eprintln!("Go receiver definition flags: {observed:?}");
+        assert_eq!(observed, [true, true, true],
+            "normal named value/pointer and unnamed receivers are function definitions");
+    }
+
+    #[test]
+    fn go_receiver_exact_search_prefers_definition_in_snapshot_and_roundtrip() {
+        use crate::{Embedder, SearchEngine, SearchRequest, SembleConfig};
+        use crate::source::SnapshotFile;
+        use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+        struct FixtureEmbedder(Arc<AtomicUsize>);
+        impl Embedder for FixtureEmbedder {
+            fn id(&self) -> &str { "ordinary-go-receiver-fixture" }
+            fn dimensions(&self) -> usize { 2 }
+            fn encode(&self, texts: &[String]) -> crate::Result<Vec<Vec<f32>>> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+            }
+        }
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = SearchEngine::with_embedder(
+            SembleConfig::new("unused-virtual-go-cache"), // request-memory APIs never access this path
+            Arc::new(FixtureEmbedder(Arc::clone(&calls))),
+        );
+        let sources = [
+            (
+                "src/a_calls.go",
+                concat!(
+                    "package fixture\n\n",
+                    "func useWidget(w Widget) {\n",
+                    "    w.LookupWidget()\n",
+                    "    w.LookupWidget()\n",
+                    "    w.LookupWidget()\n",
+                    "}\n",
+                ),
+            ),
+            (
+                "src/z_definition.go",
+                concat!(
+                    "package fixture\n\n",
+                    "type Widget struct{}\n\n",
+                    "func (w Widget) LookupWidget() {}\n",
+                    "func PlainWidget() {}\n",
+                ),
+            ),
+        ];
+        for (path, source) in sources {
+            let mut parser = crate::language::parser_for("go").expect("Go parser");
+            let tree = parser.parse(source, None).expect("actual Go fixture");
+            assert!(!tree.root_node().has_error(), "syntax {path}");
+            let chunks = crate::chunk::chunk_source(source, path, Some("go"), 750);
+            assert_eq!(chunks.len(), 1, "default chunk witness {path}");
+        }
+        let files = sources.map(|(path, source)| SnapshotFile {
+            relative_path: path.to_owned(),
+            bytes: source.as_bytes().to_vec(),
+        });
+        let request = |query: &str| {
+            let mut request = SearchRequest::new(query, "unused-virtual-repo");
+            request.top_k = 1;
+            request
+        };
+        let fresh = engine.search_snapshot(
+            request("LookupWidget"), &files, &AtomicBool::new(false),
+        ).unwrap();
+        assert_eq!(fresh.results.len(), 1);
+        let prepared = engine.prepare_snapshot(&files, None).unwrap();
+        let receiver_indexed = prepared.files.iter()
+            .find(|file| file.path == "src/z_definition.go").unwrap().definitions.iter()
+            .any(|d| d.symbol == "LookupWidget" && d.implementation);
+        // Only in-memory bytes. This newly built snapshot is round-tripped to
+        // mimic persisted lexical metadata without writing any cache/file.
+        let encoded = serde_json::to_string(&prepared).unwrap();
+        let search_prepared = |query: &str| {
+            engine.search_prepared_snapshot(
+                request(query), serde_json::from_str(&encoded).unwrap(), &files,
+            ).unwrap()
+        };
+        let before_plain = calls.load(Ordering::SeqCst);
+        let plain = search_prepared("PlainWidget");
+        assert_eq!(plain.results.len(), 1);
+        assert_eq!(plain.results[0].file_path, "src/z_definition.go");
+        assert_eq!(calls.load(Ordering::SeqCst), before_plain,
+            "old exact package-level definition requires no query encoding");
+        let before_receiver = calls.load(Ordering::SeqCst);
+        let roundtrip = search_prepared("LookupWidget");
+        let receiver_query_calls = calls.load(Ordering::SeqCst) - before_receiver;
+        assert_eq!(roundtrip.results.len(), 1);
+        eprintln!(
+            "Go receiver search: indexed={receiver_indexed}, fresh={:?}, roundtrip={:?}, fake_query_encodes={receiver_query_calls}",
+            fresh.results[0].file_path, roundtrip.results[0].file_path,
+        );
+        assert!(
+            receiver_indexed
+                && fresh.results[0].file_path == "src/z_definition.go"
+                && roundtrip.results[0].file_path == "src/z_definition.go"
+                && receiver_query_calls == 0,
+            "ordinary method exact lookup must use definition rather than call-heavy fallback",
+        );
+        assert!(fresh.results[0].content.as_deref().is_some_and(|text| text.contains("func (w Widget) LookupWidget")));
+        assert!(roundtrip.results[0].content.as_deref().is_some_and(|text| text.contains("func (w Widget) LookupWidget")));
+    }
+
+
+    #[test]
+    fn go_generic_receiver_ast_does_not_index_literals_comments_or_prefixes() {
+        let source = concat!(
+            "package fixture\n",
+            "type Box[T any] struct { value T }\n",
+            "func (b *Box[T]) Value() T { return b.value }\n",
+            "func (b Box[T]) Café() T { return b.value }\n",
+            "func (b Box[T]) Caf() T { return b.value }\n",
+            "func PlainWidget() {}\n",
+            "var format = func(b Box[int]) string { return \"value\" }\n",
+            "/* func (b Box[int]) Imaginary() {} */\n",
+        );
+        let mut parser = crate::language::parser_for("go").expect("Go parser");
+        let tree = parser.parse(source, None).expect("Go generic fixture tree");
+        assert!(!tree.root_node().has_error(), "valid Go generic receiver fixture");
+        let chunks = crate::chunk::chunk_source(source, "src/generic.go", Some("go"), 750);
+        assert_eq!(chunks.len(), 1, "actual default chunk fixture");
+        let definitions = extract_definitions(&chunks);
+        for name in ["Value", "Caf", "PlainWidget"] {
+            let matching = definitions.iter().filter(|d| d.symbol == name).collect::<Vec<_>>();
+            assert_eq!(matching.len(), 1, "one exact ASCII definition: {name}");
+            assert!(matching[0].implementation, "actual complete body: {name}");
+        }
+        assert!(!definitions.iter().any(|d| matches!(d.symbol.as_str(), "Imaginary" | "string")),
+            "a comment or literal return type is not a method name");
+        // Unicode method Caf+é and genuine ASCII Caf coexist: only exactly
+        // genuine ASCII identifier can occupy that definition. The full
+        // Unicode support itself is not a goal of this PR.
+        assert_eq!(definitions.iter().filter(|d| d.symbol == "Caf").count(), 1);
+    }
+
+    #[test]
+    fn go_receiver_definition_stays_with_actual_split_signature_chunk() {
+        let mut source = String::from(concat!(
+            "package fixture\n\n",
+            "type Box[T any] struct { value T }\n\n",
+            "func (b *Box[T]) Gather() T {\n",
+        ));
+        for _ in 0..125 {
+            source.push_str("    _ = b.value\n");
+        }
+        source.push_str("    return b.value\n}\n");
+        let mut parser = crate::language::parser_for("go").expect("Go parser");
+        let tree = parser.parse(source.as_str(), None).expect("Go large method tree");
+        assert!(!tree.root_node().has_error(), "valid ordinary large Go method");
+        let chunks = crate::chunk::chunk_source(&source, "src/large.go", Some("go"), 750);
+        assert!(chunks.len() > 1, "actual normal default body splitting");
+        let signature = chunks.iter().position(|chunk| {
+            chunk.content.contains("func (b *Box[T]) Gather()")
+        }).expect("complete signature remains together");
+        assert!(!chunks[signature].content.contains("return b.value"),
+            "actual body extends beyond signature chunk");
+
+        // Check real AST recognition and body availability of the actual
+        // signature fragment, not an artificial completed method.
+        let fragment = parser.parse(chunks[signature].content.as_str(), None)
+            .expect("actual signature fragment tree");
+        let fragment_root = fragment.root_node();
+        let mut cursor = fragment_root.walk();
+        let method = fragment_root.named_children(&mut cursor)
+            .find(|node| node.kind() == "method_declaration");
+        eprintln!("Go split receiver fragment: chunk={signature}, method_node={}, bytes={}",
+            method.is_some(), chunks[signature].content.len());
+        let method = method.expect("actual bundled parser recognizes complete receiver signature fragment");
+        let name = method.child_by_field_name("name").expect("actual name node");
+        assert_eq!(name.utf8_text(chunks[signature].content.as_bytes()).unwrap(), "Gather");
+        let fragment_has_body = method.child_by_field_name("body").is_some_and(|body| {
+            body.kind() == "block" && !body.is_missing() && body.start_byte() < body.end_byte()
+        });
+
+        let definitions = extract_definitions(&chunks);
+        let matching = definitions.iter().filter(|d| d.symbol == "Gather").collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1);
+        assert_eq!(matching[0].chunk, signature);
+        assert_eq!(matching[0].implementation, fragment_has_body);
+        let mut files = [IndexedFile {
+            path: "src/large.go".into(),
+            stamp: crate::source::FileStamp { modified_ns: 1, size: source.len() as u64 },
+            content_type: crate::ContentType::Code,
+            definitions,
+            lexical_documents: chunks.iter().map(|c| super::super::lexical_document(&c.content)).collect(),
+            vectors: vec![0; chunks.len()],
+            chunks: chunks.clone(),
+        }];
+        let index = SymbolIndex::from_files(&mut files);
+        let hits = index.exact_symbol("Gather", &chunks, 5);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, signature, "exact lookup points at actual method signature chunk");
+    }
+
 }
