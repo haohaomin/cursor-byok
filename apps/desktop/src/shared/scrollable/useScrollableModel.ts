@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -210,6 +211,11 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
     [contentHeight, minThumbSize, scheduleNotification, thumbRef, trackRef, viewportRef]
   )
 
+  const latestSnapshotRef = useRef(snapshot)
+  useLayoutEffect(() => {
+    latestSnapshotRef.current = snapshot
+  }, [snapshot])
+
   const scheduleScrollEnd = useCallback(() => {
     if (scrollEndTimerRef.current !== null) {
       window.clearTimeout(scrollEndTimerRef.current)
@@ -217,9 +223,10 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
 
     scrollEndTimerRef.current = window.setTimeout(() => {
       scrollEndTimerRef.current = null
-      snapshot(false)
+      // Content can resize before a previously scheduled scroll-end fires.
+      latestSnapshotRef.current(false)
     }, 140)
-  }, [snapshot])
+  }, [])
 
   const scrollToNow = useCallback(
     (
