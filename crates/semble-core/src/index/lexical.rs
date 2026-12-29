@@ -19,6 +19,12 @@ static DECLARATION: LazyLock<Regex> = LazyLock::new(|| {
     .expect("static declaration regex")
 });
 
+// The lexical index captures ASCII names only. Reject a captured prefix
+// if the next character continues a longer identifier (including JS/TS $).
+static IDENTIFIER_CONTINUATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[\p{XID_Continue}$\u{200C}\u{200D}]").expect("static identifier continuation regex")
+});
+
 static BINDING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?m)^\s*(?:(?:export|default|declare|public|private|protected|static|pub(?:\([^)]*\))?)\s+)*(?:const|let|var|static)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=",
@@ -280,6 +286,9 @@ pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
             let Some(matched) = captures.get(1) else {
                 continue;
             };
+            if IDENTIFIER_CONTINUATION.is_match(&chunk.content[matched.end()..]) {
+                continue;
+            }
             definitions.push(IndexedDefinition {
                 symbol: matched.as_str().to_owned(),
                 chunk: index,
@@ -538,4 +547,123 @@ mod tests {
             2
         );
     }
+
+    fn lexical_identifier_boundary_file(path: &str, language: &str, source: &str) -> IndexedFile {
+        let mut parser = crate::language::parser_for(language).expect("supported ordinary language");
+        let tree = parser.parse(source, None).expect("virtual source tree");
+        assert!(!tree.root_node().has_error(), "ordinary fixture syntax: {path}");
+        let chunks = crate::chunk::chunk_source(source, path, Some(language), 750);
+        assert!(!chunks.is_empty(), "actual generated chunks: {path}");
+        IndexedFile {
+            path: path.to_owned(),
+            stamp: crate::source::FileStamp {
+                modified_ns: 1,
+                size: source.len() as u64,
+            },
+            content_type: crate::ContentType::Code,
+            definitions: extract_definitions(&chunks),
+            lexical_documents: chunks
+                .iter()
+                .map(|entry| super::super::lexical_document(&entry.content))
+                .collect(),
+            vectors: vec![0; chunks.len()],
+            chunks,
+        }
+    }
+
+    #[test]
+    fn exact_symbol_must_not_match_truncated_unicode_prefix() {
+        let mut files = [
+            lexical_identifier_boundary_file(
+                "src/a.ts", "typescript", "export function café(): number { return 1; }\n",
+            ),
+            lexical_identifier_boundary_file(
+                "src/b.ts", "typescript", "export function caf(): number { return 2; }\n",
+            ),
+        ];
+        assert_eq!(files[0].chunks.len(), 1);
+        assert_eq!(files[1].chunks.len(), 1);
+        assert!(files[0].chunks[0].content.contains("function café("));
+        assert!(files[1].chunks[0].content.contains("function caf("));
+        assert_eq!(files[1].definitions.len(), 1);
+        assert_eq!(files[1].definitions[0].symbol, "caf");
+        assert!(files[1].definitions[0].implementation);
+        let fake_prefix = files[0]
+            .definitions
+            .iter()
+            .any(|definition| definition.symbol == "caf");
+        let chunks = files
+            .iter()
+            .flat_map(|file| file.chunks.iter().cloned())
+            .collect::<Vec<_>>();
+        let index = SymbolIndex::from_files(&mut files);
+        let ranked = index.exact_symbol("caf", &chunks, 2);
+        eprintln!("identifier boundary fixture: fake_prefix={fake_prefix}, exact={ranked:?}");
+        // Do not require any particular representation of the real Unicode name:
+        // rejecting its unsupported exact name or correctly indexing it both work,
+        // but never fabricate the distinct ASCII identifier "caf" in file A.
+        assert!(
+            !fake_prefix && ranked.len() == 1 && ranked[0].0 == 1,
+            "only genuine ASCII caf should match: fake_prefix={fake_prefix}, ranked={ranked:?}",
+        );
+    }
+
+    #[test]
+    fn declaration_identifier_boundary_preserves_ordinary_controls() {
+        let cases = [
+            (
+                "src/marks.ts",
+                "typescript",
+                concat!(
+                    "export function cafe\u{0301}(): number { return 1; }\n",
+                    "export function stable<T>(value: T): T { return value; }\n",
+                    "export const stableBinding = () => { return 2; };\n",
+                ),
+                "cafe", "stable",
+            ),
+            (
+                "src/dollar.ts",
+                "typescript",
+                concat!(
+                    "export function run$task(): number { return 1; }\n",
+                    "export function plain(): number { return 2; }\n",
+                ),
+                "run", "plain",
+            ),
+            (
+                "src/ordinary.rs",
+                "rust",
+                concat!("pub fn café() {}\n", "pub fn unchanged() {}\n"),
+                "caf", "unchanged",
+            ),
+            (
+                "src/ordinary.py",
+                "python",
+                concat!("def café():\n    return 1\n", "def plain():\n    return 2\n"),
+                "caf", "plain",
+            ),
+        ];
+        let mut observed = Vec::new();
+        for (path, language, source, fake, genuine) in cases {
+            let mut file = lexical_identifier_boundary_file(path, language, source);
+            assert!(file.definitions.iter().any(|d| d.symbol == genuine),
+                "genuine normal declaration captured: {path}");
+            if path == "src/marks.ts" {
+                assert!(file.definitions.iter().any(|d| d.symbol == "stableBinding"),
+                    "ordinary binding capture preserved");
+            }
+            let fake_definition = file.definitions.iter().any(|d| d.symbol == fake);
+            let chunks = file.chunks.clone();
+            let index = SymbolIndex::from_files(std::slice::from_mut(&mut file));
+            assert!(!index.exact_symbol(genuine, &chunks, 5).is_empty(),
+                "ordinary literal exact match preserved: {path}");
+            assert!(index.exact_symbol("absent_name", &chunks, 5).is_empty());
+            let fake_result = !index.exact_symbol(fake, &chunks, 5).is_empty();
+            observed.push((path, fake_definition, fake_result));
+        }
+        eprintln!("identifier continuation controls: {observed:?}");
+        assert!(observed.iter().all(|(_, definition, result)| !definition && !result),
+            "a legal longer identifier must never produce a truncated exact name: {observed:?}");
+    }
+
 }
