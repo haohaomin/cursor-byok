@@ -81,7 +81,7 @@ export function AliasesPage() {
       <Button size="small" disabled={state.busy || tests.running.has(alias.id)} onClick={() => { setDeleteError(null); setDeleting(alias); }}>{t("删除")}</Button>
     </div>
     <p className={styles.summary}>{alias.targets.map((target) => `${target.enabled ? "" : "○ "}${sourceLabels.get(sourceId(target.source)) || t("来源不可用")}`).join(" → ")}</p>
-    {alias.description && <small>{alias.description}</small>}
+    {alias.description && <small className={styles.description}>{alias.description}</small>}
     {state.aliasMetricsStatus === "ready" && state.metrics.filter((metrics) => metrics.alias_id === alias.id).map((metrics) => <p key={metrics.alias_id} className={styles.summary}>{t("累计 {calls} 次调用 · {attempts} 次上游尝试 · {switches} 次模型切换 · {succeeded} 次成功 · {failed} 次未完成", { calls: metrics.calls, attempts: metrics.attempts, switches: metrics.switches, succeeded: metrics.succeeded, failed: metrics.failed })}</p>)}
     <CursorModelTestResult compact state={tests.results.get(alias.id)} testing={tests.testing.has(alias.id)} />
   </div></Card> }))];
