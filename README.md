@@ -204,7 +204,7 @@ SEMBLE_MODEL_DIR=/opt/models/code-search cursor-server
 
 ## 本地开发
 
-需要 Rust stable、Node.js 22、npm、Make，以及 [Tauri 2 平台依赖](https://v2.tauri.app/start/prerequisites/)。
+需要 Rust stable、Node.js 22 LTS（建议使用该大版本的最新补丁版本）、npm、Make，以及 [Tauri 2 平台依赖](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
 git clone https://github.com/haohaomin/cursor-byok.git
