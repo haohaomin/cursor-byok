@@ -79,8 +79,7 @@ impl Bm25Index {
         }
         let corpus_size = self.document_lengths.len() as f32;
         let average_length = self.average_document_length.max(f32::EPSILON);
-        let mut scores = HashMap::<usize, f64>::new();
-        let mut matched_weight = HashMap::<usize, f64>::new();
+        let mut matches = HashMap::<usize, (f64, f64)>::new();
         let mut query_weight = 0.0;
         for (term, query_frequency) in query_terms {
             let postings = self.postings.get(&term);
@@ -97,20 +96,20 @@ impl Bm25Index {
                 let document_length = self.document_lengths[posting.document] as f32;
                 let normalized_frequency = term_frequency
                     / (K1 * (1.0 - B + B * document_length / average_length) + term_frequency);
-                *scores.entry(posting.document).or_default() += f64::from(query_frequency)
+                let (score, matched_weight) = matches.entry(posting.document).or_default();
+                *score += f64::from(query_frequency)
                     * inverse_document_frequency
                     * f64::from(normalized_frequency);
-                *matched_weight.entry(posting.document).or_default() += inverse_document_frequency;
+                *matched_weight += inverse_document_frequency;
             }
         }
-        let mut ranked = scores
+        let mut ranked = matches
             .into_iter()
-            .filter(|(_, score)| *score > 0.0)
-            .map(|(document, score)| Bm25Match {
+            .filter(|(_, (score, _))| *score > 0.0)
+            .map(|(document, (score, matched_weight))| Bm25Match {
                 document,
                 score: score as f32,
-                coverage: (matched_weight.get(&document).copied().unwrap_or_default()
-                    / query_weight.max(f64::from(f32::EPSILON))) as f32,
+                coverage: (matched_weight / query_weight.max(f64::from(f32::EPSILON))) as f32,
             })
             .collect::<Vec<_>>();
         ranked.sort_by(|left, right| {
@@ -179,6 +178,134 @@ mod tests {
             chunks,
             definitions: Vec::new(),
             vectors: Vec::new(),
+        }
+    }
+
+    impl Bm25Index {
+        fn search_dual_accumulator_reference(&self, query: &str, limit: usize) -> Vec<Bm25Match> {
+            if limit == 0 || self.document_lengths.is_empty() {
+                return Vec::new();
+            }
+            // A stable term order and wide accumulators keep tied documents tied;
+            // a one-ULP drift can otherwise switch the top result after rank fusion.
+            let mut query_terms = BTreeMap::<String, u32>::new();
+            for term in tokenize(query) {
+                *query_terms.entry(term).or_default() += 1;
+            }
+            let corpus_size = self.document_lengths.len() as f32;
+            let average_length = self.average_document_length.max(f32::EPSILON);
+            let mut scores = HashMap::<usize, f64>::new();
+            let mut matched_weight = HashMap::<usize, f64>::new();
+            let mut query_weight = 0.0;
+            for (term, query_frequency) in query_terms {
+                let postings = self.postings.get(&term);
+                let document_frequency = postings.map_or(0.0, |values| values.len() as f32);
+                let inverse_document_frequency = f64::from(
+                    (1.0 + (corpus_size - document_frequency + 0.5) / (document_frequency + 0.5)).ln(),
+                );
+                query_weight += inverse_document_frequency;
+                let Some(postings) = postings else {
+                    continue;
+                };
+                for posting in postings {
+                    let term_frequency = posting.frequency as f32;
+                    let document_length = self.document_lengths[posting.document] as f32;
+                    let normalized_frequency = term_frequency
+                        / (K1 * (1.0 - B + B * document_length / average_length) + term_frequency);
+                    *scores.entry(posting.document).or_default() += f64::from(query_frequency)
+                        * inverse_document_frequency
+                        * f64::from(normalized_frequency);
+                    *matched_weight.entry(posting.document).or_default() += inverse_document_frequency;
+                }
+            }
+            let mut ranked = scores
+                .into_iter()
+                .filter(|(_, score)| *score > 0.0)
+                .map(|(document, score)| Bm25Match {
+                    document,
+                    score: score as f32,
+                    coverage: (matched_weight.get(&document).copied().unwrap_or_default()
+                        / query_weight.max(f64::from(f32::EPSILON))) as f32,
+                })
+                .collect::<Vec<_>>();
+            ranked.sort_by(|left, right| {
+                right
+                    .score
+                    .total_cmp(&left.score)
+                    .then_with(|| left.document.cmp(&right.document))
+            });
+            ranked.truncate(limit.min(ranked.len()));
+            ranked
+        }
+    }
+
+    fn bm25_accumulator_fixture(n: usize) -> Bm25Index {
+        let contents = (0..n)
+            .map(|i| {
+                let mut words = Vec::new();
+                words.extend(std::iter::repeat_n("catalog", 1 + i % 5));
+                if i % 7 != 0 {
+                    words.extend(std::iter::repeat_n("render", 1 + i % 3));
+                }
+                if i % 3 != 0 {
+                    words.extend(std::iter::repeat_n("layout", 1 + i % 4));
+                }
+                words.extend(std::iter::repeat_n("note", 1 + (i * 17) % 19));
+                if i % 127 == 0 {
+                    words.push("scarce");
+                }
+                words.join(" ")
+            })
+            .collect::<Vec<_>>();
+        let refs = contents.iter().map(String::as_str).collect::<Vec<_>>();
+        Bm25Index::from_files(&mut [indexed_file(&refs)])
+    }
+
+    #[test]
+    fn bm25_shared_accumulator_preserves_score_and_coverage_bits() {
+        use std::collections::{BTreeSet, HashSet};
+        const N: usize = 8192;
+        let corpus = bm25_accumulator_fixture(N);
+        let empty = Bm25Index::from_files(&mut []);
+        let uniform = Bm25Index::from_files(&mut [indexed_file(&["catalog render"; 128])]);
+        let zero_tokens = Bm25Index::from_files(&mut [indexed_file(&["", " ", "catalog"])]);
+
+        let cases = [
+            (&corpus,"catalog render layout note",28_866,8192),
+            (&corpus,"catalog catalog render absentword",15_213,8192),
+            (&corpus,"scarce",65,65),
+            (&corpus,"layout render",12_482,7801),
+            (&corpus,"absentword",0,0),
+            (&corpus,"",0,0),
+            (&empty,"catalog render",0,0),
+            (&uniform,"catalog render catalog",256,128),
+            (&zero_tokens,"catalog absentword",1,1),
+        ];
+        for (index,query,expected_postings,expected_docs) in cases {
+            let unique = tokenize(query).into_iter().collect::<BTreeSet<_>>();
+            let mut posting_visits = 0;
+            let mut matched = HashSet::new();
+            for term in unique {
+                if let Some(postings) = index.postings.get(&term) {
+                    posting_visits += postings.len();
+                    matched.extend(postings.iter().map(|posting| posting.document));
+                }
+            }
+            assert_eq!(posting_visits, expected_postings, "query={query:?}");
+            assert_eq!(matched.len(), expected_docs, "query={query:?}");
+            let full_reference = index.search_dual_accumulator_reference(query, usize::MAX);
+            assert_eq!(full_reference.len(), expected_docs, "query={query:?}");
+            eprintln!("bm25_accumulator_map_call_model q={query:?} postings={posting_visits} docs={} dual={} single={posting_visits}", matched.len(), 2*posting_visits + full_reference.len());
+            for limit in [0, 1, 5, 500, N, usize::MAX] {
+                let original = index.search_dual_accumulator_reference(query, limit);
+                let actual = index.search(query, limit);
+                assert_eq!(actual.len(), original.len(), "query={query:?}, k={limit}");
+                for (a,b) in actual.iter().zip(&original) {
+                    assert_eq!(a.document,b.document,"query={query:?}, k={limit}");
+                    assert_eq!(a.score.to_bits(),b.score.to_bits(),"query={query:?}, k={limit}, doc={}",a.document);
+                    assert_eq!(a.coverage.to_bits(),b.coverage.to_bits(),"query={query:?}, k={limit}, doc={}",a.document);
+                }
+            }
         }
     }
 
