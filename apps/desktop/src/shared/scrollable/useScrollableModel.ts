@@ -9,6 +9,8 @@ import {
 
 export interface ScrollAreaApi {
   scrollTo(top: number): void
+  /** Internal layout correction after the content's DOM height has just changed. */
+  scrollToMeasuredContent(top: number): void
   scrollBy(deltaTop: number): void
   scrollToTop(): void
   scrollToBottom(): void
@@ -190,11 +192,11 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
   }, [])
 
   const snapshot = useCallback(
-    (isScrolling = false): ScrollMetrics => {
+    (isScrolling = false, useMeasuredContentHeight = false): ScrollMetrics => {
       const metrics = measureScrollArea(
         viewportRef.current,
         trackRef.current,
-        contentHeight,
+        useMeasuredContentHeight ? undefined : contentHeight,
         minThumbSize,
         isScrolling
       )
@@ -210,14 +212,15 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
     [contentHeight, minThumbSize, scheduleNotification, thumbRef, trackRef, viewportRef]
   )
 
-  const scheduleScrollEnd = useCallback(() => {
+  const scheduleScrollEnd = useCallback((useMeasuredContentHeight = false) => {
     if (scrollEndTimerRef.current !== null) {
       window.clearTimeout(scrollEndTimerRef.current)
     }
 
     scrollEndTimerRef.current = window.setTimeout(() => {
       scrollEndTimerRef.current = null
-      snapshot(false)
+      // A layout correction must not publish the previous render's height later.
+      snapshot(false, useMeasuredContentHeight)
     }, 140)
   }, [snapshot])
 
@@ -225,7 +228,8 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
     (
       top: number,
       isScrolling = true,
-      knownMaxScrollTop?: number
+      knownMaxScrollTop?: number,
+      useMeasuredContentHeight = false
     ): ScrollMetrics | null => {
       const element = viewportRef.current
       if (!element) return null
@@ -235,7 +239,7 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
         maxScrollTop = measureScrollArea(
           element,
           trackRef.current,
-          contentHeight,
+          useMeasuredContentHeight ? undefined : contentHeight,
           minThumbSize,
           isScrolling
         ).maxScrollTop
@@ -247,8 +251,8 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
         element.scrollTop = nextTop
       }
 
-      const nextMetrics = snapshot(isScrolling)
-      if (isScrolling) scheduleScrollEnd()
+      const nextMetrics = snapshot(isScrolling, useMeasuredContentHeight)
+      if (isScrolling) scheduleScrollEnd(useMeasuredContentHeight)
       return nextMetrics
     },
     [contentHeight, minThumbSize, scheduleScrollEnd, snapshot, trackRef, viewportRef]
@@ -258,6 +262,9 @@ export function useScrollableModel(options: UseScrollableModelOptions) {
     () => ({
       scrollTo(top: number) {
         scrollToNow(top)
+      },
+      scrollToMeasuredContent(top: number) {
+        scrollToNow(top, true, undefined, true)
       },
       scrollBy(deltaTop: number) {
         const element = viewportRef.current

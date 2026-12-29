@@ -311,9 +311,14 @@ export function VirtualList<TItem>(props: VirtualListProps<TItem>) {
     }
 
     if (anchor && index < anchor.index) {
-      scrollApiRef.current?.scrollTo(
-        Math.max(0, contentInsetTop + rangeMap.positionAt(anchor.index) - anchor.topDelta)
-      )
+      const top = Math.max(0, contentInsetTop + rangeMap.positionAt(anchor.index) - anchor.topDelta)
+      // A growing spacer is already updated in the DOM, but ScrollArea still
+      // has the previous render's declared content height until React commits.
+      if (sizeDelta > 0 && spacerRef.current) {
+        scrollApiRef.current?.scrollToMeasuredContent(top)
+      } else {
+        scrollApiRef.current?.scrollTo(top)
+      }
     }
 
     forceUpdate((current) => current + 1)
