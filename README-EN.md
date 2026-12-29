@@ -161,7 +161,7 @@ In **Settings → TAB Settings**, choose a public service, official direct conne
 
 ## Local development
 
-Use Rust stable, Node.js 22, npm, Make, and the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+Use Rust stable, Node.js 22 LTS (use the latest patch release in that major line), npm, Make, and the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 git clone https://github.com/haohaomin/cursor-byok.git
