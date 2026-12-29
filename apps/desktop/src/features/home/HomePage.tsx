@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useState } from "react";
 import { useKeepAliveContext } from "keepalive-for-react";
 import { api, pluginText, type Overview } from "../../shared/api";
 import { ContributionCalendarChart } from "./charts/ContributionCalendarChart";
@@ -50,6 +50,7 @@ export function HomePage() {
   const { applied: appliedModels, draft: selectedModels } = overviewModels;
   const { applyOverviewModels: setAppliedModels, selectOverviewModels: setSelectedModels } = appStore;
   const { locale } = useI18n();
+  const averageSummaryId = useId();
   const [usageMetric, setUsageMetric] = useState<UsageMetric | null>(null);
   const [preset, setPreset] = useState<OverviewRangePreset>("month");
   const [quick, setQuick] = useState<QuickPreset | null>(null);
@@ -207,10 +208,10 @@ export function HomePage() {
   const sections: VirtualPageSection[] = filteredOverview && metrics && request ? [
     {
       key: "daily-token-usage",
-      estimatedHeight: dailyTokenUsage.length > 0 ? 300 : 240,
+      estimatedHeight: dailyTokenUsage.length > 0 ? 324 : 240,
       content: <>
-        <DailyTokenUsageChart data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} />
-        <DailyTokenBucketExplorer data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} />
+        <DailyTokenUsageChart data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} averageSummaryId={averageSummaryId} />
+        <DailyTokenBucketExplorer data={dailyTokenUsage} granularity={filteredOverview.token_usage_granularity} averageSummaryId={averageSummaryId} />
       </>,
     },
     {

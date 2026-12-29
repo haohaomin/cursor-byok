@@ -80,13 +80,17 @@ async page => {
         check(await slider.inputValue() === String(i), description + ": incorrect bucket index " + i);
         check(await slider.getAttribute("aria-valuetext") === expected, "Wrong exact bucket counts/date: " + await slider.getAttribute("aria-valuetext"));
         const display=await slider.evaluate(el=>{
-          const r=document.getElementById(el.getAttribute("aria-describedby"));
+          const r=document.getElementById(el.getAttribute("aria-describedby").split(/\s+/)[0]);
           return r && {text:r.innerText, width:r.clientWidth, scrollWidth:r.scrollWidth, rect:r.getBoundingClientRect().toJSON()};
         });
         check(display?.text===expected && display.width>0 && display.scrollWidth<=display.width+1, "Visual bucket readout is clipped or differs from accessibility");
         const ax=await cdp.send("Accessibility.getFullAXTree");
         const node=ax.nodes.find(n=>!n.ignored&&n.role?.value==="slider"&&n.name?.value===copy[1]);
-        check(node && node.description?.value===expected, "Real accessibility tree lacks the bucket description");
+        const additionalDescription = await slider.evaluate(el => {
+          const ids = el.getAttribute("aria-describedby").split(/\s+/);
+          return ids.length === 2 ? document.getElementById(ids[1])?.innerText : null;
+        });
+        check(additionalDescription && node && node.description?.value === `${expected} ${additionalDescription}`, "Real accessibility tree lacks the exact bucket and average descriptions");
         check(!expectFocus || (node.properties?.some(p=>p.name==="focused"&&p.value?.value===true) && await focused()),"Keyboard lost slider focus");
         return expected;
       };

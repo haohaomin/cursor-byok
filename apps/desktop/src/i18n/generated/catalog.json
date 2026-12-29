@@ -624,17 +624,17 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 27,
+          "line": 28,
           "column": 8
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 127,
+          "line": 129,
           "column": 47
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 192,
+          "line": 194,
           "column": 15
         }
       ]
@@ -876,7 +876,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 31,
+          "line": 32,
           "column": 26
         },
         {
@@ -1395,7 +1395,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 190,
+          "line": 191,
           "column": 85
         },
         {
@@ -1521,7 +1521,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 282,
+          "line": 283,
           "column": 10
         },
         {
@@ -1615,7 +1615,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 242,
+          "line": 243,
           "column": 36
         },
         {
@@ -1900,7 +1900,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 254,
+          "line": 255,
           "column": 32
         }
       ]
@@ -2572,6 +2572,22 @@
         }
       ]
     },
+    "3646f373586cf874": {
+      "source": "非零用量时段的平均 Token 用量：{tokens}（{active}/{total} 个时段）",
+      "kind": "template",
+      "placeholders": [
+        "tokens",
+        "active",
+        "total"
+      ],
+      "refs": [
+        {
+          "file": "features/home/charts/DailyTokenUsageChart.tsx",
+          "line": 228,
+          "column": 11
+        }
+      ]
+    },
     "36954bb4aae317c8": {
       "source": "应用到全部成员",
       "kind": "text",
@@ -2710,17 +2726,17 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 25,
+          "line": 26,
           "column": 8
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 125,
+          "line": 127,
           "column": 50
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 173,
+          "line": 175,
           "column": 15
         }
       ]
@@ -2903,12 +2919,12 @@
         },
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 23,
+          "line": 24,
           "column": 5
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 123,
+          "line": 125,
           "column": 11
         }
       ]
@@ -3094,17 +3110,17 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 24,
+          "line": 25,
           "column": 8
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 124,
+          "line": 126,
           "column": 46
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 164,
+          "line": 166,
           "column": 15
         }
       ]
@@ -4349,17 +4365,17 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenBucketExplorer.tsx",
-          "line": 26,
+          "line": 27,
           "column": 8
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 126,
+          "line": 128,
           "column": 51
         },
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 182,
+          "line": 184,
           "column": 15
         },
         {
@@ -5707,7 +5723,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 239,
+          "line": 240,
           "column": 19
         }
       ]
@@ -6536,7 +6552,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 282,
+          "line": 283,
           "column": 64
         },
         {
@@ -7187,7 +7203,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 206,
+          "line": 208,
           "column": 24
         }
       ]
@@ -8125,12 +8141,12 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 240,
+          "line": 241,
           "column": 130
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 252,
+          "line": 253,
           "column": 89
         },
         {
@@ -8416,7 +8432,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 251,
+          "line": 252,
           "column": 31
         }
       ]
@@ -8774,7 +8790,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 282,
+          "line": 283,
           "column": 46
         },
         {
@@ -9768,7 +9784,7 @@
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 232,
+          "line": 233,
           "column": 42
         }
       ]
@@ -9809,7 +9825,7 @@
       "refs": [
         {
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
-          "line": 153,
+          "line": 155,
           "column": 15
         }
       ]
@@ -10011,6 +10027,20 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 38,
           "column": 36
+        }
+      ]
+    },
+    "e5853bfedd9e016a": {
+      "source": "没有非零用量时段（0/{total}；平均线为 0）",
+      "kind": "template",
+      "placeholders": [
+        "total"
+      ],
+      "refs": [
+        {
+          "file": "features/home/charts/DailyTokenUsageChart.tsx",
+          "line": 232,
+          "column": 11
         }
       ]
     },
@@ -10750,12 +10780,12 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 234,
+          "line": 235,
           "column": 35
         },
         {
           "file": "features/home/HomePage.tsx",
-          "line": 238,
+          "line": 239,
           "column": 19
         }
       ]
@@ -11256,7 +11286,7 @@
       "refs": [
         {
           "file": "features/home/HomePage.tsx",
-          "line": 278,
+          "line": 279,
           "column": 25
         }
       ]

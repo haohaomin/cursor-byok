@@ -4,9 +4,10 @@ import type { TokenUsageGranularity } from "../../../shared/api";
 import { createDateLabels, totalTokens, type DailyTokenUsage } from "./DailyTokenUsageChart";
 import styles from "./DailyTokenBucketExplorer.module.scss";
 
-export function DailyTokenBucketExplorer({ data, granularity }: {
+export function DailyTokenBucketExplorer({ data, granularity, averageSummaryId }: {
   data: DailyTokenUsage[];
   granularity: TokenUsageGranularity;
+  averageSummaryId?: string;
 }) {
   const { locale } = useI18n();
   const { formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
@@ -30,7 +31,7 @@ export function DailyTokenBucketExplorer({ data, granularity }: {
   return <div className={styles.bucketExplorer}>
     <label htmlFor={id}>{t("Token 消耗")}</label>
     <input id={id} className={styles.bucketRange} type="range" min={0} max={data.length - 1} step={1}
-      value={index} aria-describedby={readoutId} aria-valuetext={readout}
+      value={index} aria-describedby={averageSummaryId ? `${readoutId} ${averageSummaryId}` : readoutId} aria-valuetext={readout}
       onChange={(event) => {
         const next = data[event.currentTarget.valueAsNumber];
         if (next) setViewedBucket(next.bucketStartMs);

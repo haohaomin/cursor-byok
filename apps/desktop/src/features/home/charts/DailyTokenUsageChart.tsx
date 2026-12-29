@@ -74,9 +74,11 @@ export function totalTokens(day: DailyTokenUsage) {
 export function DailyTokenUsageChart({
   data,
   granularity,
+  averageSummaryId,
 }: {
   data: DailyTokenUsage[];
   granularity: TokenUsageGranularity;
+  averageSummaryId?: string;
 }) {
   const { locale } = useI18n();
   const { formatDay, formatTooltipTime } = useMemo(() => createDateLabels(locale), [locale]);
@@ -214,10 +216,20 @@ export function DailyTokenUsageChart({
     ],
   }), [averageLevel, axisMaximum, data, emptyBarHeight, formatDay, formatTooltipTime, granularity]);
 
-  return <EChart
-    option={option}
-    className={styles.root}
-    onMouseEnter={event => updateHover(event, true)}
-    onMouseLeave={event => updateHover(event, false)}
-  />;
+  return <>
+    <EChart
+      option={option}
+      className={styles.root}
+      onMouseEnter={event => updateHover(event, true)}
+      onMouseLeave={event => updateHover(event, false)}
+    />
+    {averageSummaryId && data.length > 0 && <span id={averageSummaryId} className={styles.averageSummary}>
+      {nonZeroTotals.length > 0
+        ? t("非零用量时段的平均 Token 用量：{tokens}（{active}/{total} 个时段）", {
+          tokens: averageLevel.toLocaleString(locale, { maximumFractionDigits: 2 }),
+          active: nonZeroTotals.length.toLocaleString(locale), total: data.length.toLocaleString(locale),
+        })
+        : t("没有非零用量时段（0/{total}；平均线为 0）", { total: data.length.toLocaleString(locale) })}
+    </span>}
+  </>;
 }
