@@ -75,7 +75,9 @@ MCP、Skills、Tab、提交信息和其他模型协议尚未完成本轮远程�
 | 已连通代理，后续出现 `DEPTH_ZERO_SELF_SIGNED_CERT` 等证书错误 | 核对目标域名、证书链和扩展所在主机的信任设置。请保留证书校验。 |
 | 状态行包含 `connected: false`，同时显示 `statusType: connected` | 以本次是否成功初始化、刷新工具列表和调用工具为准。重连前已有的缓存无法证明本次连接成功。 |
 
-[Cursor 3.34.8 本机复测](issues.md#剩余问题复测)使用内置 MCP 扩展测试了 HTTP 和 HTTPS。BYOK 代理可达且测试证书受信任时能刷新工具列表。单独修改 Agent 路由没有修复失效的显式 MCP 代理。此项仍需在 SSH 远程窗口验证。
+[Cursor 3.34.8 本机复测](issues.md#剩余问题复测)使用内置 MCP 扩展测试了 HTTP 和 HTTPS。BYOK 代理可达且测试证书受信任时能刷新工具列表。
+
+[Windows 11 的 Cursor 内置扩展经 SSH 转发复测](issues.md#windows-11-与-wsl-2)时，显式代理端口失效后，修改 Agent 路由或关闭本地代理配置都未能恢复连接。代理端口恢复后，扩展重新生成了工具列表，随附 SDK 也能调用测试工具。这次使用手动转发和模拟 MCP 服务，原生 Remote SSH 窗口仍待验证。
 
 ## User 技能打开后为空
 

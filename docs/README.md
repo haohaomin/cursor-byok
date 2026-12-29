@@ -1,6 +1,6 @@
 # 文档导航
 
-更新于 2026-12-18。两批修复均已合入主线，尚未发包。最新安装包仍为 v1.2.65。
+[12 月 18 日的两批修复](work-status.md#两批修复)已随 v1.2.67 发布。以 v1.2.71 为基线的[上游问题复测](issues.md#上游问题复测)单独列出，标为本地的修复尚未发布。安装包见 [GitHub Releases](https://github.com/haohaomin/cursor-byok/releases)。
 
 | 你要找什么 | 入口 |
 | --- | --- |
