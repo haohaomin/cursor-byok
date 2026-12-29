@@ -36,10 +36,12 @@ export function CallsPage() {
 
   // Leaving this log view ends the reading session; do not pin stale rows across
   // navigation (including a visit to Settings to clear logs).
+  const confirmedEmpty = callsRead === "ready" && calls.length === 0;
   const content = <div className={styles.page}>{active && <>
-    <div className={styles.readStatus} role="status">
+    <div className={[styles.readStatus, confirmedEmpty && styles.readyEmpty].filter(Boolean).join(" ")} role="status">
       {callsRead === "pending" ? t("正在加载…")
-        : callsRead === "unavailable" ? <>{t("调用")} · {t("来源不可用")}</> : null}
+        : callsRead === "unavailable" ? <>{t("调用")} · {t("来源不可用")}</>
+        : confirmedEmpty ? <>{t("调用")} · {t("暂无数据")}</> : null}
     </div>
     <div className={styles.table} hidden={callsRead !== "ready" && calls.length === 0}>
       <CallTable
