@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { Model, PluginModelDescriptor } from "../../shared/api";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
@@ -15,18 +16,22 @@ export function ModelListRow({ model, disabled, testing, result, onTest, onEdit,
   onMove: () => void;
 }) {
   const cancellationPending = testing && (result?.status === "cancel_pending" || result?.status === "cancel_requested");
+  const identityId = useId();
+  const displayNameId = `${identityId}-display-name`;
+  const modelIdId = `${identityId}-model-id`;
+  const identityDescription = `${displayNameId} ${modelIdId}`;
   return <div className={styles.modelRow}>
-    <span className={styles.modelRowNameText} title={model.display_name}>{model.display_name}</span>
-    <span className={styles.modelRowModelId} title={model.model_id}>{model.model_id}</span>
+    <span id={displayNameId} className={styles.modelRowNameText} title={model.display_name}>{model.display_name}</span>
+    <span id={modelIdId} className={styles.modelRowModelId} title={model.model_id}>{model.model_id}</span>
     <div className={styles.modelRowResult}>
       <CursorModelTestResult compact state={result} testing={testing} />
     </div>
     <div className={styles.modelCardActions}>
-      <TruncatedButton size="small" disabled={cancellationPending || (disabled && !testing)} label={testing ? t("取消测试") : t("测试")} onClick={onTest} />
-      <TruncatedButton size="small" disabled={disabled} label={t("编辑")} onClick={onEdit} />
-      <TruncatedButton size="small" disabled={disabled} label={t("复制")} onClick={onDuplicate} />
-      <TruncatedButton size="small" disabled={disabled} label={t("移动")} onClick={onMove} />
-      <TruncatedButton size="small" className={styles.deleteButton} disabled={disabled} label={t("删除")} onClick={onDelete} />
+      <TruncatedButton size="small" aria-describedby={identityDescription} disabled={cancellationPending || (disabled && !testing)} label={testing ? t("取消测试") : t("测试")} onClick={onTest} />
+      <TruncatedButton size="small" aria-describedby={identityDescription} disabled={disabled} label={t("编辑")} onClick={onEdit} />
+      <TruncatedButton size="small" aria-describedby={identityDescription} disabled={disabled} label={t("复制")} onClick={onDuplicate} />
+      <TruncatedButton size="small" aria-describedby={identityDescription} disabled={disabled} label={t("移动")} onClick={onMove} />
+      <TruncatedButton size="small" aria-describedby={identityDescription} className={styles.deleteButton} disabled={disabled} label={t("删除")} onClick={onDelete} />
     </div>
   </div>;
 }
