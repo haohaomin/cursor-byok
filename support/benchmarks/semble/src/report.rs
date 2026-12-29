@@ -203,11 +203,14 @@ pub fn markdown(report: &BenchmarkReport) -> String {
         }
     }
     for suite in &report.suites {
+        // Match the tables' display of a multi-line dataset label without
+        // changing its stored name or dropping the system/track from the heading.
+        let heading_name = suite.name.replace("\r\n", " ").replace(['\r', '\n'], " ");
         for system in &suite.systems {
             for track in &system.tracks {
                 output.push_str(&format!(
                     "\n## {} · {} · {} 明细\n\n",
-                    suite.name, system.system, track.name
+                    heading_name, system.system, track.name
                 ));
                 output.push_str("| 查询 | 首个命中 | P50 / P95 / σ | Top 1 |\n");
                 output.push_str("| --- | ---: | ---: | --- |\n");
@@ -463,6 +466,50 @@ mod tests {
                 "missing the local metadata check"
             );
         }
+    }
+
+    fn assert_detail_headings_for_suite_name(raw: &str, visible: &str) {
+        let mut report = fixture_report();
+        report.suites[0].name = raw.into();
+        let md = markdown(&report);
+        let actual: Vec<_> = md
+            .lines()
+            .filter(|line| line.starts_with("## ") && line.ends_with(" 明细"))
+            .collect();
+        let expected: Vec<_> = ["natural_language", "literal", "symbol"]
+            .into_iter()
+            .map(|track| format!("## {visible} · Semble · {track} 明细"))
+            .collect();
+        println!("fixture-suite-name: {raw:?}; rendered={md:?}");
+        assert_eq!(actual, expected.iter().map(String::as_str).collect::<Vec<_>>());
+
+        // The table and machine-readable original name retain existing semantics.
+        let perf_prefix = format!("| {visible} | Semble 0.1 |");
+        assert!(md.lines().any(|line| line.starts_with(perf_prefix.as_str())), "{md}");
+        assert_eq!(report.suites[0].name, raw);
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["suites"][0]["name"].as_str(),
+            Some(raw)
+        );
+    }
+
+    #[test]
+    fn markdown_detail_heading_keeps_multiline_suite_labels_on_one_line() {
+        for (raw, visible) in [
+            ("Quarterly\nNotes", "Quarterly Notes"),
+            ("Quarterly\r\nNotes", "Quarterly Notes"),
+            ("Quarterly\rNotes", "Quarterly Notes"),
+            ("月度\n笔记", "月度 笔记"),
+        ] {
+            assert_detail_headings_for_suite_name(raw, visible);
+        }
+    }
+
+    #[test]
+    fn markdown_detail_heading_retains_ordinary_single_line_suite_names() {
+        assert_detail_headings_for_suite_name("Quarterly Notes", "Quarterly Notes");
+        assert_detail_headings_for_suite_name("月度笔记", "月度笔记");
+        assert_detail_headings_for_suite_name("Ordinary", "Ordinary");
     }
 
     #[test]
