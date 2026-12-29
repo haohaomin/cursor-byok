@@ -441,33 +441,30 @@ fn selection_ids(selected: &pb::SelectedContext) -> impl Iterator<Item = &[u8]> 
 // Only match references still present after removing acknowledged bubbles.
 pub(crate) async fn cache_duplicate_attachments(
     action: &pb::UserMessageAction,
-    copies: HashMap<String, Vec<pb::SelectedContext>>,
+    copies: Vec<pb::SelectedContext>,
     blobs: &BlobSynchronizer,
 ) -> Result<()> {
     if copies.is_empty() {
         return Ok(());
     }
-    for message in action
+    let selected = action
         .user_message
         .iter()
         .chain(&action.prepend_user_messages)
-    {
-        let (Some(owner), Some(copies)) =
-            (&message.selected_context, copies.get(&message.message_id))
-        else {
-            continue;
-        };
-        let inline = copies.iter().flat_map(inline_selections).map(str::as_bytes);
-        blobs.cache_matching(selection_ids(owner), inline).await?;
-        blobs
-            .cache_matching(
-                git_selection::references(owner),
-                copies.iter().flat_map(git_selection::inline),
-            )
-            .await?;
-        super::images::cache_copies(owner, copies, blobs).await?;
-    }
-    Ok(())
+        .filter_map(|message| message.selected_context.as_ref());
+    blobs
+        .cache_matching(
+            selected.clone().flat_map(selection_ids),
+            copies.iter().flat_map(inline_selections).map(str::as_bytes),
+        )
+        .await?;
+    blobs
+        .cache_matching(
+            selected.clone().flat_map(git_selection::references),
+            copies.iter().flat_map(git_selection::inline),
+        )
+        .await?;
+    super::images::cache_copies(selected, &copies, blobs).await
 }
 
 // Resolve copies across the current question and its unconfirmed notes

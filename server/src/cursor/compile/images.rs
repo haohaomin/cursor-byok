@@ -97,23 +97,21 @@ fn source(image: &pb::SelectedImage) -> Result<Source<'_>> {
     }
 }
 
-pub(super) async fn cache_copies(
-    owner: &pb::SelectedContext,
+pub(super) async fn cache_copies<'a>(
+    selected: impl Iterator<Item = &'a pb::SelectedContext>,
     copies: &[pb::SelectedContext],
     blobs: &BlobSynchronizer,
 ) -> Result<()> {
     use pb::selected_image::DataOrBlobId as Image;
-    let references =
-        owner
-            .selected_images
-            .iter()
-            .filter_map(|image| match &image.data_or_blob_id {
-                Some(Image::BlobId(id)) => Some(id.as_slice()),
-                Some(Image::BlobIdWithData(pair)) if pair.data.is_empty() => {
-                    Some(pair.blob_id.as_slice())
-                }
-                _ => None,
-            });
+    let references = selected
+        .flat_map(|s| &s.selected_images)
+        .filter_map(|image| match &image.data_or_blob_id {
+            Some(Image::BlobId(id)) => Some(id.as_slice()),
+            Some(Image::BlobIdWithData(pair)) if pair.data.is_empty() => {
+                Some(pair.blob_id.as_slice())
+            }
+            _ => None,
+        });
     let inline = copies
         .iter()
         .flat_map(|copy| &copy.selected_images)

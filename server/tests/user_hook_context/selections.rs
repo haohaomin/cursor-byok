@@ -138,6 +138,144 @@ async fn repeated_bubble_supplies_only_the_requested_selection_and_image() {
 }
 
 #[tokio::test]
+async fn a_discarded_copy_can_supply_bytes_for_a_different_bubble_without_replaying_it() {
+    use pb::{extra_context_entry::DataOrBlobId as Text, selected_image::DataOrBlobId as Image};
+    let batch = |id: &str, as_note: bool| {
+        let reference = |bytes: &[u8]| BlobId::digest(bytes).as_bytes().to_vec();
+        let mut copy = user(&format!("edited-{id}"), "DISCARDED_HOOK");
+        copy.text = format!("\u{feff}SHARED_TEXT_{id}");
+        let selected = format!("SHARED_SELECTION_{id}");
+        let image = format!("picture-{id}").into_bytes();
+        let pr = pb::SelectedPullRequest {
+            number: 7,
+            title: Some(format!("REVIEW_{id}")),
+            ..Default::default()
+        };
+        let mut wanted = user(id, "CURRENT_HOOK");
+        wanted.text.clear();
+        wanted.text_blob_id = Some(reference(copy.text.as_bytes()));
+        wanted.selected_context = Some(pb::SelectedContext {
+            extra_context_entries: vec![pb::ExtraContextEntry {
+                data_or_blob_id: Some(Text::BlobId(reference(selected.as_bytes()))),
+            }],
+            selected_images: vec![pb::SelectedImage {
+                mime_type: "image/png".into(),
+                data_or_blob_id: Some(Image::BlobId(reference(&image))),
+                ..Default::default()
+            }],
+            selected_pull_requests: vec![pb::SelectedPullRequest {
+                blob_id: Some(reference(&pr.encode_to_vec())),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        copy.selected_context = Some(pb::SelectedContext {
+            extra_context: vec![selected, "DISCARDED_SELECTION".into()],
+            selected_images: vec![pb::SelectedImage {
+                mime_type: "image/jpeg".into(),
+                data_or_blob_id: Some(Image::Data(image)),
+                ..Default::default()
+            }],
+            selected_pull_requests: vec![pr],
+            ..Default::default()
+        });
+        let mut edited = user(&copy.message_id, "");
+        edited.text = "EDITED_TEXT".into();
+        let (current, note) = if as_note {
+            (edited, wanted)
+        } else {
+            (wanted, edited)
+        };
+        let mut req = request(current);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages = vec![note, copy];
+        req
+    };
+    let (_dir, store) = fixtures::temp_store().await;
+    let provider = FakeProvider::default();
+    let state = exchange(
+        store,
+        &provider,
+        batch("first", false),
+        "different-owner",
+        batch("next", true).action,
+    )
+    .await;
+    let calls = provider.requests();
+    assert_eq!((calls.len(), state.turns.len()), (2, 2));
+    assert!(calls[1].history.starts_with(&calls[0].history));
+    for (call, id) in calls.iter().zip(["first", "next"]) {
+        let body = runtime(call);
+        for marker in ["SHARED_TEXT_", "SHARED_SELECTION_", "REVIEW_"] {
+            assert_eq!(body.matches(&format!("{marker}{id}")).count(), 1);
+        }
+        assert_eq!(body.matches("EDITED_TEXT").count(), 1);
+        assert_eq!(body.matches("CURRENT_HOOK").count(), 1);
+        assert!(!body.contains("DISCARDED") && !body.contains('\u{feff}'));
+        let ProjectedContent::Parts(parts) = &call.history.last().unwrap().content else {
+            unreachable!()
+        };
+        assert!(
+            matches!(&parts[..], [ContentPart::Text { .. }, ContentPart::Image { mime_type, data }]
+            if mime_type == "image/png" && data == format!("picture-{id}").as_bytes())
+        );
+    }
+}
+
+#[tokio::test]
+async fn acknowledged_note_can_supply_referenced_bytes_on_reconnect_and_live() {
+    use pb::extra_context_entry::DataOrBlobId::BlobId as Reference;
+    for live in [false, true] {
+        let (_dir, store) = fixtures::temp_store().await;
+        let provider = FakeProvider::default();
+        let first = request(user("saved", "FIRST_HOOK"));
+        let mut copy = user("saved", "STALE_HOOK");
+        copy.text = "\u{feff}NEXT_QUESTION".into();
+        copy.selected_context = Some(pb::SelectedContext {
+            extra_context: vec!["NEXT_SELECTION".into(), "STALE_SELECTION".into()],
+            ..Default::default()
+        });
+        let mut next = user("next", "NEXT_HOOK");
+        next.text.clear();
+        next.text_blob_id = Some(BlobId::digest(copy.text.as_bytes()).as_bytes().to_vec());
+        let id = BlobId::digest(b"NEXT_SELECTION");
+        next.selected_context = Some(pb::SelectedContext {
+            extra_context_entries: vec![pb::ExtraContextEntry {
+                data_or_blob_id: Some(Reference(id.as_bytes().to_vec())),
+            }],
+            ..Default::default()
+        });
+        let mut req = request(next);
+        let Some(pb::conversation_action::Action::UserMessageAction(action)) =
+            req.action.as_mut().unwrap().action.as_mut()
+        else {
+            unreachable!()
+        };
+        action.prepend_user_messages.push(copy);
+        let state = if live {
+            exchange(store, &provider, first, "active", req.action).await
+        } else {
+            exchange(store.clone(), &provider, first, "first", None).await;
+            exchange(store, &provider, req, "reconnect", None).await
+        };
+        let calls = provider.requests();
+        assert_eq!((calls.len(), state.turns.len()), (2, 2));
+        assert!(calls[1].history.starts_with(&calls[0].history));
+        let body = runtime(&calls[1]);
+        for marker in ["NEXT_QUESTION", "NEXT_SELECTION", "NEXT_HOOK"] {
+            assert_eq!(body.matches(marker).count(), 1);
+        }
+        assert!(
+            !body.contains("STALE") && !body.contains("FIRST_HOOK") && !body.contains('\u{feff}')
+        );
+    }
+}
+
+#[tokio::test]
 async fn current_and_queued_selections_share_verified_bytes_in_either_order() {
     use pb::extra_context_entry::DataOrBlobId::{BlobId as Reference, Data};
     let batch = |id: &str, note_supplies: bool| {

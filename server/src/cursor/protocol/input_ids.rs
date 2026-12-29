@@ -1,6 +1,6 @@
 //! Keep the user's message identity and the injection receipt distinct across checkpoints.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::proto::agent::v1 as pb;
 use crate::store::BlobId;
@@ -24,59 +24,55 @@ impl pb::UserMessage {
 
 impl pb::UserMessageAction {
     // A bubble can occur both in the unconfirmed list and as the current
-    // input. Return duplicate attachments separately. They may contain the
-    // only copy of bytes the retained message references.
+    // input. A repeated or acknowledged note can still hold the only
+    // bytes referenced by a different bubble in this action.
     pub(crate) fn retain_unconfirmed(
         &mut self,
         accepted: impl Fn(&str) -> bool,
-    ) -> HashMap<String, Vec<pb::SelectedContext>> {
-        let mut copies = HashMap::<_, Vec<_>>::new();
-        let mut seen = HashMap::<String, usize>::new();
-        let mut notes = Vec::with_capacity(self.prepend_user_messages.len());
-        for message in self.prepend_user_messages.drain(..) {
+    ) -> Vec<pb::SelectedContext> {
+        let current = self.user_message.as_ref().map(|m| &m.message_id);
+        let needs_text = self
+            .user_message
+            .iter()
+            .chain(&self.prepend_user_messages)
+            .any(|m| m.pending_text_blob().is_some());
+        let mut texts = HashMap::new();
+        let mut copies = Vec::new();
+        let mut seen = HashSet::new();
+        self.prepend_user_messages.retain_mut(|message| {
             let id = &message.message_id;
-            if !id.is_empty() {
-                let owner = if let Some(current) =
-                    self.user_message.as_mut().filter(|m| m.message_id == *id)
-                {
-                    Some(current)
-                } else if accepted(id) {
-                    continue;
-                } else {
-                    seen.get(id).map(|&index| &mut notes[index])
-                };
-                if let Some(owner) = owner {
-                    supply_text(owner, message.text);
-                    if let Some(selected) = message.selected_context {
-                        copies.entry(message.message_id).or_default().push(selected);
-                    }
-                    continue;
-                }
-                seen.insert(id.clone(), notes.len());
+            if id.is_empty() {
+                return true;
             }
-            notes.push(message);
+            if Some(id) != current && !accepted(id) && seen.insert(id.clone()) {
+                return true;
+            }
+            if needs_text && !message.text.is_empty() {
+                texts.insert(
+                    *BlobId::digest(message.text.as_bytes()).as_bytes(),
+                    std::mem::take(&mut message.text),
+                );
+            }
+            copies.extend(message.selected_context.take());
+            false
+        });
+        if !texts.is_empty() {
+            for message in self
+                .user_message
+                .iter_mut()
+                .chain(&mut self.prepend_user_messages)
+            {
+                let Some(text) = message.pending_text_blob().and_then(|id| texts.get(id)) else {
+                    continue;
+                };
+                message.text = text.strip_prefix('\u{feff}').unwrap_or(text).to_owned();
+                // Keep the verified ID only for a second, literal BOM.
+                if !message.text.starts_with('\u{feff}') {
+                    message.text_blob_id = None;
+                }
+            }
         }
-        self.prepend_user_messages = notes;
         copies
-    }
-}
-
-// The current message or first note owns its position and attachments. A
-// repeated ID can be an earlier edit, so only reuse bytes the owner requested.
-fn supply_text(owner: &mut pb::UserMessage, text: String) {
-    let Some(id) = owner.pending_text_blob() else {
-        return;
-    };
-    if !text.is_empty() && BlobId::digest(text.as_bytes()).as_bytes() == id {
-        owner.text = match text.strip_prefix('\u{feff}') {
-            Some(decoded) => decoded.to_owned(),
-            None => text,
-        };
-        // Keep the verified ID only when a literal second BOM still needs
-        // to be distinguished from an undecoded inline value.
-        if !owner.text.starts_with('\u{feff}') {
-            owner.text_blob_id = None;
-        }
     }
 }
 

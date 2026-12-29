@@ -239,7 +239,7 @@ pub(crate) async fn preflight(
                 }
         })
         .and(mode);
-    let copies = match request.action.as_mut().and_then(|a| a.action.as_mut()) {
+    let mut copies = match request.action.as_mut().and_then(|a| a.action.as_mut()) {
         Some(Action::UserMessageAction(action)) => action.retain_unconfirmed(|_| false),
         _ => Default::default(),
     };
@@ -378,7 +378,7 @@ pub(crate) async fn preflight(
                 base_messages.as_deref().unwrap_or_default(),
             )
             .await?;
-            action.retain_unconfirmed(|id| saved.has_bubble(id));
+            copies.extend(action.retain_unconfirmed(|id| saved.has_bubble(id)));
         }
         if !compacting {
             context::cache_duplicate_attachments(action, copies, blobs).await?;
