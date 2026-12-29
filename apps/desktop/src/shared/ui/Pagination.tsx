@@ -37,7 +37,7 @@ export function Pagination({ page, pageCount, pageSize, total, pageSizes = [20, 
   return <div className={styles.root}>
     <span>{t("共 {count} 条", { count: total })}</span>
     <div className={styles.controls}>
-      <div className={styles.pageSize}><Select ariaLabel={t("每页条数")} value={String(pageSize)} options={pageSizes.map((size) => ({ value: String(size), label: t("{count} 条/页", { count: size }) }))} onChange={(value) => onPageSizeChange(Number(value))} /></div>
+      <div className={styles.pageSize}><Select ariaLabel={t("每页条数")} describeSelectedValue value={String(pageSize)} options={pageSizes.map((size) => ({ value: String(size), label: t("{count} 条/页", { count: size }) }))} onChange={(value) => onPageSizeChange(Number(value))} /></div>
       <span ref={pageIndicator} tabIndex={-1}>{t("第 {page} / {count} 页", { page, count: pageCount })}</span>
       <TooltipTrigger label={t("第一页")}><button className={controls.iconButton} aria-label={t("第一页")} disabled={disabledPrevious} onClick={(event) => navigate(event, 1)}><Icon icon={chevronDoubleLeftIcon} size="1.1em" /></button></TooltipTrigger>
       <TooltipTrigger label={t("上一页")}><button className={controls.iconButton} aria-label={t("上一页")} disabled={disabledPrevious} onClick={(event) => navigate(event, page - 1)}><Icon icon={chevronLeftIcon} size="1.1em" /></button></TooltipTrigger>
