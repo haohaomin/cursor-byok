@@ -184,8 +184,12 @@ mod tests {
         use std::time::{Duration, SystemTime};
         let date = "Wed, 21 Oct 2015 07:28:00 GMT";
         let target = SystemTime::UNIX_EPOCH + Duration::from_secs(1_445_412_480);
+        // Windows SystemTime represents multiples of 100 ns. Subtracting
+        // only 1 ns there would test the deadline itself twice.
+        let tick = Duration::from_nanos(if cfg!(windows) { 100 } else { 1 });
         for (remaining, expected) in [
-            (Duration::from_nanos(1), 1),
+            (tick, 1),
+            (Duration::from_secs(1) + tick, 2),
             (Duration::from_millis(59_250), 60),
             (Duration::from_secs(60), 60),
             (Duration::ZERO, 0),
@@ -196,10 +200,7 @@ mod tests {
                 "remaining time: {remaining:?}"
             );
         }
-        assert_eq!(
-            retry_after_seconds(date, target + Duration::from_nanos(1)),
-            Some(0)
-        );
+        assert_eq!(retry_after_seconds(date, target + tick), Some(0));
     }
 
     #[test]
