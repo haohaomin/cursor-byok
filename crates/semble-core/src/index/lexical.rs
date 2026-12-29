@@ -317,11 +317,25 @@ fn extract_go_receiver_definitions(
     }
 }
 
+fn may_have_go_receiver(content: &str) -> bool {
+    content.match_indices("func").any(|(offset, keyword)| {
+        let tail = &content.as_bytes()[offset + keyword.len()..];
+        match tail.iter().copied().find(|byte| !byte.is_ascii_whitespace()) {
+            // A plain ASCII function name cannot start a receiver. For a
+            // parenthesis, comment prefix or any other uncertain character,
+            // let the Go grammar decide (including non-ASCII separators).
+            Some(byte) if byte.is_ascii_alphabetic() || byte == b'_' => false,
+            Some(_) => true,
+            None => false,
+        }
+    })
+}
+
 pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
     let mut definitions = Vec::new();
     let mut go_parser = chunks
         .iter()
-        .any(|chunk| chunk.language.as_deref() == Some("go") && chunk.content.contains("func"))
+        .any(|chunk| chunk.language.as_deref() == Some("go") && may_have_go_receiver(&chunk.content))
         .then(|| crate::language::parser_for("go"))
         .flatten();
     for (index, chunk) in chunks.iter().enumerate() {
@@ -341,7 +355,7 @@ pub fn extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
                     .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
             });
         }
-        if chunk.language.as_deref() == Some("go") && chunk.content.contains("func") {
+        if chunk.language.as_deref() == Some("go") && may_have_go_receiver(&chunk.content) {
             if let Some(parser) = go_parser.as_mut() {
                 extract_go_receiver_definitions(parser, chunk, index, &mut definitions);
             }
@@ -812,6 +826,125 @@ mod tests {
         let hits = index.exact_symbol("Gather", &chunks, 5);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, signature, "exact lookup points at actual method signature chunk");
+    }
+
+
+    fn prior_go_receiver_extract_definitions(chunks: &[Chunk]) -> Vec<IndexedDefinition> {
+        let mut definitions = Vec::new();
+        let mut go_parser = chunks
+            .iter()
+            .any(|chunk| chunk.language.as_deref() == Some("go") && chunk.content.contains("func"))
+            .then(|| crate::language::parser_for("go"))
+            .flatten();
+        for (index, chunk) in chunks.iter().enumerate() {
+            for captures in DECLARATION
+                .captures_iter(&chunk.content)
+                .chain(BINDING.captures_iter(&chunk.content))
+            {
+                let Some(matched) = captures.get(1) else {
+                    continue;
+                };
+                definitions.push(IndexedDefinition {
+                    symbol: matched.as_str().to_owned(),
+                    chunk: index,
+                    implementation: chunk.content[matched.end()..]
+                        .lines()
+                        .take(12)
+                        .any(|line| line.contains('{') || line.trim_end().ends_with("=>")),
+                });
+            }
+            if chunk.language.as_deref() == Some("go") && chunk.content.contains("func") {
+                if let Some(parser) = go_parser.as_mut() {
+                    extract_go_receiver_definitions(parser, chunk, index, &mut definitions);
+                }
+            }
+        }
+        definitions
+    }
+
+    #[test]
+    fn go_receiver_prefilter_preserves_legal_whitespace_and_comment_forms() {
+        let methods = [
+            ("NoSpace", "func(w Widget)NoSpace() {}"),
+            ("Spaces", "func   (w Widget)   Spaces() {}"),
+            ("Tabs", "func\t(w *Widget)\tTabs() {}"),
+            ("Lf", "func\n(w Widget) Lf() {}"),
+            ("CrLf", "func\r\n(w Widget) CrLf() {}"),
+            ("Block", "func/* gap */(w Widget) Block() {}"),
+            ("Line", "func// gap\n(w Widget) Line() {}"),
+            ("Inside", "func (/* receiver */ w Widget) Inside() {}"),
+            ("Unnamed", "func (Widget) Unnamed() {}"),
+        ];
+        let mut parser = crate::language::parser_for("go").expect("Go parser");
+        for (symbol, declaration) in methods {
+            let source = format!("package fixture\ntype Widget struct{{}}\n{declaration}\n");
+            let tree = parser.parse(source.as_str(), None).expect("actual legal syntax");
+            assert!(!tree.root_node().has_error(), "fixture syntax: {symbol}");
+            let chunks = crate::chunk::chunk_source(&source, "src/method.go", Some("go"), 750);
+            assert_eq!(chunks.len(), 1, "actual ordinary method chunk: {symbol}");
+            assert!(may_have_go_receiver(&chunks[0].content), "must parse actual method: {symbol}");
+            let old = prior_go_receiver_extract_definitions(&chunks);
+            let new = extract_definitions(&chunks);
+            assert_eq!(
+                old.iter().map(|d| (d.symbol.as_str(),d.chunk,d.implementation)).collect::<Vec<_>>(),
+                new.iter().map(|d| (d.symbol.as_str(),d.chunk,d.implementation)).collect::<Vec<_>>(),
+                "exact prior #614 rows: {symbol}",
+            );
+            assert!(new.iter().any(|d| d.symbol == symbol && d.implementation),
+                "actual Go method retained: {symbol}");
+        }
+
+        let controls = [
+            (
+                "ordinary plain functions",
+                "package fixture\nfunc Plain() {}\nfunc\tAnother(value int) int { return value }\n",
+                false,
+            ),
+            (
+                "commented ordinary function conservative parse",
+                "package fixture\nfunc/* gap */Plain() {}\n",
+                true,
+            ),
+            (
+                "anonymous literal conservative parse",
+                "package fixture\nvar f = func(value int) string { return \"value\" }\n",
+                true,
+            ),
+            (
+                "method text in comment conservative parse",
+                "package fixture\n/* func (w Widget) Imaginary() {} */\nfunc Plain() {}\n",
+                true,
+            ),
+            (
+                "non-ASCII ordinary function name conservative parse",
+                "package fixture\nfunc Élan() {}\n",
+                true,
+            ),
+        ];
+        for (name, source, expect_parse) in controls {
+            let tree = parser.parse(source, None).expect("actual ordinary syntax");
+            assert!(!tree.root_node().has_error(), "fixture syntax: {name}");
+            let chunks = crate::chunk::chunk_source(source, "src/control.go", Some("go"), 750);
+            assert_eq!(chunks.len(), 1);
+            assert_eq!(may_have_go_receiver(&chunks[0].content),expect_parse,"{name}");
+            let old=prior_go_receiver_extract_definitions(&chunks);
+            let new=extract_definitions(&chunks);
+            assert_eq!(
+                old.iter().map(|d| (d.symbol.as_str(),d.chunk,d.implementation)).collect::<Vec<_>>(),
+                new.iter().map(|d| (d.symbol.as_str(),d.chunk,d.implementation)).collect::<Vec<_>>(),
+                "exact previous #614 controls: {name}",
+            );
+            assert!(!new.iter().any(|d| matches!(d.symbol.as_str(),"Imaginary"|"string")));
+        }
+
+        // Predicate-only uncertainty controls, not claims that these partial
+        // or unusual inputs are valid complete Go syntax.
+        assert!(!may_have_go_receiver("func"));
+        assert!(!may_have_go_receiver("func   \n"));
+        assert!(!may_have_go_receiver("function foo"));
+        assert!(may_have_go_receiver("func\u{00a0}(w Widget) M(){}"));
+        assert!(may_have_go_receiver("func\u{000b}(w Widget) M(){}"));
+        assert!(may_have_go_receiver("func Plain() {}\nfunc(w Widget) M(){}"));
     }
 
 }
