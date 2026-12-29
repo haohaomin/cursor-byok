@@ -74,6 +74,7 @@ function InfoTooltip({ content, suspended }: { content: string; suspended: boole
     onMouseEnter={(event) => open(event.currentTarget)}
     onMouseLeave={hideHint}
     onFocus={(event) => open(event.currentTarget)}
+    onClick={(event) => open(event.currentTarget)}
     onBlur={hideHint}
   ><Icon icon={informationOutlineIcon} size="1.1em" /><span id={descriptionId} hidden>{content}</span></button>;
 }
