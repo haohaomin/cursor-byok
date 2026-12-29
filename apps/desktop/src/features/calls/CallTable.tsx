@@ -12,6 +12,7 @@ const milliseconds = (input: number | null) => input == null ? "-" : `${input} m
 
 export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]; historyScope: string; onDetails: (call: LlmCall) => void }) {
   const { locale } = useI18n();
+  const aliasLabel = (call: LlmCall) => call.alias ? t("{name} · 候选 {attempt}", { name: call.alias.alias_name, attempt: call.alias.attempt_index + 1 }) : "-";
   const columns: DataTableColumn<LlmCall>[] = [
     {
       key: "status",
@@ -36,8 +37,8 @@ export function CallTable({ calls, historyScope, onDetails }: { calls: LlmCall[]
     {
       key: "alias",
       header: t("模型组"),
-      render: (call) => call.alias ? t("{name} · 候选 {attempt}", { name: call.alias.alias_name, attempt: call.alias.attempt_index + 1 }) : "-",
-      title: (call) => call.alias?.alias_id ?? "",
+      render: aliasLabel,
+      title: (call) => call.alias ? `${aliasLabel(call)}\n${call.alias.alias_id}` : "",
     },
     {
       key: "created_at",
