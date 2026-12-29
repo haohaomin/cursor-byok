@@ -113,13 +113,12 @@ impl Bm25Index {
                     / query_weight.max(f64::from(f32::EPSILON))) as f32,
             })
             .collect::<Vec<_>>();
-        ranked.sort_by(|left, right| {
+        rank_bm25_prefix(&mut ranked, limit, |left, right| {
             right
                 .score
                 .total_cmp(&left.score)
                 .then_with(|| left.document.cmp(&right.document))
         });
-        ranked.truncate(limit.min(ranked.len()));
         ranked
     }
 
@@ -131,6 +130,43 @@ impl Bm25Index {
                 .flatten()
                 .all(|posting| posting.document < chunks && posting.frequency > 0)
     }
+}
+
+fn rank_bm25_prefix(
+    ranked: &mut Vec<Bm25Match>,
+    limit: usize,
+    mut compare: impl FnMut(&Bm25Match, &Bm25Match) -> std::cmp::Ordering,
+) {
+    use std::cmp::Ordering::Greater;
+    if limit == 0 {
+        ranked.clear();
+        return;
+    }
+    if ranked.len() < 2 {
+        return;
+    }
+    // Keep adaptive original stable sort for likely ordered inputs and
+    // when most or all matched rows are requested.
+    if limit >= ranked.len() || ranked.len() < 128 || limit >= ranked.len() / 4 {
+        ranked.sort_by(compare);
+        ranked.truncate(limit);
+        return;
+    }
+    let pairs = ranked.len() - 1;
+    let forward = (0..32)
+        .filter(|&i| {
+            let left = (pairs / 32) * i + ((pairs % 32) * i) / 32;
+            compare(&ranked[left], &ranked[left + 1]) != Greater
+        })
+        .count();
+    if forward >= 24 || forward <= 8 {
+        ranked.sort_by(compare);
+        ranked.truncate(limit);
+        return;
+    }
+    ranked.select_nth_unstable_by(limit, &mut compare);
+    ranked.truncate(limit);
+    ranked.sort_unstable_by(compare);
 }
 
 pub fn lexical_document(content: &str) -> IndexedLexicalDocument {
@@ -179,6 +215,132 @@ mod tests {
             chunks,
             definitions: Vec::new(),
             vectors: Vec::new(),
+        }
+    }
+
+    fn ordinary_bm25_rank_fixture(n: usize, uniform: bool) -> Bm25Index {
+        let contents = (0..n)
+            .map(|i| {
+                if uniform {
+                    return "catalog render note".to_owned();
+                }
+                let mut words = Vec::new();
+                words.extend(std::iter::repeat_n("catalog", 1 + i % 5));
+                if i % 7 != 0 {
+                    words.extend(std::iter::repeat_n("render", 1 + i % 3));
+                }
+                words.extend(std::iter::repeat_n("note", 1 + (i * 17) % 19));
+                if i % 127 == 0 {
+                    words.push("scarce");
+                }
+                words.join(" ")
+            })
+            .collect::<Vec<_>>();
+        let refs = contents.iter().map(String::as_str).collect::<Vec<_>>();
+        Bm25Index::from_files(&mut [indexed_file(&refs)])
+    }
+
+    #[test]
+    fn bm25_bounded_prefix_preserves_actual_match_rows() {
+        const N: usize = 8192;
+        let index = ordinary_bm25_rank_fixture(N, false);
+        let equal = ordinary_bm25_rank_fixture(N, true);
+        let cases = [
+            ("broad", &index, "catalog render", N),
+            ("broad-partly-unknown", &index, "catalog absentword", N),
+            ("selective", &index, "scarce", N.div_ceil(127)),
+            ("equal-score", &equal, "catalog render", N),
+            ("missing", &index, "absentword", 0),
+            ("empty", &index, "", 0),
+        ];
+        for (name, corpus, query, expected_len) in cases {
+            // Full ranked output exercises the original stable-sort branch.
+            let reference = corpus.search(query, usize::MAX);
+            assert_eq!(reference.len(), expected_len, "{name}");
+            assert!(reference.iter().all(|row| row.score.is_finite()
+                && row.score > 0.0 && row.coverage.is_finite()
+                && (0.0..=1.0).contains(&row.coverage)), "{name}");
+            assert!(reference.windows(2).all(|pair| {
+                let left = &pair[0];
+                let right = &pair[1];
+                right.score.total_cmp(&left.score)
+                    .then_with(|| left.document.cmp(&right.document)).is_le()
+            }), "{name}");
+            if name == "equal-score" {
+                assert!(reference.iter().enumerate().all(|(i, row)| {
+                    row.document == i && row.score.to_bits() == reference[0].score.to_bits()
+                        && row.coverage.to_bits() == reference[0].coverage.to_bits()
+                }));
+            }
+            if name == "broad-partly-unknown" {
+                assert!(reference.iter().all(|row| row.coverage < 1.0));
+            }
+            for limit in [0, 1, 5, 25, 100, 500, N - 1, N, N + 1] {
+                let actual = corpus.search(query, limit);
+                let expected = &reference[..limit.min(reference.len())];
+                assert_eq!(actual.as_slice(), expected, "{name} limit={limit}");
+                assert!(actual.iter().zip(expected).all(|(a, b)| {
+                    a.document == b.document
+                        && a.score.to_bits() == b.score.to_bits()
+                        && a.coverage.to_bits() == b.coverage.to_bits()
+                }), "{name} limit={limit}");
+            }
+        }
+    }
+
+    fn shuffle_bm25_rows(rows: &mut [Bm25Match]) {
+        let mut state = 0x4f39_126d_u32;
+        for i in (1..rows.len()).rev() {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            rows.swap(i, state as usize % (i + 1));
+        }
+    }
+
+    #[test]
+    fn bm25_bounded_prefix_counts_actual_match_comparisons() {
+        const N: usize = 8192;
+        let varied = ordinary_bm25_rank_fixture(N, false);
+        let equal = ordinary_bm25_rank_fixture(N, true);
+        let sorted = varied.search("catalog render", usize::MAX);
+        assert_eq!(sorted.len(), N);
+        let mut shuffled = sorted.clone();
+        shuffle_bm25_rows(&mut shuffled);
+        let mut equal_shuffled = equal.search("catalog", usize::MAX);
+        assert_eq!(equal_shuffled.len(), N);
+        shuffle_bm25_rows(&mut equal_shuffled);
+        let reversed = sorted.iter().rev().copied().collect::<Vec<_>>();
+        let mut near = sorted.clone();
+        near.swap(N - 2, N - 1);
+        let small = varied.search("scarce", usize::MAX);
+        for (case, source) in [
+            ("shuffled-real-score-rows", shuffled),
+            ("same-score-shuffled-docs", equal_shuffled),
+            ("ordered", sorted),
+            ("reverse-total-order", reversed),
+            ("one-late-swap", near),
+            ("selective-small", small),
+        ] {
+            for limit in [1, 5, 100, 500, source.len()] {
+                let mut old_count = 0usize;
+                let mut old = source.clone();
+                old.sort_by(|left, right| {
+                    old_count += 1;
+                    right.score.total_cmp(&left.score)
+                        .then_with(|| left.document.cmp(&right.document))
+                });
+                old.truncate(limit);
+                let mut actual_count = 0usize;
+                let mut actual = source.clone();
+                rank_bm25_prefix(&mut actual, limit, |left, right| {
+                    actual_count += 1;
+                    right.score.total_cmp(&left.score)
+                        .then_with(|| left.document.cmp(&right.document))
+                });
+                assert_eq!(actual, old, "{case}, k={limit}");
+                eprintln!("bm25_rank_prefix_comparisons {case} n={} k={limit} old={old_count} selected={actual_count}", source.len());
+            }
         }
     }
 
