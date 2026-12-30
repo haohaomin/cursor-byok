@@ -1,27 +1,33 @@
 //! Normalize function schemas when compiling a tool for another protocol.
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+fn requires_object(schema: &Map<String, Value>) -> bool {
+    let object = |branch: &Value| branch.get("type").is_some_and(|kind| kind == "object");
+    // A choice must require an object in every branch. In a conjunction one
+    // explicit object suffices alongside constraints that omit the type.
+    let union = ["anyOf", "oneOf"].into_iter().any(|key| {
+        schema
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|branches| !branches.is_empty() && branches.iter().all(object))
+    });
+    union
+        || schema
+            .get("allOf")
+            .and_then(Value::as_array)
+            .is_some_and(|branches| {
+                branches.iter().any(object)
+                    && branches.iter().all(|branch| {
+                        branch.is_object() && (branch.get("type").is_none() || object(branch))
+                    })
+            })
+}
 
 pub(crate) fn normalize_tool_parameters(mut parameters: Value) -> Value {
     let Some(schema) = parameters.as_object_mut() else {
         return parameters;
     };
-    let object_only_union = ["anyOf", "oneOf"].into_iter().any(|keyword| {
-        schema
-            .get(keyword)
-            .and_then(Value::as_array)
-            .is_some_and(|branches| {
-                !branches.is_empty()
-                    && branches.iter().all(|branch| {
-                        branch
-                            .as_object()
-                            .and_then(|branch| branch.get("type"))
-                            .and_then(Value::as_str)
-                            == Some("object")
-                    })
-            })
-    });
-    if !schema.contains_key("type") && (schema.is_empty() || object_only_union) {
-        // An empty tool schema and object-only unions take object arguments.
+    if !schema.contains_key("type") && (schema.is_empty() || requires_object(schema)) {
         schema.insert("type".into(), Value::String("object".into()));
     }
     if schema.get("type").and_then(Value::as_str) == Some("object") {

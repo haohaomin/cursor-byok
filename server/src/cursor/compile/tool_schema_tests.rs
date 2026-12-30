@@ -243,6 +243,46 @@ fn mcp_object_union_preserves_branches_and_constraints() {
     );
 }
 
+#[tokio::test]
+async fn mcp_all_of_preserves_object_constraints_in_chat_and_responses() {
+    for constraint in [
+        json!({"type":"object","required":null}),
+        json!({"required":null}),
+    ] {
+        let schema = json!({
+            "allOf":[constraint, {
+                "type":"object", "properties":{"query":{"type":"string","minLength":1.0}},
+                "required":["query"]
+            }],
+            "examples":[{"required":null}]
+        });
+        let mut expected = schema.clone();
+        expected["type"] = json!("object");
+        expected["properties"] = json!({});
+        expected["allOf"][0]["required"] = json!([]);
+        expected["allOf"][1]["properties"]["query"]["minLength"] = json!(1);
+        for chat in [true, false] {
+            assert_openai_accepts(schema.clone(), expected.clone(), chat).await;
+        }
+    }
+}
+
+#[test]
+fn mcp_all_of_needs_an_explicit_object_and_no_conflicting_type() {
+    for schema in [
+        json!({"allOf":[]}),
+        json!({"allOf":[{"properties":{}},{"required":["query"]}]}),
+        json!({"allOf":[{"type":"object"},{"type":"string"}]}),
+        json!({"allOf":[{"type":"object"}, false]}),
+        json!({"type":"string","allOf":[{"type":"object"}]}),
+    ] {
+        assert!(
+            normalize_mcp_parameters("invalid", schema.clone()).is_err(),
+            "{schema}"
+        );
+    }
+}
+
 #[test]
 fn mcp_explicit_object_constraints_are_not_rewritten() {
     let schema = json!({"type":"object", "properties":{"id":{"type":"string"}},
