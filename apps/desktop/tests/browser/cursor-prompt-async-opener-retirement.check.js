@@ -270,7 +270,12 @@ async page=>{
       if(!mode.sync)await page.waitForFunction(()=>!!window.promptAsyncFocusFixture.explicit);
       let held=null,away=null,intention=null,retirement=null;
       if(!mode.immediate&&!mode.sync){
-        await page.waitForFunction(()=>{const f=window.promptAsyncFocusFixture;return !!f.pending&&f.opener.isConnected&&f.opener.disabled});
+        // Chromium can commit the disabled attribute before native blur runs.
+        // Keep the read pending and wait for both conditions on the same opener.
+        await page.waitForFunction(()=>{
+          const f=window.promptAsyncFocusFixture;
+          return !!f.pending&&f.opener.isConnected&&f.opener.disabled&&document.activeElement===document.body;
+        });
         check(!await dialog.isVisible(),"No editor before explicit accepted held receipt");
         const a=await audit();check(cleanAudit(a)&&a.pending&&a.explicit.held&&!a.explicit.released&&!a.explicit.consumed&&a.explicit.parseCount===0,"Actual held read and native disabled opener");
         held={focus:await focus(),openerDisabled:true};

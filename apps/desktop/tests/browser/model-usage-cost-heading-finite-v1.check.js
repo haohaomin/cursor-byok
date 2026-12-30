@@ -31,7 +31,7 @@ async function(page){
   };
   const handlers={pageerror:e=>pageErrors.push(String(e)),console:m=>{if(m.type()==="error")consoleErrors.push(m.text())},
     response:r=>{if(r.status()>=400)httpErrors.push([r.status(),new URL(r.url()).pathname])},
-    requestfailed:r=>requestFailures.push([r.request().method(),new URL(r.url()).pathname,r.failure()?.errorText??null]),
+    requestfailed:r=>requestFailures.push([r.method(),new URL(r.url()).pathname,r.failure()?.errorText??null]),
     popup:p=>{popups.push(true);void p.close().catch(()=>{})},download:d=>{downloads.push(true);void d.cancel().catch(()=>{})},
     filechooser:()=>pickers.push(true),websocket:()=>sockets.push(true)};
   for(const [k,v] of Object.entries(handlers))page.on(k,v);

@@ -59,7 +59,7 @@ async (_unused,{origin,mode,createPage})=>{
         if(r.status()===404&&u.origin===origin&&u.pathname.startsWith("/__byok-api__/api/")&&u.pathname!==path)expected404.push(u.pathname);
         else outer.unexpectedHttp.push({status:r.status(),path:u.pathname});
       }});
-      page.on("requestfailed",r=>outer.requestFailures.push({method:r.request().method(),path:new URL(r.url()).pathname}));
+      page.on("requestfailed",r=>outer.requestFailures.push({method:r.method(),path:new URL(r.url()).pathname}));
       page.on("popup",p=>{outer.popups.push(true);void p.close().catch(()=>{})});
       page.on("download",d=>{outer.downloads.push(true);void d.cancel().catch(()=>{})});
       page.on("filechooser",()=>outer.pickers.push(true));

@@ -22,7 +22,7 @@ async (page, options={}) => {
   page.on("pageerror",e=>pageErrors.push(String(e)));
   page.on("console",m=>{if(m.type()==="error")consoleErrors.push(m.text())});
   page.on("response",r=>{if(r.status()>=400)httpErrors.push({status:r.status(),path:new URL(r.url()).pathname})});
-  page.on("requestfailed",r=>requestFailures.push({method:r.request().method(),path:new URL(r.url()).pathname,error:r.failure()?.errorText??null}));
+  page.on("requestfailed",r=>requestFailures.push({method:r.method(),path:new URL(r.url()).pathname,error:r.failure()?.errorText??null}));
   page.on("popup",p=>{popups.push(true);void p.close().catch(()=>{})});
   page.on("download",d=>{downloads.push(true);void d.cancel().catch(()=>{})});
   page.on("filechooser",()=>pickers.push(true));

@@ -229,6 +229,23 @@ async page => {
       const snapshots=[];
       const close=dialog.getByRole("button",{name:L.close,exact:true});
       const namedView=dialog.getByRole("region",{name:L.dialog,exact:true});
+      // Native smooth scrolling can reach its last pixel before scrollend.
+      // Sending the opposite key during that interval cancels it on macOS.
+      const scrollToEdge=async key=>{
+        const progress=await namedView.evaluateHandle((view,key)=>{
+          const target=key==="Home"?0:view.scrollHeight-view.clientHeight;
+          const state={view,key,settled:view.scrollTop===target};
+          if(!state.settled)view.addEventListener("scrollend",()=>{state.settled=true},{once:true});
+          return state;
+        },key);
+        try{
+          await page.keyboard.press(key);
+          await page.waitForFunction(({view,key,settled})=>
+            settled&&view.isConnected&&view===document.activeElement&&
+            (key==="Home"?view.scrollTop<=1:Math.abs(view.scrollTop-(view.scrollHeight-view.clientHeight))<=2),
+            progress,{timeout:4000});
+        }finally{await progress.dispose()}
+      };
       const layout=()=>dialog.evaluate(d=>{
         const view=[...d.querySelectorAll("div")].find(el=>["auto","scroll"].includes(getComputedStyle(el).overflowY)&&!!el.querySelector("article"));
         if(!view)return {absent:true};
@@ -403,30 +420,15 @@ async page => {
             const f=await layout();
             check(await namedView.count()===1&&f.viewportFocused&&f.inside&&!f.rowFocus&&f.tabIndex==="0"&&
               f.viewportName===L.dialog,"Exactly one actual named scrolling tab stop (not row actions)",f);
-            await page.keyboard.press("Home");
-            await page.waitForFunction(()=>{
-              const d=document.querySelector('[role="dialog"][aria-modal="true"]');
-              const v=d&&[...d.querySelectorAll("div")].find(el=>["auto","scroll"].includes(getComputedStyle(el).overflowY)&&!!el.querySelector("article"));
-              return !!v&&v===document.activeElement&&v.scrollTop<=1;
-            },null,{timeout:4000});
+            await scrollToEdge("Home");
             await frames();const home=await layout();
             const first=home.rows[0].row;
             check(first.top>=home.view.top-2&&first.bottom<=home.view.bottom+2,"First actual measured full row reachable via Home",home);
-            await page.keyboard.press("End");
-            await page.waitForFunction(()=>{
-              const d=document.querySelector('[role="dialog"][aria-modal="true"]');
-              const v=d&&[...d.querySelectorAll("div")].find(el=>["auto","scroll"].includes(getComputedStyle(el).overflowY)&&!!el.querySelector("article"));
-              return !!v&&v===document.activeElement&&Math.abs(v.scrollTop-(v.scrollHeight-v.clientHeight))<=2;
-            },null,{timeout:4000});
+            await scrollToEdge("End");
             await frames();const end=await layout(),last=end.rows.at(-1).row;
             check(end.top>home.top+1&&end.measured&&last.top>=end.view.top-2&&last.bottom<=end.view.bottom+2,
               "Native End reaches entire final virtual row, after dynamic heights (no clipped final card)",end);
-            await page.keyboard.press("Home");
-            await page.waitForFunction(()=>{
-              const d=document.querySelector('[role="dialog"][aria-modal="true"]');
-              const v=d&&[...d.querySelectorAll("div")].find(el=>["auto","scroll"].includes(getComputedStyle(el).overflowY)&&!!el.querySelector("article"));
-              return !!v&&v===document.activeElement&&v.scrollTop<=1;
-            },null,{timeout:4000});
+            await scrollToEdge("Home");
             await page.keyboard.press("Shift+Tab");await frames();
             const back=await close.evaluate(el=>el===document.activeElement);
             check(back,"Native reverse Tab returns Close, no added row focus stop");
