@@ -52,14 +52,21 @@ fn terminal_hint(folder: &str, requested: &str, reported: &str) -> Option<String
     let full = crate::cursor::tools::runtime::terminal_path_for_task(folder, id)?;
     // The CLI expands a relative terminals/<id> against its workspace, which
     // is usually a different directory from the client's terminal files.
-    if parent == "terminals" {
+    // An explicit current-directory prefix is the same relative request.
+    // Keep parent traversal, empty components and other subdirectories distinct.
+    let relative_terminals = |dir: &str| {
+        let mut parts = dir.rsplit(separator);
+        parts.next() == Some("terminals") && parts.all(|part| part == ".")
+    };
+    if relative_terminals(parent) {
         let (dir, file) = reported.rsplit_once(separator)?;
         let absolute = if windows {
             typed_path::Utf8WindowsPath::new(reported).is_absolute()
         } else {
             reported.starts_with('/')
         };
-        let same_dir = dir == parent || absolute && dir.rsplit(separator).next() == Some(parent);
+        let same_dir = relative_terminals(dir)
+            || absolute && dir.rsplit(separator).next() == Some("terminals");
         return (file == id && same_dir).then_some(full);
     }
     let expected = full.strip_suffix(".txt")?;
