@@ -1,6 +1,8 @@
 //! Reproducible Semble and CodeGraph comparison on React and Vue.
 
 #[cfg(test)]
+mod adapter_latency_values_tests;
+#[cfg(test)]
 mod cache_size_tests;
 mod case;
 mod codegraph;
@@ -150,7 +152,7 @@ fn benchmark_suite(
                 .adapter
                 .tracks
                 .iter()
-                .map(|track| codegraph_track(track, suite))
+                .map(|track| codegraph_track(track, suite, args.repetitions))
                 .collect::<Result<Vec<_>, _>>()?,
         });
     }
@@ -360,7 +362,11 @@ fn benchmark_semble_query(
     Ok((query_report(case, query, summaries, &samples), samples))
 }
 
-fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, String> {
+fn codegraph_track(
+    track: &AdapterTrack,
+    suite: &Suite,
+    repetitions: usize,
+) -> Result<TrackReport, String> {
     let mut samples = Vec::new();
     let mut queries = Vec::with_capacity(track.queries.len());
     let mut remaining: HashMap<_, _> = suite
@@ -375,9 +381,31 @@ fn codegraph_track(track: &AdapterTrack, suite: &Suite) -> Result<TrackReport, S
                 track.name, query.id
             )
         })?;
+        if query.durations_ms.len() != repetitions {
+            return Err(format!(
+                "CodeGraph track {} returned {} timing samples for query {:?}; expected {}",
+                track.name,
+                query.durations_ms.len(),
+                query.id,
+                repetitions
+            ));
+        }
+        if let Some(index) = query
+            .durations_ms
+            .iter()
+            .position(|sample| !sample.is_finite() || *sample < 0.0)
+        {
+            return Err(format!(
+                "CodeGraph track {} returned invalid timing sample {} for query {:?}; expected finite nonnegative milliseconds",
+                track.name,
+                index + 1,
+                query.id
+            ));
+        }
         let summaries = query
             .results
             .iter()
+            .take(TOP_K)
             .enumerate()
             .map(|(index, result)| summarize_codegraph(index + 1, result, &case.expected))
             .collect();
@@ -709,6 +737,15 @@ mod tests {
     use super::*;
 
     fn score_adapter_output(ids: &[&str]) -> Result<TrackReport, String> {
+        let one_sample = [1.0];
+        let queries: Vec<_> = ids.iter().map(|&id| (id, one_sample.as_slice())).collect();
+        score_adapter_output_with_samples(&queries, 1)
+    }
+
+    fn score_adapter_output_with_samples(
+        inputs: &[(&str, &[f64])],
+        repetitions: usize,
+    ) -> Result<TrackReport, String> {
         let suite = Suite {
             name: "fixture".into(),
             repository: "local".into(),
@@ -727,17 +764,17 @@ mod tests {
                 })
                 .collect(),
         };
-        let queries: Vec<_> = ids.iter().map(|&id| {
+        let queries: Vec<_> = inputs.iter().map(|&(id, durations_ms)| {
             let results = if id == "hit" {
                 vec![serde_json::json!({"path":"lib.rs", "startLine":1, "endLine":1, "score":1.0})]
             } else { vec![] };
-            serde_json::json!({"id":id, "query":id, "durationsMs":[1.0], "results":results})
+            serde_json::json!({"id":id, "query":id, "durationsMs":durations_ms, "results":results})
         }).collect();
         let track: AdapterTrack = serde_json::from_value(serde_json::json!({
             "name": "symbol", "queries":queries,
         }))
         .unwrap();
-        codegraph_track(&track, &suite)
+        codegraph_track(&track, &suite, repetitions)
     }
 
     #[test]
@@ -765,6 +802,57 @@ mod tests {
         assert_eq!(report.effect.recall_at_1, 0.5);
     }
 
+    fn assert_adapter_latency_count_error(durations_ms: &[f64]) {
+        let complete = [4.0, 5.0, 6.0, 7.0, 8.0];
+        let error =
+            score_adapter_output_with_samples(&[("hit", &complete), ("miss", durations_ms)], 5)
+                .expect_err("a partial timing sample vector must not be reported as complete");
+        assert_eq!(
+            error,
+            format!(
+                "CodeGraph track symbol returned {} timing samples for query \"miss\"; expected 5",
+                durations_ms.len()
+            )
+        );
+    }
+
+    #[test]
+    fn adapter_latency_rejects_empty_samples() {
+        assert_adapter_latency_count_error(&[]);
+    }
+
+    #[test]
+    fn adapter_latency_rejects_short_samples() {
+        assert_adapter_latency_count_error(&[4.0]);
+    }
+
+    #[test]
+    fn adapter_latency_rejects_excess_samples() {
+        assert_adapter_latency_count_error(&[3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+    }
+
+    #[test]
+    fn adapter_latency_accepts_complete_samples_for_hit_and_miss() {
+        let miss = [4.0, 5.0, 6.0, 7.0, 8.0];
+        let hit = [0.0, 4.0, 6.0, 8.0, 12.0];
+        let report =
+            score_adapter_output_with_samples(&[("miss", &miss), ("hit", &hit)], 5).unwrap();
+        assert_eq!(report.effect.query_count, 2);
+        assert_eq!(report.effect.recall_at_1, 0.5);
+        assert_eq!(report.query_latency.samples, 10);
+        assert_eq!(report.query_latency.mean_ms, 6.0);
+        assert_eq!(report.query_latency.p50_ms, 6.0);
+        assert_eq!(report.query_latency.p95_ms, 12.0);
+        assert_eq!(report.queries[0].id, "miss");
+        assert_eq!(report.queries[0].first_relevant_rank, None);
+        assert_eq!(report.queries[0].latency.samples, 5);
+        assert_eq!(report.queries[0].latency.p50_ms, 6.0);
+        assert_eq!(report.queries[1].id, "hit");
+        assert_eq!(report.queries[1].first_relevant_rank, Some(1));
+        assert_eq!(report.queries[1].latency.samples, 5);
+        assert_eq!(report.queries[1].latency.min_ms, 0.0);
+    }
+
     #[test]
     fn relevance_requires_path_and_line_overlap() {
         let expected = [ExpectedLocation {
@@ -774,6 +862,98 @@ mod tests {
         assert!(summary(1, "src/lib.rs", 10, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/lib.rs", 16, 20, 1.0, &expected).relevant);
         assert!(!summary(1, "src/other.rs", 10, 20, 1.0, &expected).relevant);
+    }
+
+    fn score_adapter_top_k(result_count: usize, relevant_rank: Option<usize>) -> TrackReport {
+        let suite = Suite {
+            name: "top-k-fixture".into(),
+            repository: "local".into(),
+            commit: "test".into(),
+            queries: vec![QueryCase {
+                id: "q1".into(),
+                query: "marker".into(),
+                literal_query: "marker text".into(),
+                symbol_query: "marker".into(),
+                expected: vec![ExpectedLocation {
+                    path: "target.rs".into(),
+                    line: 1,
+                }],
+            }],
+        };
+        let track = AdapterTrack {
+            name: "symbol".into(),
+            queries: vec![codegraph::AdapterQuery {
+                id: "q1".into(),
+                query: "marker".into(),
+                durations_ms: vec![2.0],
+                results: (1..=result_count)
+                    .map(|rank| AdapterResult {
+                        path: if relevant_rank == Some(rank) {
+                            "target.rs".into()
+                        } else {
+                            format!("fixture-{rank}.rs")
+                        },
+                        start_line: 1,
+                        end_line: 1,
+                        score: 1.0 / rank as f32,
+                        lines: None,
+                    })
+                    .collect(),
+            }],
+        };
+        codegraph_track(&track, &suite, 1).unwrap()
+    }
+
+    fn assert_adapter_top_k_window(result_count: usize, relevant_rank: Option<usize>) {
+        let report = score_adapter_top_k(result_count, relevant_rank);
+        let expected_count = result_count.min(TOP_K);
+        let expected_rank = relevant_rank.filter(|rank| *rank <= expected_count);
+        assert_eq!(report.effect.query_count, 1);
+        assert_eq!(report.query_latency.samples, 1);
+        assert_eq!(report.query_latency.mean_ms, 2.0);
+        assert_eq!(report.queries.len(), 1);
+        let query = &report.queries[0];
+        assert_eq!(query.first_relevant_rank, expected_rank);
+        assert_eq!(query.results.len(), expected_count);
+        assert_eq!(query.latency.samples, 1);
+        for (index, result) in query.results.iter().enumerate() {
+            let rank = index + 1;
+            let relevant = Some(rank) == expected_rank;
+            assert_eq!(result.rank, rank);
+            let expected_path = if relevant {
+                "target.rs".to_owned()
+            } else {
+                format!("fixture-{rank}.rs")
+            };
+            assert_eq!(result.path, expected_path);
+            assert_eq!(result.start_line, 1);
+            assert_eq!(result.end_line, 1);
+            assert_eq!(result.score, 1.0 / rank as f32);
+            assert_eq!(result.relevant, relevant);
+        }
+        let expected_recall = if expected_rank.is_some() { 1.0 } else { 0.0 };
+        let expected_mrr = expected_rank.map_or(0.0, |rank| 1.0 / rank as f64);
+        let expected_ndcg = expected_rank.map_or(0.0, |rank| 1.0 / (rank as f64 + 1.0).log2());
+        assert_eq!(report.effect.recall_at_10, expected_recall);
+        assert_eq!(report.effect.mrr_at_10, expected_mrr);
+        assert_eq!(report.effect.ndcg_at_10, expected_ndcg);
+    }
+
+    #[test]
+    fn adapter_top_k_does_not_show_a_hit_outside_the_evaluation_window() {
+        assert_adapter_top_k_window(TOP_K + 1, Some(TOP_K + 1));
+    }
+
+    #[test]
+    fn adapter_top_k_preserves_the_final_in_window_hit_and_original_prefix() {
+        assert_adapter_top_k_window(TOP_K + 2, Some(TOP_K));
+    }
+
+    #[test]
+    fn adapter_top_k_preserves_empty_short_and_exact_length_results() {
+        for (count, hit) in [(0, None), (3, Some(2)), (TOP_K, Some(TOP_K)), (TOP_K, None)] {
+            assert_adapter_top_k_window(count, hit);
+        }
     }
 
     fn empty_report() -> BenchmarkReport {

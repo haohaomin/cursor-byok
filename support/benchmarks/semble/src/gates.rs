@@ -240,7 +240,12 @@ fn compare_ratio(
     max_ratio: f64,
 ) {
     let limit = codegraph_ms * max_ratio;
-    if semble_ms > limit {
+    // The elapsed-time conversions and cached-load sum may round a true
+    // equality slightly upward. Keep the tolerance near machine precision
+    // and below one timing tick (one quarter nanosecond, expressed in ms).
+    let rounding_tolerance =
+        (4.0 * f64::EPSILON * semble_ms.abs().max(limit.abs())).min(0.25 / 1_000_000.0);
+    if semble_ms > limit && semble_ms - limit > rounding_tolerance {
         failures.push(format!(
             "{suite} {metric} was {semble_ms:.3} ms; limit is {limit:.3} ms (CodeGraph {codegraph_ms:.3} ms × {max_ratio})"
         ));
@@ -320,6 +325,140 @@ mod tests {
         assert!(failures.is_empty());
         compare_ratio(&mut failures, "react", "cached load", 95.0, 100.0, 0.9);
         assert_eq!(failures.len(), 1);
+    }
+
+    fn fixture_elapsed_ms(ns: u64) -> f64 {
+        crate::elapsed_ms(std::time::Duration::from_nanos(ns))
+    }
+
+    #[test]
+    fn comparison_conversion_passes_exact_nine_tenths() {
+        let mut failures = Vec::new();
+        let mut observations = Vec::new();
+        for reference_ns in [
+            1_000_020_u64,
+            4_002_170,
+            10_000_020,
+            100_000_040,
+            2_000_000_040,
+            10_000_000_010,
+        ] {
+            let measured_ns = reference_ns / 10 * 9;
+            assert_eq!(measured_ns * 10, reference_ns * 9);
+            let reference_ms = reference_ns as f64 / 1_000_000.0;
+            let measurement_ms = fixture_elapsed_ms(measured_ns);
+            compare_latency(
+                &mut failures,
+                &format!("fixture-{reference_ns}"),
+                "P50",
+                measurement_ms,
+                reference_ms,
+                0.9,
+            );
+
+            // Cached Semble timing is the sum of two elapsed measurements.
+            let first_ns = measured_ns / 2;
+            let second_ns = measured_ns - first_ns;
+            let cached_ms = fixture_elapsed_ms(first_ns) + fixture_elapsed_ms(second_ns);
+            observations.push((
+                reference_ns,
+                measured_ns,
+                measurement_ms,
+                cached_ms,
+                reference_ms,
+                reference_ms * 0.9,
+            ));
+            compare_ratio(
+                &mut failures,
+                &format!("fixture-{reference_ns}"),
+                "cached load",
+                cached_ms,
+                reference_ms,
+                0.9,
+            );
+        }
+        println!("converted-boundaries: {observations:?}");
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
+    fn comparison_conversion_still_resolves_a_nanosecond_margin() {
+        let mut passing_failures = Vec::new();
+        let mut exceeding_failures = Vec::new();
+        for (reference_ns, numerator, denominator, ratio) in [
+            (1_000_020_u64, 9_u64, 10_u64, 0.9),
+            (4_002_170, 9, 10, 0.9),
+            (100_000_040, 9, 10, 0.9),
+            (2_000_000_040, 9, 10, 0.9),
+            (10_000_000_010, 9, 10, 0.9),
+            (8_000_000, 7, 8, 0.875),
+        ] {
+            let boundary_ns = reference_ns / denominator * numerator;
+            assert_eq!(boundary_ns * denominator, reference_ns * numerator);
+            let reference_ms = reference_ns as f64 / 1_000_000.0;
+            let below_ns = boundary_ns - 1;
+            let above_ns = boundary_ns + 1;
+            compare_latency(
+                &mut passing_failures,
+                &format!("fixture-{reference_ns}"),
+                "P95",
+                fixture_elapsed_ms(below_ns),
+                reference_ms,
+                ratio,
+            );
+            compare_latency(
+                &mut exceeding_failures,
+                &format!("fixture-{reference_ns}"),
+                "P95",
+                fixture_elapsed_ms(above_ns),
+                reference_ms,
+                ratio,
+            );
+            let first_ns = boundary_ns / 2;
+            let second_ns = boundary_ns - first_ns;
+            compare_ratio(
+                &mut passing_failures,
+                &format!("fixture-{reference_ns}"),
+                "cached load",
+                fixture_elapsed_ms(first_ns) + fixture_elapsed_ms(second_ns - 1),
+                reference_ms,
+                ratio,
+            );
+            compare_ratio(
+                &mut exceeding_failures,
+                &format!("fixture-{reference_ns}"),
+                "cached load",
+                fixture_elapsed_ms(first_ns) + fixture_elapsed_ms(second_ns + 1),
+                reference_ms,
+                ratio,
+            );
+        }
+        compare_ratio(
+            &mut passing_failures,
+            "fixture-zero",
+            "cached load",
+            0.0,
+            0.0,
+            0.9,
+        );
+        compare_ratio(
+            &mut exceeding_failures,
+            "fixture-zero",
+            "cached load",
+            fixture_elapsed_ms(1),
+            0.0,
+            0.9,
+        );
+        compare_ratio(
+            &mut passing_failures,
+            "fixture-binary-ratio",
+            "cached load",
+            fixture_elapsed_ms(7_000_000),
+            8.0,
+            0.875,
+        );
+        assert!(passing_failures.is_empty(), "{passing_failures:?}");
+        assert_eq!(exceeding_failures.len(), 13, "{exceeding_failures:?}");
     }
 
     #[test]

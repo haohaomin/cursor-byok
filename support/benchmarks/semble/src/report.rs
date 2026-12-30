@@ -131,8 +131,8 @@ pub fn markdown(report: &BenchmarkReport) -> String {
     for item in &report.overall {
         output.push_str(&format!(
             "| {} | {} | {:.1}% | {:.1}% | {:.1}% | {:.3} | {:.3} |\n",
-            table_cell(&item.system),
-            table_cell(&item.track),
+            plain_table_cell(&item.system),
+            plain_table_cell(&item.track),
             item.effect.recall_at_1 * 100.0,
             item.effect.recall_at_5 * 100.0,
             item.effect.recall_at_10 * 100.0,
@@ -151,9 +151,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             let symbol = track(system, "symbol");
             output.push_str(&format!(
                 "| {} | {} {} | {:.1} ms | {:.1} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {:.2} / {:.2} / {:.2} ms | {} | {} / {} {}{} | {:.2} MiB |\n",
-                table_cell(&suite.name),
-                table_cell(&system.system),
-                table_cell(&system.version),
+                plain_table_cell(&suite.name),
+                plain_table_cell(&system.system),
+                plain_table_cell(&system.version),
                 system.index.cold_ready_ms,
                 system.index.cached_load_ms,
                 natural.query_latency.p50_ms,
@@ -172,7 +172,7 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                     .unwrap_or_else(|| "—".into()),
                 system.index.indexed_files,
                 system.index.indexed_units,
-                table_cell(&system.index.indexed_unit),
+                plain_table_cell(&system.index.indexed_unit),
                 system
                     .index
                     .indexed_edges
@@ -190,9 +190,9 @@ pub fn markdown(report: &BenchmarkReport) -> String {
             for track in &system.tracks {
                 output.push_str(&format!(
                     "| {} | {} | {} | {:.1}% / {:.1}% / {:.1}% | {:.3} | {:.3} |\n",
-                    table_cell(&suite.name),
-                    table_cell(&system.system),
-                    table_cell(&track.name),
+                    plain_table_cell(&suite.name),
+                    plain_table_cell(&system.system),
+                    plain_table_cell(&track.name),
                     track.effect.recall_at_1 * 100.0,
                     track.effect.recall_at_5 * 100.0,
                     track.effect.recall_at_10 * 100.0,
@@ -203,11 +203,14 @@ pub fn markdown(report: &BenchmarkReport) -> String {
         }
     }
     for suite in &report.suites {
+        // Match the tables' display of a multi-line dataset label without
+        // changing its stored name or dropping the system/track from the heading.
+        let heading_name = suite.name.replace("\r\n", " ").replace(['\r', '\n'], " ");
         for system in &suite.systems {
             for track in &system.tracks {
                 output.push_str(&format!(
                     "\n## {} · {} · {} 明细\n\n",
-                    suite.name, system.system, track.name
+                    heading_name, system.system, track.name
                 ));
                 output.push_str("| 查询 | 首个命中 | P50 / P95 / σ | Top 1 |\n");
                 output.push_str("| --- | ---: | ---: | --- |\n");
@@ -224,13 +227,13 @@ pub fn markdown(report: &BenchmarkReport) -> String {
                         })
                         .unwrap_or_else(|| "—".into());
                     output.push_str(&format!(
-                        "| `{}` | {} | {:.2} / {:.2} / {:.2} ms | `{}` |\n",
-                        table_cell(&query.id),
+                        "| {} | {} | {:.2} / {:.2} / {:.2} ms | {} |\n",
+                        table_code_cell(&query.id),
                         rank,
                         query.latency.p50_ms,
                         query.latency.p95_ms,
                         query.latency.stddev_ms,
-                        table_cell(&top)
+                        table_code_cell(&top)
                     ));
                 }
             }
@@ -253,6 +256,32 @@ fn track<'a>(system: &'a SystemReport, name: &str) -> &'a TrackReport {
         .expect("every system report contains all benchmark tracks")
 }
 
+/// Format one literal GFM code span, retaining the table's pipe escaping.
+fn table_code_cell(value: &str) -> String {
+    let content = table_cell(value);
+    let fence_len = content
+        .as_bytes()
+        .split(|byte| *byte != b'`')
+        .map(|run| run.len())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let fence = "`".repeat(fence_len);
+    // Code spans remove one surrounding space when both are present (unless
+    // all content is spaces). Outer padding also separates literal edge ticks.
+    let pad = if content.starts_with('`')
+        || content.ends_with('`')
+        || (content.starts_with(' ')
+            && content.ends_with(' ')
+            && content.bytes().any(|byte| byte != b' '))
+    {
+        " "
+    } else {
+        ""
+    };
+    format!("{fence}{pad}{content}{pad}{fence}")
+}
+
 /// GFM table syntax still recognizes a pipe inside an inline-code span.
 fn table_cell(value: &str) -> std::borrow::Cow<'_, str> {
     if value.contains(['|', '\r', '\n']) {
@@ -264,6 +293,35 @@ fn table_cell(value: &str) -> std::borrow::Cow<'_, str> {
     } else {
         value.into()
     }
+}
+
+/// Keep literal pipe-adjacent backslashes and backticks in ordinary cells.
+/// Code spans use table_cell directly because their inline grammar differs.
+fn plain_table_cell(value: &str) -> std::borrow::Cow<'_, str> {
+    if !(value.contains('`') || value.contains('\\') && value.contains('|')) {
+        return table_cell(value);
+    }
+    let mut escaped = String::with_capacity(value.len());
+    let mut backslashes = 0;
+    for ch in value.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            continue;
+        }
+        let copies = if matches!(ch, '|' | '`') {
+            backslashes * 2
+        } else {
+            backslashes
+        };
+        escaped.extend(std::iter::repeat_n('\\', copies));
+        if ch == '`' {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+        backslashes = 0;
+    }
+    escaped.extend(std::iter::repeat_n('\\', backslashes));
+    table_cell(&escaped).into_owned().into()
 }
 
 fn as_mib(bytes: u64) -> f64 {
@@ -345,6 +403,87 @@ mod tests {
         );
     }
 
+    fn assert_markdown_code_detail(id: &str, path: &str, expected_id: &str, expected_top: &str) {
+        let mut report = fixture_report();
+        let symbol = report.suites[0].systems[0]
+            .tracks
+            .iter_mut()
+            .find(|track| track.name == "symbol")
+            .unwrap();
+        symbol.queries.push(QueryReport {
+            id: id.into(),
+            query: "marker".into(),
+            first_relevant_rank: Some(1),
+            latency: symbol.query_latency.clone(),
+            expected: vec![format!("{path}:1")],
+            results: vec![ResultSummary {
+                rank: 1,
+                path: path.into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                relevant: true,
+            }],
+        });
+        let md = markdown(&report);
+        let row = md
+            .lines()
+            .find(|line| line.contains(" | 1 | 1.00 / 1.00 / 0.00 ms | "))
+            .expect("fixture detail row");
+        let expected = format!("| {expected_id} | 1 | 1.00 / 1.00 / 0.00 ms | {expected_top} |");
+        println!("fixture-code-row: {row}");
+        assert_eq!(row, expected.as_str());
+    }
+
+    #[test]
+    fn markdown_code_detail_preserves_literal_embedded_backticks() {
+        assert_markdown_code_detail(
+            "id`phase",
+            r"src/a`b\|c.rs",
+            "``id`phase``",
+            r"``src/a`b\\|c.rs:1-1``",
+        );
+    }
+
+    #[test]
+    fn markdown_code_detail_preserves_boundary_and_multiple_backtick_runs() {
+        assert_markdown_code_detail(
+            "`leading``trailing`",
+            "src/a`b``c.rs",
+            "``` `leading``trailing` ```",
+            "```src/a`b``c.rs:1-1```",
+        );
+        assert_markdown_code_detail("trailing`", "src/a.rs", "`` trailing` ``", "`src/a.rs:1-1`");
+    }
+
+    #[test]
+    fn markdown_code_detail_does_not_trim_literal_surrounding_spaces() {
+        assert_markdown_code_detail(" a ", "src/a.rs", "`  a  `", "`src/a.rs:1-1`");
+    }
+
+    #[test]
+    fn markdown_code_detail_retains_existing_pipe_and_backslash_controls() {
+        assert_markdown_code_detail(
+            "react|vue",
+            "src/a|b.rs",
+            r"`react\|vue`",
+            r"`src/a\|b.rs:1-1`",
+        );
+        assert_markdown_code_detail(
+            r"id\|phase",
+            r"src/a\|b.rs",
+            r"`id\\|phase`",
+            r"`src/a\\|b.rs:1-1`",
+        );
+        assert_markdown_code_detail(
+            "line\r\nbreak",
+            r"src/a\b.rs",
+            "`line break`",
+            r"`src/a\b.rs:1-1`",
+        );
+        assert_markdown_code_detail("ordinary", "src/a.rs", "`ordinary`", "`src/a.rs:1-1`");
+    }
+
     fn effect() -> EffectMetrics {
         EffectMetrics {
             query_count: 1,
@@ -355,6 +494,78 @@ mod tests {
             mrr_at_10: 1.0,
             ndcg_at_10: 1.0,
         }
+    }
+
+    fn assert_markdown_plain_label(name: &str, expected_name: &str) {
+        let mut report = fixture_report();
+        report.suites[0].name = name.into();
+        let md = markdown(&report);
+        let row = md
+            .lines()
+            .find(|line| {
+                line.contains(
+                    " | Semble | natural_language | 100.0% / 100.0% / 100.0% | 1.000 | 1.000 |",
+                )
+            })
+            .expect("fixture plain effect row");
+        let expected = format!(
+            "| {expected_name} | Semble | natural_language | 100.0% / 100.0% / 100.0% | 1.000 | 1.000 |"
+        );
+        println!("fixture-plain-row: {row}");
+        assert_eq!(row, expected.as_str());
+        let performance_prefix = format!("| {expected_name} | Semble 0.1 |");
+        assert!(
+            md.lines()
+                .any(|line| line.starts_with(performance_prefix.as_str())),
+            "{md}"
+        );
+    }
+
+    #[test]
+    fn markdown_plain_label_preserves_literal_backslashes_before_a_pipe() {
+        assert_markdown_plain_label(r"suite\|west", r"suite\\\|west");
+        assert_markdown_plain_label(r"suite\\|west", r"suite\\\\\|west");
+    }
+
+    #[test]
+    fn markdown_plain_label_preserves_literal_backticks() {
+        assert_markdown_plain_label("suite`west`", r"suite\`west\`");
+        assert_markdown_plain_label(r"suite\`west", r"suite\\\`west");
+    }
+
+    #[test]
+    fn markdown_plain_label_retains_old_pipe_newline_and_other_text_controls() {
+        assert_markdown_plain_label("suite|west", r"suite\|west");
+        assert_markdown_plain_label("ordinary", "ordinary");
+        assert_markdown_plain_label(r"alpha\beta", r"alpha\beta");
+        assert_markdown_plain_label("line\r\nbreak", "line break");
+        assert_markdown_plain_label(r"literal\*marker\*|west", r"literal\*marker\*\|west");
+
+        // The literal backslash+pipe in a code span is a different context.
+        let mut report = fixture_report();
+        let symbol = report.suites[0].systems[0]
+            .tracks
+            .iter_mut()
+            .find(|track| track.name == "symbol")
+            .unwrap();
+        symbol.queries.push(QueryReport {
+            id: r"id\|phase".into(),
+            query: "marker".into(),
+            first_relevant_rank: Some(1),
+            latency: symbol.query_latency.clone(),
+            expected: vec![r"src/a\|b.rs:1".into()],
+            results: vec![ResultSummary {
+                rank: 1,
+                path: r"src/a\|b.rs".into(),
+                start_line: 1,
+                end_line: 1,
+                score: 1.0,
+                relevant: true,
+            }],
+        });
+        assert!(markdown(&report).lines().any(|line| {
+            line == r"| `id\\|phase` | 1 | 1.00 / 1.00 / 0.00 ms | `src/a\\|b.rs:1-1` |"
+        }));
     }
 
     fn track_report(name: &str) -> TrackReport {
@@ -463,6 +674,57 @@ mod tests {
                 "missing the local metadata check"
             );
         }
+    }
+
+    fn assert_detail_headings_for_suite_name(raw: &str, visible: &str) {
+        let mut report = fixture_report();
+        report.suites[0].name = raw.into();
+        let md = markdown(&report);
+        let actual: Vec<_> = md
+            .lines()
+            .filter(|line| line.starts_with("## ") && line.ends_with(" 明细"))
+            .collect();
+        let expected: Vec<_> = ["natural_language", "literal", "symbol"]
+            .into_iter()
+            .map(|track| format!("## {visible} · Semble · {track} 明细"))
+            .collect();
+        println!("fixture-suite-name: {raw:?}; rendered={md:?}");
+        assert_eq!(
+            actual,
+            expected.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+
+        // The table and machine-readable original name retain existing semantics.
+        let perf_prefix = format!("| {visible} | Semble 0.1 |");
+        assert!(
+            md.lines()
+                .any(|line| line.starts_with(perf_prefix.as_str())),
+            "{md}"
+        );
+        assert_eq!(report.suites[0].name, raw);
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["suites"][0]["name"].as_str(),
+            Some(raw)
+        );
+    }
+
+    #[test]
+    fn markdown_detail_heading_keeps_multiline_suite_labels_on_one_line() {
+        for (raw, visible) in [
+            ("Quarterly\nNotes", "Quarterly Notes"),
+            ("Quarterly\r\nNotes", "Quarterly Notes"),
+            ("Quarterly\rNotes", "Quarterly Notes"),
+            ("月度\n笔记", "月度 笔记"),
+        ] {
+            assert_detail_headings_for_suite_name(raw, visible);
+        }
+    }
+
+    #[test]
+    fn markdown_detail_heading_retains_ordinary_single_line_suite_names() {
+        assert_detail_headings_for_suite_name("Quarterly Notes", "Quarterly Notes");
+        assert_detail_headings_for_suite_name("月度笔记", "月度笔记");
+        assert_detail_headings_for_suite_name("Ordinary", "Ordinary");
     }
 
     #[test]
